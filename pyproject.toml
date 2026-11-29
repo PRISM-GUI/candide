@@ -30,6 +30,9 @@ test = ["pytest", "pytest-timeout"]
 [project.scripts]
 candide = "candide.__main__:main"
 
+[project.entry-points."candide.plugins"]
+meson = "candide.plugins.meson:activate"
+
 [project.urls]
 Repository = "https://github.com/PRISM-GUI/candide"
 

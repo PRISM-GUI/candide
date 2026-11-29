@@ -1,0 +1,15 @@
+[
+  {
+    "name": "basic",
+    "workdir": "builddir",
+    "cmd": ["app"],
+    "env": {},
+    "depends": [],
+    "is_parallel": true,
+    "should_fail": false,
+    "timeout": 30,
+    "suite": ["meson_project:basic"],
+    "protocol": "exitcode",
+    "priority": 0
+  }
+]

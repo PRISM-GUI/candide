@@ -1,0 +1,20 @@
+[
+  {
+    "name": "app",
+    "id": "app@exe",
+    "type": "executable",
+    "defined_in": "meson.build",
+    "filename": ["app"],
+    "build_by_default": true,
+    "installed": false
+  },
+  {
+    "name": "_ext",
+    "id": "_ext@sha",
+    "type": "shared module",
+    "defined_in": "meson.build",
+    "filename": ["python/_ext.cpython-312-x86_64-linux-gnu.so"],
+    "build_by_default": true,
+    "installed": true
+  }
+]

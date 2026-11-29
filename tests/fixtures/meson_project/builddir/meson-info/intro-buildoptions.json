@@ -1,0 +1,10 @@
+[
+  {
+    "name": "buildtype",
+    "value": "debug",
+    "section": "core",
+    "machine": "any",
+    "type": "combo",
+    "description": "Build type"
+  }
+]
