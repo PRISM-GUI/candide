@@ -39,6 +39,69 @@ def test_a_new_file_is_reported_by_watch(tmp_path: pathlib.Path):
     assert any("new.py" in paths for paths in seen)
 
 
+@pytest.mark.timeout(10)
+def test_ignored_folders_are_not_reported_by_watch(tmp_path: pathlib.Path):
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / "builddir" / "meson-info").mkdir(parents=True)
+    (tmp_path / "builddir" / "meson-info" / "intro.json").write_text("{}")
+    workspace = Workspace(tmp_path)
+    seen: list[set[str]] = []
+    workspace.observe(seen.append)
+    workspace.watch()
+    try:
+        deadline = time.monotonic() + 8
+        while (
+            not any("keep.py" in paths for paths in seen)
+            and time.monotonic() < deadline
+        ):
+            (tmp_path / ".venv" / "x.py").write_text("x")
+            (tmp_path / "builddir" / "out.o").write_text("o")
+            (tmp_path / "keep.py").write_text("k")
+            time.sleep(0.1)
+    finally:
+        workspace.stop()
+
+    assert any("keep.py" in paths for paths in seen)
+    assert not any(
+        path.startswith((".venv/", "builddir/")) for paths in seen for path in paths
+    )
+
+
+@pytest.mark.timeout(10)
+def test_a_raising_observer_does_not_stop_the_watcher(tmp_path: pathlib.Path):
+    workspace = Workspace(tmp_path)
+    seen: list[set[str]] = []
+
+    def explode(paths: set[str]) -> None:
+        raise RuntimeError("boom")
+
+    workspace.observe(explode)
+    workspace.observe(seen.append)
+    workspace.watch()
+    try:
+        deadline = time.monotonic() + 4
+        while (
+            not any("new.py" in paths for paths in seen) and time.monotonic() < deadline
+        ):
+            (tmp_path / "new.py").write_text("x = 1")
+            time.sleep(0.1)
+    finally:
+        workspace.stop()
+
+    assert any("new.py" in paths for paths in seen)
+
+
+def test_watch_twice_keeps_one_thread(tmp_path: pathlib.Path):
+    workspace = Workspace(tmp_path)
+    workspace.watch()
+    try:
+        thread = workspace._thread
+        workspace.watch()
+        assert workspace._thread is thread
+    finally:
+        workspace.stop()
+
+
 def test_active_build_starts_empty_and_notifies_on_change(tmp_path: pathlib.Path):
     workspace = Workspace(tmp_path)
     seen: list[BuildFolder | None] = []

@@ -1,3 +1,4 @@
+import logging
 import os
 import pathlib
 import threading
@@ -7,6 +8,7 @@ from typing import Protocol
 
 import watchfiles
 
+_LOGGER = logging.getLogger(__name__)
 _SKIPPED = {".git", "__pycache__", ".venv"}
 
 
@@ -28,6 +30,19 @@ def _skipped(folder: pathlib.Path) -> bool:
     return folder.name in _SKIPPED or (folder / "meson-info").is_dir()
 
 
+def _ignored(root: pathlib.Path, path: str) -> bool:
+    try:
+        relative = pathlib.Path(path).resolve().relative_to(root)
+    except ValueError:
+        return True
+    directory = root
+    for part in relative.parts:
+        directory = directory / part
+        if _skipped(directory):
+            return True
+    return False
+
+
 def _tree(root: pathlib.Path) -> list[str]:
     found = []
     for directory, folders, names in os.walk(root):
@@ -39,7 +54,7 @@ def _tree(root: pathlib.Path) -> list[str]:
 
 class Workspace:
     def __init__(self, root: pathlib.Path):
-        self.root = pathlib.Path(root)
+        self.root = pathlib.Path(root).resolve()
         self.build_systems: list[BuildSystem] = []
         self.active_build: BuildFolder | None = None
         self._observers: list[Callable[[set[str]], None]] = []
@@ -51,6 +66,8 @@ class Workspace:
         return _tree(self.root)
 
     def watch(self) -> None:
+        if self._thread is not None:
+            return
         self._stop.clear()
         self._thread = threading.Thread(target=self._watch, daemon=True)
         self._thread.start()
@@ -73,10 +90,18 @@ class Workspace:
         self._build_observers.append(callback)
 
     def _watch(self) -> None:
-        for changes in watchfiles.watch(self.root, stop_event=self._stop):
+        changes = watchfiles.watch(
+            self.root,
+            watch_filter=lambda _, path: not _ignored(self.root, path),
+            stop_event=self._stop,
+        )
+        for batch in changes:
             paths = {
                 pathlib.Path(path).relative_to(self.root).as_posix()
-                for _, path in changes
+                for _, path in batch
             }
             for callback in list(self._observers):
-                callback(paths)
+                try:
+                    callback(paths)
+                except Exception:
+                    _LOGGER.exception("workspace observer failed")
