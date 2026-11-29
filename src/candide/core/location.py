@@ -1,0 +1,39 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Position:
+    line: int
+    character: int
+
+
+@dataclass(frozen=True)
+class Range:
+    start: Position
+    end: Position
+
+
+@dataclass(frozen=True)
+class Location:
+    path: str
+    range: Range
+
+
+def utf16_to_byte(line_text: str, character: int) -> int:
+    byte = units = 0
+    for char in line_text:
+        if units >= character:
+            break
+        units += 2 if ord(char) > 0xFFFF else 1
+        byte += len(char.encode())
+    return byte
+
+
+def byte_to_utf16(line_text: str, byte: int) -> int:
+    consumed = units = 0
+    for char in line_text:
+        if consumed >= byte:
+            break
+        consumed += len(char.encode())
+        units += 2 if ord(char) > 0xFFFF else 1
+    return units

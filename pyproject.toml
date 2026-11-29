@@ -11,10 +11,20 @@ license = "MIT"
 requires-python = ">=3.11"
 authors = [{ name = "Alexis Jeandet" }]
 # PRISM's Python package: published as prism-gui, imported as `prism`.
-dependencies = ["prism-gui>=0.1.0"]
+dependencies = [
+  "prism-gui>=0.1.0",
+  "duckdb>=2",
+  "pydantic>=2",
+  "pygls>=2",
+  "lsprotocol",
+  "basedpyright",
+  "mcp>=2",
+  "ipython>=9",
+  "watchfiles>=1",
+]
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "pytest-timeout"]
 
 [project.scripts]
 candide = "candide.__main__:main"
