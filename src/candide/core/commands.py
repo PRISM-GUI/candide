@@ -34,7 +34,11 @@ def _arguments_model(name: str, function: Callable) -> type[pydantic.BaseModel]:
             ... if parameter.default is inspect.Parameter.empty else parameter.default
         )
         fields[parameter.name] = (annotation, default)
-    return pydantic.create_model(f"{name}_arguments", **fields)
+    return pydantic.create_model(
+        f"{name}_arguments",
+        __config__=pydantic.ConfigDict(extra="forbid"),
+        **fields,
+    )
 
 
 class Commands:

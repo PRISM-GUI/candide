@@ -27,6 +27,18 @@ def test_bad_arguments_raise_a_validation_error():
         commands.run("demo.add", a="x")
 
 
+def test_a_misspelled_argument_is_refused():
+    commands = Commands()
+
+    @commands.command("demo.add")
+    def add(a: int, b: int = 1) -> int:
+        """Adds."""
+        return a + b
+
+    with pytest.raises(pydantic.ValidationError):
+        commands.run("demo.add", a=2, typo=5)
+
+
 def test_list_gives_name_doc_mutating_and_schema():
     commands = Commands()
 
