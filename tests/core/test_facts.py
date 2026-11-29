@@ -1,0 +1,101 @@
+import pytest
+
+from candide.core.facts import Fact, Facts
+from candide.core.location import Location, Position, Range
+
+
+def location(path="a.py", line=0, char=0):
+    return Location(path, Range(Position(line, char), Position(line, char + 1)))
+
+
+def fact(
+    source="lsp",
+    path="a.py",
+    kind="diagnostic",
+    version=None,
+    message="",
+    value=None,
+    data=None,
+):
+    return Fact(kind, location(path), source, version, message, value, data)
+
+
+def test_replace_swaps_one_sources_facts_for_one_file():
+    facts = Facts(None)
+    facts.replace("lsp", "a.py", [fact(source="lsp", message="old")])
+    facts.replace("git", "a.py", [fact(source="git", message="blame")])
+    facts.replace("lsp", "b.py", [fact(source="lsp", path="b.py")])
+
+    facts.replace("lsp", "a.py", [fact(source="lsp", message="new")])
+
+    assert {(f.source, f.message) for f in facts.of("a.py")} == {
+        ("git", "blame"),
+        ("lsp", "new"),
+    }
+    assert [f.kind for f in facts.of("b.py")] == ["diagnostic"]
+
+
+def test_facts_keep_their_version():
+    facts = Facts(None)
+    facts.replace("lsp", "a.py", [fact(version=7)])
+
+    assert facts.of("a.py")[0].version == 7
+
+
+def test_query_returns_rows_as_dicts():
+    facts = Facts(None)
+    facts.replace("lsp", "a.py", [fact(), fact(message="second")])
+
+    assert facts.query("select count(*) as n from facts") == [{"n": 2}]
+
+
+def test_query_refuses_writes():
+    facts = Facts(None)
+    facts.replace("lsp", "a.py", [fact()])
+
+    with pytest.raises(PermissionError):
+        facts.query("DROP TABLE facts")
+    assert facts.of("a.py")
+
+
+def test_a_file_database_also_refuses_writes(tmp_path):
+    facts = Facts(tmp_path / "f.duckdb")
+    facts.replace("lsp", "a.py", [fact()])
+
+    with pytest.raises(PermissionError):
+        facts.query("delete from facts")
+    assert facts.of("a.py")
+
+
+def test_observers_hear_the_changed_path():
+    facts = Facts(None)
+    seen = []
+    unsubscribe = facts.observe(seen.append)
+
+    facts.replace("lsp", "a.py", [fact()])
+    assert seen == ["a.py"]
+
+    unsubscribe()
+    facts.replace("lsp", "b.py", [fact(path="b.py")])
+    assert seen == ["a.py"]
+
+
+def test_facts_survive_a_reopen(tmp_path):
+    database = tmp_path / "f.duckdb"
+    facts = Facts(database)
+    facts.replace("lsp", "a.py", [fact(version=3, message="still here")])
+    facts.close()
+
+    reopened = Facts(database)
+
+    assert [(f.version, f.message) for f in reopened.of("a.py")] == [(3, "still here")]
+    reopened.close()
+
+
+def test_query_can_be_taken_as_a_dataframe():
+    facts = Facts(None)
+    facts.replace("lsp", "a.py", [fact(value=1.5)])
+
+    frame = facts.to_pandas("select value from facts")
+
+    assert frame["value"].tolist() == [1.5]
