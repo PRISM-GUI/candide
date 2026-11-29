@@ -10,9 +10,8 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 authors = [{ name = "Alexis Jeandet" }]
-# PRISM's Python package is not on PyPI yet, and the name "prism" there belongs to another
-# project: it is installed from a PRISM build for now (README.md, "Run it").
-dependencies = []
+# PRISM's Python package: published as prism-gui, imported as `prism`.
+dependencies = ["prism-gui>=0.1.0"]
 
 [project.optional-dependencies]
 test = ["pytest"]

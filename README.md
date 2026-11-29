@@ -29,14 +29,14 @@ saves it.
 
 ## Run it
 
-PRISM's Python package is not on PyPI yet. Build PRISM (see its README), then:
-
 ```sh
-pip install -e .
-PYTHONPATH=/path/to/PRISM/builddir/python candide hello.py
+pip install candide      # or: uv tool install candide
+candide hello.py
 ```
 
-Tests: `PYTHONPATH=/path/to/PRISM/builddir/python python -m pytest`.
+PRISM comes as a dependency (`prism-gui` on PyPI, wheels for Linux and macOS). To work on Candide
+against a local PRISM build instead: `pip install -e . --no-deps`, then run with
+`PYTHONPATH=/path/to/PRISM/builddir/python`. Tests: `python -m pytest`.
 
 ## License
 
