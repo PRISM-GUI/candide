@@ -1,6 +1,6 @@
 # Candide architecture: a small core that features plug into
 
-Status: draft, 2026-11-30. Decided with the user in conversation; points marked *(Claude's call)*
+Status: approved by the user, 2026-11-30. Decided with the user in conversation; points marked *(Claude's call)*
 were filled in by Claude and are open to correction.
 
 ## Intent
@@ -199,7 +199,9 @@ directly.
   schema for facts (one table with a kind column, or a table per kind).
 - How views subscribe to facts and the code model (PRISM observers are the natural fit).
 - The order of the first features. The design is the frame; the first plan should prove it with a
-  thin slice: the Meson plugin, one language (Python), one fact kind (coverage or diagnostics) shown
-  as gutter marks, one command reachable from the palette, the kernel and MCP. *(Claude's call: in
+  thin slice: the Meson plugin, one language (Python), one fact kind shown as gutter marks, one
+  command reachable from the palette, the kernel and MCP. **The user wants LSP early, to use Candide
+  for real soon:** the slice's language provider is a language server client, its fact kind is the
+  server's diagnostics, and go-to-definition, hover and completion follow right after. *(Claude's call: in
   that slice, Documents are plain PRISM documents behind the Documents interface; binding them to
   ycpp, and the agent-fork review, come in a later plan, once PRISM's binding has the CRDT.)*
