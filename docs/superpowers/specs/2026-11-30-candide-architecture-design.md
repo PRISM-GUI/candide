@@ -87,8 +87,10 @@ like PRISM, ycpp and SciQLopPlots.
 4. **Facts.** Data attached to code locations: a diagnostic, a coverage hit count, a profile cost,
    the assembly of a line, a test result. Stored in **DuckDB**: one embedded database, SQL to query,
    pandas in one call, persisted to a file per workspace so facts survive a restart.
-5. **Panels.** The places a view can show up: docked panels, and marks in the editor (gutter
-   numbers, colours, inline notes). Built on PRISM's docking and its text decorations.
+5. **Panels.** The places a view can show up: **dock panels** (the user asked for docks: every panel,
+   the editor included, is a PRISM dock panel the user moves, tabs and splits; the layout is saved
+   per workspace), and marks in the editor (gutter numbers, colours, inline notes). Built on PRISM's
+   `vb.dock` with a `dock_layout` field, and its text decorations.
 
 Plus the **command registry**: every action a plugin offers is a typed Python function (pydantic
 models for arguments and results), registered once and exposed three ways:
