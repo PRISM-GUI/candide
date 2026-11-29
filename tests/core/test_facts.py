@@ -1,3 +1,4 @@
+import duckdb
 import pytest
 
 from candide.core.facts import Fact, Facts
@@ -67,6 +68,20 @@ def test_a_file_database_also_refuses_writes(tmp_path):
     assert facts.of("a.py")
 
 
+def test_query_cannot_read_a_file():
+    facts = Facts(None)
+
+    with pytest.raises(duckdb.PermissionException):
+        facts.query("select * from read_text('/etc/hostname')")
+
+
+def test_query_cannot_list_a_directory():
+    facts = Facts(None)
+
+    with pytest.raises(duckdb.PermissionException):
+        facts.query("select * from glob('/etc/*')")
+
+
 def test_observers_hear_the_changed_path():
     facts = Facts(None)
     seen = []
@@ -89,6 +104,8 @@ def test_facts_survive_a_reopen(tmp_path):
     reopened = Facts(database)
 
     assert [(f.version, f.message) for f in reopened.of("a.py")] == [(3, "still here")]
+    with pytest.raises(duckdb.PermissionException):
+        reopened.query("select * from read_text('/etc/hostname')")
     reopened.close()
 
 

@@ -88,6 +88,8 @@ def _fact(row: tuple) -> Fact:
 class Facts:
     def __init__(self, path: pathlib.Path | None):
         self._connection = duckdb.connect(str(path) if path is not None else ":memory:")
+        self._connection.execute("set enable_external_access = false")
+        self._connection.execute("set lock_configuration = true")
         self._connection.execute(_SCHEMA)
         self._observers: list[Callable[[str], None]] = []
 
