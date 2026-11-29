@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import inspect
+import threading
+import time
+from typing import Any
+
+import uvicorn
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from candide.core.core import Core
+
+_TYPES = {
+    "integer": int,
+    "number": float,
+    "string": str,
+    "boolean": bool,
+    "array": list,
+    "object": dict,
+}
+
+_RUNNING: dict[str, tuple[uvicorn.Server, threading.Thread]] = {}
+
+
+def start_mcp(core: Core, port: int = 0) -> str:
+    server = MCPServer("candide")
+    for info in core.commands.list():
+        server.add_tool(
+            _tool(core, info),
+            name=info.name,
+            description=info.doc,
+            structured_output=False,
+        )
+    app = server.streamable_http_app(host="127.0.0.1")
+    running = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    )
+    thread = threading.Thread(target=running.run, name="candide-mcp", daemon=True)
+    thread.start()
+    _wait_until_started(running, thread)
+    address = running.servers[0].sockets[0].getsockname()
+    url = f"http://127.0.0.1:{address[1]}/mcp"
+    _RUNNING[url] = (running, thread)
+    return url
+
+
+def stop_mcp(url: str) -> None:
+    running, thread = _RUNNING.pop(url)
+    running.should_exit = True
+    thread.join(10)
+
+
+def _wait_until_started(server: uvicorn.Server, thread: threading.Thread) -> None:
+    deadline = time.monotonic() + 10
+    while not server.started:
+        if not thread.is_alive() or time.monotonic() > deadline:
+            raise RuntimeError("the MCP server did not start")
+        time.sleep(0.01)
+
+
+def _tool(core: Core, info):
+    def call(**arguments: Any):
+        if info.mutating:
+            return "refused: needs the user's approval"
+        try:
+            return core.commands.run(info.name, **arguments)
+        except PermissionError as error:
+            raise ToolError(str(error)) from error
+
+    call.__signature__ = _signature(info.schema)
+    return call
+
+
+def _signature(schema: dict) -> inspect.Signature:
+    required = set(schema.get("required", ()))
+    parameters = [
+        inspect.Parameter(
+            name,
+            inspect.Parameter.KEYWORD_ONLY,
+            annotation=_TYPES.get(field.get("type"), Any),
+            default=inspect.Parameter.empty
+            if name in required
+            else field.get("default"),
+        )
+        for name, field in schema.get("properties", {}).items()
+    ]
+    return inspect.Signature(parameters)
