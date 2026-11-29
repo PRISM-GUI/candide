@@ -18,6 +18,9 @@ The book ends with "we must tend our garden": your code is your garden.
   [ycpp](https://github.com/PRISM-GUI/ycpp), PRISM's Yjs-compatible CRDT. Its edits show as
   tracked changes you accept or reject, and you both keep typing meanwhile.
 - **Co-editing.** People join the same document over the same protocol, and any Yjs client can too.
+- **Desktop and browser.** The same app runs natively and in a web page through Pyodide. Every
+  integration (language servers, git, agents) sits behind a small interface with a desktop and a
+  browser version; peers meet over the network either way.
 - **Useful features, kept simple.** Python decides what happens; PRISM's C++ does the heavy work
   (the text buffer, layout, drawing, merging). Language servers, git, tree-sitter and AI SDKs come
   from Python packages instead of being rewritten.
