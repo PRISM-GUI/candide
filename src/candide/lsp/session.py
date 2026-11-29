@@ -30,15 +30,22 @@ class Diagnostic:
 
 
 class _Client(LanguageClient):
-    def __init__(self, session: LspSession):
+    def __init__(self, session: LspSession, generation: int):
         super().__init__("candide", "0.1")
         self.session = session
+        self.generation = generation
 
     async def server_exit(self, server: asyncio.subprocess.Process):
         self.session._server_exited(server)
 
 
 class LspSession:
+    """A language server session.
+
+    Callbacks run on the session's loop thread; do not call back into the
+    session from them.
+    """
+
     def __init__(
         self,
         command: list[str],
@@ -55,10 +62,16 @@ class LspSession:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._client: _Client | None = None
+        self._connecting: _Client | None = None
         self._started = threading.Event()
         self._lock = threading.Lock()
+        self._connect_future: concurrent.futures.Future | None = None
         self._status_reported = False
         self._stopping = False
+        self._generation = 0
+        self._documents: dict[str, tuple[str, str, int]] = {}
+        self._documents_lock = threading.Lock()
+        self._sent_to: dict[str, int] = {}
 
     def start(self) -> None:
         self._start_loop()
@@ -72,8 +85,12 @@ class LspSession:
                 asyncio.run_coroutine_threadsafe(self._shutdown(), loop).result(10)
             except Exception:
                 _LOGGER.exception("language server did not shut down cleanly")
+        future = self._connect_future
+        if future is not None:
+            future.cancel()
+        if self._loop is not None and not self._loop.is_closed():
             try:
-                loop.call_soon_threadsafe(loop.stop)
+                self._loop.call_soon_threadsafe(self._loop.stop)
             except RuntimeError:
                 pass
         if self._thread is not None:
@@ -84,19 +101,14 @@ class LspSession:
         self._stopping = False
 
     def open(self, path: str, language: str, text: str, version: int) -> None:
+        self._remember(path, language, text, version)
         self._connect_if_needed()
-        uri = self._uri(path)
-        self._notify(
-            lambda client: client.text_document_did_open(
-                types.DidOpenTextDocumentParams(
-                    text_document=types.TextDocumentItem(
-                        uri=uri, language_id=language, version=version, text=text
-                    )
-                )
-            )
-        )
+        client = self._client
+        if client is not None:
+            self._send_open(client, path, language, text, version)
 
     def change(self, path: str, text: str, version: int) -> None:
+        self._remember_text(path, text, version)
         uri = self._uri(path)
         self._notify(
             lambda client: client.text_document_did_change(
@@ -110,6 +122,9 @@ class LspSession:
         )
 
     def close(self, path: str) -> None:
+        with self._documents_lock:
+            self._documents.pop(path, None)
+            self._sent_to.pop(path, None)
         uri = self._uri(path)
         self._notify(
             lambda client: client.text_document_did_close(
@@ -188,14 +203,19 @@ class LspSession:
             if self._client is not None:
                 return
             future = asyncio.run_coroutine_threadsafe(self._connect(), loop)
+            self._connect_future = future
             future.result(30)
         except Exception:
-            _LOGGER.exception("language server did not start")
+            if not self._stopping:
+                _LOGGER.exception("language server did not start")
         finally:
+            self._connect_future = None
             self._lock.release()
 
     async def _connect(self) -> None:
-        client = _Client(self)
+        self._generation += 1
+        client = _Client(self, self._generation)
+        self._connecting = client
 
         def diagnostics(params):
             self._diagnostics(params)
@@ -209,11 +229,53 @@ class LspSession:
             await client.start_io(*self._command)
             await client.initialize_async(self._initialize_params())
             client.initialized(types.InitializedParams())
+            if self._stopping:
+                await self._discard(client)
+                return
         except Exception as error:
             await self._discard(client)
             self._report_unavailable(error)
             return
+        finally:
+            if self._connecting is client:
+                self._connecting = None
         self._client = client
+        self._status_reported = False
+        self._send_every_open(client)
+
+    def _remember(self, path: str, language: str, text: str, version: int) -> None:
+        with self._documents_lock:
+            self._documents[path] = (language, text, version)
+
+    def _remember_text(self, path: str, text: str, version: int) -> None:
+        with self._documents_lock:
+            language, _, _ = self._documents.get(path, ("", "", 0))
+            self._documents[path] = (language, text, version)
+
+    def _send_every_open(self, client: _Client) -> None:
+        with self._documents_lock:
+            documents = list(self._documents.items())
+        for path, (language, text, version) in documents:
+            self._send_open(client, path, language, text, version)
+
+    def _send_open(
+        self, client: _Client, path: str, language: str, text: str, version: int
+    ) -> None:
+        with self._documents_lock:
+            if self._sent_to.get(path) == client.generation:
+                return
+            self._sent_to[path] = client.generation
+        uri = self._uri(path)
+        self._deliver(
+            client,
+            lambda opened: opened.text_document_did_open(
+                types.DidOpenTextDocumentParams(
+                    text_document=types.TextDocumentItem(
+                        uri=uri, language_id=language, version=version, text=text
+                    )
+                )
+            ),
+        )
 
     def _initialize_params(self) -> types.InitializeParams:
         root_uri = pathlib.Path(self._root).as_uri()
@@ -249,8 +311,18 @@ class LspSession:
             ],
         )
 
-    def _configuration(self, params: types.ConfigurationParams) -> list[dict]:
-        return [dict(self._settings) for _ in params.items]
+    def _configuration(self, params: types.ConfigurationParams) -> list:
+        return [self._section(item.section) for item in params.items]
+
+    def _section(self, section: str | None):
+        if section is None:
+            return dict(self._settings)
+        value = self._settings
+        for part in section.split("."):
+            if not isinstance(value, dict) or part not in value:
+                return None
+            value = value[part]
+        return value
 
     def _diagnostics(self, params: types.PublishDiagnosticsParams) -> None:
         path = self._path(params.uri)
@@ -269,7 +341,7 @@ class LspSession:
             self._report_unavailable(f"server exited with code {server.returncode}")
 
     def _report_unavailable(self, reason: object) -> None:
-        if self._status_reported:
+        if self._status_reported or self._stopping:
             return
         self._status_reported = True
         message = f"python language server unavailable: {reason}"
@@ -291,6 +363,9 @@ class LspSession:
                 pass
 
     async def _shutdown(self) -> None:
+        connecting, self._connecting = self._connecting, None
+        if connecting is not None:
+            await self._discard(connecting)
         client, self._client = self._client, None
         if client is None:
             return
@@ -324,8 +399,18 @@ class LspSession:
 
     def _notify(self, action: Callable[[_Client], None]) -> None:
         client = self._client
+        if client is not None:
+            self._deliver(client, action)
+
+    def _deliver(self, client: _Client, action: Callable[[_Client], None]) -> None:
+        if threading.current_thread() is self._thread:
+            try:
+                action(client)
+            except Exception:
+                _LOGGER.exception("language server notification failed")
+            return
         loop = self._loop
-        if client is None or loop is None:
+        if loop is None or loop.is_closed():
             return
 
         async def send() -> None:
@@ -399,8 +484,12 @@ def _hover_text(hover: types.Hover) -> str:
     for item in contents:
         if isinstance(item, types.MarkupContent):
             parts.append(item.value)
+        elif isinstance(item, str):
+            parts.append(item)
+        elif isinstance(item, str):
+            parts.append(item)
         else:
-            parts.append(item if isinstance(item, str) else str(item))
+            parts.append(str(getattr(item, "value", item)))
     return "\n".join(parts)
 
 

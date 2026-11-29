@@ -1,14 +1,72 @@
+import os
 import pathlib
 import shutil
 import sys
+import threading
 import time
 
 import pytest
+from lsprotocol import types
 
 from candide.core.location import Location, Position, Range
-from candide.lsp.session import LspSession
+from candide.lsp.session import LspSession, _hover_text
 
 CONTENT = 'x: int = "a"\ndef f():\n    return 1\nf()\n'
+
+FAKE_SERVER = """
+import json
+import sys
+
+log = sys.argv[1]
+stream = sys.stdin.buffer
+
+
+def read_message():
+    length = None
+    while True:
+        line = stream.readline()
+        if not line:
+            return None
+        line = line.strip()
+        if not line:
+            break
+        if line.lower().startswith(b"content-length:"):
+            length = int(line.split(b":", 1)[1])
+    if length is None:
+        return None
+    return json.loads(stream.read(length))
+
+
+def send(message):
+    body = json.dumps(message).encode("utf-8")
+    sys.stdout.buffer.write(
+        b"Content-Length: " + str(len(body)).encode() + b"\\r\\n\\r\\n" + body
+    )
+    sys.stdout.buffer.flush()
+
+
+while True:
+    message = read_message()
+    if message is None:
+        break
+    method = message.get("method")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}}})
+    elif method == "textDocument/didOpen":
+        with open(log, "a", encoding="utf-8") as opened:
+            opened.write(message["params"]["textDocument"]["uri"] + "\\n")
+        sys.exit(0)
+"""
+
+HANGING_SERVER = """
+import os
+import sys
+import time
+
+with open(sys.argv[1], "w", encoding="utf-8") as pid_file:
+    pid_file.write(str(os.getpid()))
+time.sleep(60)
+"""
 
 
 def _langserver() -> list[str]:
@@ -52,6 +110,14 @@ def session(project):
     server.start()
     yield server, diagnostics, statuses
     server.stop()
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 @pytest.mark.timeout(60)
@@ -112,6 +178,93 @@ def test_completions_include_a_local_name(session):
 
 
 @pytest.mark.timeout(60)
+def test_settings_reach_the_server_under_their_section(project):
+    diagnostics = []
+    settings = {
+        "basedpyright": {"analysis": {"typeCheckingMode": "off"}},
+        "python": {"analysis": {"typeCheckingMode": "off"}},
+    }
+    server = LspSession(
+        _langserver(),
+        project,
+        settings,
+        lambda path, version, items: diagnostics.append((path, version, items)),
+        lambda status: None,
+    )
+    try:
+        server.start()
+        server.open("a.py", "python", CONTENT, 0)
+
+        published = _wait(
+            lambda: next((entry for entry in diagnostics if entry[0] == "a.py"), None)
+        )
+
+        assert published is not None, diagnostics
+        time.sleep(0.5)
+        assert not any(
+            item.severity == "error" for _, _, items in diagnostics for item in items
+        ), diagnostics
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(60)
+def test_a_restart_reports_each_outage_and_replays_the_open_document(project):
+    script = project / "fake_server.py"
+    script.write_text(FAKE_SERVER)
+    log = project / "opened.log"
+    statuses = []
+    server = LspSession(
+        [sys.executable, str(script), str(log)],
+        project,
+        {},
+        lambda *args: None,
+        statuses.append,
+    )
+    try:
+        server.start()
+        server.open("a.py", "python", CONTENT, 0)
+        assert _wait(lambda: len(statuses) == 1), statuses
+        assert _wait(lambda: log.exists() and len(log.read_text().splitlines()) == 1)
+
+        (project / "b.py").write_text("b = 2\n")
+        server.open("b.py", "python", "b = 2\n", 0)
+
+        assert _wait(lambda: len(statuses) == 2), statuses
+        assert _wait(lambda: len(log.read_text().splitlines()) == 2), log.read_text()
+        lines = log.read_text().splitlines()
+        assert lines[1].endswith("/a.py")
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_stop_during_a_connect_kills_the_server(project):
+    script = project / "hanging_server.py"
+    script.write_text(HANGING_SERVER)
+    pid_file = project / "server.pid"
+    server = LspSession(
+        [sys.executable, str(script), str(pid_file)],
+        project,
+        {},
+        lambda *args: None,
+        lambda status: None,
+    )
+    worker = threading.Thread(target=server.start, daemon=True)
+    worker.start()
+    try:
+        assert _wait(lambda: pid_file.exists()), "server never started"
+        pid = int(pid_file.read_text())
+
+        server.stop()
+
+        assert _wait(lambda: not worker.is_alive()), "start() still blocked"
+        assert _wait(lambda: not _alive(pid)), "server process survived"
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(60)
 def test_a_missing_server_reports_once_and_answers_empty(project):
     statuses = []
     server = LspSession(
@@ -132,3 +285,11 @@ def test_a_missing_server_reports_once_and_answers_empty(project):
         assert statuses[0].startswith("python language server unavailable:")
     finally:
         server.stop()
+
+
+def test_hover_marked_string_returns_its_code():
+    hover = types.Hover(
+        contents=[types.MarkedStringWithLanguage(value="def f()", language="python")]
+    )
+
+    assert _hover_text(hover) == "def f()"
