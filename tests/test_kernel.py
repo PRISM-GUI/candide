@@ -1,0 +1,81 @@
+import threading
+import time
+
+import pytest
+
+from candide.core.code_model import CodeModel
+from candide.core.commands import Commands
+from candide.core.core import Core
+from candide.core.documents import Documents
+from candide.core.facts import Facts
+from candide.core.languages import Languages
+from candide.core.panels import Panels
+from candide.core.workspace import Workspace
+from candide.kernel import Kernel
+
+
+def _core(tmp_path):
+    workspace = Workspace(tmp_path)
+    languages = Languages.load_builtin()
+    documents = Documents(languages, workspace=workspace)
+    return Core(
+        workspace,
+        documents,
+        CodeModel(documents),
+        Facts(None),
+        Panels(),
+        Commands(),
+        languages,
+    )
+
+
+@pytest.fixture
+def kernel(tmp_path):
+    core = _core(tmp_path)
+    core.commands.command("demo.add")(lambda a, b=1: a + b)
+    instance = Kernel(core)
+    instance.start()
+    yield instance
+    instance.stop()
+
+
+@pytest.mark.timeout(30)
+def test_a_cell_runs_a_command(kernel):
+    assert kernel.execute("run('demo.add', a=2)").result == "3"
+
+
+@pytest.mark.timeout(30)
+def test_output_is_captured(kernel):
+    assert kernel.execute("print('hi')").stdout == "hi\n"
+
+
+@pytest.mark.timeout(30)
+def test_an_error_is_reported_not_raised(kernel):
+    cell = kernel.execute("1/0")
+
+    assert cell.error is not None
+    assert "ZeroDivisionError" in cell.error
+
+
+@pytest.mark.timeout(30)
+def test_interrupt_stops_a_long_cell(kernel):
+    outcomes = []
+    worker = threading.Thread(
+        target=lambda: outcomes.append(kernel.execute("while True: pass")),
+        daemon=True,
+    )
+    worker.start()
+    time.sleep(0.5)
+
+    started = time.monotonic()
+    kernel.interrupt()
+    worker.join(2)
+
+    assert time.monotonic() - started < 2
+    assert not worker.is_alive()
+    assert kernel.execute("1+1").result == "2"
+
+
+@pytest.mark.timeout(30)
+def test_completion_offers_core(kernel):
+    assert "core" in kernel.complete("co", 2)
