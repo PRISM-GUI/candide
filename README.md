@@ -1,0 +1,43 @@
+# Candide
+
+A code editor built on [PRISM](https://github.com/PRISM-GUI/PRISM), where AI agents edit alongside
+you as peers.
+
+> *Il faut cultiver notre jardin.* -- Voltaire, *Candide*
+
+## The name
+
+The IDE is in the word: cand-IDE. In Voltaire's novel, Candide is the optimist who is taught that
+all is for the best in the best of all possible worlds. An AI agent reporting that everything went
+well is that kind of optimism, so Candide shows you exactly what the agent changed, and you decide.
+The book ends with "we must tend our garden": your code is your garden.
+
+## What it aims to be
+
+- **Agents are peers.** An agent edits the same shared document as you, through
+  [ycpp](https://github.com/PRISM-GUI/ycpp), PRISM's Yjs-compatible CRDT. Its edits show as
+  tracked changes you accept or reject, and you both keep typing meanwhile.
+- **Co-editing.** People join the same document over the same protocol, and any Yjs client can too.
+- **Useful features, kept simple.** Python decides what happens; PRISM's C++ does the heavy work
+  (the text buffer, layout, drawing, merging). Language servers, git, tree-sitter and AI SDKs come
+  from Python packages instead of being rewritten.
+
+## Status
+
+A first window: `candide FILE` opens one file in a code editor with syntax highlighting, and Ctrl+S
+saves it.
+
+## Run it
+
+PRISM's Python package is not on PyPI yet. Build PRISM (see its README), then:
+
+```sh
+pip install -e .
+PYTHONPATH=/path/to/PRISM/builddir/python candide hello.py
+```
+
+Tests: `PYTHONPATH=/path/to/PRISM/builddir/python python -m pytest`.
+
+## License
+
+MIT

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "candide"
+dynamic = ["version"]
+description = "A code editor built on PRISM, where AI agents edit alongside you as peers."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Alexis Jeandet" }]
+# PRISM's Python package is not on PyPI yet, and the name "prism" there belongs to another
+# project: it is installed from a PRISM build for now (README.md, "Run it").
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+candide = "candide.__main__:main"
+
+[project.urls]
+Repository = "https://github.com/PRISM-GUI/candide"
+
+[tool.hatch.version]
+path = "src/candide/__init__.py"
