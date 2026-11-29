@@ -13,7 +13,7 @@ consume PRISM APIs listed under "Needs from PRISM", built in a separate PRISM pl
 
 **Tech Stack:** Python >= 3.11, PRISM (`prism-gui`, `import prism`), duckdb, pydantic 2, pygls 2
 (its `LanguageClient`) with lsprotocol, basedpyright (the Python language server), mcp (FastMCP,
-streamable HTTP), ipykernel + jupyter_client, watchfiles, pytest.
+streamable HTTP), IPython (an in-process shell on its own thread, JupyQt's pattern), watchfiles, pytest.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-candide-architecture-design.md`
 
@@ -41,7 +41,7 @@ streamable HTTP), ipykernel + jupyter_client, watchfiles, pytest.
 ### Task 1: Package skeleton, locations and position conversion
 
 **Files:**
-- Modify: `pyproject.toml` (dependencies: `duckdb>=2`, `pydantic>=2`, `pygls>=2`, `lsprotocol`, `basedpyright`, `mcp>=2`, `ipykernel>=7`, `jupyter_client>=8`, `watchfiles>=1`; test extra: `pytest`, `pytest-timeout`)
+- Modify: `pyproject.toml` (dependencies: `duckdb>=2`, `pydantic>=2`, `pygls>=2`, `lsprotocol`, `basedpyright`, `mcp>=2`, `ipython>=9`, `watchfiles>=1`; test extra: `pytest`, `pytest-timeout`)
 - Create: `src/candide/core/__init__.py`, `src/candide/core/location.py`
 - Test: `tests/core/test_location.py`
 
@@ -221,17 +221,22 @@ def test_a_missing_server_reports_once_and_answers_empty(): ...  # command ["no-
 
 ### Task 10: The kernel
 
+The pattern JupyQt proved in SciQLop (https://github.com/SciQLop/jupyqt, `src/jupyqt/kernel/thread.py`
+and `shell.py`): no ipykernel, no ZMQ. An `InteractiveShell` subclass lives on its own thread with an
+asyncio loop; everything reaches it through that thread; an interrupt is an async exception raised
+in the thread with `ctypes.pythonapi.PyThreadState_SetAsyncExc`. Read those two files first and
+follow them. (jupyqt itself requires PySide6, so Candide copies the pattern instead of depending on it.)
+
 **Files:**
 - Create: `src/candide/kernel.py`
-- Test: `tests/test_kernel.py` (timeout 60)
+- Test: `tests/test_kernel.py` (timeout 30)
 
 **Interfaces:**
 - Consumes: `Core`.
-- Produces: `start_kernel(core: Core) -> pathlib.Path` (an IPython kernel in-process on its own thread and asyncio loop, `IPKernelApp` with signal handling disabled; its namespace holds `core` and `run = core.commands.run`; returns the connection file, so `jupyter console --existing <file>` attaches).
+- Produces: `class Kernel` with `__init__(self, core: Core)` (creates the shell on the calling thread, so magics and completers register there, with `core` and `run = core.commands.run` in its namespace; `enable_gui` is a no-op), `start(self)`, `stop(self)`, `execute(self, code: str, timeout: float | None = None) -> CellResult` (runs on the kernel thread; `CellResult(stdout: str, stderr: str, result: str | None, error: str | None)`), `complete(self, code: str, cursor: int) -> list[str]`, `interrupt(self)`. The console panel (Task 12) talks to it directly; attaching an outside Jupyter front end is out of this slice.
 
-- [ ] **Step 1: Write the failing test** — `test_a_client_runs_a_command_in_the_kernel`: a `jupyter_client.BlockingKernelClient` on the returned file executes `run("demo.add", a=2)` and reads `3` from the result.
-- [ ] **Step 2: Run it to see it fail.** If `ipykernel` refuses to start off the main thread, stop and report: the fallback (a kernel subprocess that talks to Candide over the MCP server) changes the design.
-- [ ] **Steps 3-5:** implement, pass, commit — `feat(kernel): an in-process IPython kernel with the core in its namespace`
+- [ ] **Step 1: Write the failing tests** — `test_a_cell_runs_a_command` (`execute("run('demo.add', a=2)").result == "3"`), `test_output_is_captured` (`print('hi')` → stdout `"hi\n"`), `test_an_error_is_reported_not_raised` (`1/0` → `error` mentions ZeroDivisionError), `test_interrupt_stops_a_long_cell` (`while True: pass` interrupted within 2 s, then `execute("1+1").result == "2"`), `test_completion_offers_core` (`"co"` → `"core"` among results).
+- [ ] **Steps 2-5:** fail, implement, pass, commit — `feat(kernel): an IPython shell on its own thread, JupyQt's pattern`
 
 ### Task 11: The MCP server
 
@@ -249,12 +254,12 @@ def test_a_missing_server_reports_once_and_answers_empty(): ...  # command ["no-
 ### Task 12: The window (needs PRISM, see below)
 
 **Files:**
-- Modify: `src/candide/app.py`, `src/candide/__main__.py` (`candide [FOLDER]`, default `.`; starts the core, plugins, kernel and MCP server, prints the kernel file and MCP URL)
+- Modify: `src/candide/app.py`, `src/candide/__main__.py` (`candide [FOLDER]`, default `.`; starts the core, plugins, kernel and MCP server, prints the MCP URL)
 - Test: `tests/test_app.py` (headless PRISM; skipped without `prism`)
 
 **Interfaces:**
 - Consumes: everything above, and from PRISM: `tree.on_select`, `doc.set_language`, `doc.set_marks`, `doc.caret`/`doc.set_caret`, `doc.set_completer`, `doc.set_hover`.
-- Produces: a window with the file tree on the left, the editor, a diagnostics list under it, and a command palette (Ctrl+Shift+P: a popup with a text field filtering `Commands.list()`, Enter runs the command; its result in the status line).
+- Produces: a window with the file tree on the left, the editor, a diagnostics list and a console panel (a `Kernel` prompt) under it, and a command palette (Ctrl+Shift+P: a popup with a text field filtering `Commands.list()`, Enter runs the command; its result in the status line).
 
 - [ ] **Step 1: Write the failing tests** — `test_selecting_a_file_opens_it` (simulate `on_select`), `test_diagnostics_become_marks` (a fact for line 0 → `set_marks` received a mark on line 0), `test_go_to_definition_moves_the_caret` (F12), `test_palette_lists_and_runs_a_command`.
 - [ ] **Steps 2-5:** fail, implement, pass, commit — `feat(app): the window: tree, editor with diagnostics, definitions, hover, completion, palette`
