@@ -1,0 +1,68 @@
+import inspect
+from dataclasses import dataclass
+from typing import Any, Callable
+
+import pydantic
+
+
+@dataclass(frozen=True)
+class CommandInfo:
+    name: str
+    doc: str
+    mutating: bool
+    schema: dict
+
+
+@dataclass(frozen=True)
+class _Command:
+    function: Callable
+    model: type[pydantic.BaseModel]
+    info: CommandInfo
+
+
+def _arguments_model(name: str, function: Callable) -> type[pydantic.BaseModel]:
+    fields = {}
+    for parameter in inspect.signature(function).parameters.values():
+        if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+            raise TypeError(f"{name}: *args and **kwargs are not supported")
+        annotation = (
+            Any
+            if parameter.annotation is inspect.Parameter.empty
+            else parameter.annotation
+        )
+        default = (
+            ... if parameter.default is inspect.Parameter.empty else parameter.default
+        )
+        fields[parameter.name] = (annotation, default)
+    return pydantic.create_model(f"{name}_arguments", **fields)
+
+
+class Commands:
+    def __init__(self) -> None:
+        self._commands: dict[str, _Command] = {}
+
+    def command(self, name: str, *, mutating: bool = False) -> Callable:
+        def register(function: Callable) -> Callable:
+            if name in self._commands:
+                raise ValueError(f"command {name!r} is already registered")
+            model = _arguments_model(name, function)
+            self._commands[name] = _Command(
+                function,
+                model,
+                CommandInfo(
+                    name, function.__doc__ or "", mutating, model.model_json_schema()
+                ),
+            )
+            return function
+
+        return register
+
+    def run(self, name: str, **args) -> Any:
+        command = self._commands[name]
+        validated = command.model(**args)
+        return command.function(
+            **{field: getattr(validated, field) for field in command.model.model_fields}
+        )
+
+    def list(self) -> list[CommandInfo]:
+        return [command.info for command in self._commands.values()]
