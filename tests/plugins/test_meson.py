@@ -15,10 +15,11 @@ FIXTURE = pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project"
 
 
 def _core(root):
+    workspace = Workspace(root)
     languages = Languages.load_builtin()
-    documents = Documents(languages)
+    documents = Documents(languages, workspace=workspace)
     return Core(
-        Workspace(root),
+        workspace,
         documents,
         CodeModel(documents),
         Facts(None),

@@ -1,37 +1,79 @@
-import pathlib
+import pytest
 
 from candide.core.documents import Documents
 from candide.core.languages import Languages
+from candide.core.workspace import Workspace
+
+
+def _documents(root):
+    return Documents(Languages.load_builtin(), workspace=Workspace(root))
+
+
+def test_documents_requires_a_workspace():
+    with pytest.raises(TypeError):
+        Documents(Languages.load_builtin())
 
 
 def test_change_bumps_the_version(tmp_path):
     source = tmp_path / "a.py"
     source.write_text("x = 1\n")
-    documents = Documents(Languages.load_builtin())
+    documents = _documents(tmp_path)
 
-    opened = documents.open(str(source))
-    changed = documents.change(str(source), "x = 2\n")
+    opened = documents.open("a.py")
+    changed = documents.change("a.py", "x = 2\n")
 
+    assert opened.path == "a.py"
     assert opened.version == 0
     assert opened.language == "python"
     assert changed.version == 1
     assert changed.text == "x = 2\n"
-    assert documents.get(str(source)) == changed
+    assert documents.get("a.py") == changed
+
+
+def test_open_reads_through_the_workspace_not_the_cwd(tmp_path, monkeypatch):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 1\n")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    documents = _documents(tmp_path)
+
+    assert documents.open("src/a.py").text == "x = 1\n"
+    assert documents.get("src/a.py") is not None
 
 
 def test_observers_hear_open_change_close(tmp_path):
     source = tmp_path / "a.py"
     source.write_text("x = 1\n")
-    documents = Documents(Languages.load_builtin())
+    documents = _documents(tmp_path)
     seen = []
     documents.observe(lambda event, document: seen.append((event, document)))
 
-    documents.open(str(source))
-    documents.change(str(source), "x = 2\n")
-    documents.close(str(source))
+    documents.open("a.py")
+    documents.change("a.py", "x = 2\n")
+    documents.close("a.py")
 
     assert [event for event, _ in seen] == ["open", "change", "close"]
     assert seen[0][1].version == 0
     assert seen[1][1].version == 1
-    assert seen[2][1] is None
-    assert documents.get(str(source)) is None
+    assert seen[2][1].path == "a.py"
+    assert seen[2][1].version == 1
+    assert documents.get("a.py") is None
+
+
+def test_a_raising_observer_does_not_stop_the_others(tmp_path):
+    source = tmp_path / "a.py"
+    source.write_text("x = 1\n")
+    documents = _documents(tmp_path)
+    seen = []
+
+    def explode(event, document):
+        raise RuntimeError("boom")
+
+    documents.observe(explode)
+    documents.observe(lambda event, document: seen.append(event))
+
+    documents.open("a.py")
+
+    assert seen == ["open"]

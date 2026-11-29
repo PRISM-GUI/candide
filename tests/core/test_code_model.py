@@ -2,6 +2,7 @@ from candide.core.code_model import CodeModel, Completion
 from candide.core.documents import Documents
 from candide.core.languages import Languages
 from candide.core.location import Location, Position, Range
+from candide.core.workspace import Workspace
 
 
 class FakeProvider:
@@ -24,9 +25,9 @@ class FakeProvider:
 def _documents(tmp_path):
     source = tmp_path / "a.py"
     source.write_text("x = 1\n")
-    documents = Documents(Languages.load_builtin())
-    documents.open(str(source))
-    return documents, Location(str(source), Range(Position(0, 0), Position(0, 1)))
+    documents = Documents(Languages.load_builtin(), workspace=Workspace(tmp_path))
+    documents.open("a.py")
+    return documents, Location("a.py", Range(Position(0, 0), Position(0, 1)))
 
 
 def test_code_model_asks_the_provider_of_the_documents_language(tmp_path):

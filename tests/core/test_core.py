@@ -16,10 +16,11 @@ from candide.core.workspace import Workspace
 
 
 def _core(tmp_path):
+    workspace = Workspace(tmp_path)
     languages = Languages.load_builtin()
-    documents = Documents(languages)
+    documents = Documents(languages, workspace=workspace)
     return Core(
-        Workspace(tmp_path),
+        workspace,
         documents,
         CodeModel(documents),
         Facts(None),
