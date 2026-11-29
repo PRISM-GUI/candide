@@ -1,0 +1,4 @@
+name = "python"
+patterns = ["*.py", "*.pyi"]
+highlight = "python"
+server = ["basedpyright-langserver", "--stdio"]
