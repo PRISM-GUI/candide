@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
-import contextlib
 import ctypes
 import io
+import sys
 import threading
 import traceback
 from collections.abc import Callable
@@ -32,6 +32,41 @@ class _Shell(InteractiveShell):
         pass
 
 
+_CAPTURES: dict[int, tuple[io.StringIO, io.StringIO]] = {}
+_CAPTURES_LOCK = threading.Lock()
+
+
+class _ThreadStream:
+    """Routes writes by the kernel thread into the running cell's buffer."""
+
+    def __init__(self, fallback, index: int):
+        self._fallback = fallback
+        self._index = index
+
+    def write(self, text: str) -> int:
+        with _CAPTURES_LOCK:
+            capture = _CAPTURES.get(threading.get_ident())
+        if capture is None:
+            return self._fallback.write(text)
+        return capture[self._index].write(text)
+
+    def flush(self) -> None:
+        with _CAPTURES_LOCK:
+            capture = _CAPTURES.get(threading.get_ident())
+        if capture is None:
+            self._fallback.flush()
+
+    def __getattr__(self, name: str):
+        return getattr(self._fallback, name)
+
+
+def _install_streams() -> None:
+    if isinstance(sys.stdout, _ThreadStream):
+        return
+    sys.stdout = _ThreadStream(sys.stdout, 0)
+    sys.stderr = _ThreadStream(sys.stderr, 1)
+
+
 def _create_shell(core: Core) -> InteractiveShell:
     _Shell.clear_instance()
     shell = _Shell.instance(colors="neutral", autocall=0)
@@ -47,6 +82,8 @@ class Kernel:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._started = threading.Event()
         self._thread_id: int | None = None
+        self._running = False
+        self._running_lock = threading.Lock()
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -77,18 +114,33 @@ class Kernel:
             return []
 
     def interrupt(self) -> None:
-        thread_id = self._thread_id
-        if thread_id is None:
-            return
-        ctypes.pythonapi.PyThreadState_SetAsyncExc(
-            ctypes.c_ulong(thread_id), ctypes.py_object(KeyboardInterrupt)
-        )
+        with self._running_lock:
+            if not self._running:
+                return
+            thread_id = self._thread_id
+            if thread_id is None:
+                return
+            ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                ctypes.c_ulong(thread_id), ctypes.py_object(KeyboardInterrupt)
+            )
 
     def _execute(self, code: str) -> CellResult:
+        _install_streams()
         stdout = io.StringIO()
         stderr = io.StringIO()
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            execution = self._shell.run_cell(code)
+        with self._running_lock:
+            self._running = True
+        try:
+            with _CAPTURES_LOCK:
+                _CAPTURES[threading.get_ident()] = (stdout, stderr)
+            try:
+                execution = self._shell.run_cell(code)
+            finally:
+                with _CAPTURES_LOCK:
+                    _CAPTURES.pop(threading.get_ident(), None)
+        finally:
+            with self._running_lock:
+                self._running = False
         error = execution.error_before_exec or execution.error_in_exec
         return CellResult(
             stdout=stdout.getvalue(),
@@ -125,7 +177,12 @@ class Kernel:
         self._thread_id = threading.current_thread().ident
         self._started.set()
         try:
-            loop.run_forever()
+            while True:
+                try:
+                    loop.run_forever()
+                except KeyboardInterrupt:
+                    continue
+                break
         finally:
             loop.close()
 

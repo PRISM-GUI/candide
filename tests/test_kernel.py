@@ -79,3 +79,34 @@ def test_interrupt_stops_a_long_cell(kernel):
 @pytest.mark.timeout(30)
 def test_completion_offers_core(kernel):
     assert "core" in kernel.complete("co", 2)
+
+
+@pytest.mark.timeout(30)
+def test_interrupt_on_an_idle_kernel_does_not_kill_it(kernel):
+    kernel.interrupt()
+    time.sleep(0.1)
+
+    assert kernel.execute("1+1").result == "2"
+
+
+@pytest.mark.timeout(30)
+def test_another_threads_print_is_not_captured(kernel):
+    started = threading.Event()
+    printed = threading.Event()
+    kernel._shell.user_ns["started"] = started
+    kernel._shell.user_ns["printed"] = printed
+
+    def noise():
+        started.wait(5)
+        print("OTHER-THREAD")
+        printed.set()
+
+    worker = threading.Thread(target=noise)
+    worker.start()
+    try:
+        cell = kernel.execute("started.set()\nprinted.wait(10)")
+    finally:
+        worker.join(5)
+
+    assert printed.is_set()
+    assert "OTHER-THREAD" not in cell.stdout
