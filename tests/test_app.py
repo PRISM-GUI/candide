@@ -420,15 +420,17 @@ def test_closing_a_tab_after_a_drag_closes_the_right_file(tmp_path):
             for name in ("a.py", "b.py", "c.py"):
                 window.files.selected = window.tree_source.id_of(name)
                 app.wait_until(lambda name=name: window.current_path == name, 5)
-            window.open_files.move(2, 0)
+            window.open_files.move(0, 2)
             app.wait_until(
-                lambda: window.open_files.to_list() == ["c.py", "a.py", "b.py"], 5
+                lambda: window.open_files.to_list() == ["b.py", "c.py", "a.py"], 5
             )
-            window.open_files.erase(2)
+            window.open_files.erase(0)
             app.wait_until(lambda: window.open_files.to_list() == ["c.py", "a.py"], 5)
         assert core.documents.get("a.py") is not None
         assert core.documents.get("c.py") is not None
         assert core.documents.get("b.py") is None
+        assert window.current_path == "c.py"
+        assert window.status.value == "c.py"
     finally:
         window.close()
 
