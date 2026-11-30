@@ -1,6 +1,7 @@
 """The Candide window: files on the left, editors in the middle, problems below."""
 
 import concurrent.futures
+import functools
 import json
 import logging
 import os
@@ -23,6 +24,7 @@ from candide.ui.files import FileTree
 from candide.ui.palette import PROMPT, command_query, label, runnable, summary
 from candide.ui.problems import problems_text
 from candide.ui.quick_open import moved, rank
+from candide.ui.search import PREFIX, Hit, find, hit_label, text_query, workspace_texts
 
 _LOGGER = logging.getLogger(__name__)
 _LAYOUT_VERSION = 3
@@ -78,9 +80,12 @@ class _Window(prism.Model):
         self._documents: dict[str, object] = {}
         self._open_paths: set[str] = set()
         self._recent: list[str] = []
-        # What the quick-open rows stand for: file paths, or command names (the palette).
-        self._quick_items: list[str] = []
-        self._quick_runs_commands = False
+        # What each quick-open row does when chosen: open a file, run a command, go to a match.
+        self._quick_actions: list = []
+        self._search: concurrent.futures.Future | None = None
+        self._searcher = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="candide-search"
+        )
         # simplify: one command at a time; a second waits for the first. Cancel or run
         # side by side once a command takes long enough for that to matter.
         self._runner = concurrent.futures.ThreadPoolExecutor(
@@ -180,6 +185,8 @@ class _Window(prism.Model):
             self._show_quick_open()
         elif label == "Command Palette\u2026":
             self._show_quick_open(PROMPT)
+        elif label == "Find in Files\u2026":
+            self._show_quick_open(PREFIX)
 
     def _register_commands(self) -> None:
         """The window's actions as commands, for the palette, the kernel and agents.
@@ -215,32 +222,72 @@ class _Window(prism.Model):
         self.quick_open.open = True
 
     def _refresh_quick_open(self) -> None:
-        search = command_query(self.quick_query.value)
-        self._quick_runs_commands = search is not None
-        if search is None:
-            self._quick_items = rank(
-                self.core.workspace.files(), self.quick_query.value, self._recent
-            )
-            self.quick_results.replace_all(self._quick_items)
-            return
+        query = self.quick_query.value
+        if (search := command_query(query)) is not None:
+            self._show_commands(search)
+        elif (needle := text_query(query)) is not None:
+            self._search_text(query, needle)
+        else:
+            paths = rank(self.core.workspace.files(), query, self._recent)
+            self._show_rows(paths, [functools.partial(self._open, path) for path in paths])
+
+    def _show_rows(self, labels: list[str], actions: list) -> None:
+        self._quick_actions = actions
+        self.quick_results.replace_all(labels)
+
+    def _show_commands(self, search: str) -> None:
         commands = {info.name: info for info in runnable(self.core.commands.list())}
-        self._quick_items = rank(list(commands), search)
-        self.quick_results.replace_all(
-            [label(commands[name]) for name in self._quick_items]
+        names = rank(list(commands), search)
+        self._show_rows(
+            [label(commands[name]) for name in names],
+            [functools.partial(self._run_command, name) for name in names],
         )
+
+    def _search_text(self, query: str, needle: str) -> None:
+        self._show_rows([], [])
+        if self._search is not None:
+            self._search.cancel()  # not started yet: the newer query replaces it
+        texts = workspace_texts(
+            self.core.workspace.root, self.core.workspace.files(), self._open_text
+        )
+        self._search = self._searcher.submit(lambda: find(texts, needle))
+        self._search.add_done_callback(
+            lambda future: self._post(lambda: self._searched(query, future))
+        )
+
+    def _open_text(self, path: str) -> str | None:
+        document = self.core.documents.get(path)
+        return document.text if document is not None else None
+
+    def _searched(self, query: str, future) -> None:
+        if future.cancelled() or self.quick_query.value != query:
+            return  # a newer query has its own search
+        try:
+            hits = future.result()
+        except Exception as error:
+            _LOGGER.exception("find in files failed")
+            self.status.value = f"Find in files failed: {error}"
+            return
+        self._show_rows(
+            [hit_label(hit) for hit in hits],
+            [functools.partial(self._go_to_hit, hit) for hit in hits],
+        )
+
+    def _go_to_hit(self, hit: Hit) -> None:
+        self._open(hit.path)
+        document = self._documents.get(hit.path)
+        if document is not None:
+            document.set_caret(hit.line, hit.byte)
 
     def _quick_selected(self, index) -> None:
         if not self._moving:
             self._open_quick(index)
 
     def _open_quick(self, index) -> None:
-        if index is None or index >= len(self._quick_items):
+        if index is None or index >= len(self._quick_actions):
             return
         self.quick_open.open = False
-        if self._quick_runs_commands:
-            self._run_command(self._quick_items[index])
-        else:
-            self._open(self._quick_items[index])
+        self._quick_actions[index]()
 
     def _run_command(self, name: str) -> None:
         self.status.value = f"{name}\u2026"
@@ -256,7 +303,7 @@ class _Window(prism.Model):
             self.status.value = f"{name} failed: {error}"
 
     def _quick_key(self, key: str) -> bool:
-        row = moved(self.quick_results.selected, key, len(self._quick_items))
+        row = moved(self.quick_results.selected, key, len(self._quick_actions))
         if row is not None:
             # The list reports this selection at once; only a click should open a file.
             self._moving = True
@@ -317,6 +364,7 @@ class _Window(prism.Model):
         finally:
             # A running command still uses the core: it ends first; queued ones never start.
             self._runner.shutdown(wait=True, cancel_futures=True)
+            self._searcher.shutdown(wait=True, cancel_futures=True)
             self._close_console()
             self.core.close()
 
@@ -590,6 +638,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
                 {"text": "&Save", "shortcut": "Ctrl+S"},
                 {"text": "Go to File\u2026", "shortcut": "Ctrl+P"},
                 {"text": "Command Palette\u2026", "shortcut": "Ctrl+Shift+P"},
+                {"text": "Find in Files\u2026", "shortcut": "Ctrl+Shift+F"},
             ],
         )
         go_menu = prism.menu("&Go", [{"text": "Go to Definition", "shortcut": "F12"}])
