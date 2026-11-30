@@ -40,8 +40,7 @@ class PythonLanguage:
 
     def stop(self) -> None:
         self._unsubscribe_documents()
-        if callable(self._unsubscribe_build):
-            self._unsubscribe_build()
+        self._unsubscribe_build()
         session, self._session = self._session, None
         if session is not None:
             session.stop()
@@ -66,12 +65,7 @@ class PythonLanguage:
         elif event == "change":
             self._open[document.path] = document
             if self._session is not None:
-                # LspSession.change builds a TextDocumentContentChangeEvent, which
-                # lsprotocol exposes as a typing union, not a callable. Re-opening
-                # sends close+open with the new text and version instead.
-                self._session.open(
-                    document.path, document.language, document.text, document.version
-                )
+                self._session.change(document.path, document.text, document.version)
         elif event == "close":
             self._open.pop(document.path, None)
             if self._session is not None:

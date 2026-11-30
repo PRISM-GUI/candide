@@ -143,6 +143,46 @@ def test_diagnostics_list_returns_the_facts(core, tmp_path):
     assert core.commands.run("diagnostics.list") == rows
 
 
+class _FakeSession:
+    last = None
+
+    def __init__(self, *args, **kwargs):
+        self.calls = []
+        _FakeSession.last = self
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def open(self, *args):
+        self.calls.append(("open",) + args)
+
+    def change(self, *args):
+        self.calls.append(("change",) + args)
+
+    def close(self, *args):
+        self.calls.append(("close",) + args)
+
+
+def test_an_edit_is_forwarded_as_a_change(monkeypatch, tmp_path):
+    monkeypatch.setattr("candide.plugins.python_lang.LspSession", _FakeSession)
+    core = _core(tmp_path)
+    plugin = activate(core)
+    try:
+        (tmp_path / "a.py").write_text("x = 1\n")
+        core.documents.open("a.py")
+        core.documents.change("a.py", "x = 2\n")
+
+        calls = _FakeSession.last.calls
+        assert [call[0] for call in calls] == ["open", "change"]
+        assert calls[-1][2] == "x = 2\n"
+        assert calls[-1][3] == 1
+    finally:
+        plugin.stop()
+
+
 def test_the_plugin_is_an_entry_point():
     names = {
         entry_point.name
