@@ -996,3 +996,91 @@ def test_a_definition_outside_the_workspace_is_named_in_the_status(
         assert window.open_files.to_list() == ["a.py"]
     finally:
         window.close()
+
+
+def _window_with_commands(tmp_path, register):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    register(core.commands)
+    return build_window(core)
+
+
+def _palette_by_keys(app, window):
+    app.press_keys(["Ctrl+Shift+P"])
+    app.wait_until(lambda: window.quick_open.open, 5)
+    assert window.quick_query.value == ">"
+
+
+def test_the_palette_runs_the_command_enter_picks(tmp_path):
+    def register(commands):
+        @commands.command("test.ping")
+        def ping():
+            """Answers pong."""
+            return "pong"
+
+    window = _window_with_commands(tmp_path, register)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            _palette_by_keys(app, window)
+            app.type_text("ping")
+            app.wait_until(
+                lambda: window.quick_results.to_list()
+                == ["test.ping — Answers pong."],
+                5,
+            )
+            app.press_keys(["Enter"])
+            app.wait_until(lambda: window.status.value == "test.ping: pong", 5)
+        assert window.quick_open.open is False
+    finally:
+        window.close()
+
+
+def test_the_palette_lists_the_window_commands_not_those_needing_arguments(tmp_path):
+    window = _window_with_commands(tmp_path, lambda commands: None)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            _palette_by_keys(app, window)
+            names = [item.split(" ")[0] for item in window.quick_results.to_list()]
+        assert {"window.save", "window.go_to_file", "window.go_to_definition"} <= set(
+            names
+        )
+        assert "facts.query" not in names
+    finally:
+        window.close()
+
+
+def test_a_failing_command_names_its_error_in_the_status(tmp_path):
+    def register(commands):
+        @commands.command("test.broken")
+        def broken():
+            raise RuntimeError("no build directory")
+
+    window = _window_with_commands(tmp_path, register)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            _palette_by_keys(app, window)
+            app.type_text("broken")
+            app.wait_until(lambda: len(window.quick_results.to_list()) == 1, 5)
+            app.press_keys(["Enter"])
+            app.wait_until(
+                lambda: window.status.value == "test.broken failed: no build directory",
+                5,
+            )
+    finally:
+        window.close()
+
+
+def test_the_window_save_command_saves_from_any_thread(tmp_path):
+    window = _window_with_commands(tmp_path, lambda commands: None)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].set_text("x = 2\n")
+            app.wait_until(lambda: window.current_text == "x = 2\n", 5)
+            window.core.commands.run("window.save")
+            app.wait_until(
+                lambda: (tmp_path / "a.py").read_text(encoding="utf-8") == "x = 2\n", 5
+            )
+    finally:
+        window.close()
