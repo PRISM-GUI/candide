@@ -123,6 +123,16 @@ while True:
         record("open", message["params"]["textDocument"])
     elif method == "textDocument/didClose":
         record("close", message["params"]["textDocument"])
+    elif method == "textDocument/didChange":
+        change = message["params"]["contentChanges"][0]
+        record(
+            "change",
+            {
+                "uri": message["params"]["textDocument"]["uri"],
+                "text": change["text"],
+                "version": message["params"]["textDocument"]["version"],
+            },
+        )
 """
 
 
@@ -421,5 +431,44 @@ def test_reopening_a_file_sends_its_new_text(project):
         assert [event["event"] for event in events] == ["open", "close", "open"]
         assert events[-1]["text"] == "x = 2\n"
         assert events[-1]["version"] == 1
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(60)
+def test_a_change_publishes_diagnostics_for_the_new_version(session):
+    server, diagnostics, _ = session
+    server.open("a.py", "python", 'x: int = "a"\n', 0)
+    assert _wait(lambda: [item for item in diagnostics if item[1] == 0])
+
+    server.change("a.py", 'x: int = 1\ny: int = "b"\n', 1)
+
+    published = _wait(lambda: [item for item in diagnostics if item[1] == 1])
+    errors = [
+        diagnostic
+        for _, _, items in published
+        for diagnostic in items
+        if diagnostic.severity == "error"
+    ]
+    assert errors
+    assert errors[0].range.start.line == 1
+
+
+@pytest.mark.timeout(30)
+def test_a_reopen_of_the_original_text_after_a_change_is_sent(project):
+    server, log = _recording_session(project)
+    try:
+        server.open("a.py", "python", "x = 1\n", 0)
+        assert _wait(lambda: len(_events(log)) == 1), _events(log)
+
+        server.change("a.py", "x = 2\n", 1)
+        assert _wait(lambda: len(_events(log)) == 2), _events(log)
+
+        server.open("a.py", "python", "x = 1\n", 0)
+
+        assert _wait(lambda: len(_events(log)) == 4), _events(log)
+        events = _events(log)
+        assert [event["event"] for event in events[-2:]] == ["close", "open"]
+        assert events[-1]["text"] == "x = 1\n"
     finally:
         server.stop()

@@ -109,6 +109,12 @@ class LspSession:
 
     def change(self, path: str, text: str, version: int) -> None:
         self._remember_text(path, text, version)
+        client = self._client
+        if client is not None:
+            with self._documents_lock:
+                mark = self._sent_to.get(path)
+                if mark is not None and mark[0] == client.generation:
+                    self._sent_to[path] = (client.generation, text, version)
         uri = self._uri(path)
         self._notify(
             lambda client: client.text_document_did_change(
@@ -116,7 +122,9 @@ class LspSession:
                     text_document=types.VersionedTextDocumentIdentifier(
                         uri=uri, version=version
                     ),
-                    content_changes=[types.TextDocumentContentChangeEvent(text=text)],
+                    content_changes=[
+                        types.TextDocumentContentChangeWholeDocument(text=text)
+                    ],
                 )
             )
         )
