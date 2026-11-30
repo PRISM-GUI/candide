@@ -45,7 +45,7 @@ def test_save_writes_the_file(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window.files.selected = window.tree_source.id_of("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window.source.set_text("x = 2\n")
+            window._documents["a.py"].set_text("x = 2\n")
             window.save.value = 1
             app.wait_until(lambda: path.read_text(encoding="utf-8") == "x = 2\n", 5)
         assert path.read_text(encoding="utf-8") == "x = 2\n"
@@ -266,7 +266,7 @@ def test_unsaved_edits_survive_switching_files(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window.files.selected = window.tree_source.id_of("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window.source.set_text("x = 99\n")
+            window._documents["a.py"].set_text("x = 99\n")
             window.files.selected = window.tree_source.id_of("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
             window.files.selected = window.tree_source.id_of("a.py")
@@ -275,6 +275,138 @@ def test_unsaved_edits_survive_switching_files(tmp_path):
         assert window.modified is True
         assert "modified" in window.status.value
         assert path.read_text(encoding="utf-8") == "x = 1\n"
+    finally:
+        window.close()
+
+
+def test_opening_two_files_adds_two_tabs_and_selects_the_second(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window.files.selected = window.tree_source.id_of("b.py")
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+        assert window.open_files.to_list() == ["a.py", "b.py"]
+        assert window.shown.value == 1
+        assert window.current_text == "y = 2\n"
+    finally:
+        window.close()
+
+
+def test_picking_an_open_file_selects_its_tab_without_adding_one(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window.files.selected = window.tree_source.id_of("b.py")
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.shown.value == 0, 5)
+        assert window.open_files.to_list() == ["a.py", "b.py"]
+        assert window.current_path == "a.py"
+        assert window.current_text == "x = 1\n"
+    finally:
+        window.close()
+
+
+def test_editing_one_tab_does_not_change_the_other(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window.files.selected = window.tree_source.id_of("b.py")
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            window._documents["b.py"].set_text("y = 3\n")
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+        assert window.current_text == "x = 1\n"
+        assert window._documents["b.py"].text == "y = 3\n"
+    finally:
+        window.close()
+
+
+def test_a_cpp_file_gets_the_cpp_language(tmp_path):
+    (tmp_path / "a.cpp").write_text("int main() {}\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.cpp")
+            app.wait_until(lambda: window.current_path == "a.cpp", 5)
+        assert window._documents["a.cpp"].language == "cpp"
+        assert window.current_language == "cpp"
+    finally:
+        window.close()
+
+
+def test_closing_a_tab_removes_it_and_selects_the_neighbour(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window.files.selected = window.tree_source.id_of("b.py")
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            window.open_files.erase(1)
+            app.wait_until(lambda: window.open_files.to_list() == ["a.py"], 5)
+        assert window.shown.value == 0
+        assert window.current_path == "a.py"
+    finally:
+        window.close()
+
+
+def test_closing_an_unsaved_tab_keeps_its_buffer(tmp_path):
+    path = tmp_path / "a.py"
+    path.write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].set_text("x = 99\n")
+            window.open_files.erase(0)
+            app.wait_until(lambda: window.current_path is None, 5)
+        assert "unsaved" in window.status.value
+        assert window._documents["a.py"].text == "x = 99\n"
+        assert path.read_text(encoding="utf-8") == "x = 1\n"
+    finally:
+        window.close()
+
+
+def test_save_writes_only_the_selected_file(tmp_path):
+    a = tmp_path / "a.py"
+    b = tmp_path / "b.py"
+    a.write_text("x = 1\n", encoding="utf-8")
+    b.write_text("y = 2\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window.files.selected = window.tree_source.id_of("b.py")
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            window._documents["b.py"].set_text("y = 3\n")
+            window.save.value = 1
+            app.wait_until(lambda: b.read_text(encoding="utf-8") == "y = 3\n", 5)
+        assert a.read_text(encoding="utf-8") == "x = 1\n"
+        assert b.read_text(encoding="utf-8") == "y = 3\n"
     finally:
         window.close()
 

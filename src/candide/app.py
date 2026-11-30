@@ -15,15 +15,6 @@ from candide.ui.problems import problems_text
 _LOGGER = logging.getLogger(__name__)
 _LAYOUT_VERSION = 2
 
-_EDITORS = (
-    ("python", "Python"),
-    ("cpp", "C++"),
-    ("toml", "TOML"),
-    ("", "Plain"),
-)
-# simplify: one editor per highlight language; PRISM fixes the language at view
-# build time, so switching needs doc.set_language (not exposed yet).
-_INDEX = {language: index for index, (language, _title) in enumerate(_EDITORS)}
 _EXTENSIONS = {
     ".c": "cpp",
     ".cc": "cpp",
@@ -41,7 +32,7 @@ def status_line(path: str, saved: bool) -> str:
 
 def highlight_of(core: Core, path: str) -> str:
     language = core.languages.for_path(path)
-    if language is not None and language.highlight in _INDEX:
+    if language is not None and language.highlight:
         return language.highlight
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
 
@@ -71,16 +62,10 @@ class _Window(prism.Model):
         self.core = core
         self.tree_source = tree_source
         self._path: str | None = None
-        self._language = ""
         self._modified: set[str] = set()
-        self._loading = False
+        self._documents: dict[str, object] = {}
+        self._tab_paths: list[str] = []
         self._closed = False
-        self._sources = {
-            "python": self.python,
-            "cpp": self.cpp,
-            "toml": self.toml,
-            "": self.plain,
-        }
         self._unsubscribers = []
         core.panels.add("files", "Files", self._build_files, area="left")
         core.panels.add("editor", "Editor", self._build_editor, area="center")
@@ -92,17 +77,15 @@ class _Window(prism.Model):
         self.tree_events.observe(lambda _value: self._apply_workspace_change())
         self.facts_events.observe(self._apply_facts_change)
         self.status_events.observe(self._apply_status)
+        self.shown.observe(self._shown_changed)
+        self.open_files.observe_insert(self._tab_inserted)
+        self.open_files.observe_update(self._tab_updated)
+        self.open_files.observe_remove(self._tab_removed)
         self.save.observe(lambda _value: self._save())
         self.files.observe_selection(self._selected)
-        for source in self._sources.values():
-            source.observe(self._edited)
         self._refresh_status()
         if initial is not None:
             self._open(str(initial))
-
-    @property
-    def source(self):
-        return self._sources[self._language]
 
     @property
     def current_path(self) -> str | None:
@@ -110,11 +93,15 @@ class _Window(prism.Model):
 
     @property
     def current_text(self) -> str:
-        return self.source.text if self._path is not None else ""
+        document = self._documents.get(self._path) if self._path is not None else None
+        return document.text if document is not None else ""
 
     @property
     def current_language(self) -> str:
-        return self._language
+        document = self._documents.get(self._path) if self._path is not None else None
+        if document is not None:
+            return document.language
+        return highlight_of(self.core, self._path) if self._path is not None else ""
 
     @property
     def modified(self) -> bool:
@@ -145,16 +132,17 @@ class _Window(prism.Model):
         vb.tree(self.files)
 
     def _build_editor(self, vb):
-        pages = [
-            (
-                title,
-                lambda page, doc=self._sources[language], code=language: (
-                    page.code_editor(doc, code)
-                ),
+        def page(inner, name):
+            document = self._documents.get(name)
+            if document is not None:
+                inner.code_editor(document)
+
+        vb.vstack(
+            lambda: (
+                vb.widget(self.save),
+                vb.document_tabs(self.open_files, self.shown, page),
             )
-            for language, title in _EDITORS
-        ]
-        vb.vstack(lambda: (vb.widget(self.save), vb.tabs(self.pages, pages)))
+        )
 
     def _build_problems(self, vb):
         vb.text_view(self.problems)
@@ -201,14 +189,20 @@ class _Window(prism.Model):
         except FileNotFoundError:
             self.status.value = f"{path} is gone"
             return
-        self._path = document.path
-        self._language = highlight_of(self.core, document.path)
-        self.pages.value = _INDEX[self._language]
-        self._loading = True
-        try:
-            self.source.set_text(document.text)
-        finally:
-            self._loading = False
+        key = document.path
+        if key not in self._documents:
+            source = self.new_document(document.text)
+            source.set_language(highlight_of(self.core, key))
+            source.observe(lambda *_, name=key: self._edited(name))
+            self._documents[key] = source
+        names = self.open_files.to_list()
+        if key in names:
+            index = names.index(key)
+        else:
+            index = len(names)
+            self.open_files.push(key)
+        self.shown.value = index
+        self._path = key
         self._refresh_status()
         self._refresh_problems()
 
@@ -219,18 +213,56 @@ class _Window(prism.Model):
         if path is not None and self.tree_source.is_file(nodes[-1]):
             self._open(path)
 
-    def _edited(self) -> None:
-        if self._loading or self._path is None:
-            return
-        self.core.documents.change(self._path, self.source.text)
-        self._modified.add(self._path)
+    def _shown_changed(self, _index) -> None:
+        self._sync_shown()
+
+    def _sync_shown(self) -> None:
+        names = self.open_files.to_list()
+        if not names:
+            self._path = None
+        else:
+            index = min(max(int(self.shown.value or 0), 0), len(names) - 1)
+            self._path = names[index]
         self._refresh_status()
+        self._refresh_problems()
+
+    def _tab_inserted(self, index: int, name: str) -> None:
+        self._tab_paths.insert(index, name)
+
+    def _tab_updated(self, index: int, name: str) -> None:
+        if index < len(self._tab_paths):
+            self._tab_paths[index] = name
+        else:
+            self._tab_paths.append(name)
+
+    def _tab_removed(self, index: int) -> None:
+        path = self._tab_paths.pop(index) if index < len(self._tab_paths) else None
+        if path is not None and path not in self._modified:
+            self.core.documents.close(path)
+        names = self.open_files.to_list()
+        if not names:
+            target = 0
+        else:
+            target = self.shown.value - (1 if index < self.shown.value else 0)
+            target = min(max(target, 0), len(names) - 1)
+        self.shown.value = target
+        self._sync_shown()
+        if path is not None and path in self._modified:
+            self.status.value = f"{path} has unsaved edits; buffer kept"
+
+    def _edited(self, path: str) -> None:
+        document = self._documents[path]
+        self.core.documents.change(path, document.text)
+        self._modified.add(path)
+        if path == self._path:
+            self._refresh_status()
 
     def _save(self) -> None:
         if self._path is None:
             return
+        document = self._documents[self._path]
         (self.core.workspace.root / self._path).write_text(
-            self.source.text, encoding="utf-8"
+            document.text, encoding="utf-8"
         )
         self._modified.discard(self._path)
         self._refresh_status()
@@ -281,7 +313,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
 
     class Window(_Window):
         layout = prism.dock_layout(prism.dock_split())
-        pages = prism.tabs()
+        open_files = prism.list_field([])
+        shown = prism.tabs()
         files = prism.tree_field(source)
         save = prism.button("Save", shortcut="Ctrl+S")
         status = prism.label("")
@@ -290,9 +323,5 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tree_events = prism.channel(0)
         facts_events = prism.channel("")
         status_events = prism.channel("")
-        python = prism.document("")
-        cpp = prism.document("")
-        toml = prism.document("")
-        plain = prism.document("")
 
     return Window(core, source, initial)
