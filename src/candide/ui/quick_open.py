@@ -27,3 +27,15 @@ def rank(
         return (opened + rest)[:limit]
     matches = [path for path in files if is_subsequence(needle, path.lower())]
     return sorted(matches, key=lambda path: _sort_key(needle, path))[:limit]
+
+
+_STEPS = {"Up": -1, "Down": 1, "PageUp": -10, "PageDown": 10}
+
+
+def moved(selected: int | None, key: str, count: int) -> int | None:
+    """The row a key in the query field selects among `count` results."""
+    if count == 0:
+        return None
+    step = _STEPS[key]
+    start = -1 if selected is None and step > 0 else (selected or 0)
+    return min(max(start + step, 0), count - 1)

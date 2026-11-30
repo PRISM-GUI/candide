@@ -22,16 +22,49 @@ def test_the_tree_lists_folders_then_files(tmp_path):
     assert tree.has_children(tree.id_of("a.py")) is False
 
 
-def test_picking_a_file_opens_it(tmp_path):
+def test_activating_a_file_opens_it(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
-            app.wait_until(lambda: window.current_text == "x = 1\n", 5)
+        window._activated(window.tree_source.id_of("a.py"))
+        assert window.current_text == "x = 1\n"
         assert window.current_path == "a.py"
         assert window.current_language == "python"
+    finally:
+        window.close()
+
+
+def test_enter_on_the_selected_file_opens_it(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        # The workspace folder is the one root, and starts collapsed: the keys open it first.
+        walk = ["Down", "Right", "Down", "Enter"]
+        # The focus order in front of the tree is the dock's business, not this test's.
+        for tabs in range(1, 10):
+            prism._press_keys(window, ["Tab"] * tabs + walk)
+            if window.current_path is not None:
+                break
+        assert window.current_path == "a.py"
+    finally:
+        window.close()
+
+
+def test_selecting_a_file_does_not_open_it(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            node = window.tree_source.id_of("a.py")
+            window.files.selected = node
+            app.wait_until(lambda: window.files.selected == node, 5)
+            window.open_file("b.py")
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+        assert window.open_files.to_list() == ["b.py"]
     finally:
         window.close()
 
@@ -43,7 +76,7 @@ def test_save_writes_the_file(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._documents["a.py"].set_text("x = 2\n")
             window.save_current()
@@ -183,7 +216,7 @@ def test_a_facts_change_from_another_thread_updates_the_problems(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             fact = Fact(
                 kind="diagnostic",
@@ -264,12 +297,12 @@ def test_unsaved_edits_survive_switching_files(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._documents["a.py"].set_text("x = 99\n")
-            window.files.selected = window.tree_source.id_of("b.py")
+            window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
         assert window.current_text == "x = 99\n"
         assert window.modified is True
@@ -286,9 +319,9 @@ def test_opening_two_files_adds_two_tabs_and_selects_the_second(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window.files.selected = window.tree_source.id_of("b.py")
+            window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
         assert window.open_files.to_list() == ["a.py", "b.py"]
         assert window.shown.value == 1
@@ -304,11 +337,11 @@ def test_picking_an_open_file_selects_its_tab_without_adding_one(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window.files.selected = window.tree_source.id_of("b.py")
+            window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.shown.value == 0, 5)
         assert window.open_files.to_list() == ["a.py", "b.py"]
         assert window.current_path == "a.py"
@@ -324,12 +357,12 @@ def test_editing_one_tab_does_not_change_the_other(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window.files.selected = window.tree_source.id_of("b.py")
+            window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
             window._documents["b.py"].set_text("y = 3\n")
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
         assert window.current_text == "x = 1\n"
         assert window._documents["b.py"].text == "y = 3\n"
@@ -343,7 +376,7 @@ def test_a_cpp_file_gets_the_cpp_language(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.cpp")
+            window.open_file("a.cpp")
             app.wait_until(lambda: window.current_path == "a.cpp", 5)
         assert window._documents["a.cpp"].language == "cpp"
         assert window.current_language == "cpp"
@@ -358,9 +391,9 @@ def test_closing_a_tab_removes_it_and_selects_the_neighbour(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window.files.selected = window.tree_source.id_of("b.py")
+            window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
             window.open_files.erase(1)
             app.wait_until(lambda: window.open_files.to_list() == ["a.py"], 5)
@@ -377,7 +410,7 @@ def test_closing_an_unsaved_tab_keeps_its_buffer(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._documents["a.py"].set_text("x = 99\n")
             window.open_files.erase(0)
@@ -398,7 +431,7 @@ def test_closing_a_tab_before_the_shown_one_keeps_the_shown_file(tmp_path):
     try:
         with prism.headless(window, timeout=10) as app:
             for name in ("a.py", "b.py", "c.py"):
-                window.files.selected = window.tree_source.id_of(name)
+                window.open_file(name)
                 app.wait_until(lambda name=name: window.current_path == name, 5)
             window.open_files.erase(0)
             app.wait_until(lambda: window.open_files.to_list() == ["b.py", "c.py"], 5)
@@ -418,7 +451,7 @@ def test_closing_a_tab_after_a_drag_closes_the_right_file(tmp_path):
     try:
         with prism.headless(window, timeout=10) as app:
             for name in ("a.py", "b.py", "c.py"):
-                window.files.selected = window.tree_source.id_of(name)
+                window.open_file(name)
                 app.wait_until(lambda name=name: window.current_path == name, 5)
             window.open_files.move(0, 2)
             app.wait_until(
@@ -442,13 +475,12 @@ def test_reopening_a_closed_file_reloads_it_from_disk(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window.open_files.erase(0)
             app.wait_until(lambda: window.current_path is None, 5)
             path.write_text("x = 2\n", encoding="utf-8")
-            window.files.selected = None
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_text == "x = 2\n", 5)
         assert window.current_text == "x = 2\n"
         assert window.modified is False
@@ -466,9 +498,9 @@ def test_save_writes_only_the_selected_file(tmp_path):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window.files.selected = window.tree_source.id_of("b.py")
+            window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
             window._documents["b.py"].set_text("y = 3\n")
             window.save_current()
@@ -642,7 +674,7 @@ def test_picking_a_deleted_file_reports_it_is_gone(tmp_path):
         node = window.tree_source.id_of("a.py")
         (tmp_path / "a.py").unlink()
 
-        window._selected([node])
+        window._activated(node)
 
         assert "gone" in window.status.value
     finally:
@@ -709,9 +741,9 @@ def test_picking_a_result_selects_the_tab_of_an_open_file(tmp_path):
     window = _window_with_files(tmp_path, ["a.py", "b.py"])
     try:
         with prism.headless(window, timeout=10) as app:
-            window.files.selected = window.tree_source.id_of("a.py")
+            window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window.files.selected = window.tree_source.id_of("b.py")
+            window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
             window._menu_chosen("Go to File…")
             app.wait_until(lambda: window.quick_results.to_list() == ["b.py", "a.py"], 5)
@@ -728,5 +760,239 @@ def test_ctrl_p_opens_quick_open(tmp_path):
         prism._press_keys(window, ["Ctrl+P"])
         assert window.quick_open.open is True
         assert window.quick_results.to_list() == ["a.py"]
+    finally:
+        window.close()
+
+
+def _quick_open_by_keys(app, window):
+    app.press_keys(["Ctrl+P"])
+    app.wait_until(lambda: window.quick_open.open, 5)
+
+
+def test_enter_in_the_query_opens_the_best_match(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py", "src/widget.py"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            _quick_open_by_keys(app, window)
+            app.type_text("wdg")
+            app.wait_until(
+                lambda: window.quick_results.to_list() == ["src/widget.py"], 5
+            )
+            app.press_keys(["Enter"])
+            app.wait_until(lambda: window.current_path == "src/widget.py", 5)
+        assert window.quick_open.open is False
+    finally:
+        window.close()
+
+
+def test_arrows_and_pages_move_the_selection_and_enter_opens_it(tmp_path):
+    window = _window_with_files(tmp_path, [f"f{index:02}.py" for index in range(15)])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            _quick_open_by_keys(app, window)
+            app.press_keys(["Down", "Down"])
+            assert window.quick_results.selected == 1
+            app.press_keys(["PageDown"])
+            assert window.quick_results.selected == 11
+            app.press_keys(["PageUp", "Up", "Down"])
+            assert window.quick_results.selected == 1
+            assert window.quick_open.open is True
+            assert window.current_path is None
+            app.press_keys(["Enter"])
+            app.wait_until(lambda: window.current_path == "f01.py", 5)
+    finally:
+        window.close()
+
+
+class _Recorder:
+    """Stands in for a prism document, recording the marks it is given."""
+
+    def __init__(self, document):
+        self._document = document
+        self.marks = []
+
+    def set_marks(self, marks):
+        self.marks.append(marks)
+        self._document.set_marks(marks)
+
+    def __getattr__(self, name):
+        return getattr(self._document, name)
+
+
+def test_diagnostics_become_marks_in_bytes(tmp_path):
+    import threading
+
+    from candide.core.facts import Fact
+    from candide.core.location import Location, Position, Range
+
+    (tmp_path / "a.py").write_text("é = undefined\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            recorder = _Recorder(window._documents["a.py"])
+            window._documents["a.py"] = recorder
+            fact = Fact(
+                kind="diagnostic",
+                location=Location("a.py", Range(Position(0, 4), Position(0, 13))),
+                source="test",
+                version=0,
+                message="undefined name",
+                data={"severity": "error"},
+            )
+            thread = threading.Thread(
+                target=core.facts.replace, args=("test", "a.py", [fact])
+            )
+            thread.start()
+            thread.join()
+            app.wait_until(lambda: recorder.marks, 5)
+        assert recorder.marks[-1] == [(0, 5, 14, "error", "undefined name")]
+    finally:
+        window.close()
+
+
+class _FakeServer:
+    """A language server that answers at once, from another thread like a real one."""
+
+    def __init__(self, definition=()):
+        import concurrent.futures
+
+        self._pool = concurrent.futures.ThreadPoolExecutor(1)
+        self._definition = list(definition)
+        self.hovers = []
+
+    def hover_async(self, loc):
+        self.hovers.append(loc)
+        return self._pool.submit(lambda: f"hover at {loc.range.start.character}")
+
+    def completions_async(self, loc):
+        from candide.core.code_model import Completion
+
+        return self._pool.submit(lambda: [Completion("path", "", "module")])
+
+    def definition_async(self, loc):
+        return self._pool.submit(lambda: self._definition)
+
+
+def _window_with_server(tmp_path, monkeypatch, server, files):
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    core = open_workspace(tmp_path)
+    monkeypatch.setitem(core.code_model._providers, "python", server)
+    return build_window(core)
+
+
+def _ask_on_logic_thread(app, window, ask):
+    answers = []
+    window._post(lambda: answers.append(ask()))
+    app.wait_until(lambda: answers, 5)
+    return answers[0]
+
+
+def test_hover_answers_from_the_cache_once_the_server_answered(tmp_path, monkeypatch):
+    server = _FakeServer()
+    window = _window_with_server(tmp_path, monkeypatch, server, {"a.py": "é = 1\n"})
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            document = window._documents["a.py"]
+
+            def hover():
+                return window._lsp.hover("a.py", document, 0, 2)
+
+            assert _ask_on_logic_thread(app, window, hover) is None
+            app.wait_until(
+                lambda: _ask_on_logic_thread(app, window, hover) == "hover at 1", 5
+            )
+        assert len(server.hovers) == 1
+    finally:
+        window.close()
+
+
+def test_an_edit_drops_the_hover_cache(tmp_path, monkeypatch):
+    server = _FakeServer()
+    window = _window_with_server(tmp_path, monkeypatch, server, {"a.py": "x = 1\n"})
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            document = window._documents["a.py"]
+
+            def hover():
+                return window._lsp.hover("a.py", document, 0, 0)
+
+            _ask_on_logic_thread(app, window, hover)
+            app.wait_until(lambda: _ask_on_logic_thread(app, window, hover), 5)
+            document.set_text("x = 2\n")
+            app.wait_until(lambda: window.modified, 5)
+            assert _ask_on_logic_thread(app, window, hover) is None
+        assert len(server.hovers) == 2
+    finally:
+        window.close()
+
+
+def test_completions_come_from_the_server(tmp_path, monkeypatch):
+    server = _FakeServer()
+    window = _window_with_server(tmp_path, monkeypatch, server, {"a.py": "os.pa\n"})
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            document = window._documents["a.py"]
+
+            def complete():
+                return window._lsp.completions("a.py", document, 0, 5)
+
+            assert _ask_on_logic_thread(app, window, complete) == []
+            app.wait_until(
+                lambda: _ask_on_logic_thread(app, window, complete)
+                == [("path", "path", "module")],
+                5,
+            )
+    finally:
+        window.close()
+
+
+def test_f12_opens_the_definition_and_moves_the_caret(tmp_path, monkeypatch):
+    from candide.core.location import Location, Position, Range
+
+    target = Location("b.py", Range(Position(1, 2), Position(1, 3)))
+    server = _FakeServer(definition=[target])
+    window = _window_with_server(
+        tmp_path, monkeypatch, server, {"a.py": "x = 1\n", "b.py": "y = 2\né = 3\n"}
+    )
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.press_keys(["F12"])
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            app.wait_until(lambda: window._documents["b.py"].caret == (1, 3), 5)
+    finally:
+        window.close()
+
+
+def test_a_definition_outside_the_workspace_is_named_in_the_status(
+    tmp_path, monkeypatch
+):
+    from candide.core.location import Location, Position, Range
+
+    target = Location("/usr/lib/python3/os.py", Range(Position(0, 0), Position(0, 1)))
+    server = _FakeServer(definition=[target])
+    window = _window_with_server(tmp_path, monkeypatch, server, {"a.py": "x = 1\n"})
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.press_keys(["F12"])
+            app.wait_until(
+                lambda: window.status.value
+                == "outside the workspace: /usr/lib/python3/os.py",
+                5,
+            )
+        assert window.open_files.to_list() == ["a.py"]
     finally:
         window.close()

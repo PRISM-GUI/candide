@@ -4,14 +4,22 @@ import json
 import logging
 import os
 import pathlib
+import queue
 import tempfile
 
 import prism
 
 from candide.core.core import Core
+from candide.ui.editor_lsp import (
+    EditorLsp,
+    byte_position,
+    is_outside,
+    location_at,
+    marks_of,
+)
 from candide.ui.files import FileTree
 from candide.ui.problems import problems_text
-from candide.ui.quick_open import rank
+from candide.ui.quick_open import moved, rank
 
 _LOGGER = logging.getLogger(__name__)
 _LAYOUT_VERSION = 2
@@ -70,6 +78,9 @@ class _Window(prism.Model):
         self._quick_paths: list[str] = []
         self._reloading: str | None = None
         self._closed = False
+        self._moving = False
+        self._calls: queue.SimpleQueue = queue.SimpleQueue()
+        self._lsp = EditorLsp(core.code_model, core.documents, self._post)
         self._unsubscribers = []
         core.panels.add("files", "Files", self._build_files, area="left")
         core.panels.add("editor", "Editor", self._build_editor, area="center")
@@ -81,11 +92,15 @@ class _Window(prism.Model):
         self.tree_events.observe(lambda _value: self._apply_workspace_change())
         self.facts_events.observe(self._apply_facts_change)
         self.status_events.observe(self._apply_status)
+        self.calls.observe(lambda _value: self._run_posted())
         self.shown.observe(self._shown_changed)
         self.open_files.observe_remove(self._tab_removed)
         self.file_menu.on_choice(self._menu_chosen)
-        self.files.observe_selection(self._selected)
+        self.go_menu.on_choice(self._go_chosen)
+        self.files.observe_activate(self._activated)
         self.quick_query.observe(lambda _text: self._refresh_quick_open())
+        self.quick_query.on_submit(lambda _text: self.accept_quick_open())
+        self.quick_query.on_key(self._quick_key)
         self.quick_results.observe_selected(self._quick_selected)
         self._refresh_status()
         if initial is not None:
@@ -112,7 +127,7 @@ class _Window(prism.Model):
     def view(self, vb):
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: vb.widget(self.file_menu)),
+                vb.hstack(self.file_menu, self.go_menu),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.dock(self.layout, self.core.panels.entries()),
                 vb.status_bar(lambda: (vb.widget(self.status), vb.widget(self.server))),
@@ -121,6 +136,22 @@ class _Window(prism.Model):
 
     def save_current(self) -> None:
         self._save()
+
+    def open_file(self, path: str) -> None:
+        """Any thread: opens `path` on the logic thread."""
+        self._post(lambda: self._open(path))
+
+    def _post(self, call) -> None:
+        self._calls.put(call)
+        self.calls.send(0)
+
+    def _run_posted(self) -> None:
+        while True:
+            try:
+                call = self._calls.get_nowait()
+            except queue.Empty:
+                return
+            call()
 
     def _menu_chosen(self, label: str) -> None:
         if label == "Save":
@@ -148,15 +179,63 @@ class _Window(prism.Model):
         self.quick_results.replace_all(self._quick_paths)
 
     def _quick_selected(self, index) -> None:
+        if not self._moving:
+            self._open_quick(index)
+
+    def _open_quick(self, index) -> None:
         if index is None or index >= len(self._quick_paths):
             return
         self.quick_open.open = False
         self._open(self._quick_paths[index])
 
+    def _quick_key(self, key: str) -> bool:
+        row = moved(self.quick_results.selected, key, len(self._quick_paths))
+        if row is not None:
+            # The list reports this selection at once; only a click should open a file.
+            self._moving = True
+            try:
+                self.quick_results.selected = row
+            finally:
+                self._moving = False
+        return True
+
     def accept_quick_open(self) -> None:
-        """Opens the selected result, or the best one; what Enter in the field should call."""
+        """Opens the selected result, or the best one; Enter in the field calls it."""
         selected = self.quick_results.selected
-        self._quick_selected(0 if selected is None else selected)
+        self._open_quick(0 if selected is None else selected)
+
+    def _go_chosen(self, label: str) -> None:
+        if label == "Go to Definition":
+            self._go_to_definition()
+
+    def _go_to_definition(self) -> None:
+        current = self.core.documents.get(self._path) if self._path else None
+        if current is None:
+            return
+        block, byte = self._documents[current.path].caret
+        location = location_at(current.path, current.text, block, byte)
+        self.core.code_model.definition_async(location).add_done_callback(
+            lambda future: self._post(lambda: self._definition_found(future))
+        )
+
+    def _definition_found(self, future) -> None:
+        try:
+            locations = future.result()
+        except Exception:
+            _LOGGER.exception("the language server did not answer")
+            locations = []
+        if not locations:
+            self.status.value = "No definition found"
+            return
+        target = locations[0]
+        if is_outside(target.path):
+            self.status.value = f"outside the workspace: {target.path}"
+            return
+        self._open(target.path)
+        opened = self.core.documents.get(target.path)
+        if opened is not None:
+            caret = byte_position(opened.text, target.range.start)
+            self._documents[opened.path].set_caret(*caret)
 
     def close(self) -> None:
         if self._closed:
@@ -253,7 +332,18 @@ class _Window(prism.Model):
         source = self.new_document(text)
         source.set_language(highlight_of(self.core, path))
         source.observe(lambda *_, name=path: self._edited(name))
+        source.set_hover(
+            lambda block, byte, name=path: self._lsp.hover(
+                name, self._documents[name], block, byte
+            )
+        )
+        source.set_completer(
+            lambda block, byte, name=path: self._lsp.completions(
+                name, self._documents[name], block, byte
+            )
+        )
         self._documents[path] = source
+        self._refresh_marks(path)
         return source
 
     def _reload(self, path: str, text: str) -> None:
@@ -263,11 +353,9 @@ class _Window(prism.Model):
         finally:
             self._reloading = None
 
-    def _selected(self, nodes) -> None:
-        if not nodes:
-            return
-        path = self.tree_source.path_of(nodes[-1])
-        if path is not None and self.tree_source.is_file(nodes[-1]):
+    def _activated(self, node) -> None:
+        path = self.tree_source.path_of(node)
+        if path is not None and self.tree_source.is_file(node):
             self._open(path)
 
     def _shown_changed(self, _index) -> None:
@@ -294,6 +382,7 @@ class _Window(prism.Model):
             self.status.value = f"{path} has unsaved edits; buffer kept"
 
     def _edited(self, path: str) -> None:
+        self._lsp.forget()
         if path == self._reloading:
             return
         document = self._documents[path]
@@ -323,8 +412,15 @@ class _Window(prism.Model):
         self.facts_events.send(path)
 
     def _apply_facts_change(self, path: str) -> None:
+        self._refresh_marks(path)
         if self._path is None or path == self._path:
             self._refresh_problems()
+
+    def _refresh_marks(self, path: str) -> None:
+        document = self._documents.get(path)
+        if document is not None:
+            facts = self.core.facts.of(path, "diagnostic")
+            document.set_marks(marks_of(document.text, facts))
 
     def _server_status(self, message: str) -> None:
         self.status_events.send(message)
@@ -368,6 +464,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
                 {"text": "Go to File\u2026", "shortcut": "Ctrl+P"},
             ],
         )
+        go_menu = prism.menu("&Go", [{"text": "Go to Definition", "shortcut": "F12"}])
         quick_open = prism.popup(modal=True)
         quick_query = prism.text_field("", placeholder="Go to file")
         quick_results = prism.list_field([])
@@ -377,5 +474,6 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tree_events = prism.channel(0)
         facts_events = prism.channel("")
         status_events = prism.channel("")
+        calls = prism.channel(0)
 
     return Window(core, source, initial)

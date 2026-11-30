@@ -1,4 +1,4 @@
-from candide.ui.quick_open import rank
+from candide.ui.quick_open import moved, rank
 
 FILES = ["src/app.py", "src/core/workspace.py", "tests/test_app.py", "README.md"]
 
@@ -42,3 +42,26 @@ def test_an_empty_query_lists_recent_files_then_the_rest_alphabetically():
 
 def test_nothing_matches_nothing():
     assert rank(FILES, "zzz") == []
+
+
+def test_down_from_nothing_selects_the_first_result():
+    assert moved(None, "Down", 5) == 0
+    assert moved(None, "Up", 5) == 0
+
+
+def test_arrows_move_by_one_and_pages_by_ten():
+    assert moved(2, "Down", 5) == 3
+    assert moved(2, "Up", 5) == 1
+    assert moved(0, "PageDown", 30) == 10
+    assert moved(15, "PageUp", 30) == 5
+
+
+def test_moving_stops_at_the_ends():
+    assert moved(4, "Down", 5) == 4
+    assert moved(0, "Up", 5) == 0
+    assert moved(3, "PageDown", 5) == 4
+    assert moved(3, "PageUp", 5) == 0
+
+
+def test_moving_in_no_results_selects_nothing():
+    assert moved(None, "Down", 0) is None
