@@ -32,6 +32,7 @@ candide = "candide.__main__:main"
 
 [project.entry-points."candide.plugins"]
 meson = "candide.plugins.meson:activate"
+python = "candide.plugins.python_lang:activate"
 
 [project.urls]
 Repository = "https://github.com/PRISM-GUI/candide"
