@@ -140,3 +140,45 @@ def test_observe_returns_an_unsubscribe(tmp_path: pathlib.Path):
 
     assert workspace._observers == []
     assert seen == []
+
+
+@pytest.mark.timeout(15)
+def test_the_facts_database_is_skipped_by_files_and_the_watcher(
+    tmp_path: pathlib.Path,
+):
+    from candide.core.core import open_workspace
+    from candide.core.facts import Fact
+    from candide.core.location import Location, Position, Range
+
+    (tmp_path / "a.py").write_text("")
+    core = open_workspace(tmp_path)
+    seen: list[set[str]] = []
+    try:
+        core.facts.replace(
+            "test",
+            "a.py",
+            [
+                Fact(
+                    kind="note",
+                    location=Location("a.py", Range(Position(0, 0), Position(0, 0))),
+                    source="test",
+                    version=1,
+                )
+            ],
+        )
+        core.workspace.observe(seen.append)
+
+        deadline = time.monotonic() + 8
+        while not seen and time.monotonic() < deadline:
+            (tmp_path / "keep.py").write_text("x = 1")
+            (tmp_path / ".candide" / "junk").write_text("data")
+            time.sleep(0.1)
+
+        files = core.workspace.files()
+        assert not [path for path in files if path.startswith(".candide/")]
+        assert any("keep.py" in batch for batch in seen)
+        assert all(
+            not path.startswith(".candide/") for batch in seen for path in batch
+        )
+    finally:
+        core.close()

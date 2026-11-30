@@ -72,6 +72,8 @@ class LspSession:
         self._documents: dict[str, tuple[str, str, int]] = {}
         self._documents_lock = threading.Lock()
         self._sent_to: dict[str, tuple[int, str, int]] = {}
+        self._pending: list[tuple[concurrent.futures.Future, object]] = []
+        self._pending_lock = threading.Lock()
 
     def start(self) -> None:
         self._start_loop()
@@ -98,6 +100,7 @@ class LspSession:
                 pass
         if self._thread is not None:
             self._thread.join(5)
+        self._resolve_pending()
         self._thread = None
         self._loop = None
         self._client = None
@@ -275,6 +278,9 @@ class LspSession:
         client.feature("workspace/configuration")(configuration)
         try:
             await client.start_io(*self._command)
+            if self._stopping:
+                await self._discard(client)
+                return
             await client.initialize_async(self._initialize_params())
             client.initialized(types.InitializedParams())
             if self._stopping:
@@ -444,7 +450,21 @@ class LspSession:
                 pass
 
     async def _shutdown(self) -> None:
-        connecting, self._connecting = self._connecting, None
+        connecting = self._connecting
+        task = self._connect_future
+        if task is not None and not task.done():
+            try:
+                await asyncio.wait_for(task, 3)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                task.cancel()
+                try:
+                    await task
+                except BaseException:
+                    pass
+            except Exception:
+                pass
+        self._resolve_pending()
+        self._connecting = None
         if connecting is not None:
             await self._discard(connecting)
         client, self._client = self._client, None
@@ -482,7 +502,7 @@ class LspSession:
         future: concurrent.futures.Future = concurrent.futures.Future()
         client = self._client
         loop = self._loop
-        if client is None or loop is None or loop.is_closed():
+        if self._stopping or client is None or loop is None or loop.is_closed():
             future.set_result(default)
             return future
         try:
@@ -490,20 +510,40 @@ class LspSession:
         except RuntimeError:
             future.set_result(default)
             return future
+        with self._pending_lock:
+            self._pending.append((future, default))
 
         def finished(done: asyncio.Future) -> None:
             if done.cancelled():
-                future.cancel()
+                self._settle(future, default)
                 return
             error = done.exception()
             if error is not None:
                 _LOGGER.error("language server request failed", exc_info=error)
-                future.set_result(default)
+                self._settle(future, default)
                 return
-            future.set_result(convert(done.result()))
+            try:
+                value = convert(done.result())
+            except Exception:
+                _LOGGER.exception("language server result conversion failed")
+                value = default
+            self._settle(future, value)
 
         source.add_done_callback(finished)
         return future
+
+    def _settle(self, future: concurrent.futures.Future, value) -> None:
+        if not future.done():
+            future.set_result(value)
+        with self._pending_lock:
+            self._pending = [item for item in self._pending if item[0] is not future]
+
+    def _resolve_pending(self) -> None:
+        with self._pending_lock:
+            pending, self._pending = self._pending, []
+        for future, default in pending:
+            if not future.done():
+                future.set_result(default)
 
     def _notify(self, action: Callable[[_Client], None]) -> None:
         client = self._client

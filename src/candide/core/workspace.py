@@ -9,7 +9,7 @@ from typing import Protocol
 import watchfiles
 
 _LOGGER = logging.getLogger(__name__)
-_SKIPPED = {".git", "__pycache__", ".venv"}
+_SKIPPED = {".git", "__pycache__", ".venv", ".candide"}
 
 
 @dataclass(frozen=True)

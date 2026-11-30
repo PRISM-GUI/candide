@@ -1,3 +1,4 @@
+import concurrent.futures
 import json
 import os
 import pathlib
@@ -548,5 +549,158 @@ def test_the_status_names_the_sessions_language(project):
         server.start()
         assert _wait(lambda: statuses), statuses
         assert statuses[0].startswith("ruby language server unavailable:")
+    finally:
+        server.stop()
+
+
+SLOW_SERVER = """
+import json
+import sys
+
+stream = sys.stdin.buffer
+
+
+def read_message():
+    length = None
+    while True:
+        line = stream.readline()
+        if not line:
+            return None
+        line = line.strip()
+        if not line:
+            break
+        if line.lower().startswith(b"content-length:"):
+            length = int(line.split(b":", 1)[1])
+    if length is None:
+        return None
+    return json.loads(stream.read(length))
+
+
+def send(message):
+    body = json.dumps(message).encode("utf-8")
+    sys.stdout.buffer.write(
+        b"Content-Length: " + str(len(body)).encode() + b"\\r\\n\\r\\n" + body
+    )
+    sys.stdout.buffer.flush()
+
+
+while True:
+    message = read_message()
+    if message is None:
+        break
+    method = message.get("method")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}}})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": None})
+    elif method == "exit":
+        break
+"""
+
+
+def _child_pids() -> set[int]:
+    try:
+        import psutil
+    except ImportError:
+        path = pathlib.Path(f"/proc/{os.getpid()}/task/{os.getpid()}/children")
+        if not path.exists():
+            return set()
+        return {int(pid) for pid in path.read_text().split()}
+    return {child.pid for child in psutil.Process().children(recursive=True)}
+
+
+def _kill(pids: set[int]) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass
+
+
+@pytest.mark.timeout(120)
+def test_stop_right_after_open_leaves_no_server_process(project):
+    baseline = _child_pids()
+    try:
+        for _ in range(30):
+            server = LspSession(
+                _langserver(),
+                project,
+                {},
+                lambda *args: None,
+                lambda status: None,
+            )
+            server.start()
+            server.open("a.py", "python", CONTENT, 0)
+            server.stop()
+
+        _wait(lambda: _child_pids() - baseline == set(), 5)
+        leaked = _child_pids() - baseline
+        assert not leaked, f"server processes left: {sorted(leaked)}"
+    finally:
+        _kill(_child_pids() - baseline)
+
+
+@pytest.mark.timeout(30)
+def test_a_failed_result_conversion_resolves_the_future(session):
+    server, _, _ = session
+    assert _wait(lambda: server._client is not None)
+    loc = Location("a.py", Range(Position(1, 0), Position(1, 0)))
+
+    future = server._request_async(
+        lambda client: client.text_document_definition_async(
+            server._definition_params(loc)
+        ),
+        lambda result: 1 / 0,
+        [],
+    )
+
+    assert future.result(10) == []
+
+
+@pytest.mark.timeout(30)
+def test_shutdown_resolves_tracked_pending_requests(project):
+    server = LspSession(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        project,
+        {},
+        lambda *args: None,
+        lambda status: None,
+    )
+    server.start()
+    try:
+        assert _wait(lambda: server._connecting is not None)
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        server._pending.append((future, []))
+
+        server.stop()
+
+        assert future.result(1) == []
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_an_in_flight_request_resolves_on_stop(project):
+    script = project / "slow_server.py"
+    script.write_text(SLOW_SERVER)
+    server = LspSession(
+        [sys.executable, str(script)],
+        project,
+        {},
+        lambda *args: None,
+        lambda status: None,
+    )
+    server.start()
+    try:
+        server.open("a.py", "python", CONTENT, 0)
+        assert _wait(lambda: server._client is not None)
+        future = server.definition_async(
+            Location("a.py", Range(Position(1, 0), Position(1, 0)))
+        )
+        time.sleep(0.2)
+
+        server.stop()
+
+        assert future.result(2) == []
     finally:
         server.stop()
