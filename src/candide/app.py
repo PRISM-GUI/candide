@@ -80,7 +80,7 @@ class _Window(prism.Model):
         self.status_events.observe(self._apply_status)
         self.shown.observe(self._shown_changed)
         self.open_files.observe_remove(self._tab_removed)
-        self.save.observe(lambda _value: self._save())
+        self.file_menu.on_choice(self._menu_chosen)
         self.files.observe_selection(self._selected)
         self._refresh_status()
         if initial is not None:
@@ -107,10 +107,18 @@ class _Window(prism.Model):
     def view(self, vb):
         vb.vstack(
             lambda: (
-                vb.status_bar(lambda: (vb.widget(self.status), vb.widget(self.server))),
+                vb.hstack(lambda: vb.widget(self.file_menu)),
                 vb.dock(self.layout, self.core.panels.entries()),
+                vb.status_bar(lambda: (vb.widget(self.status), vb.widget(self.server))),
             )
         )
+
+    def save_current(self) -> None:
+        self._save()
+
+    def _menu_chosen(self, label: str) -> None:
+        if label == "Save":
+            self._save()
 
     def close(self) -> None:
         if self._closed:
@@ -126,7 +134,7 @@ class _Window(prism.Model):
             self.core.close()
 
     def _build_files(self, vb):
-        vb.tree(self.files)
+        vb.tree(self.files, detail=False)
 
     def _build_editor(self, vb):
         def page(inner, name):
@@ -134,12 +142,7 @@ class _Window(prism.Model):
             if document is not None:
                 inner.code_editor(document)
 
-        vb.vstack(
-            lambda: (
-                vb.widget(self.save),
-                vb.document_tabs(self.open_files, self.shown, page),
-            )
-        )
+        vb.document_tabs(self.open_files, self.shown, page)
 
     def _build_problems(self, vb):
         vb.text_view(self.problems)
@@ -319,7 +322,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         open_files = prism.list_field([])
         shown = prism.tabs()
         files = prism.tree_field(source)
-        save = prism.button("Save", shortcut="Ctrl+S")
+        file_menu = prism.menu("&File", [{"text": "&Save", "shortcut": "Ctrl+S"}])
         status = prism.label("")
         server = prism.label("")
         problems = prism.document("")

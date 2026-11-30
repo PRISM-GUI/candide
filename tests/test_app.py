@@ -46,7 +46,7 @@ def test_save_writes_the_file(tmp_path):
             window.files.selected = window.tree_source.id_of("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._documents["a.py"].set_text("x = 2\n")
-            window.save.value = 1
+            window.save_current()
             app.wait_until(lambda: path.read_text(encoding="utf-8") == "x = 2\n", 5)
         assert path.read_text(encoding="utf-8") == "x = 2\n"
         assert window.modified is False
@@ -105,7 +105,7 @@ def test_the_default_layout_gives_the_tree_less_room(tmp_path):
     try:
         layout = core.panels.default_layout()
         assert layout["vertical"] is True
-        assert layout["sizes"] == [720.0, 240.0]
+        assert layout["sizes"] == [720.0, 140.0]
         side_by_side = layout["parts"][0]
         assert side_by_side["sizes"] == [240.0, 960.0]
     finally:
@@ -471,7 +471,7 @@ def test_save_writes_only_the_selected_file(tmp_path):
             window.files.selected = window.tree_source.id_of("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
             window._documents["b.py"].set_text("y = 3\n")
-            window.save.value = 1
+            window.save_current()
             app.wait_until(lambda: b.read_text(encoding="utf-8") == "y = 3\n", 5)
         assert a.read_text(encoding="utf-8") == "x = 1\n"
         assert b.read_text(encoding="utf-8") == "y = 3\n"
@@ -645,5 +645,28 @@ def test_picking_a_deleted_file_reports_it_is_gone(tmp_path):
         window._selected([node])
 
         assert "gone" in window.status.value
+    finally:
+        window.close()
+
+
+def test_ctrl_s_saves_through_the_file_menu(tmp_path):
+    path = tmp_path / "a.py"
+    path.write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core, tmp_path / "a.py")
+    try:
+        window._documents["a.py"].set_text("x = 3\n")
+        prism._press_keys(window, ["Ctrl+S"])
+        assert path.read_text(encoding="utf-8") == "x = 3\n"
+    finally:
+        window.close()
+
+
+def test_the_file_tree_has_no_detail_panel(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        assert "No selection" not in prism._texts(window)
     finally:
         window.close()

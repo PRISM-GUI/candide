@@ -7,7 +7,7 @@ _AREAS = ("left", "center", "right", "bottom")
 # 1 : 4 : 1.5 and 3 : 1 ratios are expressed on a 240 px base.
 _SIDE_SIZES = {"left": 240.0, "center": 960.0, "right": 360.0}
 _TOP_SIZE = 720.0
-_BOTTOM_SIZE = 240.0
+_BOTTOM_SIZE = 140.0
 
 
 @dataclass(frozen=True)
