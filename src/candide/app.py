@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import pathlib
+import tempfile
 
 import prism
 
@@ -176,12 +177,23 @@ class _Window(prism.Model):
         if persist_dir is None:
             return
         path = persist_dir / "layout.json"
-        temporary = path.with_name("layout.json.tmp")
-        temporary.write_text(json.dumps(self.layout.value), encoding="utf-8")
-        os.replace(temporary, path)
+        descriptor, temporary = tempfile.mkstemp(
+            dir=persist_dir, prefix="layout-", suffix=".json"
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+                json.dump(self.layout.value, file)
+            os.replace(temporary, path)
+        except Exception:
+            pathlib.Path(temporary).unlink(missing_ok=True)
+            raise
 
     def _open(self, path: str) -> None:
-        document = self.core.documents.open(path)
+        try:
+            document = self.core.documents.open(path)
+        except FileNotFoundError:
+            self.status.value = f"{path} is gone"
+            return
         self._path = document.path
         self._language = highlight_of(self.core, document.path)
         self.pages.value = _INDEX[self._language]

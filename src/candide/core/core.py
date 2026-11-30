@@ -115,4 +115,8 @@ def _persist_dir(root: pathlib.Path) -> pathlib.Path | None:
     except OSError:
         _LOGGER.exception("not persisting: cannot create %s", candidate)
         return None
+    for name in ("facts.duckdb", "facts.duckdb.wal"):
+        if (candidate / name).is_symlink():
+            _LOGGER.warning("not persisting: %s is a symlink", candidate / name)
+            return None
     return candidate

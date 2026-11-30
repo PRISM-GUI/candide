@@ -183,3 +183,12 @@ def test_clear_drops_only_that_sources_facts():
     facts.clear("lsp:python")
 
     assert [f.source for f in facts.of("a.py")] == ["git"]
+
+
+def test_replacing_with_no_facts_only_clears_the_file():
+    facts = Facts(None)
+    facts.replace("lsp:python", "a.py", [fact(source="lsp:python")])
+
+    facts.replace("lsp:python", "a.py", [])
+
+    assert facts.of("a.py") == []

@@ -107,10 +107,12 @@ class Facts:
             self._connection.execute(
                 "delete from facts where source = ? and path = ?", [source, path]
             )
-            self._connection.executemany(
-                f"insert into facts ({', '.join(_COLUMNS)}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [_row(fact) for fact in facts],
-            )
+            rows = [_row(fact) for fact in facts]
+            if rows:
+                self._connection.executemany(
+                    f"insert into facts ({', '.join(_COLUMNS)}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    rows,
+                )
         for callback in list(self._observers):
             try:
                 callback(path)

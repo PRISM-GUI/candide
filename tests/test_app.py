@@ -187,9 +187,7 @@ def test_problems_refresh_happens_on_the_logic_thread(tmp_path):
     window._refresh_problems = spy
     try:
         with prism.headless(window, timeout=10) as app:
-            thread = threading.Thread(
-                target=window._facts_changed, args=("a.py",)
-            )
+            thread = threading.Thread(target=window._facts_changed, args=("a.py",))
             thread.start()
             thread.join()
             app.wait_until(lambda: threads, 5)
@@ -336,3 +334,54 @@ def test_saving_the_layout_replaces_a_symlink(tmp_path):
     assert target.read_text(encoding="utf-8") == "keep"
     assert not link.is_symlink()
     assert json.loads(link.read_text(encoding="utf-8"))
+
+
+def test_a_planted_temp_symlink_is_not_written_through(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    candide_dir = tmp_path / ".candide"
+    candide_dir.mkdir()
+    target = tmp_path / "elsewhere.txt"
+    target.write_text("keep", encoding="utf-8")
+    (candide_dir / "layout.json.tmp").symlink_to(target)
+
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    window.close()
+
+    assert target.read_text(encoding="utf-8") == "keep"
+    assert json.loads((candide_dir / "layout.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("name", ["facts.duckdb", "facts.duckdb.wal"])
+def test_a_symlinked_facts_file_is_not_opened(tmp_path, name):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    candide_dir = tmp_path / ".candide"
+    candide_dir.mkdir()
+    target = tmp_path / "elsewhere.db"
+    target.write_text("keep", encoding="utf-8")
+    (candide_dir / name).symlink_to(target)
+
+    core = open_workspace(tmp_path)
+    try:
+        assert core.persist_dir is None
+    finally:
+        core.close()
+
+    assert target.read_text(encoding="utf-8") == "keep"
+
+
+def test_picking_a_deleted_file_reports_it_is_gone(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        node = window.tree_source.id_of("a.py")
+        (tmp_path / "a.py").unlink()
+
+        window._selected([node])
+
+        assert "gone" in window.status.value
+    finally:
+        window.close()

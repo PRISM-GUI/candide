@@ -224,3 +224,15 @@ def test_the_server_command_comes_from_the_language_bundle():
 
     assert command[0].endswith("my-server")
     assert command[1:] == ["--flag"]
+
+
+def test_empty_diagnostics_clear_the_files_facts(core, tmp_path):
+    core, teardown = core
+    plugin = teardown.__self__
+    (tmp_path / "a.py").write_text(BAD)
+    core.documents.open("a.py")
+    assert _wait(lambda: core.facts.of("a.py", "diagnostic"))
+
+    plugin._publish_diagnostics("a.py", 1, [])
+
+    assert core.facts.of("a.py", "diagnostic") == []
