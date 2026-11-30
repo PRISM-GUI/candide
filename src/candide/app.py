@@ -64,7 +64,8 @@ class _Window(prism.Model):
         self._path: str | None = None
         self._modified: set[str] = set()
         self._documents: dict[str, object] = {}
-        self._tab_paths: list[str] = []
+        self._open_paths: set[str] = set()
+        self._reloading: str | None = None
         self._closed = False
         self._unsubscribers = []
         core.panels.add("files", "Files", self._build_files, area="left")
@@ -78,8 +79,6 @@ class _Window(prism.Model):
         self.facts_events.observe(self._apply_facts_change)
         self.status_events.observe(self._apply_status)
         self.shown.observe(self._shown_changed)
-        self.open_files.observe_insert(self._tab_inserted)
-        self.open_files.observe_update(self._tab_updated)
         self.open_files.observe_remove(self._tab_removed)
         self.save.observe(lambda _value: self._save())
         self.files.observe_selection(self._selected)
@@ -99,9 +98,7 @@ class _Window(prism.Model):
     @property
     def current_language(self) -> str:
         document = self._documents.get(self._path) if self._path is not None else None
-        if document is not None:
-            return document.language
-        return highlight_of(self.core, self._path) if self._path is not None else ""
+        return document.language if document is not None else ""
 
     @property
     def modified(self) -> bool:
@@ -184,27 +181,45 @@ class _Window(prism.Model):
             raise
 
     def _open(self, path: str) -> None:
+        was_open = self.core.documents.get(path) is not None
         try:
             document = self.core.documents.open(path)
         except FileNotFoundError:
             self.status.value = f"{path} is gone"
             return
         key = document.path
-        if key not in self._documents:
-            source = self.new_document(document.text)
-            source.set_language(highlight_of(self.core, key))
-            source.observe(lambda *_, name=key: self._edited(name))
-            self._documents[key] = source
+        source = self._documents.get(key)
+        if source is None:
+            source = self._new_document(key, document.text)
+        elif (
+            not was_open and key not in self._modified and source.text != document.text
+        ):
+            self._reload(key, document.text)
         names = self.open_files.to_list()
         if key in names:
             index = names.index(key)
         else:
             index = len(names)
             self.open_files.push(key)
+        self._open_paths.add(key)
         self.shown.value = index
         self._path = key
         self._refresh_status()
         self._refresh_problems()
+
+    def _new_document(self, path: str, text: str):
+        source = self.new_document(text)
+        source.set_language(highlight_of(self.core, path))
+        source.observe(lambda *_, name=path: self._edited(name))
+        self._documents[path] = source
+        return source
+
+    def _reload(self, path: str, text: str) -> None:
+        self._reloading = path
+        try:
+            self._documents[path].set_text(text)
+        finally:
+            self._reloading = None
 
     def _selected(self, nodes) -> None:
         if not nodes:
@@ -221,36 +236,24 @@ class _Window(prism.Model):
         if not names:
             self._path = None
         else:
-            index = min(max(int(self.shown.value or 0), 0), len(names) - 1)
-            self._path = names[index]
+            self._path = names[min(self.shown.value, len(names) - 1)]
         self._refresh_status()
         self._refresh_problems()
 
-    def _tab_inserted(self, index: int, name: str) -> None:
-        self._tab_paths.insert(index, name)
-
-    def _tab_updated(self, index: int, name: str) -> None:
-        if index < len(self._tab_paths):
-            self._tab_paths[index] = name
-        else:
-            self._tab_paths.append(name)
-
-    def _tab_removed(self, index: int) -> None:
-        path = self._tab_paths.pop(index) if index < len(self._tab_paths) else None
-        if path is not None and path not in self._modified:
+    def _tab_removed(self, _index: int) -> None:
+        names = set(self.open_files.to_list())
+        gone = self._open_paths - names
+        self._open_paths = names
+        kept = gone & self._modified
+        for path in gone - kept:
             self.core.documents.close(path)
-        names = self.open_files.to_list()
-        if not names:
-            target = 0
-        else:
-            target = self.shown.value - (1 if index < self.shown.value else 0)
-            target = min(max(target, 0), len(names) - 1)
-        self.shown.value = target
         self._sync_shown()
-        if path is not None and path in self._modified:
+        for path in kept:
             self.status.value = f"{path} has unsaved edits; buffer kept"
 
     def _edited(self, path: str) -> None:
+        if path == self._reloading:
+            return
         document = self._documents[path]
         self.core.documents.change(path, document.text)
         self._modified.add(path)

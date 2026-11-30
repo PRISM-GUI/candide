@@ -381,10 +381,76 @@ def test_closing_an_unsaved_tab_keeps_its_buffer(tmp_path):
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._documents["a.py"].set_text("x = 99\n")
             window.open_files.erase(0)
-            app.wait_until(lambda: window.current_path is None, 5)
+            app.wait_until(lambda: "unsaved" in window.status.value, 5)
         assert "unsaved" in window.status.value
         assert window._documents["a.py"].text == "x = 99\n"
         assert path.read_text(encoding="utf-8") == "x = 1\n"
+    finally:
+        window.close()
+
+
+def test_closing_a_tab_before_the_shown_one_keeps_the_shown_file(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    (tmp_path / "c.py").write_text("z = 3\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            for name in ("a.py", "b.py", "c.py"):
+                window.files.selected = window.tree_source.id_of(name)
+                app.wait_until(lambda name=name: window.current_path == name, 5)
+            window.open_files.erase(0)
+            app.wait_until(lambda: window.open_files.to_list() == ["b.py", "c.py"], 5)
+        assert window.current_path == "c.py"
+        assert window.shown.value == 1
+        assert core.documents.get("b.py") is not None
+        assert core.documents.get("c.py") is not None
+    finally:
+        window.close()
+
+
+def test_closing_a_tab_after_a_drag_closes_the_right_file(tmp_path):
+    for name in ("a.py", "b.py", "c.py"):
+        (tmp_path / name).write_text(f"{name}\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            for name in ("a.py", "b.py", "c.py"):
+                window.files.selected = window.tree_source.id_of(name)
+                app.wait_until(lambda name=name: window.current_path == name, 5)
+            window.open_files.move(2, 0)
+            app.wait_until(
+                lambda: window.open_files.to_list() == ["c.py", "a.py", "b.py"], 5
+            )
+            window.open_files.erase(2)
+            app.wait_until(lambda: window.open_files.to_list() == ["c.py", "a.py"], 5)
+        assert core.documents.get("a.py") is not None
+        assert core.documents.get("c.py") is not None
+        assert core.documents.get("b.py") is None
+    finally:
+        window.close()
+
+
+def test_reopening_a_closed_file_reloads_it_from_disk(tmp_path):
+    path = tmp_path / "a.py"
+    path.write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window.open_files.erase(0)
+            app.wait_until(lambda: window.current_path is None, 5)
+            path.write_text("x = 2\n", encoding="utf-8")
+            window.files.selected = None
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_text == "x = 2\n", 5)
+        assert window.current_text == "x = 2\n"
+        assert window.modified is False
+        assert core.documents.get("a.py").text == "x = 2\n"
     finally:
         window.close()
 
