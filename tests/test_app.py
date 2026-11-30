@@ -98,6 +98,66 @@ def test_the_layout_is_saved_and_restored(tmp_path):
         restored.close()
 
 
+def test_the_default_layout_gives_the_tree_less_room(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        layout = core.panels.default_layout()
+        assert layout["vertical"] is True
+        assert layout["sizes"] == [720.0, 240.0]
+        side_by_side = layout["parts"][0]
+        assert side_by_side["sizes"] == [240.0, 960.0]
+    finally:
+        window.close()
+
+
+def test_an_old_layout_file_is_ignored(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    candide_dir = tmp_path / ".candide"
+    candide_dir.mkdir()
+    old = {
+        "panels": ["files"],
+        "active": 0,
+        "vertical": False,
+        "sizes": [],
+        "parts": [],
+    }
+    (candide_dir / "layout.json").write_text(json.dumps(old), encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        assert window.layout.value == core.panels.default_layout()
+    finally:
+        window.close()
+
+
+def test_a_version_2_layout_is_restored(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    candide_dir = tmp_path / ".candide"
+    candide_dir.mkdir()
+    saved = {
+        "panels": ["files"],
+        "active": 0,
+        "vertical": False,
+        "sizes": [],
+        "parts": [],
+    }
+    (candide_dir / "layout.json").write_text(
+        json.dumps({"version": 2, "layout": saved}), encoding="utf-8"
+    )
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        assert window.layout.value == saved
+    finally:
+        window.close()
+
+
 def test_every_panel_builds(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     core = open_workspace(tmp_path)
@@ -291,7 +351,9 @@ def test_a_layout_naming_an_unknown_panel_falls_back_to_the_default(tmp_path):
         "sizes": [],
         "parts": [],
     }
-    (candide_dir / "layout.json").write_text(json.dumps(layout), encoding="utf-8")
+    (candide_dir / "layout.json").write_text(
+        json.dumps({"version": 2, "layout": layout}), encoding="utf-8"
+    )
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:

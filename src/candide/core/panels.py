@@ -3,6 +3,12 @@ from dataclasses import dataclass
 
 _AREAS = ("left", "center", "right", "bottom")
 
+# PRISM dock sizes are preferred pixels, not relative weights, so the
+# 1 : 4 : 1.5 and 3 : 1 ratios are expressed on a 240 px base.
+_SIDE_SIZES = {"left": 240.0, "center": 960.0, "right": 360.0}
+_TOP_SIZE = 720.0
+_BOTTOM_SIZE = 240.0
+
 
 @dataclass(frozen=True)
 class _Panel:
@@ -41,14 +47,23 @@ class Panels:
             area: [panel.name for panel in self._panels.values() if panel.area == area]
             for area in _AREAS
         }
-        middle = [
-            prism.dock_group(*by_area[area])
-            for area in ("left", "center", "right")
-            if by_area[area]
-        ]
-        bottom = [prism.dock_group(*by_area["bottom"])] if by_area["bottom"] else []
-        if middle and bottom:
-            return prism.dock_split(prism.dock_split(*middle), *bottom, vertical=True)
-        if bottom:
-            return prism.dock_split(*bottom, vertical=True)
-        return prism.dock_split(*middle)
+        areas = [area for area in ("left", "center", "right") if by_area[area]]
+        bottom = by_area["bottom"]
+        if not areas and not bottom:
+            return prism.dock_split()
+        if not areas:
+            return prism.dock_split(prism.dock_group(*bottom), vertical=True)
+        groups = [prism.dock_group(*by_area[area]) for area in areas]
+        top = (
+            groups[0]
+            if len(groups) == 1
+            else prism.dock_split(*groups, sizes=[_SIDE_SIZES[area] for area in areas])
+        )
+        if not bottom:
+            return top
+        return prism.dock_split(
+            top,
+            prism.dock_group(*bottom),
+            vertical=True,
+            sizes=[_TOP_SIZE, _BOTTOM_SIZE],
+        )

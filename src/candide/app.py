@@ -13,6 +13,7 @@ from candide.ui.files import FileTree
 from candide.ui.problems import problems_text
 
 _LOGGER = logging.getLogger(__name__)
+_LAYOUT_VERSION = 2
 
 _EDITORS = (
     ("python", "Python"),
@@ -164,12 +165,16 @@ class _Window(prism.Model):
             path = persist_dir / "layout.json"
             if path.is_file():
                 try:
-                    value = json.loads(path.read_text(encoding="utf-8"))
+                    payload = json.loads(path.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
-                    value = None
+                    payload = None
                 panels = {name for name, _title, _build in self.core.panels.entries()}
-                if _valid_layout(value, panels):
-                    return value
+                if (
+                    isinstance(payload, dict)
+                    and payload.get("version") == _LAYOUT_VERSION
+                    and _valid_layout(payload.get("layout"), panels)
+                ):
+                    return payload["layout"]
         return self.core.panels.default_layout()
 
     def _save_layout(self) -> None:
@@ -182,7 +187,9 @@ class _Window(prism.Model):
         )
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-                json.dump(self.layout.value, file)
+                json.dump(
+                    {"version": _LAYOUT_VERSION, "layout": self.layout.value}, file
+                )
             os.replace(temporary, path)
         except Exception:
             pathlib.Path(temporary).unlink(missing_ok=True)
