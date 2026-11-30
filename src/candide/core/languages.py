@@ -37,3 +37,8 @@ class Languages:
             ),
             None,
         )
+
+    def get(self, name: str) -> Language | None:
+        return next(
+            (language for language in self._languages if language.name == name), None
+        )

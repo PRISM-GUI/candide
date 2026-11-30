@@ -19,7 +19,6 @@ from candide.core.location import Location, Position, Range
 _LOGGER = logging.getLogger(__name__)
 
 _REQUEST_TIMEOUT = 10.0
-_NOTIFY_TIMEOUT = 5.0
 
 
 @dataclass(frozen=True)
@@ -53,10 +52,12 @@ class LspSession:
         settings: dict,
         on_diagnostics: Callable[[str, int | None, list[Diagnostic]], None],
         on_status: Callable[[str], None],
+        language: str = "python",
     ):
         self._command = list(command)
         self._root = pathlib.Path(root).resolve()
         self._settings = dict(settings)
+        self._language = language
         self._on_diagnostics = on_diagnostics
         self._on_status = on_status
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -64,8 +65,7 @@ class LspSession:
         self._client: _Client | None = None
         self._connecting: _Client | None = None
         self._started = threading.Event()
-        self._lock = threading.Lock()
-        self._connect_future: concurrent.futures.Future | None = None
+        self._connect_future: asyncio.Task | None = None
         self._status_reported = False
         self._stopping = False
         self._generation = 0
@@ -75,7 +75,7 @@ class LspSession:
 
     def start(self) -> None:
         self._start_loop()
-        self._connect_if_needed()
+        self._start_connect()
 
     def stop(self) -> None:
         self._stopping = True
@@ -86,8 +86,11 @@ class LspSession:
             except Exception:
                 _LOGGER.exception("language server did not shut down cleanly")
         future = self._connect_future
-        if future is not None:
-            future.cancel()
+        if future is not None and self._loop is not None and not self._loop.is_closed():
+            try:
+                self._loop.call_soon_threadsafe(future.cancel)
+            except RuntimeError:
+                pass
         if self._loop is not None and not self._loop.is_closed():
             try:
                 self._loop.call_soon_threadsafe(self._loop.stop)
@@ -102,7 +105,7 @@ class LspSession:
 
     def open(self, path: str, language: str, text: str, version: int) -> None:
         self._remember(path, language, text, version)
-        self._connect_if_needed()
+        self._start_connect()
         client = self._client
         if client is not None:
             self._open_document(client, path, language, text, version)
@@ -143,40 +146,79 @@ class LspSession:
         )
 
     def definition(self, loc: Location) -> list[Location]:
-        params = types.DefinitionParams(
-            text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
-            position=_position(loc.range.start),
-        )
         result = self._request(
-            lambda client: client.text_document_definition_async(params), None
+            lambda client: client.text_document_definition_async(
+                self._definition_params(loc)
+            ),
+            None,
         )
         return _locations(result, self._path)
 
     def hover(self, loc: Location) -> str | None:
-        params = types.HoverParams(
-            text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
-            position=_position(loc.range.start),
-        )
         hover = self._request(
-            lambda client: client.text_document_hover_async(params), None
+            lambda client: client.text_document_hover_async(self._hover_params(loc)),
+            None,
         )
         return _hover_text(hover) if hover is not None else None
 
     def completions(self, loc: Location) -> list[Completion]:
-        params = types.CompletionParams(
+        result = self._request(
+            lambda client: client.text_document_completion_async(
+                self._completion_params(loc)
+            ),
+            None,
+        )
+        return _completions(result)
+
+    def definition_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]:
+        return self._request_async(
+            lambda client: client.text_document_definition_async(
+                self._definition_params(loc)
+            ),
+            lambda result: _locations(result, self._path),
+            [],
+        )
+
+    def hover_async(self, loc: Location) -> concurrent.futures.Future[str | None]:
+        return self._request_async(
+            lambda client: client.text_document_hover_async(self._hover_params(loc)),
+            lambda hover: _hover_text(hover) if hover is not None else None,
+            None,
+        )
+
+    def completions_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Completion]]:
+        return self._request_async(
+            lambda client: client.text_document_completion_async(
+                self._completion_params(loc)
+            ),
+            _completions,
+            [],
+        )
+
+    def _definition_params(self, loc: Location) -> types.DefinitionParams:
+        return types.DefinitionParams(
+            text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
+            position=_position(loc.range.start),
+        )
+
+    def _hover_params(self, loc: Location) -> types.HoverParams:
+        return types.HoverParams(
+            text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
+            position=_position(loc.range.start),
+        )
+
+    def _completion_params(self, loc: Location) -> types.CompletionParams:
+        return types.CompletionParams(
             text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
             position=_position(loc.range.start),
             context=types.CompletionContext(
                 trigger_kind=types.CompletionTriggerKind.Invoked
             ),
         )
-        result = self._request(
-            lambda client: client.text_document_completion_async(params), None
-        )
-        if result is None:
-            return []
-        items = result.items if isinstance(result, types.CompletionList) else result
-        return [_completion(item) for item in items]
 
     def _start_loop(self) -> None:
         if self._thread is not None:
@@ -199,32 +241,30 @@ class LspSession:
         finally:
             loop.close()
 
-    def _connect_if_needed(self) -> None:
-        if self._client is not None:
-            return
+    def _start_connect(self) -> None:
         loop = self._loop
         if loop is None or loop.is_closed():
             return
-        if not self._lock.acquire(timeout=5):
-            return
         try:
-            if self._client is not None:
-                return
-            future = asyncio.run_coroutine_threadsafe(self._connect(), loop)
-            self._connect_future = future
-            future.result(30)
-        except Exception:
-            if not self._stopping:
-                _LOGGER.exception("language server did not start")
-        finally:
-            self._connect_future = None
-            self._lock.release()
+            loop.call_soon_threadsafe(self._begin_connect)
+        except RuntimeError:
+            pass
 
-    async def _connect(self) -> None:
+    def _begin_connect(self) -> None:
+        if self._stopping or self._client is not None or self._connecting is not None:
+            return
         self._generation += 1
         client = _Client(self, self._generation)
         self._connecting = client
+        task = asyncio.ensure_future(self._connect(client))
+        self._connect_future = task
+        task.add_done_callback(self._forget_connect)
 
+    def _forget_connect(self, task: asyncio.Task) -> None:
+        if self._connect_future is task:
+            self._connect_future = None
+
+    async def _connect(self, client: _Client) -> None:
         def diagnostics(params):
             self._diagnostics(params)
 
@@ -385,7 +425,7 @@ class LspSession:
         if self._status_reported or self._stopping:
             return
         self._status_reported = True
-        message = f"python language server unavailable: {reason}"
+        message = f"{self._language} language server unavailable: {reason}"
         try:
             self._on_status(message)
         except Exception:
@@ -438,6 +478,33 @@ class LspSession:
             _LOGGER.exception("language server request failed")
         return default
 
+    def _request_async(self, make, convert, default):
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        client = self._client
+        loop = self._loop
+        if client is None or loop is None or loop.is_closed():
+            future.set_result(default)
+            return future
+        try:
+            source = asyncio.run_coroutine_threadsafe(make(client), loop)
+        except RuntimeError:
+            future.set_result(default)
+            return future
+
+        def finished(done: asyncio.Future) -> None:
+            if done.cancelled():
+                future.cancel()
+                return
+            error = done.exception()
+            if error is not None:
+                _LOGGER.error("language server request failed", exc_info=error)
+                future.set_result(default)
+                return
+            future.set_result(convert(done.result()))
+
+        source.add_done_callback(finished)
+        return future
+
     def _notify(self, action: Callable[[_Client], None]) -> None:
         client = self._client
         if client is not None:
@@ -445,20 +512,19 @@ class LspSession:
 
     def _deliver(self, client: _Client, action: Callable[[_Client], None]) -> None:
         if threading.current_thread() is self._thread:
-            try:
-                action(client)
-            except Exception:
-                _LOGGER.exception("language server notification failed")
+            self._apply(client, action)
             return
         loop = self._loop
         if loop is None or loop.is_closed():
             return
-
-        async def send() -> None:
-            action(client)
-
         try:
-            asyncio.run_coroutine_threadsafe(send(), loop).result(_NOTIFY_TIMEOUT)
+            loop.call_soon_threadsafe(self._apply, client, action)
+        except RuntimeError:
+            pass
+
+    def _apply(self, client: _Client, action: Callable[[_Client], None]) -> None:
+        try:
+            action(client)
         except Exception:
             _LOGGER.exception("language server notification failed")
 
@@ -538,3 +604,10 @@ def _completion(item: types.CompletionItem) -> Completion:
     edit = item.text_edit
     insert = getattr(edit, "new_text", None) or item.insert_text or item.label
     return Completion(label=item.label, insert=insert, detail=item.detail or "")
+
+
+def _completions(result) -> list[Completion]:
+    if result is None:
+        return []
+    items = result.items if isinstance(result, types.CompletionList) else result
+    return [_completion(item) for item in items]

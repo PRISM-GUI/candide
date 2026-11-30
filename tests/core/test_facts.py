@@ -158,3 +158,28 @@ def test_concurrent_replace_and_query():
     writing.join()
 
     assert errors == []
+
+
+def test_observers_are_isolated_from_each_other():
+    facts = Facts(None)
+    seen = []
+
+    def explode(path):
+        raise RuntimeError("boom")
+
+    facts.observe(explode)
+    facts.observe(seen.append)
+
+    facts.replace("lsp", "a.py", [fact()])
+
+    assert seen == ["a.py"]
+
+
+def test_clear_drops_only_that_sources_facts():
+    facts = Facts(None)
+    facts.replace("lsp:python", "a.py", [fact(source="lsp:python")])
+    facts.replace("git", "a.py", [fact(source="git")])
+
+    facts.clear("lsp:python")
+
+    assert [f.source for f in facts.of("a.py")] == ["git"]

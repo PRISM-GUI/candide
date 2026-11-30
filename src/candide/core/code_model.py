@@ -1,3 +1,4 @@
+import concurrent.futures
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -19,6 +20,16 @@ class CodeProvider(Protocol):
 
     def completions(self, loc: Location) -> list[Completion]: ...
 
+    def definition_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]: ...
+
+    def hover_async(self, loc: Location) -> concurrent.futures.Future[str | None]: ...
+
+    def completions_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Completion]]: ...
+
 
 class CodeModel:
     def __init__(self, documents: Documents):
@@ -26,6 +37,8 @@ class CodeModel:
         self._providers: dict[str, CodeProvider] = {}
 
     def add_provider(self, language: str, provider: CodeProvider) -> None:
+        if language in self._providers:
+            raise ValueError(f"language {language!r} already has a provider")
         self._providers[language] = provider
 
     def definition(self, loc: Location) -> list[Location]:
@@ -40,8 +53,36 @@ class CodeModel:
         provider = self._provider(loc)
         return provider.completions(loc) if provider is not None else []
 
+    def definition_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _answered([])
+        return provider.definition_async(loc)
+
+    def hover_async(self, loc: Location) -> concurrent.futures.Future[str | None]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _answered(None)
+        return provider.hover_async(loc)
+
+    def completions_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Completion]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _answered([])
+        return provider.completions_async(loc)
+
     def _provider(self, loc: Location) -> CodeProvider | None:
         document = self._documents.get(loc.path)
         if document is None:
             return None
         return self._providers.get(document.language)
+
+
+def _answered(value):
+    future: concurrent.futures.Future = concurrent.futures.Future()
+    future.set_result(value)
+    return future

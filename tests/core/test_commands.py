@@ -73,3 +73,20 @@ def test_a_name_registered_twice_is_refused():
         @commands.command("demo.add")
         def again(a: int) -> int:
             return a
+
+
+def test_a_command_accepts_a_pydantic_model_with_future_annotations():
+    namespace: dict = {}
+    exec(
+        "from __future__ import annotations\n"
+        "from pydantic import BaseModel\n"
+        "class Args(BaseModel):\n"
+        "    n: int\n"
+        "def g(args: Args) -> int:\n"
+        "    return args.n\n",
+        namespace,
+    )
+    commands = Commands()
+    commands.command("g")(namespace["g"])
+
+    assert commands.run("g", args={"n": 2}) == 2

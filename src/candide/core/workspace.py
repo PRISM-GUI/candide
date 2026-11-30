@@ -78,8 +78,14 @@ class Workspace:
             self._thread.join(timeout=5)
             self._thread = None
 
-    def observe(self, callback: Callable[[set[str]], None]) -> None:
+    def observe(self, callback: Callable[[set[str]], None]) -> Callable[[], None]:
         self._observers.append(callback)
+
+        def unsubscribe() -> None:
+            if callback in self._observers:
+                self._observers.remove(callback)
+
+        return unsubscribe
 
     def set_active_build(self, folder: BuildFolder | None) -> None:
         self.active_build = folder

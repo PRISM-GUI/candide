@@ -1,13 +1,26 @@
+import logging
+import pathlib
+from collections.abc import Callable
+
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
 from candide.core.panels import Panels
+from candide.core.plugins import load_plugins
 from candide.core.workspace import Workspace
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class Core:
+    """The services a Candide workspace shares.
+
+    Documents, the active build and plugin state change on the UI thread only;
+    observers may fire on any thread; a UI observer posts to the logic thread.
+    """
+
     def __init__(
         self,
         workspace: Workspace,
@@ -25,8 +38,47 @@ class Core:
         self.panels = panels
         self.commands = commands
         self.languages = languages
+        self.plugin_failures: list[tuple[str, str]] = []
+        self._teardowns: list[Callable[[], None]] = []
+        self._closed = False
         commands.command("facts.query")(self._facts_query)
+
+    def add_teardown(self, teardown: Callable[[], None]) -> None:
+        self._teardowns.append(teardown)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        for teardown in reversed(self._teardowns):
+            try:
+                teardown()
+            except Exception:
+                _LOGGER.exception("plugin teardown failed")
+        self.workspace.stop()
+        self.facts.close()
 
     def _facts_query(self, sql: str) -> list[dict]:
         """Query the facts with read-only SQL."""
         return self.facts.query(sql)
+
+
+def open_workspace(root: pathlib.Path) -> Core:
+    root = pathlib.Path(root).resolve()
+    workspace = Workspace(root)
+    languages = Languages.load_builtin()
+    documents = Documents(languages, workspace)
+    facts_dir = root / ".candide"
+    facts_dir.mkdir(parents=True, exist_ok=True)
+    core = Core(
+        workspace,
+        documents,
+        CodeModel(documents),
+        Facts(facts_dir / "facts.duckdb"),
+        Panels(),
+        Commands(),
+        languages,
+    )
+    _loaded, core.plugin_failures = load_plugins(core)
+    workspace.watch()
+    return core

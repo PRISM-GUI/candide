@@ -128,3 +128,15 @@ def test_observe_build_returns_an_unsubscribe(tmp_path: pathlib.Path):
     workspace.set_active_build(None)
 
     assert seen == [folder]
+
+
+def test_observe_returns_an_unsubscribe(tmp_path: pathlib.Path):
+    workspace = Workspace(tmp_path)
+    seen: list[set[str]] = []
+    unsubscribe = workspace.observe(seen.append)
+
+    unsubscribe()
+    unsubscribe()
+
+    assert workspace._observers == []
+    assert seen == []

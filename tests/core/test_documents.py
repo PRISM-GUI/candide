@@ -77,3 +77,31 @@ def test_a_raising_observer_does_not_stop_the_others(tmp_path):
     documents.open("a.py")
 
     assert seen == ["open"]
+
+
+def test_reopening_returns_the_document_already_open(tmp_path):
+    source = tmp_path / "a.py"
+    source.write_text("x = 1\n")
+    documents = _documents(tmp_path)
+    documents.open("a.py")
+    changed = documents.change("a.py", "x = 2\n")
+
+    again = documents.open("a.py")
+
+    assert again is changed
+    assert again.text == "x = 2\n"
+    assert again.version == 1
+
+
+def test_get_outside_the_workspace_returns_none(tmp_path):
+    documents = _documents(tmp_path)
+
+    assert documents.get(str(tmp_path.parent / "outside.py")) is None
+    assert documents.get("/etc/hostname") is None
+
+
+def test_open_outside_the_workspace_still_raises(tmp_path):
+    documents = _documents(tmp_path)
+
+    with pytest.raises(ValueError):
+        documents.open(str(tmp_path.parent / "outside.py"))

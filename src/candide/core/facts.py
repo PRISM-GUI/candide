@@ -1,4 +1,5 @@
 import json
+import logging
 import pathlib
 import threading
 from collections.abc import Callable
@@ -7,6 +8,8 @@ from dataclasses import dataclass
 import duckdb
 
 from candide.core.location import Location, Position, Range
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -109,7 +112,14 @@ class Facts:
                 [_row(fact) for fact in facts],
             )
         for callback in list(self._observers):
-            callback(path)
+            try:
+                callback(path)
+            except Exception:
+                _LOGGER.exception("facts observer failed")
+
+    def clear(self, source: str) -> None:
+        with self._lock:
+            self._connection.execute("delete from facts where source = ?", [source])
 
     def of(self, path: str, kind: str | None = None) -> list[Fact]:
         sql = f"select {', '.join(_COLUMNS)} from facts where path = ?"

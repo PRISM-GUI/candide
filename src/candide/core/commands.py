@@ -22,7 +22,7 @@ class _Command:
 
 def _arguments_model(name: str, function: Callable) -> type[pydantic.BaseModel]:
     fields = {}
-    for parameter in inspect.signature(function).parameters.values():
+    for parameter in inspect.signature(function, eval_str=True).parameters.values():
         if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
             raise TypeError(f"{name}: *args and **kwargs are not supported")
         annotation = (

@@ -6,7 +6,7 @@ import pytest
 
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
-from candide.core.core import Core
+from candide.core.core import Core, open_workspace
 from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
@@ -64,8 +64,55 @@ def test_a_failing_plugin_does_not_stop_the_others(tmp_path, monkeypatch):
     )
     core = _core(tmp_path)
 
-    assert load_plugins(core) == ["working"]
+    assert load_plugins(core) == (["working"], [("broken", "boom")])
     assert activated == [core]
+
+
+def test_plugin_teardowns_run_in_reverse_on_close(tmp_path, monkeypatch):
+    events = []
+
+    class EntryPoint:
+        def __init__(self, name, activate):
+            self.name = name
+            self._activate = activate
+
+        def load(self):
+            return self._activate
+
+    def first(core):
+        return lambda: events.append("first down")
+
+    def second(core):
+        events.append("second up")
+        return lambda: events.append("second down")
+
+    monkeypatch.setattr(
+        importlib.metadata,
+        "entry_points",
+        lambda group: [EntryPoint("first", first), EntryPoint("second", second)],
+    )
+    core = _core(tmp_path)
+    load_plugins(core)
+
+    core.close()
+
+    assert events == ["second up", "second down", "first down"]
+
+
+def test_core_states_the_thread_rule():
+    assert "UI thread only" in Core.__doc__
+    assert "observers may fire on any thread" in Core.__doc__
+
+
+def test_open_workspace_composes_and_closes(tmp_path):
+    core = open_workspace(tmp_path)
+
+    assert core.plugin_failures == []
+    assert core.facts.query("select 1 as answer") == [{"answer": 1}]
+    assert (tmp_path / ".candide" / "facts.duckdb").is_file()
+
+    core.close()
+    core.close()
 
 
 def test_a_panel_name_is_added_once():

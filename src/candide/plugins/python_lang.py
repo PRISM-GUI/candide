@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import concurrent.futures
 import logging
 import pathlib
 import shutil
@@ -9,6 +10,7 @@ from candide.core.code_model import Completion
 from candide.core.core import Core
 from candide.core.documents import Document
 from candide.core.facts import Fact
+from candide.core.languages import Languages
 from candide.core.location import Location
 from candide.lsp.session import Diagnostic, LspSession
 
@@ -18,14 +20,21 @@ SOURCE = "lsp:python"
 LANGUAGE = "python"
 
 
-def _language_server() -> list[str]:
-    found = shutil.which("basedpyright-langserver")
-    if found:
-        return [found, "--stdio"]
-    return [
-        str(pathlib.Path(sys.executable).with_name("basedpyright-langserver")),
-        "--stdio",
-    ]
+def _language_server(languages: Languages, name: str) -> list[str]:
+    bundle = languages.get(name)
+    command = list(bundle.server) if bundle is not None and bundle.server else []
+    if not command:
+        command = ["basedpyright-langserver", "--stdio"]
+    executable = shutil.which(command[0]) or str(
+        pathlib.Path(sys.executable).with_name(command[0])
+    )
+    return [executable, *command[1:]]
+
+
+def _answered(value):
+    future: concurrent.futures.Future = concurrent.futures.Future()
+    future.set_result(value)
+    return future
 
 
 class PythonLanguage:
@@ -33,6 +42,7 @@ class PythonLanguage:
         self._core = core
         self._session: LspSession | None = None
         self._open: dict[str, Document] = {}
+        core.facts.clear(SOURCE)
         self._unsubscribe_documents = core.documents.observe(self._document_event)
         self._unsubscribe_build = core.workspace.observe_build(self._build_changed)
         core.code_model.add_provider(LANGUAGE, self)
@@ -54,6 +64,25 @@ class PythonLanguage:
     def completions(self, loc: Location) -> list[Completion]:
         return self._session.completions(loc) if self._session is not None else []
 
+    def definition_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.definition_async(loc)
+
+    def hover_async(self, loc: Location) -> concurrent.futures.Future[str | None]:
+        if self._session is None:
+            return _answered(None)
+        return self._session.hover_async(loc)
+
+    def completions_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Completion]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.completions_async(loc)
+
     def _document_event(self, event: str, document: Document | None) -> None:
         if document is None or document.language != LANGUAGE:
             return
@@ -74,11 +103,12 @@ class PythonLanguage:
     def _ensure_session(self) -> LspSession:
         if self._session is None:
             session = LspSession(
-                _language_server(),
+                _language_server(self._core.languages, LANGUAGE),
                 self._core.workspace.root,
                 self._settings(),
                 self._publish_diagnostics,
                 self._status,
+                language=LANGUAGE,
             )
             session.start()
             self._session = session
@@ -89,10 +119,12 @@ class PythonLanguage:
         paths = (
             [str(path) for path in folder.python_paths] if folder is not None else []
         )
-        return {
-            "basedpyright": {"analysis": {"extraPaths": paths}},
-            "python": {"analysis": {"extraPaths": paths}},
-        }
+        bundle = self._core.languages.get(LANGUAGE)
+        settings = dict(bundle.server_settings) if bundle is not None else {}
+        for section in ("basedpyright", "python"):
+            analysis = settings.setdefault(section, {}).setdefault("analysis", {})
+            analysis["extraPaths"] = paths
+        return settings
 
     def _build_changed(self, folder) -> None:
         if self._session is None:
@@ -139,4 +171,5 @@ class PythonLanguage:
 
 
 def activate(core: Core) -> PythonLanguage:
-    return PythonLanguage(core)
+    plugin = PythonLanguage(core)
+    return plugin.stop

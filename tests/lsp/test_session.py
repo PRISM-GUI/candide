@@ -348,7 +348,7 @@ def test_a_missing_server_reports_once_and_answers_empty(project):
 
         server.open("a.py", "python", CONTENT, 0)
         assert server.definition(at) == []
-        assert len(statuses) == 1
+        assert _wait(lambda: len(statuses) == 1), statuses
         assert statuses[0].startswith("python language server unavailable:")
     finally:
         server.stop()
@@ -470,5 +470,83 @@ def test_a_reopen_of_the_original_text_after_a_change_is_sent(project):
         events = _events(log)
         assert [event["event"] for event in events[-2:]] == ["close", "open"]
         assert events[-1]["text"] == "x = 1\n"
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_opening_does_not_wait_for_a_hanging_server(project):
+    script = project / "hanging_open.py"
+    script.write_text(HANGING_SERVER)
+    pid_file = project / "hanging.pid"
+    server = LspSession(
+        [sys.executable, str(script), str(pid_file)],
+        project,
+        {},
+        lambda *args: None,
+        lambda status: None,
+    )
+    try:
+        started = time.monotonic()
+        server.start()
+        server.open("a.py", "python", CONTENT, 0)
+        elapsed = time.monotonic() - started
+
+        assert elapsed < 2, elapsed
+        assert _wait(lambda: pid_file.exists()), "server never started"
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_notifications_are_queued_in_order_without_waiting(project):
+    server, log = _recording_session(project)
+    try:
+        assert _wait(lambda: server._client is not None)
+
+        server.open("a.py", "python", "x = 1\n", 0)
+        server.change("a.py", "x = 2\n", 1)
+        server.close("a.py")
+
+        assert _wait(lambda: len(_events(log)) == 3), _events(log)
+        assert [event["event"] for event in _events(log)] == [
+            "open",
+            "change",
+            "close",
+        ]
+        assert _events(log)[1]["text"] == "x = 2\n"
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(60)
+def test_async_requests_return_answers(session):
+    server, _, _ = session
+    server.open("a.py", "python", CONTENT, 0)
+    call = Location("a.py", Range(Position(3, 0), Position(3, 0)))
+
+    assert _wait(lambda: server.definition_async(call).result(2))
+    assert _wait(lambda: server.hover_async(call).result(2))
+    labels = _wait(
+        lambda: [item.label for item in server.completions_async(call).result(2)]
+    )
+    assert "f" in labels
+
+
+@pytest.mark.timeout(30)
+def test_the_status_names_the_sessions_language(project):
+    statuses = []
+    server = LspSession(
+        ["no-such-server"],
+        project,
+        {},
+        lambda *args: None,
+        statuses.append,
+        language="ruby",
+    )
+    try:
+        server.start()
+        assert _wait(lambda: statuses), statuses
+        assert statuses[0].startswith("ruby language server unavailable:")
     finally:
         server.stop()

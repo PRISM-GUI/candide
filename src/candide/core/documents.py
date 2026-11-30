@@ -1,5 +1,6 @@
 import logging
 import pathlib
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -22,36 +23,55 @@ class Documents:
         self._languages = languages
         self._workspace = workspace
         self._documents: dict[str, Document] = {}
+        self._lock = threading.Lock()
         self._observers: list[Callable[[str, Document | None], None]] = []
 
     def open(self, path: str) -> Document:
-        key = self._key(path)
+        key = self._require_key(path)
+        with self._lock:
+            existing = self._documents.get(key)
+            if existing is not None:
+                return existing
+        text = (self._workspace.root / key).read_text(encoding="utf-8")
         language = self._languages.for_path(key)
         document = Document(
             key,
             language.name if language is not None else "",
-            (self._workspace.root / key).read_text(encoding="utf-8"),
+            text,
             0,
         )
-        self._documents[key] = document
+        with self._lock:
+            existing = self._documents.get(key)
+            if existing is not None:
+                return existing
+            self._documents[key] = document
         self._notify("open", document)
         return document
 
     def change(self, path: str, text: str) -> Document:
-        key = self._key(path)
-        current = self._documents[key]
-        document = Document(key, current.language, text, current.version + 1)
-        self._documents[key] = document
+        key = self._require_key(path)
+        with self._lock:
+            current = self._documents[key]
+            document = Document(key, current.language, text, current.version + 1)
+            self._documents[key] = document
         self._notify("change", document)
         return document
 
     def close(self, path: str) -> None:
-        document = self._documents.pop(self._key(path), None)
+        key = self._key(path)
+        if key is None:
+            return
+        with self._lock:
+            document = self._documents.pop(key, None)
         if document is not None:
             self._notify("close", document)
 
     def get(self, path: str) -> Document | None:
-        return self._documents.get(self._key(path))
+        key = self._key(path)
+        if key is None:
+            return None
+        with self._lock:
+            return self._documents.get(key)
 
     def observe(
         self, callback: Callable[[str, Document | None], None]
@@ -64,11 +84,21 @@ class Documents:
 
         return unsubscribe
 
-    def _key(self, path: str) -> str:
+    def _key(self, path: str) -> str | None:
         candidate = pathlib.Path(path)
-        if candidate.is_absolute():
-            candidate = candidate.relative_to(self._workspace.root)
-        return candidate.as_posix()
+        if not candidate.is_absolute():
+            candidate = self._workspace.root / candidate
+        try:
+            relative = candidate.resolve().relative_to(self._workspace.root)
+        except ValueError:
+            return None
+        return relative.as_posix()
+
+    def _require_key(self, path: str) -> str:
+        key = self._key(path)
+        if key is None:
+            raise ValueError(f"{path!r} is outside the workspace")
+        return key
 
     def _notify(self, event: str, document: Document | None) -> None:
         for callback in list(self._observers):

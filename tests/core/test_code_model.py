@@ -1,3 +1,7 @@
+import concurrent.futures
+
+import pytest
+
 from candide.core.code_model import CodeModel, Completion
 from candide.core.documents import Documents
 from candide.core.languages import Languages
@@ -20,6 +24,21 @@ class FakeProvider:
     def completions(self, loc):
         self.asked.append(loc)
         return [Completion("sqrt", "sqrt()", "function")]
+
+    def definition_async(self, loc):
+        return _answered(self.definition(loc))
+
+    def hover_async(self, loc):
+        return _answered(self.hover(loc))
+
+    def completions_async(self, loc):
+        return _answered(self.completions(loc))
+
+
+def _answered(value):
+    future: concurrent.futures.Future = concurrent.futures.Future()
+    future.set_result(value)
+    return future
 
 
 def _documents(tmp_path):
@@ -49,3 +68,26 @@ def test_no_provider_gives_empty_answers(tmp_path):
     assert model.definition(location) == []
     assert model.hover(location) is None
     assert model.completions(location) == []
+
+
+def test_add_provider_refuses_to_replace_silently(tmp_path):
+    documents, _ = _documents(tmp_path)
+    model = CodeModel(documents)
+    model.add_provider("python", FakeProvider())
+
+    with pytest.raises(ValueError):
+        model.add_provider("python", FakeProvider())
+
+
+def test_code_model_offers_async_answers(tmp_path):
+    documents, location = _documents(tmp_path)
+    model = CodeModel(documents)
+    model.add_provider("python", FakeProvider())
+
+    definition = model.definition_async(location)
+    hover = model.hover_async(location)
+    completions = model.completions_async(location)
+
+    assert definition.result(5)[0].path == "other.py"
+    assert hover.result(5) == "a hover"
+    assert completions.result(5) == [Completion("sqrt", "sqrt()", "function")]
