@@ -81,7 +81,8 @@ def _test_names(folder: pathlib.Path) -> list[str]:
 def _read_json(path: pathlib.Path) -> list:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        _LOGGER.warning("meson: cannot read %s", path, exc_info=True)
+    except (OSError, ValueError) as error:
+        # A build folder Meson has not finished configuring is normal: one line, no traceback.
+        _LOGGER.warning("meson: cannot read %s: %s", path, error)
         return []
     return data if isinstance(data, list) else []
