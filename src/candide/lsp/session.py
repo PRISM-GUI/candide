@@ -71,7 +71,7 @@ class LspSession:
         self._generation = 0
         self._documents: dict[str, tuple[str, str, int]] = {}
         self._documents_lock = threading.Lock()
-        self._sent_to: dict[str, int] = {}
+        self._sent_to: dict[str, tuple[int, str, int]] = {}
 
     def start(self) -> None:
         self._start_loop()
@@ -105,7 +105,7 @@ class LspSession:
         self._connect_if_needed()
         client = self._client
         if client is not None:
-            self._send_open(client, path, language, text, version)
+            self._open_document(client, path, language, text, version)
 
     def change(self, path: str, text: str, version: int) -> None:
         self._remember_text(path, text, version)
@@ -262,9 +262,31 @@ class LspSession:
         self, client: _Client, path: str, language: str, text: str, version: int
     ) -> None:
         with self._documents_lock:
-            if self._sent_to.get(path) == client.generation:
+            if path not in self._documents:
                 return
-            self._sent_to[path] = client.generation
+            if self._sent_to.get(path, (None,))[0] == client.generation:
+                return
+            self._sent_to[path] = (client.generation, text, version)
+        self._did_open(client, path, language, text, version)
+
+    def _open_document(
+        self, client: _Client, path: str, language: str, text: str, version: int
+    ) -> None:
+        with self._documents_lock:
+            if path not in self._documents:
+                return
+            mark = self._sent_to.get(path)
+            if mark == (client.generation, text, version):
+                return
+            reopened = mark is not None and mark[0] == client.generation
+            self._sent_to[path] = (client.generation, text, version)
+        if reopened:
+            self._did_close(client, path)
+        self._did_open(client, path, language, text, version)
+
+    def _did_open(
+        self, client: _Client, path: str, language: str, text: str, version: int
+    ) -> None:
         uri = self._uri(path)
         self._deliver(
             client,
@@ -273,6 +295,17 @@ class LspSession:
                     text_document=types.TextDocumentItem(
                         uri=uri, language_id=language, version=version, text=text
                     )
+                )
+            ),
+        )
+
+    def _did_close(self, client: _Client, path: str) -> None:
+        uri = self._uri(path)
+        self._deliver(
+            client,
+            lambda closed: closed.text_document_did_close(
+                types.DidCloseTextDocumentParams(
+                    text_document=types.TextDocumentIdentifier(uri=uri)
                 )
             ),
         )
@@ -480,12 +513,12 @@ def _hover_text(hover: types.Hover) -> str:
         return contents
     if isinstance(contents, types.MarkupContent):
         return contents.value
+    if not isinstance(contents, (list, tuple)):
+        return str(getattr(contents, "value", contents))
     parts = []
     for item in contents:
         if isinstance(item, types.MarkupContent):
             parts.append(item.value)
-        elif isinstance(item, str):
-            parts.append(item)
         elif isinstance(item, str):
             parts.append(item)
         else:

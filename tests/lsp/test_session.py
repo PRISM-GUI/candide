@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import shutil
@@ -66,6 +67,62 @@ import time
 with open(sys.argv[1], "w", encoding="utf-8") as pid_file:
     pid_file.write(str(os.getpid()))
 time.sleep(60)
+"""
+
+RECORDING_SERVER = """
+import json
+import sys
+
+log = sys.argv[1]
+stream = sys.stdin.buffer
+
+
+def read_message():
+    length = None
+    while True:
+        line = stream.readline()
+        if not line:
+            return None
+        line = line.strip()
+        if not line:
+            break
+        if line.lower().startswith(b"content-length:"):
+            length = int(line.split(b":", 1)[1])
+    if length is None:
+        return None
+    return json.loads(stream.read(length))
+
+
+def send(message):
+    body = json.dumps(message).encode("utf-8")
+    sys.stdout.buffer.write(
+        b"Content-Length: " + str(len(body)).encode() + b"\\r\\n\\r\\n" + body
+    )
+    sys.stdout.buffer.flush()
+
+
+def record(event, document):
+    with open(log, "a", encoding="utf-8") as opened:
+        opened.write(json.dumps({"event": event, "uri": document["uri"],
+                                 "text": document.get("text"),
+                                 "version": document.get("version")}) + "\\n")
+
+
+while True:
+    message = read_message()
+    if message is None:
+        break
+    method = message.get("method")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}}})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": None})
+    elif method == "exit":
+        break
+    elif method == "textDocument/didOpen":
+        record("open", message["params"]["textDocument"])
+    elif method == "textDocument/didClose":
+        record("close", message["params"]["textDocument"])
 """
 
 
@@ -293,3 +350,76 @@ def test_hover_marked_string_returns_its_code():
     )
 
     assert _hover_text(hover) == "def f()"
+
+
+def test_a_single_marked_string_returns_its_code():
+    hover = types.Hover(
+        contents=types.MarkedStringWithLanguage(value="def f()", language="python")
+    )
+
+    assert _hover_text(hover) == "def f()"
+
+
+def _events(log):
+    if not log.exists():
+        return []
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def _recording_session(project):
+    script = project / "recording_server.py"
+    script.write_text(RECORDING_SERVER)
+    log = project / "events.log"
+    server = LspSession(
+        [sys.executable, str(script), str(log)],
+        project,
+        {},
+        lambda *args: None,
+        lambda status: None,
+    )
+    server.start()
+    return server, log
+
+
+@pytest.mark.timeout(30)
+def test_a_close_during_a_replay_is_not_undone(project):
+    server, log = _recording_session(project)
+    try:
+        server.open("a.py", "python", "x = 1\n", 0)
+        assert _wait(lambda: len(_events(log)) == 1), _events(log)
+
+        server.close("a.py")
+        assert _wait(lambda: len(_events(log)) == 2), _events(log)
+
+        server._send_open(server._client, "a.py", "python", "x = 1\n", 0)
+        time.sleep(0.3)
+        assert [event["event"] for event in _events(log)] == ["open", "close"]
+
+        server.open("a.py", "python", "x = 2\n", 1)
+        assert _wait(lambda: len(_events(log)) == 3), _events(log)
+        assert _events(log)[-1] == {
+            "event": "open",
+            "uri": (project / "a.py").as_uri(),
+            "text": "x = 2\n",
+            "version": 1,
+        }
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_reopening_a_file_sends_its_new_text(project):
+    server, log = _recording_session(project)
+    try:
+        server.open("a.py", "python", "x = 1\n", 0)
+        assert _wait(lambda: len(_events(log)) == 1), _events(log)
+
+        server.open("a.py", "python", "x = 2\n", 1)
+
+        assert _wait(lambda: len(_events(log)) == 3), _events(log)
+        events = _events(log)
+        assert [event["event"] for event in events] == ["open", "close", "open"]
+        assert events[-1]["text"] == "x = 2\n"
+        assert events[-1]["version"] == 1
+    finally:
+        server.stop()
