@@ -11,6 +11,7 @@ import tempfile
 import prism
 
 from candide.core.core import Core
+from candide.ui.console import MAX_LINES, History, code_lines, output_lines
 from candide.ui.editor_lsp import (
     EditorLsp,
     byte_position,
@@ -24,7 +25,7 @@ from candide.ui.problems import problems_text
 from candide.ui.quick_open import moved, rank
 
 _LOGGER = logging.getLogger(__name__)
-_LAYOUT_VERSION = 2
+_LAYOUT_VERSION = 3
 
 _EXTENSIONS = {
     ".c": "cpp",
@@ -91,10 +92,17 @@ class _Window(prism.Model):
         self._calls: queue.SimpleQueue = queue.SimpleQueue()
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
         self._register_commands()
+        self._kernel = None
+        self._history = History()
+        # Its own worker: a slow cell must not hold up the palette's commands.
+        self._console_runner = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="candide-console"
+        )
         self._unsubscribers = []
         core.panels.add("files", "Files", self._build_files, area="left")
         core.panels.add("editor", "Editor", self._build_editor, area="center")
         core.panels.add("problems", "Problems", self._build_problems, area="bottom")
+        core.panels.add("console", "Console", self._build_console, area="bottom")
         self.layout.value = self._initial_layout()
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
@@ -110,6 +118,8 @@ class _Window(prism.Model):
         self.files.observe_activate(self._activated)
         self.quick_query.observe(lambda _text: self._refresh_quick_open())
         self.quick_query.on_submit(lambda _text: self.accept_quick_open())
+        self.console_input.on_submit(self._console_submit)
+        self.console_input.on_key(self._console_key)
         self.quick_query.on_key(self._quick_key)
         self.quick_results.observe_selected(self._quick_selected)
         self._refresh_status()
@@ -307,7 +317,15 @@ class _Window(prism.Model):
         finally:
             # A running command still uses the core: it ends first; queued ones never start.
             self._runner.shutdown(wait=True, cancel_futures=True)
+            self._close_console()
             self.core.close()
+
+    def _close_console(self) -> None:
+        if self._kernel is not None:
+            self._kernel.interrupt()  # a cell still running stops before the kernel does
+        self._console_runner.shutdown(wait=True, cancel_futures=True)
+        if self._kernel is not None:
+            self._kernel.stop()
 
     def _build_files(self, vb):
         vb.tree(self.files, detail=False)
@@ -322,6 +340,56 @@ class _Window(prism.Model):
 
     def _build_problems(self, vb):
         vb.text_view(self.problems)
+
+    def _build_console(self, vb):
+        vb.vstack(
+            lambda: (
+                vb.list(self.console_lines, follow_tail=True),
+                vb.widget(self.console_input),
+            )
+        )
+
+    def _console_submit(self, code: str) -> None:
+        if not code.strip():
+            return
+        self._history.add(code)
+        self.console_input.value = ""
+        self._console_append(code_lines(code))
+        self._console_runner.submit(self._console_execute, code).add_done_callback(
+            lambda future: self._post(lambda: self._console_done(future))
+        )
+
+    def _console_execute(self, code: str):
+        if self._kernel is None:
+            from candide.kernel import Kernel  # IPython: loaded on the first line run
+
+            self._kernel = Kernel(self.core)
+            self._kernel.start()
+        return self._kernel.execute(code)
+
+    def _console_done(self, future) -> None:
+        try:
+            self._console_append(output_lines(future.result()))
+        except Exception as error:
+            _LOGGER.exception("the console failed")
+            self._console_append([f"console error: {error}"])
+
+    def _console_append(self, lines: list[str]) -> None:
+        if self.console_lines.size() + len(lines) > MAX_LINES:
+            kept = (self.console_lines.to_list() + lines)[-MAX_LINES:]
+            self.console_lines.replace_all(kept)
+            return
+        for line in lines:
+            self.console_lines.push(line)
+
+    def _console_key(self, key: str) -> bool:
+        if key == "Up":
+            self.console_input.value = self._history.older(self.console_input.value)
+        elif key == "Down":
+            self.console_input.value = self._history.newer()
+        else:
+            return False
+        return True
 
     def _initial_layout(self):
         persist_dir = self.core.persist_dir
@@ -531,6 +599,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         status = prism.label("")
         server = prism.label("")
         problems = prism.document("")
+        console_lines = prism.list_field([])
+        console_input = prism.text_field("", placeholder="Python: core, run(\"command\")")
         tree_events = prism.channel(0)
         facts_events = prism.channel("")
         status_events = prism.channel("")

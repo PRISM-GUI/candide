@@ -4,7 +4,7 @@ import pytest
 
 prism = pytest.importorskip("prism")
 
-from candide.app import build_window, problems_text
+from candide.app import _LAYOUT_VERSION, build_window, problems_text
 from candide.core.core import open_workspace
 from candide.ui.files import FileTree
 
@@ -167,7 +167,7 @@ def test_an_old_layout_file_is_ignored(tmp_path):
         window.close()
 
 
-def test_a_version_2_layout_is_restored(tmp_path):
+def test_a_saved_layout_of_this_version_is_restored(tmp_path):
     import json
 
     (tmp_path / "a.py").write_text("", encoding="utf-8")
@@ -181,7 +181,7 @@ def test_a_version_2_layout_is_restored(tmp_path):
         "parts": [],
     }
     (candide_dir / "layout.json").write_text(
-        json.dumps({"version": 2, "layout": saved}), encoding="utf-8"
+        json.dumps({"version": _LAYOUT_VERSION, "layout": saved}), encoding="utf-8"
     )
     core = open_workspace(tmp_path)
     window = build_window(core)
@@ -584,7 +584,7 @@ def test_a_layout_naming_an_unknown_panel_falls_back_to_the_default(tmp_path):
         "parts": [],
     }
     (candide_dir / "layout.json").write_text(
-        json.dumps({"version": 2, "layout": layout}), encoding="utf-8"
+        json.dumps({"version": _LAYOUT_VERSION, "layout": layout}), encoding="utf-8"
     )
     core = open_workspace(tmp_path)
     window = build_window(core)
@@ -1082,5 +1082,51 @@ def test_the_window_save_command_saves_from_any_thread(tmp_path):
             app.wait_until(
                 lambda: (tmp_path / "a.py").read_text(encoding="utf-8") == "x = 2\n", 5
             )
+    finally:
+        window.close()
+
+
+def _console_run(app, window, code):
+    # The console is a tab behind Problems: these drive its handlers, as Enter would.
+    _ask_on_logic_thread(app, window, lambda: window._console_submit(code))
+
+
+def _console_key(app, window, key):
+    _ask_on_logic_thread(app, window, lambda: window._console_key(key))
+
+
+def test_the_console_runs_a_line_and_shows_its_value_and_output(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        with prism.headless(window, timeout=30) as app:
+            _console_run(app, window, "print('hi'); 6 * 7")
+            app.wait_until(lambda: "42" in window.console_lines.to_list(), 20)
+            assert window.console_lines.to_list()[-3:] == [
+                ">>> print('hi'); 6 * 7",
+                "hi",
+                "42",
+            ]
+            assert window.console_input.value == ""
+            _console_run(app, window, "len(core.workspace.files())")
+            app.wait_until(lambda: window.console_lines.to_list()[-1] == "1", 20)
+    finally:
+        window.close()
+
+
+def test_the_console_shows_an_error_and_up_recalls_the_line(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        with prism.headless(window, timeout=30) as app:
+            _console_run(app, window, "1 / 0")
+            app.wait_until(
+                lambda: any(
+                    "ZeroDivisionError" in line for line in window.console_lines.to_list()
+                ),
+                20,
+            )
+            _console_key(app, window, "Up")
+            assert window.console_input.value == "1 / 0"
+            _console_key(app, window, "Down")
+            assert window.console_input.value == ""
     finally:
         window.close()

@@ -1,0 +1,57 @@
+"""The console panel: a Python prompt on the kernel, its transcript as lines."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # the kernel imports IPython, which the window loads on first use only
+    from candide.kernel import CellResult
+
+# simplify: the transcript keeps its last lines only; a cell printing more loses its start.
+MAX_LINES = 5000
+
+
+def code_lines(code: str) -> list[str]:
+    first, *rest = code.splitlines() or [""]
+    return [f">>> {first}"] + [f"... {line}" for line in rest]
+
+
+def output_lines(result: CellResult) -> list[str]:
+    shown = result.error if result.error is not None else result.result
+    return [
+        line
+        for text in (result.stdout, result.stderr, shown or "")
+        for line in text.splitlines()
+    ]
+
+
+class History:
+    """Lines run before, walked with Up and Down; the line being typed is kept as a draft."""
+
+    def __init__(self) -> None:
+        self._entries: list[str] = []
+        self._at: int | None = None
+        self._draft = ""
+
+    def add(self, code: str) -> None:
+        if not self._entries or self._entries[-1] != code:
+            self._entries.append(code)
+        self._at = None
+
+    def older(self, current: str) -> str:
+        if not self._entries:
+            return current
+        if self._at is None:
+            self._draft = current
+            self._at = len(self._entries)
+        self._at = max(self._at - 1, 0)
+        return self._entries[self._at]
+
+    def newer(self) -> str:
+        if self._at is None:
+            return self._draft
+        self._at += 1
+        if self._at >= len(self._entries):
+            self._at = None
+            return self._draft
+        return self._entries[self._at]

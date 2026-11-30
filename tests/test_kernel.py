@@ -110,3 +110,10 @@ def test_another_threads_print_is_not_captured(kernel):
 
     assert printed.is_set()
     assert "OTHER-THREAD" not in cell.stdout
+
+
+@pytest.mark.timeout(30)
+def test_the_value_is_the_result_and_is_not_printed_too(kernel):
+    cell = kernel.execute("6 * 7")
+    assert cell.result == "42"
+    assert cell.stdout == ""

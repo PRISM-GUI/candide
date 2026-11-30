@@ -12,7 +12,9 @@ from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from IPython.core.completer import provisionalcompleter
+from IPython.core.displayhook import DisplayHook
 from IPython.core.interactiveshell import InteractiveShell
+from traitlets import Type
 
 from candide.core.core import Core
 
@@ -27,7 +29,19 @@ class CellResult:
     error: str | None
 
 
+class _QuietDisplayHook(DisplayHook):
+    """Keeps the value (CellResult.result) without also printing "Out[n]:" to stdout."""
+
+    def write_output_prompt(self) -> None:
+        pass
+
+    def write_format_data(self, format_dict, md_dict=None) -> None:
+        pass
+
+
 class _Shell(InteractiveShell):
+    displayhook_class = Type(_QuietDisplayHook)
+
     def enable_gui(self, gui: str | None = None) -> None:
         pass
 
