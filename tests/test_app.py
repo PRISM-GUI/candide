@@ -96,3 +96,243 @@ def test_the_layout_is_saved_and_restored(tmp_path):
         assert restored.layout.value == saved
     finally:
         restored.close()
+
+
+def test_every_panel_builds(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    errors = []
+    prism.on_error(errors.append)
+    try:
+        prism._texts(window)
+        assert errors == []
+    finally:
+        prism.on_error(None)
+        window.close()
+
+
+def test_a_facts_change_from_another_thread_updates_the_problems(tmp_path):
+    import threading
+
+    from candide.core.facts import Fact
+    from candide.core.location import Location, Position, Range
+
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            fact = Fact(
+                kind="diagnostic",
+                location=Location("a.py", Range(Position(0, 0), Position(0, 1))),
+                source="lsp:python",
+                version=0,
+                message="bad type",
+                data={"severity": "error"},
+            )
+            thread = threading.Thread(
+                target=core.facts.replace, args=("lsp:python", "a.py", [fact])
+            )
+            thread.start()
+            thread.join()
+            app.wait_until(lambda: "bad type" in window.problems.text, 5)
+        assert "0:0 error bad type" == window.problems.text
+    finally:
+        window.close()
+
+
+def test_the_tree_is_rebuilt_on_the_logic_thread(tmp_path):
+    import threading
+
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    calls = []
+    rebuild = window.tree_source.set_files
+
+    def spy(files):
+        calls.append(prism.is_logic_thread())
+        rebuild(files)
+
+    window.tree_source.set_files = spy
+    try:
+        with prism.headless(window, timeout=10) as app:
+            thread = threading.Thread(
+                target=window._workspace_changed, args=({"a.py"},)
+            )
+            thread.start()
+            thread.join()
+            app.wait_until(lambda: calls, 5)
+        assert calls == [True]
+    finally:
+        window.close()
+
+
+def test_problems_refresh_happens_on_the_logic_thread(tmp_path):
+    import threading
+
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    threads = []
+    refresh = window._refresh_problems
+
+    def spy():
+        threads.append(prism.is_logic_thread())
+        refresh()
+
+    window._refresh_problems = spy
+    try:
+        with prism.headless(window, timeout=10) as app:
+            thread = threading.Thread(
+                target=window._facts_changed, args=("a.py",)
+            )
+            thread.start()
+            thread.join()
+            app.wait_until(lambda: threads, 5)
+        assert threads == [True]
+    finally:
+        window.close()
+
+
+def test_unsaved_edits_survive_switching_files(tmp_path):
+    path = tmp_path / "a.py"
+    path.write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window.source.set_text("x = 99\n")
+            window.files.selected = window.tree_source.id_of("b.py")
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+        assert window.current_text == "x = 99\n"
+        assert window.modified is True
+        assert "modified" in window.status.value
+        assert path.read_text(encoding="utf-8") == "x = 1\n"
+    finally:
+        window.close()
+
+
+def test_a_failing_layout_save_does_not_skip_close(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    closed = []
+    close_core = core.close
+
+    def record():
+        closed.append(True)
+        close_core()
+
+    def explode():
+        raise OSError("disk full")
+
+    core.close = record
+    window._save_layout = explode
+    window.close()
+
+    assert closed == [True]
+
+
+def test_a_close_error_does_not_hide_the_run_error(tmp_path, monkeypatch):
+    from candide import __main__
+
+    class FakeWindow:
+        def __init__(self, core):
+            self.core = core
+
+        def close(self):
+            self.core.close()
+            raise OSError("close failed")
+
+    monkeypatch.setattr(
+        __main__, "build_window", lambda core, initial=None: FakeWindow(core)
+    )
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("run failed")
+
+    monkeypatch.setattr(__main__.prism, "run", explode)
+    with pytest.raises(RuntimeError, match="run failed"):
+        __main__.main([str(tmp_path)])
+
+
+def test_a_wrong_layout_shape_falls_back_to_the_default(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    candide_dir = tmp_path / ".candide"
+    candide_dir.mkdir()
+    (candide_dir / "layout.json").write_text('{"foo": 1}', encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        assert window.layout.value == core.panels.default_layout()
+    finally:
+        window.close()
+
+
+def test_a_layout_naming_an_unknown_panel_falls_back_to_the_default(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    candide_dir = tmp_path / ".candide"
+    candide_dir.mkdir()
+    layout = {
+        "panels": ["ghost"],
+        "active": 0,
+        "vertical": False,
+        "sizes": [],
+        "parts": [],
+    }
+    (candide_dir / "layout.json").write_text(json.dumps(layout), encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        assert window.layout.value == core.panels.default_layout()
+    finally:
+        window.close()
+
+
+def test_a_symlinked_candide_folder_is_not_used(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (root / ".candide").symlink_to(outside, target_is_directory=True)
+
+    core = open_workspace(root)
+    try:
+        assert core.persist_dir is None
+    finally:
+        core.close()
+    assert list(outside.iterdir()) == []
+
+
+def test_saving_the_layout_replaces_a_symlink(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    candide_dir = tmp_path / ".candide"
+    candide_dir.mkdir()
+    target = tmp_path / "elsewhere.json"
+    target.write_text("keep", encoding="utf-8")
+    link = candide_dir / "layout.json"
+    link.symlink_to(target)
+
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    window.close()
+
+    assert target.read_text(encoding="utf-8") == "keep"
+    assert not link.is_symlink()
+    assert json.loads(link.read_text(encoding="utf-8"))

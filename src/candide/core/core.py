@@ -43,6 +43,7 @@ class Core:
         self._closed = False
         self._status = ""
         self._status_observers: list[Callable[[str], None]] = []
+        self.persist_dir: pathlib.Path | None = None
         commands.command("facts.query")(self._facts_query)
 
     def add_teardown(self, teardown: Callable[[], None]) -> None:
@@ -87,17 +88,31 @@ def open_workspace(root: pathlib.Path) -> Core:
     workspace = Workspace(root)
     languages = Languages.load_builtin()
     documents = Documents(languages, workspace)
-    facts_dir = root / ".candide"
-    facts_dir.mkdir(parents=True, exist_ok=True)
+    persist_dir = _persist_dir(root)
+    facts = Facts(persist_dir / "facts.duckdb" if persist_dir else ":memory:")
     core = Core(
         workspace,
         documents,
         CodeModel(documents),
-        Facts(facts_dir / "facts.duckdb"),
+        facts,
         Panels(),
         Commands(),
         languages,
     )
+    core.persist_dir = persist_dir
     _loaded, core.plugin_failures = load_plugins(core)
     workspace.watch()
     return core
+
+
+def _persist_dir(root: pathlib.Path) -> pathlib.Path | None:
+    candidate = root / ".candide"
+    if candidate.is_symlink():
+        _LOGGER.warning("not persisting: %s is a symlink", candidate)
+        return None
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        _LOGGER.exception("not persisting: cannot create %s", candidate)
+        return None
+    return candidate

@@ -1,6 +1,7 @@
 """The `candide` command: `candide [DIR|FILE]` opens a folder or one file."""
 
 import argparse
+import logging
 import pathlib
 
 import prism
@@ -8,6 +9,8 @@ import prism
 from candide import __version__
 from candide.app import build_window
 from candide.core.core import open_workspace
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def main(argv=None):
@@ -28,10 +31,19 @@ def main(argv=None):
     initial = None if target.is_dir() else target
     core = open_workspace(workspace)
     window = build_window(core, initial)
+    failed = False
     try:
         prism.run(window, title=f"Candide - {workspace.name}")
+    except BaseException:
+        failed = True
+        raise
     finally:
-        window.close()
+        try:
+            window.close()
+        except Exception:
+            if not failed:
+                raise
+            _LOGGER.exception("window close failed after the run error")
 
 
 if __name__ == "__main__":

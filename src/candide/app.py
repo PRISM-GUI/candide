@@ -1,6 +1,8 @@
 """The Candide window: files on the left, editors in the middle, problems below."""
 
 import json
+import logging
+import os
 import pathlib
 
 import prism
@@ -8,6 +10,8 @@ import prism
 from candide.core.core import Core
 from candide.ui.files import FileTree
 from candide.ui.problems import problems_text
+
+_LOGGER = logging.getLogger(__name__)
 
 _EDITORS = (
     ("python", "Python"),
@@ -40,6 +44,25 @@ def highlight_of(core: Core, path: str) -> str:
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
 
 
+def _valid_layout(node, panels: set[str]) -> bool:
+    if not isinstance(node, dict):
+        return False
+    if not isinstance(node.get("panels"), list) or not all(
+        isinstance(name, str) and name in panels for name in node["panels"]
+    ):
+        return False
+    if not isinstance(node.get("active"), int):
+        return False
+    if not isinstance(node.get("vertical"), bool):
+        return False
+    if not isinstance(node.get("sizes"), list):
+        return False
+    parts = node.get("parts")
+    return isinstance(parts, list) and all(
+        _valid_layout(part, panels) for part in parts
+    )
+
+
 class _Window(prism.Model):
     def __init__(self, core: Core, tree_source: FileTree, initial=None):
         super().__init__()
@@ -47,7 +70,7 @@ class _Window(prism.Model):
         self.tree_source = tree_source
         self._path: str | None = None
         self._language = ""
-        self._modified = False
+        self._modified: set[str] = set()
         self._loading = False
         self._closed = False
         self._sources = {
@@ -64,6 +87,9 @@ class _Window(prism.Model):
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
         self._unsubscribers.append(core.observe_status(self._server_status))
+        self.tree_events.observe(lambda _value: self._apply_workspace_change())
+        self.facts_events.observe(self._apply_facts_change)
+        self.status_events.observe(self._apply_status)
         self.save.observe(lambda _value: self._save())
         self.files.observe_selection(self._selected)
         for source in self._sources.values():
@@ -90,7 +116,7 @@ class _Window(prism.Model):
 
     @property
     def modified(self) -> bool:
-        return self._modified
+        return self._path is not None and self._path in self._modified
 
     def view(self, vb):
         vb.vstack(
@@ -106,8 +132,12 @@ class _Window(prism.Model):
         self._closed = True
         for unsubscribe in self._unsubscribers:
             unsubscribe()
-        self._save_layout()
-        self.core.close()
+        try:
+            self._save_layout()
+        except Exception:
+            _LOGGER.exception("cannot save the layout")
+        finally:
+            self.core.close()
 
     def _build_files(self, vb):
         vb.tree(self.files)
@@ -128,18 +158,27 @@ class _Window(prism.Model):
         vb.text_view(self.problems)
 
     def _initial_layout(self):
-        path = self.core.workspace.root / ".candide" / "layout.json"
-        if path.is_file():
-            try:
-                return json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
+        persist_dir = self.core.persist_dir
+        if persist_dir is not None:
+            path = persist_dir / "layout.json"
+            if path.is_file():
+                try:
+                    value = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    value = None
+                panels = {name for name, _title, _build in self.core.panels.entries()}
+                if _valid_layout(value, panels):
+                    return value
         return self.core.panels.default_layout()
 
     def _save_layout(self) -> None:
-        path = self.core.workspace.root / ".candide" / "layout.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(self.layout.value), encoding="utf-8")
+        persist_dir = self.core.persist_dir
+        if persist_dir is None:
+            return
+        path = persist_dir / "layout.json"
+        temporary = path.with_name("layout.json.tmp")
+        temporary.write_text(json.dumps(self.layout.value), encoding="utf-8")
+        os.replace(temporary, path)
 
     def _open(self, path: str) -> None:
         document = self.core.documents.open(path)
@@ -151,7 +190,6 @@ class _Window(prism.Model):
             self.source.set_text(document.text)
         finally:
             self._loading = False
-        self._modified = False
         self._refresh_status()
         self._refresh_problems()
 
@@ -166,7 +204,7 @@ class _Window(prism.Model):
         if self._loading or self._path is None:
             return
         self.core.documents.change(self._path, self.source.text)
-        self._modified = True
+        self._modified.add(self._path)
         self._refresh_status()
 
     def _save(self) -> None:
@@ -175,25 +213,34 @@ class _Window(prism.Model):
         (self.core.workspace.root / self._path).write_text(
             self.source.text, encoding="utf-8"
         )
-        self._modified = False
+        self._modified.discard(self._path)
         self._refresh_status()
 
     def _workspace_changed(self, paths) -> None:
+        self.tree_events.send(1)
+
+    def _apply_workspace_change(self) -> None:
         self.tree_source.set_files(self.core.workspace.files())
         self.files.refresh()
 
     def _facts_changed(self, path: str) -> None:
-        if path == self._path:
+        self.facts_events.send(path)
+
+    def _apply_facts_change(self, path: str) -> None:
+        if self._path is None or path == self._path:
             self._refresh_problems()
 
     def _server_status(self, message: str) -> None:
+        self.status_events.send(message)
+
+    def _apply_status(self, message: str) -> None:
         self.server.value = message
 
     def _refresh_status(self) -> None:
         if self._path is None:
             self.status.value = "No file open"
         else:
-            self.status.value = status_line(self._path, not self._modified)
+            self.status.value = status_line(self._path, not self.modified)
 
     def _refresh_problems(self) -> None:
         rows = []
@@ -207,7 +254,7 @@ class _Window(prism.Model):
                         "message": fact.message,
                     }
                 )
-        self.problems.value = problems_text(rows)
+        self.problems.set_text(problems_text(rows))
 
 
 def build_window(core: Core, initial=None) -> prism.Model:
@@ -220,7 +267,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         save = prism.button("Save", shortcut="Ctrl+S")
         status = prism.label("")
         server = prism.label("")
-        problems = prism.label("")
+        problems = prism.document("")
+        tree_events = prism.channel(0)
+        facts_events = prism.channel("")
+        status_events = prism.channel("")
         python = prism.document("")
         cpp = prism.document("")
         toml = prism.document("")
