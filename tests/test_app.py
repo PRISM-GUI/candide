@@ -670,3 +670,63 @@ def test_the_file_tree_has_no_detail_panel(tmp_path):
         assert "No selection" not in prism._texts(window)
     finally:
         window.close()
+
+
+def _window_with_files(tmp_path, names):
+    for name in names:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# {name}\n", encoding="utf-8")
+    return build_window(open_workspace(tmp_path))
+
+
+def test_the_go_to_file_item_opens_quick_open(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py", "src/b.py"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._menu_chosen("Go to File…")
+            app.wait_until(lambda: window.quick_open.open, 5)
+            assert window.quick_results.to_list() == ["a.py", "src/b.py"]
+    finally:
+        window.close()
+
+
+def test_typing_filters_and_enter_opens_the_best_match(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py", "src/widget.py"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._menu_chosen("Go to File…")
+            window.quick_query.value = "wdg"
+            app.wait_until(lambda: window.quick_results.to_list() == ["src/widget.py"], 5)
+            window.accept_quick_open()
+            app.wait_until(lambda: window.current_path == "src/widget.py", 5)
+            assert window.quick_open.open is False
+    finally:
+        window.close()
+
+
+def test_picking_a_result_selects_the_tab_of_an_open_file(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py", "b.py"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window.files.selected = window.tree_source.id_of("b.py")
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            window._menu_chosen("Go to File…")
+            app.wait_until(lambda: window.quick_results.to_list() == ["b.py", "a.py"], 5)
+            window.quick_results.selected = 1
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+        assert window.open_files.to_list() == ["a.py", "b.py"]
+    finally:
+        window.close()
+
+
+def test_ctrl_p_opens_quick_open(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        prism._press_keys(window, ["Ctrl+P"])
+        assert window.quick_open.open is True
+        assert window.quick_results.to_list() == ["a.py"]
+    finally:
+        window.close()

@@ -11,6 +11,7 @@ import prism
 from candide.core.core import Core
 from candide.ui.files import FileTree
 from candide.ui.problems import problems_text
+from candide.ui.quick_open import rank
 
 _LOGGER = logging.getLogger(__name__)
 _LAYOUT_VERSION = 2
@@ -65,6 +66,8 @@ class _Window(prism.Model):
         self._modified: set[str] = set()
         self._documents: dict[str, object] = {}
         self._open_paths: set[str] = set()
+        self._recent: list[str] = []
+        self._quick_paths: list[str] = []
         self._reloading: str | None = None
         self._closed = False
         self._unsubscribers = []
@@ -82,6 +85,8 @@ class _Window(prism.Model):
         self.open_files.observe_remove(self._tab_removed)
         self.file_menu.on_choice(self._menu_chosen)
         self.files.observe_selection(self._selected)
+        self.quick_query.observe(lambda _text: self._refresh_quick_open())
+        self.quick_results.observe_selected(self._quick_selected)
         self._refresh_status()
         if initial is not None:
             self._open(str(initial))
@@ -108,6 +113,7 @@ class _Window(prism.Model):
         vb.vstack(
             lambda: (
                 vb.hstack(lambda: vb.widget(self.file_menu)),
+                vb.popup(self.quick_open, self._build_quick_open),
                 vb.dock(self.layout, self.core.panels.entries()),
                 vb.status_bar(lambda: (vb.widget(self.status), vb.widget(self.server))),
             )
@@ -119,6 +125,38 @@ class _Window(prism.Model):
     def _menu_chosen(self, label: str) -> None:
         if label == "Save":
             self._save()
+        elif label == "Go to File\u2026":
+            self._show_quick_open()
+
+    def _build_quick_open(self, vb):
+        vb.vstack(
+            lambda: (
+                vb.widget(self.quick_query),
+                vb.list(self.quick_results, selectable=True),
+            )
+        )
+
+    def _show_quick_open(self) -> None:
+        self.quick_query.value = ""
+        self._refresh_quick_open()
+        self.quick_open.open = True
+
+    def _refresh_quick_open(self) -> None:
+        self._quick_paths = rank(
+            self.core.workspace.files(), self.quick_query.value, self._recent
+        )
+        self.quick_results.replace_all(self._quick_paths)
+
+    def _quick_selected(self, index) -> None:
+        if index is None or index >= len(self._quick_paths):
+            return
+        self.quick_open.open = False
+        self._open(self._quick_paths[index])
+
+    def accept_quick_open(self) -> None:
+        """Opens the selected result, or the best one; what Enter in the field should call."""
+        selected = self.quick_results.selected
+        self._quick_selected(0 if selected is None else selected)
 
     def close(self) -> None:
         if self._closed:
@@ -205,6 +243,7 @@ class _Window(prism.Model):
             index = len(names)
             self.open_files.push(key)
         self._open_paths.add(key)
+        self._recent = [key] + [path for path in self._recent if path != key]
         self.shown.value = index
         self._path = key
         self._refresh_status()
@@ -322,7 +361,16 @@ def build_window(core: Core, initial=None) -> prism.Model:
         open_files = prism.list_field([])
         shown = prism.tabs()
         files = prism.tree_field(source)
-        file_menu = prism.menu("&File", [{"text": "&Save", "shortcut": "Ctrl+S"}])
+        file_menu = prism.menu(
+            "&File",
+            [
+                {"text": "&Save", "shortcut": "Ctrl+S"},
+                {"text": "Go to File\u2026", "shortcut": "Ctrl+P"},
+            ],
+        )
+        quick_open = prism.popup(modal=True)
+        quick_query = prism.text_field("", placeholder="Go to file")
+        quick_results = prism.list_field([])
         status = prism.label("")
         server = prism.label("")
         problems = prism.document("")
