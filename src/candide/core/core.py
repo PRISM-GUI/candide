@@ -41,10 +41,29 @@ class Core:
         self.plugin_failures: list[tuple[str, str]] = []
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False
+        self._status = ""
+        self._status_observers: list[Callable[[str], None]] = []
         commands.command("facts.query")(self._facts_query)
 
     def add_teardown(self, teardown: Callable[[], None]) -> None:
         self._teardowns.append(teardown)
+
+    def set_status(self, message: str) -> None:
+        self._status = message
+        for callback in list(self._status_observers):
+            try:
+                callback(message)
+            except Exception:
+                _LOGGER.exception("status observer failed")
+
+    def observe_status(self, callback: Callable[[str], None]) -> Callable[[], None]:
+        self._status_observers.append(callback)
+
+        def unsubscribe() -> None:
+            if callback in self._status_observers:
+                self._status_observers.remove(callback)
+
+        return unsubscribe
 
     def close(self) -> None:
         if self._closed:

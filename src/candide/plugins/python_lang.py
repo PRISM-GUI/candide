@@ -156,7 +156,7 @@ class PythonLanguage:
         self._core.facts.replace(SOURCE, path, facts)
 
     def _status(self, message: str) -> None:
-        _LOGGER.warning("%s", message)
+        self._core.set_status(message)
 
     def _diagnostics_list(self, path: str | None = None) -> list[dict]:
         """List the diagnostics, optionally for one path."""
