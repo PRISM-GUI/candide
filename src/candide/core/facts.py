@@ -1,5 +1,6 @@
 import json
 import pathlib
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -91,19 +92,22 @@ class Facts:
         self._connection.execute("set enable_external_access = false")
         self._connection.execute("set lock_configuration = true")
         self._connection.execute(_SCHEMA)
+        self._lock = threading.Lock()
         self._observers: list[Callable[[str], None]] = []
 
     def close(self) -> None:
-        self._connection.close()
+        with self._lock:
+            self._connection.close()
 
     def replace(self, source: str, path: str, facts: list[Fact]) -> None:
-        self._connection.execute(
-            "delete from facts where source = ? and path = ?", [source, path]
-        )
-        self._connection.executemany(
-            f"insert into facts ({', '.join(_COLUMNS)}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [_row(fact) for fact in facts],
-        )
+        with self._lock:
+            self._connection.execute(
+                "delete from facts where source = ? and path = ?", [source, path]
+            )
+            self._connection.executemany(
+                f"insert into facts ({', '.join(_COLUMNS)}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [_row(fact) for fact in facts],
+            )
         for callback in list(self._observers):
             callback(path)
 
@@ -113,18 +117,21 @@ class Facts:
         if kind is not None:
             sql += " and kind = ?"
             parameters.append(kind)
-        rows = self._connection.execute(sql, parameters).fetchall()
+        with self._lock:
+            rows = self._connection.execute(sql, parameters).fetchall()
         return [_fact(row) for row in rows]
 
     def query(self, sql: str) -> list[dict]:
-        cursor = self._connection.execute(_checked(sql))
-        if cursor.description is None:
-            return []
-        names = [column[0] for column in cursor.description]
-        return [dict(zip(names, row)) for row in cursor.fetchall()]
+        with self._lock:
+            cursor = self._connection.execute(_checked(sql))
+            if cursor.description is None:
+                return []
+            names = [column[0] for column in cursor.description]
+            return [dict(zip(names, row)) for row in cursor.fetchall()]
 
     def to_pandas(self, sql: str):
-        return self._connection.execute(_checked(sql)).df()
+        with self._lock:
+            return self._connection.execute(_checked(sql)).df()
 
     def observe(self, callback: Callable[[str], None]) -> Callable[[], None]:
         self._observers.append(callback)

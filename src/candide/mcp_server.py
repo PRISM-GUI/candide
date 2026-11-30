@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import secrets
 import threading
 import time
 from typing import Any
@@ -8,6 +9,7 @@ from typing import Any
 import uvicorn
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from starlette.responses import Response
 
 from candide.core.core import Core
 
@@ -23,7 +25,7 @@ _TYPES = {
 _RUNNING: dict[str, tuple[uvicorn.Server, threading.Thread]] = {}
 
 
-def start_mcp(core: Core, port: int = 0) -> str:
+def start_mcp(core: Core, port: int = 0) -> tuple[str, str]:
     server = MCPServer("candide")
     for info in core.commands.list():
         server.add_tool(
@@ -32,7 +34,8 @@ def start_mcp(core: Core, port: int = 0) -> str:
             description=info.doc,
             structured_output=False,
         )
-    app = server.streamable_http_app(host="127.0.0.1")
+    token = secrets.token_urlsafe(32)
+    app = _BearerAuth(server.streamable_http_app(host="127.0.0.1"), token)
     running = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     )
@@ -42,7 +45,27 @@ def start_mcp(core: Core, port: int = 0) -> str:
     address = running.servers[0].sockets[0].getsockname()
     url = f"http://127.0.0.1:{address[1]}/mcp"
     _RUNNING[url] = (running, thread)
-    return url
+    return url, token
+
+
+class _BearerAuth:
+    def __init__(self, app, token: str):
+        self._app = app
+        self._expected = f"Bearer {token}"
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = dict(scope["headers"])
+            supplied = headers.get(b"authorization", b"").decode("latin-1")
+            if not secrets.compare_digest(supplied, self._expected):
+                response = Response(
+                    "unauthorized",
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+                await response(scope, receive, send)
+                return
+        await self._app(scope, receive, send)
 
 
 def stop_mcp(url: str) -> None:

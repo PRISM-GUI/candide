@@ -1,3 +1,6 @@
+import threading
+import time
+
 import duckdb
 import pytest
 
@@ -116,3 +119,42 @@ def test_query_can_be_taken_as_a_dataframe():
     frame = facts.to_pandas("select value from facts")
 
     assert frame["value"].tolist() == [1.5]
+
+
+def test_concurrent_replace_and_query():
+    facts = Facts(None)
+    facts.replace("test", "a.py", [fact(source="test")])
+    stop = threading.Event()
+    errors = []
+
+    def writer():
+        index = 0
+        try:
+            while not stop.is_set():
+                facts.replace(
+                    "test",
+                    "a.py",
+                    [fact(source="test", message=str(index)) for _ in range(3)],
+                )
+                index += 1
+        except Exception as error:
+            errors.append(error)
+
+    def reader():
+        try:
+            for _ in range(300):
+                count = facts.query("select count(*) as n from facts")[0]["n"]
+                if count not in (1, 3):
+                    errors.append(count)
+        except Exception as error:
+            errors.append(error)
+
+    writing = threading.Thread(target=writer)
+    reading = threading.Thread(target=reader)
+    writing.start()
+    reading.start()
+    reading.join()
+    stop.set()
+    writing.join()
+
+    assert errors == []

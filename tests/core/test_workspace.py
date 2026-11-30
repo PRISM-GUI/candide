@@ -115,3 +115,16 @@ def test_active_build_starts_empty_and_notifies_on_change(tmp_path: pathlib.Path
 
     workspace.set_active_build(None)
     assert seen == [folder, None]
+
+
+def test_observe_build_returns_an_unsubscribe(tmp_path: pathlib.Path):
+    workspace = Workspace(tmp_path)
+    seen: list[BuildFolder | None] = []
+    unsubscribe = workspace.observe_build(seen.append)
+    folder = BuildFolder(tmp_path / "builddir", "builddir", None, [])
+
+    workspace.set_active_build(folder)
+    unsubscribe()
+    workspace.set_active_build(None)
+
+    assert seen == [folder]

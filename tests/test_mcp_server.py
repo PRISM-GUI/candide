@@ -1,5 +1,6 @@
 import asyncio
 
+import httpx2
 import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -60,18 +61,20 @@ def server(tmp_path):
 
     core.commands.command("demo.add")(add)
     core.commands.command("demo.delete", mutating=True)(delete)
-    url = start_mcp(core)
-    yield core, url, called
+    url, token = start_mcp(core)
+    yield core, url, token, called
     stop_mcp(url)
     core.facts.close()
 
 
-def _call(url, tool, arguments):
+def _call(url, token, tool, arguments):
     async def run():
-        async with streamable_http_client(url) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                return await session.call_tool(tool, arguments)
+        headers = {"Authorization": f"Bearer {token}"}
+        async with httpx2.AsyncClient(headers=headers) as http:
+            async with streamable_http_client(url, http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    return await session.call_tool(tool, arguments)
 
     return asyncio.run(run())
 
@@ -83,13 +86,15 @@ def _text(result):
 
 
 def test_tools_list_the_commands(server):
-    core, url, _ = server
+    core, url, token, _ = server
 
     async def tools():
-        async with streamable_http_client(url) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                return (await session.list_tools()).tools
+        headers = {"Authorization": f"Bearer {token}"}
+        async with httpx2.AsyncClient(headers=headers) as http:
+            async with streamable_http_client(url, http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    return (await session.list_tools()).tools
 
     listed = {tool.name: tool for tool in asyncio.run(tools())}
     assert "demo.add" in listed
@@ -99,28 +104,46 @@ def test_tools_list_the_commands(server):
     assert schema["required"] == ["a"]
 
 
-def test_a_read_only_tool_runs(server):
-    _, url, _ = server
+def test_a_request_without_a_token_is_refused(server):
+    _, url, _, _ = server
 
-    result = _call(url, "demo.add", {"a": 2})
+    response = httpx2.get(url)
+
+    assert response.status_code == 401
+
+
+def test_a_request_with_a_wrong_token_is_refused(server):
+    _, url, _, _ = server
+
+    response = httpx2.get(url, headers={"Authorization": "Bearer wrong"})
+
+    assert response.status_code == 401
+
+
+def test_a_read_only_tool_runs(server):
+    _, url, token, _ = server
+
+    result = _call(url, token, "demo.add", {"a": 2})
     assert not result.is_error
     assert _text(result) == "3"
 
 
 def test_a_mutating_tool_is_refused(server):
-    _, url, called = server
+    _, url, token, called = server
 
-    result = _call(url, "demo.delete", {"path": "a.py"})
+    result = _call(url, token, "demo.delete", {"path": "a.py"})
     assert _text(result) == "refused: needs the user's approval"
     assert called == []
 
 
 def test_facts_query_refuses_writes_over_mcp(server):
-    _, url, _ = server
+    _, url, token, _ = server
 
-    refused = _call(url, "facts.query", {"sql": "DROP TABLE facts"})
+    refused = _call(url, token, "facts.query", {"sql": "DROP TABLE facts"})
     assert refused.is_error
 
-    counted = _call(url, "facts.query", {"sql": "select count(*) as n from facts"})
+    counted = _call(
+        url, token, "facts.query", {"sql": "select count(*) as n from facts"}
+    )
     assert not counted.is_error
     assert '"n": 1' in _text(counted)

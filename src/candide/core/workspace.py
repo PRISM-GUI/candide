@@ -86,8 +86,16 @@ class Workspace:
         for callback in list(self._build_observers):
             callback(folder)
 
-    def observe_build(self, callback: Callable[[BuildFolder | None], None]) -> None:
+    def observe_build(
+        self, callback: Callable[[BuildFolder | None], None]
+    ) -> Callable[[], None]:
         self._build_observers.append(callback)
+
+        def unsubscribe() -> None:
+            if callback in self._build_observers:
+                self._build_observers.remove(callback)
+
+        return unsubscribe
 
     def _watch(self) -> None:
         changes = watchfiles.watch(
