@@ -1,0 +1,6 @@
+[options]
+buildtype = debug
+
+[properties]
+cross_file = ['/x/arm.ini']
+native_file = ['/x/gcc.ini', '/x/ccache.ini']

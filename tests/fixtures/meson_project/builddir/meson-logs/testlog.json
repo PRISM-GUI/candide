@@ -1,0 +1,2 @@
+{"name": "meson_project:basic", "result": "OK", "duration": 0.5, "returncode": 0, "is_fail": false}
+{"name": "meson_project:other", "result": "FAIL", "duration": 1.25, "returncode": 1, "is_fail": true}
