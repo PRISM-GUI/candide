@@ -1,6 +1,6 @@
 """Ranking for the "Go to File" popup."""
 
-import pathlib
+import heapq
 
 LIMIT = 50
 
@@ -17,7 +17,7 @@ def is_subsequence(needle: str, text: str) -> bool:
 
 
 def _sort_key(query: str, path: str) -> tuple[bool, int, str]:
-    name = pathlib.PurePosixPath(path).name.lower()
+    name = path.rpartition("/")[2].lower()  # not PurePosixPath: one letter can match thousands
     return (not is_subsequence(query, name), len(path), path)
 
 
@@ -32,7 +32,7 @@ def rank(
         rest = sorted(known.difference(opened))
         return (opened + rest)[:limit]
     matches = [path for path in files if is_subsequence(needle, path.lower())]
-    return sorted(matches, key=lambda path: _sort_key(needle, path))[:limit]
+    return heapq.nsmallest(limit, matches, key=lambda path: _sort_key(needle, path))
 
 
 _STEPS = {"Up": -1, "Down": 1, "PageUp": -10, "PageDown": 10}

@@ -207,3 +207,12 @@ def test_while_watching_the_list_is_read_once_and_follows_changes(tmp_path, monk
         assert workspace.files() == ["a.py", "b.py"]
     finally:
         workspace.stop()
+
+
+def test_a_virtualenv_of_any_name_is_skipped(tmp_path: pathlib.Path):
+    (tmp_path / "a.py").write_text("")
+    (tmp_path / "env3.12" / "lib").mkdir(parents=True)
+    (tmp_path / "env3.12" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (tmp_path / "env3.12" / "lib" / "site.py").write_text("")
+
+    assert Workspace(tmp_path).files() == ["a.py"]

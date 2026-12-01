@@ -27,7 +27,11 @@ class BuildSystem(Protocol):
 
 
 def _skipped(folder: pathlib.Path) -> bool:
-    return folder.name in _SKIPPED or (folder / "meson-info").is_dir()
+    return (
+        folder.name in _SKIPPED
+        or (folder / "meson-info").is_dir()  # a Meson build folder, whatever its name
+        or (folder / "pyvenv.cfg").is_file()  # a virtualenv, whatever its name
+    )
 
 
 def _ignored(root: pathlib.Path, path: str) -> bool:
