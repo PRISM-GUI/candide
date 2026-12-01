@@ -61,7 +61,7 @@ class Commands:
 
         return register
 
-    def run(self, name: str, **args) -> Any:
+    def run(self, name: str, /, **args) -> Any:  # "/": a command may take a `name` too
         command = self._commands[name]
         validated = command.model(**args)
         return command.function(

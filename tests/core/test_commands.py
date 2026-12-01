@@ -90,3 +90,13 @@ def test_a_command_accepts_a_pydantic_model_with_future_annotations():
     commands.command("g")(namespace["g"])
 
     assert commands.run("g", args={"n": 2}) == 2
+
+
+def test_a_command_may_take_an_argument_called_name():
+    commands = Commands()
+
+    @commands.command("greet")
+    def greet(name: str) -> str:
+        return f"hello {name}"
+
+    assert commands.run("greet", name="ada") == "hello ada"
