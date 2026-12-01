@@ -43,7 +43,8 @@ def test_enter_on_the_selected_file_opens_it(tmp_path):
         # The workspace folder is the one root, and starts collapsed: the keys open it first.
         walk = ["Down", "Right", "Down", "Enter"]
         # The focus order in front of the tree is the dock's business, not this test's.
-        for tabs in range(1, 10):
+        for tabs in range(1, 20):
+            window.quick_open.open = False  # an attempt that landed on a menu may open a picker
             prism._press_keys(window, ["Tab"] * tabs + walk)
             if window.current_path is not None:
                 break
@@ -1217,3 +1218,73 @@ def test_the_files_a_saved_layout_shows_open_again(tmp_path):
             app.wait_until(lambda: _centre(again.layout.value) == ["a.py"], 5)
     finally:
         again.close()
+
+
+def _fake_build(window, lines, summary="failed in 1.0 s"):
+    core = window.core
+
+    def build():
+        run = core.output.start("meson compile -C builddir")
+        core.output.write(run, lines)
+        core.output.finish(run, summary)
+        return "built"
+
+    core.commands.command("meson.build")(build)
+
+
+def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    _fake_build(window, ["[1/1] Compiling", "../hello.c:1:3: error: x"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.press_keys(["Ctrl+B"])
+            app.wait_until(lambda: window.build_lines.to_list()[-1:] == ["failed in 1.0 s"], 5)
+            assert window.build_lines.to_list()[0] == "$ meson compile -C builddir"
+            app.wait_until(lambda: "built" in window.status.value, 5)
+    finally:
+        window.close()
+
+
+def test_choosing_an_error_line_opens_the_file_at_it(tmp_path):
+    from candide.core.workspace import BuildFolder
+
+    window = _window_with_files(tmp_path, ["hello.c"])
+    _fake_build(window, ["[1/1] Compiling", "../hello.c:1:3: error: x"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", None, []))
+            window._build_chosen("Build")
+            app.wait_until(lambda: len(window.build_lines.to_list()) == 4, 5)
+            window.build_lines.selected = 2
+            app.wait_until(lambda: window.current_path == "hello.c", 5)
+    finally:
+        window.close()
+
+
+def test_run_test_lists_the_tests_and_runs_the_chosen_one(tmp_path):
+    from candide.plugins.meson_model import MesonModel, Test
+
+    window = _window_with_files(tmp_path, ["hello.c"])
+    ran = []
+    commands = window.core.commands
+    commands.command("meson.model")(
+        lambda: MesonModel(tmp_path / "builddir", tests=(Test("alpha", ()), Test("beta", ())))
+    )
+
+    def test_one(name: str) -> str:
+        ran.append(name)
+        return "ok"
+
+    commands.command("meson.test_one")(test_one)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._build_chosen("Run Test…")
+            app.wait_until(lambda: window.quick_results.to_list() == ["alpha", "beta"], 5)
+            window.quick_query.value = "bet"
+            app.wait_until(lambda: window.quick_results.to_list() == ["beta"], 5)
+            window.accept_quick_open()
+            app.wait_until(lambda: ran == ["beta"], 5)
+            window._show_quick_open()  # Go to File again: files, not tests
+            app.wait_until(lambda: window.quick_results.to_list() == ["hello.c"], 5)
+    finally:
+        window.close()

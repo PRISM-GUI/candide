@@ -12,11 +12,15 @@ import tempfile
 import prism
 
 from candide.core.core import Core
+from candide.core.location import utf16_to_byte
+from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
+from candide.ui.build_log import BuildLog
 from candide.ui.console import MAX_LINES, History, code_lines, output_lines
 from candide.ui.editor_lsp import (
     EditorLsp,
     byte_position,
     is_outside,
+    line_of,
     location_at,
     marks_of,
 )
@@ -118,10 +122,17 @@ class _Window(prism.Model):
         core.panels.add("files", "Files", self._build_files, area="left")
         core.panels.add("problems", "Problems", self._build_problems, area="bottom")
         core.panels.add("console", "Console", self._build_console, area="bottom")
+        core.panels.add("build", "Build", self._build_build_panel, area="bottom")
+        self._build_log = BuildLog()
+        # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
+        self._choices: list[tuple[str, object]] | None = None
         self.layout.value = self._initial_layout()
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
         self._unsubscribers.append(core.observe_status(self._server_status))
+        self._unsubscribers.append(
+            core.output.observe(lambda event: self._post(lambda: self._apply_output(event)))
+        )
         self.tree_events.observe(lambda _value: self._apply_workspace_change())
         self.facts_events.observe(self._apply_facts_change)
         self.status_events.observe(self._apply_status)
@@ -130,6 +141,8 @@ class _Window(prism.Model):
         self.open_files.observe_remove(self._tab_removed)
         self.file_menu.on_choice(self._menu_chosen)
         self.go_menu.on_choice(self._go_chosen)
+        self.build_menu.on_choice(self._build_chosen)
+        self.build_lines.observe_selected(self._build_line_chosen)
         self.files.observe_activate(self._activated)
         self.quick_query.observe(lambda _text: self._refresh_quick_open())
         self.quick_query.on_submit(lambda _text: self.accept_quick_open())
@@ -163,7 +176,7 @@ class _Window(prism.Model):
     def view(self, vb):
         vb.vstack(
             lambda: (
-                vb.hstack(self.file_menu, self.go_menu),
+                vb.hstack(self.file_menu, self.go_menu, self.build_menu),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.dock(
                     self.layout,
@@ -236,13 +249,18 @@ class _Window(prism.Model):
         )
 
     def _show_quick_open(self, query: str = "") -> None:
+        self._choices = None
         self.quick_query.value = query
         self._refresh_quick_open()
         self.quick_open.open = True
 
     def _refresh_quick_open(self) -> None:
         query = self.quick_query.value
-        if (search := command_query(query)) is not None:
+        if self._choices is not None:
+            actions = dict(self._choices)
+            labels = rank(list(actions), query)
+            self._show_rows(labels, [actions[label] for label in labels])
+        elif (search := command_query(query)) is not None:
             self._show_commands(search)
         elif (needle := text_query(query)) is not None:
             self._search_text(query, needle)
@@ -308,9 +326,9 @@ class _Window(prism.Model):
         self.quick_open.open = False
         self._quick_actions[index]()
 
-    def _run_command(self, name: str) -> None:
+    def _run_command(self, name: str, /, **args) -> None:
         self.status.value = f"{name}\u2026"
-        self._runner.submit(self.core.commands.run, name).add_done_callback(
+        self._runner.submit(self.core.commands.run, name, **args).add_done_callback(
             lambda future: self._post(lambda: self._command_done(name, future))
         )
 
@@ -386,6 +404,65 @@ class _Window(prism.Model):
             self._searcher.shutdown(wait=True, cancel_futures=True)
             self._close_console()
             self.core.close()
+
+    def _build_build_panel(self, vb):
+        vb.list(self.build_lines, selectable=True, follow_tail=True)
+
+    def _build_chosen(self, label: str) -> None:
+        if label in _BUILD_COMMANDS:
+            self._run_command(_BUILD_COMMANDS[label])
+        elif label == "Build Target\u2026":
+            model = self._meson_model()
+            names = [target.name for target in model.targets] if model else []
+            self._choose(names, lambda name: self._run_command("meson.build_target", target=name))
+        elif label == "Run Test\u2026":
+            model = self._meson_model()
+            names = [test.name for test in model.tests] if model else []
+            self._choose(names, lambda name: self._run_command("meson.test_one", name=name))
+        elif label == "Build Folder\u2026":
+            names = self._meson_call("meson.folders") or []
+            self._choose(names, lambda name: self._run_command("meson.select", name=name))
+
+    def _meson_call(self, name: str):
+        """A Meson query, or None when the project has no Meson plugin active."""
+        if name not in {info.name for info in self.core.commands.list()}:
+            self.status.value = "Not a Meson project"
+            return None
+        return self.core.commands.run(name)
+
+    def _meson_model(self):
+        return self._meson_call("meson.model")
+
+    def _choose(self, labels: list[str], act) -> None:
+        """The quick-open popup, picking among `labels`; the chosen one goes to `act`."""
+        self._choices = [(label, functools.partial(act, label)) for label in labels]
+        self.quick_query.value = ""
+        self._refresh_quick_open()
+        self.quick_open.open = True
+
+    def _apply_output(self, event) -> None:
+        before = len(self._build_log.lines)
+        self._build_log.apply(event)
+        lines = self._build_log.lines
+        if event.kind == "start" or len(lines) >= BUILD_MAX_LINES or len(lines) < before:
+            self.build_lines.replace_all(list(lines))
+            return
+        for line in lines[before:]:
+            self.build_lines.push(line)
+
+    def _build_line_chosen(self, index) -> None:
+        folder = self.core.workspace.active_build
+        if index is None or folder is None:
+            return
+        target = self._build_log.target(index, folder.path, self.core.workspace.root)
+        if target is None:
+            return
+        path, line, column = target
+        self._open(path)
+        document = self._documents.get(path)
+        if document is not None:
+            text = self.core.documents.get(path).text
+            document.set_caret(line, utf16_to_byte(line_of(text, line), column))
 
     def _close_console(self) -> None:
         if self._kernel is not None:
@@ -647,6 +724,20 @@ class _Window(prism.Model):
         self.problems.set_text(problems_text(rows))
 
 
+# The Build menu: each item's label, shortcut, and the command it runs (None: handled below).
+_BUILD_MENU = [
+    {"text": "Build", "shortcut": "Ctrl+B"},
+    {"text": "Build Target\u2026"},
+    {"text": "Test", "shortcut": "Ctrl+T"},
+    {"text": "Run Test\u2026"},
+    {"text": "Reconfigure"},
+    "-",
+    {"text": "New Build Folder\u2026"},
+    {"text": "Build Folder\u2026"},
+]
+_BUILD_COMMANDS = {"Build": "meson.build", "Test": "meson.test", "Reconfigure": "meson.reconfigure"}
+
+
 def build_window(core: Core, initial=None) -> prism.Model:
     source = FileTree(core.workspace.root, core.workspace.files())
 
@@ -668,6 +759,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
             ],
         )
         go_menu = prism.menu("&Go", [{"text": "Go to Definition", "shortcut": "F12"}])
+        build_menu = prism.menu("&Build", _BUILD_MENU)
+        build_lines = prism.list_field([])
         quick_open = prism.popup(modal=True)
         quick_query = prism.text_field("", placeholder="Go to file")
         quick_results = prism.list_field([])

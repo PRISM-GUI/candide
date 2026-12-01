@@ -22,6 +22,22 @@ class RunResult:
     warnings: int = 0
     failed_tests: tuple[str, ...] = ()
 
+    def __str__(self) -> str:
+        """One line for the status bar."""
+        if self.cancelled:
+            return "cancelled"
+        if not self.command:
+            return "no build folder"
+        details = []
+        if self.errors:
+            details.append(f"{self.errors} error{'s' if self.errors > 1 else ''}")
+        if self.warnings:
+            details.append(f"{self.warnings} warning{'s' if self.warnings > 1 else ''}")
+        if self.failed_tests:
+            details.append("tests " + ", ".join(self.failed_tests))
+        verdict = "done" if self.exit_code == 0 else "failed"
+        return f"{verdict}{': ' + ', '.join(details) if details else ''} ({self.seconds:.1f} s)"
+
 
 @dataclass(frozen=True)
 class Finished:
