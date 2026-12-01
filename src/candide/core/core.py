@@ -7,8 +7,10 @@ from candide.core.commands import Commands
 from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
+from candide.core.output import Output
 from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
+from candide.core.runner import LocalRunner, Runner
 from candide.core.workspace import Workspace
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,7 +46,21 @@ class Core:
         self._status = ""
         self._status_observers: list[Callable[[str], None]] = []
         self.persist_dir: pathlib.Path | None = None
+        self.runner: Runner = LocalRunner()
+        self.output = Output()
+        self._poster: Callable[[Callable[[], None]], None] | None = None
         commands.command("facts.query")(self._facts_query)
+
+    def set_poster(self, poster: Callable[[Callable[[], None]], None]) -> None:
+        """The window's way to run a call on its logic thread."""
+        self._poster = poster
+
+    def post(self, call: Callable[[], None]) -> None:
+        """Any thread: runs `call` on the UI thread (at once when there is no window)."""
+        if self._poster is None:
+            call()
+        else:
+            self._poster(call)
 
     def add_teardown(self, teardown: Callable[[], None]) -> None:
         self._teardowns.append(teardown)

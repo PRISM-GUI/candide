@@ -106,6 +106,7 @@ class _Window(prism.Model):
         self._moving = False
         self._calls: queue.SimpleQueue = queue.SimpleQueue()
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
+        core.set_poster(self._post)
         self._register_commands()
         self._kernel = None
         self._history = History()
