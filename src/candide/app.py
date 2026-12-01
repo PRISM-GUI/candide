@@ -103,6 +103,11 @@ class _Window(prism.Model):
         )
         # simplify: one command at a time; a second waits for the first. Cancel or run
         # side by side once a command takes long enough for that to matter.
+        # Builds and tests: their own workers, so a second Build runs (and cancels the first,
+        # in the plugin) instead of queueing, and other commands never wait behind a build.
+        self._builder = concurrent.futures.ThreadPoolExecutor(
+            max_workers=4, thread_name_prefix="candide-build"
+        )
         self._runner = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="candide-command"
         )
@@ -335,9 +340,10 @@ class _Window(prism.Model):
         self.quick_open.open = False
         self._quick_actions[index]()
 
-    def _run_command(self, name: str, /, **args) -> None:
+    def _run_command(self, name: str, /, *, worker=None, **args) -> None:
         self.status.value = f"{name}\u2026"
-        self._runner.submit(self.core.commands.run, name, **args).add_done_callback(
+        worker = worker or self._runner
+        worker.submit(self.core.commands.run, name, **args).add_done_callback(
             lambda future: self._post(lambda: self._command_done(name, future))
         )
 
@@ -408,6 +414,9 @@ class _Window(prism.Model):
         except Exception:
             _LOGGER.exception("cannot save the layout")
         finally:
+            # A running build stops now rather than keep Candide alive until it ends.
+            self._cancel_builds()
+            self._builder.shutdown(wait=True, cancel_futures=True)
             # A running command still uses the core: it ends first; queued ones never start.
             self._runner.shutdown(wait=True, cancel_futures=True)
             self._searcher.shutdown(wait=True, cancel_futures=True)
@@ -419,15 +428,22 @@ class _Window(prism.Model):
 
     def _build_chosen(self, label: str) -> None:
         if label in _BUILD_COMMANDS:
-            self._run_command(_BUILD_COMMANDS[label])
+            self._run_command(_BUILD_COMMANDS[label], worker=self._builder)
+        elif label == "Cancel":
+            self._cancel_builds()
         elif label == "Build Target\u2026":
             model = self._meson_model()
             names = [target.name for target in model.targets] if model else []
-            self._choose(names, lambda name: self._run_command("meson.build_target", target=name))
+            self._choose(
+                names,
+                lambda name: self._run_command("meson.build_target", worker=self._builder, target=name),
+            )
         elif label == "Run Test\u2026":
             model = self._meson_model()
             names = [test.name for test in model.tests] if model else []
-            self._choose(names, lambda name: self._run_command("meson.test_one", name=name))
+            self._choose(
+                names, lambda name: self._run_command("meson.test_one", worker=self._builder, name=name)
+            )
         elif label == "New Build Folder\u2026":
             self._show_setup()
         elif label == "Build Folder\u2026":
@@ -483,12 +499,17 @@ class _Window(prism.Model):
         self.setup_popup.open = False
         self._run_command(
             "meson.setup",
+            worker=self._builder,
             name=self.setup_name.value.strip(),
             buildtype=self.setup_buildtype.value or _BUILDTYPES[0],
             native_files=self.setup_native.to_list(),
             cross_files=self.setup_cross.to_list(),
             options=self.setup_options.value.split(),
         )
+
+    def _cancel_builds(self) -> None:
+        if "meson.cancel" in {info.name for info in self.core.commands.list()}:
+            self.core.commands.run("meson.cancel")
 
     def _meson_call(self, name: str):
         """A Meson query, or None when the project has no Meson plugin active."""
@@ -527,6 +548,10 @@ class _Window(prism.Model):
         if target is None:
             return
         path, line, column = target
+        if pathlib.PurePosixPath(path).is_absolute():
+            # simplify: not opened; open such files read-only when the editor has a read-only mode.
+            self.status.value = f"{path} is outside the workspace"
+            return
         self._open(path)
         document = self._documents.get(path)
         if document is not None:
@@ -800,6 +825,7 @@ _BUILD_MENU = [
     {"text": "Test", "shortcut": "Ctrl+T"},
     {"text": "Run Test\u2026"},
     {"text": "Reconfigure"},
+    {"text": "Cancel"},
     "-",
     {"text": "New Build Folder\u2026"},
     {"text": "Build Folder\u2026"},

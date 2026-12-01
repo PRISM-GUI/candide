@@ -1,5 +1,6 @@
 """The Meson plugin running Meson for real, on a tiny C project (skipped without meson or cc)."""
 
+import json
 import pathlib
 import shutil
 import threading
@@ -249,3 +250,41 @@ def test_without_a_build_folder_nothing_runs(project):
     result = core.commands.run("meson.build")
     assert result.exit_code == -1
     assert events == []
+
+
+def test_select_works_when_the_change_waits_for_the_ui_thread(project):
+    # The window runs core.post calls later, on its logic thread; select must not check
+    # the active folder before its own change has landed.
+    built = pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project" / "builddir"
+    shutil.copytree(built, project / "builddir")
+    shutil.copytree(built, project / "build-two")
+    core = _core(project)
+    queued = []
+    core.set_poster(queued.append)
+    assert core.commands.run("meson.select", name="build-two") == "build-two"
+    for call in queued:
+        call()
+    assert core.workspace.active_build.name == "build-two"
+    assert json.loads((project / ".candide" / "meson.json").read_text()) == {"active": "build-two"}
+
+
+@pytest.mark.timeout(30)
+def test_cancel_stops_a_running_build(project):
+    shutil.copytree(
+        pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project" / "builddir",
+        project / "builddir",
+    )
+    workspace = Workspace(project)
+    languages = Languages.load_builtin()
+    documents = Documents(languages, workspace=workspace)
+    core = Core(workspace, documents, CodeModel(documents), Facts(None), Panels(), Commands(), languages)
+    runner = _BlockingRunner(core.runner)
+    core.runner = runner
+    meson.activate(core)
+    result = []
+    thread = threading.Thread(target=lambda: result.append(core.commands.run("meson.build")))
+    thread.start()
+    assert runner.started.wait(10)
+    core.commands.run("meson.cancel")
+    thread.join(10)
+    assert result[0].cancelled

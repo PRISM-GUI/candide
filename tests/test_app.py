@@ -1337,3 +1337,66 @@ def test_new_from_template_writes_a_machine_file_and_adds_it(tmp_path):
             app.wait_until(lambda: window.current_path == ".candide/build-debug.ini", 5)
     finally:
         window.close()
+
+
+def _blocking_build(window):
+    """A meson.build that runs until meson.cancel; counts how many are running at once."""
+    import threading
+
+    state = {"running": 0, "most": 0, "stop": threading.Event()}
+
+    def build() -> str:
+        state["running"] += 1
+        state["most"] = max(state["most"], state["running"])
+        state["stop"].wait(10)
+        state["running"] -= 1
+        return "cancelled"
+
+    window.core.commands.command("meson.build")(build)
+    window.core.commands.command("meson.cancel")(lambda: state["stop"].set())
+    return state
+
+
+def test_a_second_build_does_not_wait_behind_the_first(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    state = _blocking_build(window)
+    try:
+        with prism.headless(window, timeout=15) as app:
+            window._build_chosen("Build")
+            window._build_chosen("Build")
+            app.wait_until(lambda: state["most"] == 2, 5)
+            window._build_chosen("Cancel")
+            app.wait_until(lambda: state["running"] == 0, 5)
+    finally:
+        window.close()
+
+
+def test_closing_the_window_cancels_a_running_build(tmp_path):
+    import time
+
+    window = _window_with_files(tmp_path, ["hello.c"])
+    state = _blocking_build(window)
+    with prism.headless(window, timeout=15) as app:
+        window._build_chosen("Build")
+        app.wait_until(lambda: state["running"] == 1, 5)
+    start = time.monotonic()
+    window.close()
+    assert time.monotonic() - start < 5
+    assert state["stop"].is_set()
+
+
+def test_choosing_an_error_outside_the_workspace_says_so(tmp_path):
+    from candide.core.workspace import BuildFolder
+
+    window = _window_with_files(tmp_path, ["hello.c"])
+    _fake_build(window, ["/usr/include/stdio.h:1:1: error: x"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", None, []))
+            window._build_chosen("Build")
+            app.wait_until(lambda: len(window.build_lines.to_list()) == 3, 5)
+            window.build_lines.selected = 1
+            app.wait_until(lambda: "outside the workspace" in window.status.value, 5)
+            assert window.current_path is None
+    finally:
+        window.close()

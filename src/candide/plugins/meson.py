@@ -65,6 +65,7 @@ class MesonPlugin:
             ("meson.test", self.test, True),
             ("meson.test_one", self.test_one, True),
             ("meson.reconfigure", self.reconfigure, True),
+            ("meson.cancel", self.cancel, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
 
@@ -87,7 +88,8 @@ class MesonPlugin:
 
     def select(self, name: str) -> str:
         """Make build folder `name` the active one; it stays active after a restart."""
-        if not self._activate(name) or self._core.workspace.active_build.name != name:
+        # What _activate chose, not workspace.active_build: the change lands later, on the UI thread.
+        if self._activate(name) != name:
             raise ValueError(f"no Meson build folder named {name!r}")
         self._save_choice(name)
         return name
@@ -138,6 +140,10 @@ class MesonPlugin:
     def test_one(self, name: str) -> RunResult:
         """Run one test of the active folder."""
         return self._test([name])
+
+    def cancel(self) -> None:
+        """Stop the running builds and test runs (a setup or configure finishes first)."""
+        self._jobs.cancel_all()
 
     def reconfigure(self) -> RunResult:
         """Run Meson again on the active folder (after a meson.build change)."""
@@ -190,13 +196,15 @@ class MesonPlugin:
         ]
         self._core.facts.replace_source(TEST_SOURCE, {"meson.build": facts})
 
-    def _activate(self, preferred: str | None) -> bool:
+    def _activate(self, preferred: str | None) -> str | None:
+        """Make `preferred` (else the first folder) active; returns the chosen folder's name."""
         folders = self._build.folders()
         chosen = next((folder for folder in folders if folder.name == preferred), None)
         chosen = chosen or (folders[0] if folders else None)
-        if chosen is not None:
-            self._core.post(lambda: self._core.workspace.set_active_build(chosen))
-        return chosen is not None
+        if chosen is None:
+            return None
+        self._core.post(lambda: self._core.workspace.set_active_build(chosen))
+        return chosen.name
 
     def _saved_choice(self) -> str | None:
         if self._core.persist_dir is None:
