@@ -12,7 +12,7 @@ requires-python = ">=3.11"
 authors = [{ name = "Alexis Jeandet" }]
 # PRISM's Python package: published as prism-gui, imported as `prism`.
 dependencies = [
-  "prism-gui>=0.1.7",
+  "prism-gui>=0.1.9",
   "duckdb>=2",
   "pandas>=2",
   "pydantic>=2",
