@@ -1,8 +1,11 @@
 import dataclasses
+import importlib.util
 import json
 import logging
+import os
 import pathlib
 import shutil
+import sys
 
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
@@ -41,7 +44,32 @@ class MesonBuild:
 def activate(core):
     if not (core.workspace.root / "meson.build").is_file():
         return None
+    for key, value in ninja_env().items():
+        os.environ.setdefault(key, value)  # the meson we run finds ninja through it
     return MesonPlugin(core).stop
+
+
+def meson_program() -> list[str]:
+    """The meson on PATH (the user's choice), else the one Candide depends on.
+
+    A macOS app started from the Dock does not see the shell's PATH (Homebrew), so the
+    bundled one keeps Build working there."""
+    found = shutil.which("meson")
+    if found:
+        return [found]
+    if importlib.util.find_spec("mesonbuild") is not None:
+        return [sys.executable, "-m", "mesonbuild.mesonmain"]
+    return ["meson"]  # the run then says it cannot start
+
+
+def ninja_env() -> dict[str, str]:
+    """NINJA pointing at the bundled ninja when none is on PATH (Meson reads it)."""
+    if shutil.which("ninja") or importlib.util.find_spec("ninja") is None:
+        return {}
+    import ninja
+
+    program = pathlib.Path(ninja.BIN_DIR) / ("ninja.exe" if os.name == "nt" else "ninja")
+    return {"NINJA": str(program)} if program.exists() else {}
 
 
 class MesonPlugin:
@@ -104,7 +132,7 @@ class MesonPlugin:
     ) -> RunResult:
         """Set up a new build folder `name` with these machine files and -D options; it becomes
         the active one."""
-        argv = ["meson", "setup", name, f"--buildtype={buildtype}"]
+        argv = [*meson_program(), "setup", name, f"--buildtype={buildtype}"]
         argv += [f"--native-file={path}" for path in native_files or []]
         argv += [f"--cross-file={path}" for path in cross_files or []]
         argv += [f"-D{option}" for option in options or []]
@@ -147,7 +175,7 @@ class MesonPlugin:
 
     def reconfigure(self) -> RunResult:
         """Run Meson again on the active folder (after a meson.build change)."""
-        return self._on_active(lambda folder: ["meson", "setup", "--reconfigure", str(folder)], False)
+        return self._on_active(lambda folder: [*meson_program(), "setup", "--reconfigure", str(folder)], False)
 
     def _compile(self, targets: list[str]) -> RunResult:
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
@@ -156,7 +184,7 @@ class MesonPlugin:
             severities = [fact.data["severity"] for fact in found]
             return _result(finished, errors=severities.count("error"), warnings=severities.count("warning"))
 
-        return self._on_active(lambda folder: ["meson", "compile", "-C", str(folder), *targets], True, facts)
+        return self._on_active(lambda folder: [*meson_program(), "compile", "-C", str(folder), *targets], True, facts)
 
     def _test(self, names: list[str]) -> RunResult:
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
@@ -165,7 +193,7 @@ class MesonPlugin:
             failed = tuple(result.name for result in results if result.result in _FAILED)
             return _result(finished, failed_tests=failed)
 
-        argv = lambda folder: ["meson", "test", "-C", str(folder), "--print-errorlogs", *names]
+        argv = lambda folder: [*meson_program(), "test", "-C", str(folder), "--print-errorlogs", *names]
         return self._on_active(argv, True, facts)
 
     def _on_active(self, argv_of, cancellable: bool, then=None) -> RunResult:

@@ -106,7 +106,7 @@ def test_setup_streams_its_output(project):
     kinds = [event.kind for event in events]
     assert kinds[0] == "start" and kinds[-1] == "finish"
     assert "lines" in kinds
-    assert events[0].title.startswith("meson setup build-debug")
+    assert "meson setup build-debug" in events[0].title  # with the path of the meson that ran
     assert any("Build targets in project" in line for event in events for line in event.lines)
 
 

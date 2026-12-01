@@ -108,7 +108,14 @@ class Jobs:
             run = self._output.start(title)
             batcher = _Batcher(self._output, run)
             start = time.monotonic()
-            handle = self._runner.run(argv, cwd, batcher.add)
+            try:
+                handle = self._runner.run(argv, cwd, batcher.add)
+            except OSError as error:  # not installed, not executable: said in the output
+                batcher.add(f"cannot run {argv[0]}: {error.strerror or error}")
+                batcher.close()
+                finished = Finished(-1, False, time.monotonic() - start, tuple(batcher.all))
+                self._output.finish(run, _summary(finished))
+                return finished
             with self._guard:
                 self._running[folder] = (handle, cancellable)
             try:

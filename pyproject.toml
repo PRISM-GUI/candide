@@ -22,6 +22,8 @@ dependencies = [
   "mcp>=2",
   "ipython>=9",
   "watchfiles>=1",
+  "meson>=1.5",  # used when no meson is on PATH (a macOS app from the Dock)
+  "ninja",
 ]
 
 [project.optional-dependencies]
