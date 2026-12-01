@@ -143,6 +143,13 @@ class _Window(prism.Model):
         self.go_menu.on_choice(self._go_chosen)
         self.build_menu.on_choice(self._build_chosen)
         self.build_lines.observe_selected(self._build_line_chosen)
+        self._setup_buildtype = _BUILDTYPES[0]
+        self.setup_buildtype.observe(self._setup_buildtype_changed)
+        self.setup_add_native.observe(lambda _clicks: self._add_machine_files(self.setup_native))
+        self.setup_add_cross.observe(lambda _clicks: self._add_machine_files(self.setup_cross))
+        self.setup_template.observe(lambda _clicks: self._new_machine_file())
+        self.setup_go.observe(lambda _clicks: self._setup_submit())
+        self.setup_cancel.observe(lambda _clicks: setattr(self.setup_popup, "open", False))
         self.files.observe_activate(self._activated)
         self.quick_query.observe(lambda _text: self._refresh_quick_open())
         self.quick_query.on_submit(lambda _text: self.accept_quick_open())
@@ -178,6 +185,7 @@ class _Window(prism.Model):
             lambda: (
                 vb.hstack(self.file_menu, self.go_menu, self.build_menu),
                 vb.popup(self.quick_open, self._build_quick_open),
+                vb.popup(self.setup_popup, self._build_setup),
                 vb.dock(
                     self.layout,
                     self.core.panels.entries(),
@@ -419,9 +427,67 @@ class _Window(prism.Model):
             model = self._meson_model()
             names = [test.name for test in model.tests] if model else []
             self._choose(names, lambda name: self._run_command("meson.test_one", name=name))
+        elif label == "New Build Folder\u2026":
+            self._show_setup()
         elif label == "Build Folder\u2026":
             names = self._meson_call("meson.folders") or []
             self._choose(names, lambda name: self._run_command("meson.select", name=name))
+
+    def _build_setup(self, vb):
+        vb.vstack(
+            lambda: (
+                vb.widget(self.setup_title),
+                vb.hstack(self.setup_name, self.setup_buildtype),
+                vb.hstack(self.setup_native_title, self.setup_add_native, self.setup_template),
+                vb.list(self.setup_native),
+                vb.hstack(self.setup_cross_title, self.setup_add_cross),
+                vb.list(self.setup_cross),
+                vb.widget(self.setup_options),
+                vb.hstack(self.setup_cancel, self.setup_go),
+            )
+        )
+
+    def _show_setup(self) -> None:
+        self.setup_buildtype.value = _BUILDTYPES[0]
+        self.setup_name.value = f"build-{_BUILDTYPES[0]}"
+        self.setup_native.replace_all([])
+        self.setup_cross.replace_all([])
+        self.setup_options.value = ""
+        self.setup_popup.open = True
+
+    def _setup_buildtype_changed(self, buildtype) -> None:
+        # The name follows the build type until the user names the folder themselves.
+        if buildtype and self.setup_name.value == f"build-{self._setup_buildtype}":
+            self.setup_name.value = f"build-{buildtype}"
+        self._setup_buildtype = buildtype or self._setup_buildtype
+
+    def _add_machine_files(self, files) -> None:
+        def chosen(paths, error) -> None:
+            if error:
+                self.status.value = f"Cannot choose a file: {error}"
+            for path in paths:
+                files.push(path)
+
+        prism.choose_files(chosen, kind="open_many", title="Machine files", filters=_MACHINE_FILES)
+
+    def _new_machine_file(self) -> None:
+        if "meson.machine_template" not in {info.name for info in self.core.commands.list()}:
+            self.status.value = "Not a Meson project"
+            return
+        path = self.core.commands.run("meson.machine_template", name=self.setup_name.value)
+        self.setup_native.push(path)
+        self._open(path)
+
+    def _setup_submit(self) -> None:
+        self.setup_popup.open = False
+        self._run_command(
+            "meson.setup",
+            name=self.setup_name.value.strip(),
+            buildtype=self.setup_buildtype.value or _BUILDTYPES[0],
+            native_files=self.setup_native.to_list(),
+            cross_files=self.setup_cross.to_list(),
+            options=self.setup_options.value.split(),
+        )
 
     def _meson_call(self, name: str):
         """A Meson query, or None when the project has no Meson plugin active."""
@@ -735,6 +801,8 @@ _BUILD_MENU = [
     {"text": "New Build Folder\u2026"},
     {"text": "Build Folder\u2026"},
 ]
+_BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
+_MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
 _BUILD_COMMANDS = {"Build": "meson.build", "Test": "meson.test", "Reconfigure": "meson.reconfigure"}
 
 
@@ -761,6 +829,20 @@ def build_window(core: Core, initial=None) -> prism.Model:
         go_menu = prism.menu("&Go", [{"text": "Go to Definition", "shortcut": "F12"}])
         build_menu = prism.menu("&Build", _BUILD_MENU)
         build_lines = prism.list_field([])
+        setup_popup = prism.popup(modal=True)
+        setup_title = prism.label("New build folder")
+        setup_name = prism.text_field(f"build-{_BUILDTYPES[0]}", placeholder="Folder name")
+        setup_buildtype = prism.choice(_BUILDTYPES, default=_BUILDTYPES[0])
+        setup_native_title = prism.label("Native files")
+        setup_native = prism.list_field([])
+        setup_add_native = prism.button("Add\u2026")
+        setup_template = prism.button("New from template")
+        setup_cross_title = prism.label("Cross files")
+        setup_cross = prism.list_field([])
+        setup_add_cross = prism.button("Add\u2026")
+        setup_options = prism.text_field("", placeholder="Options: name=value name=value")
+        setup_go = prism.button("Set up")
+        setup_cancel = prism.button("Cancel")
         quick_open = prism.popup(modal=True)
         quick_query = prism.text_field("", placeholder="Go to file")
         quick_results = prism.list_field([])

@@ -1288,3 +1288,50 @@ def test_run_test_lists_the_tests_and_runs_the_chosen_one(tmp_path):
             app.wait_until(lambda: window.quick_results.to_list() == ["hello.c"], 5)
     finally:
         window.close()
+
+
+def test_new_build_folder_sets_it_up_with_the_chosen_machine_file(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    calls = []
+
+    def setup(name: str, buildtype: str = "debug", native_files: list[str] | None = None,
+              cross_files: list[str] | None = None, options: list[str] | None = None) -> str:
+        calls.append((name, buildtype, native_files, cross_files, options))
+        return "set up"
+
+    window.core.commands.command("meson.setup")(setup)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._build_chosen("New Build Folder…")
+            app.wait_until(lambda: window.setup_popup.open, 5)
+            assert window.setup_name.value == "build-debug"
+            window.setup_name.value = "build-arm"
+            window.setup_buildtype.value = "release"
+            window.setup_native.replace_all(["/m/gcc.ini"])
+            window.setup_options.value = "b_lto=true  werror=true"
+            window.setup_go.value += 1  # a click
+            app.wait_until(lambda: calls, 5)
+            app.wait_until(lambda: not window.setup_popup.open, 5)
+    finally:
+        window.close()
+    assert calls == [("build-arm", "release", ["/m/gcc.ini"], [], ["b_lto=true", "werror=true"])]
+
+
+def test_new_from_template_writes_a_machine_file_and_adds_it(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+
+    def machine_template(name: str) -> str:
+        (tmp_path / ".candide").mkdir(exist_ok=True)
+        (tmp_path / f".candide/{name}.ini").write_text("[binaries]\n", encoding="utf-8")
+        return f".candide/{name}.ini"
+
+    window.core.commands.command("meson.machine_template")(machine_template)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._build_chosen("New Build Folder…")
+            app.wait_until(lambda: window.setup_popup.open, 5)
+            window.setup_template.value += 1
+            app.wait_until(lambda: window.setup_native.to_list() == [".candide/build-debug.ini"], 5)
+            app.wait_until(lambda: window.current_path == ".candide/build-debug.ini", 5)
+    finally:
+        window.close()
