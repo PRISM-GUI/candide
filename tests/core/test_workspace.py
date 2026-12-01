@@ -182,3 +182,28 @@ def test_the_facts_database_is_skipped_by_files_and_the_watcher(
         )
     finally:
         core.close()
+
+
+@pytest.mark.timeout(10)
+def test_while_watching_the_list_is_read_once_and_follows_changes(tmp_path, monkeypatch):
+    from candide.core import workspace as module
+
+    walks = []
+    tree = module._tree
+    monkeypatch.setattr(module, "_tree", lambda root: walks.append(root) or tree(root))
+    (tmp_path / "a.py").write_text("")
+    workspace = Workspace(tmp_path)
+    seen: list[set[str]] = []
+    workspace.observe(seen.append)
+    workspace.watch()
+    try:
+        assert workspace.files() == ["a.py"]
+        assert workspace.files() == ["a.py"]
+        assert len(walks) == 1
+        deadline = time.monotonic() + 8
+        while not seen and time.monotonic() < deadline:
+            (tmp_path / "b.py").write_text("")
+            time.sleep(0.1)
+        assert workspace.files() == ["a.py", "b.py"]
+    finally:
+        workspace.stop()

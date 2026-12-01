@@ -61,9 +61,15 @@ class Workspace:
         self._build_observers: list[Callable[[BuildFolder | None], None]] = []
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._files: list[str] | None = None  # while watching: the last walk, until a change
 
     def files(self) -> list[str]:
-        return _tree(self.root)
+        if self._thread is None:
+            return _tree(self.root)  # nothing would say it is stale
+        files = self._files
+        if files is None:
+            files = self._files = _tree(self.root)
+        return list(files)
 
     def watch(self) -> None:
         if self._thread is not None:
@@ -77,6 +83,7 @@ class Workspace:
         if self._thread is not None:
             self._thread.join(timeout=5)
             self._thread = None
+            self._files = None
 
     def observe(self, callback: Callable[[set[str]], None]) -> Callable[[], None]:
         self._observers.append(callback)
@@ -114,6 +121,7 @@ class Workspace:
                 pathlib.Path(path).relative_to(self.root).as_posix()
                 for _, path in batch
             }
+            self._files = None
             for callback in list(self._observers):
                 try:
                     callback(paths)

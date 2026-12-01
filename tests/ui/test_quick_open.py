@@ -65,3 +65,10 @@ def test_moving_stops_at_the_ends():
 
 def test_moving_in_no_results_selects_nothing():
     assert moved(None, "Down", 0) is None
+
+
+def test_characters_with_a_meaning_in_patterns_match_themselves():
+    files = ["a+b.py", "ab.py", "x(1).py", "x1.py"]
+
+    assert rank(files, "a+") == ["a+b.py"]
+    assert rank(files, "(1") == ["x(1).py"]
