@@ -71,3 +71,10 @@ class Panels:
             vertical=True,
             sizes=[_TOP_SIZE, _BOTTOM_SIZE],
         )
+
+
+def shown(layout: dict, name: str) -> dict:
+    """`layout` (a dock layout as nested dicts) with panel `name`'s tab shown in its group."""
+    if name in layout.get("panels", []):
+        return {**layout, "active": layout["panels"].index(name)}
+    return {**layout, "parts": [shown(part, name) for part in layout.get("parts", [])]}

@@ -13,6 +13,7 @@ import prism
 
 from candide.core.core import Core
 from candide.core.location import utf16_to_byte
+from candide.core.panels import shown
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
 from candide.ui.build_log import BuildLog
 from candide.ui.console import MAX_LINES, History, code_lines, output_lines
@@ -507,6 +508,8 @@ class _Window(prism.Model):
         self.quick_open.open = True
 
     def _apply_output(self, event) -> None:
+        if event.kind == "start":  # a build or a test run: its output in front
+            self.layout.value = shown(self.layout.value, "build")
         before = len(self._build_log.lines)
         self._build_log.apply(event)
         lines = self._build_log.lines

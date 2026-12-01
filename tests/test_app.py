@@ -1240,6 +1240,8 @@ def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
             app.press_keys(["Ctrl+B"])
             app.wait_until(lambda: window.build_lines.to_list()[-1:] == ["failed in 1.0 s"], 5)
             assert window.build_lines.to_list()[0] == "$ meson compile -C builddir"
+            bottom = window.layout.value["parts"][1]
+            assert bottom["panels"][bottom["active"]] == "build"  # its tab in front
             app.wait_until(lambda: "built" in window.status.value, 5)
     finally:
         window.close()
