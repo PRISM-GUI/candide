@@ -136,7 +136,7 @@ def test_the_default_layout_gives_the_tree_less_room(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        layout = core.panels.default_layout()
+        layout = core.panels.default_layout(documents="start")
         assert layout["vertical"] is True
         assert layout["sizes"] == [720.0, 140.0]
         side_by_side = layout["parts"][0]
@@ -162,7 +162,7 @@ def test_an_old_layout_file_is_ignored(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        assert window.layout.value == core.panels.default_layout()
+        assert window.layout.value == core.panels.default_layout(documents="start")
     finally:
         window.close()
 
@@ -324,7 +324,7 @@ def test_opening_two_files_adds_two_tabs_and_selects_the_second(tmp_path):
             window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
         assert window.open_files.to_list() == ["a.py", "b.py"]
-        assert window.shown.value == 1
+        assert window.current_file.value == "b.py"
         assert window.current_text == "y = 2\n"
     finally:
         window.close()
@@ -342,7 +342,7 @@ def test_picking_an_open_file_selects_its_tab_without_adding_one(tmp_path):
             window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
             window.open_file("a.py")
-            app.wait_until(lambda: window.shown.value == 0, 5)
+            app.wait_until(lambda: window.current_file.value == "a.py", 5)
         assert window.open_files.to_list() == ["a.py", "b.py"]
         assert window.current_path == "a.py"
         assert window.current_text == "x = 1\n"
@@ -397,7 +397,7 @@ def test_closing_a_tab_removes_it_and_selects_the_neighbour(tmp_path):
             app.wait_until(lambda: window.current_path == "b.py", 5)
             window.open_files.erase(1)
             app.wait_until(lambda: window.open_files.to_list() == ["a.py"], 5)
-        assert window.shown.value == 0
+        assert window.current_file.value == "a.py"
         assert window.current_path == "a.py"
     finally:
         window.close()
@@ -436,7 +436,7 @@ def test_closing_a_tab_before_the_shown_one_keeps_the_shown_file(tmp_path):
             window.open_files.erase(0)
             app.wait_until(lambda: window.open_files.to_list() == ["b.py", "c.py"], 5)
         assert window.current_path == "c.py"
-        assert window.shown.value == 1
+        assert window.current_file.value == "c.py"
         assert core.documents.get("b.py") is not None
         assert core.documents.get("c.py") is not None
     finally:
@@ -565,12 +565,12 @@ def test_a_wrong_layout_shape_falls_back_to_the_default(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        assert window.layout.value == core.panels.default_layout()
+        assert window.layout.value == core.panels.default_layout(documents="start")
     finally:
         window.close()
 
 
-def test_a_layout_naming_an_unknown_panel_falls_back_to_the_default(tmp_path):
+def test_a_layout_showing_none_of_the_panels_falls_back_to_the_default(tmp_path):
     import json
 
     (tmp_path / "a.py").write_text("", encoding="utf-8")
@@ -589,7 +589,7 @@ def test_a_layout_naming_an_unknown_panel_falls_back_to_the_default(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        assert window.layout.value == core.panels.default_layout()
+        assert window.layout.value == core.panels.default_layout(documents="start")
     finally:
         window.close()
 
@@ -1168,3 +1168,52 @@ def test_find_in_files_sees_unsaved_edits(tmp_path):
             )
     finally:
         window.close()
+
+
+def _centre(layout):
+    return layout["parts"][0]["parts"][1]["panels"]
+
+
+def test_each_open_file_is_a_dock_panel_in_the_start_panels_place(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        assert _centre(window.layout.value) == ["start"]
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            window.open_file("b.py")
+            app.wait_until(lambda: _centre(window.layout.value) == ["a.py", "b.py"], 5)
+            window.open_files.erase(1)
+            window.open_files.erase(0)
+            app.wait_until(lambda: _centre(window.layout.value) == ["start"], 5)
+            app.wait_until(lambda: window.current_path is None, 5)
+    finally:
+        window.close()
+
+
+def test_the_files_a_saved_layout_shows_open_again(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("y = 2\n", encoding="utf-8")
+    first = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(first, timeout=10) as app:
+            first.open_file("a.py")
+            first.open_file("b.py")
+            app.wait_until(lambda: _centre(first.layout.value) == ["a.py", "b.py"], 5)
+    finally:
+        first.close()
+    saved = json.loads((tmp_path / ".candide" / "layout.json").read_text(encoding="utf-8"))
+    assert _centre(saved["layout"]) == ["a.py", "b.py"]
+
+    (tmp_path / "b.py").unlink()  # gone since: it just leaves the layout
+    again = build_window(open_workspace(tmp_path))
+    try:
+        assert again.open_files.to_list() == ["a.py"]
+        assert again.current_path == "a.py"
+        with prism.headless(again, timeout=10) as app:
+            app.wait_until(lambda: _centre(again.layout.value) == ["a.py"], 5)
+    finally:
+        again.close()

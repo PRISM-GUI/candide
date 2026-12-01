@@ -40,13 +40,17 @@ class Panels:
             (panel.name, panel.title, panel.build) for panel in self._panels.values()
         ]
 
-    def default_layout(self):
+    def default_layout(self, documents: str | None = None):
+        """Areas around the centre; `documents` names the panel standing in for the open
+        files there (they take its place)."""
         import prism
 
         by_area = {
             area: [panel.name for panel in self._panels.values() if panel.area == area]
             for area in _AREAS
         }
+        if documents is not None:
+            by_area["center"].insert(0, documents)
         areas = [area for area in ("left", "center", "right") if by_area[area]]
         bottom = by_area["bottom"]
         if not areas and not bottom:

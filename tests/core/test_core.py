@@ -148,3 +148,27 @@ def test_default_layout_places_areas_around_the_editor(monkeypatch):
             {"group": ["diagnostics"]},
         ],
     }
+
+
+def test_default_layout_keeps_the_centre_for_the_documents(monkeypatch):
+    fake = types.ModuleType("prism")
+    fake.dock_group = lambda *names, active=0: {"group": list(names)}
+    fake.dock_split = lambda *parts, vertical=False, sizes=None: {
+        "vertical": vertical,
+        "parts": list(parts),
+    }
+    monkeypatch.setitem(sys.modules, "prism", fake)
+    panels = Panels()
+    panels.add("files", "Files", lambda vb: None, "left")
+    panels.add("problems", "Problems", lambda vb: None, "bottom")
+
+    assert panels.default_layout(documents="start") == {
+        "vertical": True,
+        "parts": [
+            {
+                "vertical": False,
+                "parts": [{"group": ["files"]}, {"group": ["start"]}],
+            },
+            {"group": ["problems"]},
+        ],
+    }

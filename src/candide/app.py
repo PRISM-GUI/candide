@@ -28,6 +28,8 @@ from candide.ui.search import PREFIX, Hit, find, hit_label, text_query, workspac
 
 _LOGGER = logging.getLogger(__name__)
 _LAYOUT_VERSION = 3
+# The panel standing in for the open files while none is open; each file is a panel of its own.
+_START = "start"
 
 _EXTENSIONS = {
     ".c": "cpp",
@@ -51,11 +53,19 @@ def highlight_of(core: Core, path: str) -> str:
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
 
 
-def _valid_layout(node, panels: set[str]) -> bool:
+def _panel_names(node) -> list[str]:
+    names = list(node.get("panels", []))
+    for part in node.get("parts", []):
+        names += _panel_names(part)
+    return names
+
+
+def _valid_layout(node) -> bool:
+    """The shape of a saved layout; the names in it are the dock's to check."""
     if not isinstance(node, dict):
         return False
     if not isinstance(node.get("panels"), list) or not all(
-        isinstance(name, str) and name in panels for name in node["panels"]
+        isinstance(name, str) for name in node["panels"]
     ):
         return False
     if not isinstance(node.get("active"), int):
@@ -66,7 +76,7 @@ def _valid_layout(node, panels: set[str]) -> bool:
         return False
     parts = node.get("parts")
     return isinstance(parts, list) and all(
-        _valid_layout(part, panels) for part in parts
+        _valid_layout(part) for part in parts
     )
 
 
@@ -105,7 +115,6 @@ class _Window(prism.Model):
         )
         self._unsubscribers = []
         core.panels.add("files", "Files", self._build_files, area="left")
-        core.panels.add("editor", "Editor", self._build_editor, area="center")
         core.panels.add("problems", "Problems", self._build_problems, area="bottom")
         core.panels.add("console", "Console", self._build_console, area="bottom")
         self.layout.value = self._initial_layout()
@@ -116,7 +125,7 @@ class _Window(prism.Model):
         self.facts_events.observe(self._apply_facts_change)
         self.status_events.observe(self._apply_status)
         self.calls.observe(lambda _value: self._run_posted())
-        self.shown.observe(self._shown_changed)
+        self.current_file.observe(self._current_changed)
         self.open_files.observe_remove(self._tab_removed)
         self.file_menu.on_choice(self._menu_chosen)
         self.go_menu.on_choice(self._go_chosen)
@@ -128,6 +137,7 @@ class _Window(prism.Model):
         self.quick_query.on_key(self._quick_key)
         self.quick_results.observe_selected(self._quick_selected)
         self._refresh_status()
+        self._reopen_saved_files()
         if initial is not None:
             self._open(str(initial))
 
@@ -154,7 +164,15 @@ class _Window(prism.Model):
             lambda: (
                 vb.hstack(self.file_menu, self.go_menu),
                 vb.popup(self.quick_open, self._build_quick_open),
-                vb.dock(self.layout, self.core.panels.entries()),
+                vb.dock(
+                    self.layout,
+                    self.core.panels.entries(),
+                    documents=self.open_files,
+                    document=self._build_document,
+                    title=lambda path: pathlib.PurePosixPath(path).name,
+                    start=(_START, "Start", self._build_start),
+                    current=self.current_file,
+                ),
                 vb.status_bar(lambda: (vb.widget(self.status), vb.widget(self.server))),
             )
         )
@@ -378,13 +396,13 @@ class _Window(prism.Model):
     def _build_files(self, vb):
         vb.tree(self.files, detail=False)
 
-    def _build_editor(self, vb):
-        def page(inner, name):
-            document = self._documents.get(name)
-            if document is not None:
-                inner.code_editor(document)
+    def _build_document(self, vb, path: str) -> None:
+        document = self._documents.get(path)
+        if document is not None:
+            vb.code_editor(document)
 
-        vb.document_tabs(self.open_files, self.shown, page)
+    def _build_start(self, vb) -> None:
+        vb.widget(self.start_hint)
 
     def _build_problems(self, vb):
         vb.text_view(self.problems)
@@ -449,13 +467,23 @@ class _Window(prism.Model):
                 except (OSError, ValueError):
                     payload = None
                 panels = {name for name, _title, _build in self.core.panels.entries()}
+                # A name the app no longer has (a deleted file, a plugin's panel) just leaves
+                # the layout: the dock drops it. A layout showing none of the panels is not kept.
                 if (
                     isinstance(payload, dict)
                     and payload.get("version") == _LAYOUT_VERSION
-                    and _valid_layout(payload.get("layout"), panels)
+                    and _valid_layout(payload.get("layout"))
+                    and panels & set(_panel_names(payload["layout"]))
                 ):
                     return payload["layout"]
-        return self.core.panels.default_layout()
+        return self.core.panels.default_layout(documents=_START)
+
+    def _reopen_saved_files(self) -> None:
+        """The files the saved layout shows, open again so that it comes back as it was."""
+        files = set(self.core.workspace.files())
+        for path in _panel_names(self.layout.value):
+            if path in files:
+                self._open(path)
 
     def _save_layout(self) -> None:
         persist_dir = self.core.persist_dir
@@ -490,15 +518,12 @@ class _Window(prism.Model):
             not was_open and key not in self._modified and source.text != document.text
         ):
             self._reload(key, document.text)
-        names = self.open_files.to_list()
-        if key in names:
-            index = names.index(key)
+        if key in self.open_files.to_list():
+            self.current_file.value = key  # its panel comes to the front
         else:
-            index = len(names)
-            self.open_files.push(key)
+            self.open_files.push(key)  # the dock gives it a panel and makes it current
         self._open_paths.add(key)
         self._recent = [key] + [path for path in self._recent if path != key]
-        self.shown.value = index
         self._path = key
         self._refresh_status()
         self._refresh_problems()
@@ -533,15 +558,8 @@ class _Window(prism.Model):
         if path is not None and self.tree_source.is_file(node):
             self._open(path)
 
-    def _shown_changed(self, _index) -> None:
-        self._sync_shown()
-
-    def _sync_shown(self) -> None:
-        names = self.open_files.to_list()
-        if not names:
-            self._path = None
-        else:
-            self._path = names[min(self.shown.value, len(names) - 1)]
+    def _current_changed(self, path: str) -> None:
+        self._path = path or None
         self._refresh_status()
         self._refresh_problems()
 
@@ -552,9 +570,13 @@ class _Window(prism.Model):
         kept = gone & self._modified
         for path in gone - kept:
             self.core.documents.close(path)
-        self._sync_shown()
         for path in kept:
-            self.status.value = f"{path} has unsaved edits; buffer kept"
+            # Posted: the dock picks the next current file after this, which redraws the status.
+            self._post(
+                lambda path=path: setattr(
+                    self.status, "value", f"{path} has unsaved edits; buffer kept"
+                )
+            )
 
     def _edited(self, path: str) -> None:
         self._lsp.forget()
@@ -630,7 +652,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
     class Window(_Window):
         layout = prism.dock_layout(prism.dock_split())
         open_files = prism.list_field([])
-        shown = prism.tabs()
+        current_file = prism.field("")
+        start_hint = prism.label(
+            "Ctrl+P: open a file \u00b7 Ctrl+Shift+P: commands \u00b7 Ctrl+Shift+F: find in files"
+        )
         files = prism.tree_field(source)
         file_menu = prism.menu(
             "&File",
