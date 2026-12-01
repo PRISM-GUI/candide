@@ -65,13 +65,52 @@ class _ThreadStream:
         return capture[self._index].write(text)
 
     def flush(self) -> None:
-        with _CAPTURES_LOCK:
-            capture = _CAPTURES.get(threading.get_ident())
-        if capture is None:
+        if not _capturing():
             self._fallback.flush()
+
+    def isatty(self) -> bool:
+        # Not a terminal while a cell runs: pydoc's help then prints here instead of
+        # starting a pager in the terminal the IDE was started from.
+        return False if _capturing() else self._fallback.isatty()
+
+    def fileno(self) -> int:
+        return _no_descriptor() if _capturing() else self._fallback.fileno()
 
     def __getattr__(self, name: str):
         return getattr(self._fallback, name)
+
+
+class _ThreadStdin:
+    """Stdin for the kernel thread: the console has no input, so a cell reading it (input(),
+    help()) gets the end of input at once instead of waiting on the IDE's terminal."""
+
+    def __init__(self, fallback):
+        self._fallback = fallback
+
+    def readline(self, size: int = -1) -> str:
+        return "" if _capturing() else self._fallback.readline(size)
+
+    def read(self, size: int = -1) -> str:
+        return "" if _capturing() else self._fallback.read(size)
+
+    def isatty(self) -> bool:
+        return False if _capturing() else self._fallback.isatty()
+
+    def fileno(self) -> int:
+        # input() reads a terminal's descriptor itself, past readline(), when it finds one.
+        return _no_descriptor() if _capturing() else self._fallback.fileno()
+
+    def __getattr__(self, name: str):
+        return getattr(self._fallback, name)
+
+
+def _no_descriptor() -> int:
+    raise io.UnsupportedOperation("the console has no file descriptor")
+
+
+def _capturing() -> bool:
+    with _CAPTURES_LOCK:
+        return threading.get_ident() in _CAPTURES
 
 
 def _install_streams() -> None:
@@ -79,6 +118,7 @@ def _install_streams() -> None:
         return
     sys.stdout = _ThreadStream(sys.stdout, 0)
     sys.stderr = _ThreadStream(sys.stderr, 1)
+    sys.stdin = _ThreadStdin(sys.stdin)
 
 
 def _create_shell(core: Core) -> InteractiveShell:

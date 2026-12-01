@@ -117,3 +117,27 @@ def test_the_value_is_the_result_and_is_not_printed_too(kernel):
     cell = kernel.execute("6 * 7")
     assert cell.result == "42"
     assert cell.stdout == ""
+
+
+@pytest.mark.timeout(30)
+def test_help_on_an_object_prints_into_the_cell_instead_of_a_pager(kernel):
+    cell = kernel.execute("help(len)", timeout=10)
+    assert "len(obj" in cell.stdout
+
+
+@pytest.mark.timeout(30)
+def test_interactive_help_does_not_wait_for_the_terminal(kernel):
+    cell = kernel.execute("help()", timeout=10)
+    assert cell.error is None
+
+
+@pytest.mark.timeout(30)
+def test_input_ends_at_once_since_the_console_has_no_stdin(kernel):
+    cell = kernel.execute("input('name? ')", timeout=10)
+    assert cell.error is not None and "EOFError" in cell.error
+
+
+@pytest.mark.timeout(30)
+def test_a_question_mark_shows_the_object_help_in_the_cell(kernel):
+    cell = kernel.execute("len?", timeout=10)
+    assert "Return the number of items" in cell.stdout
