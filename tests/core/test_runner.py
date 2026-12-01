@@ -1,0 +1,57 @@
+import sys
+import time
+
+import pytest
+
+from candide.core.runner import LocalRunner
+
+
+def test_lines_arrive_in_order_stdout_and_stderr_merged(tmp_path):
+    lines = []
+    script = (
+        "import sys; print('a', flush=True); sys.stderr.write('b\\n'); sys.stderr.flush(); "
+        "print('c', end='')"
+    )
+    handle = LocalRunner().run([sys.executable, "-c", script], tmp_path, lines.append)
+    assert handle.wait(10) == 0
+    assert lines == ["a", "b", "c"]  # the last line, with no newline, too
+
+
+def test_a_bad_byte_is_replaced(tmp_path):
+    lines = []
+    script = "import sys; sys.stdout.buffer.write(b'x\\xff\\n')"
+    LocalRunner().run([sys.executable, "-c", script], tmp_path, lines.append).wait(10)
+    assert lines == ["x�"]
+
+
+def test_the_exit_code_is_returned(tmp_path):
+    handle = LocalRunner().run(
+        [sys.executable, "-c", "raise SystemExit(3)"], tmp_path, lambda _: None
+    )
+    assert handle.wait(10) == 3
+
+
+@pytest.mark.timeout(20)
+def test_cancel_stops_the_command_and_its_children(tmp_path):
+    marker = tmp_path / "child-alive"
+    child = f"import time, pathlib; time.sleep(1.5); pathlib.Path({str(marker)!r}).write_text('x')"
+    script = (
+        "import subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(30)"
+    )
+    handle = LocalRunner().run([sys.executable, "-c", script], tmp_path, lambda _: None)
+    time.sleep(0.5)
+    handle.cancel()
+    assert handle.wait(10) == -1
+    assert handle.cancelled
+    time.sleep(2)
+    assert not marker.exists()
+
+
+def test_read_text_of_a_missing_file_is_none(tmp_path):
+    assert LocalRunner().read_text(tmp_path / "nope.json") is None
+
+
+def test_read_text_reads_a_file(tmp_path):
+    (tmp_path / "a.json").write_text("[1]", encoding="utf-8")
+    assert LocalRunner().read_text(tmp_path / "a.json") == "[1]"
