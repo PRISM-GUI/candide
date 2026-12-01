@@ -2,6 +2,7 @@
 
 import pathlib
 import shutil
+import threading
 
 import pytest
 
@@ -106,3 +107,145 @@ def test_setup_streams_its_output(project):
     assert "lines" in kinds
     assert events[0].title.startswith("meson setup build-debug")
     assert any("Build targets in project" in line for event in events for line in event.lines)
+
+
+def _built(project):
+    core = _core(project)
+    assert core.commands.run("meson.setup", name="builddir").exit_code == 0
+    return core
+
+
+def _count(core, source):
+    return core.facts.query(f"select count(*) as n from facts where source = '{source}'")[0]["n"]
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_a_failed_build_puts_its_errors_in_the_facts(project):
+    core = _built(project)
+    shutil.copy(project / "broken.c.txt", project / "hello.c")
+    result = core.commands.run("meson.build")
+    assert result.exit_code != 0
+    assert result.errors == 1
+    (fact,) = core.facts.of("hello.c", "diagnostic")
+    assert fact.source == "meson.build"
+    assert fact.location.range.start.line == 3
+    assert "greeting" in fact.message
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_a_fixed_build_clears_them(project):
+    core = _built(project)
+    good = (project / "hello.c").read_text()
+    shutil.copy(project / "broken.c.txt", project / "hello.c")
+    core.commands.run("meson.build")
+    (project / "hello.c").write_text(good)
+    told = []
+    core.facts.observe(told.append)
+    result = core.commands.run("meson.build")
+    assert result.exit_code == 0
+    assert _count(core, "meson.build") == 0
+    assert "hello.c" in told  # its marks and Problems refresh
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_tests_report_their_results(project):
+    core = _built(project)
+    shutil.copy(project / "broken.c.txt", project / "other.c")  # not built: no error
+    result = core.commands.run("meson.test")
+    assert result.exit_code == 0
+    assert result.failed_tests == ()
+    (fact,) = core.facts.of("meson.build", "test")
+    assert fact.source == "meson.test"
+    assert fact.message == "OK"
+    assert fact.data["name"] == "hello"
+    assert core.commands.run("meson.test_one", name="hello").exit_code == 0
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_a_build_target_and_a_reconfigure_run(project):
+    core = _built(project)
+    assert core.commands.run("meson.build_target", target="hello").exit_code == 0
+    assert core.commands.run("meson.reconfigure").exit_code == 0
+
+
+class _BlockingRunner:
+    """The first run waits until cancelled; later ones end at once."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.started = threading.Event()
+        self.calls = 0
+
+    def run(self, argv, cwd, on_line):
+        self.calls += 1
+        if self.calls > 1:
+            return _Done(0)
+        handle = _Waiting()
+        self.started.set()
+        return handle
+
+    def read_text(self, path):
+        return self._inner.read_text(path)
+
+
+class _Done:
+    cancelled = False
+
+    def __init__(self, code):
+        self._code = code
+
+    def wait(self, timeout=None):
+        return self._code
+
+    def cancel(self):
+        pass
+
+
+class _Waiting:
+    def __init__(self):
+        self.cancelled = False
+        self._gone = threading.Event()
+
+    def wait(self, timeout=None):
+        self._gone.wait(timeout)
+        return -1 if self.cancelled else 0
+
+    def cancel(self):
+        self.cancelled = True
+        self._gone.set()
+
+
+@pytest.mark.timeout(30)
+def test_a_second_build_cancels_the_first(project):
+    shutil.copytree(
+        pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project" / "builddir",
+        project / "builddir",
+    )
+    workspace = Workspace(project)
+    languages = Languages.load_builtin()
+    documents = Documents(languages, workspace=workspace)
+    core = Core(workspace, documents, CodeModel(documents), Facts(None), Panels(), Commands(), languages)
+    runner = _BlockingRunner(core.runner)
+    core.runner = runner
+    meson.activate(core)
+    first = []
+    thread = threading.Thread(target=lambda: first.append(core.commands.run("meson.build")))
+    thread.start()
+    assert runner.started.wait(10)
+    second = core.commands.run("meson.build")
+    thread.join(10)
+    assert first[0].cancelled
+    assert not second.cancelled and second.exit_code == 0
+
+
+def test_without_a_build_folder_nothing_runs(project):
+    core = _core(project)  # the copied project has no build folder
+    events = []
+    core.output.observe(events.append)
+    result = core.commands.run("meson.build")
+    assert result.exit_code == -1
+    assert events == []

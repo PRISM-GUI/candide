@@ -119,6 +119,19 @@ class Facts:
             except Exception:
                 _LOGGER.exception("facts observer failed")
 
+    def replace_source(self, source: str, facts_by_path: dict[str, list[Fact]]) -> None:
+        """All of `source`'s facts at once (a whole build's errors): each file that had some
+        or now has some is told, so a file whose errors are gone refreshes too."""
+        with self._lock:
+            old = {
+                row[0]
+                for row in self._connection.execute(
+                    "select distinct path from facts where source = ?", [source]
+                ).fetchall()
+            }
+        for path in sorted(old | set(facts_by_path)):
+            self.replace(source, path, facts_by_path.get(path, []))
+
     def clear(self, source: str) -> None:
         with self._lock:
             self._connection.execute("delete from facts where source = ?", [source])

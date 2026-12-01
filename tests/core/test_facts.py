@@ -192,3 +192,19 @@ def test_replacing_with_no_facts_only_clears_the_file():
     facts.replace("lsp:python", "a.py", [])
 
     assert facts.of("a.py") == []
+
+
+def test_replace_source_swaps_all_its_files_and_tells_each_one():
+    facts = Facts(None)
+    facts.replace("build", "a.c", [fact(source="build", path="a.c", message="old")])
+    facts.replace("build", "b.c", [fact(source="build", path="b.c", message="old")])
+    facts.replace("lsp", "a.c", [fact(source="lsp", path="a.c", message="kept")])
+    told = []
+    facts.observe(told.append)
+
+    facts.replace_source("build", {"c.c": [fact(source="build", path="c.c", message="new")]})
+
+    assert sorted(told) == ["a.c", "b.c", "c.c"]
+    assert [f.message for f in facts.of("a.c")] == ["kept"]
+    assert facts.of("b.c") == []
+    assert [f.message for f in facts.of("c.c")] == ["new"]

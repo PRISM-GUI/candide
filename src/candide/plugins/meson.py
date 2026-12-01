@@ -1,13 +1,20 @@
+import dataclasses
 import json
 import logging
 import pathlib
 import shutil
 
+from candide.core.facts import Fact
+from candide.core.location import Location, Position, Range
 from candide.core.workspace import BuildFolder
-from candide.plugins.meson_jobs import Jobs, RunResult
+from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
+from candide.plugins.compiler_output import diagnostics
+from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.meson_model import MesonModel, ReadText, python_paths, read_model
 
 _LOGGER = logging.getLogger(__name__)
+TEST_SOURCE = "meson.test"
+_FAILED = {"FAIL", "TIMEOUT", "ERROR", "UNEXPECTEDPASS"}
 _SAVED = "meson.json"
 # The machine file template's [binaries]: Meson's name for each tool, the program looked up.
 _TOOLS = (("c", "cc"), ("cpp", "c++"), ("ar", "ar"), ("strip", "strip"), ("pkg-config", "pkg-config"))
@@ -53,6 +60,11 @@ class MesonPlugin:
             ("meson.select", self.select, True),
             ("meson.setup", self.setup, True),
             ("meson.machine_template", self.machine_template, True),
+            ("meson.build", self.build, True),
+            ("meson.build_target", self.build_target, True),
+            ("meson.test", self.test, True),
+            ("meson.test_one", self.test_one, True),
+            ("meson.reconfigure", self.reconfigure, True),
         ):
             core.commands.command(name, mutating=mutating)(function)
 
@@ -111,6 +123,73 @@ class MesonPlugin:
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return relative
 
+    def build(self) -> RunResult:
+        """Build the active folder; its errors and warnings become facts."""
+        return self._compile([])
+
+    def build_target(self, target: str) -> RunResult:
+        """Build one target of the active folder."""
+        return self._compile([target])
+
+    def test(self) -> RunResult:
+        """Run the active folder's tests; their results become facts."""
+        return self._test([])
+
+    def test_one(self, name: str) -> RunResult:
+        """Run one test of the active folder."""
+        return self._test([name])
+
+    def reconfigure(self) -> RunResult:
+        """Run Meson again on the active folder (after a meson.build change)."""
+        return self._on_active(lambda folder: ["meson", "setup", "--reconfigure", str(folder)], False)
+
+    def _compile(self, targets: list[str]) -> RunResult:
+        def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
+            found = diagnostics(finished.lines, folder, self._core.workspace.root)
+            self._replace_build_facts(found)
+            severities = [fact.data["severity"] for fact in found]
+            return _result(finished, errors=severities.count("error"), warnings=severities.count("warning"))
+
+        return self._on_active(lambda folder: ["meson", "compile", "-C", str(folder), *targets], True, facts)
+
+    def _test(self, names: list[str]) -> RunResult:
+        def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
+            results = read_model(folder, self._core.runner.read_text).results
+            self._replace_test_facts(results)
+            failed = tuple(result.name for result in results if result.result in _FAILED)
+            return _result(finished, failed_tests=failed)
+
+        argv = lambda folder: ["meson", "test", "-C", str(folder), "--print-errorlogs", *names]
+        return self._on_active(argv, True, facts)
+
+    def _on_active(self, argv_of, cancellable: bool, then=None) -> RunResult:
+        folder = self._core.workspace.active_build
+        if folder is None:
+            self._core.set_status("No Meson build folder: set one up first")
+            return RunResult("", -1, False, 0.0)
+        argv = argv_of(folder.path)
+        finished = self._jobs.run(folder.name, argv, self._core.workspace.root, cancellable=cancellable)
+        if finished.cancelled or then is None:
+            return _result(finished, command=" ".join(argv))
+        return dataclasses.replace(then(folder.path, finished), command=" ".join(argv))
+
+    def _replace_build_facts(self, found: list[Fact]) -> None:
+        by_path: dict[str, list[Fact]] = {}
+        for fact in found:
+            by_path.setdefault(fact.location.path, []).append(fact)
+        self._core.facts.replace_source(BUILD_SOURCE, by_path)
+
+    def _replace_test_facts(self, results) -> None:
+        # simplify: Meson does not say where a test is defined; all point at the top meson.build.
+        # Point at the test() call when the introspection gives its line.
+        at = Location("meson.build", Range(Position(0, 0), Position(0, 0)))
+        facts = [
+            Fact("test", at, TEST_SOURCE, None, result.result,
+                 data={"name": result.name, "duration": result.duration})
+            for result in results
+        ]
+        self._core.facts.replace_source(TEST_SOURCE, {"meson.build": facts})
+
     def _activate(self, preferred: str | None) -> bool:
         folders = self._build.folders()
         chosen = next((folder for folder in folders if folder.name == preferred), None)
@@ -134,6 +213,10 @@ class MesonPlugin:
             (self._core.persist_dir / _SAVED).write_text(json.dumps({"active": name}), encoding="utf-8")
         except OSError:
             _LOGGER.exception("cannot save the active build folder")
+
+
+def _result(finished: Finished, command: str = "", **counts) -> RunResult:
+    return RunResult(command, finished.exit_code, finished.cancelled, finished.seconds, **counts)
 
 
 def _first(folder: BuildFolder) -> tuple[bool, str]:
