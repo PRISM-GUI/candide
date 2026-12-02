@@ -27,8 +27,13 @@ The book ends with "we must tend our garden": your code is your garden.
 
 ## Status
 
-A first window: `candide FILE` opens one file in a code editor with syntax highlighting, and Ctrl+S
-saves it.
+Early, usable on its own code and PRISM's: `candide [FOLDER|FILE]` opens a folder with its file
+tree, files in movable tabs, Go to File, a command palette, find in files and a Python console.
+Meson projects build and test from the Build menu, with errors listed in Problems.
+
+Languages: Python through basedpyright (a dependency), C and C++ through clangd with the active
+build folder's `compile_commands.json`. clangd is not bundled: install it with your system's
+packages (`dnf install clang-tools-extra`, `apt install clangd`, `brew install llvm`).
 
 ## Run it
 
