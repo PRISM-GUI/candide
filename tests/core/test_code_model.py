@@ -2,7 +2,7 @@ import concurrent.futures
 
 import pytest
 
-from candide.core.code_model import CodeModel, Completion
+from candide.core.code_model import CodeModel, Completion, Symbol
 from candide.core.documents import Documents
 from candide.core.languages import Languages
 from candide.core.location import Location, Position, Range
@@ -10,7 +10,8 @@ from candide.core.workspace import Workspace
 
 
 class FakeProvider:
-    def __init__(self):
+    def __init__(self, name: str = ""):
+        self.name = name
         self.asked = []
 
     def definition(self, loc):
@@ -40,8 +41,39 @@ class FakeProvider:
     def references_async(self, loc):
         return _answered(self.definition(loc))
 
+    def document_symbols_async(self, path):
+        return _answered(
+            [
+                Symbol(
+                    f"{self.name}A",
+                    "class",
+                    Location("a.py", Range(Position(0, 0), Position(0, 1))),
+                )
+            ]
+        )
+
+    def workspace_symbols_async(self, query):
+        return _answered(
+            [
+                Symbol(
+                    f"{self.name}{query}",
+                    "function",
+                    Location("a.py", Range(Position(0, 0), Position(0, 1))),
+                )
+            ]
+        )
+
     def switch_source_header_async(self, path):
         return _answered("other.h")
+
+
+class SlowWorkspaceProvider(FakeProvider):
+    def __init__(self):
+        super().__init__(name="slow")
+        self.future: concurrent.futures.Future = concurrent.futures.Future()
+
+    def workspace_symbols_async(self, query):
+        return self.future
 
 
 def _answered(value):
@@ -123,3 +155,67 @@ def test_code_model_offers_the_new_async_answers(tmp_path):
     assert declaration.result(5)[0].path == "other.py"
     assert references.result(5)[0].path == "other.py"
     assert switch.result(5) == "other.h"
+
+
+def test_no_provider_gives_empty_symbol_answers(tmp_path):
+    documents, _ = _documents(tmp_path)
+    model = CodeModel(documents)
+
+    assert model.document_symbols_async("a.py").result(5) == []
+    assert model.workspace_symbols_async("q").result(5) == []
+
+
+def test_document_symbols_ask_the_provider_of_the_documents_language(tmp_path):
+    documents, _ = _documents(tmp_path)
+    model = CodeModel(documents)
+    model.add_provider("python", FakeProvider("p"))
+
+    assert model.document_symbols_async("a.py").result(5) == [
+        Symbol("pA", "class", Location("a.py", Range(Position(0, 0), Position(0, 1))))
+    ]
+
+
+def test_workspace_symbols_come_back_from_every_provider_in_order(tmp_path):
+    documents, _ = _documents(tmp_path)
+    model = CodeModel(documents)
+    model.add_provider("python", FakeProvider("py"))
+    model.add_provider("c", FakeProvider("c"))
+
+    assert model.workspace_symbols_async("q").result(5) == [
+        Symbol(
+            "pyq", "function", Location("a.py", Range(Position(0, 0), Position(0, 1)))
+        ),
+        Symbol(
+            "cq", "function", Location("a.py", Range(Position(0, 0), Position(0, 1)))
+        ),
+    ]
+
+
+def test_a_slow_provider_delays_the_workspace_answer(tmp_path):
+    documents, _ = _documents(tmp_path)
+    model = CodeModel(documents)
+    model.add_provider("python", FakeProvider("py"))
+    slow = SlowWorkspaceProvider()
+    model.add_provider("c", slow)
+
+    combined = model.workspace_symbols_async("q")
+    assert not combined.done()
+
+    slow.future.set_result(
+        [
+            Symbol(
+                "sq",
+                "function",
+                Location("a.py", Range(Position(0, 0), Position(0, 1))),
+            )
+        ]
+    )
+
+    assert combined.result(5) == [
+        Symbol(
+            "pyq", "function", Location("a.py", Range(Position(0, 0), Position(0, 1)))
+        ),
+        Symbol(
+            "sq", "function", Location("a.py", Range(Position(0, 0), Position(0, 1)))
+        ),
+    ]

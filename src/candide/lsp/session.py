@@ -13,7 +13,7 @@ from lsprotocol import types
 from pygls.lsp.client import LanguageClient
 from pygls.uris import from_fs_path, to_fs_path
 
-from candide.core.code_model import Completion
+from candide.core.code_model import Completion, Symbol
 from candide.core.location import Location, Position, Range
 
 _LOGGER = logging.getLogger(__name__)
@@ -221,6 +221,30 @@ class LspSession:
                 self._reference_params(loc)
             ),
             lambda result: _locations(result, self._path),
+            [],
+        )
+
+    def document_symbols_async(
+        self, path: str
+    ) -> concurrent.futures.Future[list[Symbol]]:
+        return self._request_async(
+            lambda client: client.text_document_document_symbol_async(
+                types.DocumentSymbolParams(
+                    text_document=types.TextDocumentIdentifier(uri=self._uri(path))
+                )
+            ),
+            lambda result: _document_symbols(result, path, self._path),
+            [],
+        )
+
+    def workspace_symbols_async(
+        self, query: str
+    ) -> concurrent.futures.Future[list[Symbol]]:
+        return self._request_async(
+            lambda client: client.workspace_symbol_async(
+                types.WorkspaceSymbolParams(query=query)
+            ),
+            lambda result: _workspace_symbols(result, self._path),
             [],
         )
 
@@ -671,6 +695,75 @@ def _locations(result, to_path: Callable[[str], str]) -> list[Location]:
             Location(to_path(uri), Range(_position(span.start), _position(span.end)))
         )
     return locations
+
+
+def _symbol_kind(kind) -> str:
+    try:
+        return types.SymbolKind(kind).name.lower()
+    except ValueError:
+        return "symbol"
+
+
+def _document_symbol(item, container: str, path: str) -> Symbol:
+    return Symbol(
+        name=item.name,
+        kind=_symbol_kind(item.kind),
+        location=Location(
+            path,
+            Range(
+                _position(item.selection_range.start),
+                _position(item.selection_range.end),
+            ),
+        ),
+        container=container,
+    )
+
+
+def _flatten_symbols(item, container: str, path: str, symbols: list[Symbol]) -> None:
+    symbols.append(_document_symbol(item, container, path))
+    for child in item.children or []:
+        _flatten_symbols(child, item.name, path, symbols)
+
+
+def _document_symbols(result, path: str, to_path) -> list[Symbol]:
+    if result is None:
+        return []
+    # the server answers either a DocumentSymbol tree or a flat SymbolInformation list
+    if (
+        isinstance(result, list)
+        and result
+        and isinstance(result[0], types.DocumentSymbol)
+    ):
+        symbols: list[Symbol] = []
+        for item in result:
+            _flatten_symbols(item, "", path, symbols)
+        return symbols
+    return [_workspace_symbol(item, to_path) for item in result]
+
+
+def _workspace_symbol(item, to_path) -> Symbol:
+    span = item.location.range
+    if span is None:
+        # a WorkspaceSymbol's location may name only the file
+        span = types.Range(
+            start=types.Position(line=0, character=0),
+            end=types.Position(line=0, character=0),
+        )
+    return Symbol(
+        name=item.name,
+        kind=_symbol_kind(item.kind),
+        location=Location(
+            to_path(item.location.uri),
+            Range(_position(span.start), _position(span.end)),
+        ),
+        container=item.container_name or "",
+    )
+
+
+def _workspace_symbols(result, to_path) -> list[Symbol]:
+    if result is None:
+        return []
+    return [_workspace_symbol(item, to_path) for item in result]
 
 
 def _hover_text(hover: types.Hover) -> str:

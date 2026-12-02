@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from candide.core.code_model import Completion
+from candide.core.code_model import Completion, Symbol
 from candide.core.core import Core
 from candide.core.documents import Document
 from candide.core.facts import Fact
@@ -31,7 +31,7 @@ def _no_arguments(folder: BuildFolder | None) -> list[str]:
 @dataclass(frozen=True)
 class Spec:
     language: str
-    server: list[str]   # used when the language bundle names none
+    server: list[str]  # used when the language bundle names none
     settings: Callable[[Core, BuildFolder | None], dict] = _no_settings
     arguments: Callable[[BuildFolder | None], list[str]] = _no_arguments
 
@@ -42,7 +42,9 @@ class Spec:
 
 def language_server(languages: Languages, name: str, default: list[str]) -> list[str]:
     bundle = languages.get(name)
-    command = list(bundle.server) if bundle is not None and bundle.server else list(default)
+    command = (
+        list(bundle.server) if bundle is not None and bundle.server else list(default)
+    )
     executable = shutil.which(command[0]) or str(
         pathlib.Path(sys.executable).with_name(command[0])
     )
@@ -116,6 +118,20 @@ class LspLanguage:
             return _answered([])
         return self._session.references_async(loc)
 
+    def document_symbols_async(
+        self, path: str
+    ) -> concurrent.futures.Future[list[Symbol]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.document_symbols_async(path)
+
+    def workspace_symbols_async(
+        self, query: str
+    ) -> concurrent.futures.Future[list[Symbol]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.workspace_symbols_async(query)
+
     def switch_source_header_async(
         self, path: str
     ) -> concurrent.futures.Future[str | None]:
@@ -149,7 +165,9 @@ class LspLanguage:
             if not self._missing_reported:
                 self._missing_reported = True
                 name = pathlib.Path(command[0]).name
-                self._core.set_status(f"{name} not found: no {spec.language} language server")
+                self._core.set_status(
+                    f"{name} not found: no {spec.language} language server"
+                )
             return None
         return [*command, *spec.arguments(self._core.workspace.active_build)]
 

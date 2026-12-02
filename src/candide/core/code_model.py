@@ -1,4 +1,5 @@
 import concurrent.futures
+import threading
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -11,6 +12,16 @@ class Completion:
     label: str
     insert: str = ""
     detail: str = ""
+
+
+@dataclass(frozen=True)
+class Symbol:
+    name: str
+    kind: str  # lower-case LSP SymbolKind name: "class", "function", "method", "variable", ...
+    location: (
+        Location  # where to jump: the name itself (DocumentSymbol.selection_range)
+    )
+    container: str = ""  # the enclosing symbol's name, "" at top level
 
 
 class CodeProvider(Protocol):
@@ -37,6 +48,14 @@ class CodeProvider(Protocol):
     def references_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[Location]]: ...
+
+    def document_symbols_async(
+        self, path: str
+    ) -> concurrent.futures.Future[list[Symbol]]: ...
+
+    def workspace_symbols_async(
+        self, query: str
+    ) -> concurrent.futures.Future[list[Symbol]]: ...
 
     def switch_source_header_async(
         self, path: str
@@ -103,6 +122,23 @@ class CodeModel:
             return _answered([])
         return provider.references_async(loc)
 
+    def document_symbols_async(
+        self, path: str
+    ) -> concurrent.futures.Future[list[Symbol]]:
+        provider = self._provider_for_path(path)
+        if provider is None:
+            return _answered([])
+        return provider.document_symbols_async(path)
+
+    def workspace_symbols_async(
+        self, query: str
+    ) -> concurrent.futures.Future[list[Symbol]]:
+        providers = list(self._providers.values())
+        if not providers:
+            return _answered([])
+        futures = [provider.workspace_symbols_async(query) for provider in providers]
+        return _combined(futures)
+
     def switch_source_header_async(
         self, path: str
     ) -> concurrent.futures.Future[str | None]:
@@ -125,3 +161,31 @@ def _answered(value):
     future: concurrent.futures.Future = concurrent.futures.Future()
     future.set_result(value)
     return future
+
+
+def _combined(futures: list[concurrent.futures.Future]) -> concurrent.futures.Future:
+    """A future giving all the futures' results, in order, once every one is done.
+
+    A future that fails or is cancelled contributes [].
+    """
+    combined: concurrent.futures.Future = concurrent.futures.Future()
+    answers = [None] * len(futures)
+    remaining = len(futures)
+    # the callbacks settle from the providers' own threads, so the counter is shared
+    lock = threading.Lock()
+
+    def finished(index: int, done: concurrent.futures.Future) -> None:
+        nonlocal remaining
+        try:
+            value = done.result()
+        except Exception:
+            value = []
+        with lock:
+            answers[index] = value
+            remaining -= 1
+            if remaining == 0 and not combined.done():
+                combined.set_result([item for group in answers for item in group])
+
+    for index, future in enumerate(futures):
+        future.add_done_callback(lambda done, index=index: finished(index, done))
+    return combined

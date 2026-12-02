@@ -10,8 +10,9 @@ import time
 import pytest
 from lsprotocol import types
 
+from candide.core.code_model import Symbol
 from candide.core.location import Location, Position, Range
-from candide.lsp.session import LspSession, _hover_text
+from candide.lsp.session import LspSession, _hover_text, _symbol_kind, _workspace_symbol
 
 CONTENT = 'x: int = "a"\ndef f():\n    return 1\nf()\n'
 
@@ -673,6 +674,67 @@ while True:
             })
         else:
             send({"jsonrpc": "2.0", "id": message["id"], "result": uri(project + "/a.h")})
+    elif method == "textDocument/documentSymbol":
+        if message["params"]["textDocument"]["uri"].endswith("/a.py"):
+            send({
+                "jsonrpc": "2.0",
+                "id": message["id"],
+                "result": [{
+                    "name": "A",
+                    "detail": "",
+                    "kind": 5,
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 2, "character": 0},
+                    },
+                    "selectionRange": {
+                        "start": {"line": 0, "character": 6},
+                        "end": {"line": 0, "character": 7},
+                    },
+                    "children": [{
+                        "name": "run",
+                        "detail": "",
+                        "kind": 6,
+                        "range": {
+                            "start": {"line": 1, "character": 4},
+                            "end": {"line": 2, "character": 0},
+                        },
+                        "selectionRange": {
+                            "start": {"line": 1, "character": 13},
+                            "end": {"line": 1, "character": 16},
+                        },
+                    }],
+                }],
+            })
+        else:
+            send({
+                "jsonrpc": "2.0",
+                "id": message["id"],
+                "result": [{
+                    "name": "g",
+                    "kind": 12,
+                    "location": location("c.py", 4, 4),
+                    "containerName": "f",
+                }],
+            })
+    elif method == "workspace/symbol":
+        send({
+            "jsonrpc": "2.0",
+            "id": message["id"],
+            "result": [
+                {
+                    "name": "h",
+                    "kind": 12,
+                    "location": location("d.py", 2, 0),
+                    "containerName": "m",
+                },
+                {
+                    "name": "W",
+                    "kind": 5,
+                    "location": location("e.py", 0, 0),
+                },
+            ],
+        })
 """
 
 
@@ -854,3 +916,95 @@ def test_switch_source_header_gives_none_when_the_server_errors(project):
         assert server.switch_source_header_async("a.c").result(5) is None
     finally:
         server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_document_symbols_flatten_the_tree_parents_before_children(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.py", "python", CONTENT, 0)
+        assert _wait(lambda: server._client is not None)
+
+        symbols = server.document_symbols_async("a.py").result(5)
+
+        assert symbols == [
+            Symbol(
+                "A",
+                "class",
+                Location("a.py", Range(Position(0, 6), Position(0, 7))),
+            ),
+            Symbol(
+                "run",
+                "method",
+                Location("a.py", Range(Position(1, 13), Position(1, 16))),
+                "A",
+            ),
+        ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_document_symbols_take_the_flat_list_when_the_server_gives_one(project):
+    server = _fixed_session(project)
+    try:
+        server.open("c.py", "python", "def f():\n    g = 1\n", 0)
+        assert _wait(lambda: server._client is not None)
+
+        symbols = server.document_symbols_async("c.py").result(5)
+
+        assert symbols == [
+            Symbol(
+                "g",
+                "function",
+                Location("c.py", Range(Position(4, 4), Position(4, 5))),
+                "f",
+            ),
+        ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_workspace_symbols_come_back_with_paths_and_ranges(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.py", "python", CONTENT, 0)
+        assert _wait(lambda: server._client is not None)
+
+        symbols = server.workspace_symbols_async("h").result(5)
+
+        assert symbols == [
+            Symbol(
+                "h",
+                "function",
+                Location("d.py", Range(Position(2, 0), Position(2, 1))),
+                "m",
+            ),
+            Symbol(
+                "W",
+                "class",
+                Location("e.py", Range(Position(0, 0), Position(0, 1))),
+            ),
+        ]
+    finally:
+        server.stop()
+
+
+def test_a_rangeless_symbol_location_becomes_the_empty_range():
+    item = types.WorkspaceSymbol(
+        name="W",
+        kind=types.SymbolKind.Class,
+        location=types.Location(uri="file:///project/e.py", range=None),
+    )
+
+    symbol = _workspace_symbol(item, lambda uri: "e.py")
+
+    assert symbol == Symbol(
+        "W", "class", Location("e.py", Range(Position(0, 0), Position(0, 0)))
+    )
+
+
+def test_an_unknown_symbol_kind_becomes_symbol():
+    assert _symbol_kind(types.SymbolKind.Class) == "class"
+    assert _symbol_kind(99) == "symbol"
