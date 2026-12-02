@@ -598,6 +598,101 @@ while True:
 """
 
 
+FIXED_SERVER = """
+import json
+import sys
+
+project = sys.argv[1]
+switch_error = "--switch-error" in sys.argv
+stream = sys.stdin.buffer
+
+
+def uri(path):
+    return "file://" + path
+
+
+def location(path, line, character):
+    return {
+        "uri": uri(project + "/" + path),
+        "range": {
+            "start": {"line": line, "character": character},
+            "end": {"line": line, "character": character + 1},
+        },
+    }
+
+
+def read_message():
+    length = None
+    while True:
+        line = stream.readline()
+        if not line:
+            return None
+        line = line.strip()
+        if not line:
+            break
+        if line.lower().startswith(b"content-length:"):
+            length = int(line.split(b":", 1)[1])
+    if length is None:
+        return None
+    return json.loads(stream.read(length))
+
+
+def send(message):
+    body = json.dumps(message).encode("utf-8")
+    sys.stdout.buffer.write(
+        b"Content-Length: " + str(len(body)).encode() + b"\\r\\n\\r\\n" + body
+    )
+    sys.stdout.buffer.flush()
+
+
+while True:
+    message = read_message()
+    if message is None:
+        break
+    method = message.get("method")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}}})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": None})
+    elif method == "exit":
+        break
+    elif method == "textDocument/declaration":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": location("a.c", 1, 4)})
+    elif method == "textDocument/references":
+        send({
+            "jsonrpc": "2.0",
+            "id": message["id"],
+            "result": [location("a.c", 1, 4), location("b.c", 0, 0)],
+        })
+    elif method == "textDocument/switchSourceHeader":
+        if switch_error:
+            send({
+                "jsonrpc": "2.0",
+                "id": message["id"],
+                "error": {"code": -32601, "message": "method not found"},
+            })
+        else:
+            send({"jsonrpc": "2.0", "id": message["id"], "result": uri(project + "/a.h")})
+"""
+
+
+def _fixed_session(project, switch_error: bool = False):
+    script = project / "fixed_server.py"
+    script.write_text(FIXED_SERVER)
+    args = [sys.executable, str(script), str(project)]
+    if switch_error:
+        args.append("--switch-error")
+    server = LspSession(
+        args,
+        project,
+        {},
+        lambda *args2: None,
+        lambda status: None,
+    )
+    server.start()
+    return server
+
+
 def _child_pids() -> set[int]:
     try:
         import psutil
@@ -702,5 +797,60 @@ def test_an_in_flight_request_resolves_on_stop(project):
         server.stop()
 
         assert future.result(2) == []
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_declaration_returns_the_fixed_location(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        at = Location("a.c", Range(Position(0, 0), Position(0, 1)))
+
+        assert server.declaration_async(at).result(5) == [
+            Location("a.c", Range(Position(1, 4), Position(1, 5)))
+        ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_references_return_the_fixed_locations(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        at = Location("a.c", Range(Position(0, 0), Position(0, 1)))
+
+        assert server.references_async(at).result(5) == [
+            Location("a.c", Range(Position(1, 4), Position(1, 5))),
+            Location("b.c", Range(Position(0, 0), Position(0, 1))),
+        ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_switch_source_header_returns_the_header_path(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+
+        assert server.switch_source_header_async("a.c").result(5) == "a.h"
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_switch_source_header_gives_none_when_the_server_errors(project):
+    server = _fixed_session(project, switch_error=True)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+
+        assert server.switch_source_header_async("a.c").result(5) is None
     finally:
         server.stop()

@@ -30,6 +30,18 @@ class CodeProvider(Protocol):
         self, loc: Location
     ) -> concurrent.futures.Future[list[Completion]]: ...
 
+    def declaration_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]: ...
+
+    def references_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]: ...
+
+    def switch_source_header_async(
+        self, path: str
+    ) -> concurrent.futures.Future[str | None]: ...
+
 
 class CodeModel:
     def __init__(self, documents: Documents):
@@ -75,8 +87,35 @@ class CodeModel:
             return _answered([])
         return provider.completions_async(loc)
 
+    def declaration_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _answered([])
+        return provider.declaration_async(loc)
+
+    def references_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _answered([])
+        return provider.references_async(loc)
+
+    def switch_source_header_async(
+        self, path: str
+    ) -> concurrent.futures.Future[str | None]:
+        provider = self._provider_for_path(path)
+        if provider is None:
+            return _answered(None)
+        return provider.switch_source_header_async(path)
+
     def _provider(self, loc: Location) -> CodeProvider | None:
-        document = self._documents.get(loc.path)
+        return self._provider_for_path(loc.path)
+
+    def _provider_for_path(self, path: str) -> CodeProvider | None:
+        document = self._documents.get(path)
         if document is None:
             return None
         return self._providers.get(document.language)

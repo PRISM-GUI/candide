@@ -202,6 +202,45 @@ class LspSession:
             [],
         )
 
+    def declaration_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]:
+        return self._request_async(
+            lambda client: client.text_document_declaration_async(
+                self._declaration_params(loc)
+            ),
+            lambda result: _locations(result, self._path),
+            [],
+        )
+
+    def references_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]:
+        return self._request_async(
+            lambda client: client.text_document_references_async(
+                self._reference_params(loc)
+            ),
+            lambda result: _locations(result, self._path),
+            [],
+        )
+
+    def switch_source_header_async(
+        self, path: str
+    ) -> concurrent.futures.Future[str | None]:
+        # send_request_async is a plain function needing a running loop, so it
+        # must run inside a coroutine on the session's loop, not in this thread.
+        async def request(client: _Client) -> str | None:
+            return await client.protocol.send_request_async(
+                "textDocument/switchSourceHeader",
+                types.TextDocumentIdentifier(uri=self._uri(path)),
+            )
+
+        return self._request_async(
+            request,
+            lambda result: self._path(result) if result is not None else None,
+            None,
+        )
+
     def _definition_params(self, loc: Location) -> types.DefinitionParams:
         return types.DefinitionParams(
             text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
@@ -221,6 +260,19 @@ class LspSession:
             context=types.CompletionContext(
                 trigger_kind=types.CompletionTriggerKind.Invoked
             ),
+        )
+
+    def _declaration_params(self, loc: Location) -> types.DeclarationParams:
+        return types.DeclarationParams(
+            text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
+            position=_position(loc.range.start),
+        )
+
+    def _reference_params(self, loc: Location) -> types.ReferenceParams:
+        return types.ReferenceParams(
+            context=types.ReferenceContext(include_declaration=True),
+            text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
+            position=_position(loc.range.start),
         )
 
     def _start_loop(self) -> None:

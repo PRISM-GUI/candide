@@ -102,6 +102,27 @@ class LspLanguage:
             return _answered([])
         return self._session.completions_async(loc)
 
+    def declaration_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.declaration_async(loc)
+
+    def references_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Location]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.references_async(loc)
+
+    def switch_source_header_async(
+        self, path: str
+    ) -> concurrent.futures.Future[str | None]:
+        if self._session is None:
+            return _answered(None)
+        return self._session.switch_source_header_async(path)
+
     def _document_event(self, event: str, document: Document | None) -> None:
         if document is None or document.language != self._spec.language:
             return

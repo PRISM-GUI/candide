@@ -34,6 +34,15 @@ class FakeProvider:
     def completions_async(self, loc):
         return _answered(self.completions(loc))
 
+    def declaration_async(self, loc):
+        return _answered(self.definition(loc))
+
+    def references_async(self, loc):
+        return _answered(self.definition(loc))
+
+    def switch_source_header_async(self, path):
+        return _answered("other.h")
+
 
 def _answered(value):
     future: concurrent.futures.Future = concurrent.futures.Future()
@@ -91,3 +100,26 @@ def test_code_model_offers_async_answers(tmp_path):
     assert definition.result(5)[0].path == "other.py"
     assert hover.result(5) == "a hover"
     assert completions.result(5) == [Completion("sqrt", "sqrt()", "function")]
+
+
+def test_no_provider_gives_empty_async_answers(tmp_path):
+    documents, location = _documents(tmp_path)
+    model = CodeModel(documents)
+
+    assert model.declaration_async(location).result(5) == []
+    assert model.references_async(location).result(5) == []
+    assert model.switch_source_header_async("a.py").result(5) is None
+
+
+def test_code_model_offers_the_new_async_answers(tmp_path):
+    documents, location = _documents(tmp_path)
+    model = CodeModel(documents)
+    model.add_provider("python", FakeProvider())
+
+    declaration = model.declaration_async(location)
+    references = model.references_async(location)
+    switch = model.switch_source_header_async("a.py")
+
+    assert declaration.result(5)[0].path == "other.py"
+    assert references.result(5)[0].path == "other.py"
+    assert switch.result(5) == "other.h"
