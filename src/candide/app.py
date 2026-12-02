@@ -11,6 +11,7 @@ import tempfile
 
 import prism
 
+from candide.core import navigation
 from candide.core.core import Core
 from candide.core.location import utf16_to_byte
 from candide.core.panels import shown
@@ -117,6 +118,7 @@ class _Window(prism.Model):
         self._moving = False
         self._calls: queue.SimpleQueue = queue.SimpleQueue()
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
+        self._jumps = navigation.History()
         core.set_poster(self._post)
         self._register_commands()
         self._kernel = None
@@ -379,37 +381,141 @@ class _Window(prism.Model):
         self._open_quick(0 if selected is None else selected)
 
     def _go_chosen(self, label: str) -> None:
-        if label == "Go to Definition":
-            self._go_to_definition()
+        action = {
+            "Go to Definition": self._go_to_definition,
+            "Go to Declaration": self._go_to_declaration,
+            "Find References": self._find_references,
+            "Switch Header/Source": self._switch_header_source,
+            "Back": self._go_back,
+            "Forward": self._go_forward,
+        }.get(label)
+        if action is not None:
+            action()
 
-    def _go_to_definition(self) -> None:
+    def _caret_location(self):
         current = self.core.documents.get(self._path) if self._path else None
         if current is None:
-            return
+            return None
         block, byte = self._documents[current.path].caret
-        location = location_at(current.path, current.text, block, byte)
-        self.core.code_model.definition_async(location).add_done_callback(
-            lambda future: self._post(lambda: self._definition_found(future))
+        return location_at(current.path, current.text, block, byte)
+
+    def _go_to_definition(self) -> None:
+        self._toggle_from(self._caret_location())
+
+    def _followed(self, path: str, at: tuple[int, int]) -> None:
+        """Ctrl+click: the editor moved the caret to `at`; go where F12 would."""
+        current = self.core.documents.get(path)
+        if current is not None:
+            self._toggle_from(location_at(path, current.text, *at))
+
+    def _toggle_from(self, here) -> None:
+        """To the definition, or from the definition to the declaration. Both asked at once."""
+        if here is None:
+            return
+        definitions = self.core.code_model.definition_async(here)
+        declarations = self.core.code_model.declaration_async(here)
+        definitions.add_done_callback(
+            lambda _: declarations.add_done_callback(
+                lambda _: self._post(
+                    lambda: self._jump_to(
+                        here,
+                        navigation.toggle_target(
+                            here, _answer(definitions) or [], _answer(declarations) or []
+                        ),
+                        "No definition found",
+                    )
+                )
+            )
         )
 
-    def _definition_found(self, future) -> None:
-        try:
-            locations = future.result()
-        except Exception:
-            _LOGGER.exception("the language server did not answer")
-            locations = []
-        if not locations:
-            self.status.value = "No definition found"
+    def _go_to_declaration(self) -> None:
+        here = self._caret_location()
+        if here is None:
             return
-        target = locations[0]
+        self.core.code_model.declaration_async(here).add_done_callback(
+            lambda future: self._post(
+                lambda: self._jump_to(
+                    here, next(iter(_answer(future) or []), None), "No declaration found"
+                )
+            )
+        )
+
+    def _jump_to(self, here, target, missing: str) -> None:
+        if target is None:
+            self.status.value = missing
+            return
         if is_outside(target.path):
             self.status.value = f"outside the workspace: {target.path}"
             return
+        self._jumps.jumped(here)
+        self._show_location(target)
+
+    def _show_location(self, target) -> None:
         self._open(target.path)
         opened = self.core.documents.get(target.path)
         if opened is not None:
             caret = byte_position(opened.text, target.range.start)
             self._documents[opened.path].set_caret(*caret)
+
+    def _go_back(self) -> None:
+        here = self._caret_location()
+        target = self._jumps.back(here) if here is not None else None
+        if target is not None:
+            self._show_location(target)
+
+    def _go_forward(self) -> None:
+        here = self._caret_location()
+        target = self._jumps.forward(here) if here is not None else None
+        if target is not None:
+            self._show_location(target)
+
+    def _find_references(self) -> None:
+        here = self._caret_location()
+        if here is None:
+            return
+        self.core.code_model.references_async(here).add_done_callback(
+            lambda future: self._post(lambda: self._references_found(here, future))
+        )
+
+    def _references_found(self, here, future) -> None:
+        places = [place for place in _answer(future) or [] if not is_outside(place.path)]
+        if not places:
+            self.status.value = "No references found"
+            return
+        hits = [self._hit_at(place) for place in places]
+        self._choices = [
+            (hit_label(hit), functools.partial(self._jump_to, here, place, ""))
+            for hit, place in zip(hits, places)
+        ]
+        self.quick_query.value = ""
+        self._refresh_quick_open()
+        self.quick_open.open = True
+
+    def _hit_at(self, place) -> Hit:
+        text = self._open_text(place.path)
+        if text is None:
+            try:
+                text = (self.core.workspace.root / place.path).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                text = ""
+        lines = text.splitlines()
+        line = place.range.start.line
+        return Hit(place.path, line, 0, lines[line] if line < len(lines) else "")
+
+    def _switch_header_source(self) -> None:
+        here = self._caret_location()
+        if here is None:
+            return
+        self.core.code_model.switch_source_header_async(here.path).add_done_callback(
+            lambda future: self._post(lambda: self._switched(here, _answer(future)))
+        )
+
+    def _switched(self, here, path: str | None) -> None:
+        if path is None or is_outside(path):
+            self.status.value = "No matching header or source"
+            return
+        self._jumps.jumped(here)
+        self._open(path)
 
     def close(self) -> None:
         if self._closed:
@@ -754,7 +860,11 @@ class _Window(prism.Model):
         source.set_hover(
             lambda block, byte, name=path: self._lsp.hover(
                 name, self._documents[name], block, byte
-            )
+            ),
+            markdown=True,
+        )
+        source.observe_follow(
+            lambda at, name=path: self._post(lambda: self._followed(name, at))
         )
         source.set_completer(
             lambda block, byte, name=path: self._lsp.completions(
@@ -865,6 +975,25 @@ class _Window(prism.Model):
         self.problems.set_text(problems_text(rows))
 
 
+_GO_MENU = [
+    {"text": "Go to Definition", "shortcut": "F12"},
+    {"text": "Go to Declaration"},
+    {"text": "Find References", "shortcut": "Shift+F12"},
+    {"text": "Switch Header/Source", "shortcut": "Alt+O"},
+    {"text": "Back", "shortcut": "Alt+Left"},
+    {"text": "Forward", "shortcut": "Alt+Right"},
+]
+
+
+def _answer(future):
+    """A language server's answer, or None/[] when it failed (logged)."""
+    try:
+        return future.result()
+    except Exception:
+        _LOGGER.exception("the language server did not answer")
+        return None
+
+
 # The Build menu: each item's label, shortcut, and the command it runs (None: handled below).
 _BUILD_MENU = [
     {"text": "Build", "shortcut": "Ctrl+B"},
@@ -903,7 +1032,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
                 {"text": "Find in Files\u2026", "shortcut": "Ctrl+Shift+F"},
             ],
         )
-        go_menu = prism.menu("&Go", [{"text": "Go to Definition", "shortcut": "F12"}])
+        go_menu = prism.menu("&Go", _GO_MENU)
         build_menu = prism.menu("&Build", _BUILD_MENU)
         build_lines = prism.list_field([])
         meson_folder = prism.label("")

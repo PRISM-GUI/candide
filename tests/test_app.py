@@ -879,11 +879,14 @@ def test_diagnostics_become_marks_in_bytes(tmp_path):
 class _FakeServer:
     """A language server that answers at once, from another thread like a real one."""
 
-    def __init__(self, definition=()):
+    def __init__(self, definition=(), declaration=(), references=(), header=None):
         import concurrent.futures
 
         self._pool = concurrent.futures.ThreadPoolExecutor(1)
         self._definition = list(definition)
+        self._declaration = list(declaration)
+        self._references = list(references)
+        self._header = header
         self.hovers = []
 
     def hover_async(self, loc):
@@ -897,6 +900,15 @@ class _FakeServer:
 
     def definition_async(self, loc):
         return self._pool.submit(lambda: self._definition)
+
+    def declaration_async(self, loc):
+        return self._pool.submit(lambda: self._declaration)
+
+    def references_async(self, loc):
+        return self._pool.submit(lambda: self._references)
+
+    def switch_source_header_async(self, path):
+        return self._pool.submit(lambda: self._header)
 
 
 def _window_with_server(tmp_path, monkeypatch, server, files):
@@ -1452,5 +1464,96 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
             app.wait_until(lambda: ("configure", "b_lto", "true") in calls, 5)
             window._post(lambda: window.meson_targets_source.activate(0))
             app.wait_until(lambda: ("build", "app") in calls, 5)
+    finally:
+        window.close()
+
+
+def _span(path, line, start, end):
+    from candide.core.location import Location, Position, Range
+
+    return Location(path, Range(Position(line, start), Position(line, end)))
+
+
+_TWO_FILES = {"a.py": "def f(): pass\nf()\n", "b.py": "y = 2\né = 3\n"}
+
+
+def test_f12_on_the_definition_goes_to_the_declaration(tmp_path, monkeypatch):
+    server = _FakeServer(
+        definition=[_span("a.py", 0, 0, 13)], declaration=[_span("b.py", 1, 2, 3)]
+    )
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")  # the caret starts at (0, 0), in the definition
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.press_keys(["F12"])
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            app.wait_until(lambda: window._documents["b.py"].caret == (1, 3), 5)
+    finally:
+        window.close()
+
+
+def test_ctrl_click_follows_the_symbol_like_f12(tmp_path, monkeypatch):
+    server = _FakeServer(definition=[_span("b.py", 1, 2, 3)])
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._post(lambda: window._followed("a.py", (1, 0)))
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+    finally:
+        window.close()
+
+
+def test_back_and_forward_retrace_the_jumps(tmp_path, monkeypatch):
+    server = _FakeServer(definition=[_span("b.py", 1, 2, 3)])
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].set_caret(1, 1)
+            app.wait_until(lambda: window._documents["a.py"].caret == (1, 1), 5)
+            app.press_keys(["F12"])
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            app.press_keys(["Alt+Left"])
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.wait_until(lambda: window._documents["a.py"].caret == (1, 1), 5)
+            app.press_keys(["Alt+Right"])
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+    finally:
+        window.close()
+
+
+def test_find_references_lists_them_and_a_row_opens_its_place(tmp_path, monkeypatch):
+    server = _FakeServer(
+        references=[_span("a.py", 0, 4, 5), _span("b.py", 1, 2, 3)]
+    )
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.press_keys(["Shift+F12"])
+            app.wait_until(lambda: window.quick_open.open, 5)
+            app.wait_until(lambda: len(window.quick_results.to_list()) == 2, 5)
+            assert window.quick_results.to_list()[1].startswith("b.py:2")
+            window._post(lambda: window._open_quick(1))
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            app.wait_until(lambda: window._documents["b.py"].caret == (1, 3), 5)
+    finally:
+        window.close()
+
+
+def test_switch_header_source_opens_the_other_file(tmp_path, monkeypatch):
+    server = _FakeServer(header="b.py")
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.press_keys(["Alt+O"])
+            app.wait_until(lambda: window.current_path == "b.py", 5)
     finally:
         window.close()
