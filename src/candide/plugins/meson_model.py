@@ -26,12 +26,14 @@ class Target:
 
 @dataclass(frozen=True)
 class Test:
+    __test__ = False  # a Meson test, not a pytest class
     name: str
     suites: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class TestResult:
+    __test__ = False
     name: str  # without the "project:" prefix the log gives it
     result: str  # OK FAIL SKIP TIMEOUT EXPECTEDFAIL UNEXPECTEDPASS ERROR
     duration: float

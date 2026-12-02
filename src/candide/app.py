@@ -26,6 +26,7 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.ui.files import FileTree
+from candide.ui.meson_panel import Items, OptionsTable, folder_summary, result_labels, target_labels
 from candide.ui.palette import PROMPT, command_query, label, runnable, summary
 from candide.ui.problems import problems_text
 from candide.ui.quick_open import moved, rank
@@ -129,6 +130,8 @@ class _Window(prism.Model):
         core.panels.add("problems", "Problems", self._build_problems, area="bottom")
         core.panels.add("console", "Console", self._build_console, area="bottom")
         core.panels.add("build", "Build", self._build_build_panel, area="bottom")
+        if "meson.model" in {info.name for info in core.commands.list()}:  # a Meson project
+            core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
         self._build_log = BuildLog()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
@@ -139,6 +142,11 @@ class _Window(prism.Model):
         self._unsubscribers.append(
             core.output.observe(lambda event: self._post(lambda: self._apply_output(event)))
         )
+        self._unsubscribers.append(core.workspace.observe_build(lambda _folder: self._refresh_meson()))
+        self.meson_options_source.configure = self._configure_option
+        self.meson_targets.observe_activate(self.meson_targets_source.activate)
+        self.meson_tests.observe_activate(self.meson_tests_source.activate)
+        self._refresh_meson()
         self.tree_events.observe(lambda _value: self._apply_workspace_change())
         self.facts_events.observe(self._apply_facts_change)
         self.status_events.observe(self._apply_status)
@@ -426,6 +434,43 @@ class _Window(prism.Model):
     def _build_build_panel(self, vb):
         vb.list(self.build_lines, selectable=True, follow_tail=True)
 
+    def _build_meson_panel(self, vb):
+        vb.vstack(
+            lambda: (
+                vb.widget(self.meson_folder),
+                vb.tabs(
+                    self.meson_tabs,
+                    [
+                        ("Options", lambda vb: vb.table(self.meson_options)),
+                        ("Targets", lambda vb: vb.tree(self.meson_targets, detail=False)),
+                        ("Tests", lambda vb: vb.tree(self.meson_tests, detail=False)),
+                    ],
+                ),
+            )
+        )
+
+    def _refresh_meson(self) -> None:
+        names = {info.name for info in self.core.commands.list()}
+        model = self.core.commands.run("meson.model") if "meson.model" in names else None
+        self.meson_folder.value = folder_summary(model)
+        self.meson_options_source.show(model.options if model else ())
+        self.meson_targets_source.show(
+            target_labels(model) if model else [],
+            [functools.partial(self._run_command, "meson.build_target", worker=self._builder, target=t.name)
+             for t in (model.targets if model else ())],
+        )
+        self.meson_tests_source.show(
+            result_labels(model) if model else [],
+            [functools.partial(self._run_command, "meson.test_one", worker=self._builder, name=t.name)
+             for t in (model.tests if model else ())],
+        )
+        for handle in (self.meson_options, self.meson_targets, self.meson_tests):
+            handle.refresh()
+
+    def _configure_option(self, name: str, value: str) -> None:
+        # Posted: the table is still inside its edit when it calls this.
+        self._post(lambda: self._run_command("meson.configure", worker=self._builder, name=name, value=value))
+
     def _build_chosen(self, label: str) -> None:
         if label in _BUILD_COMMANDS:
             self._run_command(_BUILD_COMMANDS[label], worker=self._builder)
@@ -531,6 +576,8 @@ class _Window(prism.Model):
     def _apply_output(self, event) -> None:
         if event.kind == "start":  # a build or a test run: its output in front
             self.layout.value = shown(self.layout.value, "build")
+        elif event.kind == "finish":  # a compile may have reconfigured; a test run has results
+            self._refresh_meson()
         before = len(self._build_log.lines)
         self._build_log.apply(event)
         lines = self._build_log.lines
@@ -837,6 +884,7 @@ _BUILD_COMMANDS = {"Build": "meson.build", "Test": "meson.test", "Reconfigure": 
 
 def build_window(core: Core, initial=None) -> prism.Model:
     source = FileTree(core.workspace.root, core.workspace.files())
+    options, targets, tests = OptionsTable(), Items(), Items()
 
     class Window(_Window):
         layout = prism.dock_layout(prism.dock_split())
@@ -858,6 +906,14 @@ def build_window(core: Core, initial=None) -> prism.Model:
         go_menu = prism.menu("&Go", [{"text": "Go to Definition", "shortcut": "F12"}])
         build_menu = prism.menu("&Build", _BUILD_MENU)
         build_lines = prism.list_field([])
+        meson_folder = prism.label("")
+        meson_tabs = prism.tabs()
+        meson_options_source = options
+        meson_options = prism.table_field(options)
+        meson_targets_source = targets
+        meson_targets = prism.tree_field(targets)
+        meson_tests_source = tests
+        meson_tests = prism.tree_field(tests)
         setup_popup = prism.popup(modal=True)
         setup_title = prism.label("New build folder")
         setup_name = prism.text_field(f"build-{_BUILDTYPES[0]}", placeholder="Folder name")

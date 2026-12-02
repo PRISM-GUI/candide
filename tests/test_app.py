@@ -146,6 +146,28 @@ def test_the_default_layout_gives_the_tree_less_room(tmp_path):
         window.close()
 
 
+def test_a_meson_project_gets_the_meson_panel_on_the_right(tmp_path):
+    (tmp_path / "meson.build").write_text("project('p', 'c')\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        assert "meson" in [name for name, _title, _build in core.panels.entries()]
+        side_by_side = core.panels.default_layout(documents="start")["parts"][0]
+        assert side_by_side["sizes"] == [240.0, 960.0, 360.0]
+    finally:
+        window.close()
+
+
+def test_other_projects_get_no_meson_panel(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        assert "meson" not in [name for name, _title, _build in core.panels.entries()]
+    finally:
+        window.close()
+
+
 def test_an_old_layout_file_is_ignored(tmp_path):
     import json
 
@@ -1398,5 +1420,37 @@ def test_choosing_an_error_outside_the_workspace_says_so(tmp_path):
             window.build_lines.selected = 1
             app.wait_until(lambda: "outside the workspace" in window.status.value, 5)
             assert window.current_path is None
+    finally:
+        window.close()
+
+
+def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
+    from candide.plugins.meson_model import MesonModel, Option, Target
+
+    window = _window_with_files(tmp_path, ["hello.c"])
+    calls = []
+    commands = window.core.commands
+    commands.command("meson.model")(
+        lambda: MesonModel(
+            tmp_path / "builddir",
+            targets=(Target("app", "executable", "app@exe", ("app",)),),
+            native_files=("/x/gcc.ini",),
+            options=(Option("b_lto", "base", "boolean", False),),
+        )
+    )
+    commands.command("meson.configure")(lambda name, value: calls.append(("configure", name, value)))
+    commands.command("meson.build_target")(lambda target: calls.append(("build", target)))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._post(window._refresh_meson)
+            app.wait_until(lambda: window.meson_folder.value == "builddir  ·  native: gcc.ini", 5)
+            assert [row.label for row in window.meson_targets.rows()] == ["app  (executable)"]
+            options = window.meson_options_source
+            assert options.cell_text(0, 0) == "b_lto"
+
+            assert options.set_cell(0, 1, "true")  # the checkbox, clicked
+            app.wait_until(lambda: ("configure", "b_lto", "true") in calls, 5)
+            window._post(lambda: window.meson_targets_source.activate(0))
+            app.wait_until(lambda: ("build", "app") in calls, 5)
     finally:
         window.close()
