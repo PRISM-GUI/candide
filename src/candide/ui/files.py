@@ -17,7 +17,16 @@ class FileTree:
         self._next_id = 1
         self._files = set()
         self._children = {}
+        self._letters: dict[tuple, str] = {}
+        self._changed_folders: set[tuple] = set()
         self.set_files(files)
+
+    def set_letters(self, letters: dict[str, str]) -> None:
+        """Git's status letter per changed file path ("M", "?"...); folders holding one get a dot."""
+        self._letters = {pathlib.PurePosixPath(path).parts: letter for path, letter in letters.items()}
+        self._changed_folders = {
+            parts[:length] for parts in self._letters for length in range(1, len(parts))
+        }
 
     def set_files(self, files) -> None:
         self._files = {pathlib.PurePosixPath(str(path)).parts for path in files}
@@ -55,6 +64,10 @@ class FileTree:
         parts = self._paths[node]
         if not parts:
             return self.root.name or str(self.root)
+        if parts in self._letters:
+            return f"{parts[-1]}  {self._letters[parts]}"
+        if parts in self._changed_folders:
+            return f"{parts[-1]}  \u2022"
         return parts[-1]
 
     def has_children(self, node: int) -> bool:

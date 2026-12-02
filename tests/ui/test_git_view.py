@@ -1,0 +1,59 @@
+from candide.plugins.git_model import Commit, FileChange, GitStatus
+from candide.ui.git_view import Row, branch_summary, change_rows, tree_letters
+
+
+def _status(*files, branch="main", upstream="origin/main", ahead=0, behind=0):
+    return GitStatus(branch, upstream, ahead, behind, list(files))
+
+
+def test_the_branch_shows_ahead_and_behind_only_when_there_are_some():
+    assert branch_summary(_status()) == "main"
+    assert branch_summary(_status(ahead=2, behind=1)) == "main ↑2 ↓1"
+    assert branch_summary(_status(behind=3)) == "main ↓3"
+    assert branch_summary(_status(branch="(detached)", upstream="")) == "(detached)"
+
+
+def test_the_branch_says_when_files_are_conflicted():
+    status = _status(FileChange("a.py", "U", "U", "conflicted"), FileChange("b.py", "U", "U", "conflicted"))
+    assert branch_summary(status) == "main · 2 conflicted"
+
+
+def test_tree_letters_by_path():
+    status = _status(
+        FileChange("a.py", ".", "M", "modified"),
+        FileChange("new.py", "", "", "untracked"),
+        FileChange("b.py", "R", ".", "renamed", old_path="old.py"),
+    )
+    assert tree_letters(status) == {"a.py": "M", "new.py": "?", "b.py": "R"}
+
+
+def test_rows_list_conflicts_first_then_staged_changes_and_incoming():
+    status = _status(
+        FileChange("both.py", "M", "M", "modified"),
+        FileChange("new.py", "", "", "untracked"),
+        FileChange("c.py", "U", "U", "conflicted"),
+    )
+    incoming = [Commit("0123456789abcdef", "Ann", 0, "fix it")]
+
+    rows = change_rows(status, incoming)
+
+    assert [row.label for row in rows] == [
+        "Conflicts (1)",
+        "  U c.py",
+        "Staged (1)",
+        "  M both.py",
+        "Changes (2)",
+        "  M both.py",
+        "  ? new.py",
+        "Incoming (1)",
+        "  0123456 fix it — Ann",
+    ]
+    assert rows[0].target is None
+    assert rows[1].target == ("file", "c.py", False)
+    assert rows[3].target == ("file", "both.py", True)
+    assert rows[5].target == ("file", "both.py", False)
+    assert rows[8].target == ("commit", "0123456789abcdef")
+
+
+def test_an_empty_section_is_left_out():
+    assert change_rows(_status(), []) == [Row("No changes", None)]

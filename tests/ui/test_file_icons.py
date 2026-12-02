@@ -41,3 +41,17 @@ def test_the_tree_shows_folders_and_typed_files():
     assert tree.icon(tree.id_of("src/app.py")) == PYTHON
     assert tree.icon(tree.id_of("meson.build")) == MESON
     assert tree.icon(tree.id_of("notes.xyz")) == FILE
+
+
+def test_changed_files_show_their_git_letter_and_folders_holding_them_a_dot(tmp_path):
+    from candide.ui.files import FileTree
+
+    tree = FileTree(tmp_path, ["src/a.py", "src/b.py", "README.md"])
+    tree.set_letters({"src/a.py": "M", "new.txt": "?"})
+    labels = {tree.path_of(node): tree.label(node) for node in tree._paths}
+    assert labels["src/a.py"] == "a.py  M"
+    assert labels["src/b.py"] == "b.py"
+    assert labels["src"] == "src  •"
+    assert labels["README.md"] == "README.md"
+    tree.set_letters({})
+    assert tree.label(tree.id_of("src/a.py")) == "a.py"
