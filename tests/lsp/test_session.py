@@ -10,7 +10,7 @@ import time
 import pytest
 from lsprotocol import types
 
-from candide.core.code_model import Symbol
+from candide.core.code_model import RenameError, Symbol, TextEdit
 from candide.core.location import Location, Position, Range
 from candide.lsp.session import LspSession, _hover_text, _symbol_kind, _workspace_symbol
 
@@ -674,6 +674,57 @@ while True:
             })
         else:
             send({"jsonrpc": "2.0", "id": message["id"], "result": uri(project + "/a.h")})
+    elif method == "textDocument/rename":
+        new_name = message["params"]["newName"]
+        if new_name == "b":
+            send({
+                "jsonrpc": "2.0",
+                "id": message["id"],
+                "result": {
+                    "changes": {
+                        uri(project + "/a.c"): [{
+                            "range": {
+                                "start": {"line": 0, "character": 4},
+                                "end": {"line": 0, "character": 5},
+                            },
+                            "newText": new_name,
+                        }],
+                        uri(project + "/b.c"): [{
+                            "range": {
+                                "start": {"line": 0, "character": 0},
+                                "end": {"line": 0, "character": 1},
+                            },
+                            "newText": new_name,
+                        }],
+                    },
+                },
+            })
+        elif new_name == "c":
+            send({
+                "jsonrpc": "2.0",
+                "id": message["id"],
+                "result": {
+                    "documentChanges": [
+                        {
+                            "textDocument": {"uri": uri(project + "/a.c"), "version": 0},
+                            "edits": [{
+                                "range": {
+                                    "start": {"line": 1, "character": 0},
+                                    "end": {"line": 1, "character": 2},
+                                },
+                                "newText": new_name,
+                            }],
+                        },
+                        {"kind": "create", "uri": uri(project + "/c.c")},
+                    ],
+                },
+            })
+        else:
+            send({
+                "jsonrpc": "2.0",
+                "id": message["id"],
+                "error": {"code": -32602, "message": "cannot rename this symbol"},
+            })
     elif method == "textDocument/documentSymbol":
         if message["params"]["textDocument"]["uri"].endswith("/a.py"):
             send({
@@ -890,6 +941,57 @@ def test_references_return_the_fixed_locations(project):
             Location("a.c", Range(Position(1, 4), Position(1, 5))),
             Location("b.c", Range(Position(0, 0), Position(0, 1))),
         ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_rename_converts_the_changes_of_every_file(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        at = Location("a.c", Range(Position(0, 4), Position(0, 5)))
+
+        edits = server.rename_async(at, "b").result(5)
+
+        assert edits == [
+            TextEdit("a.c", Range(Position(0, 4), Position(0, 5)), "b"),
+            TextEdit("b.c", Range(Position(0, 0), Position(0, 1)), "b"),
+        ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_rename_uses_document_changes_and_skips_file_operations(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.c", "c", "int x;\nint y;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        at = Location("a.c", Range(Position(1, 4), Position(1, 5)))
+
+        edits = server.rename_async(at, "c").result(5)
+
+        assert edits == [
+            TextEdit("a.c", Range(Position(1, 0), Position(1, 2)), "c"),
+        ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_rename_raises_the_servers_reason_when_it_refuses(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        at = Location("a.c", Range(Position(0, 4), Position(0, 5)))
+
+        with pytest.raises(RenameError) as raised:
+            server.rename_async(at, "d").result(5)
+
+        assert str(raised.value) == "cannot rename this symbol"
     finally:
         server.stop()
 

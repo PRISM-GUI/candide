@@ -13,7 +13,7 @@ from lsprotocol import types
 from pygls.lsp.client import LanguageClient
 from pygls.uris import from_fs_path, to_fs_path
 
-from candide.core.code_model import Completion, Symbol
+from candide.core.code_model import Completion, RenameError, Symbol, TextEdit
 from candide.core.location import Location, Position, Range
 
 _LOGGER = logging.getLogger(__name__)
@@ -224,6 +224,18 @@ class LspSession:
             [],
         )
 
+    def rename_async(
+        self, loc: Location, new_name: str
+    ) -> concurrent.futures.Future[list[TextEdit]]:
+        return self._request_async(
+            lambda client: client.text_document_rename_async(
+                self._rename_params(loc, new_name)
+            ),
+            lambda result: _workspace_edits(result, self._path),
+            [],
+            errors=RenameError,
+        )
+
     def document_symbols_async(
         self, path: str
     ) -> concurrent.futures.Future[list[Symbol]]:
@@ -297,6 +309,13 @@ class LspSession:
             context=types.ReferenceContext(include_declaration=True),
             text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
             position=_position(loc.range.start),
+        )
+
+    def _rename_params(self, loc: Location, new_name: str) -> types.RenameParams:
+        return types.RenameParams(
+            text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
+            position=_position(loc.range.start),
+            new_name=new_name,
         )
 
     def _start_loop(self) -> None:
@@ -574,7 +593,7 @@ class LspSession:
             _LOGGER.exception("language server request failed")
         return default
 
-    def _request_async(self, make, convert, default):
+    def _request_async(self, make, convert, default, errors=False):
         future: concurrent.futures.Future = concurrent.futures.Future()
         client = self._client
         loop = self._loop
@@ -596,7 +615,10 @@ class LspSession:
             error = done.exception()
             if error is not None:
                 _LOGGER.error("language server request failed", exc_info=error)
-                self._settle(future, default)
+                if errors:
+                    self._settle(future, None, errors(str(error)))
+                else:
+                    self._settle(future, default)
                 return
             try:
                 value = convert(done.result())
@@ -608,9 +630,17 @@ class LspSession:
         source.add_done_callback(finished)
         return future
 
-    def _settle(self, future: concurrent.futures.Future, value) -> None:
+    def _settle(
+        self,
+        future: concurrent.futures.Future,
+        value,
+        error: Exception | None = None,
+    ) -> None:
         if not future.done():
-            future.set_result(value)
+            if error is not None:
+                future.set_exception(error)
+            else:
+                future.set_result(value)
         with self._pending_lock:
             self._pending = [item for item in self._pending if item[0] is not future]
 
@@ -796,3 +826,31 @@ def _completions(result) -> list[Completion]:
         return []
     items = result.items if isinstance(result, types.CompletionList) else result
     return [_completion(item) for item in items]
+
+
+def _text_edits(uri: str, items, to_path: Callable[[str], str]) -> list[TextEdit]:
+    return [
+        TextEdit(
+            to_path(uri),
+            Range(_position(item.range.start), _position(item.range.end)),
+            item.new_text,
+        )
+        for item in items
+    ]
+
+
+def _workspace_edits(result, to_path: Callable[[str], str]) -> list[TextEdit]:
+    if result is None:
+        return []
+    edits: list[TextEdit] = []
+    if result.document_changes is not None:
+        for change in result.document_changes:
+            if not isinstance(change, types.TextDocumentEdit):
+                # simplify: file operations (create/rename/delete) are not
+                # applied; add when a server needs them
+                continue
+            edits.extend(_text_edits(change.text_document.uri, change.edits, to_path))
+    else:
+        for uri, items in (result.changes or {}).items():
+            edits.extend(_text_edits(uri, items, to_path))
+    return edits

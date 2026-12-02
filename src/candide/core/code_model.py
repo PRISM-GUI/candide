@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from candide.core.documents import Documents
-from candide.core.location import Location
+from candide.core.location import Location, Range
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,17 @@ class Symbol:
         Location  # where to jump: the name itself (DocumentSymbol.selection_range)
     )
     container: str = ""  # the enclosing symbol's name, "" at top level
+
+
+@dataclass(frozen=True)
+class TextEdit:
+    path: str
+    range: Range  # LSP positions: line and UTF-16 character, like Location
+    new_text: str
+
+
+class RenameError(Exception):
+    """A language server refused a rename; its message says why."""
 
 
 class CodeProvider(Protocol):
@@ -48,6 +59,10 @@ class CodeProvider(Protocol):
     def references_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[Location]]: ...
+
+    def rename_async(
+        self, loc: Location, new_name: str
+    ) -> concurrent.futures.Future[list[TextEdit]]: ...
 
     def document_symbols_async(
         self, path: str
@@ -121,6 +136,14 @@ class CodeModel:
         if provider is None:
             return _answered([])
         return provider.references_async(loc)
+
+    def rename_async(
+        self, loc: Location, new_name: str
+    ) -> concurrent.futures.Future[list[TextEdit]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _answered([])
+        return provider.rename_async(loc, new_name)
 
     def document_symbols_async(
         self, path: str

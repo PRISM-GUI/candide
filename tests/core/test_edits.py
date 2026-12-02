@@ -1,0 +1,68 @@
+import pytest
+
+from candide.core.code_model import TextEdit
+from candide.core.edits import _unit_to_index, apply_edits
+from candide.core.location import Position, Range
+
+
+def _edit(start, end, new_text):
+    return TextEdit("a.py", Range(Position(*start), Position(*end)), new_text)
+
+
+def test_one_edit():
+    assert apply_edits("abc", [_edit((0, 1), (0, 2), "X")]) == "aXc"
+
+
+def test_several_edits_on_one_line():
+    edits = [
+        _edit((0, 0), (0, 1), "1"),
+        _edit((0, 2), (0, 3), "3"),
+    ]
+    assert apply_edits("abc", edits) == "1b3"
+
+
+def test_an_edit_spanning_two_lines():
+    edits = [_edit((0, 1), (1, 1), "X\nY")]
+    assert apply_edits("ab\ncd", edits) == "aX\nYd"
+
+
+def test_an_insertion_at_an_empty_range():
+    edits = [_edit((0, 1), (0, 1), "XY")]
+    assert apply_edits("abc", edits) == "aXYbc"
+
+
+def test_non_ascii_before_the_edit_on_its_line():
+    # units: é is 0, 😀 is 1-2, x is 3, " " is 4
+    text = "é😀x = 1"
+    edits = [_edit((0, 3), (0, 4), "y")]
+    assert apply_edits(text, edits) == "é😀y = 1"
+
+
+def test_the_helper_counts_units_not_bytes_or_code_points():
+    line = "é😀abc"
+    assert _unit_to_index(line, 0) == 0
+    assert _unit_to_index(line, 1) == 1  # é: one unit, two bytes
+    assert _unit_to_index(line, 2) == 1  # a unit inside the emoji's pair
+    assert _unit_to_index(line, 3) == 2  # after the emoji
+    assert _unit_to_index(line, 6) == 5  # past the end of the line
+
+
+def test_overlapping_edits_raise():
+    edits = [
+        _edit((0, 0), (0, 2), "X"),
+        _edit((0, 1), (0, 3), "Y"),
+    ]
+    with pytest.raises(ValueError):
+        apply_edits("abc", edits)
+
+
+def test_a_trailing_newline_is_kept():
+    assert apply_edits("abc\n", [_edit((0, 0), (0, 1), "1")]) == "1bc\n"
+
+
+def test_edits_given_out_of_order():
+    edits = [
+        _edit((0, 2), (0, 3), "3"),
+        _edit((0, 0), (0, 1), "1"),
+    ]
+    assert apply_edits("abc", edits) == "1b3"

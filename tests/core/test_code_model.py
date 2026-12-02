@@ -41,6 +41,9 @@ class FakeProvider:
     def references_async(self, loc):
         return _answered(self.definition(loc))
 
+    def rename_async(self, loc, new_name):
+        return _answered([])
+
     def document_symbols_async(self, path):
         return _answered(
             [
@@ -163,6 +166,13 @@ def test_no_provider_gives_empty_symbol_answers(tmp_path):
 
     assert model.document_symbols_async("a.py").result(5) == []
     assert model.workspace_symbols_async("q").result(5) == []
+
+
+def test_no_provider_gives_an_empty_rename(tmp_path):
+    documents, location = _documents(tmp_path)
+    model = CodeModel(documents)
+
+    assert model.rename_async(location, "b").result(5) == []
 
 
 def test_document_symbols_ask_the_provider_of_the_documents_language(tmp_path):
