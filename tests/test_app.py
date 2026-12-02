@@ -1,4 +1,5 @@
 import pathlib
+from dataclasses import replace
 
 import pytest
 
@@ -879,7 +880,14 @@ class _FakeServer:
     """A language server that answers at once, from another thread like a real one."""
 
     def __init__(
-        self, definition=(), declaration=(), references=(), header=None, symbols=()
+        self,
+        definition=(),
+        declaration=(),
+        references=(),
+        header=None,
+        symbols=(),
+        renames=(),
+        rename_error=None,
     ):
         import concurrent.futures
 
@@ -889,6 +897,9 @@ class _FakeServer:
         self._references = list(references)
         self._header = header
         self._symbols = list(symbols)
+        self._renames = list(renames)
+        self._rename_error = rename_error
+        self.renamed_to = []
         self.hovers = []
         self.symbol_queries = []
 
@@ -917,6 +928,18 @@ class _FakeServer:
         return self._pool.submit(
             lambda: [s for s in self._symbols if s.location.path == path]
         )
+
+    def rename_async(self, loc, new_name):
+        self.renamed_to.append(new_name)
+
+        def answer():
+            if self._rename_error is not None:
+                from candide.core.code_model import RenameError
+
+                raise RenameError(self._rename_error)
+            return [replace(edit, new_text=new_name) for edit in self._renames]
+
+        return self._pool.submit(answer)
 
     def workspace_symbols_async(self, query):
         self.symbol_queries.append(query)
@@ -1621,5 +1644,53 @@ def test_go_to_symbol_in_project_asks_the_server_and_opens_the_place(tmp_path, m
             window._post(lambda: window._open_quick(0))
             app.wait_until(lambda: window.current_path == "b.py", 5)
             app.wait_until(lambda: window._documents["b.py"].caret == (1, 0), 5)
+    finally:
+        window.close()
+
+
+def _edit(path, line, start, end):
+    from candide.core.code_model import TextEdit
+
+    return TextEdit(path, _span(path, line, start, end).range, "")
+
+
+def test_f2_renames_in_the_open_file_and_on_disk(tmp_path, monkeypatch):
+    server = _FakeServer(
+        renames=[_edit("a.py", 0, 4, 5), _edit("a.py", 1, 0, 1), _edit("b.py", 0, 0, 1)]
+    )
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].set_caret(0, 4)
+            app.wait_until(lambda: window._documents["a.py"].caret == (0, 4), 5)
+            app.press_keys(["F2"])
+            app.wait_until(lambda: window.rename_popup.open, 5)
+            assert window.rename_name.value == "f"
+            window._post(lambda: window._rename("g"))
+            app.wait_until(lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5)
+            app.wait_until(lambda: (tmp_path / "b.py").read_text() == "g = 2\né = 3\n", 5)
+            assert not window.rename_popup.open
+            assert window.status.value == "Renamed 3 places in 2 files"
+            assert server.renamed_to == ["g"]
+    finally:
+        window.close()
+
+
+def test_a_refused_rename_says_why_and_changes_nothing(tmp_path, monkeypatch):
+    server = _FakeServer(renames=[_edit("a.py", 0, 4, 5)], rename_error="cannot rename a builtin")
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].set_caret(0, 4)
+            app.wait_until(lambda: window._documents["a.py"].caret == (0, 4), 5)
+            app.press_keys(["F2"])
+            app.wait_until(lambda: window.rename_popup.open, 5)
+            window._post(lambda: window._rename("g"))
+            app.wait_until(lambda: "cannot rename a builtin" in window.status.value, 5)
+            assert window._documents["a.py"].text == "def f(): pass\nf()\n"
     finally:
         window.close()

@@ -66,3 +66,9 @@ def test_edits_given_out_of_order():
         _edit((0, 0), (0, 1), "1"),
     ]
     assert apply_edits("abc", edits) == "1b3"
+
+
+def test_an_edit_may_end_on_the_line_after_the_last_one():
+    # LSP allows it: "up to the end of the file", as a formatter's whole-file edit sends.
+    whole = TextEdit("a.py", Range(Position(0, 0), Position(2, 0)), "x\n")
+    assert apply_edits("a\nb", [whole]) == "x\n"

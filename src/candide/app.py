@@ -12,7 +12,9 @@ import tempfile
 import prism
 
 from candide.core import navigation
+from candide.core.code_model import RenameError
 from candide.core.core import Core
+from candide.core.edits import apply_edits
 from candide.core.location import utf16_to_byte
 from candide.core.panels import shown
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
@@ -37,6 +39,7 @@ from candide.ui.meson_panel import (
 from candide.ui.palette import PROMPT, command_query, label, runnable, summary
 from candide.ui.problems import problems_text
 from candide.ui.quick_open import moved, rank
+from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
 from candide.ui.search import PREFIX, Hit, find, hit_label, text_query, workspace_texts
 from candide.ui.symbols import (
     FILE_PREFIX,
@@ -151,6 +154,8 @@ class _Window(prism.Model):
         self._build_log = BuildLog()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
+        # What F2 renames: where the caret was, and the word there.
+        self._rename_at = None
         self.layout.value = self._initial_layout()
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
@@ -184,6 +189,7 @@ class _Window(prism.Model):
         self.quick_query.observe(lambda _text: self._refresh_quick_open())
         self.quick_query.on_submit(lambda _text: self.accept_quick_open())
         self.console_input.on_submit(self._console_submit)
+        self.rename_name.on_submit(self._rename)
         self.console_input.on_key(self._console_key)
         self.quick_query.on_key(self._quick_key)
         self.quick_results.observe_selected(self._quick_selected)
@@ -216,6 +222,7 @@ class _Window(prism.Model):
                 vb.hstack(self.file_menu, self.go_menu, self.build_menu),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
+                vb.popup(self.rename_popup, self._build_rename),
                 vb.dock(
                     self.layout,
                     self.core.panels.entries(),
@@ -436,6 +443,7 @@ class _Window(prism.Model):
             "Go to Declaration": self._go_to_declaration,
             "Find References": self._find_references,
             "Switch Header/Source": self._switch_header_source,
+            "Rename Symbol\u2026": self._show_rename,
             "Go to Symbol in File\u2026": functools.partial(self._show_quick_open, FILE_PREFIX),
             "Go to Symbol in Project\u2026": functools.partial(
                 self._show_quick_open, WORKSPACE_PREFIX
@@ -655,6 +663,67 @@ class _Window(prism.Model):
         elif label == "Build Folder\u2026":
             names = self._meson_call("meson.folders") or []
             self._choose(names, lambda name: self._run_command("meson.select", name=name))
+
+    def _build_rename(self, vb):
+        vb.vstack(lambda: (vb.widget(self.rename_title), vb.widget(self.rename_name)))
+
+    def _show_rename(self) -> None:
+        here = self._caret_location()
+        if here is None:
+            return
+        block, byte = self._documents[here.path].caret
+        word = word_at(self._open_text(here.path).split("\n")[block], byte)
+        if not word:
+            self.status.value = "No symbol at the caret to rename"
+            return
+        self._rename_at = (here, word)
+        self.rename_title.value = f"Rename {word} to"
+        self.rename_name.value = word
+        self.rename_popup.open = True
+
+    def _rename(self, new_name: str) -> None:
+        self.rename_popup.open = False
+        here, old = self._rename_at
+        new_name = new_name.strip()
+        if not new_name or new_name == old:
+            return
+        self.core.code_model.rename_async(here, new_name).add_done_callback(
+            lambda future: self._post(lambda: self._renamed(future))
+        )
+
+    def _renamed(self, future) -> None:
+        try:
+            edits = future.result()
+        except RenameError as error:
+            self.status.value = f"Cannot rename: {error}"
+            return
+        except Exception as error:
+            _LOGGER.exception("rename failed")
+            self.status.value = f"Rename failed: {error}"
+            return
+        edits = [edit for edit in edits if not is_outside(edit.path)]
+        if not edits:
+            self.status.value = "Nothing to rename"
+            return
+        for path, group in by_file(edits).items():
+            self._apply_edits(path, group)
+        self.status.value = rename_summary(edits)
+
+    def _apply_edits(self, path: str, edits: list) -> None:
+        """An open file is edited in place (one undo step); a closed one is rewritten on disk."""
+        if self.core.documents.get(path) is None:
+            file = self.core.workspace.root / path
+            file.write_text(apply_edits(file.read_text(encoding="utf-8"), edits), encoding="utf-8")
+            return
+        source = self._documents[path]
+        uniform = uniform_ranges(source.text, edits)
+        if uniform is None:
+            # simplify: mixed texts or edits across lines replace the whole text, so this file's
+            # undo history goes; a binding applying any edit list as one step would keep it.
+            source.set_text(apply_edits(source.text, edits))
+        else:
+            new_text, ranges = uniform
+            source.replace_each(ranges, new_text)
 
     def _build_setup(self, vb):
         vb.vstack(
@@ -1035,6 +1104,7 @@ _GO_MENU = [
     {"text": "Go to Declaration"},
     {"text": "Find References", "shortcut": "Shift+F12"},
     {"text": "Switch Header/Source", "shortcut": "Alt+O"},
+    {"text": "Rename Symbol\u2026", "shortcut": "F2"},
     {"text": "Go to Symbol in File\u2026", "shortcut": "Ctrl+Shift+O"},
     {"text": "Go to Symbol in Project\u2026", "shortcut": "Ctrl+Alt+O"},
     {"text": "Back", "shortcut": "Alt+Left"},
@@ -1115,6 +1185,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         setup_options = prism.text_field("", placeholder="Options: name=value name=value")
         setup_go = prism.button("Set up")
         setup_cancel = prism.button("Cancel")
+        rename_popup = prism.popup(modal=True)
+        rename_title = prism.label("")
+        rename_name = prism.text_field("", placeholder="New name")
         quick_open = prism.popup(modal=True)
         quick_query = prism.text_field("", placeholder="Go to file")
         quick_results = prism.list_field([])

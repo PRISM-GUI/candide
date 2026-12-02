@@ -35,6 +35,8 @@ def _line_offsets(lines: list[str]) -> list[int]:
 
 
 def _offset(lines: list[str], offsets: list[int], position: Position) -> int:
+    if position.line >= len(lines):  # LSP: the line after the last is the end of the text
+        return offsets[-1] + len(lines[-1])
     return offsets[position.line] + _unit_to_index(
         lines[position.line], position.character
     )
