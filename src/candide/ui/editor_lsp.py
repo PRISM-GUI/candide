@@ -4,6 +4,7 @@ PRISM speaks (block, UTF-8 byte); the language server speaks (line, UTF-16 unit)
 """
 
 import logging
+import os
 import pathlib
 from collections.abc import Callable
 
@@ -71,8 +72,11 @@ def completion_items(completions: list[Completion]) -> list[tuple[str, str, str]
 
 
 def is_outside(path: str) -> bool:
-    """The language server names a file outside the workspace by its absolute path."""
-    return pathlib.PurePath(path).is_absolute()
+    """The language server names a file outside the workspace by its absolute path, or by one
+    climbing out of it ("../etc/x" from a URI like file:///project/../etc/x)."""
+    if pathlib.PurePath(path).is_absolute():
+        return True
+    return os.path.normpath(path).split(os.sep)[0] == os.pardir
 
 
 class _Answers:

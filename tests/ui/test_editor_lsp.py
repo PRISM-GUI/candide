@@ -206,3 +206,11 @@ def test_a_closed_file_answers_nothing(tmp_path):
 
     assert lsp.hover("a.py", _Document(), 0, 0) is None
     assert provider.hovers == []
+
+
+def test_a_path_climbing_out_with_dotdot_is_outside_the_workspace():
+    # A server's URI like file:///project/../etc/x becomes "../etc/x": never written, never opened.
+    assert is_outside("../etc/x")
+    assert is_outside("a/../../x")
+    assert not is_outside("a/../b.py")
+    assert not is_outside("src/a.py")
