@@ -78,6 +78,28 @@ def highlight_of(core: Core, path: str) -> str:
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
 
 
+_SIDES = ("left", "right", "top", "bottom")
+
+
+def _valid_auto_hidden(entries) -> list[dict]:
+    """The side-bar panels of a saved layout that make sense; the rest (a hand edit, another
+    version) are dropped rather than failing the window."""
+    if not isinstance(entries, list):
+        return []
+    return [
+        {
+            "name": entry["name"],
+            "side": entry["side"],
+            "size": float(entry.get("size", 0.0)) if isinstance(entry.get("size", 0.0), (int, float)) else 0.0,
+            "mates": [m for m in entry.get("mates", []) if isinstance(m, str)]
+            if isinstance(entry.get("mates", []), list)
+            else [],
+        }
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry.get("side") in _SIDES
+    ]
+
+
 def _panel_names(node) -> list[str]:
     names = list(node.get("panels", []))
     for part in node.get("parts", []):
@@ -162,7 +184,7 @@ class _Window(prism.Model):
         self._preview_mates: list[str] = []
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
-        self.layout.value = self._initial_layout()
+        self.layout.value, self.layout.auto_hidden = self._initial_layout()
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
         self._unsubscribers.append(core.observe_status(self._server_status))
@@ -960,7 +982,8 @@ class _Window(prism.Model):
             return False
         return True
 
-    def _initial_layout(self):
+    def _initial_layout(self) -> tuple[dict, list[dict]]:
+        """The saved arrangement and side-bar panels, else the default with none."""
         persist_dir = self.core.persist_dir
         if persist_dir is not None:
             path = persist_dir / "layout.json"
@@ -978,8 +1001,8 @@ class _Window(prism.Model):
                     and _valid_layout(payload.get("layout"))
                     and panels & set(_panel_names(payload["layout"]))
                 ):
-                    return payload["layout"]
-        return self.core.panels.default_layout(documents=_START)
+                    return payload["layout"], _valid_auto_hidden(payload.get("auto_hidden"))
+        return self.core.panels.default_layout(documents=_START), []
 
     def _reopen_saved_files(self) -> None:
         """The files the saved layout shows, open again so that it comes back as it was."""
@@ -999,7 +1022,12 @@ class _Window(prism.Model):
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as file:
                 json.dump(
-                    {"version": _LAYOUT_VERSION, "layout": self.layout.value}, file
+                    {
+                        "version": _LAYOUT_VERSION,
+                        "layout": self.layout.value,
+                        "auto_hidden": self.layout.auto_hidden,
+                    },
+                    file,
                 )
             os.replace(temporary, path)
         except Exception:

@@ -5,7 +5,7 @@ import pytest
 
 prism = pytest.importorskip("prism")
 
-from candide.app import _LAYOUT_VERSION, build_window, problems_text
+from candide.app import _LAYOUT_VERSION, _panel_names, build_window, problems_text
 from candide.core.core import open_workspace
 from candide.ui.files import FileTree
 
@@ -189,6 +189,47 @@ def test_an_old_layout_file_is_ignored(tmp_path):
         assert window.layout.value == core.panels.default_layout(documents="start")
     finally:
         window.close()
+
+
+def test_auto_hidden_panels_are_saved_and_restored(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    window.layout.value = prism.dock_group("start", "problems")  # files left its group for the side bar
+    window.layout.auto_hidden = [{"name": "files", "side": "left", "size": 300.0, "mates": []}]
+    window.close()
+
+    core = open_workspace(tmp_path)
+    restored = build_window(core)
+    try:
+        assert restored.layout.auto_hidden == [{"name": "files", "side": "left", "size": 300.0, "mates": []}]
+        assert "files" not in _panel_names(restored.layout.value)
+    finally:
+        restored.close()
+
+
+def test_a_broken_auto_hidden_entry_is_dropped(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    layout = window.layout.value
+    window.close()
+    (tmp_path / ".candide" / "layout.json").write_text(
+        json.dumps(
+            {
+                "version": _LAYOUT_VERSION,
+                "layout": layout,
+                "auto_hidden": [{"name": "files", "side": "middle"}, "junk", {"side": "left"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    restored = build_window(open_workspace(tmp_path))
+    try:
+        assert restored.layout.auto_hidden == []
+    finally:
+        restored.close()
 
 
 def test_a_saved_layout_of_this_version_is_restored(tmp_path):
