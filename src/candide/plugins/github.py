@@ -1,0 +1,172 @@
+"""GitHub pull requests through the gh command line: list, checkout, target and create."""
+
+import pathlib
+import shutil
+import subprocess
+
+from candide.plugins.git import _SAFE
+from candide.plugins.git import _environment as _git_environment
+from candide.plugins.github_model import (
+    PrTarget,
+    PullRequest,
+    own_remote,
+    parse_pull_requests,
+    parse_repository,
+    pr_target,
+    remote_owner,
+)
+
+_NETWORK_SECONDS = 60.0
+_SECONDS = 10.0
+_PR_FIELDS = "number,title,author,headRefName,isDraft,statusCheckRollup"
+_REPO_FIELDS = "nameWithOwner,isFork,parent"
+
+
+def _environment() -> dict[str, str]:
+    # On top of git's prompt-free environment: gh must never prompt on a terminal nobody
+    # can see, and its output must stay plain (no colour, no update nag).
+    return {
+        **_git_environment(),
+        "GH_PROMPT_DISABLED": "1",
+        "GH_NO_UPDATE_NOTIFIER": "1",
+        "NO_COLOR": "1",
+    }
+
+
+class GitHub:
+    """One repository, driven through the gh command line."""
+
+    def __init__(self, root: pathlib.Path):
+        self.root = pathlib.Path(root)
+
+    def problem(self) -> str | None:
+        """None when gh is installed and logged in; the reason to fix otherwise."""
+        if shutil.which("gh") is None:
+            return "gh is not installed: see https://cli.github.com"
+        code, _, _ = self._run(["gh", "auth", "status"], _NETWORK_SECONDS)
+        return None if code == 0 else "gh is not logged in: run gh auth login"
+
+    def pull_requests(self) -> list[PullRequest]:
+        code, out, err = self._run(
+            [
+                "gh",
+                "pr",
+                "list",
+                "--state",
+                "open",
+                "--limit",
+                "100",
+                "--json",
+                _PR_FIELDS,
+            ],
+            _NETWORK_SECONDS,
+        )
+        if code != 0:
+            raise RuntimeError(err.strip() or f"gh pr list exited with code {code}")
+        return parse_pull_requests(out)
+
+    def checkout(self, number: int) -> tuple[bool, str]:
+        return self._action(["gh", "pr", "checkout", str(number)], _NETWORK_SECONDS)
+
+    def target(self, base: str) -> PrTarget:
+        code, out, err = self._run(
+            ["gh", "api", "user", "--jq", ".login"], _NETWORK_SECONDS
+        )
+        if code != 0:
+            raise RuntimeError(err.strip() or "could not read the gh login")
+        login = out.strip()
+
+        remotes = self._remotes()
+        remote = own_remote(remotes, login)
+        if remote is None:
+            raise RuntimeError("no GitHub remote of yours")
+        owner, name = remote_owner(remotes[remote])
+
+        code, out, err = self._run(
+            ["gh", "repo", "view", f"{owner}/{name}", "--json", _REPO_FIELDS],
+            _NETWORK_SECONDS,
+        )
+        if code != 0:
+            raise RuntimeError(err.strip() or f"could not view {owner}/{name}")
+        repository = parse_repository(out)
+
+        return pr_target(remote, repository, self._branch(), base)
+
+    def create(
+        self, target: PrTarget, title: str, body: str, draft: bool
+    ) -> tuple[bool, str]:
+        code, push_out, push_err = self._run(
+            ["git", "push", "-u", target.remote, "HEAD"],
+            _NETWORK_SECONDS,
+            safe_git=True,
+        )
+        if code != 0:
+            return False, push_out + push_err
+        argv = [
+            "gh",
+            "pr",
+            "create",
+            "--repo",
+            target.repo,
+            "--head",
+            target.head,
+            "--base",
+            target.base,
+            "--title",
+            title,
+            "--body",
+            body,
+        ]
+        if draft:
+            argv.append("--draft")
+        code, out, err = self._run(argv, _NETWORK_SECONDS)
+        return code == 0, push_out + push_err + out + err
+
+    def _remotes(self) -> dict[str, str]:
+        code, out, _ = self._run(
+            ["git", "config", "--get-regexp", r"^remote\..*\.url$"],
+            _SECONDS,
+            safe_git=True,
+        )
+        remotes = {}
+        if code == 0:
+            for line in out.splitlines():
+                key, _, value = line.partition(" ")
+                if key.startswith("remote.") and key.endswith(".url"):
+                    remotes[key[len("remote.") : -len(".url")]] = value
+        return remotes
+
+    def _branch(self) -> str:
+        code, out, err = self._run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"], _SECONDS, safe_git=True
+        )
+        if code != 0:
+            raise RuntimeError(err.strip() or "check out a branch first")
+        branch = out.strip()
+        if branch in ("", "HEAD"):
+            raise RuntimeError("check out a branch first")
+        return branch
+
+    def _action(self, argv: list[str], timeout: float) -> tuple[bool, str]:
+        code, out, err = self._run(argv, timeout)
+        return code == 0, out + err
+
+    def _run(
+        self, argv: list[str], timeout: float = _SECONDS, safe_git: bool = False
+    ) -> tuple[int, str, str]:
+        command = [argv[0], *_SAFE, *argv[1:]] if safe_git else argv
+        try:
+            result = subprocess.run(
+                command,
+                check=False,
+                cwd=self.root,
+                env=_environment(),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return -1, "", "timed out"
+        return result.returncode, result.stdout, result.stderr
