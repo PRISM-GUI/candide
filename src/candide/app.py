@@ -16,7 +16,7 @@ from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.edits import apply_edits
 from candide.core.location import utf16_to_byte
-from candide.core.panels import shown
+from candide.core.panels import hidden, holds, placed, shown
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
 from candide.ui.build_log import BuildLog
 from candide.ui.console import MAX_LINES, History, code_lines, output_lines
@@ -52,8 +52,6 @@ from candide.ui.symbols import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_PREVIEW_HINT = "*Open a Markdown file to see it rendered here.*"
-_PREVIEW_HINT_TEXT = "Open a Markdown file to see it rendered here."
 _LAYOUT_VERSION = 5  # 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
@@ -160,6 +158,8 @@ class _Window(prism.Model):
         self._build_log = BuildLog()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
+        # Where the Preview goes back: the panels that shared its group when it left.
+        self._preview_mates: list[str] = []
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
         self.layout.value = self._initial_layout()
@@ -204,6 +204,7 @@ class _Window(prism.Model):
         self._reopen_saved_files()
         if initial is not None:
             self._open(str(initial))
+        self._preview_current()
 
     @property
     def current_path(self) -> str | None:
@@ -623,19 +624,35 @@ class _Window(prism.Model):
         vb.text_view(self.preview)
 
     def _refresh_preview(self, path: str | None) -> None:
-        """The current file rendered, when it is Markdown; else how to get one shown."""
-        if not prism.has_markdown:
-            return
-        if path is not None and _is_markdown(path):
+        """`path` rendered, when it is Markdown; another file leaves the last one shown."""
+        if prism.has_markdown and path is not None and _is_markdown(path):
             self.preview.set_text(self._documents[path].text, markdown=True)
-        elif self.preview.text != _PREVIEW_HINT_TEXT:
-            self.preview.set_text(_PREVIEW_HINT, markdown=True)
+
+    def _open_markdown(self) -> list[str]:
+        return [path for path in self.open_files.to_list() if path in self._documents and _is_markdown(path)]
 
     def _preview_current(self) -> None:
-        """A Markdown file just became current: show it, with its Preview in front."""
-        self._refresh_preview(self._path)
-        if self._path is not None and _is_markdown(self._path) and prism.has_markdown:
-            self.layout.value = shown(self.layout.value, "preview")
+        """The Preview shows while a Markdown file is open, in front when one is current; it
+        leaves the dock with the last one, and comes back where it was."""
+        if "preview" not in {name for name, _title, _build in self.core.panels.entries()}:
+            return
+        markdown = self._open_markdown()
+        current = self._path if self._path in markdown else (markdown[0] if markdown else None)
+        self._refresh_preview(current)
+        layout, closed = self.layout.value, [name for name in self.layout.closed if name != "preview"]
+        if not markdown:
+            if holds(layout, "preview"):
+                layout, self._preview_mates = hidden(layout, "preview")
+            self.layout.closed = [*closed, "preview"]  # first: else the dock puts it back
+            self.layout.value = layout
+            return
+        if not holds(layout, "preview"):
+            beside = next((path for path in self.open_files.to_list() if holds(layout, path)), _START)
+            layout = placed(layout, "preview", self._preview_mates, beside)
+        if self._path in markdown:
+            layout = shown(layout, "preview")
+        self.layout.value = layout
+        self.layout.closed = closed
 
     def _build_meson_panel(self, vb):
         vb.vstack(
@@ -1067,6 +1084,7 @@ class _Window(prism.Model):
         kept = gone & self._modified
         for path in gone - kept:
             self.core.documents.close(path)
+        self._post(self._preview_current)  # the last Markdown file closed: the Preview goes
         for path in kept:
             # Posted: the dock picks the next current file after this, which redraws the status.
             self._post(
