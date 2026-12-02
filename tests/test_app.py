@@ -579,7 +579,6 @@ def test_a_close_error_does_not_hide_the_run_error(tmp_path, monkeypatch):
 
 
 def test_a_wrong_layout_shape_falls_back_to_the_default(tmp_path):
-    import json
 
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     candide_dir = tmp_path / ".candide"
@@ -879,7 +878,9 @@ def test_diagnostics_become_marks_in_bytes(tmp_path):
 class _FakeServer:
     """A language server that answers at once, from another thread like a real one."""
 
-    def __init__(self, definition=(), declaration=(), references=(), header=None):
+    def __init__(
+        self, definition=(), declaration=(), references=(), header=None, symbols=()
+    ):
         import concurrent.futures
 
         self._pool = concurrent.futures.ThreadPoolExecutor(1)
@@ -887,7 +888,9 @@ class _FakeServer:
         self._declaration = list(declaration)
         self._references = list(references)
         self._header = header
+        self._symbols = list(symbols)
         self.hovers = []
+        self.symbol_queries = []
 
     def hover_async(self, loc):
         self.hovers.append(loc)
@@ -909,6 +912,17 @@ class _FakeServer:
 
     def switch_source_header_async(self, path):
         return self._pool.submit(lambda: self._header)
+
+    def document_symbols_async(self, path):
+        return self._pool.submit(
+            lambda: [s for s in self._symbols if s.location.path == path]
+        )
+
+    def workspace_symbols_async(self, query):
+        self.symbol_queries.append(query)
+        return self._pool.submit(
+            lambda: [s for s in self._symbols if query.lower() in s.name.lower()]
+        )
 
 
 def _window_with_server(tmp_path, monkeypatch, server, files):
@@ -1555,5 +1569,57 @@ def test_switch_header_source_opens_the_other_file(tmp_path, monkeypatch):
             app.wait_until(lambda: window.current_path == "a.py", 5)
             app.press_keys(["Alt+O"])
             app.wait_until(lambda: window.current_path == "b.py", 5)
+    finally:
+        window.close()
+
+
+def _symbol(name, kind, path, line, container=""):
+    from candide.core.code_model import Symbol
+
+    return Symbol(name, kind, _span(path, line, 0, 1), container)
+
+
+_SYMBOLS = [
+    _symbol("f", "function", "a.py", 0),
+    _symbol("run", "method", "a.py", 1, "f"),
+    _symbol("runner", "variable", "b.py", 1),
+]
+
+
+def test_go_to_symbol_in_file_lists_this_files_symbols_and_jumps(tmp_path, monkeypatch):
+    server = _FakeServer(symbols=_SYMBOLS)
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.press_keys(["Ctrl+Shift+O"])
+            app.wait_until(lambda: window.quick_open.open, 5)
+            app.wait_until(
+                lambda: window.quick_results.to_list() == ["f  function", "run  method in f"], 5
+            )
+            window._post(lambda: setattr(window.quick_query, "value", "@ru"))
+            app.wait_until(lambda: window.quick_results.to_list() == ["run  method in f"], 5)
+            window._post(lambda: window._open_quick(0))
+            app.wait_until(lambda: window._documents["a.py"].caret == (1, 0), 5)
+    finally:
+        window.close()
+
+
+def test_go_to_symbol_in_project_asks_the_server_and_opens_the_place(tmp_path, monkeypatch):
+    server = _FakeServer(symbols=_SYMBOLS)
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.press_keys(["Ctrl+Alt+O"])
+            app.wait_until(lambda: window.quick_open.open, 5)
+            window._post(lambda: setattr(window.quick_query, "value", "#runn"))
+            app.wait_until(
+                lambda: window.quick_results.to_list() == ["runner  variable  b.py:2"], 5
+            )
+            assert server.symbol_queries[-1] == "runn"
+            window._post(lambda: window._open_quick(0))
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            app.wait_until(lambda: window._documents["b.py"].caret == (1, 0), 5)
     finally:
         window.close()

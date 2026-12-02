@@ -995,7 +995,7 @@ def test_a_rangeless_symbol_location_becomes_the_empty_range():
     item = types.WorkspaceSymbol(
         name="W",
         kind=types.SymbolKind.Class,
-        location=types.Location(uri="file:///project/e.py", range=None),
+        location=types.LocationUriOnly(uri="file:///project/e.py"),
     )
 
     symbol = _workspace_symbol(item, lambda uri: "e.py")

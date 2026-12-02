@@ -27,11 +27,25 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.ui.files import FileTree
-from candide.ui.meson_panel import Items, OptionsTable, folder_summary, result_labels, target_labels
+from candide.ui.meson_panel import (
+    Items,
+    OptionsTable,
+    folder_summary,
+    result_labels,
+    target_labels,
+)
 from candide.ui.palette import PROMPT, command_query, label, runnable, summary
 from candide.ui.problems import problems_text
 from candide.ui.quick_open import moved, rank
 from candide.ui.search import PREFIX, Hit, find, hit_label, text_query, workspace_texts
+from candide.ui.symbols import (
+    FILE_PREFIX,
+    WORKSPACE_PREFIX,
+    file_query,
+    matching,
+    symbol_label,
+    workspace_query,
+)
 
 _LOGGER = logging.getLogger(__name__)
 _LAYOUT_VERSION = 3
@@ -288,6 +302,10 @@ class _Window(prism.Model):
             self._show_commands(search)
         elif (needle := text_query(query)) is not None:
             self._search_text(query, needle)
+        elif (needle := file_query(query)) is not None:
+            self._symbols_in_file(query, needle)
+        elif (needle := workspace_query(query)) is not None:
+            self._symbols_in_project(query, needle)
         else:
             paths = rank(self.core.workspace.files(), query, self._recent)
             self._show_rows(paths, [functools.partial(self._open, path) for path in paths])
@@ -314,6 +332,38 @@ class _Window(prism.Model):
         self._search = self._searcher.submit(lambda: find(texts, needle))
         self._search.add_done_callback(
             lambda future: self._post(lambda: self._searched(query, future))
+        )
+
+    def _symbols_in_file(self, query: str, needle: str) -> None:
+        if self._path is None:
+            self._show_rows([], [])
+            return
+        self.core.code_model.document_symbols_async(self._path).add_done_callback(
+            lambda future: self._post(
+                lambda: self._symbols_found(query, matching(_answer(future) or [], needle))
+            )
+        )
+
+    def _symbols_in_project(self, query: str, needle: str) -> None:
+        if not needle.strip():
+            self._show_rows([], [])
+            return
+        self.core.code_model.workspace_symbols_async(needle.strip()).add_done_callback(
+            lambda future: self._post(
+                lambda: self._symbols_found(query, _answer(future) or [], place=True)
+            )
+        )
+
+    def _symbols_found(self, query: str, symbols: list, place: bool = False) -> None:
+        if self.quick_query.value != query:
+            return  # a newer query asked again
+        here = self._caret_location()
+        self._show_rows(
+            [symbol_label(symbol, place) for symbol in symbols],
+            [
+                functools.partial(self._jump_to, here, symbol.location, "")
+                for symbol in symbols
+            ],
         )
 
     def _open_text(self, path: str) -> str | None:
@@ -386,6 +436,10 @@ class _Window(prism.Model):
             "Go to Declaration": self._go_to_declaration,
             "Find References": self._find_references,
             "Switch Header/Source": self._switch_header_source,
+            "Go to Symbol in File\u2026": functools.partial(self._show_quick_open, FILE_PREFIX),
+            "Go to Symbol in Project\u2026": functools.partial(
+                self._show_quick_open, WORKSPACE_PREFIX
+            ),
             "Back": self._go_back,
             "Forward": self._go_forward,
         }.get(label)
@@ -447,7 +501,8 @@ class _Window(prism.Model):
         if is_outside(target.path):
             self.status.value = f"outside the workspace: {target.path}"
             return
-        self._jumps.jumped(here)
+        if here is not None:
+            self._jumps.jumped(here)
         self._show_location(target)
 
     def _show_location(self, target) -> None:
@@ -980,6 +1035,8 @@ _GO_MENU = [
     {"text": "Go to Declaration"},
     {"text": "Find References", "shortcut": "Shift+F12"},
     {"text": "Switch Header/Source", "shortcut": "Alt+O"},
+    {"text": "Go to Symbol in File\u2026", "shortcut": "Ctrl+Shift+O"},
+    {"text": "Go to Symbol in Project\u2026", "shortcut": "Ctrl+Alt+O"},
     {"text": "Back", "shortcut": "Alt+Left"},
     {"text": "Forward", "shortcut": "Alt+Right"},
 ]
@@ -1020,7 +1077,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         open_files = prism.list_field([])
         current_file = prism.field("")
         start_hint = prism.label(
-            "Ctrl+P: open a file \u00b7 Ctrl+Shift+P: commands \u00b7 Ctrl+Shift+F: find in files"
+            "Ctrl+P: open a file \u00b7 Ctrl+Shift+P: commands \u00b7 "
+            "Ctrl+Shift+F: find in files \u00b7 Ctrl+Shift+O: symbols"
         )
         files = prism.tree_field(source)
         file_menu = prism.menu(

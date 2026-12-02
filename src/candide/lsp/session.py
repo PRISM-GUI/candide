@@ -742,9 +742,9 @@ def _document_symbols(result, path: str, to_path) -> list[Symbol]:
 
 
 def _workspace_symbol(item, to_path) -> Symbol:
-    span = item.location.range
+    span = getattr(item.location, "range", None)
     if span is None:
-        # a WorkspaceSymbol's location may name only the file
+        # a WorkspaceSymbol's location may name only the file (LocationUriOnly)
         span = types.Range(
             start=types.Position(line=0, character=0),
             end=types.Position(line=0, character=0),

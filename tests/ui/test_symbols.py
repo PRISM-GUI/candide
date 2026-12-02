@@ -1,0 +1,35 @@
+from types import SimpleNamespace
+
+from candide.core.location import Location, Position, Range
+from candide.ui.symbols import file_query, matching, symbol_label, workspace_query
+
+
+def _symbol(name, kind="function", container="", path="a.py", line=0):
+    start = Position(line, 0)
+    return SimpleNamespace(
+        name=name, kind=kind, container=container, location=Location(path, Range(start, start))
+    )
+
+
+def test_at_searches_the_file_and_hash_the_project():
+    assert file_query("@run") == "run"
+    assert file_query("run") is None
+    assert workspace_query("#Run") == "Run"
+    assert workspace_query("@run") is None
+
+
+def test_a_file_symbol_label_names_its_kind_and_container():
+    assert symbol_label(_symbol("run", "method", "A")) == "run  method in A"
+    assert symbol_label(_symbol("A", "class")) == "A  class"
+
+
+def test_a_project_symbol_label_also_names_its_place():
+    found = _symbol("run", "method", "A", path="src/a.py", line=11)
+    assert symbol_label(found, place=True) == "run  method in A  src/a.py:12"
+
+
+def test_matching_keeps_the_file_order_and_ignores_case_and_spaces():
+    symbols = [_symbol("Alpha"), _symbol("beta"), _symbol("all_items")]
+    assert [s.name for s in matching(symbols, "al")] == ["Alpha", "all_items"]
+    assert [s.name for s in matching(symbols, " A i ")] == ["all_items"]
+    assert matching(symbols, "") == symbols
