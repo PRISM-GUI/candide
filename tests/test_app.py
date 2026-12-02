@@ -1694,3 +1694,30 @@ def test_a_refused_rename_says_why_and_changes_nothing(tmp_path, monkeypatch):
             assert window._documents["a.py"].text == "def f(): pass\nf()\n"
     finally:
         window.close()
+
+
+def _active_tab(layout, name):
+    """Whether panel `name` is the shown tab of its group in a dock layout (nested dicts)."""
+    panels = layout.get("panels", [])
+    if name in panels:
+        return panels.index(name) == layout.get("active", 0)
+    return any(_active_tab(part, name) for part in layout.get("parts", []))
+
+
+@pytest.mark.skipif(not prism.has_markdown, reason="PRISM built without Markdown")
+def test_a_markdown_file_shows_rendered_in_the_preview_and_follows_edits(tmp_path):
+    (tmp_path / "README.md").write_text("# Title\n\nSome *text*\n", encoding="utf-8")
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("README.md")
+            app.wait_until(lambda: window.preview.text.startswith("Title"), 5)
+            assert "#" not in window.preview.text
+            assert _active_tab(window.layout.value, "preview")
+            window._documents["README.md"].set_text("# Other\n")
+            app.wait_until(lambda: window.preview.text.startswith("Other"), 5)
+            window.open_file("a.py")
+            app.wait_until(lambda: "Markdown" in window.preview.text, 5)
+    finally:
+        window.close()

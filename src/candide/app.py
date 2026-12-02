@@ -51,7 +51,9 @@ from candide.ui.symbols import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_LAYOUT_VERSION = 3
+_PREVIEW_HINT = "*Open a Markdown file to see it rendered here.*"
+_PREVIEW_HINT_TEXT = "Open a Markdown file to see it rendered here."
+_LAYOUT_VERSION = 4  # 4: the Preview and Meson panels on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
 
@@ -151,6 +153,8 @@ class _Window(prism.Model):
         core.panels.add("build", "Build", self._build_build_panel, area="bottom")
         if "meson.model" in {info.name for info in core.commands.list()}:  # a Meson project
             core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
+        if prism.has_markdown and any(map(_is_markdown, core.workspace.files())):
+            core.panels.add("preview", "Preview", self._build_preview, area="right")
         self._build_log = BuildLog()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
@@ -603,6 +607,24 @@ class _Window(prism.Model):
     def _build_build_panel(self, vb):
         vb.list(self.build_lines, selectable=True, follow_tail=True)
 
+    def _build_preview(self, vb):
+        vb.text_view(self.preview)
+
+    def _refresh_preview(self, path: str | None) -> None:
+        """The current file rendered, when it is Markdown; else how to get one shown."""
+        if not prism.has_markdown:
+            return
+        if path is not None and _is_markdown(path):
+            self.preview.set_text(self._documents[path].text, markdown=True)
+        elif self.preview.text != _PREVIEW_HINT_TEXT:
+            self.preview.set_text(_PREVIEW_HINT, markdown=True)
+
+    def _preview_current(self) -> None:
+        """A Markdown file just became current: show it, with its Preview in front."""
+        self._refresh_preview(self._path)
+        if self._path is not None and _is_markdown(self._path) and prism.has_markdown:
+            self.layout.value = shown(self.layout.value, "preview")
+
     def _build_meson_panel(self, vb):
         vb.vstack(
             lambda: (
@@ -976,6 +998,7 @@ class _Window(prism.Model):
         self._path = key
         self._refresh_status()
         self._refresh_problems()
+        self._preview_current()
 
     def _new_document(self, path: str, text: str):
         source = self.new_document(text)
@@ -1015,6 +1038,7 @@ class _Window(prism.Model):
         self._path = path or None
         self._refresh_status()
         self._refresh_problems()
+        self._preview_current()
 
     def _tab_removed(self, _index: int) -> None:
         names = set(self.open_files.to_list())
@@ -1033,6 +1057,10 @@ class _Window(prism.Model):
 
     def _edited(self, path: str) -> None:
         self._lsp.forget()
+        if path == self._path:
+            # simplify: rendered on each change; cmark parses a README in well under a
+            # millisecond. Debounce if a long document makes typing lag.
+            self._refresh_preview(path)
         if path == self._reloading:
             return
         document = self._documents[path]
@@ -1112,6 +1140,10 @@ _GO_MENU = [
 ]
 
 
+def _is_markdown(path: str) -> bool:
+    return path.lower().endswith((".md", ".markdown"))
+
+
 def _answer(future):
     """A language server's answer, or None/[] when it failed (logged)."""
     try:
@@ -1188,6 +1220,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         rename_popup = prism.popup(modal=True)
         rename_title = prism.label("")
         rename_name = prism.text_field("", placeholder="New name")
+        preview = prism.document("")
         quick_open = prism.popup(modal=True)
         quick_query = prism.text_field("", placeholder="Go to file")
         quick_results = prism.list_field([])
