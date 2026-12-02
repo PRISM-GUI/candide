@@ -1,0 +1,202 @@
+"""The everyday git loop: status, fetch, pull, push, stage and commit, through the git command line."""
+
+import os
+import pathlib
+import shutil
+import subprocess
+
+from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status
+
+_NETWORK_SECONDS = 60.0
+_SECONDS = 10.0
+_LOG_FORMAT = "%H%x1f%an%x1f%at%x1f%s"
+
+
+def _environment() -> dict[str, str]:
+    # No credential prompts: one nobody can see would hang the command (GIT_TERMINAL_PROMPT);
+    # a fixed locale keeps the messages stable.
+    return {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GCM_INTERACTIVE": "never",
+        "LC_ALL": "C",
+    }
+
+
+class Git:
+    """One repository, driven through the git command line."""
+
+    def __init__(self, root: pathlib.Path):
+        self.root = pathlib.Path(root)
+
+    def available(self) -> bool:
+        """git is installed and `root` is inside a work tree."""
+        if shutil.which("git") is None:
+            return False
+        code, out, _ = self._run(["git", "rev-parse", "--is-inside-work-tree"])
+        return code == 0 and out.strip() == "true"
+
+    def status(self) -> GitStatus:
+        code, out, err = self._run(
+            ["git", "status", "--porcelain=v2", "--branch", "-z"]
+        )
+        if code != 0:
+            raise RuntimeError(err.strip() or f"git status exited with code {code}")
+        return parse_status(out)
+
+    def incoming(self, limit: int = 200) -> list[Commit]:
+        """The upstream's commits that are not here yet."""
+        return self._log("HEAD..@{u}", limit)
+
+    def outgoing(self) -> list[Commit]:
+        """This branch's commits that are not on the upstream yet."""
+        return self._log("@{u}..HEAD", 200)
+
+    def diff(self, path: str, staged: bool = False) -> str:
+        """The unified diff of `path`, staged or not."""
+        if staged:
+            _, out, _ = self._run(["git", "diff", "--cached", "--", path])
+            return out
+        if not self._in_index(path):
+            # An untracked file has no git diff: show the whole file as added.
+            code, out, _ = self._run(
+                ["git", "diff", "--no-index", "--", "/dev/null", path]
+            )
+            return out if code in (0, 1) else ""
+        _, out, _ = self._run(["git", "diff", "--", path])
+        return out
+
+    def show(self, sha: str) -> str:
+        """The diff of the commit `sha`."""
+        _, out, _ = self._run(["git", "show", "--format=", sha])
+        return out
+
+    def head_text(self, path: str) -> str | None:
+        """The file at HEAD, or None when it is not there (new file, or no commit yet)."""
+        code, out, _ = self._run(["git", "show", f"HEAD:{path}"])
+        return None if code != 0 else out
+
+    def fetch(self) -> tuple[bool, str]:
+        return self._action(["git", "fetch"], _NETWORK_SECONDS)
+
+    def pull(self) -> tuple[bool, str]:
+        return self._action(["git", "pull"], _NETWORK_SECONDS)
+
+    def push(self, remote: str | None = None) -> tuple[bool, str]:
+        if self.status().upstream:
+            return self._action(["git", "push"], _NETWORK_SECONDS)
+        return self._action(
+            ["git", "push", "-u", remote or "origin", "HEAD"], _NETWORK_SECONDS
+        )
+
+    def stage(self, path: str) -> tuple[bool, str]:
+        return self._action(["git", "add", "--", path])
+
+    def unstage(self, path: str) -> tuple[bool, str]:
+        return self._action(["git", "restore", "--staged", "--", path])
+
+    def stage_all(self) -> tuple[bool, str]:
+        return self._action(["git", "add", "-A"])
+
+    def commit(self, message: str) -> tuple[bool, str]:
+        return self._action(["git", "commit", "-m", message])
+
+    def _log(self, revision_range: str, limit: int) -> list[Commit]:
+        code, out, _ = self._run(
+            [
+                "git",
+                "log",
+                "-z",
+                f"--format={_LOG_FORMAT}",
+                f"-n{limit}",
+                revision_range,
+            ]
+        )
+        if code != 0:
+            return []  # no upstream, or no commits yet
+        return parse_log(out)
+
+    def _in_index(self, path: str) -> bool:
+        code, out, _ = self._run(["git", "ls-files", "--", path])
+        return code == 0 and out.strip() != ""
+
+    def _action(self, argv: list[str], timeout: float = _SECONDS) -> tuple[bool, str]:
+        code, out, err = self._run(argv, timeout)
+        return code == 0, out + err
+
+    def _run(self, argv: list[str], timeout: float = _SECONDS) -> tuple[int, str, str]:
+        try:
+            result = subprocess.run(
+                argv,
+                check=False,
+                cwd=self.root,
+                env=_environment(),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return -1, "", "timed out"
+        return result.returncode, result.stdout, result.stderr
+
+
+class GitPlugin:
+    """The git commands, registered for the palette, the console and the agents."""
+
+    def __init__(self, core, git: Git):
+        self._git = git
+        for name, function, mutating in (
+            ("git.status", self.status, False),
+            ("git.fetch", self.fetch, True),
+            ("git.pull", self.pull, True),
+            ("git.push", self.push, True),
+            ("git.stage", self.stage, True),
+            ("git.unstage", self.unstage, True),
+            ("git.stage_all", self.stage_all, True),
+            ("git.commit", self.commit, True),
+        ):
+            core.commands.command(name, mutating=mutating)(function)
+
+    def stop(self) -> None:
+        pass
+
+    def status(self) -> GitStatus:
+        """The branch, upstream, ahead/behind and the changed files."""
+        return self._git.status()
+
+    def fetch(self) -> tuple[bool, str]:
+        """Download the upstream's new commits."""
+        return self._git.fetch()
+
+    def pull(self) -> tuple[bool, str]:
+        """Merge the upstream into the branch."""
+        return self._git.pull()
+
+    def push(self, remote: str | None = None) -> tuple[bool, str]:
+        """Push the branch; without an upstream, set it on `remote` (default origin)."""
+        return self._git.push(remote)
+
+    def stage(self, path: str) -> tuple[bool, str]:
+        """Stage the file."""
+        return self._git.stage(path)
+
+    def unstage(self, path: str) -> tuple[bool, str]:
+        """Unstage the file, leaving the work tree alone."""
+        return self._git.unstage(path)
+
+    def stage_all(self) -> tuple[bool, str]:
+        """Stage every change and new file."""
+        return self._git.stage_all()
+
+    def commit(self, message: str) -> tuple[bool, str]:
+        """Commit the staged changes with this message."""
+        return self._git.commit(message)
+
+
+def activate(core):
+    git = Git(core.workspace.root)
+    if not git.available():
+        return None
+    return GitPlugin(core, git).stop

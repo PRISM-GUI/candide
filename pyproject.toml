@@ -34,6 +34,7 @@ candide = "candide.__main__:main"
 
 [project.entry-points."candide.plugins"]
 meson = "candide.plugins.meson:activate"
+git = "candide.plugins.git:activate"
 python = "candide.plugins.python_lang:activate"
 cpp = "candide.plugins.cpp_lang:activate"
 

@@ -1,0 +1,250 @@
+import os
+import pathlib
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+from candide.core.commands import Commands
+from candide.plugins.git import Git, activate
+
+
+def _git(root, *args):
+    subprocess.run(
+        ["git", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+    )
+
+
+def _repo(root, *files):
+    root.mkdir()
+    _git(root, "init", "-b", "main")
+    _git(root, "config", "user.name", "Test")
+    _git(root, "config", "user.email", "test@example.com")
+    for name, text in files:
+        (root / name).write_text(text)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "first")
+
+
+def _by_path(status):
+    return {change.path: change for change in status.files}
+
+
+@pytest.fixture
+def clones(tmp_path):
+    """A bare remote and two clones of it, a and b, each with an initial commit."""
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "--bare", str(remote))
+    _repo(tmp_path / "seed", ("f.txt", "one\ntwo\n"))
+    _git(tmp_path / "seed", "remote", "add", "origin", str(remote))
+    _git(tmp_path / "seed", "push", "-u", "origin", "main")
+    result = {}
+    for name in ("a", "b"):
+        _git(tmp_path, "clone", str(remote), str(tmp_path / name))
+        _git(tmp_path / name, "config", "user.name", "Test")
+        _git(tmp_path / name, "config", "user.email", "test@example.com")
+        # A plain `git pull` on diverged branches needs an explicit choice (git >= 2.56).
+        _git(tmp_path / name, "config", "pull.rebase", "false")
+        result[name] = tmp_path / name
+    return result
+
+
+def test_status_of_an_edit_and_of_an_untracked_file(clones):
+    root = clones["a"]
+    (root / "f.txt").write_text("one\ntwo\nthree\n")
+    (root / "g.txt").write_text("new\n")
+
+    status = Git(root).status()
+
+    assert status.branch == "main"
+    assert status.upstream == "origin/main"
+    assert status.ahead == 0
+    assert status.behind == 0
+    files = _by_path(status)
+    assert set(files) == {"f.txt", "g.txt"}
+    assert files["f.txt"].kind == "modified"
+    assert files["f.txt"].index == "."
+    assert files["f.txt"].worktree == "M"
+    assert files["g.txt"].kind == "untracked"
+
+
+def test_head_text(clones):
+    git = Git(clones["a"])
+    (clones["a"] / "g.txt").write_text("new\n")
+
+    assert git.head_text("f.txt") == "one\ntwo\n"
+    assert git.head_text("g.txt") is None  # not in HEAD
+
+
+def test_head_text_without_a_commit(tmp_path):
+    root = tmp_path / "empty"
+    root.mkdir()
+    _git(root, "init", "-b", "main")
+    (root / "f.txt").write_text("x\n")
+
+    assert Git(root).head_text("f.txt") is None
+
+
+def test_incoming_after_fetch_and_pull(clones):
+    a, b = Git(clones["a"]), Git(clones["b"])
+    assert a.incoming() == []
+    (clones["b"] / "f.txt").write_text("one\ntwo\nthree\n")
+    ok, out = b.stage_all()
+    assert ok, out
+    ok, out = b.commit("a change from b")
+    assert ok, out
+    ok, out = b.push()
+    assert ok, out
+
+    ok, out = a.fetch()
+    assert ok, out
+    assert [commit.subject for commit in a.incoming()] == ["a change from b"]
+
+    ok, out = a.pull()
+    assert ok, out
+    assert a.incoming() == []
+    assert (clones["a"] / "f.txt").read_text() == "one\ntwo\nthree\n"
+
+
+def test_push_without_an_upstream_sets_it(tmp_path):
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "--bare", str(remote))
+    root = tmp_path / "repo"
+    _repo(root, ("f.txt", "one\n"))
+    _git(root, "remote", "add", "origin", str(remote))
+
+    git = Git(root)
+    assert git.status().upstream == ""
+    ok, out = git.push()
+
+    assert ok, out
+    assert git.status().upstream == "origin/main"
+
+
+def test_stage_unstage_stage_all_and_commit(clones):
+    root = clones["a"]
+    git = Git(root)
+    (root / "f.txt").write_text("one\ntwo\nthree\n")
+    (root / "g.txt").write_text("new\n")
+
+    ok, out = git.stage("f.txt")
+    assert ok, out
+    assert _by_path(git.status())["f.txt"].index == "M"
+
+    ok, out = git.unstage("f.txt")
+    assert ok, out
+    assert _by_path(git.status())["f.txt"].index == "."
+
+    ok, out = git.stage_all()
+    assert ok, out
+    files = _by_path(git.status())
+    assert files["f.txt"].index == "M"
+    assert files["g.txt"].kind == "added"
+
+    ok, out = git.commit("two changes")
+    assert ok, out
+    assert git.status().files == []
+    assert [commit.subject for commit in git.outgoing()] == ["two changes"]
+
+
+def test_a_conflicting_pull_fails_and_lists_the_conflicted_file(clones):
+    a, b = Git(clones["a"]), Git(clones["b"])
+    (clones["b"] / "f.txt").write_text("from b\n")
+    ok, out = b.stage_all()
+    assert ok, out
+    ok, out = b.commit("change from b")
+    assert ok, out
+    ok, out = b.push()
+    assert ok, out
+    (clones["a"] / "f.txt").write_text("from a\n")
+    ok, out = a.stage_all()
+    assert ok, out
+    ok, out = a.commit("change from a")
+    assert ok, out
+    ok, out = a.fetch()
+    assert ok, out
+
+    ok, out = a.pull()
+
+    assert not ok
+    assert "conflict" in out.lower()
+    assert _by_path(a.status())["f.txt"].kind == "conflicted"
+
+
+@pytest.mark.timeout(90)
+def test_a_remote_needing_credentials_fails_fast(tmp_path):
+    root = tmp_path / "repo"
+    _repo(root, ("f.txt", "one\n"))
+    _git(root, "remote", "add", "origin", "https://127.0.0.1:9/x.git")
+
+    ok, out = Git(root).fetch()
+
+    assert not ok
+    assert "127.0.0.1" in out
+
+
+def test_diff_of_an_edit_a_staged_file_and_an_untracked_file(clones):
+    root = clones["a"]
+    git = Git(root)
+    (root / "f.txt").write_text("one\ntwo\nthree\n")
+    (root / "g.txt").write_text("new\n")
+
+    assert "+three" in git.diff("f.txt")
+
+    ok, out = git.stage("f.txt")
+    assert ok, out
+    assert "+three" in git.diff("f.txt", staged=True)
+    assert git.diff("f.txt") == ""  # nothing unstaged after the stage
+
+    diff = git.diff("g.txt")  # untracked: the whole file as added
+    assert "+++ b/g.txt" in diff
+    assert "+new" in diff
+
+
+def test_show_gives_the_commit_diff(clones):
+    root = clones["a"]
+    git = Git(root)
+    (root / "f.txt").write_text("one\ntwo\nthree\n")
+    ok, out = git.stage_all()
+    assert ok, out
+    ok, out = git.commit("a change")
+    assert ok, out
+
+    assert "+three" in git.show(git.outgoing()[0].sha)
+
+
+class _Core:
+    def __init__(self, root):
+        self.workspace = SimpleNamespace(root=pathlib.Path(root))
+        self.commands = Commands()
+
+
+def test_a_folder_without_git_registers_nothing(tmp_path):
+    core = _Core(tmp_path)
+
+    assert activate(core) is None
+    assert core.commands.list() == []
+
+
+def test_a_repository_registers_the_git_commands(clones):
+    core = _Core(clones["a"])
+    stop = activate(core)
+    try:
+        names = {info.name for info in core.commands.list()}
+        assert names == {
+            "git.status",
+            "git.fetch",
+            "git.pull",
+            "git.push",
+            "git.stage",
+            "git.unstage",
+            "git.stage_all",
+            "git.commit",
+        }
+        assert core.commands.run("git.status").branch == "main"
+    finally:
+        stop()
