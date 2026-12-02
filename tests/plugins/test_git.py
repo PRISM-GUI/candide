@@ -248,3 +248,22 @@ def test_a_repository_registers_the_git_commands(clones):
         assert core.commands.run("git.status").branch == "main"
     finally:
         stop()
+
+
+def test_a_workspace_inside_the_repository_sees_its_own_paths(tmp_path):
+    """Opening a subfolder of a repository: paths are the workspace's, files outside are not shown."""
+    root = tmp_path / "repo"
+    (root / "sub").mkdir(parents=True)
+    _git(root, "init", "-b", "main")
+    _git(root, "config", "user.name", "Test")
+    _git(root, "config", "user.email", "test@example.com")
+    (root / "top.txt").write_text("top\n")
+    (root / "sub" / "x.txt").write_text("one\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "first")
+    (root / "top.txt").write_text("top changed\n")
+    (root / "sub" / "x.txt").write_text("one changed\n")
+    git = Git(root / "sub")
+
+    assert [change.path for change in git.status().files] == ["x.txt"]
+    assert git.head_text("x.txt") == "one\n"

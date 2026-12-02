@@ -5,7 +5,7 @@ import pathlib
 import shutil
 import subprocess
 
-from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status
+from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
 
 _NETWORK_SECONDS = 60.0
 _SECONDS = 10.0
@@ -42,7 +42,7 @@ class Git:
         )
         if code != 0:
             raise RuntimeError(err.strip() or f"git status exited with code {code}")
-        return parse_status(out)
+        return within(parse_status(out), self._prefix())
 
     def incoming(self, limit: int = 200) -> list[Commit]:
         """The upstream's commits that are not here yet."""
@@ -73,7 +73,7 @@ class Git:
 
     def head_text(self, path: str) -> str | None:
         """The file at HEAD, or None when it is not there (new file, or no commit yet)."""
-        code, out, _ = self._run(["git", "show", f"HEAD:{path}"])
+        code, out, _ = self._run(["git", "show", f"HEAD:./{path}"])  # ./: from the workspace
         return None if code != 0 else out
 
     def fetch(self) -> tuple[bool, str]:
@@ -115,6 +115,11 @@ class Git:
         if code != 0:
             return []  # no upstream, or no commits yet
         return parse_log(out)
+
+    def _prefix(self) -> str:
+        """Where the workspace sits in the repository: "" at its top, else "sub/"."""
+        code, out, _ = self._run(["git", "rev-parse", "--show-prefix"])
+        return out.strip() if code == 0 else ""
 
     def _in_index(self, path: str) -> bool:
         code, out, _ = self._run(["git", "ls-files", "--", path])

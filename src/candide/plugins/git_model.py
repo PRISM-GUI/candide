@@ -1,5 +1,6 @@
 """Pure parsing of git's machine-readable output: status, log and line diffs."""
 
+import dataclasses
 import difflib
 from dataclasses import dataclass
 
@@ -80,6 +81,23 @@ def parse_status(raw: str) -> GitStatus:
                 )
             )
     return GitStatus(branch, upstream, ahead, behind, files)
+
+
+def within(status: GitStatus, prefix: str) -> GitStatus:
+    """The changes under `prefix` (git's `rev-parse --show-prefix`, "sub/"), relative to it: a
+    workspace opened inside a repository sees its own paths."""
+    if not prefix:
+        return status
+    files = [
+        dataclasses.replace(
+            change,
+            path=change.path.removeprefix(prefix),
+            old_path=change.old_path.removeprefix(prefix),
+        )
+        for change in status.files
+        if change.path.startswith(prefix)
+    ]
+    return dataclasses.replace(status, files=files)
 
 
 def _kind(code: str, xy: str) -> str:
