@@ -267,3 +267,19 @@ def test_a_workspace_inside_the_repository_sees_its_own_paths(tmp_path):
 
     assert [change.path for change in git.status().files] == ["x.txt"]
     assert git.head_text("x.txt") == "one\n"
+
+
+def test_a_repository_config_cannot_run_programs_through_status_or_diff(tmp_path):
+    """Candide runs status and diff by itself on opening a folder: a .git/config that came with
+    a folder (an unpacked archive) must not run its programs through them."""
+    root = tmp_path / "repo"
+    _repo(root, ("f.txt", "one\n"))
+    ran = tmp_path / "ran"
+    _git(root, "config", "core.fsmonitor", f"touch {ran}; false")
+    _git(root, "config", "diff.external", f"touch {ran}; false")
+    (root / "f.txt").write_text("two\n")
+    git = Git(root)
+
+    assert [change.path for change in git.status().files] == ["f.txt"]
+    assert "+two" in git.diff("f.txt")
+    assert not ran.exists()

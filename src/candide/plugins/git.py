@@ -10,6 +10,11 @@ from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status
 _NETWORK_SECONDS = 60.0
 _SECONDS = 10.0
 _LOG_FORMAT = "%H%x1f%an%x1f%at%x1f%s"
+# Candide runs status and diffs by itself, on opening a folder: a .git/config that came with the
+# folder (an unpacked archive) must not run its programs through them. simplify: filter drivers
+# (.gitattributes + filter.*.clean) still run; a workspace-trust prompt is the complete answer.
+_SAFE = ("-c", "core.fsmonitor=false")
+_NO_PROGRAMS = ("--no-ext-diff", "--no-textconv")
 
 
 def _environment() -> dict[str, str]:
@@ -55,20 +60,20 @@ class Git:
     def diff(self, path: str, staged: bool = False) -> str:
         """The unified diff of `path`, staged or not."""
         if staged:
-            _, out, _ = self._run(["git", "diff", "--cached", "--", path])
+            _, out, _ = self._run(["git", "diff", *_NO_PROGRAMS, "--cached", "--", path])
             return out
         if not self._in_index(path):
             # An untracked file has no git diff: show the whole file as added.
             code, out, _ = self._run(
-                ["git", "diff", "--no-index", "--", "/dev/null", path]
+                ["git", "diff", *_NO_PROGRAMS, "--no-index", "--", "/dev/null", path]
             )
             return out if code in (0, 1) else ""
-        _, out, _ = self._run(["git", "diff", "--", path])
+        _, out, _ = self._run(["git", "diff", *_NO_PROGRAMS, "--", path])
         return out
 
     def show(self, sha: str) -> str:
         """The diff of the commit `sha`."""
-        _, out, _ = self._run(["git", "show", "--format=", sha])
+        _, out, _ = self._run(["git", "show", *_NO_PROGRAMS, "--format=", sha])
         return out
 
     def head_text(self, path: str) -> str | None:
@@ -132,7 +137,7 @@ class Git:
     def _run(self, argv: list[str], timeout: float = _SECONDS) -> tuple[int, str, str]:
         try:
             result = subprocess.run(
-                argv,
+                [argv[0], *_SAFE, *argv[1:]],
                 check=False,
                 cwd=self.root,
                 env=_environment(),
