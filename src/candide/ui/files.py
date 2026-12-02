@@ -1,5 +1,7 @@
 import pathlib
 
+from candide.ui.file_icons import FOLDER, icon_for
+
 
 class FileTree:
     """The workspace files as a PRISM TreeSource.
@@ -57,6 +59,9 @@ class FileTree:
 
     def has_children(self, node: int) -> bool:
         return bool(self._children.get(self._paths[node]))
+
+    def icon(self, node: int) -> str:
+        return icon_for(self._paths[node][-1]) if self.is_file(node) else FOLDER
 
     def path_of(self, node: int) -> str | None:
         parts = self._paths[node]
