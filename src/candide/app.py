@@ -29,7 +29,7 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.ui.files import FileTree
-from candide.ui.git_window import GitSide, git_of, tab_title
+from candide.ui.git_window import TRUST_QUESTION, GitSide, tab_title
 from candide.ui.meson_panel import (
     Items,
     OptionsTable,
@@ -156,7 +156,7 @@ class _Window(prism.Model):
             core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
         if prism.has_markdown and any(map(_is_markdown, core.workspace.files())):
             core.panels.add("preview", "Preview", self._build_preview, area="right")
-        self._git = GitSide(self, git_of(core.workspace.root))
+        self._git = GitSide(self, core.workspace.root)
         self._build_log = BuildLog()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
@@ -230,6 +230,7 @@ class _Window(prism.Model):
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
+                vb.popup(self.trust_popup, self._git.build_trust),
                 vb.dock(
                     self.layout,
                     self.core.panels.entries(),
@@ -1258,6 +1259,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         git_stage_all = prism.button("Stage all")
         git_rows_source = changes
         git_rows = prism.tree_field(changes)
+        trust_popup = prism.popup(modal=True)
+        trust_text = prism.label(TRUST_QUESTION)
+        trust_yes = prism.button("Trust")
+        trust_no = prism.button("Not now")
         problems = prism.document("")
         console_lines = prism.list_field([])
         console_input = prism.text_field("", placeholder="Python: core, run(\"command\")")

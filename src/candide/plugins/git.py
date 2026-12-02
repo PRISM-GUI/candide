@@ -5,6 +5,7 @@ import pathlib
 import shutil
 import subprocess
 
+from candide.core.trust import Trust
 from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
 
 _NETWORK_SECONDS = 60.0
@@ -26,6 +27,12 @@ def _environment() -> dict[str, str]:
         "GCM_INTERACTIVE": "never",
         "LC_ALL": "C",
     }
+
+
+def inside_repository(root: pathlib.Path) -> bool:
+    """Without running git, which would read the repository's own config."""
+    folder = pathlib.Path(root).resolve()
+    return any((path / ".git").exists() for path in (folder, *folder.parents))
 
 
 class Git:
@@ -206,7 +213,11 @@ class GitPlugin:
 
 
 def activate(core):
-    git = Git(core.workspace.root)
+    # simplify: a folder trusted after opening gets these commands at the next start.
+    root = core.workspace.root
+    if not inside_repository(root) or not Trust().trusts(root):
+        return None
+    git = Git(root)
     if not git.available():
         return None
     return GitPlugin(core, git).stop

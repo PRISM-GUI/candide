@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from candide.core.commands import Commands
+from candide.core.trust import Trust
 from candide.plugins.git import Git, activate
 
 
@@ -230,7 +231,14 @@ def test_a_folder_without_git_registers_nothing(tmp_path):
     assert core.commands.list() == []
 
 
-def test_a_repository_registers_the_git_commands(clones):
+def test_an_untrusted_repository_registers_no_git_command(clones):
+    core = _Core(clones["a"])
+    assert activate(core) is None
+    assert core.commands.list() == []
+
+
+def test_a_trusted_repository_registers_the_git_commands(clones):
+    Trust().trust(clones["a"])
     core = _Core(clones["a"])
     stop = activate(core)
     try:

@@ -9,13 +9,19 @@ import functools
 import pathlib
 import threading
 
-from candide.plugins.git import Git
+from candide.core.trust import Trust
+from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_model import line_changes
 from candide.ui.git_view import Row, branch_summary, change_rows, tree_letters
 
 _FETCH_SECONDS = 300.0
 _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
 DIFF = "diff:"
+TRUST_QUESTION = (
+    "Trust this folder? Git runs programs that a repository's own settings name. "
+    "Trust it only if you know where it came from."
+)
+_OFF = "Git is off: activate to trust this folder"
 
 
 def git_of(root) -> Git | None:
@@ -49,43 +55,67 @@ def _nothing() -> None:
 
 
 class GitSide:
-    """Held by the window, `w`: reads and sets its git_* fields, its tree and open documents."""
+    """Held by the window, `w`: reads and sets its git_* fields, its tree and open documents.
+    In a repository the user has not trusted yet, git never runs: the window asks first."""
 
-    def __init__(self, window, git: Git | None):
+    def __init__(self, window, root):
         self.w = window
-        self.git = git
+        self.root = root
+        self.repository = inside_repository(root)
+        self.git = git_of(root) if self.repository and Trust().trusts(root) else None
         self.diffs: dict[str, object] = {}  # diff tab key -> its read-only document
         self._heads: dict[str, str | None] = {}
         self._letters: dict[str, str] = {}
         self._rows: list[Row] = []
         self._bars_timer: threading.Timer | None = None
         self._stopped = threading.Event()
-        if git is None:
+        if not self.repository:
             return
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-git")
         window.core.panels.add("changes", "Changes", self.build_panel, area="right")
-        for button, action in (
-            (window.git_fetch, git.fetch),
-            (window.git_pull, git.pull),
-            (window.git_push, git.push),
-            (window.git_stage_all, git.stage_all),
+        for button, name in (
+            (window.git_fetch, "fetch"),
+            (window.git_pull, "pull"),
+            (window.git_push, "push"),
+            (window.git_stage_all, "stage_all"),
         ):
-            button.observe(lambda _clicks, action=action: self._act(action))
-        window.git_stage.observe(lambda _clicks: self._on_selected_file(git.stage))
-        window.git_unstage.observe(lambda _clicks: self._on_selected_file(git.unstage))
+            button.observe(lambda _clicks, name=name: self._act_named(name))
+        window.git_stage.observe(lambda _clicks: self._on_selected_file("stage"))
+        window.git_unstage.observe(lambda _clicks: self._on_selected_file("unstage"))
         window.git_commit.observe(lambda _clicks: self._commit())
+        window.trust_yes.observe(lambda _clicks: self._trusted())
+        window.trust_no.observe(lambda _clicks: setattr(window.trust_popup, "open", False))
 
     def start(self) -> None:
+        if self.git is not None:
+            threading.Thread(target=self._fetch_now_and_then, name="candide-fetch", daemon=True).start()
+            self.refresh()
+        elif self.repository:
+            self._rows = [Row(_OFF, None)]
+            self.w.git_rows_source.show([_OFF], [self._ask])
+            self._ask()
+
+    def build_trust(self, vb) -> None:
+        w = self.w
+        vb.vstack(lambda: (vb.widget(w.trust_text), vb.hstack(w.trust_yes, w.trust_no)))
+
+    def _ask(self) -> None:
+        self.w.trust_popup.open = True
+
+    def _trusted(self) -> None:
+        self.w.trust_popup.open = False
+        Trust().trust(self.root)
+        self.git = git_of(self.root)
         if self.git is None:
+            self.w.status.value = "git is not installed"
             return
-        threading.Thread(target=self._fetch_now_and_then, name="candide-fetch", daemon=True).start()
-        self.refresh()
+        self.start()
 
     def stop(self) -> None:
         self._stopped.set()
         if self._bars_timer is not None:
             self._bars_timer.cancel()
-        if self.git is not None:
+        if self.repository:
             self._worker.shutdown(wait=True, cancel_futures=True)
 
     def build_panel(self, vb) -> None:
@@ -156,6 +186,12 @@ class GitSide:
         for path in heads:
             self._show_bars(path)
 
+    def _act_named(self, name: str, *args, then=None) -> None:
+        if self.git is None:
+            self.w.status.value = "Trust this folder first"
+            return
+        self._act(getattr(self.git, name), *args, then=then)
+
     def _act(self, action, *args, then=None) -> None:
         self.w.status.value = "git…"
         self._submit(action, *args, then=functools.partial(self._acted, then=then))
@@ -170,20 +206,20 @@ class GitSide:
             then()
         self.refresh()
 
-    def _on_selected_file(self, action) -> None:
+    def _on_selected_file(self, name: str) -> None:
         index = self.w.git_rows.selected
         row = self._rows[index] if index is not None and 0 <= index < len(self._rows) else None
         if row is None or row.target is None or row.target[0] != "file":
             self.w.status.value = "Select a file in Changes first"
             return
-        self._act(action, row.target[1])
+        self._act_named(name, row.target[1])
 
     def _commit(self) -> None:
         message = self.w.git_message.value.strip()
         if not message:
             self.w.status.value = "Write a commit message first"
             return
-        self._act(self.git.commit, message, then=lambda: setattr(self.w.git_message, "value", ""))
+        self._act_named("commit", message, then=lambda: setattr(self.w.git_message, "value", ""))
 
     def _open_diff(self, target: tuple) -> None:
         if target[0] == "file":

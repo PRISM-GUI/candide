@@ -9,6 +9,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 
 
 def _git(root, *args):
@@ -32,6 +33,12 @@ def repo(tmp_path):
     return tmp_path
 
 
+@pytest.fixture
+def trusted(repo):
+    Trust().trust(repo)
+    return repo
+
+
 def _labels(window):
     source = window.git_rows_source
     return [source.label(index) for index in range(source.root_count())]
@@ -42,8 +49,8 @@ def _tree_label(window, path):
     return source.label(source.id_of(path))
 
 
-def test_the_window_shows_the_branch_the_letters_and_the_changes(repo):
-    window = build_window(open_workspace(repo))
+def test_the_window_shows_the_branch_the_letters_and_the_changes(trusted):
+    window = build_window(open_workspace(trusted))
     try:
         assert "changes" in [name for name, _title, _build in window.core.panels.entries()]
         with prism.headless(window, timeout=10) as app:
@@ -64,8 +71,8 @@ def test_no_repository_no_changes_panel(tmp_path):
         window.close()
 
 
-def test_a_change_row_opens_its_diff_in_a_tab(repo):
-    window = build_window(open_workspace(repo))
+def test_a_change_row_opens_its_diff_in_a_tab(trusted):
+    window = build_window(open_workspace(trusted))
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
@@ -80,8 +87,8 @@ def test_a_change_row_opens_its_diff_in_a_tab(repo):
         window.close()
 
 
-def test_stage_then_commit_empties_the_changes(repo):
-    window = build_window(open_workspace(repo))
+def test_stage_then_commit_empties_the_changes(trusted):
+    window = build_window(open_workspace(trusted))
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
@@ -96,8 +103,8 @@ def test_stage_then_commit_empties_the_changes(repo):
         window.close()
 
 
-def test_commit_without_a_message_says_so(repo):
-    window = build_window(open_workspace(repo))
+def test_commit_without_a_message_says_so(trusted):
+    window = build_window(open_workspace(trusted))
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value == "main", 5)
@@ -107,8 +114,8 @@ def test_commit_without_a_message_says_so(repo):
         window.close()
 
 
-def test_an_open_file_shows_its_changed_lines_and_follows_edits(repo):
-    window = build_window(open_workspace(repo))
+def test_an_open_file_shows_its_changed_lines_and_follows_edits(trusted):
+    window = build_window(open_workspace(trusted))
     try:
         with prism.headless(window, timeout=10) as app:
             window.open_file("a.py")
@@ -119,3 +126,48 @@ def test_an_open_file_shows_its_changed_lines_and_follows_edits(repo):
             app.wait_until(lambda: document.line_changes == [(2, 1, "added")], 5)
     finally:
         window.close()
+
+
+_OFF = "Git is off: activate to trust this folder"
+
+
+def test_an_untrusted_repository_asks_first_and_runs_no_git(repo):
+    window = build_window(open_workspace(repo))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.trust_popup.open, 5)
+            assert _labels(window) == [_OFF]
+            assert window.git_branch.value == ""
+            assert _tree_label(window, "a.py") == "a.py"
+            window.git_fetch.value += 1
+            app.wait_until(lambda: "Trust this folder first" in window.status.value, 5)
+    finally:
+        window.close()
+
+
+def test_trusting_the_folder_turns_git_on_and_is_remembered(repo):
+    window = build_window(open_workspace(repo))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.trust_popup.open, 5)
+            window.trust_yes.value += 1
+            app.wait_until(lambda: window.git_branch.value == "main", 5)
+            assert not window.trust_popup.open
+            assert "  M a.py" in _labels(window)
+    finally:
+        window.close()
+    assert Trust().trusts(repo)
+
+
+def test_not_now_keeps_git_off_and_the_changes_row_asks_again(repo):
+    window = build_window(open_workspace(repo))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.trust_popup.open, 5)
+            window.trust_no.value += 1
+            app.wait_until(lambda: not window.trust_popup.open, 5)
+            window.git_rows_source.activate(0)
+            app.wait_until(lambda: window.trust_popup.open, 5)
+    finally:
+        window.close()
+    assert not Trust().trusts(repo)
