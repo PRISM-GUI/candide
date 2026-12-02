@@ -1,0 +1,162 @@
+import importlib.metadata
+import json
+import shutil
+import time
+
+import pytest
+
+from candide.core.code_model import CodeModel
+from candide.core.commands import Commands
+from candide.core.core import Core
+from candide.core.documents import Documents
+from candide.core.facts import Facts
+from candide.core.languages import Language, Languages
+from candide.core.location import Location, Position, Range
+from candide.core.panels import Panels
+from candide.core.workspace import BuildFolder, Workspace
+from candide.plugins.cpp_lang import activate
+
+needs_clangd = pytest.mark.skipif(shutil.which("clangd") is None, reason="no clangd")
+
+BAD = "int main() { return undefined_name; }\n"
+NEEDS_FLAG = "int value = FROM_THE_BUILD;\n"
+DEFS = "int f() { return 1; }\nint g() { return f(); }\n"
+
+
+def _core(root, languages=None):
+    workspace = Workspace(root)
+    languages = languages or Languages.load_builtin()
+    documents = Documents(languages, workspace=workspace)
+    return Core(
+        workspace,
+        documents,
+        CodeModel(documents),
+        Facts(None),
+        Panels(),
+        Commands(),
+        languages,
+    )
+
+
+@pytest.fixture
+def core(tmp_path):
+    instance = _core(tmp_path)
+    teardown = activate(instance)
+    yield instance
+    teardown()
+
+
+def _wait(predicate, timeout: float = 30.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(0.1)
+    return None
+
+
+def _build_folder(root, name, define):
+    build = root / name
+    build.mkdir()
+    commands = [
+        {
+            "directory": str(build),
+            "file": str(root / "a.cpp"),
+            "arguments": ["c++", f"-D{define}", "-c", str(root / "a.cpp")],
+        }
+    ]
+    (build / "compile_commands.json").write_text(json.dumps(commands))
+    return BuildFolder(
+        path=build,
+        name=name,
+        compile_commands=build / "compile_commands.json",
+        python_paths=[],
+    )
+
+
+def test_cpp_files_and_headers_are_cpp():
+    languages = Languages.load_builtin()
+
+    for name in ("a.c", "a.cc", "a.cpp", "a.cxx", "a.h", "a.hh", "a.hpp"):
+        assert languages.for_path(name).name == "cpp", name
+
+
+def test_the_plugin_is_an_entry_point():
+    names = {
+        entry_point.name
+        for entry_point in importlib.metadata.entry_points(group="candide.plugins")
+    }
+
+    assert "cpp" in names
+
+
+@needs_clangd
+@pytest.mark.timeout(90)
+def test_opening_a_file_fills_diagnostic_facts(core, tmp_path):
+    (tmp_path / "a.cpp").write_text(BAD)
+
+    core.documents.open("a.cpp")
+
+    facts = _wait(lambda: core.facts.of("a.cpp", "diagnostic"))
+    assert facts, "no diagnostics"
+    assert facts[0].source == "lsp:cpp"
+    assert facts[0].data == {"severity": "error"}
+    assert "undefined_name" in facts[0].message
+
+
+@needs_clangd
+@pytest.mark.timeout(90)
+def test_definition_goes_through_the_code_model(core, tmp_path):
+    (tmp_path / "a.cpp").write_text(DEFS)
+    core.documents.open("a.cpp")
+    call = Location("a.cpp", Range(Position(1, 17), Position(1, 17)))
+
+    found = _wait(lambda: core.code_model.definition(call))
+
+    assert found, "no definition"
+    assert found[0].range.start.line == 0
+
+
+@needs_clangd
+@pytest.mark.timeout(90)
+def test_the_flags_come_from_the_active_build_folder(core, tmp_path):
+    (tmp_path / "a.cpp").write_text(NEEDS_FLAG)
+    core.documents.open("a.cpp")
+
+    def undeclared():
+        return [
+            fact
+            for fact in core.facts.of("a.cpp", "diagnostic")
+            if "FROM_THE_BUILD" in fact.message
+        ]
+
+    assert _wait(undeclared), "the name was known without the build's flags"
+
+    core.workspace.set_active_build(
+        _build_folder(tmp_path, "builddir", "FROM_THE_BUILD=1")
+    )
+
+    assert _wait(lambda: not undeclared()), "the build folder's flags were not used"
+
+
+def test_a_missing_clangd_is_one_status_line(tmp_path):
+    languages = Languages(
+        [Language("cpp", ["*.cpp"], "cpp", server=["no-such-clangd-here"])]
+    )
+    core = _core(tmp_path, languages)
+    statuses = []
+    core.set_status = statuses.append
+    teardown = activate(core)
+    try:
+        (tmp_path / "a.cpp").write_text(BAD)
+        core.documents.open("a.cpp")
+        core.documents.change("a.cpp", NEEDS_FLAG)
+
+        assert len(statuses) == 1
+        assert "no-such-clangd-here" in statuses[0]
+        assert core.code_model.definition(
+            Location("a.cpp", Range(Position(0, 0), Position(0, 0)))
+        ) == []
+    finally:
+        teardown()

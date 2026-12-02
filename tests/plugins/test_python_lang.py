@@ -167,7 +167,7 @@ class _FakeSession:
 
 
 def test_an_edit_is_forwarded_as_a_change(monkeypatch, tmp_path):
-    monkeypatch.setattr("candide.plugins.python_lang.LspSession", _FakeSession)
+    monkeypatch.setattr("candide.plugins.lsp_language.LspSession", _FakeSession)
     core = _core(tmp_path)
     teardown = activate(core)
     try:
