@@ -110,3 +110,15 @@ def test_the_summary_names_the_folder_and_its_machine_files():
     assert folder_summary(model) == "builddir  ·  native: gcc.ini, ccache.ini  ·  cross: arm.ini"
     assert folder_summary(MesonModel(folder=pathlib.Path("/p/b"))) == "b"
     assert folder_summary(None) == "No Meson build folder"
+
+
+def test_subproject_options_come_after_the_project_s_own():
+    table, _ = _table(
+        (
+            Option("fmt:tests", "user", "boolean", False),
+            Option("benchmarks", "user", "boolean", True),
+            Option("buildtype", "core", "combo", "debug", ("debug", "release")),
+        )
+    )
+
+    assert _rows(table, "Option") == ["benchmarks", "buildtype", "fmt:tests"]

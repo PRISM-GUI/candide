@@ -15,9 +15,10 @@ _SECTIONS = ("user", "core", "base", "compiler", "backend", "test", "directory")
 _BOOLEANS = ("true", "false")
 
 
-def _section_rank(option: Option) -> tuple[int, str, str]:
+def _section_rank(option: Option) -> tuple[bool, int, str, str]:
+    """Meson files a subproject's options ("fmt:tests") under "user" too: they go last."""
     rank = _SECTIONS.index(option.section) if option.section in _SECTIONS else len(_SECTIONS)
-    return rank, option.section, option.name
+    return ":" in option.name, rank, option.section, option.name
 
 
 def _accepts(option: Option, text: str) -> bool:
