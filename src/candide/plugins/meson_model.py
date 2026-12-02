@@ -38,6 +38,16 @@ class TestResult:
 
 
 @dataclass(frozen=True)
+class Option:
+    name: str
+    section: str        # "core", "base", "compiler", "directory", "user", "backend", "test", ...
+    type: str           # "boolean", "combo", "integer", "string", "array", "feature"
+    value: object       # bool, int, str, or a tuple of str for an array (never a list: frozen)
+    choices: tuple[str, ...] = ()   # combo and feature: the allowed values as strings; else ()
+    description: str = ""
+
+
+@dataclass(frozen=True)
 class MesonModel:
     folder: pathlib.Path
     targets: tuple[Target, ...] = ()
@@ -45,6 +55,7 @@ class MesonModel:
     native_files: tuple[str, ...] = ()
     cross_files: tuple[str, ...] = ()
     results: tuple[TestResult, ...] = ()
+    options: tuple[Option, ...] = ()
 
 
 def read_model(folder: pathlib.Path, read_text: ReadText) -> MesonModel:
@@ -58,6 +69,7 @@ def read_model(folder: pathlib.Path, read_text: ReadText) -> MesonModel:
         native_files=machines.get("native_file", ()),
         cross_files=machines.get("cross_file", ()),
         results=_results(read_text(folder / "meson-logs" / "testlog.json")),
+        options=tuple(_options(_json_list(read_text, info / "intro-buildoptions.json"))),
     )
 
 
@@ -74,6 +86,15 @@ def python_paths(model: MesonModel) -> list[pathlib.Path]:
             if path.name.endswith(_EXTENSION_SUFFIXES) and path.parent not in paths:
                 paths.append(path.parent)
     return paths
+
+
+def option_text(option: Option) -> str:
+    """The value as `meson configure -D` takes it."""
+    if isinstance(option.value, bool):
+        return "true" if option.value else "false"
+    if isinstance(option.value, tuple):
+        return ",".join(option.value)
+    return str(option.value)
 
 
 def _json_list(read_text: ReadText, path: pathlib.Path) -> list:
@@ -108,6 +129,28 @@ def _tests(items: list) -> list[Test]:
         for item in items
         if isinstance(item, dict) and "name" in item
     ]
+
+
+def _options(items: list) -> list[Option]:
+    return [
+        Option(
+            str(item["name"]),
+            str(item.get("section", "")),
+            str(item.get("type", "")),
+            _option_value(item.get("value")),
+            tuple(str(choice) for choice in item.get("choices", [])),
+            str(item.get("description", "")),
+        )
+        for item in items
+        if isinstance(item, dict) and "name" in item and item.get("machine") != "build"
+    ]
+
+
+def _option_value(value: object) -> object:
+    """A JSON value as the model keeps it: an array is a tuple of strings, the rest as is."""
+    if isinstance(value, list):
+        return tuple(str(entry) for entry in value)
+    return value
 
 
 def _machine_files(text: str | None) -> dict[str, tuple[str, ...]]:

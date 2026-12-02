@@ -93,6 +93,7 @@ class MesonPlugin:
             ("meson.test", self.test, True),
             ("meson.test_one", self.test_one, True),
             ("meson.reconfigure", self.reconfigure, True),
+            ("meson.configure", self.configure, True),
             ("meson.cancel", self.cancel, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
@@ -176,6 +177,11 @@ class MesonPlugin:
     def reconfigure(self) -> RunResult:
         """Run Meson again on the active folder (after a meson.build change)."""
         return self._on_active(lambda folder: [*meson_program(), "setup", "--reconfigure", str(folder)], False)
+
+    def configure(self, name: str, value: str) -> RunResult:
+        """Set option `name` of the active folder to `value` (as `meson configure -D` takes it)."""
+        argv = lambda folder: [*meson_program(), "configure", str(folder), f"-D{name}={value}"]
+        return self._on_active(argv, False)
 
     def _compile(self, targets: list[str]) -> RunResult:
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:

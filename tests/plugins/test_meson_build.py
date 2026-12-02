@@ -173,6 +173,29 @@ def test_a_build_target_and_a_reconfigure_run(project):
     assert core.commands.run("meson.reconfigure").exit_code == 0
 
 
+@needs_meson
+@pytest.mark.timeout(120)
+def test_configure_changes_an_option(project):
+    core = _core(project)
+    assert core.commands.run("meson.setup", name="build-debug").exit_code == 0
+    result = core.commands.run("meson.configure", name="b_ndebug", value="true")
+    assert result.exit_code == 0 and not result.cancelled
+    model = core.commands.run("meson.model")
+    (option,) = [candidate for candidate in model.options if candidate.name == "b_ndebug"]
+    assert option.type == "combo"
+    assert option.value == "true"
+    assert option.choices == ("true", "false", "if-release")
+
+
+@needs_meson
+@pytest.mark.timeout(120)
+def test_configure_refuses_an_unknown_option(project):
+    core = _core(project)
+    assert core.commands.run("meson.setup", name="build-debug").exit_code == 0
+    result = core.commands.run("meson.configure", name="no_such_option", value="true")
+    assert result.exit_code != 0
+
+
 class _BlockingRunner:
     """The first run waits until cancelled; later ones end at once."""
 

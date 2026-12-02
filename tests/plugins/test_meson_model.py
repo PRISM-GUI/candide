@@ -1,8 +1,17 @@
+import json
 import pathlib
 import shutil
 
 from candide.core.runner import LocalRunner
-from candide.plugins.meson_model import Target, Test, TestResult, python_paths, read_model
+from candide.plugins.meson_model import (
+    Option,
+    Target,
+    Test,
+    TestResult,
+    option_text,
+    python_paths,
+    read_model,
+)
 
 FIXTURE = pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project" / "builddir"
 
@@ -32,17 +41,66 @@ def test_results_come_from_the_test_log():
     )
 
 
+def test_options_come_from_the_introspection_file(tmp_path):
+    folder = tmp_path / "b"
+    shutil.copytree(FIXTURE, folder)
+    options = [
+        {"name": "b_lto", "value": False, "section": "base", "machine": "any",
+         "type": "boolean", "description": "Use -flto"},
+        {"name": "buildtype", "value": "debug", "section": "core", "machine": "any",
+         "type": "combo", "description": "Build type",
+         "choices": ["plain", "debug", "debugoptimized", "release", "minsize", "custom"]},
+        {"name": "backend_max_links", "value": 0, "section": "backend", "machine": "any",
+         "type": "integer", "description": "Maximum number of link processes to run in parallel."},
+        {"name": "prefix", "value": "/usr/local", "section": "directory", "machine": "any",
+         "type": "string", "description": "Preferred installation prefix."},
+        {"name": "cpp_args", "value": ["-O1", "-g"], "section": "compiler", "machine": "any",
+         "type": "array", "description": "Extra arguments passed to the C++ compiler."},
+        {"name": "docs", "value": "auto", "section": "user", "machine": "any",
+         "type": "feature", "description": "Build the documentation.",
+         "choices": ["enabled", "disabled", "auto"]},
+        {"name": "b_lto", "value": False, "section": "base", "machine": "build",
+         "type": "boolean", "description": "Use -flto"},
+        {"value": 1},
+    ]
+    (folder / "meson-info" / "intro-buildoptions.json").write_text(json.dumps(options), encoding="utf-8")
+    assert _model(folder).options == (
+        Option("b_lto", "base", "boolean", False, (), "Use -flto"),
+        Option("buildtype", "core", "combo", "debug",
+               ("plain", "debug", "debugoptimized", "release", "minsize", "custom"), "Build type"),
+        Option("backend_max_links", "backend", "integer", 0, (),
+               "Maximum number of link processes to run in parallel."),
+        Option("prefix", "directory", "string", "/usr/local", (), "Preferred installation prefix."),
+        Option("cpp_args", "compiler", "array", ("-O1", "-g"), (),
+               "Extra arguments passed to the C++ compiler."),
+        Option("docs", "user", "feature", "auto", ("enabled", "disabled", "auto"),
+               "Build the documentation."),
+    )
+
+
+def test_option_text_is_what_meson_configure_takes():
+    assert option_text(Option("b_lto", "base", "boolean", True)) == "true"
+    assert option_text(Option("b_lto", "base", "boolean", False)) == "false"
+    assert option_text(Option("cpp_args", "compiler", "array", ("-O1", "-g"))) == "-O1,-g"
+    assert option_text(Option("backend_max_links", "backend", "integer", 0)) == "0"
+    assert option_text(Option("buildtype", "core", "combo", "debug")) == "debug"
+
+
 def test_an_unfinished_folder_gives_an_empty_model(tmp_path):
     empty = _model(tmp_path)
-    assert (empty.targets, empty.tests, empty.native_files, empty.results) == ((), (), (), ())
+    assert (empty.targets, empty.tests, empty.native_files, empty.results, empty.options) == (
+        (), (), (), (), (),
+    )
 
     partial = tmp_path / "partial"
     shutil.copytree(FIXTURE, partial)
     (partial / "meson-info" / "intro-targets.json").write_text('[{"name": "a"', encoding="utf-8")
+    (partial / "meson-info" / "intro-buildoptions.json").write_text('[{"name": "a"', encoding="utf-8")
     (partial / "meson-private" / "cmd_line.txt").write_text("[properties]\nnative_file = ['/x", encoding="utf-8")
     (partial / "meson-logs" / "testlog.json").write_text("{broken\n", encoding="utf-8")
     model = _model(partial)
     assert model.targets == ()
+    assert model.options == ()
     assert model.native_files == ()
     assert model.results == ()
     assert model.tests  # the readable files still count
