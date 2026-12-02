@@ -38,7 +38,7 @@ def _by_path(status):
 def clones(tmp_path):
     """A bare remote and two clones of it, a and b, each with an initial commit."""
     remote = tmp_path / "remote.git"
-    _git(tmp_path, "init", "--bare", str(remote))
+    _git(tmp_path, "init", "--bare", "-b", "main", str(remote))
     _repo(tmp_path / "seed", ("f.txt", "one\ntwo\n"))
     _git(tmp_path / "seed", "remote", "add", "origin", str(remote))
     _git(tmp_path / "seed", "push", "-u", "origin", "main")
@@ -112,7 +112,7 @@ def test_incoming_after_fetch_and_pull(clones):
 
 def test_push_without_an_upstream_sets_it(tmp_path):
     remote = tmp_path / "remote.git"
-    _git(tmp_path, "init", "--bare", str(remote))
+    _git(tmp_path, "init", "--bare", "-b", "main", str(remote))
     root = tmp_path / "repo"
     _repo(root, ("f.txt", "one\n"))
     _git(root, "remote", "add", "origin", str(remote))
