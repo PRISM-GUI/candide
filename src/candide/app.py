@@ -29,6 +29,7 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.ui.files import FileTree
+from candide.ui.git_window import GitSide, git_of, tab_title
 from candide.ui.meson_panel import (
     Items,
     OptionsTable,
@@ -53,7 +54,7 @@ from candide.ui.symbols import (
 _LOGGER = logging.getLogger(__name__)
 _PREVIEW_HINT = "*Open a Markdown file to see it rendered here.*"
 _PREVIEW_HINT_TEXT = "Open a Markdown file to see it rendered here."
-_LAYOUT_VERSION = 4  # 4: the Preview and Meson panels on the right
+_LAYOUT_VERSION = 5  # 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
 
@@ -155,6 +156,7 @@ class _Window(prism.Model):
             core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
         if prism.has_markdown and any(map(_is_markdown, core.workspace.files())):
             core.panels.add("preview", "Preview", self._build_preview, area="right")
+        self._git = GitSide(self, git_of(core.workspace.root))
         self._build_log = BuildLog()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
@@ -198,6 +200,7 @@ class _Window(prism.Model):
         self.quick_query.on_key(self._quick_key)
         self.quick_results.observe_selected(self._quick_selected)
         self._refresh_status()
+        self._git.start()
         self._reopen_saved_files()
         if initial is not None:
             self._open(str(initial))
@@ -232,11 +235,13 @@ class _Window(prism.Model):
                     self.core.panels.entries(),
                     documents=self.open_files,
                     document=self._build_document,
-                    title=lambda path: pathlib.PurePosixPath(path).name,
+                    title=tab_title,
                     start=(_START, "Start", self._build_start),
                     current=self.current_file,
                 ),
-                vb.status_bar(lambda: (vb.widget(self.status), vb.widget(self.server))),
+                vb.status_bar(
+                    lambda: (vb.widget(self.status), vb.widget(self.git_branch), vb.widget(self.server))
+                ),
             )
         )
 
@@ -607,6 +612,7 @@ class _Window(prism.Model):
             self._runner.shutdown(wait=True, cancel_futures=True)
             self._searcher.shutdown(wait=True, cancel_futures=True)
             self._close_console()
+            self._git.stop()
             self.core.close()
 
     def _build_build_panel(self, vb):
@@ -873,6 +879,9 @@ class _Window(prism.Model):
         vb.tree(self.files, detail=False)
 
     def _build_document(self, vb, path: str) -> None:
+        if path in self._git.diffs:
+            vb.text_view(self._git.diffs[path])
+            return
         document = self._documents.get(path)
         if document is not None:
             vb.code_editor(document)
@@ -1025,6 +1034,7 @@ class _Window(prism.Model):
         )
         self._documents[path] = source
         self._refresh_marks(path)
+        self._git.opened(path)
         return source
 
     def _reload(self, path: str, text: str) -> None:
@@ -1040,13 +1050,17 @@ class _Window(prism.Model):
             self._open(path)
 
     def _current_changed(self, path: str) -> None:
-        self._path = path or None
+        self._path = path if path in self._documents else None  # a diff tab is no file
         self._refresh_status()
         self._refresh_problems()
         self._preview_current()
 
     def _tab_removed(self, _index: int) -> None:
         names = set(self.open_files.to_list())
+        diffs = self._git.diffs
+        for key in [key for key in diffs if key not in names]:
+            del diffs[key]
+        names -= diffs.keys()
         gone = self._open_paths - names
         self._open_paths = names
         kept = gone & self._modified
@@ -1062,6 +1076,7 @@ class _Window(prism.Model):
 
     def _edited(self, path: str) -> None:
         self._lsp.forget()
+        self._git.edited(path)
         if path == self._path:
             # simplify: rendered on each change; cmark parses a README in well under a
             # millisecond. Debounce if a long document makes typing lag.
@@ -1090,6 +1105,7 @@ class _Window(prism.Model):
     def _apply_workspace_change(self) -> None:
         self.tree_source.set_files(self.core.workspace.files())
         self.files.refresh()
+        self._git.refresh()
 
     def _facts_changed(self, path: str) -> None:
         self.facts_events.send(path)
@@ -1177,7 +1193,7 @@ _BUILD_COMMANDS = {"Build": "meson.build", "Test": "meson.test", "Reconfigure": 
 
 def build_window(core: Core, initial=None) -> prism.Model:
     source = FileTree(core.workspace.root, core.workspace.files())
-    options, targets, tests = OptionsTable(), Items(), Items()
+    options, targets, tests, changes = OptionsTable(), Items(), Items(), Items()
 
     class Window(_Window):
         layout = prism.dock_layout(prism.dock_split())
@@ -1231,6 +1247,17 @@ def build_window(core: Core, initial=None) -> prism.Model:
         quick_results = prism.list_field([])
         status = prism.label("")
         server = prism.label("")
+        git_branch = prism.label("")
+        git_message = prism.text_field("", placeholder="Commit message")
+        git_commit = prism.button("Commit")
+        git_pull = prism.button("Pull")
+        git_push = prism.button("Push")
+        git_fetch = prism.button("Fetch")
+        git_stage = prism.button("Stage")
+        git_unstage = prism.button("Unstage")
+        git_stage_all = prism.button("Stage all")
+        git_rows_source = changes
+        git_rows = prism.tree_field(changes)
         problems = prism.document("")
         console_lines = prism.list_field([])
         console_input = prism.text_field("", placeholder="Python: core, run(\"command\")")
