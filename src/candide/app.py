@@ -521,8 +521,13 @@ class _Window(prism.Model):
         self._open(target.path)
         opened = self.core.documents.get(target.path)
         if opened is not None:
-            caret = byte_position(opened.text, target.range.start)
-            self._documents[opened.path].set_caret(*caret)
+            self._select(opened.path, opened.text, target.range)
+
+    def _select(self, path: str, text: str, span) -> None:
+        # From the end back to the start: the name shows selected, the caret sits at its start.
+        document = self._documents[path]
+        document.set_caret(*byte_position(text, span.end))
+        document.set_caret(*byte_position(text, span.start), extend=True)
 
     def _go_back(self) -> None:
         here = self._caret_location()

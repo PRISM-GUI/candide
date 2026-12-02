@@ -1047,6 +1047,26 @@ def test_f12_opens_the_definition_and_moves_the_caret(tmp_path, monkeypatch):
         window.close()
 
 
+def test_f12_selects_the_name_it_lands_on(tmp_path, monkeypatch):
+    from candide.core.location import Location, Position, Range
+
+    target = Location("b.py", Range(Position(1, 0), Position(1, 6)))
+    server = _FakeServer(definition=[target])
+    window = _window_with_server(
+        tmp_path, monkeypatch, server, {"a.py": "x = 1\n", "b.py": "y = 2\nhelper = 3\n"}
+    )
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.press_keys(["F12"])
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            app.wait_until(lambda: window._documents["b.py"].caret == (1, 0), 5)
+            assert window._documents["b.py"].selection == ((1, 0), (1, 6))
+    finally:
+        window.close()
+
+
 def test_a_definition_outside_the_workspace_is_named_in_the_status(
     tmp_path, monkeypatch
 ):
