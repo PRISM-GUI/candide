@@ -135,4 +135,14 @@ def _persist_dir(root: pathlib.Path) -> pathlib.Path | None:
         if (candidate / name).is_symlink():
             _LOGGER.warning("not persisting: %s is a symlink", candidate / name)
             return None
+    _ignore_in_git(candidate)
     return candidate
+
+
+def _ignore_in_git(folder: pathlib.Path) -> None:
+    """Candide's own files never show as changes; one the project wrote stays."""
+    try:
+        with open(folder / ".gitignore", "x", encoding="utf-8") as file:  # x: never over a link
+            file.write("*\n")
+    except FileExistsError:
+        pass

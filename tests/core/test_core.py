@@ -172,3 +172,22 @@ def test_default_layout_keeps_the_centre_for_the_documents(monkeypatch):
             {"group": ["problems"]},
         ],
     }
+
+
+def test_the_candide_folder_ignores_itself_in_git(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    try:
+        assert (tmp_path / ".candide" / ".gitignore").read_text() == "*\n"
+    finally:
+        core.close()
+
+
+def test_a_gitignore_already_in_the_candide_folder_is_kept(tmp_path):
+    (tmp_path / ".candide").mkdir()
+    (tmp_path / ".candide" / ".gitignore").write_text("facts.duckdb\n")
+    core = open_workspace(tmp_path)
+    try:
+        assert (tmp_path / ".candide" / ".gitignore").read_text() == "facts.duckdb\n"
+    finally:
+        core.close()
