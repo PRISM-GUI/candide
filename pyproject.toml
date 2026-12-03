@@ -45,6 +45,9 @@ Repository = "https://github.com/PRISM-GUI/candide"
 path = "src/candide/__init__.py"
 
 [tool.pytest.ini_options]
+markers = [
+  "syntax: keeps PRISM's own has_syntax answer, so the test can download and color with KDE definitions",
+]
 filterwarnings = [
   # pygls 2.1.1 calls asyncio.iscoroutinefunction, deprecated in Python 3.15.
   "ignore:.*iscoroutinefunction.*:DeprecationWarning:pygls.*",

@@ -19,6 +19,8 @@ from candide.core.documents import NotTextError
 from candide.core.edits import apply_edits, changed_span
 from candide.core.location import utf16_to_byte
 from candide.core.panels import shown
+from candide.core.syntax_download import DownloadError, download
+from candide.core.trust import user_settings
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
 from candide.ui.build_log import BuildLog
 from candide.ui.clipboard import copy_text
@@ -81,7 +83,17 @@ def highlight_of(core: Core, path: str) -> str:
     language = core.languages.for_path(path)
     if language is not None and language.highlight:
         return language.highlight
+    if prism.has_syntax and (name := prism.syntax_for(pathlib.PurePath(path).name)):
+        return name
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
+
+
+def _syntax_folder() -> pathlib.Path:
+    return user_settings() / "syntax"
+
+
+def _has_definitions(folder: pathlib.Path) -> bool:
+    return any(folder.glob("*.xml"))
 
 
 _SIDES = ("left", "right", "top", "bottom")
@@ -161,6 +173,9 @@ class _Window(prism.Model):
         )
         self._runner = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="candide-command"
+        )
+        self._syntax = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="candide-syntax"
         )
         self._reloading: str | None = None
         self._closed = False
@@ -260,6 +275,7 @@ class _Window(prism.Model):
         self.quick_results.observe_selected(self._quick_selected)
         self._refresh_status()
         self._git.start()
+        self._start_syntax()
         self._reopen_saved_files()
         if initial is not None:
             self._open(str(initial))
@@ -357,6 +373,10 @@ class _Window(prism.Model):
             "window.go_to_definition": (
                 self._go_to_definition,
                 "Goes to the definition of the symbol at the caret.",
+            ),
+            "window.update_syntax": (
+                self._update_syntax,
+                "Downloads the newest KDE syntax definitions and colors with them.",
             ),
         }
         for name, (action, doc) in posted.items():
@@ -698,6 +718,8 @@ class _Window(prism.Model):
             # A running command still uses the core: it ends first; queued ones never start.
             self._runner.shutdown(wait=True, cancel_futures=True)
             self._searcher.shutdown(wait=True, cancel_futures=True)
+            # A download in progress is left to finish: it writes only whole files.
+            self._syntax.shutdown(wait=False, cancel_futures=True)
             self._close_console()
             self._git.stop()
             self.core.close()
@@ -1535,6 +1557,45 @@ class _Window(prism.Model):
         if document is not None:
             facts = self.core.facts.of(path, "diagnostic")
             document.set_marks(marks_of(document.text, facts))
+
+    def _start_syntax(self) -> None:
+        if not prism.has_syntax:
+            return
+        folder = _syntax_folder()
+        if _has_definitions(folder):
+            self._syntax_ready(folder)
+        else:
+            self._update_syntax()
+
+    def _update_syntax(self) -> None:
+        if not prism.has_syntax:
+            return
+        folder = _syntax_folder()
+        self.status.value = "Downloading syntax definitions\u2026"
+        self._syntax.submit(download, folder).add_done_callback(
+            lambda future: self._post(lambda: self._syntax_downloaded(folder, future))
+        )
+
+    def _syntax_downloaded(self, folder: pathlib.Path, future) -> None:
+        try:
+            future.result()
+        except DownloadError as error:
+            _LOGGER.warning("syntax definitions not downloaded: %s", error)
+        self._syntax_ready(folder)
+
+    def _syntax_ready(self, folder: pathlib.Path) -> None:
+        if _has_definitions(folder):
+            prism.syntax_folder(folder)
+        self._reapply_languages()
+        count = len(prism.syntax_names())
+        if count:
+            self.status.value = f"{count} syntax definitions"
+        else:
+            self.status.value = "Syntax definitions: offline (built-in highlighting)"
+
+    def _reapply_languages(self) -> None:
+        for path, document in self._documents.items():
+            document.set_language(highlight_of(self.core, path))
 
     def _server_status(self, message: str) -> None:
         self.status_events.send(message)

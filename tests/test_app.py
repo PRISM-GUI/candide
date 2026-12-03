@@ -2610,3 +2610,56 @@ def test_editor_menu_paste_inserts_the_clipboard_at_the_caret(tmp_path):
             assert window._documents["a.py"].text == "x = 91\n"
     finally:
         window.close()
+
+
+TOY_DEFINITION = b"""<?xml version="1.0" encoding="UTF-8"?>
+<language name="Toy" section="Sources" extensions="*.toy" version="1" priority="0">
+  <highlighting>
+    <itemDatas>
+      <itemData name="Normal" defStyleNum="dsNormal"/>
+      <itemData name="Keyword" defStyleNum="dsKeyword"/>
+    </itemDatas>
+    <list name="kw"><item>kw</item></list>
+    <contexts>
+      <context name="Normal" attribute="Normal">
+        <keyword attribute="Keyword" String="kw"/>
+      </context>
+    </contexts>
+  </highlighting>
+</language>
+"""
+TOY_INDEX = b"""<?xml version="1.0" encoding="UTF-8"?>
+<language-definitions>
+  <Definition name="Toy" url="https://kate-editor.org/syntax/toy.xml" version="1"/>
+</language-definitions>
+"""
+
+
+@pytest.mark.syntax
+def test_kde_definitions_download_in_the_background_and_color_open_editors(tmp_path, monkeypatch):
+    from candide.core import syntax_download
+    from candide.core.trust import user_settings
+
+    if not prism.has_syntax:
+        pytest.skip("built without prism-syntax")
+    site = {
+        syntax_download.INDEX_URL: TOY_INDEX,
+        "https://kate-editor.org/syntax/toy.xml": TOY_DEFINITION,
+    }
+
+    def fake_fetch(url):
+        if url not in site:
+            raise syntax_download.DownloadError(f"offline: {url}")
+        return site[url]
+
+    monkeypatch.setattr(syntax_download, "fetch_url", fake_fetch)
+    (tmp_path / "a.toy").write_text("kw other\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path), initial="a.toy")
+    try:
+        assert window.current_language == ""
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.status.value == "1 syntax definitions", 5)
+        assert window.current_language == "Toy"
+        assert (user_settings() / "syntax" / "toy.xml").exists()
+    finally:
+        window.close()

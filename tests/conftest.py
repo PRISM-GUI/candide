@@ -11,6 +11,18 @@ def _own_user_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("CANDIDE_CONFIG_DIR", str(tmp_path_factory.mktemp("user-settings")))
 
 
+@pytest.fixture(autouse=True)
+def _no_kde_syntax(request, monkeypatch):
+    """Without the `syntax` marker the window sees a PRISM with no KDE definitions, so no test
+    starts a download; a test with the marker keeps PRISM's own answer."""
+    try:
+        import prism
+    except ImportError:
+        return
+    if request.node.get_closest_marker("syntax") is None:
+        monkeypatch.setattr(prism, "has_syntax", False)
+
+
 def write_fake_meson(tmp_path, monkeypatch):
     """A `meson` that logs its arguments, prints canned output, and for an update copies the
     wrap file from `after/`; the meson plugin runs it instead of the real one."""
