@@ -229,3 +229,21 @@ def test_wrap_redownload_purges_then_downloads(project):
         ["subprojects", "purge", "--confirm", "zlib"],
         ["subprojects", "download", "zlib"],
     ]
+
+
+def test_a_later_update_keeps_what_an_earlier_one_dropped(project):
+    (project.root / "subprojects" / "zlib.wrap").write_text(
+        "[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.0\ndiff_files = a.diff\n"
+    )
+    (project.root / "subprojects" / "foo.wrap").write_text(
+        "[wrap-git]\ndirectory = foo\nurl = https://x/foo\nrevision = main\n"
+    )
+    project.fake.after.mkdir()
+    (project.fake.after / "zlib.wrap").write_text("[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.3.1\n")
+    _activate(project)
+    project.core.commands.run("meson.wrap_update", name="zlib")
+    project.core.commands.run("meson.wrap_update", name="foo")  # loses nothing
+
+    assert project.core.commands.run("meson.wrap_lost") == {"zlib": {"wrap-file": {"diff_files": "a.diff"}}}
+    assert project.core.commands.run("meson.wrap_restore", name="zlib") is True
+    assert project.core.commands.run("meson.wrap_lost") == {}

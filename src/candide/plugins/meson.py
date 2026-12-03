@@ -86,7 +86,9 @@ class MesonPlugin:
         self._core = core
         self._build = MesonBuild(core.workspace.root, core.runner.read_text)
         self._jobs = Jobs(core.runner, core.output)
-        self.lost_wrap_keys: dict[str, dict[str, str]] = {}
+        # Wrap name -> section -> key -> value an update dropped, until restored: kept across
+        # updates, or updating another wrap would silently forget them.
+        self.lost_wrap_keys: dict[str, dict[str, dict[str, str]]] = {}
         core.workspace.build_systems.append(self._build)
         self._activate(self._saved_choice())
         for name, function, mutating in (
@@ -107,6 +109,7 @@ class MesonPlugin:
             ("meson.wrap_status", self.wrap_status, False),
             ("meson.wrap_update", self.wrap_update, True),
             ("meson.wrap_restore", self.wrap_restore, True),
+            ("meson.wrap_lost", self.wrap_lost, False),
             ("meson.wrap_search", self.wrap_search, False),
             ("meson.wrap_install", self.wrap_install, True),
             ("meson.wrap_redownload", self.wrap_redownload, True),
@@ -206,8 +209,8 @@ class MesonPlugin:
         """Which wraps are out of date, from `meson wrap status`."""
         return parse_wrap_status("\n".join(self._wrap_command(["wrap", "status"]).lines))
 
-    def wrap_update(self, name: str | None = None) -> dict[str, dict[str, str]]:
-        """Update one wrap (or all of them); the keys an update drops are kept, by name."""
+    def wrap_update(self, name: str | None = None) -> dict[str, dict[str, dict[str, str]]]:
+        """Update one wrap (or all of them); the keys this update dropped, by wrap (also kept)."""
         root = self._core.workspace.root
         wraps = read_wraps(root)
         if name is not None:
@@ -223,8 +226,12 @@ class MesonPlugin:
             dropped = lost_keys(before, after)
             if dropped:
                 lost[wrap.name] = dropped
-        self.lost_wrap_keys = lost
+        self.lost_wrap_keys.update(lost)
         return lost
+
+    def wrap_lost(self) -> dict[str, dict[str, dict[str, str]]]:
+        """The keys updates dropped and nobody restored yet, by wrap."""
+        return dict(self.lost_wrap_keys)
 
     def wrap_restore(self, name: str) -> bool:
         """Write the keys an update dropped back into the wrap file; True if any were kept."""
