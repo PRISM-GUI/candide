@@ -1820,56 +1820,34 @@ def test_a_refused_rename_says_why_and_changes_nothing(tmp_path, monkeypatch):
         window.close()
 
 
-def _active_tab(layout, name):
-    """Whether panel `name` is the shown tab of its group in a dock layout (nested dicts)."""
-    panels = layout.get("panels", [])
-    if name in panels:
-        return panels.index(name) == layout.get("active", 0)
-    return any(_active_tab(part, name) for part in layout.get("parts", []))
-
-
 @pytest.mark.skipif(not prism.has_markdown, reason="PRISM built without Markdown")
-def test_a_markdown_file_shows_rendered_in_the_preview_and_follows_edits(tmp_path):
+def test_a_markdown_file_shows_rendered_beside_its_editor_and_follows_edits(tmp_path):
     (tmp_path / "README.md").write_text("# Title\n\nSome *text*\n", encoding="utf-8")
-    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     window = build_window(open_workspace(tmp_path))
     try:
         with prism.headless(window, timeout=10) as app:
             window.open_file("README.md")
-            app.wait_until(lambda: window.preview.text.startswith("Title"), 5)
-            assert "#" not in window.preview.text
-            assert _active_tab(window.layout.value, "preview")
+            app.wait_until(lambda: window.current_path == "README.md", 5)
+            assert window.rendered("README.md").text.startswith("Title")
+            assert "#" not in window.rendered("README.md").text
             window._documents["README.md"].set_text("# Other\n")
-            app.wait_until(lambda: window.preview.text.startswith("Other"), 5)
-            window.open_file("a.py")
-            app.wait_until(lambda: window.current_path == "a.py", 5)
-            assert window.preview.text.startswith("Other")  # still open: still previewed
-            assert _holds(window.layout.value, "preview")
+            app.wait_until(lambda: window.rendered("README.md").text.startswith("Other"), 5)
+        assert prism._texts(window).count("Preview") == 1  # the button in the editor's corner
+        assert "Other" in prism._texts(window)  # the heading rendered beside "# Other"
     finally:
         window.close()
 
 
-def _holds(layout, name):
-    return name in layout.get("panels", []) or any(_holds(part, name) for part in layout.get("parts", []))
-
-
-@pytest.mark.skipif(not prism.has_markdown, reason="PRISM built without Markdown")
-def test_the_preview_shows_only_while_a_markdown_file_is_open(tmp_path):
+def test_there_is_no_separate_preview_panel_and_code_has_no_preview_button(tmp_path):
     (tmp_path / "README.md").write_text("# Title\n", encoding="utf-8")
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     window = build_window(open_workspace(tmp_path))
     try:
+        assert "preview" not in {name for name, _title, _build in window.core.panels.entries()}
         with prism.headless(window, timeout=10) as app:
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            app.wait_until(lambda: "preview" in window.layout.closed, 5)
-            assert not _holds(window.layout.value, "preview")
-            window.open_file("README.md")
-            app.wait_until(lambda: _active_tab(window.layout.value, "preview"), 5)
-            assert "preview" not in window.layout.closed
-            window.open_files.erase(window.open_files.to_list().index("README.md"))
-            app.wait_until(lambda: "preview" in window.layout.closed, 5)
-            assert not _holds(window.layout.value, "preview")
+        assert "Preview" not in prism._texts(window)
     finally:
         window.close()
 
