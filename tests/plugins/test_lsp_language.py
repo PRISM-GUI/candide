@@ -29,6 +29,20 @@ def _core(tmp_path):
     )
 
 
+@pytest.fixture
+def started():
+    """Makes an LspLanguage and stops it after the test: its format worker must not outlive it."""
+    languages = []
+
+    def start(core, spec):
+        languages.append(LspLanguage(core, spec))
+        return languages[-1]
+
+    yield start
+    for language in languages:
+        language.stop()
+
+
 def _write_script(tmp_path, body):
     script = tmp_path / "formatter.py"
     script.write_text(body, encoding="utf-8")
@@ -55,7 +69,7 @@ def test_format_edits_end_of_a_trailing_newline():
     assert edit.range == Range(Position(0, 0), Position(1, 0))
 
 
-def test_formatter_runs_on_the_open_text(tmp_path):
+def test_formatter_runs_on_the_open_text(tmp_path, started):
     core = _core(tmp_path)
     script = _write_script(
         tmp_path,
@@ -64,7 +78,7 @@ def test_formatter_runs_on_the_open_text(tmp_path):
         "pathlib.Path(sys.argv[0]).with_name('argv.txt').write_text(sys.argv[1], encoding='utf-8')\n"
         "sys.stdout.buffer.write(data.upper().encode('utf-8'))\n",
     )
-    language = LspLanguage(
+    language = started(
         core,
         Spec(
             language="python",
@@ -82,13 +96,13 @@ def test_formatter_runs_on_the_open_text(tmp_path):
     assert (tmp_path / "argv.txt").read_text(encoding="utf-8") == "a.py"
 
 
-def test_failing_formatter_raises_with_its_stderr(tmp_path):
+def test_failing_formatter_raises_with_its_stderr(tmp_path, started):
     core = _core(tmp_path)
     script = _write_script(
         tmp_path,
         "import sys\nprint('boom: not a python file', file=sys.stderr)\nsys.exit(1)\n",
     )
-    language = LspLanguage(
+    language = started(
         core,
         Spec(
             language="python",
@@ -102,16 +116,16 @@ def test_failing_formatter_raises_with_its_stderr(tmp_path):
         language.formatting_async("a.py", 4, True).result(5)
 
 
-def test_formatting_without_a_session_answers_empty(tmp_path):
+def test_formatting_without_a_session_answers_empty(tmp_path, started):
     core = _core(tmp_path)
-    language = LspLanguage(core, Spec(language="python", server=["no-such-server"]))
+    language = started(core, Spec(language="python", server=["no-such-server"]))
 
     assert language.formatting_async("a.py", 4, True).result(5) == []
 
 
-def test_formatter_not_on_the_path_uses_the_session(tmp_path):
+def test_formatter_not_on_the_path_uses_the_session(tmp_path, started):
     core = _core(tmp_path)
-    language = LspLanguage(
+    language = started(
         core,
         Spec(
             language="python",
