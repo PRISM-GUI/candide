@@ -18,6 +18,7 @@ dependencies = [
   "pydantic>=2",
   "pygls>=2",
   "lsprotocol",
+  "attrs",  # the LSP converter hook reads a field type from lsprotocol's attrs classes
   "basedpyright",
   "mcp>=2",
   "ipython>=9",
