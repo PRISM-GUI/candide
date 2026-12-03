@@ -139,7 +139,28 @@ def _saved_places(payload: dict) -> dict:
         "closed": _valid_names(payload.get("closed")),
         "floating": _valid_names(payload.get("floating")),
         "auto_open": auto_open if isinstance(auto_open, str) else "",
+        "places": _valid_places(payload.get("places")),
     }
+
+
+_PLACE_NUMBERS = ("x", "y", "width", "height")
+
+
+def _valid_places(entries) -> list[dict]:
+    """The floating panels' cards of a saved layout that make sense; the rest are dropped."""
+    if not isinstance(entries, list):
+        return []
+    return [
+        entry
+        for entry in entries
+        if isinstance(entry, dict)
+        and isinstance(entry.get("name"), str)
+        and all(_is_number(entry.get(key, 0)) for key in _PLACE_NUMBERS)
+    ]
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def _panel_names(node) -> list[str]:
@@ -1452,6 +1473,7 @@ class _Window(prism.Model):
                         "closed": self.layout.closed,
                         "floating": self.layout.floating,
                         "auto_open": self.layout.auto_open,
+                        "places": self.layout.places,
                     },
                     file,
                 )
@@ -1496,6 +1518,9 @@ class _Window(prism.Model):
             lambda block, byte, name=path: self._hover(name, block, byte),
             markdown=True,
         )
+        source.set_gutter_hover(
+            lambda block, name=path: self._gutter_hover(name, block), markdown=True
+        )
         source.observe_follow(
             lambda at, name=path: self._post(lambda: self._followed(name, at))
         )
@@ -1518,9 +1543,10 @@ class _Window(prism.Model):
         warnings = diagnostic_rows(self.core.facts.of(name, "diagnostic"))
         server = self._lsp.hover(name, document, block, byte)
         return hover_text(warnings, block, column, server)
-        source.set_gutter_hover(
-            lambda block, name=path: self._gutter_hover(name, block), markdown=True
-        )
+
+    def _gutter_hover(self, name: str, block: int) -> str | None:
+        warnings = diagnostic_rows(self.core.facts.of(name, "diagnostic"))
+        return line_text(warnings, block)
 
     def _reload(self, path: str, text: str) -> None:
         self._reloading = path
@@ -1544,10 +1570,6 @@ class _Window(prism.Model):
         diffs = self._git.diffs
         for key in [key for key in diffs if key not in names]:
             del diffs[key]
-    def _gutter_hover(self, name: str, block: int) -> str | None:
-        warnings = diagnostic_rows(self.core.facts.of(name, "diagnostic"))
-        return line_text(warnings, block)
-
         names -= diffs.keys()
         gone = self._open_paths - names
         self._open_paths = names

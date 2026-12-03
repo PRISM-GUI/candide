@@ -151,6 +151,56 @@ def test_the_layout_is_saved_and_restored(tmp_path):
         restored.close()
 
 
+def test_floating_panel_places_are_saved_and_restored(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    place = {"name": "problems", "x": 50.0, "y": 60.0, "width": 400.0, "height": 300.0}
+    window.layout.floating = ["problems"]
+    window.layout.places = [place]
+    window.close()
+
+    restored = build_window(open_workspace(tmp_path))
+    try:
+        assert restored.layout.places == [place]
+    finally:
+        restored.close()
+
+
+def test_a_broken_place_entry_is_dropped(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    layout = window.layout.value
+    window.close()
+    good = {"name": "problems", "x": 1.0, "y": 2.0, "width": 30.0, "height": 40.0}
+    (tmp_path / ".candide" / "layout.json").write_text(
+        json.dumps(
+            {
+                "version": _LAYOUT_VERSION,
+                "layout": layout,
+                "floating": ["problems"],
+                "places": [good, {"name": "log", "x": "left"}, "junk", {"x": 1}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    restored = build_window(open_workspace(tmp_path))
+    try:
+        assert restored.layout.places == [good]
+    finally:
+        restored.close()
+
+
+def test_a_layout_without_places_restores_none(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        assert window.layout.places == []
+    finally:
+        window.close()
+
+
 def test_the_default_layout_gives_the_tree_less_room(tmp_path):
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     core = open_workspace(tmp_path)
