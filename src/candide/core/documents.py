@@ -10,6 +10,10 @@ from candide.core.workspace import Workspace
 _LOGGER = logging.getLogger(__name__)
 
 
+class NotTextError(ValueError):
+    """Raised by `Documents.open` for a file that is not UTF-8 text."""
+
+
 @dataclass(frozen=True)
 class Document:
     path: str
@@ -32,7 +36,10 @@ class Documents:
             existing = self._documents.get(key)
             if existing is not None:
                 return existing
-        text = (self._workspace.root / key).read_text(encoding="utf-8")
+        try:
+            text = (self._workspace.root / key).read_text(encoding="utf-8")
+        except UnicodeDecodeError as error:
+            raise NotTextError(key) from error
         language = self._languages.for_path(key)
         document = Document(
             key,

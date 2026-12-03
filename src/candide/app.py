@@ -14,6 +14,7 @@ import prism
 from candide.core import navigation
 from candide.core.code_model import RenameError
 from candide.core.core import Core
+from candide.core.documents import NotTextError
 from candide.core.edits import apply_edits, changed_span
 from candide.core.location import utf16_to_byte
 from candide.core.panels import shown
@@ -1097,6 +1098,9 @@ class _Window(prism.Model):
             document = self.core.documents.open(path)
         except FileNotFoundError:
             self.status.value = f"{path} is gone"
+            return
+        except NotTextError:
+            self.status.value = f"{path} is not a text file"
             return
         key = document.path
         source = self._documents.get(key)

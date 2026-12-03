@@ -36,6 +36,17 @@ def test_activating_a_file_opens_it(tmp_path):
         window.close()
 
 
+def test_activating_a_binary_file_says_it_is_not_text(tmp_path):
+    (tmp_path / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x01")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        window._activated(window.tree_source.id_of("logo.png"))
+        assert window.current_path is None
+        assert window.status.value == "logo.png is not a text file"
+    finally:
+        window.close()
+
+
 def test_enter_on_the_selected_file_opens_it(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     core = open_workspace(tmp_path)

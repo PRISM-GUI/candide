@@ -1,6 +1,6 @@
 import pytest
 
-from candide.core.documents import Documents
+from candide.core.documents import Documents, NotTextError
 from candide.core.languages import Languages
 from candide.core.workspace import Workspace
 
@@ -105,3 +105,13 @@ def test_open_outside_the_workspace_still_raises(tmp_path):
 
     with pytest.raises(ValueError):
         documents.open(str(tmp_path.parent / "outside.py"))
+
+
+def test_open_refuses_a_binary_file_and_keeps_it_closed(tmp_path):
+    (tmp_path / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00")
+    documents = _documents(tmp_path)
+
+    with pytest.raises(NotTextError):
+        documents.open("logo.png")
+
+    assert documents.get("logo.png") is None
