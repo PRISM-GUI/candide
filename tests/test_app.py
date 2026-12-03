@@ -2,8 +2,11 @@ import concurrent.futures
 import os
 import pathlib
 import subprocess
+import warnings
 from dataclasses import replace
 
+import pydantic
+import pydantic.json_schema
 import pytest
 
 prism = pytest.importorskip("prism")
@@ -1474,6 +1477,16 @@ def test_a_switch_keeps_its_own_status_when_the_command_finishes(tmp_path):
         window._command_done("language.choose_server", finished)
 
         assert window.status.value == "Python: ty"
+    finally:
+        window.close()
+
+
+def test_the_window_commands_have_json_schemas_without_warnings(tmp_path):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", pydantic.json_schema.PydanticJsonSchemaWarning)
+        window = _window_with_commands(tmp_path, lambda commands: None)
+    try:
+        assert "window.save" in {info.name for info in window.core.commands.list()}
     finally:
         window.close()
 

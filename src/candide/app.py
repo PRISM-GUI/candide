@@ -419,12 +419,16 @@ class _Window(prism.Model):
             ),
         }
         for name, (action, doc) in posted.items():
+            self.core.commands.command(name, mutating=name == "window.save")(
+                self._posting(action, doc)
+            )
 
-            def run(action=action) -> None:
-                self._post(action)
+    def _posting(self, action, doc: str):
+        def run() -> None:
+            self._post(action)
 
-            run.__doc__ = doc
-            self.core.commands.command(name, mutating=name == "window.save")(run)
+        run.__doc__ = doc
+        return run
 
     def _build_quick_open(self, vb):
         vb.vstack(
