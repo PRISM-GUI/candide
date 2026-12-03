@@ -11,7 +11,7 @@ class Server:
     name: str
     command: list[str]
     settings: dict = field(default_factory=dict)
-    install: str | None = None  # a pip requirement that installs the server's program
+    install: str | None = None  # a bare pip project name that installs the server's program
 
 
 @dataclass(frozen=True)

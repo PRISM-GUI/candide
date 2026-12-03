@@ -36,9 +36,23 @@ def executable(name: str) -> pathlib.Path:
 
 
 def install(requirement: str, run: Run = subprocess.run) -> None:
-    if not executable("python").exists():
-        _checked(run, [sys.executable, "-m", "venv", str(tools_dir())])
+    if not _ready():
+        _create_venv(run)
     _pip(run, "install", requirement)
+
+
+def _ready() -> bool:
+    return _marker().exists()
+
+
+def _marker() -> pathlib.Path:
+    return tools_dir() / "ready"
+
+
+def _create_venv(run: Run) -> None:
+    # --clear: a venv left behind by an interrupted creation has no marker, so it is made again
+    _checked(run, [sys.executable, "-m", "venv", "--clear", str(tools_dir())])
+    _marker().touch()  # last: only a venv that came out whole is ready
 
 
 def upgrade(requirements: list[str], run: Run = subprocess.run) -> list[str]:

@@ -41,10 +41,22 @@ def test_install_builds_the_venv_once_and_pip_installs_the_requirement():
 
     python = str(tools.executable("python"))
     assert pip.calls == [
-        [sys.executable, "-m", "venv", str(tools.tools_dir())],
+        [sys.executable, "-m", "venv", "--clear", str(tools.tools_dir())],
         [python, "-m", "pip", "install", "ty"],
         [python, "-m", "pip", "install", "ty"],
     ]
+
+
+def test_a_half_made_venv_is_rebuilt_on_the_next_install():
+    # an interrupted creation leaves the python behind, but never the ready marker
+    tools.executable("python").parent.mkdir(parents=True)
+    tools.executable("python").touch()
+    pip = _Pip()
+
+    tools.install("ty", run=pip)
+
+    assert pip.calls[0] == [sys.executable, "-m", "venv", "--clear", str(tools.tools_dir())]
+    assert pip.calls[1][1:4] == ["-m", "pip", "install"]
 
 
 def test_a_failed_pip_run_raises_with_its_last_line():

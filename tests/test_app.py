@@ -3,6 +3,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
 import warnings
 from dataclasses import replace
 
@@ -1469,10 +1470,15 @@ def test_a_failing_command_names_its_error_in_the_status(tmp_path):
         window.close()
 
 
-def _fake_install(monkeypatch, failure=None):
-    """tools.install stand-in: the server appears in the tools folder, or the install fails."""
+def _fake_install(monkeypatch, failure=None, gate=None):
+    """tools.install stand-in: the server appears in the tools folder, or the install fails. A
+    gate, when given, holds the install until it is set. Returns the requirements installed."""
+    calls = []
 
     def install(requirement, run=subprocess.run):
+        calls.append(requirement)
+        if gate is not None:
+            gate.wait(10)
         if failure is not None:
             raise tools.InstallError(failure)
         server = tools.executable(requirement)
@@ -1483,6 +1489,7 @@ def _fake_install(monkeypatch, failure=None):
         server.chmod(0o755)
 
     monkeypatch.setattr(tools, "install", install)
+    return calls
 
 
 def test_picking_a_missing_server_installs_it_and_switches(tmp_path, monkeypatch):
@@ -1508,6 +1515,41 @@ def test_a_failed_install_keeps_the_server_and_says_why(tmp_path, monkeypatch):
         chosen = server_choice.chosen(window.core.languages.get("python"))
         assert chosen.name == "basedpyright"
     finally:
+        window.close()
+
+
+def test_a_slow_install_does_not_hold_up_other_commands(tmp_path, monkeypatch):
+    gate = threading.Event()
+    _fake_install(monkeypatch, gate=gate)
+
+    def register(commands):
+        commands.command("test.quick")(lambda: "quick")
+
+    window = _window_with_commands(tmp_path, register)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._pick_server("python", "ty")
+            window._run_command("test.quick")
+            app.wait_until(lambda: window.status.value == "test.quick: quick", 5)
+    finally:
+        gate.set()
+        window.close()
+
+
+def test_a_second_pick_of_an_installing_server_is_ignored(tmp_path, monkeypatch):
+    gate = threading.Event()
+    calls = _fake_install(monkeypatch, gate=gate)
+    window = _window_with_commands(tmp_path, lambda commands: None)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._pick_server("python", "ty")
+            window._pick_server("python", "ty")
+            assert window.status.value == "Already installing ty\u2026"
+            gate.set()
+            app.wait_until(lambda: window.server.value == "Python: ty", 10)
+        assert calls == ["ty"]
+    finally:
+        gate.set()
         window.close()
 
 

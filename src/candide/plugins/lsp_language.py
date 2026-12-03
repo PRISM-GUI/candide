@@ -65,7 +65,7 @@ def install_server(
     server = server_choice.named(bundle, name or server_choice.chosen(bundle).name)
     if server.install is None:
         raise ValueError(f"{server.name} has no install recipe")
-    core.set_status(f"Installing {server.name}\u2026")
+    core.post(partial(core.set_status, f"Installing {server.name}\u2026"))
     try:
         tools.install(server.install, run)
     except tools.InstallError as error:

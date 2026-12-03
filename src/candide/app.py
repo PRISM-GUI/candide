@@ -78,6 +78,7 @@ _EXTENSIONS = {
 
 _CHOOSE_SERVER = "language.choose_server"
 _INSTALL_SERVER = "language.install_server"
+_UPDATE_SERVERS = "language.update_servers"
 # these two set the status themselves, on the UI thread, when they switch servers
 _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 
@@ -217,6 +218,12 @@ class _Window(prism.Model):
         self._runner = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="candide-command"
         )
+        # Installs take minutes over a slow link: their own worker, one at a time (two pip runs
+        # would race on the tools environment), so no other command waits behind them.
+        self._installer = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="candide-tools"
+        )
+        self._installing: set[str] = set()
         self._reloading: str | None = None
         self._closed = False
         self._moving = False
@@ -484,6 +491,8 @@ class _Window(prism.Model):
             return self._choose_server
         if name == _INSTALL_SERVER:
             return self._install_server
+        if name == _UPDATE_SERVERS:
+            return functools.partial(self._run_command, name, worker=self._installer)
         return functools.partial(self._run_command, name)
 
     def _file_language(self):
@@ -509,7 +518,7 @@ class _Window(prism.Model):
         """A missing server with an install recipe is installed first, then used."""
         server = server_choice.named(self.core.languages.get(language), name)
         if server.install and not server_choice.installed(server):
-            self._run_command(_INSTALL_SERVER, language=language, server=name)
+            self._install(language, name)
         else:
             self._run_command(_CHOOSE_SERVER, language=language, server=name)
 
@@ -517,7 +526,21 @@ class _Window(prism.Model):
         """The current file's language server is installed, then used."""
         language = self._file_language()
         if language is not None:
-            self._run_command(_INSTALL_SERVER, language=language.name)
+            self._install(language.name, server_choice.chosen(language).name)
+
+    def _install(self, language: str, server: str) -> None:
+        """Installs `server` on its own worker. A second install of the same server while the
+        first runs is ignored."""
+        if server in self._installing:
+            self.status.value = f"Already installing {server}\u2026"
+            return
+        self._installing.add(server)
+        future = self._run_command(
+            _INSTALL_SERVER, worker=self._installer, language=language, server=server
+        )
+        future.add_done_callback(
+            lambda _future: self._post(functools.partial(self._installing.discard, server))
+        )
 
     def _search_text(self, query: str, needle: str) -> None:
         self._show_rows([], [])
@@ -599,12 +622,14 @@ class _Window(prism.Model):
         self.quick_open.open = False
         self._quick_actions[index]()
 
-    def _run_command(self, name: str, /, *, worker=None, **args) -> None:
+    def _run_command(self, name: str, /, *, worker=None, **args):
         self.status.value = f"{name}\u2026"
         worker = worker or self._runner
-        worker.submit(self.core.commands.run, name, **args).add_done_callback(
+        future = worker.submit(self.core.commands.run, name, **args)
+        future.add_done_callback(
             lambda future: self._post(lambda: self._command_done(name, future))
         )
+        return future
 
     def _command_done(self, name: str, future) -> None:
         try:
@@ -809,6 +834,8 @@ class _Window(prism.Model):
             self._builder.shutdown(wait=True, cancel_futures=True)
             # A running command still uses the core: it ends first; queued ones never start.
             self._runner.shutdown(wait=True, cancel_futures=True)
+            # not waited for: a pip run can take minutes, and closing must not wait for it
+            self._installer.shutdown(wait=False, cancel_futures=True)
             self._searcher.shutdown(wait=True, cancel_futures=True)
             self._close_console()
             self._git.stop()
