@@ -66,3 +66,23 @@ Plots of the facts, drawn with PRISM's plot widget:
 Where to run them: the Python console already reaches the facts (DuckDB). Next steps: kept
 queries shown as panels (a table, or a PRISM plot), and the embedded Jupyter kernel and notebooks
 discussed earlier.
+
+## Key bindings
+
+- Every command can have a shortcut, and the user can change them: a "Keyboard Shortcuts" panel
+  listing commands, their keys and conflicts, with search; saved in the settings.
+- Presets to start from: Candide's own, VS Code, JetBrains.
+- Chords (two-step keys like Ctrl+K Ctrl+C), and keys that only apply in one place (the editor,
+  a tree, a panel).
+- The command palette shows each command's keys.
+
+## A Neovim mode
+
+Modal editing (normal, insert, visual), for people whose hands know Vim.
+- First choice: embed a real Neovim (`nvim --embed`, its msgpack RPC), as VS Code's Neovim
+  extension does: every motion, macro, register and the user's own config work, and Neovim
+  owns the text while it is on. Needs `nvim` installed; the document stays in sync with
+  Neovim's buffer through its change events.
+- Fallback: a Vim keymap written in PRISM's editor (motions, operators, counts, visual mode,
+  `:w`). Works without Neovim but is never complete.
+- A status bar item shows the mode; the mode is per editor; toggled by a setting and a command.
