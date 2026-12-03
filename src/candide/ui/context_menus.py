@@ -1,0 +1,45 @@
+"""The right-click items of the editor tabs, the editor and the output panels."""
+
+
+def tab_items(is_document: bool) -> list[str]:
+    """A document tab offers the file items; a panel tab (Problems, Console...) offers none."""
+    if not is_document:
+        return []
+    return [
+        "Close saved",
+        "-",
+        "Copy path",
+        "Copy relative path",
+        "Show in Files",
+    ]
+
+
+def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
+    """An output panel's items: Copy only where its selection can be read, Clear where it fits."""
+    items = ["Copy"] if copy_selection else []
+    items.append("Copy all")
+    if clear:
+        items.append("Clear")
+    return items
+
+
+def editor_items() -> list[str]:
+    return [
+        "Go to Definition",
+        "Find References",
+        "Rename Symbol…",
+        "Quick Fix…",
+        "Format Document",
+    ]
+
+
+def selected_text(text: str, selection) -> str:
+    """The text between two (line, byte) ends; byte offsets are UTF-8, as the editor reports them."""
+    (first, start), (last, end) = selection
+    lines = [line.encode() for line in text.split("\n")][first : last + 1]
+    if len(lines) == 1:
+        lines = [lines[0][start:end]]
+    else:
+        lines[0] = lines[0][start:]
+        lines[-1] = lines[-1][:end]
+    return b"\n".join(lines).decode()

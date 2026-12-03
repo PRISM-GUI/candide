@@ -1,0 +1,47 @@
+from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
+
+
+def test_a_document_tab_offers_close_saved_and_the_path_items():
+    assert tab_items(True) == [
+        "Close saved",
+        "-",
+        "Copy path",
+        "Copy relative path",
+        "Show in Files",
+    ]
+
+
+def test_a_panel_tab_offers_no_app_items():
+    assert tab_items(False) == []
+
+
+def test_an_output_panel_offers_only_the_items_that_work_there():
+    assert output_items(copy_selection=True, clear=True) == ["Copy", "Copy all", "Clear"]
+    assert output_items(copy_selection=True, clear=False) == ["Copy", "Copy all"]
+    assert output_items(copy_selection=False, clear=True) == ["Copy all", "Clear"]
+
+
+def test_the_editor_offers_its_navigation_and_edit_commands():
+    assert editor_items() == [
+        "Go to Definition",
+        "Find References",
+        "Rename Symbol…",
+        "Quick Fix…",
+        "Format Document",
+    ]
+
+
+def test_a_selection_within_one_line_is_that_slice():
+    assert selected_text("abc\ndef", ((1, 1), (1, 3))) == "ef"
+
+
+def test_a_selection_over_lines_takes_the_tail_the_middle_and_the_head():
+    assert selected_text("one\ntwo\nthree\nfour", ((0, 1), (2, 2))) == "ne\ntwo\nth"
+
+
+def test_an_empty_selection_copies_nothing():
+    assert selected_text("abc", ((0, 1), (0, 1))) == ""
+
+
+def test_selection_offsets_count_utf8_bytes():
+    assert selected_text("é=1", ((0, 0), (0, 2))) == "é"

@@ -23,6 +23,7 @@ from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
 from candide.ui.build_log import BuildLog
 from candide.ui.clipboard import copy_text
 from candide.ui.console import MAX_LINES, History, code_lines, output_lines
+from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
 from candide.ui.editor_lsp import (
     EditorLsp,
     byte_position,
@@ -245,6 +246,10 @@ class _Window(prism.Model):
         self._delete_path: str | None = None
         self.files_menu.on_open(self._files_menu_items)
         self.files_menu.on_choice(self._files_menu_choice)
+        self.editor_menu.on_choice(self._editor_menu_choice)
+        self.problems_menu.on_choice(self._problems_menu_choice)
+        self.console_menu.on_choice(self._console_menu_choice)
+        self.build_output_menu.on_choice(self._build_menu_choice)
         self.file_name.on_submit(self._file_name_submitted)
         self.delete_yes.observe(lambda _clicks: self._delete_confirmed())
         self.delete_no.observe(
@@ -298,6 +303,8 @@ class _Window(prism.Model):
                     documents=self.open_files,
                     document=self._build_document,
                     title=tab_title,
+                    tab_menu=self._tab_menu,
+                    on_tab_menu=self._tab_menu_chosen,
                     start=(_START, "Start", self._build_start),
                     current=self.current_file,
                 ),
@@ -696,7 +703,12 @@ class _Window(prism.Model):
             self.core.close()
 
     def _build_build_panel(self, vb):
-        vb.list(self.build_lines, selectable=True, follow_tail=True)
+        vb.vstack(
+            lambda: (
+                vb.list(self.build_lines, selectable=True, follow_tail=True),
+                vb.context_menu(self.build_output_menu),
+            )
+        )
 
     def rendered(self, path: str):
         """The rendered Markdown shown beside `path`'s editor."""
@@ -984,6 +996,52 @@ class _Window(prism.Model):
         elif label == "Stage":
             self._git._act_named("stage", path)
 
+    def _tab_menu(self, name: str) -> list[str]:
+        return tab_items(name in self.open_files.to_list())
+
+    def _tab_menu_chosen(self, name: str, label: str) -> None:
+        if label == "Close saved":
+            self._close_saved()
+        elif label == "Copy path":
+            copy_text(str(self.core.workspace.root / name))
+        elif label == "Copy relative path":
+            copy_text(name)
+        elif label == "Show in Files":
+            self._git._show_in_files(name)
+
+    def _close_saved(self) -> None:
+        names = self.open_files.to_list()
+        for index in reversed(range(len(names))):
+            if names[index] not in self._modified:
+                self.open_files.erase(index)
+
+    def _editor_menu_choice(self, label: str) -> None:
+        self._go_chosen(label)
+        self._edit_chosen(label)
+
+    def _problems_menu_choice(self, label: str) -> None:
+        if label == "Copy":
+            copy_text(selected_text(self.problems.text, self.problems.selection))
+        elif label == "Copy all":
+            copy_text(self.problems.text)
+
+    def _console_menu_choice(self, label: str) -> None:
+        if label == "Copy all":
+            copy_text("\n".join(self.console_lines.to_list()))
+        elif label == "Clear":
+            self.console_lines.replace_all([])
+
+    def _build_menu_choice(self, label: str) -> None:
+        if label == "Copy":
+            index = self.build_lines.selected
+            if index is not None:
+                copy_text(self.build_lines.get(index))
+        elif label == "Copy all":
+            copy_text("\n".join(self.build_lines.to_list()))
+        elif label == "Clear":
+            self._build_log.lines = []
+            self.build_lines.replace_all([])
+
     def _ask_name(self, kind: str, folder: tuple[str, ...], current: str = "") -> None:
         self._name_kind = kind
         self._name_folder = folder
@@ -1194,23 +1252,37 @@ class _Window(prism.Model):
         document = self._documents.get(path)
         if path in self._rendered:
             rendered = self._rendered[path]
-            vb.code_editor(
-                document, preview=lambda vb: vb.text_view(rendered, follow_editor=True)
+            vb.vstack(
+                lambda: (
+                    vb.code_editor(
+                        document,
+                        preview=lambda vb: vb.text_view(rendered, follow_editor=True),
+                    ),
+                    vb.context_menu(self.editor_menu),
+                )
             )
         elif document is not None:
-            vb.code_editor(document)
+            vb.vstack(
+                lambda: (vb.code_editor(document), vb.context_menu(self.editor_menu))
+            )
 
     def _build_start(self, vb) -> None:
         vb.widget(self.start_hint)
 
     def _build_problems(self, vb):
-        vb.text_view(self.problems)
+        vb.vstack(
+            lambda: (
+                vb.text_view(self.problems),
+                vb.context_menu(self.problems_menu),
+            )
+        )
 
     def _build_console(self, vb):
         vb.vstack(
             lambda: (
                 vb.list(self.console_lines, follow_tail=True),
                 vb.widget(self.console_input),
+                vb.context_menu(self.console_menu),
             )
         )
 
@@ -1634,6 +1706,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         discard_yes = prism.button("Discard")
         discard_no = prism.button("Cancel", primary=False)
         files_menu = prism.context_menu([])
+        editor_menu = prism.context_menu(editor_items())
+        problems_menu = prism.context_menu(output_items(copy_selection=True, clear=False))
+        console_menu = prism.context_menu(output_items(copy_selection=False, clear=True))
+        build_output_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
         file_name_popup = prism.popup(modal=True)
         file_name_title = prism.label("")
         file_name = prism.text_field("", placeholder="Name")

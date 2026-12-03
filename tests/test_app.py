@@ -2420,3 +2420,136 @@ def test_the_file_tree_menu_stages_the_selected_file(tmp_path):
             )
     finally:
         window.close()
+
+
+# --- the right-click menus of the editor tabs, the editor and the output panels ---------------
+
+
+def test_a_right_press_in_the_code_editor_opens_the_context_menu_around_it():
+    seen = []
+
+    class Probe(prism.Model):
+        source = prism.document("x = 1\n")
+        menu = prism.context_menu(["Format Document"])
+
+        def view(self, vb):
+            vb.vstack(lambda: (vb.code_editor(self.source), vb.context_menu(self.menu)))
+
+    probe = Probe()
+    probe.menu.on_open(lambda: seen.append(True))
+    prism._click(probe, "x = 1", right=True)
+    assert seen == [True]
+
+
+def test_the_tab_menu_copies_the_path_of_the_tab_it_is_on(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(
+        "candide.app.copy_text", lambda text: copied.append(text) or True
+    )
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(), _TWO_FILES)
+    try:
+        window._open("a.py")
+        window._open("b.py")
+        assert window._tab_menu("a.py") == [
+            "Close saved",
+            "-",
+            "Copy path",
+            "Copy relative path",
+            "Show in Files",
+        ]
+        window._tab_menu_chosen("a.py", "Copy path")
+        window._tab_menu_chosen("a.py", "Copy relative path")
+        assert copied == [str(tmp_path / "a.py"), "a.py"]
+    finally:
+        window.close()
+
+
+def test_the_tab_menu_close_saved_keeps_a_modified_file_open(tmp_path, monkeypatch):
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(), _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            window.open_file("b.py")
+            app.wait_until(lambda: window.current_path == "b.py", 5)
+            window._post(
+                lambda: window._documents["b.py"].replace((1, 0), (1, 0), "# ")
+            )
+            app.wait_until(lambda: "b.py" in window._modified, 5)
+            window._post(lambda: window._tab_menu_chosen("a.py", "Close saved"))
+            app.wait_until(lambda: window.open_files.to_list() == ["b.py"], 5)
+    finally:
+        window.close()
+
+
+def test_the_console_menu_clear_empties_the_console(tmp_path):
+    window = build_window(open_workspace(tmp_path))
+    try:
+        window._console_append(["1", "2"])
+        window._console_menu_choice("Clear")
+        assert window.console_lines.to_list() == []
+    finally:
+        window.close()
+
+
+def test_the_build_output_menu_copies_all_and_clears(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(
+        "candide.app.copy_text", lambda text: copied.append(text) or True
+    )
+    window = build_window(open_workspace(tmp_path))
+    try:
+        window._build_log.lines = ["a", "b"]
+        window.build_lines.replace_all(["a", "b"])
+        window._build_menu_choice("Copy all")
+        assert copied == ["a\nb"]
+        window._build_menu_choice("Clear")
+        assert window.build_lines.to_list() == []
+        assert window._build_log.lines == []
+    finally:
+        window.close()
+
+
+def test_the_build_output_menu_copies_the_selected_line(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(
+        "candide.app.copy_text", lambda text: copied.append(text) or True
+    )
+    window = build_window(open_workspace(tmp_path))
+    try:
+        window.build_lines.replace_all(["first", "second"])
+        window.build_lines.selected = 1
+        window._build_menu_choice("Copy")
+        assert copied == ["second"]
+    finally:
+        window.close()
+
+
+def test_the_problems_menu_copies_the_selected_text(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(
+        "candide.app.copy_text", lambda text: copied.append(text) or True
+    )
+    window = build_window(open_workspace(tmp_path))
+    try:
+        window.problems.set_text("one\ntwo")
+        with prism.headless(window, timeout=10) as app:
+            window.problems.set_caret(0, 1)
+            window.problems.set_caret(1, 2, extend=True)
+            app.wait_until(lambda: window.problems.selection == ((0, 1), (1, 2)), 5)
+            window._problems_menu_choice("Copy")
+        assert copied == ["ne\ntw"]
+    finally:
+        window.close()
+
+
+def test_the_editor_menu_runs_the_command_of_its_item(tmp_path, monkeypatch):
+    window = build_window(open_workspace(tmp_path))
+    seen = []
+    try:
+        monkeypatch.setattr(window, "_format_document", lambda: seen.append("format"))
+        monkeypatch.setattr(window, "_find_references", lambda: seen.append("refs"))
+        window._editor_menu_choice("Format Document")
+        window._editor_menu_choice("Find References")
+        assert seen == ["format", "refs"]
+    finally:
+        window.close()
