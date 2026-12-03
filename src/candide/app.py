@@ -94,6 +94,7 @@ def _valid_auto_hidden(entries) -> list[dict]:
             "mates": [m for m in entry.get("mates", []) if isinstance(m, str)]
             if isinstance(entry.get("mates", []), list)
             else [],
+            "beside": entry["beside"] if isinstance(entry.get("beside"), str) else "",
         }
         for entry in entries
         if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry.get("side") in _SIDES

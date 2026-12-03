@@ -196,13 +196,13 @@ def test_auto_hidden_panels_are_saved_and_restored(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     window.layout.value = prism.dock_group("start", "problems")  # files left its group for the side bar
-    window.layout.auto_hidden = [{"name": "files", "side": "left", "size": 300.0, "mates": []}]
+    window.layout.auto_hidden = [{"name": "files", "side": "left", "size": 300.0, "mates": [], "beside": "start"}]
     window.close()
 
     core = open_workspace(tmp_path)
     restored = build_window(core)
     try:
-        assert restored.layout.auto_hidden == [{"name": "files", "side": "left", "size": 300.0, "mates": []}]
+        assert restored.layout.auto_hidden == [{"name": "files", "side": "left", "size": 300.0, "mates": [], "beside": "start"}]
         assert "files" not in _panel_names(restored.layout.value)
     finally:
         restored.close()
@@ -230,6 +230,14 @@ def test_a_broken_auto_hidden_entry_is_dropped(tmp_path):
         assert restored.layout.auto_hidden == []
     finally:
         restored.close()
+
+
+def test_an_auto_hidden_entry_keeps_the_panel_it_docks_back_beside():
+    from candide.app import _valid_auto_hidden
+
+    kept = _valid_auto_hidden([{"name": "files", "side": "left", "beside": "start"}])
+    assert kept[0]["beside"] == "start"
+    assert _valid_auto_hidden([{"name": "files", "side": "left", "beside": 3}])[0]["beside"] == ""
 
 
 def test_a_saved_layout_of_this_version_is_restored(tmp_path):
