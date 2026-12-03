@@ -997,7 +997,7 @@ class _Window(prism.Model):
             self._git._act_named("stage", path)
 
     def _tab_menu(self, name: str) -> list[str]:
-        return tab_items(name in self.open_files.to_list())
+        return tab_items(name, self.open_files.to_list())
 
     def _tab_menu_chosen(self, name: str, label: str) -> None:
         if label == "Close saved":

@@ -2,7 +2,7 @@ from candide.ui.context_menus import editor_items, output_items, selected_text, 
 
 
 def test_a_document_tab_offers_close_saved_and_the_path_items():
-    assert tab_items(True) == [
+    assert tab_items("src/app.py", ["src/app.py"]) == [
         "Close saved",
         "-",
         "Copy path",
@@ -12,7 +12,12 @@ def test_a_document_tab_offers_close_saved_and_the_path_items():
 
 
 def test_a_panel_tab_offers_no_app_items():
-    assert tab_items(False) == []
+    assert tab_items("problems", ["src/app.py"]) == []
+
+
+def test_a_diff_tab_offers_no_path_items():
+    """A diff tab's name is not a path: copying it or showing it in Files would be wrong."""
+    assert tab_items("diff:staged:src/app.py", ["diff:staged:src/app.py"]) == ["Close saved"]
 
 
 def test_an_output_panel_offers_only_the_items_that_work_there():
