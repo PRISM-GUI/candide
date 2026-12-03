@@ -747,8 +747,18 @@ class _Window(prism.Model):
             self._choose(names, lambda name: self._run_command("meson.select", name=name))
 
     def _edit_chosen(self, label: str) -> None:
-        if label == "Format Document":
-            self._format_document()
+        action = {
+            "Undo": lambda: self._step_history("undo"),
+            "Redo": lambda: self._step_history("redo"),
+            "Format Document": self._format_document,
+        }.get(label)
+        if action is not None:
+            action()
+
+    def _step_history(self, step: str) -> None:
+        document = self._documents.get(self._path) if self._path else None
+        if document is not None and not getattr(document, step)():
+            self.status.value = f"Nothing to {step}"
 
     def _format_document(self) -> None:
         path = self._path
@@ -1236,6 +1246,13 @@ class _Window(prism.Model):
         self.problems.set_text(problems_text(rows))
 
 
+# The editor keeps Ctrl+Z and Ctrl+Shift+Z while it has the focus; these act from elsewhere.
+_EDIT_MENU = [
+    {"text": "Undo", "shortcut": "Ctrl+Z"},
+    {"text": "Redo", "shortcut": "Ctrl+Shift+Z"},
+    {"text": "Format Document", "shortcut": "Shift+Alt+F"},
+]
+
 _GO_MENU = [
     {"text": "Go to Definition", "shortcut": "F12"},
     {"text": "Go to Declaration"},
@@ -1301,7 +1318,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
                 {"text": "Find in Files\u2026", "shortcut": "Ctrl+Shift+F"},
             ],
         )
-        edit_menu = prism.menu("&Edit", [{"text": "Format Document", "shortcut": "Shift+Alt+F"}])
+        edit_menu = prism.menu("&Edit", _EDIT_MENU)
         go_menu = prism.menu("&Go", _GO_MENU)
         build_menu = prism.menu("&Build", _BUILD_MENU)
         build_lines = prism.list_field([])

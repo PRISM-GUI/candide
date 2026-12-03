@@ -1914,3 +1914,18 @@ def test_a_file_no_server_formats_says_so(tmp_path, monkeypatch):
             assert window._documents["a.py"].text == _TWO_FILES["a.py"]
     finally:
         window.close()
+
+
+def test_the_edit_menu_undoes_and_redoes_the_current_file(tmp_path, monkeypatch):
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(), _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].replace((1, 0), (1, 0), "# ")
+            window._post(lambda: window._edit_chosen("Undo"))
+            app.wait_until(lambda: window._documents["a.py"].text == _TWO_FILES["a.py"], 5)
+            window._post(lambda: window._edit_chosen("Redo"))
+            app.wait_until(lambda: window._documents["a.py"].text == "def f(): pass\n# f()\n", 5)
+    finally:
+        window.close()
