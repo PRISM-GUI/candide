@@ -1,25 +1,25 @@
 from __future__ import annotations
 
+import copy
+
 from candide.core.core import Core
-from candide.core.languages import Languages
+from candide.core.languages import Server
 from candide.core.workspace import BuildFolder
-from candide.plugins.lsp_language import LspLanguage, Spec, language_server
+from candide.plugins.lsp_language import LspLanguage, Spec, choose_server
 
 LANGUAGE = "python"
-SERVER = ["basedpyright-langserver", "--stdio"]
+# the servers whose analysis.extraPaths comes from the build folder
+EXTRA_PATHS_SERVERS = ("basedpyright", "pyright")
 # the text comes in on stdin; --stdin-filename tells ruff which file it is, so the
 # project's ruff configuration applies
 FORMATTER = ("ruff", "format", "--stdin-filename", "{path}", "-")
 
 
-def _language_server(languages: Languages, name: str) -> list[str]:
-    return language_server(languages, name, SERVER)
-
-
-def _settings(core: Core, folder: BuildFolder | None) -> dict:
+def _settings(core: Core, folder: BuildFolder | None, server: Server) -> dict:
+    settings = copy.deepcopy(server.settings)
+    if server.name not in EXTRA_PATHS_SERVERS:
+        return settings
     paths = [str(path) for path in folder.python_paths] if folder is not None else []
-    bundle = core.languages.get(LANGUAGE)
-    settings = dict(bundle.server_settings) if bundle is not None else {}
     for section in ("basedpyright", "python"):
         analysis = settings.setdefault(section, {}).setdefault("analysis", {})
         analysis["extraPaths"] = paths
@@ -41,11 +41,21 @@ def _diagnostics_list(core: Core):
     return diagnostics_list
 
 
+def _choose_server_command(core: Core):
+    def choose_language_server(language: str = "", server: str = "") -> str:
+        """Choose Language Server\u2026: uses `server` for `language` and restarts its server."""
+        choose_server(core, language, server)
+        return f"{language}: {server}"
+
+    return choose_language_server
+
+
 def activate(core: Core):
-    plugin = LspLanguage(
-        core, Spec(LANGUAGE, SERVER, settings=_settings, formatter=FORMATTER)
-    )
-    # simplify: the Python plugin owns the language-neutral diagnostics.list; move it to the
-    # core when a build has no Python plugin.
+    plugin = LspLanguage(core, Spec(LANGUAGE, settings=_settings, formatter=FORMATTER))
+    # simplify: the Python plugin owns the language-neutral commands (diagnostics.list and
+    # language.choose_server); move them to the core when a build has no Python plugin.
     core.commands.command("diagnostics.list")(_diagnostics_list(core))
+    core.commands.command("language.choose_server", mutating=True)(
+        _choose_server_command(core)
+    )
     return plugin.stop

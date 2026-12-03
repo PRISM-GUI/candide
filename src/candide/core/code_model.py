@@ -103,6 +103,9 @@ class CodeModel:
             raise ValueError(f"language {language!r} already has a provider")
         self._providers[language] = provider
 
+    def provider_of(self, language: str) -> CodeProvider | None:
+        return self._providers.get(language)
+
     def definition(self, loc: Location) -> list[Location]:
         provider = self._provider(loc)
         return provider.definition(loc) if provider is not None else []

@@ -32,8 +32,10 @@ tree, files in movable tabs, Go to File, a command palette, find in files and a 
 Meson projects build and test from the Build menu, with errors listed in Problems.
 
 Languages: Python through basedpyright (a dependency), C and C++ through clangd with the active
-build folder's `compile_commands.json`. clangd is not bundled: install it with your system's
-packages (`dnf install clang-tools-extra`, `apt install clangd`, `brew install llvm`).
+build folder's `compile_commands.json`. Python also has ty, pyright and pylsp: run "Choose Language
+Server…" from the command palette on a Python file to switch. Those three must be installed.
+clangd is not bundled: install it with your system's packages (`dnf install clang-tools-extra`,
+`apt install clangd`, `brew install llvm`).
 
 ## Run it
 

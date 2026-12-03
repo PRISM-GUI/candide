@@ -7,16 +7,24 @@ _BUNDLED = pathlib.Path(__file__).parent.parent / "languages"
 
 
 @dataclass(frozen=True)
+class Server:
+    name: str
+    command: list[str]
+    settings: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Language:
     name: str
     patterns: list[str]
     highlight: str
-    server: list[str] | None = None
-    server_settings: dict = field(default_factory=dict)
+    servers: list[Server] = field(default_factory=list)  # the first one is the default
 
 
 def _load(path: pathlib.Path) -> Language:
-    return Language(**tomllib.loads(path.read_text()))
+    data = tomllib.loads(path.read_text())
+    servers = [Server(**entry) for entry in data.pop("servers", [])]
+    return Language(**data, servers=servers)
 
 
 class Languages:

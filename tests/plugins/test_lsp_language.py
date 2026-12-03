@@ -1,4 +1,5 @@
 import sys
+import time
 
 import pytest
 
@@ -7,16 +8,21 @@ from candide.core.commands import Commands
 from candide.core.core import Core
 from candide.core.documents import Documents
 from candide.core.facts import Facts
-from candide.core.languages import Languages
+from candide.core.languages import Language, Languages, Server
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
-from candide.plugins.lsp_language import LspLanguage, Spec, format_edits
+from candide.plugins.lsp_language import (
+    LspLanguage,
+    Spec,
+    choose_server,
+    format_edits,
+)
 
 
-def _core(tmp_path):
+def _core(tmp_path, languages=None):
     workspace = Workspace(tmp_path)
-    languages = Languages.load_builtin()
+    languages = languages or Languages.load_builtin()
     documents = Documents(languages, workspace=workspace)
     return Core(
         workspace,
@@ -82,7 +88,6 @@ def test_formatter_runs_on_the_open_text(tmp_path, started):
         core,
         Spec(
             language="python",
-            server=["no-such-server"],
             formatter=[sys.executable, script, "{path}"],
         ),
     )
@@ -106,7 +111,6 @@ def test_failing_formatter_raises_with_its_stderr(tmp_path, started):
         core,
         Spec(
             language="python",
-            server=["no-such-server"],
             formatter=[sys.executable, script, "{path}"],
         ),
     )
@@ -118,7 +122,7 @@ def test_failing_formatter_raises_with_its_stderr(tmp_path, started):
 
 def test_formatting_without_a_session_answers_empty(tmp_path, started):
     core = _core(tmp_path)
-    language = started(core, Spec(language="python", server=["no-such-server"]))
+    language = started(core, Spec(language="python"))
 
     assert language.formatting_async("a.py", 4, True).result(5) == []
 
@@ -129,7 +133,6 @@ def test_formatter_not_on_the_path_uses_the_session(tmp_path, started):
         core,
         Spec(
             language="python",
-            server=["no-such-server"],
             formatter=["no-such-formatter", "-"],
         ),
     )
@@ -140,8 +143,82 @@ def test_formatter_not_on_the_path_uses_the_session(tmp_path, started):
 
 def test_code_actions_without_a_session_answers_empty(tmp_path, started):
     core = _core(tmp_path)
-    language = started(core, Spec(language="python", server=["no-such-server"]))
+    language = started(core, Spec(language="python"))
 
     at = Location("a.py", Range(Position(0, 0), Position(0, 1)))
 
     assert language.code_actions_async(at).result(5) == []
+
+
+FAKE_SERVER = """
+import json
+import sys
+
+name, log = sys.argv[1], sys.argv[2]
+stream = sys.stdin.buffer
+
+
+def record(line):
+    with open(log, "a", encoding="utf-8") as out:
+        out.write(line + "\\n")
+
+
+def read_message():
+    length = None
+    while (line := stream.readline().strip()):
+        if line.lower().startswith(b"content-length:"):
+            length = int(line.split(b":", 1)[1])
+    return None if length is None else json.loads(stream.read(length))
+
+
+record(name + " started")
+while (message := read_message()) is not None:
+    if message.get("method") == "initialize":
+        body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}}}).encode()
+        sys.stdout.buffer.write(b"Content-Length: " + str(len(body)).encode() + b"\\r\\n\\r\\n" + body)
+        sys.stdout.buffer.flush()
+    elif message.get("method") == "textDocument/didOpen":
+        record(name + " opened " + message["params"]["textDocument"]["uri"])
+"""
+
+
+def _fake_server(tmp_path, name):
+    script = tmp_path / f"{name}.py"
+    script.write_text(FAKE_SERVER, encoding="utf-8")
+    return Server(name, [sys.executable, str(script), name, str(tmp_path / "log.txt")])
+
+
+def _log(tmp_path) -> list[str]:
+    log = tmp_path / "log.txt"
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+def _wait_for_line(tmp_path, prefix: str, timeout: float = 30.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if any(line.startswith(prefix) for line in _log(tmp_path)):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+@pytest.mark.timeout(90)
+def test_choosing_another_server_restarts_it_and_reopens_the_documents(tmp_path):
+    fake = Language(
+        "fake",
+        ["*.fake"],
+        "",
+        servers=[_fake_server(tmp_path, "first"), _fake_server(tmp_path, "second")],
+    )
+    core = _core(tmp_path, Languages([fake]))
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+        assert _wait_for_line(tmp_path, "first opened")
+
+        choose_server(core, "fake", "second")
+
+        assert _wait_for_line(tmp_path, "second opened")
+    finally:
+        plugin.stop()

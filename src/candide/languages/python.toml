@@ -1,4 +1,19 @@
 name = "python"
 patterns = ["*.py", "*.pyi"]
 highlight = "python"
-server = ["basedpyright-langserver", "--stdio"]
+
+[[servers]]
+name = "basedpyright"
+command = ["basedpyright-langserver", "--stdio"]
+
+[[servers]]
+name = "ty"
+command = ["ty", "server"]
+
+[[servers]]
+name = "pyright"
+command = ["pyright-langserver", "--stdio"]
+
+[[servers]]
+name = "pylsp"
+command = ["pylsp"]

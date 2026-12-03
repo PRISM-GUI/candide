@@ -10,3 +10,20 @@ def test_python_files_map_to_python():
 
 def test_unknown_files_map_to_none():
     assert Languages.load_builtin().for_path("a.rs") is None
+
+
+def test_python_lists_its_servers_and_the_first_is_the_default():
+    python = Languages.load_builtin().get("python")
+
+    assert [server.name for server in python.servers] == [
+        "basedpyright",
+        "ty",
+        "pyright",
+        "pylsp",
+    ]
+
+
+def test_cpp_is_served_by_clangd_only():
+    cpp = Languages.load_builtin().get("cpp")
+
+    assert [server.name for server in cpp.servers] == ["clangd"]

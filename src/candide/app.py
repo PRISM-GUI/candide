@@ -13,7 +13,7 @@ import threading
 
 import prism
 
-from candide.core import navigation
+from candide.core import navigation, server_choice
 from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -73,6 +73,9 @@ _EXTENSIONS = {
     ".toml": "toml",
     ".ini": "toml",
 }
+
+
+_CHOOSE_SERVER = "language.choose_server"
 
 
 def status_line(path: str, saved: bool) -> str:
@@ -423,8 +426,35 @@ class _Window(prism.Model):
         names = rank(list(commands), search)
         self._show_rows(
             [label(commands[name]) for name in names],
-            [functools.partial(self._run_command, name) for name in names],
+            [self._command_action(name) for name in names],
         )
+
+    def _command_action(self, name: str):
+        if name == _CHOOSE_SERVER:
+            return self._choose_server
+        return functools.partial(self._run_command, name)
+
+    def _choose_server(self) -> None:
+        """The pick list of the current file's language servers; the chosen one restarts."""
+        language = self.core.languages.for_path(self._path) if self._path else None
+        if language is None or not language.servers:
+            self.status.value = "No language server for this file"
+            return
+        self._choices = [
+            (
+                label,
+                functools.partial(
+                    self._run_command,
+                    _CHOOSE_SERVER,
+                    language=language.name,
+                    server=name,
+                ),
+            )
+            for label, name in server_choice.choices(language)
+        ]
+        self.quick_query.value = ""
+        self._refresh_quick_open()
+        self.quick_open.open = True
 
     def _search_text(self, query: str, needle: str) -> None:
         self._show_rows([], [])

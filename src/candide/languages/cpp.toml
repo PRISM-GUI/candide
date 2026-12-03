@@ -1,4 +1,7 @@
 name = "cpp"
 patterns = ["*.c", "*.cc", "*.cpp", "*.cxx", "*.h", "*.hh", "*.hpp"]
 highlight = "cpp"
-server = ["clangd"]
+
+[[servers]]
+name = "clangd"
+command = ["clangd"]

@@ -10,7 +10,7 @@ from candide.core.commands import Commands
 from candide.core.core import Core
 from candide.core.documents import Documents
 from candide.core.facts import Facts
-from candide.core.languages import Language, Languages
+from candide.core.languages import Language, Languages, Server
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import BuildFolder, Workspace
@@ -142,7 +142,14 @@ def test_the_flags_come_from_the_active_build_folder(core, tmp_path):
 
 def test_a_missing_clangd_is_one_status_line(tmp_path):
     languages = Languages(
-        [Language("cpp", ["*.cpp"], "cpp", server=["no-such-clangd-here"])]
+        [
+            Language(
+                "cpp",
+                ["*.cpp"],
+                "cpp",
+                servers=[Server("clangd", ["no-such-clangd-here"])],
+            )
+        ]
     )
     core = _core(tmp_path, languages)
     statuses = []

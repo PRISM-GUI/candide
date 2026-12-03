@@ -7,22 +7,22 @@ import concurrent.futures
 import pathlib
 import shutil
 import subprocess
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from candide.core import server_choice
 from candide.core.code_model import CodeAction, Completion, Symbol, TextEdit
 from candide.core.core import Core
 from candide.core.documents import Document
 from candide.core.facts import Fact
-from candide.core.languages import Languages
+from candide.core.languages import Server
 from candide.core.location import Location, Position, Range, byte_to_utf16
 from candide.core.workspace import BuildFolder
 from candide.lsp.session import Diagnostic, LspSession
 
 
-def _no_settings(core: Core, folder: BuildFolder | None) -> dict:
-    return {}
+def _no_settings(core: Core, folder: BuildFolder | None, server: Server) -> dict:
+    return dict(server.settings)
 
 
 def _no_arguments(folder: BuildFolder | None) -> list[str]:
@@ -32,8 +32,7 @@ def _no_arguments(folder: BuildFolder | None) -> list[str]:
 @dataclass(frozen=True)
 class Spec:
     language: str
-    server: list[str]  # used when the language bundle names none
-    settings: Callable[[Core, BuildFolder | None], dict] = _no_settings
+    settings: Callable[[Core, BuildFolder | None, Server], dict] = _no_settings
     arguments: Callable[[BuildFolder | None], list[str]] = _no_arguments
     # stdin in, formatted stdout out; "{path}" is replaced by the file's path
     formatter: tuple[str, ...] = ()
@@ -43,15 +42,16 @@ class Spec:
         return f"lsp:{self.language}"
 
 
-def language_server(languages: Languages, name: str, default: list[str]) -> list[str]:
-    bundle = languages.get(name)
-    command = (
-        list(bundle.server) if bundle is not None and bundle.server else list(default)
-    )
-    executable = shutil.which(command[0]) or str(
-        pathlib.Path(sys.executable).with_name(command[0])
-    )
-    return [executable, *command[1:]]
+def choose_server(core: Core, language: str, name: str) -> None:
+    """Saves the server for `language` and restarts its session on the UI thread."""
+    bundle = core.languages.get(language)
+    if bundle is None:
+        raise ValueError(f"no language {language!r}")
+    server_choice.choose(bundle, name)
+    core.set_status(f"{language.capitalize()}: {name}")
+    provider = core.code_model.provider_of(language)
+    if isinstance(provider, LspLanguage):
+        core.post(provider.restart)
 
 
 def format_edits(path: str, text: str, output: str) -> list[TextEdit]:
@@ -228,41 +228,14 @@ class LspLanguage:
             if self._session is not None:
                 self._session.close(document.path)
 
-    def _command(self) -> list[str] | None:
-        spec = self._spec
-        command = language_server(self._core.languages, spec.language, spec.server)
-        if not pathlib.Path(command[0]).exists():
-            if not self._missing_reported:
-                self._missing_reported = True
-                name = pathlib.Path(command[0]).name
-                self._core.set_status(
-                    f"{name} not found: no {spec.language} language server"
-                )
-            return None
-        return [*command, *spec.arguments(self._core.workspace.active_build)]
-
-    def _ensure_session(self) -> LspSession | None:
-        if self._session is None:
-            command = self._command()
-            if command is None:
-                return None
-            session = LspSession(
-                command,
-                self._core.workspace.root,
-                self._spec.settings(self._core, self._core.workspace.active_build),
-                self._publish_diagnostics,
-                self._core.set_status,
-                language=self._spec.language,
-            )
-            session.start()
-            self._session = session
-        return self._session
-
-    def _build_changed(self, folder) -> None:
+    def restart(self) -> None:
+        """Stops the session and starts a new one with the chosen server, reopening the documents."""
         if self._session is None:
             return
         old, self._session = self._session, None
         old.stop()
+        self._missing_reported = False
+        self._core.facts.clear(self._spec.source)
         if not self._open:
             return
         session = self._ensure_session()
@@ -272,6 +245,43 @@ class LspLanguage:
             session.open(
                 document.path, document.language, document.text, document.version
             )
+
+    def _server(self) -> Server | None:
+        bundle = self._core.languages.get(self._spec.language)
+        return server_choice.chosen(bundle) if bundle is not None and bundle.servers else None
+
+    def _command(self, server: Server) -> list[str] | None:
+        command = server_choice.command(server)
+        if not server_choice.installed(server):
+            if not self._missing_reported:
+                self._missing_reported = True
+                name = pathlib.Path(command[0]).name
+                self._core.set_status(
+                    f"{name} not found: no {self._spec.language} language server"
+                )
+            return None
+        return [*command, *self._spec.arguments(self._core.workspace.active_build)]
+
+    def _ensure_session(self) -> LspSession | None:
+        if self._session is None:
+            server = self._server()
+            command = self._command(server) if server is not None else None
+            if command is None:
+                return None
+            session = LspSession(
+                command,
+                self._core.workspace.root,
+                self._spec.settings(self._core, self._core.workspace.active_build, server),
+                self._publish_diagnostics,
+                self._core.set_status,
+                language=self._spec.language,
+            )
+            session.start()
+            self._session = session
+        return self._session
+
+    def _build_changed(self, folder) -> None:
+        self.restart()
 
     def _publish_diagnostics(
         self, path: str, version: int | None, items: list[Diagnostic]

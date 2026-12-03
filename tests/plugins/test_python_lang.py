@@ -4,16 +4,17 @@ import time
 
 import pytest
 
+from candide.core import server_choice
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.core import Core
 from candide.core.documents import Documents
 from candide.core.facts import Fact, Facts
-from candide.core.languages import Language, Languages
+from candide.core.languages import Languages
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import BuildFolder, Workspace
-from candide.plugins.python_lang import _language_server, activate
+from candide.plugins.python_lang import _settings, activate
 
 BAD = 'x: int = "a"\n'
 GOOD = "x: int = 1\n"
@@ -215,15 +216,25 @@ def test_activating_clears_stale_language_server_facts(tmp_path):
         teardown()
 
 
-def test_the_server_command_comes_from_the_language_bundle():
-    languages = Languages(
-        [Language("ruby", ["*.rb"], "ruby", server=["my-server", "--flag"])]
-    )
+def test_extra_paths_reach_only_the_servers_that_read_them(tmp_path):
+    core = _core(tmp_path)
+    servers = {server.name: server for server in Languages.load_builtin().get("python").servers}
 
-    command = _language_server(languages, "ruby")
+    basedpyright = _settings(core, None, servers["basedpyright"])
+    pyright = _settings(core, None, servers["pyright"])
 
-    assert command[0].endswith("my-server")
-    assert command[1:] == ["--flag"]
+    assert basedpyright["basedpyright"]["analysis"]["extraPaths"] == []
+    assert pyright["python"]["analysis"]["extraPaths"] == []
+    assert _settings(core, None, servers["ty"]) == {}
+
+
+def test_the_choose_command_saves_the_server_and_lists_as_runnable(core):
+    core, _teardown = core
+
+    core.commands.run("language.choose_server", language="python", server="ty")
+
+    assert server_choice.chosen(Languages.load_builtin().get("python")).name == "ty"
+    assert "language.choose_server" in {info.name for info in core.commands.list()}
 
 
 def test_empty_diagnostics_clear_the_files_facts(core, tmp_path):
