@@ -570,6 +570,20 @@ class LspSession:
                             snippet_support=False
                         )
                     ),
+                    # without it servers (clangd) answer commands only, which are not run
+                    code_action=types.CodeActionClientCapabilities(
+                        code_action_literal_support=types.ClientCodeActionLiteralOptions(
+                            code_action_kind=types.ClientCodeActionKindOptions(
+                                value_set=list(types.CodeActionKind)
+                            )
+                        ),
+                        is_preferred_support=True,
+                        disabled_support=True,
+                        data_support=True,
+                        resolve_support=types.ClientCodeActionResolveOptions(
+                            properties=["edit"]
+                        ),
+                    ),
                 ),
             ),
             initialization_options=dict(self._settings),

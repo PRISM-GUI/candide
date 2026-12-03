@@ -1382,3 +1382,13 @@ def test_a_rangeless_symbol_location_becomes_the_empty_range():
 def test_an_unknown_symbol_kind_becomes_symbol():
     assert _symbol_kind(types.SymbolKind.Class) == "class"
     assert _symbol_kind(99) == "symbol"
+
+
+def test_the_client_says_it_takes_code_action_objects_and_resolves_their_edit(tmp_path):
+    # without it clangd answers commands only, which Candide does not run
+    session = LspSession(["no-such-server"], tmp_path, {}, lambda *a: None, lambda *a: None)
+    code_action = session._initialize_params().capabilities.text_document.code_action
+    kinds = code_action.code_action_literal_support.code_action_kind.value_set
+    assert types.CodeActionKind.QuickFix in kinds
+    assert "edit" in code_action.resolve_support.properties
+    assert code_action.data_support
