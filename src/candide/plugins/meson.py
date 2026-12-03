@@ -14,6 +14,13 @@ from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.meson_model import MesonModel, ReadText, python_paths, read_model
+from candide.plugins.meson_wraps import (
+    Wrap,
+    lost_keys,
+    parse_wrap_status,
+    read_wraps,
+    restore_keys,
+)
 
 _LOGGER = logging.getLogger(__name__)
 TEST_SOURCE = "meson.test"
@@ -79,6 +86,7 @@ class MesonPlugin:
         self._core = core
         self._build = MesonBuild(core.workspace.root, core.runner.read_text)
         self._jobs = Jobs(core.runner, core.output)
+        self.lost_wrap_keys: dict[str, dict[str, str]] = {}
         core.workspace.build_systems.append(self._build)
         self._activate(self._saved_choice())
         for name, function, mutating in (
@@ -95,6 +103,13 @@ class MesonPlugin:
             ("meson.reconfigure", self.reconfigure, True),
             ("meson.configure", self.configure, True),
             ("meson.cancel", self.cancel, False),
+            ("meson.wraps", self.wraps, False),
+            ("meson.wrap_status", self.wrap_status, False),
+            ("meson.wrap_update", self.wrap_update, True),
+            ("meson.wrap_restore", self.wrap_restore, True),
+            ("meson.wrap_search", self.wrap_search, False),
+            ("meson.wrap_install", self.wrap_install, True),
+            ("meson.wrap_redownload", self.wrap_redownload, True),
         ):
             core.commands.command(name, mutating=mutating)(function)
 
@@ -182,6 +197,65 @@ class MesonPlugin:
         """Set option `name` of the active folder to `value` (as `meson configure -D` takes it)."""
         argv = lambda folder: [*meson_program(), "configure", str(folder), f"-D{name}={value}"]
         return self._on_active(argv, False)
+
+    def wraps(self) -> list[Wrap]:
+        """The project's wraps (its `subprojects/*.wrap` files)."""
+        return read_wraps(self._core.workspace.root)
+
+    def wrap_status(self) -> dict[str, str]:
+        """Which wraps are out of date, from `meson wrap status`."""
+        return parse_wrap_status("\n".join(self._wrap_command(["wrap", "status"]).lines))
+
+    def wrap_update(self, name: str | None = None) -> dict[str, dict[str, str]]:
+        """Update one wrap (or all of them); the keys an update drops are kept, by name."""
+        root = self._core.workspace.root
+        wraps = read_wraps(root)
+        if name is not None:
+            wraps = [wrap for wrap in wraps if wrap.name == name]
+        lost = {}
+        for wrap in wraps:
+            before = self._core.runner.read_text(wrap.path)
+            argv = [*meson_program(), "wrap" if wrap.wrapdb else "subprojects", "update", wrap.name]
+            self._jobs.run("wraps", argv, root, cancellable=True)
+            after = self._core.runner.read_text(wrap.path)
+            if before is None or after is None:
+                continue
+            dropped = lost_keys(before, after)
+            if dropped:
+                lost[wrap.name] = dropped
+        self.lost_wrap_keys = lost
+        return lost
+
+    def wrap_restore(self, name: str) -> bool:
+        """Write the keys an update dropped back into the wrap file; True if any were kept."""
+        kept = self.lost_wrap_keys.pop(name, None)
+        if not kept:
+            return False
+        path = self._core.workspace.root / "subprojects" / f"{name}.wrap"
+        path.write_text(restore_keys(path.read_text(encoding="utf-8"), kept), encoding="utf-8")
+        return True
+
+    def wrap_search(self, query: str) -> list[str]:
+        """The WrapDB wraps matching `query`, one name per line."""
+        return [line.strip() for line in self._wrap_command(["wrap", "search", query]).lines if line.strip()]
+
+    def wrap_install(self, name: str) -> tuple[bool, str]:
+        """Add a WrapDB wrap to the project."""
+        return self._wrap_result(["wrap", "install", name])
+
+    def wrap_redownload(self, name: str) -> tuple[bool, str]:
+        """Re-download a subproject's copy (purged first: this Meson has no `--redownload`)."""
+        root = self._core.workspace.root
+        purge = self._jobs.run("wraps", [*meson_program(), "subprojects", "purge", "--confirm", name], root, cancellable=True)
+        download = self._jobs.run("wraps", [*meson_program(), "subprojects", "download", name], root, cancellable=True)
+        return download.exit_code == 0, "\n".join(purge.lines) + "\n" + "\n".join(download.lines)
+
+    def _wrap_command(self, parts: list[str]) -> Finished:
+        return self._jobs.run("wraps", [*meson_program(), *parts], self._core.workspace.root, cancellable=True)
+
+    def _wrap_result(self, parts: list[str]) -> tuple[bool, str]:
+        finished = self._wrap_command(parts)
+        return finished.exit_code == 0, "\n".join(finished.lines)
 
     def _compile(self, targets: list[str]) -> RunResult:
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
