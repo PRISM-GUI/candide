@@ -3,6 +3,22 @@ import pathlib
 from candide.ui.file_icons import FOLDER, icon_for
 
 
+def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
+    """The right-click items of a tree node; a file git shows changed also gets diff and stage."""
+    items = [
+        "New file",
+        "New folder",
+        "Rename",
+        "Delete",
+        "-",
+        "Copy path",
+        "Copy relative path",
+    ]
+    if is_file and letter is not None:
+        items += ["-", "Open diff", "Stage"]
+    return items
+
+
 class FileTree:
     """The workspace files as a PRISM TreeSource.
 
@@ -23,7 +39,10 @@ class FileTree:
 
     def set_letters(self, letters: dict[str, str]) -> None:
         """Git's status letter per changed file path ("M", "?"...); folders holding one get a dot."""
-        self._letters = {pathlib.PurePosixPath(path).parts: letter for path, letter in letters.items()}
+        self._letters = {
+            pathlib.PurePosixPath(path).parts: letter
+            for path, letter in letters.items()
+        }
         self._changed_folders = {
             parts[:length] for parts in self._letters for length in range(1, len(parts))
         }
@@ -82,6 +101,10 @@ class FileTree:
 
     def is_file(self, node: int) -> bool:
         return self._paths[node] in self._files
+
+    def letter_of(self, node: int) -> str | None:
+        """The git letter of a changed file, or None for a folder, the root or an unchanged file."""
+        return self._letters.get(self._paths[node])
 
     def id_of(self, path: str) -> int | None:
         parts = pathlib.PurePosixPath(str(path)).parts

@@ -1,4 +1,6 @@
+import os
 import pathlib
+import subprocess
 from dataclasses import replace
 
 import pytest
@@ -7,6 +9,7 @@ prism = pytest.importorskip("prism")
 
 from candide.app import _LAYOUT_VERSION, _panel_names, build_window, problems_text
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 from candide.ui.files import FileTree
 
 
@@ -56,7 +59,9 @@ def test_enter_on_the_selected_file_opens_it(tmp_path):
         walk = ["Down", "Right", "Down", "Enter"]
         # The focus order in front of the tree is the dock's business, not this test's.
         for tabs in range(1, 20):
-            window.quick_open.open = False  # an attempt that landed on a menu may open a picker
+            window.quick_open.open = (
+                False  # an attempt that landed on a menu may open a picker
+            )
             prism._press_keys(window, ["Tab"] * tabs + walk)
             if window.current_path is not None:
                 break
@@ -166,7 +171,9 @@ def test_a_meson_project_gets_the_meson_panel_on_the_right(tmp_path):
         assert "meson" in [name for name, _title, _build in core.panels.entries()]
         side_by_side = core.panels.default_layout(documents="start")["parts"][0]
         assert side_by_side["sizes"] == [240.0, 960.0, 360.0]
-        assert prism._texts(window).count("Filter") == 2  # the files' box and the options' box
+        assert (
+            prism._texts(window).count("Filter") == 2
+        )  # the files' box and the options' box
     finally:
         window.close()
 
@@ -207,14 +214,26 @@ def test_auto_hidden_panels_are_saved_and_restored(tmp_path):
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     core = open_workspace(tmp_path)
     window = build_window(core)
-    window.layout.value = prism.dock_group("start", "problems")  # files left its group for the side bar
-    window.layout.auto_hidden = [{"name": "files", "side": "left", "size": 300.0, "mates": [], "beside": "start"}]
+    window.layout.value = prism.dock_group(
+        "start", "problems"
+    )  # files left its group for the side bar
+    window.layout.auto_hidden = [
+        {"name": "files", "side": "left", "size": 300.0, "mates": [], "beside": "start"}
+    ]
     window.close()
 
     core = open_workspace(tmp_path)
     restored = build_window(core)
     try:
-        assert restored.layout.auto_hidden == [{"name": "files", "side": "left", "size": 300.0, "mates": [], "beside": "start"}]
+        assert restored.layout.auto_hidden == [
+            {
+                "name": "files",
+                "side": "left",
+                "size": 300.0,
+                "mates": [],
+                "beside": "start",
+            }
+        ]
         assert "files" not in _panel_names(restored.layout.value)
     finally:
         restored.close()
@@ -232,7 +251,11 @@ def test_a_broken_auto_hidden_entry_is_dropped(tmp_path):
             {
                 "version": _LAYOUT_VERSION,
                 "layout": layout,
-                "auto_hidden": [{"name": "files", "side": "middle"}, "junk", {"side": "left"}],
+                "auto_hidden": [
+                    {"name": "files", "side": "middle"},
+                    "junk",
+                    {"side": "left"},
+                ],
             }
         ),
         encoding="utf-8",
@@ -249,7 +272,12 @@ def test_an_auto_hidden_entry_keeps_the_panel_it_docks_back_beside():
 
     kept = _valid_auto_hidden([{"name": "files", "side": "left", "beside": "start"}])
     assert kept[0]["beside"] == "start"
-    assert _valid_auto_hidden([{"name": "files", "side": "left", "beside": 3}])[0]["beside"] == ""
+    assert (
+        _valid_auto_hidden([{"name": "files", "side": "left", "beside": 3}])[0][
+            "beside"
+        ]
+        == ""
+    )
 
 
 def test_a_saved_layout_of_this_version_is_restored(tmp_path):
@@ -788,12 +816,18 @@ def test_the_file_tree_has_no_detail_panel(tmp_path):
         window.close()
 
 
-def test_the_file_tree_has_a_filter_box_that_keeps_matching_files_and_their_folders(tmp_path):
+def test_the_file_tree_has_a_filter_box_that_keeps_matching_files_and_their_folders(
+    tmp_path,
+):
     window = _window_with_files(tmp_path, ["a.py", "src/widget.py"])
     try:
         assert "Filter" in prism._texts(window)
         window.files.filter = "widget"
-        assert [row.label for row in window.files.rows()] == [tmp_path.name, "src", "widget.py"]
+        assert [row.label for row in window.files.rows()] == [
+            tmp_path.name,
+            "src",
+            "widget.py",
+        ]
     finally:
         window.close()
 
@@ -823,7 +857,9 @@ def test_typing_filters_and_enter_opens_the_best_match(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window._menu_chosen("Go to File…")
             window.quick_query.value = "wdg"
-            app.wait_until(lambda: window.quick_results.to_list() == ["src/widget.py"], 5)
+            app.wait_until(
+                lambda: window.quick_results.to_list() == ["src/widget.py"], 5
+            )
             window.accept_quick_open()
             app.wait_until(lambda: window.current_path == "src/widget.py", 5)
             assert window.quick_open.open is False
@@ -840,7 +876,9 @@ def test_picking_a_result_selects_the_tab_of_an_open_file(tmp_path):
             window.open_file("b.py")
             app.wait_until(lambda: window.current_path == "b.py", 5)
             window._menu_chosen("Go to File…")
-            app.wait_until(lambda: window.quick_results.to_list() == ["b.py", "a.py"], 5)
+            app.wait_until(
+                lambda: window.quick_results.to_list() == ["b.py", "a.py"], 5
+            )
             window.quick_results.selected = 1
             app.wait_until(lambda: window.current_path == "a.py", 5)
         assert window.open_files.to_list() == ["a.py", "b.py"]
@@ -974,7 +1012,9 @@ class _FakeServer:
         self._renames = list(renames)
         self._rename_error = rename_error
         self._formats = list(formats)
-        self._format_gate = format_gate  # an Event the answer waits for: the user types meanwhile
+        self._format_gate = (
+            format_gate  # an Event the answer waits for: the user types meanwhile
+        )
         self.format_asks = []
         self._actions = list(actions)
         self.action_asks = []
@@ -1113,8 +1153,10 @@ def test_completions_come_from_the_server(tmp_path, monkeypatch):
 
             assert _ask_on_logic_thread(app, window, complete) == []
             app.wait_until(
-                lambda: _ask_on_logic_thread(app, window, complete)
-                == [("path", "path", "module")],
+                lambda: (
+                    _ask_on_logic_thread(app, window, complete)
+                    == [("path", "path", "module")]
+                ),
                 5,
             )
     finally:
@@ -1146,7 +1188,10 @@ def test_f12_selects_the_name_it_lands_on(tmp_path, monkeypatch):
     target = Location("b.py", Range(Position(1, 0), Position(1, 6)))
     server = _FakeServer(definition=[target])
     window = _window_with_server(
-        tmp_path, monkeypatch, server, {"a.py": "x = 1\n", "b.py": "y = 2\nhelper = 3\n"}
+        tmp_path,
+        monkeypatch,
+        server,
+        {"a.py": "x = 1\n", "b.py": "y = 2\nhelper = 3\n"},
     )
     try:
         with prism.headless(window, timeout=10) as app:
@@ -1174,8 +1219,10 @@ def test_a_definition_outside_the_workspace_is_named_in_the_status(
             app.wait_until(lambda: window.current_path == "a.py", 5)
             app.press_keys(["F12"])
             app.wait_until(
-                lambda: window.status.value
-                == "outside the workspace: /usr/lib/python3/os.py",
+                lambda: (
+                    window.status.value
+                    == "outside the workspace: /usr/lib/python3/os.py"
+                ),
                 5,
             )
         assert window.open_files.to_list() == ["a.py"]
@@ -1209,8 +1256,7 @@ def test_the_palette_runs_the_command_enter_picks(tmp_path):
             _palette_by_keys(app, window)
             app.type_text("ping")
             app.wait_until(
-                lambda: window.quick_results.to_list()
-                == ["test.ping — Answers pong."],
+                lambda: window.quick_results.to_list() == ["test.ping — Answers pong."],
                 5,
             )
             app.press_keys(["Enter"])
@@ -1305,7 +1351,8 @@ def test_the_console_shows_an_error_and_up_recalls_the_line(tmp_path):
             _console_run(app, window, "1 / 0")
             app.wait_until(
                 lambda: any(
-                    "ZeroDivisionError" in line for line in window.console_lines.to_list()
+                    "ZeroDivisionError" in line
+                    for line in window.console_lines.to_list()
                 ),
                 20,
             )
@@ -1349,7 +1396,8 @@ def test_find_in_files_sees_unsaved_edits(tmp_path):
             app.wait_until(lambda: "unsaved_name" in window.current_text, 5)
             window._post(lambda: window._show_quick_open("%unsaved"))
             app.wait_until(
-                lambda: window.quick_results.to_list() == ["a.py:2  unsaved_name = 2"], 5
+                lambda: window.quick_results.to_list() == ["a.py:2  unsaved_name = 2"],
+                5,
             )
     finally:
         window.close()
@@ -1390,7 +1438,9 @@ def test_the_files_a_saved_layout_shows_open_again(tmp_path):
             app.wait_until(lambda: _centre(first.layout.value) == ["a.py", "b.py"], 5)
     finally:
         first.close()
-    saved = json.loads((tmp_path / ".candide" / "layout.json").read_text(encoding="utf-8"))
+    saved = json.loads(
+        (tmp_path / ".candide" / "layout.json").read_text(encoding="utf-8")
+    )
     assert _centre(saved["layout"]) == ["a.py", "b.py"]
 
     (tmp_path / "b.py").unlink()  # gone since: it just leaves the layout
@@ -1422,7 +1472,9 @@ def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
     try:
         with prism.headless(window, timeout=10) as app:
             app.press_keys(["Ctrl+B"])
-            app.wait_until(lambda: window.build_lines.to_list()[-1:] == ["failed in 1.0 s"], 5)
+            app.wait_until(
+                lambda: window.build_lines.to_list()[-1:] == ["failed in 1.0 s"], 5
+            )
             assert window.build_lines.to_list()[0] == "$ meson compile -C builddir"
             bottom = window.layout.value["parts"][1]
             assert bottom["panels"][bottom["active"]] == "build"  # its tab in front
@@ -1438,7 +1490,9 @@ def test_choosing_an_error_line_opens_the_file_at_it(tmp_path):
     _fake_build(window, ["[1/1] Compiling", "../hello.c:1:3: error: x"])
     try:
         with prism.headless(window, timeout=10) as app:
-            window.core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", None, []))
+            window.core.workspace.set_active_build(
+                BuildFolder(tmp_path / "builddir", "builddir", None, [])
+            )
             window._build_chosen("Build")
             app.wait_until(lambda: len(window.build_lines.to_list()) == 4, 5)
             window.build_lines.selected = 2
@@ -1454,7 +1508,9 @@ def test_run_test_lists_the_tests_and_runs_the_chosen_one(tmp_path):
     ran = []
     commands = window.core.commands
     commands.command("meson.model")(
-        lambda: MesonModel(tmp_path / "builddir", tests=(Test("alpha", ()), Test("beta", ())))
+        lambda: MesonModel(
+            tmp_path / "builddir", tests=(Test("alpha", ()), Test("beta", ()))
+        )
     )
 
     def test_one(name: str) -> str:
@@ -1465,7 +1521,9 @@ def test_run_test_lists_the_tests_and_runs_the_chosen_one(tmp_path):
     try:
         with prism.headless(window, timeout=10) as app:
             window._build_chosen("Run Test…")
-            app.wait_until(lambda: window.quick_results.to_list() == ["alpha", "beta"], 5)
+            app.wait_until(
+                lambda: window.quick_results.to_list() == ["alpha", "beta"], 5
+            )
             window.quick_query.value = "bet"
             app.wait_until(lambda: window.quick_results.to_list() == ["beta"], 5)
             window.accept_quick_open()
@@ -1480,8 +1538,13 @@ def test_new_build_folder_sets_it_up_with_the_chosen_machine_file(tmp_path):
     window = _window_with_files(tmp_path, ["hello.c"])
     calls = []
 
-    def setup(name: str, buildtype: str = "debug", native_files: list[str] | None = None,
-              cross_files: list[str] | None = None, options: list[str] | None = None) -> str:
+    def setup(
+        name: str,
+        buildtype: str = "debug",
+        native_files: list[str] | None = None,
+        cross_files: list[str] | None = None,
+        options: list[str] | None = None,
+    ) -> str:
         calls.append((name, buildtype, native_files, cross_files, options))
         return "set up"
 
@@ -1500,7 +1563,9 @@ def test_new_build_folder_sets_it_up_with_the_chosen_machine_file(tmp_path):
             app.wait_until(lambda: not window.setup_popup.open, 5)
     finally:
         window.close()
-    assert calls == [("build-arm", "release", ["/m/gcc.ini"], [], ["b_lto=true", "werror=true"])]
+    assert calls == [
+        ("build-arm", "release", ["/m/gcc.ini"], [], ["b_lto=true", "werror=true"])
+    ]
 
 
 def test_new_from_template_writes_a_machine_file_and_adds_it(tmp_path):
@@ -1517,7 +1582,9 @@ def test_new_from_template_writes_a_machine_file_and_adds_it(tmp_path):
             window._build_chosen("New Build Folder…")
             app.wait_until(lambda: window.setup_popup.open, 5)
             window.setup_template.value += 1
-            app.wait_until(lambda: window.setup_native.to_list() == [".candide/build-debug.ini"], 5)
+            app.wait_until(
+                lambda: window.setup_native.to_list() == [".candide/build-debug.ini"], 5
+            )
             app.wait_until(lambda: window.current_path == ".candide/build-debug.ini", 5)
     finally:
         window.close()
@@ -1576,7 +1643,9 @@ def test_choosing_an_error_outside_the_workspace_says_so(tmp_path):
     _fake_build(window, ["/usr/include/stdio.h:1:1: error: x"])
     try:
         with prism.headless(window, timeout=10) as app:
-            window.core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", None, []))
+            window.core.workspace.set_active_build(
+                BuildFolder(tmp_path / "builddir", "builddir", None, [])
+            )
             window._build_chosen("Build")
             app.wait_until(lambda: len(window.build_lines.to_list()) == 3, 5)
             window.build_lines.selected = 1
@@ -1600,13 +1669,21 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
             options=(Option("b_lto", "base", "boolean", False),),
         )
     )
-    commands.command("meson.configure")(lambda name, value: calls.append(("configure", name, value)))
-    commands.command("meson.build_target")(lambda target: calls.append(("build", target)))
+    commands.command("meson.configure")(
+        lambda name, value: calls.append(("configure", name, value))
+    )
+    commands.command("meson.build_target")(
+        lambda target: calls.append(("build", target))
+    )
     try:
         with prism.headless(window, timeout=10) as app:
             window._post(window._refresh_meson)
-            app.wait_until(lambda: window.meson_folder.value == "builddir  ·  native: gcc.ini", 5)
-            assert [row.label for row in window.meson_targets.rows()] == ["app  (executable)"]
+            app.wait_until(
+                lambda: window.meson_folder.value == "builddir  ·  native: gcc.ini", 5
+            )
+            assert [row.label for row in window.meson_targets.rows()] == [
+                "app  (executable)"
+            ]
             options = window.meson_options_source
             assert options.cell_text(0, 0) == "b_lto"
 
@@ -1677,9 +1754,7 @@ def test_back_and_forward_retrace_the_jumps(tmp_path, monkeypatch):
 
 
 def test_find_references_lists_them_and_a_row_opens_its_place(tmp_path, monkeypatch):
-    server = _FakeServer(
-        references=[_span("a.py", 0, 4, 5), _span("b.py", 1, 2, 3)]
-    )
+    server = _FakeServer(references=[_span("a.py", 0, 4, 5), _span("b.py", 1, 2, 3)])
     window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
     try:
         with prism.headless(window, timeout=10) as app:
@@ -1732,17 +1807,25 @@ def test_go_to_symbol_in_file_lists_this_files_symbols_and_jumps(tmp_path, monke
             app.press_keys(["Ctrl+Shift+O"])
             app.wait_until(lambda: window.quick_open.open, 5)
             app.wait_until(
-                lambda: window.quick_results.to_list() == ["f  function", "run  method in f"], 5
+                lambda: (
+                    window.quick_results.to_list()
+                    == ["f  function", "run  method in f"]
+                ),
+                5,
             )
             window._post(lambda: setattr(window.quick_query, "value", "@ru"))
-            app.wait_until(lambda: window.quick_results.to_list() == ["run  method in f"], 5)
+            app.wait_until(
+                lambda: window.quick_results.to_list() == ["run  method in f"], 5
+            )
             window._post(lambda: window._open_quick(0))
             app.wait_until(lambda: window._documents["a.py"].caret == (1, 0), 5)
     finally:
         window.close()
 
 
-def test_go_to_symbol_in_project_asks_the_server_and_opens_the_place(tmp_path, monkeypatch):
+def test_go_to_symbol_in_project_asks_the_server_and_opens_the_place(
+    tmp_path, monkeypatch
+):
     server = _FakeServer(symbols=_SYMBOLS)
     window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
     try:
@@ -1751,7 +1834,8 @@ def test_go_to_symbol_in_project_asks_the_server_and_opens_the_place(tmp_path, m
             app.wait_until(lambda: window.quick_open.open, 5)
             window._post(lambda: setattr(window.quick_query, "value", "#runn"))
             app.wait_until(
-                lambda: window.quick_results.to_list() == ["runner  variable  b.py:2"], 5
+                lambda: window.quick_results.to_list() == ["runner  variable  b.py:2"],
+                5,
             )
             assert server.symbol_queries[-1] == "runn"
             window._post(lambda: window._open_quick(0))
@@ -1782,8 +1866,12 @@ def test_f2_renames_in_the_open_file_and_on_disk(tmp_path, monkeypatch):
             app.wait_until(lambda: window.rename_popup.open, 5)
             assert window.rename_name.value == "f"
             window._post(lambda: window._rename("g"))
-            app.wait_until(lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5)
-            app.wait_until(lambda: (tmp_path / "b.py").read_text() == "g = 2\né = 3\n", 5)
+            app.wait_until(
+                lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5
+            )
+            app.wait_until(
+                lambda: (tmp_path / "b.py").read_text() == "g = 2\né = 3\n", 5
+            )
             assert not window.rename_popup.open
             assert window.status.value == "Renamed 3 places in 2 files"
             assert server.renamed_to == ["g"]
@@ -1806,15 +1894,24 @@ def test_mixed_edits_to_an_open_file_undo_as_one_step(tmp_path, monkeypatch):
                 TextEdit("a.py", _span("a.py", 0, 9, 13).range, "return 1"),
             ]
             window._post(lambda: window._apply_edits("a.py", edits))
-            app.wait_until(lambda: window._documents["a.py"].text == "async def f(): return 1\nf()\n", 5)
-            assert window._documents["a.py"].undo()  # one undo step takes the whole edit back
+            app.wait_until(
+                lambda: (
+                    window._documents["a.py"].text == "async def f(): return 1\nf()\n"
+                ),
+                5,
+            )
+            assert window._documents[
+                "a.py"
+            ].undo()  # one undo step takes the whole edit back
             assert window._documents["a.py"].text == _TWO_FILES["a.py"]
     finally:
         window.close()
 
 
 def test_a_refused_rename_says_why_and_changes_nothing(tmp_path, monkeypatch):
-    server = _FakeServer(renames=[_edit("a.py", 0, 4, 5)], rename_error="cannot rename a builtin")
+    server = _FakeServer(
+        renames=[_edit("a.py", 0, 4, 5)], rename_error="cannot rename a builtin"
+    )
     window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
     try:
         with prism.headless(window, timeout=10) as app:
@@ -1842,8 +1939,12 @@ def test_a_markdown_file_shows_rendered_beside_its_editor_and_follows_edits(tmp_
             assert window.rendered("README.md").text.startswith("Title")
             assert "#" not in window.rendered("README.md").text
             window._documents["README.md"].set_text("# Other\n")
-            app.wait_until(lambda: window.rendered("README.md").text.startswith("Other"), 5)
-        assert prism._texts(window).count("Preview") == 1  # the button in the editor's corner
+            app.wait_until(
+                lambda: window.rendered("README.md").text.startswith("Other"), 5
+            )
+        assert (
+            prism._texts(window).count("Preview") == 1
+        )  # the button in the editor's corner
         assert "Other" in prism._texts(window)  # the heading rendered beside "# Other"
     finally:
         window.close()
@@ -1854,7 +1955,9 @@ def test_there_is_no_separate_preview_panel_and_code_has_no_preview_button(tmp_p
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     window = build_window(open_workspace(tmp_path))
     try:
-        assert "preview" not in {name for name, _title, _build in window.core.panels.entries()}
+        assert "preview" not in {
+            name for name, _title, _build in window.core.panels.entries()
+        }
         with prism.headless(window, timeout=10) as app:
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
@@ -1881,7 +1984,12 @@ def test_shift_alt_f_formats_the_open_file_as_one_undo_step(tmp_path, monkeypatc
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             app.press_keys(["Shift+Alt+F"])
-            app.wait_until(lambda: window._documents["a.py"].text == "def f():\n    pass\n\n\nf()\n", 5)
+            app.wait_until(
+                lambda: (
+                    window._documents["a.py"].text == "def f():\n    pass\n\n\nf()\n"
+                ),
+                5,
+            )
             assert server.format_asks == [("a.py", 4, True)]
             assert window.status.value == "Formatted"
             assert window._documents["a.py"].undo()
@@ -1917,7 +2025,9 @@ def test_a_file_no_server_formats_says_so(tmp_path, monkeypatch):
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._post(lambda: window._edit_chosen("Format Document"))
-            app.wait_until(lambda: window.status.value.startswith("Nothing to format"), 5)
+            app.wait_until(
+                lambda: window.status.value.startswith("Nothing to format"), 5
+            )
             assert window._documents["a.py"].text == _TWO_FILES["a.py"]
     finally:
         window.close()
@@ -1931,9 +2041,13 @@ def test_the_edit_menu_undoes_and_redoes_the_current_file(tmp_path, monkeypatch)
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._documents["a.py"].replace((1, 0), (1, 0), "# ")
             window._post(lambda: window._edit_chosen("Undo"))
-            app.wait_until(lambda: window._documents["a.py"].text == _TWO_FILES["a.py"], 5)
+            app.wait_until(
+                lambda: window._documents["a.py"].text == _TWO_FILES["a.py"], 5
+            )
             window._post(lambda: window._edit_chosen("Redo"))
-            app.wait_until(lambda: window._documents["a.py"].text == "def f(): pass\n# f()\n", 5)
+            app.wait_until(
+                lambda: window._documents["a.py"].text == "def f(): pass\n# f()\n", 5
+            )
     finally:
         window.close()
 
@@ -1942,15 +2056,27 @@ def _actions():
     from candide.core.code_model import CodeAction, TextEdit
 
     return [
-        CodeAction("Add a docstring", "refactor", False, [TextEdit("a.py", _span("a.py", 1, 0, 0).range, "# x\n")]),
-        CodeAction("Rename f to g everywhere", "quickfix", True, [
-            TextEdit("a.py", _span("a.py", 0, 4, 5).range, "g"),
-            TextEdit("a.py", _span("a.py", 1, 0, 1).range, "g"),
-        ]),
+        CodeAction(
+            "Add a docstring",
+            "refactor",
+            False,
+            [TextEdit("a.py", _span("a.py", 1, 0, 0).range, "# x\n")],
+        ),
+        CodeAction(
+            "Rename f to g everywhere",
+            "quickfix",
+            True,
+            [
+                TextEdit("a.py", _span("a.py", 0, 4, 5).range, "g"),
+                TextEdit("a.py", _span("a.py", 1, 0, 1).range, "g"),
+            ],
+        ),
     ]
 
 
-def test_ctrl_dot_lists_the_quick_fixes_and_enter_applies_the_first(tmp_path, monkeypatch):
+def test_ctrl_dot_lists_the_quick_fixes_and_enter_applies_the_first(
+    tmp_path, monkeypatch
+):
     server = _FakeServer(actions=_actions())
     window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
     try:
@@ -1961,10 +2087,15 @@ def test_ctrl_dot_lists_the_quick_fixes_and_enter_applies_the_first(tmp_path, mo
             app.wait_until(lambda: window._documents["a.py"].caret == (0, 4), 5)
             app.press_keys(["Ctrl+."])
             app.wait_until(lambda: window.quick_open.open, 5)
-            assert window.quick_results.to_list() == ["Add a docstring", "Rename f to g everywhere"]
+            assert window.quick_results.to_list() == [
+                "Add a docstring",
+                "Rename f to g everywhere",
+            ]
             assert server.action_asks[0].path == "a.py"
             app.press_keys(["Down", "Down", "Enter"])  # the first Down selects row 0
-            app.wait_until(lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5)
+            app.wait_until(
+                lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5
+            )
             assert window.status.value == "Rename f to g everywhere"
     finally:
         window.close()
@@ -1979,5 +2110,295 @@ def test_no_quick_fix_at_the_caret_says_so(tmp_path, monkeypatch):
             window._post(lambda: window._edit_chosen("Quick Fix\u2026"))
             app.wait_until(lambda: window.status.value == "No quick fix here", 5)
             assert not window.quick_open.open
+    finally:
+        window.close()
+
+
+# --- the right-click menu on the Files tree ----------------------------------------------------
+
+
+def _git_repository(root):
+    """A repository with a.py committed, then changed on disk."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    subprocess.run(
+        ["git", "init", "-b", "main"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Test"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    (root / "a.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "-A"], cwd=root, check=True, capture_output=True, env=env
+    )
+    subprocess.run(
+        ["git", "commit", "-m", "first"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    (root / "a.py").write_text("x = 1\ny = 3\n", encoding="utf-8")
+
+
+def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "b.py").write_text("y = 2\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = 0
+            app.wait_until(lambda: window.files.selected == 0, 5)
+            assert window._files_menu_items() == ["New file", "New folder"]
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
+            )
+            assert window._files_menu_items() == [
+                "New file",
+                "New folder",
+                "Rename",
+                "Delete",
+                "-",
+                "Copy path",
+                "Copy relative path",
+            ]
+            window.tree_source.set_letters({"a.py": "M"})
+            assert window._files_menu_items() == [
+                "New file",
+                "New folder",
+                "Rename",
+                "Delete",
+                "-",
+                "Copy path",
+                "Copy relative path",
+                "-",
+                "Open diff",
+                "Stage",
+            ]
+    finally:
+        window.close()
+
+
+def test_new_file_creates_a_file_inside_the_selected_folder(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "b.py").write_text("y = 2\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("src")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("src"), 5
+            )
+            window._files_menu_choice("New file")
+            app.wait_until(lambda: window.file_name_popup.open, 5)
+            window._file_name_submitted("c.py")
+            app.wait_until(lambda: (tmp_path / "src" / "c.py").exists(), 5)
+            app.wait_until(lambda: window.tree_source.id_of("src/c.py") is not None, 5)
+    finally:
+        window.close()
+    assert (tmp_path / "src" / "c.py").read_text(encoding="utf-8") == ""
+
+
+def test_new_file_at_the_root_creates_in_the_workspace_folder(tmp_path):
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = 0
+            app.wait_until(lambda: window.files.selected == 0, 5)
+            window._files_menu_choice("New file")
+            window._file_name_submitted("a.py")
+            app.wait_until(lambda: (tmp_path / "a.py").exists(), 5)
+    finally:
+        window.close()
+    assert (tmp_path / "a.py").read_text(encoding="utf-8") == ""
+
+
+def test_new_folder_creates_a_folder_inside_the_selected_one(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "b.py").write_text("y = 2\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("src")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("src"), 5
+            )
+            window._files_menu_choice("New folder")
+            window._file_name_submitted("data")
+            app.wait_until(lambda: (tmp_path / "src" / "data").is_dir(), 5)
+    finally:
+        window.close()
+
+
+def test_rename_renames_the_selected_file(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
+            )
+            window._files_menu_choice("Rename")
+            app.wait_until(lambda: window.file_name_popup.open, 5)
+            assert window.file_name.value == "a.py"
+            window._file_name_submitted("a2.py")
+            app.wait_until(
+                lambda: (
+                    (tmp_path / "a2.py").exists() and not (tmp_path / "a.py").exists()
+                ),
+                5,
+            )
+    finally:
+        window.close()
+    assert (tmp_path / "a2.py").read_text(encoding="utf-8") == "x = 1\n"
+
+
+def test_delete_asks_and_deletes_the_selected_file(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
+            )
+            window._files_menu_choice("Delete")
+            app.wait_until(lambda: window.delete_confirm.open, 5)
+            assert window.delete_text.value == "Delete a.py? This cannot be undone."
+            window.delete_yes.value += 1
+            app.wait_until(lambda: not (tmp_path / "a.py").exists(), 5)
+    finally:
+        window.close()
+
+
+def test_delete_cancel_keeps_the_file(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
+            )
+            window._files_menu_choice("Delete")
+            app.wait_until(lambda: window.delete_confirm.open, 5)
+            window.delete_no.value += 1
+            app.wait_until(lambda: not window.delete_confirm.open, 5)
+    finally:
+        window.close()
+    assert (tmp_path / "a.py").exists()
+
+
+def test_delete_removes_a_folder_with_its_files(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "b.py").write_text("y = 2\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("src")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("src"), 5
+            )
+            window._files_menu_choice("Delete")
+            app.wait_until(
+                lambda: (
+                    window.delete_text.value == "Delete src? This cannot be undone."
+                ),
+                5,
+            )
+            window.delete_yes.value += 1
+            app.wait_until(lambda: not (tmp_path / "src").exists(), 5)
+    finally:
+        window.close()
+
+
+def test_copy_path_copies_the_absolute_and_the_relative(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(
+        "candide.app.copy_text", lambda text: copied.append(text) or True
+    )
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
+            )
+            window._files_menu_choice("Copy path")
+            window._files_menu_choice("Copy relative path")
+        assert copied == [str(tmp_path / "a.py"), "a.py"]
+    finally:
+        window.close()
+
+
+def test_the_file_tree_menu_opens_the_diff_of_a_changed_file(tmp_path):
+    _git_repository(tmp_path)
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(
+                lambda: (
+                    window.tree_source.letter_of(window.tree_source.id_of("a.py"))
+                    == "M"
+                ),
+                5,
+            )
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
+            )
+            window._files_menu_choice("Open diff")
+            app.wait_until(lambda: "diff:a.py" in window.open_files.to_list(), 5)
+    finally:
+        window.close()
+
+
+def test_the_file_tree_menu_stages_the_selected_file(tmp_path):
+    _git_repository(tmp_path)
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(
+                lambda: (
+                    window.tree_source.letter_of(window.tree_source.id_of("a.py"))
+                    == "M"
+                ),
+                5,
+            )
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
+            )
+            window._files_menu_choice("Stage")
+            app.wait_until(
+                lambda: (
+                    "Staged (1)"
+                    in [
+                        window.git_rows_source.label(i)
+                        for i in range(window.git_rows_source.root_count())
+                    ]
+                ),
+                5,
+            )
     finally:
         window.close()
