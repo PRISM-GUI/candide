@@ -67,6 +67,16 @@ Where to run them: the Python console already reaches the facts (DuckDB). Next s
 queries shown as panels (a table, or a PRISM plot), and the embedded Jupyter kernel and notebooks
 discussed earlier.
 
+## A settings system
+
+Today Candide keeps only small, separate files (trusted folders, the chosen language servers).
+- One settings model (Pydantic), saved in the user settings folder, with a project layer on top
+  (a project's `.candide/settings.toml` overrides the user's).
+- A "Settings" panel generated from the model (PRISM's reflected forms), with search.
+- Every feature reads it: language servers per language, formatter, theme, key bindings (below),
+  the Neovim mode. Changes apply live, through one change signal.
+- The language-server choice file (`languages.toml`) moves into it.
+
 ## Key bindings
 
 - Every command can have a shortcut, and the user can change them: a "Keyboard Shortcuts" panel
