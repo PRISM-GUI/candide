@@ -139,6 +139,13 @@ class LspLanguage:
             return _answered([])
         return self._session.workspace_symbols_async(query)
 
+    def formatting_async(
+        self, path: str, tab_size: int, insert_spaces: bool
+    ) -> concurrent.futures.Future[list[TextEdit]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.formatting_async(path, tab_size, insert_spaces)
+
     def switch_source_header_async(
         self, path: str
     ) -> concurrent.futures.Future[str | None]:

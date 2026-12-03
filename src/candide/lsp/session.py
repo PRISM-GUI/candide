@@ -64,6 +64,7 @@ class LspSession:
         self._thread: threading.Thread | None = None
         self._client: _Client | None = None
         self._connecting: _Client | None = None
+        self._capabilities: types.ServerCapabilities | None = None
         self._started = threading.Event()
         self._connect_future: asyncio.Task | None = None
         self._status_reported = False
@@ -260,6 +261,32 @@ class LspSession:
             [],
         )
 
+    def formatting_async(
+        self, path: str, tab_size: int, insert_spaces: bool
+    ) -> concurrent.futures.Future[list[TextEdit]]:
+        async def request(client: _Client) -> list[types.TextEdit] | None:
+            capabilities = self._capabilities
+            # a server that cannot format would error, so no request is sent
+            if capabilities is None or not capabilities.document_formatting_provider:
+                return None
+            return await client.text_document_formatting_async(
+                types.DocumentFormattingParams(
+                    text_document=types.TextDocumentIdentifier(uri=self._uri(path)),
+                    options=types.FormattingOptions(
+                        tab_size=tab_size, insert_spaces=insert_spaces
+                    ),
+                )
+            )
+
+        uri = self._uri(path)
+        return self._request_async(
+            request,
+            lambda result: (
+                _text_edits(uri, result, self._path) if result is not None else []
+            ),
+            [],
+        )
+
     def switch_source_header_async(
         self, path: str
     ) -> concurrent.futures.Future[str | None]:
@@ -376,7 +403,8 @@ class LspSession:
             if self._stopping:
                 await self._discard(client)
                 return
-            await client.initialize_async(self._initialize_params())
+            result = await client.initialize_async(self._initialize_params())
+            self._capabilities = result.capabilities
             client.initialized(types.InitializedParams())
             if self._stopping:
                 await self._discard(client)

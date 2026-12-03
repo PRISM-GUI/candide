@@ -72,6 +72,10 @@ class CodeProvider(Protocol):
         self, query: str
     ) -> concurrent.futures.Future[list[Symbol]]: ...
 
+    def formatting_async(
+        self, path: str, tab_size: int, insert_spaces: bool
+    ) -> concurrent.futures.Future[list[TextEdit]]: ...
+
     def switch_source_header_async(
         self, path: str
     ) -> concurrent.futures.Future[str | None]: ...
@@ -161,6 +165,14 @@ class CodeModel:
             return _answered([])
         futures = [provider.workspace_symbols_async(query) for provider in providers]
         return _combined(futures)
+
+    def formatting_async(
+        self, path: str, tab_size: int, insert_spaces: bool
+    ) -> concurrent.futures.Future[list[TextEdit]]:
+        provider = self._provider_for_path(path)
+        if provider is None:
+            return _answered([])
+        return provider.formatting_async(path, tab_size, insert_spaces)
 
     def switch_source_header_async(
         self, path: str

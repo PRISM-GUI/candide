@@ -605,6 +605,7 @@ import sys
 
 project = sys.argv[1]
 switch_error = "--switch-error" in sys.argv
+formats = "--formatting" in sys.argv
 stream = sys.stdin.buffer
 
 
@@ -652,7 +653,8 @@ while True:
         break
     method = message.get("method")
     if method == "initialize":
-        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}}})
+        capabilities = {"documentFormattingProvider": True} if formats else {}
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": capabilities}})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": message["id"], "result": None})
     elif method == "exit":
@@ -725,6 +727,23 @@ while True:
                 "id": message["id"],
                 "error": {"code": -32602, "message": "cannot rename this symbol"},
             })
+    elif method == "textDocument/formatting":
+        with open(project + "/formatting.log", "a", encoding="utf-8") as opened:
+            opened.write(json.dumps(message["params"]) + "\\n")
+        if message["params"]["textDocument"]["uri"].endswith("/b.c"):
+            send({"jsonrpc": "2.0", "id": message["id"], "result": None})
+        else:
+            send({
+                "jsonrpc": "2.0",
+                "id": message["id"],
+                "result": [{
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 0, "character": 3},
+                    },
+                    "newText": "fmt",
+                }],
+            })
     elif method == "textDocument/documentSymbol":
         if message["params"]["textDocument"]["uri"].endswith("/a.py"):
             send({
@@ -789,12 +808,14 @@ while True:
 """
 
 
-def _fixed_session(project, switch_error: bool = False):
+def _fixed_session(project, switch_error: bool = False, formatting: bool = False):
     script = project / "fixed_server.py"
     script.write_text(FIXED_SERVER)
     args = [sys.executable, str(script), str(project)]
     if switch_error:
         args.append("--switch-error")
+    if formatting:
+        args.append("--formatting")
     server = LspSession(
         args,
         project,
@@ -992,6 +1013,51 @@ def test_rename_raises_the_servers_reason_when_it_refuses(project):
             server.rename_async(at, "d").result(5)
 
         assert str(raised.value) == "cannot rename this symbol"
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_formatting_sends_the_options_and_converts_the_answer(project):
+    server = _fixed_session(project, formatting=True)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        log = project / "formatting.log"
+
+        edits = server.formatting_async("a.c", 4, False).result(5)
+
+        assert edits == [
+            TextEdit("a.c", Range(Position(0, 0), Position(0, 3)), "fmt"),
+        ]
+        params = json.loads(log.read_text().splitlines()[0])
+        assert params["options"] == {"tabSize": 4, "insertSpaces": False}
+        assert params["textDocument"]["uri"] == (project / "a.c").as_uri()
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_formatting_answers_empty_when_the_server_answers_none(project):
+    server = _fixed_session(project, formatting=True)
+    try:
+        server.open("b.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+
+        assert server.formatting_async("b.c", 4, False).result(5) == []
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_formatting_sends_nothing_when_the_server_cannot_format(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+
+        assert server.formatting_async("a.c", 4, False).result(5) == []
+        assert not (project / "formatting.log").exists()
     finally:
         server.stop()
 
