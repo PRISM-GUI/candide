@@ -207,7 +207,10 @@ class MesonPlugin:
 
     def wrap_status(self) -> dict[str, str]:
         """Which wraps are out of date, from `meson wrap status`."""
-        return parse_wrap_status("\n".join(self._wrap_command(["wrap", "status"]).lines))
+        finished = self._wrap_command(["wrap", "status"])
+        if finished.exit_code != 0:  # else a broken project would read as all up to date
+            raise RuntimeError(finished.lines[-1] if finished.lines else "meson wrap status failed")
+        return parse_wrap_status("\n".join(finished.lines))
 
     def wrap_update(self, name: str | None = None) -> dict[str, dict[str, dict[str, str]]]:
         """Update one wrap (or all of them); the keys this update dropped, by wrap (also kept)."""
@@ -244,7 +247,10 @@ class MesonPlugin:
 
     def wrap_search(self, query: str) -> list[str]:
         """The WrapDB wraps matching `query`, one name per line."""
-        return [line.strip() for line in self._wrap_command(["wrap", "search", query]).lines if line.strip()]
+        finished = self._wrap_command(["wrap", "search", query])
+        if finished.exit_code != 0:  # else unreachable WrapDB would read as no such wrap
+            raise RuntimeError(finished.lines[-1] if finished.lines else "meson wrap search failed")
+        return [line.strip() for line in finished.lines if line.strip()]
 
     def wrap_install(self, name: str) -> tuple[bool, str]:
         """Add a WrapDB wrap to the project."""

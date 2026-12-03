@@ -30,6 +30,7 @@ from candide.ui.editor_lsp import (
 )
 from candide.ui.files import FileTree
 from candide.ui.git_window import TRUST_QUESTION, GitSide, tab_title
+from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.ui.meson_panel import (
     Items,
     OptionsTable,
@@ -178,6 +179,7 @@ class _Window(prism.Model):
         if prism.has_markdown and any(map(_is_markdown, core.workspace.files())):
             core.panels.add("preview", "Preview", self._build_preview, area="right")
         self._git = GitSide(self, core.workspace.root)
+        self._wraps = WrapsSide(self)
         self._build_log = BuildLog()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
@@ -196,6 +198,7 @@ class _Window(prism.Model):
         self.meson_options_source.configure = self._configure_option
         self.meson_targets.observe_activate(self.meson_targets_source.activate)
         self.meson_tests.observe_activate(self.meson_tests_source.activate)
+        self.wraps_rows.observe_activate(self.wraps_rows_source.activate)
         self._refresh_meson()
         self.tree_events.observe(lambda _value: self._apply_workspace_change())
         self.facts_events.observe(self._apply_facts_change)
@@ -256,6 +259,7 @@ class _Window(prism.Model):
                 vb.popup(self.rename_popup, self._build_rename),
                 vb.popup(self.trust_popup, self._git.build_trust),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
+                vb.popup(self.wraps_confirm, self._wraps.build_confirm),
                 vb.dock(
                     self.layout,
                     self.core.panels.entries(),
@@ -688,6 +692,7 @@ class _Window(prism.Model):
                         ("Options", lambda vb: vb.table(self.meson_options)),
                         ("Targets", lambda vb: vb.tree(self.meson_targets, detail=False)),
                         ("Tests", lambda vb: vb.tree(self.meson_tests, detail=False)),
+                        ("Wraps", self._wraps.build_tab),
                     ],
                 ),
             )
@@ -710,6 +715,7 @@ class _Window(prism.Model):
         )
         for handle in (self.meson_options, self.meson_targets, self.meson_tests):
             handle.refresh()
+        self._wraps.refresh()
 
     def _configure_option(self, name: str, value: str) -> None:
         # Posted: the table is still inside its edit when it calls this.
@@ -1242,7 +1248,7 @@ _BUILD_COMMANDS = {"Build": "meson.build", "Test": "meson.test", "Reconfigure": 
 
 def build_window(core: Core, initial=None) -> prism.Model:
     source = FileTree(core.workspace.root, core.workspace.files())
-    options, targets, tests, changes = OptionsTable(), Items(), Items(), Items()
+    options, targets, tests, changes, wraps = OptionsTable(), Items(), Items(), Items(), Items()
 
     class Window(_Window):
         layout = prism.dock_layout(prism.dock_split())
@@ -1273,6 +1279,19 @@ def build_window(core: Core, initial=None) -> prism.Model:
         meson_targets = prism.tree_field(targets)
         meson_tests_source = tests
         meson_tests = prism.tree_field(tests)
+        wraps_rows_source = wraps
+        wraps_rows = prism.tree_field(wraps)
+        wraps_status = prism.button("Status")
+        wraps_update = prism.button("Update")
+        wraps_update_all = prism.button("Update all")
+        wraps_restore = prism.button("Restore")
+        wraps_redownload = prism.button("Redownload")
+        wraps_query = prism.text_field("", placeholder="WrapDB name")
+        wraps_add = prism.button("Add\u2026")
+        wraps_confirm = prism.popup(modal=True)
+        wraps_question = prism.label(REDOWNLOAD_QUESTION, wrap=True)
+        wraps_yes = prism.button("Redownload")
+        wraps_no = prism.button("Cancel")
         setup_popup = prism.popup(modal=True)
         setup_title = prism.label("New build folder")
         setup_name = prism.text_field(f"build-{_BUILDTYPES[0]}", placeholder="Folder name")

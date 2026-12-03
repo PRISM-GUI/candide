@@ -1,0 +1,190 @@
+"""The Meson panel's Wraps tab: the project's wraps, their status, update (with the keys it
+dropped shown, to restore), redownload (asked first: it deletes the subproject's folder) and
+adding one from WrapDB. Reads run on the window's command worker, changes on its build worker
+(one Meson job at a time); results are posted back to the logic thread."""
+
+from __future__ import annotations
+
+import functools
+
+from candide.plugins.meson_wraps import stale_copies
+from candide.ui.git_view import Row
+from candide.ui.wraps_view import wrap_rows
+
+REDOWNLOAD_QUESTION = (
+    "Download this subproject again? Its folder under subprojects/ is deleted first, "
+    "with any change made in it."
+)
+
+
+def _nothing() -> None:
+    pass
+
+
+def _lost_text(lost: dict) -> str:
+    names = ", ".join(sorted(lost))
+    return f"{names}: the update dropped keys of yours. Select a row under Lost on update, then Restore"
+
+
+class WrapsSide:
+    """Held by the window, `w`: its wraps_* fields, quick-open chooser and workers."""
+
+    def __init__(self, window):
+        self.w = window
+        self._status: dict[str, str] = {}
+        self._rows: list[Row] = []
+        self._paths: dict[str, str] = {}  # wrap name -> its .wrap file, workspace-relative
+        self._asked: str | None = None  # the wrap the redownload question is about
+        for button, act in (
+            (window.wraps_status, self._check_status),
+            (window.wraps_update, self._update_selected),
+            (window.wraps_update_all, lambda: self._update(None)),
+            (window.wraps_restore, self._restore),
+            (window.wraps_redownload, self._ask_redownload),
+            (window.wraps_add, self._search),
+            (window.wraps_yes, self._redownload),
+        ):
+            button.observe(lambda _clicks, act=act: act())
+        window.wraps_no.observe(lambda _clicks: setattr(window.wraps_confirm, "open", False))
+
+    def build_tab(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.hstack(w.wraps_status, w.wraps_update, w.wraps_update_all, w.wraps_restore),
+                vb.hstack(w.wraps_redownload, w.wraps_query, w.wraps_add),
+                vb.tree(w.wraps_rows, detail=False),
+            )
+        )
+
+    def build_confirm(self, vb) -> None:
+        w = self.w
+        vb.vstack(lambda: (vb.widget(w.wraps_question), vb.hstack(w.wraps_yes, w.wraps_no)))
+
+    def refresh(self) -> None:
+        if self._available():  # quietly: it follows actions whose message must stay
+            self._submit(self.w._runner, self._run, then=self._show, quiet=True)
+
+    def _available(self) -> bool:
+        return "meson.wraps" in {info.name for info in self.w.core.commands.list()}
+
+    def _run(self):
+        commands, root = self.w.core.commands, self.w.core.workspace.root
+        wraps = commands.run("meson.wraps")
+        stale = {wrap.name: stale_copies(root, wrap) for wrap in wraps}
+        return wraps, stale, commands.run("meson.wrap_lost")
+
+    def _show(self, read) -> None:
+        wraps, stale, lost = read
+        root = self.w.core.workspace.root
+        self._paths = {wrap.name: wrap.path.relative_to(root).as_posix() for wrap in wraps}
+        self._rows = wrap_rows(wraps, self._status, lost, stale)
+        self.w.wraps_rows_source.show(
+            [row.label for row in self._rows],
+            [functools.partial(self._open, row.target[1]) if row.target and row.target[0] == "wrap" else _nothing
+             for row in self._rows],
+        )
+        self.w.wraps_rows.refresh()
+
+    def _open(self, name: str) -> None:
+        if name in self._paths:
+            self.w._open(self._paths[name])
+
+    def _selected_name(self, *kinds: str) -> str | None:
+        index = self.w.wraps_rows.selected
+        row = self._rows[index] if index is not None and 0 <= index < len(self._rows) else None
+        return row.target[1] if row is not None and row.target is not None and row.target[0] in kinds else None
+
+    def _read(self, call, *args, then) -> None:
+        self._submit(self.w._runner, call, *args, then=then)
+
+    def _change(self, call, *args, then) -> None:
+        self._submit(self.w._builder, call, *args, then=then)
+
+    def _submit(self, worker, call, *args, then, quiet: bool = False) -> None:
+        if not quiet:
+            self.w.status.value = "meson…"
+        future = worker.submit(call, *args)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._done(done, then, quiet)))
+
+    def _done(self, future, then, quiet: bool) -> None:
+        try:
+            result = future.result()
+        except Exception as error:  # a broken wrap file or a failing meson: say so, keep the rows
+            self.w.status.value = f"meson: {error}"
+            return
+        if not quiet:
+            self.w.status.value = "Done"
+        then(result)
+
+    def _command(self, command: str, /, **args):
+        return functools.partial(self.w.core.commands.run, command, **args)
+
+    def _check_status(self) -> None:
+        self._read(self._command("meson.wrap_status"), then=self._status_read)
+
+    def _status_read(self, status: dict[str, str]) -> None:
+        self._status = status
+        self.refresh()
+
+    def _update_selected(self) -> None:
+        name = self._selected_name("wrap")
+        if name is None:
+            self.w.status.value = "Select a wrap first, or Update all"
+            return
+        self._update(name)
+
+    def _update(self, name: str | None) -> None:
+        self._change(self._command("meson.wrap_update", name=name), then=self._updated)
+
+    def _updated(self, lost: dict) -> None:
+        self._status = {}  # what was outdated may not be any more
+        self.refresh()
+        if lost:
+            self.w.status.value = _lost_text(lost)
+
+    def _restore(self) -> None:
+        name = self._selected_name("lost", "wrap")
+        if name is None:
+            self.w.status.value = "Select a wrap under Lost on update first"
+            return
+        self._change(self._command("meson.wrap_restore", name=name), then=lambda ok: self._restored(name, ok))
+
+    def _restored(self, name: str, ok: bool) -> None:
+        self.w.status.value = f"{name}: keys restored" if ok else f"{name}: nothing to restore"
+        self.refresh()
+
+    def _ask_redownload(self) -> None:
+        name = self._selected_name("wrap")
+        if name is None:
+            self.w.status.value = "Select a wrap first"
+            return
+        self._asked = name
+        self.w.wraps_question.value = f"{name}: {REDOWNLOAD_QUESTION}"
+        self.w.wraps_confirm.open = True
+
+    def _redownload(self) -> None:
+        self.w.wraps_confirm.open = False
+        self._change(self._command("meson.wrap_redownload", name=self._asked), then=self._acted)
+
+    def _acted(self, result: tuple[bool, str]) -> None:
+        ok, output = result
+        lines = output.strip().splitlines()
+        self.w.status.value = lines[-1] if lines else ("Done" if ok else "meson failed")
+        self.refresh()
+
+    def _search(self) -> None:
+        query = self.w.wraps_query.value.strip()
+        if not query:
+            self.w.status.value = "Type part of a wrap's name, then Add"
+            return
+        self._read(self._command("meson.wrap_search", query=query), then=self._found)
+
+    def _found(self, names: list[str]) -> None:
+        if not names:
+            self.w.status.value = "No wrap of that name in WrapDB"
+            return
+        self.w._choose(names, self._install)
+
+    def _install(self, name: str) -> None:
+        self._change(self._command("meson.wrap_install", name=name), then=self._acted)

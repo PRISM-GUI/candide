@@ -1,7 +1,6 @@
 """The Meson wrap commands, driven through a fake `meson` that logs its arguments."""
 
 import json
-import sys
 from types import SimpleNamespace
 
 import pytest
@@ -15,6 +14,7 @@ from candide.core.languages import Languages
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
 from candide.plugins import meson as meson_module
+from conftest import write_fake_meson
 
 
 def _core(root):
@@ -32,56 +32,9 @@ def _core(root):
     )
 
 
-def _write_fake_meson(tmp_path, monkeypatch):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    meson = bin_dir / "meson"
-    lines = [
-        f"#!{sys.executable}",
-        "import json, os, shutil, sys",
-        "argv = sys.argv[1:]",
-        'log_path = os.environ.get("FAKE_LOG")',
-        "if log_path:",
-        '    with open(log_path, "a", encoding="utf-8") as f:',
-        "        f.write(json.dumps(argv) + chr(10))",
-        'if len(argv) >= 3 and argv[0] in ("wrap", "subprojects") and argv[1] == "update":',
-        "    name = argv[2]",
-        '    after_dir = os.environ.get("FAKE_AFTER_DIR")',
-        "    if after_dir:",
-        "        src = os.path.join(after_dir, name + '.wrap')",
-        "        if os.path.exists(src):",
-        "            shutil.copyfile(src, os.path.join(os.getcwd(), 'subprojects', name + '.wrap'))",
-        'out_path = os.environ.get("FAKE_OUTPUTS")',
-        "outputs = {}",
-        "if out_path and os.path.exists(out_path):",
-        '    with open(out_path, encoding="utf-8") as f:',
-        "        outputs = json.load(f)",
-        'joined = " ".join(argv)',
-        "for key, spec in outputs.items():",
-        "    if key in joined:",
-        "        if spec.get('sleep'):",
-        "            import time",
-        "            time.sleep(spec['sleep'])",
-        "        print(spec.get('out', ''))",
-        "        sys.exit(spec.get('code', 0))",
-        "sys.exit(0)",
-    ]
-    meson.write_text("\n".join(lines) + "\n")
-    meson.chmod(0o755)
-    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "meson_log.jsonl"))
-    monkeypatch.setenv("FAKE_OUTPUTS", str(tmp_path / "meson_outputs.json"))
-    monkeypatch.setenv("FAKE_AFTER_DIR", str(tmp_path / "after"))
-    monkeypatch.setattr(meson_module, "meson_program", lambda: [str(meson)])
-    return SimpleNamespace(
-        log=tmp_path / "meson_log.jsonl",
-        outputs=tmp_path / "meson_outputs.json",
-        after=tmp_path / "after",
-    )
-
-
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    fake = _write_fake_meson(tmp_path, monkeypatch)
+    fake = write_fake_meson(tmp_path, monkeypatch)
     root = tmp_path / "proj"
     (root / "subprojects").mkdir(parents=True)
     (root / "meson.build").write_text("project('x')\n")
@@ -247,3 +200,19 @@ def test_a_later_update_keeps_what_an_earlier_one_dropped(project):
     assert project.core.commands.run("meson.wrap_lost") == {"zlib": {"wrap-file": {"diff_files": "a.diff"}}}
     assert project.core.commands.run("meson.wrap_restore", name="zlib") is True
     assert project.core.commands.run("meson.wrap_lost") == {}
+
+
+def test_a_failing_wrap_status_says_why_instead_of_reporting_nothing_outdated(project):
+    _activate(project)
+    project.fake.outputs.write_text(
+        json.dumps({"wrap status": {"out": "Subproject status\nmeson.build:1:8: ERROR: Double quotes", "code": 1}})
+    )
+    with pytest.raises(RuntimeError, match="ERROR: Double quotes"):
+        project.core.commands.run("meson.wrap_status")
+
+
+def test_a_failing_wrap_search_says_why(project):
+    _activate(project)
+    project.fake.outputs.write_text(json.dumps({"wrap search": {"out": "ERROR: cannot reach WrapDB", "code": 1}}))
+    with pytest.raises(RuntimeError, match="cannot reach WrapDB"):
+        project.core.commands.run("meson.wrap_search", query="fmt")

@@ -1,7 +1,62 @@
+import sys
+from types import SimpleNamespace
+
 import pytest
+
 
 
 @pytest.fixture(autouse=True)
 def _own_user_settings(tmp_path_factory, monkeypatch):
     """No test reads or writes the real user settings (the folders the user trusts)."""
     monkeypatch.setenv("CANDIDE_CONFIG_DIR", str(tmp_path_factory.mktemp("user-settings")))
+
+
+def write_fake_meson(tmp_path, monkeypatch):
+    """A `meson` that logs its arguments, prints canned output, and for an update copies the
+    wrap file from `after/`; the meson plugin runs it instead of the real one."""
+    from candide.plugins import meson as meson_module
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    meson = bin_dir / "meson"
+    lines = [
+        f"#!{sys.executable}",
+        "import json, os, shutil, sys",
+        "argv = sys.argv[1:]",
+        'log_path = os.environ.get("FAKE_LOG")',
+        "if log_path:",
+        '    with open(log_path, "a", encoding="utf-8") as f:',
+        "        f.write(json.dumps(argv) + chr(10))",
+        'if len(argv) >= 3 and argv[0] in ("wrap", "subprojects") and argv[1] == "update":',
+        "    name = argv[2]",
+        '    after_dir = os.environ.get("FAKE_AFTER_DIR")',
+        "    if after_dir:",
+        "        src = os.path.join(after_dir, name + '.wrap')",
+        "        if os.path.exists(src):",
+        "            shutil.copyfile(src, os.path.join(os.getcwd(), 'subprojects', name + '.wrap'))",
+        'out_path = os.environ.get("FAKE_OUTPUTS")',
+        "outputs = {}",
+        "if out_path and os.path.exists(out_path):",
+        '    with open(out_path, encoding="utf-8") as f:',
+        "        outputs = json.load(f)",
+        'joined = " ".join(argv)',
+        "for key, spec in outputs.items():",
+        "    if key in joined:",
+        "        if spec.get('sleep'):",
+        "            import time",
+        "            time.sleep(spec['sleep'])",
+        "        print(spec.get('out', ''))",
+        "        sys.exit(spec.get('code', 0))",
+        "sys.exit(0)",
+    ]
+    meson.write_text("\n".join(lines) + "\n")
+    meson.chmod(0o755)
+    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "meson_log.jsonl"))
+    monkeypatch.setenv("FAKE_OUTPUTS", str(tmp_path / "meson_outputs.json"))
+    monkeypatch.setenv("FAKE_AFTER_DIR", str(tmp_path / "after"))
+    monkeypatch.setattr(meson_module, "meson_program", lambda: [str(meson)])
+    return SimpleNamespace(
+        log=tmp_path / "meson_log.jsonl",
+        outputs=tmp_path / "meson_outputs.json",
+        after=tmp_path / "after",
+    )
