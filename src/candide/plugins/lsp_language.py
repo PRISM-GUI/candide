@@ -6,6 +6,7 @@ from __future__ import annotations
 import concurrent.futures
 import pathlib
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from candide.core.core import Core
 from candide.core.documents import Document
 from candide.core.facts import Fact
 from candide.core.languages import Languages
-from candide.core.location import Location
+from candide.core.location import Location, Position, Range, byte_to_utf16
 from candide.core.workspace import BuildFolder
 from candide.lsp.session import Diagnostic, LspSession
 
@@ -34,6 +35,8 @@ class Spec:
     server: list[str]  # used when the language bundle names none
     settings: Callable[[Core, BuildFolder | None], dict] = _no_settings
     arguments: Callable[[BuildFolder | None], list[str]] = _no_arguments
+    # stdin in, formatted stdout out; "{path}" is replaced by the file's path
+    formatter: tuple[str, ...] = ()
 
     @property
     def source(self) -> str:
@@ -51,6 +54,19 @@ def language_server(languages: Languages, name: str, default: list[str]) -> list
     return [executable, *command[1:]]
 
 
+def format_edits(path: str, text: str, output: str) -> list[TextEdit]:
+    """The formatter's output as one whole-document edit, or none if it changed nothing."""
+    if output == text:
+        return []
+    last_line = text.rpartition("\n")[2]
+    # end of the text, LSP units: number of newlines, UTF-16 length of the last line
+    end = Position(
+        text.count("\n"),
+        byte_to_utf16(last_line, len(last_line.encode("utf-8"))),
+    )
+    return [TextEdit(path, Range(Position(0, 0), end), output)]
+
+
 def _answered(value):
     future: concurrent.futures.Future = concurrent.futures.Future()
     future.set_result(value)
@@ -64,6 +80,7 @@ class LspLanguage:
         self._session: LspSession | None = None
         self._missing_reported = False
         self._open: dict[str, Document] = {}
+        self._format_pool = concurrent.futures.ThreadPoolExecutor(1)
         core.facts.clear(spec.source)
         self._unsubscribe_documents = core.documents.observe(self._document_event)
         self._unsubscribe_build = core.workspace.observe_build(self._build_changed)
@@ -75,6 +92,7 @@ class LspLanguage:
         session, self._session = self._session, None
         if session is not None:
             session.stop()
+        self._format_pool.shutdown()
 
     def definition(self, loc: Location) -> list[Location]:
         return self._session.definition(loc) if self._session is not None else []
@@ -142,6 +160,9 @@ class LspLanguage:
     def formatting_async(
         self, path: str, tab_size: int, insert_spaces: bool
     ) -> concurrent.futures.Future[list[TextEdit]]:
+        formatter = self._spec.formatter
+        if formatter and shutil.which(formatter[0]) is not None:
+            return self._format_pool.submit(self._format_with, path)
         if self._session is None:
             return _answered([])
         return self._session.formatting_async(path, tab_size, insert_spaces)
@@ -152,6 +173,34 @@ class LspLanguage:
         if self._session is None:
             return _answered(None)
         return self._session.switch_source_header_async(path)
+
+    def _format_with(self, path: str) -> list[TextEdit]:
+        relative = self._relative(path)
+        document = self._core.documents.get(path)
+        if document is not None:
+            text = document.text
+        else:
+            text = (self._core.workspace.root / relative).read_text(encoding="utf-8")
+        argv = [item if item != "{path}" else relative for item in self._spec.formatter]
+        process = subprocess.run(
+            argv,
+            input=text.encode("utf-8"),
+            check=False,
+            capture_output=True,
+            cwd=self._core.workspace.root,
+            timeout=30,
+        )
+        if process.returncode != 0:
+            stderr = process.stderr.decode("utf-8", errors="replace").strip()
+            message = stderr.splitlines()[0] if stderr else f"{argv[0]} failed"
+            raise RuntimeError(message)
+        return format_edits(path, text, process.stdout.decode("utf-8"))
+
+    def _relative(self, path: str) -> str:
+        candidate = pathlib.Path(path)
+        if candidate.is_absolute():
+            candidate = candidate.resolve().relative_to(self._core.workspace.root)
+        return candidate.as_posix()
 
     def _document_event(self, event: str, document: Document | None) -> None:
         if document is None or document.language != self._spec.language:

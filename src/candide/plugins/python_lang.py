@@ -7,6 +7,9 @@ from candide.plugins.lsp_language import LspLanguage, Spec, language_server
 
 LANGUAGE = "python"
 SERVER = ["basedpyright-langserver", "--stdio"]
+# the text comes in on stdin; --stdin-filename tells ruff which file it is, so the
+# project's ruff configuration applies
+FORMATTER = ("ruff", "format", "--stdin-filename", "{path}", "-")
 
 
 def _language_server(languages: Languages, name: str) -> list[str]:
@@ -39,7 +42,9 @@ def _diagnostics_list(core: Core):
 
 
 def activate(core: Core):
-    plugin = LspLanguage(core, Spec(LANGUAGE, SERVER, settings=_settings))
+    plugin = LspLanguage(
+        core, Spec(LANGUAGE, SERVER, settings=_settings, formatter=FORMATTER)
+    )
     # simplify: the Python plugin owns the language-neutral diagnostics.list; move it to the
     # core when a build has no Python plugin.
     core.commands.command("diagnostics.list")(_diagnostics_list(core))
