@@ -121,7 +121,8 @@ class Git:
         return self._action(["git", "add", "-A"])
 
     def unstage_all(self) -> tuple[bool, str]:
-        return self._action(["git", "restore", "--staged", "--", "."])
+        # reset, not restore --staged: it also works before the first commit
+        return self._action(["git", "reset", "-q"])
 
     def commit(self, message: str) -> tuple[bool, str]:
         return self._action(["git", "commit", "-m", message])

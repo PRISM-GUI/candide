@@ -171,8 +171,8 @@ def test_unstage_all_leaves_the_work_tree_alone(clones):
     assert (root / "g.txt").read_text() == "new\n"
 
 
-def test_the_workspace_scope_of_stage_all_and_unstage_all(tmp_path):
-    """stage_all stages the whole repository, unstage_all only the workspace subtree."""
+def test_stage_all_and_unstage_all_both_cover_the_whole_repository(tmp_path):
+    """From a workspace inside the repository, both act on every file, as the Changes panel lists them."""
     root = tmp_path / "repo"
     (root / "sub").mkdir(parents=True)
     _git(root, "init", "-b", "main")
@@ -196,7 +196,22 @@ def test_the_workspace_scope_of_stage_all_and_unstage_all(tmp_path):
     assert ok, out
     after = {c.path: c for c in Git(root).status().files}
     assert after["sub/x.txt"].index == "."
-    assert after["top.txt"].index == "M"
+    assert after["top.txt"].index == "."
+
+
+def test_unstage_all_before_the_first_commit(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-b", "main")
+    (root / "a.txt").write_text("a\n")
+    git = Git(root)
+    ok, out = git.stage_all()
+    assert ok, out
+
+    ok, out = git.unstage_all()
+
+    assert ok, out
+    assert _by_path(git.status())["a.txt"].kind == "untracked"
 
 
 def test_discard_restores_a_tracked_file(clones):
