@@ -16,6 +16,8 @@ from http.client import HTTPException
 
 INDEX_URL = "https://kate-editor.org/syntax/update-6.33.xml"
 _TIMEOUT = 30  # seconds per request
+# A response bigger than this is refused: the index and every definition are far smaller.
+_MAX_BYTES = 16 * 1024 * 1024
 # A plain file name: no separators, no drive letters, no leading dot.
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.xml")
 _LOGGER = logging.getLogger(__name__)
@@ -43,7 +45,10 @@ def default_folder() -> pathlib.Path:
 def fetch_url(url: str) -> bytes:
     try:
         with urllib.request.urlopen(url, timeout=_TIMEOUT) as response:
-            return response.read()
+            data = response.read(_MAX_BYTES + 1)
+            if len(data) > _MAX_BYTES:
+                raise ValueError(f"bigger than {_MAX_BYTES} bytes")
+            return data
     except _FAILURES as error:
         raise DownloadError(f"{url}: {error}") from error
 
@@ -79,7 +84,7 @@ def download(folder: pathlib.Path, fetch: Fetch | None = None) -> int:
     index = _index(fetch)
     names = stale(index, folder)
     _make_folder(folder)
-    written = sum(_fetch_into(fetch, folder, index[name][0]) for name in names)
+    written = sum(_fetch_into(fetch, folder, *index[name]) for name in names)
     if names and not written:
         raise DownloadError("no syntax definition could be downloaded")
     return written
@@ -99,17 +104,17 @@ def _make_folder(folder: pathlib.Path) -> None:
         raise DownloadError(f"{folder}: {error}") from error
 
 
-def _fetch_into(fetch: Fetch, folder: pathlib.Path, url: str) -> bool:
+def _fetch_into(fetch: Fetch, folder: pathlib.Path, url: str, version: int) -> bool:
     """One definition into `folder`. False, with a log line, when it could not be fetched or written."""
     try:
-        _store(target(folder, url), _checked(fetch(url)))
+        _store(target(folder, url), _checked(fetch(url), version))
         return True
     except _FAILURES as error:
         _LOGGER.warning("syntax definition %s not downloaded: %s", url, error)
         return False
 
 
-def _checked(data: bytes) -> bytes:
+def _checked(data: bytes, version: int) -> bytes:
     # Plain ElementTree, not defusedxml: expat (Python 3.7.1+) caps entity expansion and never
     # fetches external entities, so a hostile definition can only fail to parse.
     try:
@@ -118,6 +123,8 @@ def _checked(data: bytes) -> bytes:
         raise DownloadError(f"not an XML definition: {error}") from error
     if root.tag != "language":
         raise DownloadError(f"root is <{root.tag}>, not <language>")
+    if int(root.get("version", "0")) < version:
+        raise DownloadError(f"older than the index's version {version}")
     return data
 
 

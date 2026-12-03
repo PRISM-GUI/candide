@@ -1,4 +1,6 @@
+import io
 from http.client import IncompleteRead
+import urllib.request
 
 import pytest
 
@@ -149,5 +151,30 @@ def test_a_failed_write_leaves_no_partial_file(tmp_path, monkeypatch):
 
     with pytest.raises(DownloadError):
         download(folder, fake_fetch(site_of(TWO)))
+
+    assert list(folder.iterdir()) == []
+
+
+def test_a_response_larger_than_the_cap_is_a_download_error(monkeypatch):
+    monkeypatch.setattr(syntax_download, "_MAX_BYTES", 10)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"x" * 11))
+
+    with pytest.raises(DownloadError):
+        syntax_download.fetch_url(SITE + "toy.xml")
+
+
+def test_a_response_at_the_cap_is_read_whole(monkeypatch):
+    monkeypatch.setattr(syntax_download, "_MAX_BYTES", 10)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"x" * 10))
+
+    assert syntax_download.fetch_url(SITE + "toy.xml") == b"x" * 10
+
+
+def test_a_definition_older_than_the_index_says_is_not_written(tmp_path):
+    files = site_of([("Toy", SITE + "toy.xml", 3)]) | {SITE + "toy.xml": definition("Toy", 2)}
+    folder = tmp_path / "syntax"
+
+    with pytest.raises(DownloadError):
+        download(folder, fake_fetch(files))
 
     assert list(folder.iterdir()) == []
