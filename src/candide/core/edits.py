@@ -27,6 +27,22 @@ def apply_edits(text: str, edits: list[TextEdit]) -> str:
     return text
 
 
+def changed_span(old: str, new: str):
+    """The one range of `old` ((block, byte), (block, byte)) whose replacement gives `new`, and that
+    replacement: what the text keeps at both ends left alone. None when nothing changed."""
+    if old == new:
+        return None
+    start = next((i for i, (a, b) in enumerate(zip(old, new)) if a != b), min(len(old), len(new)))
+    room = min(len(old), len(new)) - start
+    tail = next((i for i in range(room) if old[-1 - i] != new[-1 - i]), room)
+    return _block_byte(old, start), _block_byte(old, len(old) - tail), new[start : len(new) - tail]
+
+
+def _block_byte(text: str, index: int) -> tuple[int, int]:
+    line_start = text.rfind("\n", 0, index) + 1
+    return text.count("\n", 0, index), len(text[line_start:index].encode("utf-8"))
+
+
 def _line_offsets(lines: list[str]) -> list[int]:
     offsets = [0]
     for line in lines[:-1]:

@@ -1747,6 +1747,28 @@ def test_f2_renames_in_the_open_file_and_on_disk(tmp_path, monkeypatch):
         window.close()
 
 
+def test_mixed_edits_to_an_open_file_undo_as_one_step(tmp_path, monkeypatch):
+    from candide.core.code_model import TextEdit
+
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(), _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].set_caret(1, 2)
+            app.wait_until(lambda: window._documents["a.py"].caret == (1, 2), 5)
+            edits = [
+                TextEdit("a.py", _span("a.py", 0, 0, 3).range, "async def"),
+                TextEdit("a.py", _span("a.py", 0, 9, 13).range, "return 1"),
+            ]
+            window._post(lambda: window._apply_edits("a.py", edits))
+            app.wait_until(lambda: window._documents["a.py"].text == "async def f(): return 1\nf()\n", 5)
+            assert window._documents["a.py"].undo()  # one undo step takes the whole edit back
+            assert window._documents["a.py"].text == _TWO_FILES["a.py"]
+    finally:
+        window.close()
+
+
 def test_a_refused_rename_says_why_and_changes_nothing(tmp_path, monkeypatch):
     server = _FakeServer(renames=[_edit("a.py", 0, 4, 5)], rename_error="cannot rename a builtin")
     window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)

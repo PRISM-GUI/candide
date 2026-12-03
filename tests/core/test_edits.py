@@ -72,3 +72,26 @@ def test_an_edit_may_end_on_the_line_after_the_last_one():
     # LSP allows it: "up to the end of the file", as a formatter's whole-file edit sends.
     whole = TextEdit("a.py", Range(Position(0, 0), Position(2, 0)), "x\n")
     assert apply_edits("a\nb", [whole]) == "x\n"
+
+
+def test_changed_span_is_the_one_range_between_the_common_start_and_end():
+    from candide.core.edits import changed_span
+
+    assert changed_span("def f( x ):\n    return  x\n", "def f(x):\n    return x\n") == (
+        (0, 6),
+        (1, 11),
+        "x):\n    return",
+    )
+
+
+def test_changed_span_counts_bytes_within_a_line():
+    from candide.core.edits import changed_span
+
+    assert changed_span("é = 1\n", "é = 2\n") == ((0, 5), (0, 6), "2")
+
+
+def test_no_change_no_span():
+    from candide.core.edits import changed_span
+
+    assert changed_span("same", "same") is None
+    assert changed_span("aa", "aaa") == ((0, 2), (0, 2), "a")  # the common end does not overlap the start

@@ -14,7 +14,7 @@ import prism
 from candide.core import navigation
 from candide.core.code_model import RenameError
 from candide.core.core import Core
-from candide.core.edits import apply_edits
+from candide.core.edits import apply_edits, changed_span
 from candide.core.location import utf16_to_byte
 from candide.core.panels import hidden, holds, placed, shown
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
@@ -798,10 +798,10 @@ class _Window(prism.Model):
             return
         source = self._documents[path]
         uniform = uniform_ranges(source.text, edits)
-        if uniform is None:
-            # simplify: mixed texts or edits across lines replace the whole text, so this file's
-            # undo history goes; a binding applying any edit list as one step would keep it.
-            source.set_text(apply_edits(source.text, edits))
+        if uniform is None:  # the span the edits changed, replaced as one undo step
+            span = changed_span(source.text, apply_edits(source.text, edits))
+            if span is not None:
+                source.replace(*span)
         else:
             new_text, ranges = uniform
             source.replace_each(ranges, new_text)
