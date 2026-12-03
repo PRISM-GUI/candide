@@ -998,23 +998,17 @@ class _Window(prism.Model):
             return
         root = self.core.workspace.root
         target = root.joinpath(*self._name_folder, name)
+        if self._name_kind == "Rename" and name == self._name_current:
+            return
+        if target.exists():
+            self.status.value = f"{name} already exists"
+            return
         if self._name_kind == "Rename":
-            if name == self._name_current:
-                return
-            if target.exists():
-                self.status.value = f"{name} already exists"
-                return
-            root.joinpath(*self._name_folder, self._name_current).rename(target)
-            self.status.value = f"Renamed to {name}"
+            source = root.joinpath(*self._name_folder, self._name_current)
+            self._on_disk(lambda: source.rename(target), f"Renamed to {name}", f"Could not rename {self._name_current}")
         else:
-            if target.exists():
-                self.status.value = f"{name} already exists"
-                return
-            if self._name_kind == "New file":
-                target.write_text("")
-            else:
-                target.mkdir()
-            self.status.value = f"Created {name}"
+            make = target.touch if self._name_kind == "New file" else target.mkdir
+            self._on_disk(make, f"Created {name}", f"Could not create {name}")
 
     def _delete_confirmed(self) -> None:
         self.delete_confirm.open = False
@@ -1023,11 +1017,17 @@ class _Window(prism.Model):
         path = self._delete_path
         self._delete_path = None
         target = self.core.workspace.root / path
-        if target.is_dir():
-            shutil.rmtree(target)
-        else:
-            target.unlink()
-        self.status.value = f"Deleted {path}"
+        remove = functools.partial(shutil.rmtree, target) if target.is_dir() else target.unlink
+        self._on_disk(remove, f"Deleted {path}", f"Could not delete {path}")
+
+    def _on_disk(self, change, done: str, failed: str) -> None:
+        """Runs a file or folder change and says in the status bar how it went."""
+        try:
+            change()
+        except OSError as error:
+            self.status.value = f"{failed}: {error.strerror or error}"
+            return
+        self.status.value = done
 
     def _apply_edits(self, path: str, edits: list) -> None:
         """An open file is edited in place (one undo step); a closed one is rewritten on disk."""

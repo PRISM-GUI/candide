@@ -112,10 +112,9 @@ class Git:
         return self._action(["git", "restore", "--staged", "--", path])
 
     def discard(self, path: str) -> tuple[bool, str]:
-        """Revert the file to its committed contents; a new file is deleted."""
+        """Revert the file to its committed contents; a new file or folder is deleted."""
         if not self._in_index(path):
-            (self.root / path).unlink()
-            return True, ""
+            return self._action(["git", "clean", "-f", "-d", "--", path])
         return self._action(["git", "restore", "--worktree", "--", path])
 
     def stage_all(self) -> tuple[bool, str]:

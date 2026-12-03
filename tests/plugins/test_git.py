@@ -176,6 +176,20 @@ def test_discard_deletes_an_untracked_file(clones):
     assert git.status().files == []
 
 
+def test_discard_deletes_an_untracked_folder_git_lists_as_one_entry(clones):
+    root = clones["a"]
+    git = Git(root)
+    (root / "new").mkdir()
+    (root / "new" / "a.txt").write_text("new\n")
+    [entry] = git.status().files
+
+    ok, out = git.discard(entry.path)
+
+    assert ok, out
+    assert not (root / "new").exists()
+    assert git.status().files == []
+
+
 def test_a_conflicting_pull_fails_and_lists_the_conflicted_file(clones):
     a, b = Git(clones["a"]), Git(clones["b"])
     (clones["b"] / "f.txt").write_text("from b\n")

@@ -2288,6 +2288,24 @@ def test_delete_asks_and_deletes_the_selected_file(tmp_path):
         window.close()
 
 
+def test_delete_of_a_file_gone_meanwhile_says_so(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.files.selected = window.tree_source.id_of("a.py")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
+            )
+            window._files_menu_choice("Delete")
+            app.wait_until(lambda: window.delete_confirm.open, 5)
+            (tmp_path / "a.py").unlink()
+            window.delete_yes.value += 1
+            app.wait_until(lambda: "Could not delete a.py" in window.status.value, 5)
+    finally:
+        window.close()
+
+
 def test_delete_cancel_keeps_the_file(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     window = build_window(open_workspace(tmp_path))
