@@ -1910,7 +1910,7 @@ def test_a_file_no_server_formats_says_so(tmp_path, monkeypatch):
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._post(lambda: window._edit_chosen("Format Document"))
-            app.wait_until(lambda: window.status.value == "Nothing to format", 5)
+            app.wait_until(lambda: window.status.value.startswith("Nothing to format"), 5)
             assert window._documents["a.py"].text == _TWO_FILES["a.py"]
     finally:
         window.close()

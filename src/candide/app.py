@@ -770,7 +770,7 @@ class _Window(prism.Model):
             self.status.value = f"Format failed: {error}"
             return
         if not edits:
-            self.status.value = "Nothing to format"
+            self.status.value = "Nothing to format, or this language's server does not format"
             return
         if path not in self._documents or self._documents[path].text != asked_on:
             self.status.value = "The file changed while it was formatted: format it again"
