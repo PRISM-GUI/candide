@@ -12,6 +12,7 @@ from candide.plugins.github_model import (
     own_remote,
     parse_pull_requests,
     parse_repository,
+    pr_link,
     pr_target,
     remote_owner,
 )
@@ -72,6 +73,10 @@ class GitHub:
 
     def checkout(self, number: int) -> tuple[bool, str]:
         return self._action(["gh", "pr", "checkout", str(number)], _NETWORK_SECONDS)
+
+    def pr_link(self, number: int) -> str | None:
+        """The pull request's GitHub URL; None without a GitHub remote."""
+        return pr_link(self._remotes(), number)
 
     def target(self, base: str) -> PrTarget:
         code, out, err = self._run(

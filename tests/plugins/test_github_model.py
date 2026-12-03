@@ -8,6 +8,7 @@ from candide.plugins.github_model import (
     parse_pull_requests,
     parse_repository,
     pr_label,
+    pr_link,
     pr_target,
     remote_owner,
 )
@@ -209,6 +210,19 @@ def test_own_remote_falls_back_to_a_github_origin():
 def test_own_remote_is_none_without_a_github_remote():
     assert own_remote({"local": "/local/path"}, "alice") is None
     assert own_remote({}, "alice") is None
+
+
+def test_pr_link_from_the_first_github_remote():
+    remotes = {
+        "origin": "https://github.com/PRISM-GUI/candide.git",
+        "alice": "https://github.com/alice/candide.git",
+    }
+    assert pr_link(remotes, 12) == "https://github.com/PRISM-GUI/candide/pull/12"
+
+
+def test_pr_link_is_none_without_a_github_remote():
+    assert pr_link({"local": "/local/path"}, 12) is None
+    assert pr_link({}, 12) is None
 
 
 def test_pr_target_of_a_fork_opens_the_parent():

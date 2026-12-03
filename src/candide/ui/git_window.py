@@ -9,13 +9,21 @@ import dataclasses
 import functools
 import pathlib
 import threading
+import webbrowser
 
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_model import line_changes
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
-from candide.ui.git_view import Row, branch_summary, change_rows, tree_letters
+from candide.ui.clipboard import copy_text
+from candide.ui.git_view import (
+    Row,
+    branch_summary,
+    change_rows,
+    menu_items,
+    tree_letters,
+)
 
 _FETCH_SECONDS = 300.0
 _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
@@ -48,7 +56,7 @@ def tab_title(key: str) -> str:
     """A file's name; a diff's is its file's, or its commit's short sha, after a delta."""
     if not key.startswith(DIFF):
         return pathlib.PurePosixPath(key).name
-    name = key[len(DIFF):].removeprefix("staged:")
+    name = key[len(DIFF) :].removeprefix("staged:")
     is_sha = len(name) == 40 and all(c in "0123456789abcdef" for c in name)
     return "Δ " + (name[:7] if is_sha else pathlib.PurePosixPath(name).name)
 
@@ -74,6 +82,29 @@ def read_pulls(github: GitHub):
         return f"gh: {error}"
 
 
+# What a right-click item does, per row kind: (self, *row.target[1:])
+_CHOOSE = {
+    "file": {
+        "Open diff": lambda s, path, staged: s._open_diff(("file", path, staged)),
+        "Open file": lambda s, path, _staged: s.w.open_file(path),
+        "Stage": lambda s, path, _staged: s._act_named("stage", path),
+        "Unstage": lambda s, path, _staged: s._act_named("unstage", path),
+        "Discard changes": lambda s, path, _staged: s._ask_discard(path),
+        "Copy path": lambda s, path, _staged: copy_text(path),
+        "Show in Files": lambda s, path, _staged: s._show_in_files(path),
+    },
+    "pr": {
+        "Check out": lambda s, _number: s._check_out(),
+        "Open in browser": lambda s, number: s._open_in_browser(number),
+        "Copy link": lambda s, number: s._copy_link(number),
+    },
+    "commit": {
+        "Open diff": lambda s, sha: s._open_diff(("commit", sha)),
+        "Copy hash": lambda s, sha: copy_text(sha),
+    },
+}
+
+
 class GitSide:
     """Held by the window, `w`: reads and sets its git_* fields, its tree and open documents.
     In a repository the user has not trusted yet, git never runs: the window asks first."""
@@ -85,16 +116,21 @@ class GitSide:
         self.git = git_of(root) if self.repository and Trust().trusts(root) else None
         self.github = GitHub(root)
         self._pulls = None  # what read_pulls last gave
-        self._target: PrTarget | None = None  # where the pull request being written opens
+        self._target: PrTarget | None = (
+            None  # where the pull request being written opens
+        )
         self.diffs: dict[str, object] = {}  # diff tab key -> its read-only document
         self._heads: dict[str, str | None] = {}
         self._letters: dict[str, str] = {}
         self._rows: list[Row] = []
+        self._discard_path: str | None = None
         self._bars_timer: threading.Timer | None = None
         self._stopped = threading.Event()
         if not self.repository:
             return
-        self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-git")
+        self._worker = concurrent.futures.ThreadPoolExecutor(
+            1, thread_name_prefix="candide-git"
+        )
         window.core.panels.add("changes", "Changes", self.build_panel, area="right")
         for button, name in (
             (window.git_fetch, "fetch"),
@@ -110,13 +146,25 @@ class GitSide:
         window.git_pr_new.observe(lambda _clicks: self._new_pull_request())
         window.pr_base.observe(lambda _base: self._show_target_text())
         window.pr_create.observe(lambda _clicks: self._create_pull_request())
-        window.pr_cancel.observe(lambda _clicks: setattr(window.pr_popup, "open", False))
+        window.pr_cancel.observe(
+            lambda _clicks: setattr(window.pr_popup, "open", False)
+        )
         window.trust_yes.observe(lambda _clicks: self._trusted())
-        window.trust_no.observe(lambda _clicks: setattr(window.trust_popup, "open", False))
+        window.trust_no.observe(
+            lambda _clicks: setattr(window.trust_popup, "open", False)
+        )
+        window.git_menu.on_open(self._menu_items)
+        window.git_menu.on_choice(self._menu_choice)
+        window.discard_yes.observe(lambda _clicks: self._discard())
+        window.discard_no.observe(
+            lambda _clicks: setattr(window.discard_popup, "open", False)
+        )
 
     def start(self) -> None:
         if self.git is not None:
-            threading.Thread(target=self._fetch_now_and_then, name="candide-fetch", daemon=True).start()
+            threading.Thread(
+                target=self._fetch_now_and_then, name="candide-fetch", daemon=True
+            ).start()
             self.refresh()
         elif self.repository:
             self._rows = [Row(_OFF, None)]
@@ -168,6 +216,16 @@ class GitSide:
                 vb.hstack(w.git_stage, w.git_unstage, w.git_stage_all),
                 vb.hstack(w.git_pr_checkout, w.git_pr_new),
                 vb.tree(w.git_rows, detail=False, filter=True),
+                vb.context_menu(w.git_menu),
+            )
+        )
+
+    def build_discard(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.widget(w.discard_text),
+                vb.hstack(w.discard_yes, w.discard_no),
             )
         )
 
@@ -187,7 +245,9 @@ class GitSide:
             return
         if self._bars_timer is not None:
             self._bars_timer.cancel()
-        self._bars_timer = threading.Timer(_BARS_DELAY, lambda: self.w._post(lambda: self._show_bars(path)))
+        self._bars_timer = threading.Timer(
+            _BARS_DELAY, lambda: self.w._post(lambda: self._show_bars(path))
+        )
         self._bars_timer.daemon = True
         self._bars_timer.start()
 
@@ -209,7 +269,9 @@ class GitSide:
         self.refresh()
 
     def _reread_pulls(self) -> None:
-        self._submit(read_pulls, self.github, then=lambda done: self._show_pulls(done.result()))
+        self._submit(
+            read_pulls, self.github, then=lambda done: self._show_pulls(done.result())
+        )
 
     def _read(self, paths: list[str]):
         heads = {path: self.git.head_text(path) for path in paths}
@@ -219,7 +281,10 @@ class GitSide:
         w = self.w
         try:
             status, incoming, heads = future.result()
-        except (RuntimeError, OSError) as error:  # a broken repository: say so, keep the last state
+        except (
+            RuntimeError,
+            OSError,
+        ) as error:  # a broken repository: say so, keep the last state
             w.status.value = f"git: {error}"
             return
         w.git_branch.value = branch_summary(status)
@@ -230,7 +295,9 @@ class GitSide:
         w.git_rows_source.show(
             [row.label for row in self._rows],
             [
-                functools.partial(self._open_diff, row.target) if row.target and row.target[0] != "pr" else _nothing
+                functools.partial(self._open_diff, row.target)
+                if row.target and row.target[0] != "pr"
+                else _nothing
                 for row in self._rows
             ],
         )
@@ -259,10 +326,21 @@ class GitSide:
             then()
         self.refresh()
 
-    def _selected(self, kind: str) -> tuple | None:
+    def _selected_row(self) -> Row | None:
         index = self.w.git_rows.selected
-        row = self._rows[index] if index is not None and 0 <= index < len(self._rows) else None
-        return row.target if row is not None and row.target is not None and row.target[0] == kind else None
+        return (
+            self._rows[index]
+            if index is not None and 0 <= index < len(self._rows)
+            else None
+        )
+
+    def _selected(self, kind: str) -> tuple | None:
+        row = self._selected_row()
+        return (
+            row.target
+            if row is not None and row.target is not None and row.target[0] == kind
+            else None
+        )
 
     def _on_selected_file(self, name: str) -> None:
         target = self._selected("file")
@@ -278,6 +356,54 @@ class GitSide:
             return
         if self.git is not None:
             self._act(self.github.checkout, target[1], then=self._reread_pulls)
+
+    def _menu_items(self) -> list[str] | None:
+        row = self._selected_row()
+        return None if row is None else menu_items(row)
+
+    def _menu_choice(self, label: str) -> None:
+        if label == "Stage all":
+            self._act_named("stage_all")
+            return
+        row = self._selected_row()
+        if row is None or row.target is None:
+            return
+        action = _CHOOSE.get(row.target[0], {}).get(label)
+        if action is None:
+            return
+        action(self, *row.target[1:])
+
+    def _open_in_browser(self, number: int) -> None:
+        link = self.github.pr_link(number)
+        if link:
+            webbrowser.open(link)
+        else:
+            self.w.status.value = "No GitHub remote found"
+
+    def _copy_link(self, number: int) -> None:
+        link = self.github.pr_link(number)
+        if link:
+            copy_text(link)
+        else:
+            self.w.status.value = "No GitHub remote found"
+
+    def _show_in_files(self, path: str) -> None:
+        node = self.w.tree_source.id_of(path)
+        if node is not None:
+            self.w.files.selected = node
+
+    def _ask_discard(self, path: str) -> None:
+        self._discard_path = path
+        self.w.discard_text.value = (
+            f"Discard the changes to {path}? This cannot be undone."
+        )
+        self.w.discard_popup.open = True
+
+    def _discard(self) -> None:
+        self.w.discard_popup.open = False
+        if self._discard_path is not None:
+            self._act_named("discard", self._discard_path)
+            self._discard_path = None
 
     def _new_pull_request(self) -> None:
         if self.git is None:
@@ -317,16 +443,29 @@ class GitSide:
         elif not title:
             w.status.value = "Write a title first"
         else:
-            target = dataclasses.replace(self._target, base=self._base(), summary=target_text(self._target, self._base()))
+            target = dataclasses.replace(
+                self._target,
+                base=self._base(),
+                summary=target_text(self._target, self._base()),
+            )
             w.pr_popup.open = False
-            self._act(self.github.create, target, title, w.pr_body.value, w.pr_draft.value, then=self._reread_pulls)
+            self._act(
+                self.github.create,
+                target,
+                title,
+                w.pr_body.value,
+                w.pr_draft.value,
+                then=self._reread_pulls,
+            )
 
     def _commit(self) -> None:
         message = self.w.git_message.value.strip()
         if not message:
             self.w.status.value = "Write a commit message first"
             return
-        self._act_named("commit", message, then=lambda: setattr(self.w.git_message, "value", ""))
+        self._act_named(
+            "commit", message, then=lambda: setattr(self.w.git_message, "value", "")
+        )
 
     def _open_diff(self, target: tuple) -> None:
         if target[0] == "file":
@@ -334,7 +473,10 @@ class GitSide:
             key = f"{DIFF}staged:{path}" if staged else f"{DIFF}{path}"
             read = functools.partial(self.git.diff, path, staged)
         else:
-            key, read = f"{DIFF}{target[1]}", functools.partial(self.git.show, target[1])
+            key, read = (
+                f"{DIFF}{target[1]}",
+                functools.partial(self.git.show, target[1]),
+            )
         self._submit(read, then=functools.partial(self._show_diff, key))
 
     def _show_diff(self, key: str, future) -> None:
@@ -358,4 +500,6 @@ class GitSide:
     def _show_bars(self, path: str) -> None:
         document = self.w._documents.get(path)
         if document is not None and path in self._heads:
-            document.set_line_changes(bars(self._heads[path], document.text, self._letters.get(path)))
+            document.set_line_changes(
+                bars(self._heads[path], document.text, self._letters.get(path))
+            )

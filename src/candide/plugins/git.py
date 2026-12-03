@@ -67,7 +67,9 @@ class Git:
     def diff(self, path: str, staged: bool = False) -> str:
         """The unified diff of `path`, staged or not."""
         if staged:
-            _, out, _ = self._run(["git", "diff", *_NO_PROGRAMS, "--cached", "--", path])
+            _, out, _ = self._run(
+                ["git", "diff", *_NO_PROGRAMS, "--cached", "--", path]
+            )
             return out
         if not self._in_index(path):
             # An untracked file has no git diff: show the whole file as added.
@@ -85,7 +87,9 @@ class Git:
 
     def head_text(self, path: str) -> str | None:
         """The file at HEAD, or None when it is not there (new file, or no commit yet)."""
-        code, out, _ = self._run(["git", "show", f"HEAD:./{path}"])  # ./: from the workspace
+        code, out, _ = self._run(
+            ["git", "show", f"HEAD:./{path}"]
+        )  # ./: from the workspace
         return None if code != 0 else out
 
     def fetch(self) -> tuple[bool, str]:
@@ -106,6 +110,13 @@ class Git:
 
     def unstage(self, path: str) -> tuple[bool, str]:
         return self._action(["git", "restore", "--staged", "--", path])
+
+    def discard(self, path: str) -> tuple[bool, str]:
+        """Revert the file to its committed contents; a new file is deleted."""
+        if not self._in_index(path):
+            (self.root / path).unlink()
+            return True, ""
+        return self._action(["git", "restore", "--worktree", "--", path])
 
     def stage_all(self) -> tuple[bool, str]:
         return self._action(["git", "add", "-A"])
@@ -173,6 +184,7 @@ class GitPlugin:
             ("git.unstage", self.unstage, True),
             ("git.stage_all", self.stage_all, True),
             ("git.commit", self.commit, True),
+            ("git.discard", self.discard, True),
         ):
             core.commands.command(name, mutating=mutating)(function)
 
@@ -210,6 +222,10 @@ class GitPlugin:
     def commit(self, message: str) -> tuple[bool, str]:
         """Commit the staged changes with this message."""
         return self._git.commit(message)
+
+    def discard(self, path: str) -> tuple[bool, str]:
+        """Revert the file's changes; a new file is deleted."""
+        return self._git.discard(path)
 
 
 def activate(core):

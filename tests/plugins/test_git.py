@@ -152,6 +152,30 @@ def test_stage_unstage_stage_all_and_commit(clones):
     assert [commit.subject for commit in git.outgoing()] == ["two changes"]
 
 
+def test_discard_restores_a_tracked_file(clones):
+    root = clones["a"]
+    git = Git(root)
+    (root / "f.txt").write_text("one\ntwo\nthree\n")
+
+    ok, out = git.discard("f.txt")
+
+    assert ok, out
+    assert (root / "f.txt").read_text() == "one\ntwo\n"
+    assert git.status().files == []
+
+
+def test_discard_deletes_an_untracked_file(clones):
+    root = clones["a"]
+    git = Git(root)
+    (root / "g.txt").write_text("new\n")
+
+    ok, out = git.discard("g.txt")
+
+    assert ok, out
+    assert not (root / "g.txt").exists()
+    assert git.status().files == []
+
+
 def test_a_conflicting_pull_fails_and_lists_the_conflicted_file(clones):
     a, b = Git(clones["a"]), Git(clones["b"])
     (clones["b"] / "f.txt").write_text("from b\n")
@@ -252,6 +276,7 @@ def test_a_trusted_repository_registers_the_git_commands(clones):
             "git.unstage",
             "git.stage_all",
             "git.commit",
+            "git.discard",
         }
         assert core.commands.run("git.status").branch == "main"
     finally:

@@ -45,18 +45,46 @@ def _section(title: str, rows: list[Row]) -> list[Row]:
 
 
 def _file_rows(changes, staged: bool) -> list[Row]:
-    return [Row(f"  {status_letter(c)} {c.path}", ("file", c.path, staged)) for c in changes]
+    return [
+        Row(f"  {status_letter(c)} {c.path}", ("file", c.path, staged)) for c in changes
+    ]
 
 
 def _pull_rows(pulls: list[PullRequest] | str | None) -> list[Row]:
     """The open pull requests; a str is why gh could not list them; None: not read (no GitHub)."""
     if isinstance(pulls, str):
         return [Row("Pull Requests", None), Row(f"  {pulls}", None)]
-    return _section("Pull Requests", [Row(f"  {pr_label(pr)}", ("pr", pr.number)) for pr in pulls or []])
+    return _section(
+        "Pull Requests",
+        [Row(f"  {pr_label(pr)}", ("pr", pr.number)) for pr in pulls or []],
+    )
+
+
+def menu_items(row: Row) -> list[str]:
+    """The right-click items of a Changes row; a heading offers the section's own action."""
+    if row.target is None:
+        return ["Stage all"] if row.label.startswith("Changes") else []
+    kind = row.target[0]
+    if kind == "file":
+        stage = "Unstage" if row.target[2] else "Stage"
+        return [
+            "Open diff",
+            "Open file",
+            stage,
+            "Discard changes",
+            "-",
+            "Copy path",
+            "Show in Files",
+        ]
+    if kind == "pr":
+        return ["Check out", "Open in browser", "Copy link"]
+    return ["Open diff", "Copy hash"]
 
 
 def change_rows(
-    status: GitStatus, incoming: list[Commit], pulls: list[PullRequest] | str | None = None
+    status: GitStatus,
+    incoming: list[Commit],
+    pulls: list[PullRequest] | str | None = None,
 ) -> list[Row]:
     conflicts = [c for c in status.files if c.kind == "conflicted"]
     others = [c for c in status.files if c.kind != "conflicted"]
@@ -66,7 +94,10 @@ def change_rows(
         *_section("Changes", _file_rows(filter(_unstaged, others), False)),
         *_section(
             "Incoming",
-            [Row(f"  {c.sha[:7]} {c.subject} — {c.author}", ("commit", c.sha)) for c in incoming],
+            [
+                Row(f"  {c.sha[:7]} {c.subject} — {c.author}", ("commit", c.sha))
+                for c in incoming
+            ],
         ),
         *_pull_rows(pulls),
     ]

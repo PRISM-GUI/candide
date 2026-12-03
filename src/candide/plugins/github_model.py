@@ -126,6 +126,15 @@ def remote_owner(url: str) -> tuple[str, str] | None:
     return owner, name
 
 
+def pr_link(remotes: dict[str, str], number: int) -> str | None:
+    """The pull request's GitHub URL from the first GitHub remote; None without one."""
+    for url in remotes.values():
+        owner = remote_owner(url)
+        if owner is not None:
+            return f"https://github.com/{owner[0]}/{owner[1]}/pull/{number}"
+    return None
+
+
 def own_remote(remotes: dict[str, str], login: str) -> str | None:
     """The remote the user owns; else origin if it is a GitHub remote; else None."""
     for name, url in remotes.items():

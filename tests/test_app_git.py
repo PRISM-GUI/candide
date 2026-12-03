@@ -10,11 +10,15 @@ import pytest
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
+from candide.ui.git_view import Row, menu_items
 
 
 def _git(root, *args):
     subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True,
+        ["git", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
     )
 
@@ -52,7 +56,9 @@ def _tree_label(window, path):
 def test_the_window_shows_the_branch_the_letters_and_the_changes(trusted):
     window = build_window(open_workspace(trusted))
     try:
-        assert "changes" in [name for name, _title, _build in window.core.panels.entries()]
+        assert "changes" in [
+            name for name, _title, _build in window.core.panels.entries()
+        ]
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value == "main", 5)
             assert _tree_label(window, "a.py") == "a.py  M"
@@ -66,7 +72,9 @@ def test_no_repository_no_changes_panel(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n")
     window = build_window(open_workspace(tmp_path))
     try:
-        assert "changes" not in [name for name, _title, _build in window.core.panels.entries()]
+        assert "changes" not in [
+            name for name, _title, _build in window.core.panels.entries()
+        ]
     finally:
         window.close()
 
@@ -205,7 +213,11 @@ _GH_OUTPUTS = {
     "api user": {"out": "alice"},
     "repo view": {
         "out": __import__("json").dumps(
-            {"nameWithOwner": "alice/candide", "isFork": True, "parent": {"name": "candide", "owner": {"login": "PRISM-GUI"}}}
+            {
+                "nameWithOwner": "alice/candide",
+                "isFork": True,
+                "parent": {"name": "candide", "owner": {"login": "PRISM-GUI"}},
+            }
         )
     },
     "pr create": {"out": "https://github.com/PRISM-GUI/candide/pull/13"},
@@ -231,7 +243,11 @@ def _gh_calls(tmp_path):
     import json
 
     log = tmp_path / "gh_log.jsonl"
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return (
+        [json.loads(line) for line in log.read_text().splitlines()]
+        if log.exists()
+        else []
+    )
 
 
 def _on_github(tmp_path, monkeypatch, outputs=_GH_OUTPUTS):
@@ -273,12 +289,16 @@ def test_gh_logged_out_says_what_to_run(tmp_path, monkeypatch):
     window = build_window(open_workspace(_on_github(tmp_path, monkeypatch, outputs)))
     try:
         with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: "  gh is not logged in: run gh auth login" in _labels(window), 5)
+            app.wait_until(
+                lambda: "  gh is not logged in: run gh auth login" in _labels(window), 5
+            )
     finally:
         window.close()
 
 
-def test_check_out_runs_gh_pr_checkout_on_the_selected_pull_request(tmp_path, monkeypatch):
+def test_check_out_runs_gh_pr_checkout_on_the_selected_pull_request(
+    tmp_path, monkeypatch
+):
     window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
     try:
         with prism.headless(window, timeout=10) as app:
@@ -290,23 +310,33 @@ def test_check_out_runs_gh_pr_checkout_on_the_selected_pull_request(tmp_path, mo
         window.close()
 
 
-def test_a_new_pull_request_shows_its_target_then_pushes_and_opens_it_there(tmp_path, monkeypatch):
+def test_a_new_pull_request_shows_its_target_then_pushes_and_opens_it_there(
+    tmp_path, monkeypatch
+):
     root = _on_github(tmp_path, monkeypatch)
     window = build_window(open_workspace(root))
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value.startswith("main"), 5)
             window.git_pr_new.value += 1
-            app.wait_until(lambda: window.pr_target.value == "alice:main → PRISM-GUI/candide:main", 5)
+            app.wait_until(
+                lambda: window.pr_target.value == "alice:main → PRISM-GUI/candide:main",
+                5,
+            )
             assert window.pr_popup.open
             window.pr_base.value = "dev"
-            app.wait_until(lambda: window.pr_target.value == "alice:main → PRISM-GUI/candide:dev", 5)
+            app.wait_until(
+                lambda: window.pr_target.value == "alice:main → PRISM-GUI/candide:dev",
+                5,
+            )
             window.pr_create.value += 1
             app.wait_until(lambda: window.status.value == "Write a title first", 5)
             window.pr_title.value = "Add x"
             window.pr_draft.value = True
             window.pr_create.value += 1
-            app.wait_until(lambda: any(c[:2] == ["pr", "create"] for c in _gh_calls(tmp_path)), 5)
+            app.wait_until(
+                lambda: any(c[:2] == ["pr", "create"] for c in _gh_calls(tmp_path)), 5
+            )
             app.wait_until(lambda: not window.pr_popup.open, 5)
     finally:
         window.close()
@@ -316,9 +346,13 @@ def test_a_new_pull_request_shows_its_target_then_pushes_and_opens_it_there(tmp_
     assert create[create.index("--base") + 1] == "dev"
     assert create[create.index("--title") + 1] == "Add x"
     assert "--draft" in create
-    assert subprocess.run(
-        ["git", "--git-dir", str(tmp_path / "alice.git"), "rev-parse", "main"], capture_output=True
-    ).returncode == 0
+    assert (
+        subprocess.run(
+            ["git", "--git-dir", str(tmp_path / "alice.git"), "rev-parse", "main"],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
 
 
 def test_a_new_pull_request_without_gh_says_how_to_get_it(tmp_path, monkeypatch):
@@ -328,6 +362,400 @@ def test_a_new_pull_request_without_gh_says_how_to_get_it(tmp_path, monkeypatch)
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value.startswith("main"), 5)
             window.git_pr_new.value += 1
-            app.wait_until(lambda: window.pr_target.value == "gh is not installed: see https://cli.github.com", 5)
+            app.wait_until(
+                lambda: (
+                    window.pr_target.value
+                    == "gh is not installed: see https://cli.github.com"
+                ),
+                5,
+            )
+    finally:
+        window.close()
+
+
+# --- the right-click menu on the Changes rows -------------------------------------------------
+
+
+class _ChangeRows:
+    """A flat tree of the given Rows, for a click test outside the window."""
+
+    def __init__(self, rows):
+        self._rows = rows
+
+    def root_count(self):
+        return len(self._rows)
+
+    def root_at(self, index):
+        return index + 1
+
+    def child_count(self, _node):
+        return 0
+
+    def child_at(self, _node, _index):
+        return 0
+
+    def label(self, node):
+        return self._rows[node - 1].label
+
+    def has_children(self, _node):
+        return False
+
+
+def test_a_right_pressed_changes_row_is_selected_and_gets_its_items():
+    """The click mechanism: the right press selects the row, and on_open answers with its items."""
+    rows = [
+        Row("Changes (1)", None),
+        Row("  M a.py", ("file", "a.py", False)),
+    ]
+    seen = []
+    source = _ChangeRows(rows)
+
+    class Probe(prism.Model):
+        rows = prism.tree_field(source)
+        menu = prism.context_menu([])
+
+        def view(self, vb):
+            vb.tree(self.rows)
+            vb.context_menu(self.menu)
+
+    probe = Probe()
+    probe.menu.on_open(
+        lambda: seen.append(
+            (probe.rows.selected, menu_items(rows[probe.rows.selected - 1]))
+        )
+    )
+    prism._click(probe, "  M a.py", right=True)
+    assert seen == [
+        (
+            2,
+            [
+                "Open diff",
+                "Open file",
+                "Stage",
+                "Discard changes",
+                "-",
+                "Copy path",
+                "Show in Files",
+            ],
+        )
+    ]
+
+
+def test_the_menu_of_a_selected_file_row_offers_its_items(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            assert window._git._menu_items() == [
+                "Open diff",
+                "Open file",
+                "Stage",
+                "Discard changes",
+                "-",
+                "Copy path",
+                "Show in Files",
+            ]
+    finally:
+        window.close()
+
+
+def test_the_menu_of_a_staged_file_row_offers_unstage(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window.git_stage.value += 1
+            app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            assert window._git._menu_items() == [
+                "Open diff",
+                "Open file",
+                "Unstage",
+                "Discard changes",
+                "-",
+                "Copy path",
+                "Show in Files",
+            ]
+    finally:
+        window.close()
+
+
+def test_the_menu_of_a_pull_request_row_offers_its_items(tmp_path, monkeypatch):
+    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index(_PR_ROW)
+            assert window._git._menu_items() == [
+                "Check out",
+                "Open in browser",
+                "Copy link",
+            ]
+    finally:
+        window.close()
+
+
+def test_the_menu_of_the_changes_heading_offers_stage_all(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("Changes (2)")
+            assert window._git._menu_items() == ["Stage all"]
+    finally:
+        window.close()
+
+
+def _incoming_repository(tmp_path, monkeypatch):
+    """The GitHub repository with one upstream commit the work tree has not fetched yet."""
+    root = _on_github(tmp_path, monkeypatch)
+    scratch = tmp_path / "scratch"
+    _git(tmp_path, "clone", str(tmp_path / "PRISM-GUI.git"), str(scratch))
+    _git(scratch, "config", "user.name", "Test")
+    _git(scratch, "config", "user.email", "test@example.com")
+    (scratch / "b.py").write_text("b = 1\n")
+    _git(scratch, "add", "-A")
+    _git(scratch, "commit", "-m", "second")
+    _git(scratch, "push", "origin", "main")
+    _git(root, "fetch", "origin")
+    _git(root, "branch", "--set-upstream-to=origin/main", "main")
+    return root
+
+
+def test_the_menu_of_an_incoming_commit_row_offers_its_items(tmp_path, monkeypatch):
+    window = build_window(open_workspace(_incoming_repository(tmp_path, monkeypatch)))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(
+                lambda: any("second — Test" in label for label in _labels(window)), 5
+            )
+            window.git_rows.selected = next(
+                i for i, label in enumerate(_labels(window)) if "second — Test" in label
+            )
+            assert window._git._menu_items() == ["Open diff", "Copy hash"]
+    finally:
+        window.close()
+
+
+def test_the_menu_open_diff_of_a_commit_and_copy_hash(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(
+        "candide.ui.git_window.copy_text", lambda text: copied.append(text) or True
+    )
+    window = build_window(open_workspace(_incoming_repository(tmp_path, monkeypatch)))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(
+                lambda: any("second — Test" in label for label in _labels(window)), 5
+            )
+            index = next(
+                i for i, label in enumerate(_labels(window)) if "second — Test" in label
+            )
+            window.git_rows.selected = index
+            sha = window._git._rows[index].target[1]
+            window._git._menu_choice("Open diff")
+            app.wait_until(lambda: f"diff:{sha}" in window.open_files.to_list(), 5)
+            window._git._menu_choice("Copy hash")
+            assert copied == [sha]
+    finally:
+        window.close()
+
+
+def test_the_menu_stage_item_stages_the_selected_file(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window._git._menu_choice("Stage")
+            app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
+    finally:
+        window.close()
+
+
+def test_the_menu_unstage_item_unstages_the_selected_file(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window.git_stage.value += 1
+            app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window._git._menu_choice("Unstage")
+            app.wait_until(
+                lambda: (
+                    "  M a.py" in _labels(window)
+                    and "Staged" not in " ".join(_labels(window))
+                ),
+                5,
+            )
+    finally:
+        window.close()
+
+
+def test_the_menu_open_file_item_opens_the_selected_file(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window._git._menu_choice("Open file")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+    finally:
+        window.close()
+
+
+def test_the_menu_open_diff_item_opens_a_diff_tab(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window._git._menu_choice("Open diff")
+            app.wait_until(lambda: "diff:a.py" in window.open_files.to_list(), 5)
+    finally:
+        window.close()
+
+
+def test_the_menu_discard_asks_and_restores_the_changed_file(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window._git._menu_choice("Discard changes")
+            app.wait_until(lambda: window.discard_popup.open, 5)
+            assert (
+                window.discard_text.value
+                == "Discard the changes to a.py? This cannot be undone."
+            )
+            window.discard_yes.value += 1
+            app.wait_until(
+                lambda: (trusted / "a.py").read_text() == "x = 1\ny = 2\n", 5
+            )
+            app.wait_until(lambda: _labels(window) == ["Changes (1)", "  ? new.py"], 5)
+    finally:
+        window.close()
+
+
+def test_the_menu_discard_cancel_keeps_the_file(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window._git._menu_choice("Discard changes")
+            app.wait_until(lambda: window.discard_popup.open, 5)
+            window.discard_no.value += 1
+            app.wait_until(lambda: not window.discard_popup.open, 5)
+    finally:
+        window.close()
+    assert (trusted / "a.py").read_text() == "x = 1\ny = 3\n"
+    assert "  M a.py" in _labels(window)
+
+
+def test_the_menu_discard_deletes_an_untracked_file(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  ? new.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  ? new.py")
+            window._git._menu_choice("Discard changes")
+            app.wait_until(
+                lambda: (
+                    window.discard_text.value
+                    == "Discard the changes to new.py? This cannot be undone."
+                ),
+                5,
+            )
+            window.discard_yes.value += 1
+            app.wait_until(lambda: not (trusted / "new.py").exists(), 5)
+    finally:
+        window.close()
+
+
+def test_the_menu_show_in_files_selects_the_file_in_the_tree(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window._git._menu_choice("Show in Files")
+            app.wait_until(
+                lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
+            )
+    finally:
+        window.close()
+
+
+def test_the_menu_copy_path_copies_the_selected_path(trusted, monkeypatch):
+    copied = []
+    monkeypatch.setattr(
+        "candide.ui.git_window.copy_text", lambda text: copied.append(text) or True
+    )
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+            window._git._menu_choice("Copy path")
+            assert copied == ["a.py"]
+    finally:
+        window.close()
+
+
+def test_the_menu_stage_all_on_the_changes_heading_stages_everything(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("Changes (2)")
+            window._git._menu_choice("Stage all")
+            app.wait_until(lambda: "Staged (2)" in _labels(window), 5)
+    finally:
+        window.close()
+
+
+def test_the_menu_check_out_checks_out_the_selected_pull_request(tmp_path, monkeypatch):
+    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index(_PR_ROW)
+            window._git._menu_choice("Check out")
+            app.wait_until(lambda: ["pr", "checkout", "12"] in _gh_calls(tmp_path), 5)
+    finally:
+        window.close()
+
+
+def test_the_menu_copy_link_copies_the_pull_request_link(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(
+        "candide.ui.git_window.copy_text", lambda text: copied.append(text) or True
+    )
+    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index(_PR_ROW)
+            window._git._menu_choice("Copy link")
+        assert copied == ["https://github.com/PRISM-GUI/candide/pull/12"]
+    finally:
+        window.close()
+
+
+def test_the_menu_open_in_browser_opens_the_pull_request_link(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
+    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index(_PR_ROW)
+            window._git._menu_choice("Open in browser")
+        assert opened == ["https://github.com/PRISM-GUI/candide/pull/12"]
     finally:
         window.close()
