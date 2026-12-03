@@ -207,6 +207,7 @@ class _Window(prism.Model):
         self.current_file.observe(self._current_changed)
         self.open_files.observe_remove(self._tab_removed)
         self.file_menu.on_choice(self._menu_chosen)
+        self.edit_menu.on_choice(self._edit_chosen)
         self.go_menu.on_choice(self._go_chosen)
         self.build_menu.on_choice(self._build_chosen)
         self.build_lines.observe_selected(self._build_line_chosen)
@@ -253,7 +254,7 @@ class _Window(prism.Model):
     def view(self, vb):
         vb.vstack(
             lambda: (
-                vb.hstack(self.file_menu, self.go_menu, self.build_menu),
+                vb.hstack(self.file_menu, self.edit_menu, self.go_menu, self.build_menu),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
@@ -744,6 +745,38 @@ class _Window(prism.Model):
         elif label == "Build Folder\u2026":
             names = self._meson_call("meson.folders") or []
             self._choose(names, lambda name: self._run_command("meson.select", name=name))
+
+    def _edit_chosen(self, label: str) -> None:
+        if label == "Format Document":
+            self._format_document()
+
+    def _format_document(self) -> None:
+        path = self._path
+        if path is None or self.core.documents.get(path) is None:
+            self.status.value = "Open a file to format"
+            return
+        asked_on = self._documents[path].text
+        # simplify: 4 spaces, as PEP 8; clangd reads .clang-format and ignores these. Per-language
+        # editor settings would feed them once Candide has some.
+        self.core.code_model.formatting_async(path, 4, True).add_done_callback(
+            lambda future: self._post(lambda: self._formatted(path, asked_on, future))
+        )
+
+    def _formatted(self, path: str, asked_on: str, future) -> None:
+        try:
+            edits = future.result()
+        except Exception as error:
+            _LOGGER.exception("formatting failed")
+            self.status.value = f"Format failed: {error}"
+            return
+        if not edits:
+            self.status.value = "Nothing to format"
+            return
+        if path not in self._documents or self._documents[path].text != asked_on:
+            self.status.value = "The file changed while it was formatted: format it again"
+            return
+        self._apply_edits(path, edits)
+        self.status.value = "Formatted"
 
     def _build_rename(self, vb):
         vb.vstack(lambda: (vb.widget(self.rename_title), vb.widget(self.rename_name)))
@@ -1268,6 +1301,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
                 {"text": "Find in Files\u2026", "shortcut": "Ctrl+Shift+F"},
             ],
         )
+        edit_menu = prism.menu("&Edit", [{"text": "Format Document", "shortcut": "Shift+Alt+F"}])
         go_menu = prism.menu("&Go", _GO_MENU)
         build_menu = prism.menu("&Build", _BUILD_MENU)
         build_lines = prism.list_field([])

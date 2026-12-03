@@ -937,6 +937,8 @@ class _FakeServer:
         symbols=(),
         renames=(),
         rename_error=None,
+        formats=(),
+        format_gate=None,
     ):
         import concurrent.futures
 
@@ -948,6 +950,9 @@ class _FakeServer:
         self._symbols = list(symbols)
         self._renames = list(renames)
         self._rename_error = rename_error
+        self._formats = list(formats)
+        self._format_gate = format_gate  # an Event the answer waits for: the user types meanwhile
+        self.format_asks = []
         self.renamed_to = []
         self.hovers = []
         self.symbol_queries = []
@@ -987,6 +992,16 @@ class _FakeServer:
 
                 raise RenameError(self._rename_error)
             return [replace(edit, new_text=new_name) for edit in self._renames]
+
+        return self._pool.submit(answer)
+
+    def formatting_async(self, path, tab_size, insert_spaces):
+        self.format_asks.append((path, tab_size, insert_spaces))
+
+        def answer():
+            if self._format_gate is not None:
+                self._format_gate.wait(5)
+            return [edit for edit in self._formats if edit.path == path]
 
         return self._pool.submit(answer)
 
@@ -1837,5 +1852,65 @@ def test_the_preview_shows_only_while_a_markdown_file_is_open(tmp_path):
             window.open_files.erase(window.open_files.to_list().index("README.md"))
             app.wait_until(lambda: "preview" in window.layout.closed, 5)
             assert not _holds(window.layout.value, "preview")
+    finally:
+        window.close()
+
+
+def _format_edits():
+    from candide.core.code_model import TextEdit
+
+    # "def f(): pass" becomes "def f():\n    pass", and two blank lines before "f()"
+    return [
+        TextEdit("a.py", _span("a.py", 0, 8, 9).range, "\n    "),
+        TextEdit("a.py", _span("a.py", 1, 0, 0).range, "\n\n"),
+    ]
+
+
+def test_shift_alt_f_formats_the_open_file_as_one_undo_step(tmp_path, monkeypatch):
+    server = _FakeServer(formats=_format_edits())
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.press_keys(["Shift+Alt+F"])
+            app.wait_until(lambda: window._documents["a.py"].text == "def f():\n    pass\n\n\nf()\n", 5)
+            assert server.format_asks == [("a.py", 4, True)]
+            assert window.status.value == "Formatted"
+            assert window._documents["a.py"].undo()
+            assert window._documents["a.py"].text == _TWO_FILES["a.py"]
+    finally:
+        window.close()
+
+
+def test_a_file_edited_while_the_server_formats_is_left_alone(tmp_path, monkeypatch):
+    import threading
+
+    gate = threading.Event()
+    server = _FakeServer(formats=_format_edits(), format_gate=gate)
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._post(lambda: window._edit_chosen("Format Document"))
+            app.wait_until(lambda: server.format_asks, 5)
+            window._documents["a.py"].replace((1, 0), (1, 0), "# ")
+            gate.set()
+            app.wait_until(lambda: "changed" in window.status.value, 5)
+            assert window._documents["a.py"].text == "def f(): pass\n# f()\n"
+    finally:
+        window.close()
+
+
+def test_a_file_no_server_formats_says_so(tmp_path, monkeypatch):
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(), _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._post(lambda: window._edit_chosen("Format Document"))
+            app.wait_until(lambda: window.status.value == "Nothing to format", 5)
+            assert window._documents["a.py"].text == _TWO_FILES["a.py"]
     finally:
         window.close()
