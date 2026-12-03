@@ -1018,6 +1018,24 @@ class _Window(prism.Model):
     def _editor_menu_choice(self, label: str) -> None:
         self._go_chosen(label)
         self._edit_chosen(label)
+        self._clipboard_chosen(label)
+
+    def _clipboard_chosen(self, label: str) -> None:
+        if label == "Paste":
+            prism.paste()
+        elif label in ("Cut", "Copy"):
+            self._copy_selection(cut=label == "Cut")
+
+    def _copy_selection(self, cut: bool) -> None:
+        document = self._documents.get(self._path) if self._path else None
+        if document is None:
+            return
+        start, end = document.selection
+        if start == end:
+            return
+        copy_text(selected_text(document.text, (start, end)))
+        if cut:
+            document.replace(start, end, "")
 
     def _problems_menu_choice(self, label: str) -> None:
         if label == "Copy":

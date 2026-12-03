@@ -33,6 +33,10 @@ def test_the_editor_offers_its_navigation_and_edit_commands():
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",
+        "-",
+        "Cut",
+        "Copy",
+        "Paste",
     ]
 
 

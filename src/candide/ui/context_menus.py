@@ -35,6 +35,10 @@ def editor_items() -> list[str]:
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",
+        "-",
+        "Cut",
+        "Copy",
+        "Paste",
     ]
 
 
