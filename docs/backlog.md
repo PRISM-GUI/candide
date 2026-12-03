@@ -40,8 +40,12 @@ More facts:
 - Size per function or symbol (from a map file, or the language server's symbols).
 - TODO / FIXME notes.
 
-Keep history: a run id and a time on each batch, so a query can compare this build with the last
-one instead of seeing only the latest.
+Keep history: snapshots of the facts (the user, 2026-12-03). Today a source's facts are replaced,
+so only the latest exist. Add a time dimension: each batch carries a snapshot id and a time (and
+the git commit it was taken on), kept rather than overwritten. Snapshots are taken on every build
+and test run, and on demand ("Snapshot Facts"). Then any fact can be followed over time: run time
+of a test, a function's complexity, build warnings per file, coverage. Plots of that evolution are
+the first use (see below). The latest snapshot stays what the editor and Problems show.
 
 Analyses (queries the user runs or keeps):
 - Warnings per file and their trend over builds.
