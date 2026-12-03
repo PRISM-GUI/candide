@@ -241,6 +241,118 @@ def test_auto_hidden_panels_are_saved_and_restored(tmp_path):
         restored.close()
 
 
+def _side_bar(name, side, mates=(), beside=""):
+    return {
+        "name": name,
+        "side": side,
+        "size": 0.0,
+        "mates": list(mates),
+        "beside": beside,
+    }
+
+
+def _every_panel_on_a_side_bar():
+    return [
+        _side_bar("files", "left"),
+        _side_bar("problems", "bottom", ["console", "build"]),
+        _side_bar("console", "bottom", ["build"]),
+        _side_bar("build", "bottom"),
+    ]
+
+
+def _reopened(tmp_path, change=None):
+    window = build_window(open_workspace(tmp_path))
+    if change:
+        change(window)
+    window.close()
+    return build_window(open_workspace(tmp_path))
+
+
+def test_a_layout_with_every_panel_on_a_side_bar_comes_back(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+
+    def hide_everything(window):
+        window.layout.value = prism.dock_group("start")
+        window.layout.auto_hidden = _every_panel_on_a_side_bar()
+
+    restored = _reopened(tmp_path, hide_everything)
+    try:
+        assert restored.layout.auto_hidden == _every_panel_on_a_side_bar()
+        assert restored.layout.value == prism.dock_group("start")
+    finally:
+        restored.close()
+    again = build_window(open_workspace(tmp_path))
+    try:
+        assert again.layout.auto_hidden == _every_panel_on_a_side_bar()
+        assert again.layout.value == prism.dock_group("start")
+    finally:
+        again.close()
+
+
+def test_closed_floating_and_auto_open_panels_are_saved_and_restored(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+
+    def spread_out(window):
+        window.layout.value = prism.dock_group("start", "problems")
+        window.layout.closed = ["console"]
+        window.layout.floating = ["build"]
+        window.layout.auto_hidden = [_side_bar("files", "left")]
+        window.layout.auto_open = "files"
+
+    restored = _reopened(tmp_path, spread_out)
+    try:
+        assert restored.layout.closed == ["console"]
+        assert restored.layout.floating == ["build"]
+        assert restored.layout.auto_open == "files"
+        assert restored.layout.value == prism.dock_group("start", "problems")
+    finally:
+        restored.close()
+
+
+def test_a_broken_closed_floating_or_auto_open_entry_is_ignored(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    layout = window.layout.value
+    window.close()
+    (tmp_path / ".candide" / "layout.json").write_text(
+        json.dumps(
+            {
+                "version": _LAYOUT_VERSION,
+                "layout": layout,
+                "closed": "console",
+                "floating": [3, None],
+                "auto_open": 7,
+            }
+        ),
+        encoding="utf-8",
+    )
+    restored = build_window(open_workspace(tmp_path))
+    try:
+        assert restored.layout.closed == []
+        assert restored.layout.floating == []
+        assert restored.layout.auto_open == ""
+    finally:
+        restored.close()
+
+
+def test_the_meson_panel_keeps_its_side_bar_entry_once_the_dock_is_built(tmp_path):
+    (tmp_path / "meson.build").write_text("project('p', 'c')\n", encoding="utf-8")
+    saved = [_side_bar("meson", "right"), _side_bar("files", "left")]
+
+    def hide_meson(window):
+        window.layout.value = prism.dock_group("start")
+        window.layout.auto_hidden = saved
+
+    restored = _reopened(tmp_path, hide_meson)
+    try:
+        prism._texts(restored)
+        assert restored.layout.auto_hidden == saved
+    finally:
+        restored.close()
+
+
 def test_a_broken_auto_hidden_entry_is_dropped(tmp_path):
     import json
 
@@ -684,7 +796,7 @@ def test_a_wrong_layout_shape_falls_back_to_the_default(tmp_path):
         window.close()
 
 
-def test_a_layout_showing_none_of_the_panels_falls_back_to_the_default(tmp_path):
+def test_a_layout_naming_none_of_the_panels_is_kept_and_the_dock_fits_it(tmp_path):
     import json
 
     (tmp_path / "a.py").write_text("", encoding="utf-8")
@@ -700,10 +812,9 @@ def test_a_layout_showing_none_of_the_panels_falls_back_to_the_default(tmp_path)
     (candide_dir / "layout.json").write_text(
         json.dumps({"version": _LAYOUT_VERSION, "layout": layout}), encoding="utf-8"
     )
-    core = open_workspace(tmp_path)
-    window = build_window(core)
+    window = build_window(open_workspace(tmp_path))
     try:
-        assert window.layout.value == core.panels.default_layout(documents="start")
+        assert window.layout.value == layout
     finally:
         window.close()
 

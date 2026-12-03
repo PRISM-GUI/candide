@@ -123,6 +123,25 @@ def _valid_auto_hidden(entries) -> list[dict]:
     ]
 
 
+def _valid_names(entries) -> list[str]:
+    return (
+        [name for name in entries if isinstance(name, str)]
+        if isinstance(entries, list)
+        else []
+    )
+
+
+def _saved_places(payload: dict) -> dict:
+    """The parts of a saved layout beside the docked tree: where each panel not in it went."""
+    auto_open = payload.get("auto_open")
+    return {
+        "auto_hidden": _valid_auto_hidden(payload.get("auto_hidden")),
+        "closed": _valid_names(payload.get("closed")),
+        "floating": _valid_names(payload.get("floating")),
+        "auto_open": auto_open if isinstance(auto_open, str) else "",
+    }
+
+
 def _panel_names(node) -> list[str]:
     names = list(node.get("panels", []))
     for part in node.get("parts", []):
@@ -206,7 +225,9 @@ class _Window(prism.Model):
         self._rendered: dict[str, object] = {}
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
-        self.layout.value, self.layout.auto_hidden = self._initial_layout()
+        self.layout.value, places = self._initial_layout()
+        for part, value in places.items():
+            setattr(self.layout, part, value)
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
         self._unsubscribers.append(core.observe_status(self._server_status))
@@ -1386,8 +1407,8 @@ class _Window(prism.Model):
             return False
         return True
 
-    def _initial_layout(self) -> tuple[dict, list[dict]]:
-        """The saved arrangement and side-bar panels, else the default with none."""
+    def _initial_layout(self) -> tuple[dict, dict]:
+        """The saved arrangement and where the other panels went, else the default with none."""
         persist_dir = self.core.persist_dir
         if persist_dir is not None:
             path = persist_dir / "layout.json"
@@ -1396,19 +1417,15 @@ class _Window(prism.Model):
                     payload = json.loads(path.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     payload = None
-                panels = {name for name, _title, _build in self.core.panels.entries()}
                 # A name the app no longer has (a deleted file, a plugin's panel) just leaves
-                # the layout: the dock drops it. A layout showing none of the panels is not kept.
+                # the layout: the dock drops it, and adds the panels the layout lacks.
                 if (
                     isinstance(payload, dict)
                     and payload.get("version") == _LAYOUT_VERSION
                     and _valid_layout(payload.get("layout"))
-                    and panels & set(_panel_names(payload["layout"]))
                 ):
-                    return payload["layout"], _valid_auto_hidden(
-                        payload.get("auto_hidden")
-                    )
-        return self.core.panels.default_layout(documents=_START), []
+                    return payload["layout"], _saved_places(payload)
+        return self.core.panels.default_layout(documents=_START), _saved_places({})
 
     def _reopen_saved_files(self) -> None:
         """The files the saved layout shows, open again so that it comes back as it was."""
@@ -1432,6 +1449,9 @@ class _Window(prism.Model):
                         "version": _LAYOUT_VERSION,
                         "layout": self.layout.value,
                         "auto_hidden": self.layout.auto_hidden,
+                        "closed": self.layout.closed,
+                        "floating": self.layout.floating,
+                        "auto_open": self.layout.auto_open,
                     },
                     file,
                 )
