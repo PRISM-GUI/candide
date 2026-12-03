@@ -122,3 +122,29 @@ def test_subproject_options_come_after_the_project_s_own():
     )
 
     assert _rows(table, "Option") == ["benchmarks", "buildtype", "fmt:tests"]
+
+
+def _choices(table, name):
+    row = _rows(table, "Option").index(name)
+    return table.cell_choices(row, _column(table, "Value"))
+
+
+def test_combo_and_feature_values_are_picked_from_a_list():
+    table, _ = _table()
+
+    assert _choices(table, "buildtype") == ["plain", "debug", "release"]
+    assert _choices(table, "docs") == ["enabled", "disabled", "auto"]
+
+
+def test_a_boolean_or_a_string_option_has_no_list():
+    table, _ = _table()
+
+    assert _choices(table, "b_lto") is None
+    assert _choices(table, "prefix") is None
+
+
+def test_only_the_value_column_has_a_list():
+    table, _ = _table()
+    row = _rows(table, "Option").index("buildtype")
+
+    assert table.cell_choices(row, _column(table, "Description")) is None
