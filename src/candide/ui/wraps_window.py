@@ -51,8 +51,10 @@ class WrapsSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.hstack(w.wraps_status, w.wraps_update, w.wraps_update_all, w.wraps_restore),
-                vb.hstack(w.wraps_redownload, w.wraps_query, w.wraps_add),
+                # Three short rows: they fit a side panel, where one long row was cut.
+                vb.hstack(w.wraps_status, w.wraps_update, w.wraps_update_all),
+                vb.hstack(w.wraps_restore, w.wraps_redownload),
+                vb.hstack(w.wraps_query, w.wraps_add),
                 vb.tree(w.wraps_rows, detail=False, filter=True),
             )
         )
