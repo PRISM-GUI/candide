@@ -320,3 +320,21 @@ def test_a_hanging_gh_times_out(gh_env, monkeypatch):
 
     assert not ok
     assert out == "timed out"
+
+
+def test_on_github_only_with_a_github_remote(tmp_path):
+    _git(tmp_path, "init", "-b", "main")
+    assert not GitHub(tmp_path).on_github()
+    _git(tmp_path, "remote", "add", "local", str(tmp_path / "elsewhere.git"))
+    assert not GitHub(tmp_path).on_github()
+    _git(tmp_path, "remote", "add", "origin", "git@github.com:PRISM-GUI/candide.git")
+    assert GitHub(tmp_path).on_github()
+
+
+def test_without_gh_every_call_says_how_to_get_it(tmp_path, monkeypatch):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    assert GitHub(tmp_path).checkout(3) == (False, "gh is not installed: see https://cli.github.com")
+    with pytest.raises(RuntimeError, match="gh is not installed"):
+        GitHub(tmp_path).target("main")

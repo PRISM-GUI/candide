@@ -20,6 +20,7 @@ _NETWORK_SECONDS = 60.0
 _SECONDS = 10.0
 _PR_FIELDS = "number,title,author,headRefName,isDraft,statusCheckRollup"
 _REPO_FIELDS = "nameWithOwner,isFork,parent"
+_NO_GH = "gh is not installed: see https://cli.github.com"
 
 
 def _environment() -> dict[str, str]:
@@ -42,9 +43,13 @@ class GitHub:
     def problem(self) -> str | None:
         """None when gh is installed and logged in; the reason to fix otherwise."""
         if shutil.which("gh") is None:
-            return "gh is not installed: see https://cli.github.com"
+            return _NO_GH
         code, _, _ = self._run(["gh", "auth", "status"], _NETWORK_SECONDS)
         return None if code == 0 else "gh is not logged in: run gh auth login"
+
+    def on_github(self) -> bool:
+        """Whether any remote is on GitHub: without one there are no pull requests to show."""
+        return any(remote_owner(url) is not None for url in self._remotes().values())
 
     def pull_requests(self) -> list[PullRequest]:
         code, out, err = self._run(
@@ -169,4 +174,6 @@ class GitHub:
             )
         except subprocess.TimeoutExpired:
             return -1, "", "timed out"
+        except FileNotFoundError:
+            return 127, "", _NO_GH if argv[0] == "gh" else f"{argv[0]} is not installed"
         return result.returncode, result.stdout, result.stderr

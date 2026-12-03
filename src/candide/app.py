@@ -255,6 +255,7 @@ class _Window(prism.Model):
                 vb.popup(self.setup_popup, self._build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
                 vb.popup(self.trust_popup, self._git.build_trust),
+                vb.popup(self.pr_popup, self._git.build_pull_request),
                 vb.dock(
                     self.layout,
                     self.core.panels.entries(),
@@ -1304,6 +1305,17 @@ def build_window(core: Core, initial=None) -> prism.Model:
         git_stage = prism.button("Stage")
         git_unstage = prism.button("Unstage")
         git_stage_all = prism.button("Stage all")
+        git_pr_checkout = prism.button("Check out")
+        git_pr_new = prism.button("Pull request\u2026")
+        pr_popup = prism.popup(modal=True)
+        pr_target = prism.label("")
+        pr_base_label = prism.label("Into branch")
+        pr_base = prism.text_field("main", placeholder="main")
+        pr_title = prism.text_field("", placeholder="Title")
+        pr_body = prism.text_area("", rows=6, placeholder="Description")
+        pr_draft = prism.checkbox(False, "Draft")
+        pr_create = prism.button("Create")
+        pr_cancel = prism.button("Cancel")
         git_rows_source = changes
         git_rows = prism.tree_field(changes)
         trust_popup = prism.popup(modal=True)

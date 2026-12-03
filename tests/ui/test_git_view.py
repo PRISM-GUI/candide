@@ -1,4 +1,5 @@
 from candide.plugins.git_model import Commit, FileChange, GitStatus
+from candide.plugins.github_model import PullRequest
 from candide.ui.git_view import Row, branch_summary, change_rows, tree_letters
 
 
@@ -57,3 +58,20 @@ def test_rows_list_conflicts_first_then_staged_changes_and_incoming():
 
 def test_an_empty_section_is_left_out():
     assert change_rows(_status(), []) == [Row("No changes", None)]
+
+
+def test_pull_requests_come_last_each_row_naming_its_number():
+    pulls = [PullRequest(12, "Fix the parser", "alice", "fix", False, "passing")]
+    rows = change_rows(_status(), [], pulls)
+    assert [row.label for row in rows] == ["Pull Requests (1)", "  #12 Fix the parser — alice ✓"]
+    assert rows[1].target == ("pr", 12)
+
+
+def test_a_gh_problem_shows_in_the_pull_requests_section():
+    rows = change_rows(_status(), [], "gh is not logged in: run gh auth login")
+    assert rows == [Row("Pull Requests", None), Row("  gh is not logged in: run gh auth login", None)]
+
+
+def test_no_pull_requests_read_no_section():
+    assert change_rows(_status(), [], None) == [Row("No changes", None)]
+    assert change_rows(_status(), [], []) == [Row("No changes", None)]

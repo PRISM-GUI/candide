@@ -5,6 +5,7 @@ worker; what it read is posted back to the logic thread, where the window's fiel
 from __future__ import annotations
 
 import concurrent.futures
+import dataclasses
 import functools
 import pathlib
 import threading
@@ -12,6 +13,8 @@ import threading
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_model import line_changes
+from candide.plugins.github import GitHub
+from candide.plugins.github_model import PrTarget
 from candide.ui.git_view import Row, branch_summary, change_rows, tree_letters
 
 _FETCH_SECONDS = 300.0
@@ -54,6 +57,23 @@ def _nothing() -> None:
     pass
 
 
+def target_text(target: PrTarget, base: str) -> str:
+    return f"{target.head} → {target.repo}:{base}"
+
+
+def read_pulls(github: GitHub):
+    """The open pull requests; why gh cannot list them; None without a GitHub remote."""
+    if not github.on_github():
+        return None
+    problem = github.problem()
+    if problem is not None:
+        return problem
+    try:
+        return github.pull_requests()
+    except (RuntimeError, OSError) as error:
+        return f"gh: {error}"
+
+
 class GitSide:
     """Held by the window, `w`: reads and sets its git_* fields, its tree and open documents.
     In a repository the user has not trusted yet, git never runs: the window asks first."""
@@ -63,6 +83,9 @@ class GitSide:
         self.root = root
         self.repository = inside_repository(root)
         self.git = git_of(root) if self.repository and Trust().trusts(root) else None
+        self.github = GitHub(root)
+        self._pulls = None  # what read_pulls last gave
+        self._target: PrTarget | None = None  # where the pull request being written opens
         self.diffs: dict[str, object] = {}  # diff tab key -> its read-only document
         self._heads: dict[str, str | None] = {}
         self._letters: dict[str, str] = {}
@@ -83,6 +106,11 @@ class GitSide:
         window.git_stage.observe(lambda _clicks: self._on_selected_file("stage"))
         window.git_unstage.observe(lambda _clicks: self._on_selected_file("unstage"))
         window.git_commit.observe(lambda _clicks: self._commit())
+        window.git_pr_checkout.observe(lambda _clicks: self._check_out())
+        window.git_pr_new.observe(lambda _clicks: self._new_pull_request())
+        window.pr_base.observe(lambda _base: self._show_target_text())
+        window.pr_create.observe(lambda _clicks: self._create_pull_request())
+        window.pr_cancel.observe(lambda _clicks: setattr(window.pr_popup, "open", False))
         window.trust_yes.observe(lambda _clicks: self._trusted())
         window.trust_no.observe(lambda _clicks: setattr(window.trust_popup, "open", False))
 
@@ -98,6 +126,19 @@ class GitSide:
     def build_trust(self, vb) -> None:
         w = self.w
         vb.vstack(lambda: (vb.widget(w.trust_text), vb.hstack(w.trust_yes, w.trust_no)))
+
+    def build_pull_request(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.widget(w.pr_target),
+                vb.widget(w.pr_title),
+                vb.widget(w.pr_body),
+                vb.hstack(w.pr_base_label, w.pr_base),
+                vb.widget(w.pr_draft),
+                vb.hstack(w.pr_create, w.pr_cancel),
+            )
+        )
 
     def _ask(self) -> None:
         self.w.trust_popup.open = True
@@ -125,6 +166,7 @@ class GitSide:
                 vb.widget(w.git_message),
                 vb.hstack(w.git_commit, w.git_pull, w.git_push, w.git_fetch),
                 vb.hstack(w.git_stage, w.git_unstage, w.git_stage_all),
+                vb.hstack(w.git_pr_checkout, w.git_pr_new),
                 vb.tree(w.git_rows, detail=False),
             )
         )
@@ -155,11 +197,19 @@ class GitSide:
 
     def _fetch_now_and_then(self) -> None:
         # The upstream's new commits show in Incoming without anyone pressing Fetch.
+        # The open pull requests are read along, as they change on GitHub too.
         while not self._stopped.is_set():
-            ok, _output = self.git.fetch()
-            if ok:
-                self.w._post(self.refresh)
+            self.git.fetch()
+            pulls = read_pulls(self.github)
+            self.w._post(lambda pulls=pulls: self._show_pulls(pulls))
             self._stopped.wait(_FETCH_SECONDS)
+
+    def _show_pulls(self, pulls) -> None:
+        self._pulls = pulls
+        self.refresh()
+
+    def _reread_pulls(self) -> None:
+        self._submit(read_pulls, self.github, then=lambda done: self._show_pulls(done.result()))
 
     def _read(self, paths: list[str]):
         heads = {path: self.git.head_text(path) for path in paths}
@@ -176,10 +226,13 @@ class GitSide:
         self._letters = tree_letters(status)
         w.tree_source.set_letters(self._letters)
         w.files.refresh()
-        self._rows = change_rows(status, incoming)
+        self._rows = change_rows(status, incoming, self._pulls)
         w.git_rows_source.show(
             [row.label for row in self._rows],
-            [functools.partial(self._open_diff, row.target) if row.target else _nothing for row in self._rows],
+            [
+                functools.partial(self._open_diff, row.target) if row.target and row.target[0] != "pr" else _nothing
+                for row in self._rows
+            ],
         )
         w.git_rows.refresh()
         self._heads.update(heads)
@@ -206,13 +259,67 @@ class GitSide:
             then()
         self.refresh()
 
-    def _on_selected_file(self, name: str) -> None:
+    def _selected(self, kind: str) -> tuple | None:
         index = self.w.git_rows.selected
         row = self._rows[index] if index is not None and 0 <= index < len(self._rows) else None
-        if row is None or row.target is None or row.target[0] != "file":
+        return row.target if row is not None and row.target is not None and row.target[0] == kind else None
+
+    def _on_selected_file(self, name: str) -> None:
+        target = self._selected("file")
+        if target is None:
             self.w.status.value = "Select a file in Changes first"
             return
-        self._act_named(name, row.target[1])
+        self._act_named(name, target[1])
+
+    def _check_out(self) -> None:
+        target = self._selected("pr")
+        if target is None:
+            self.w.status.value = "Select a pull request in Changes first"
+            return
+        if self.git is not None:
+            self._act(self.github.checkout, target[1], then=self._reread_pulls)
+
+    def _new_pull_request(self) -> None:
+        if self.git is None:
+            self.w.status.value = "Trust this folder first"
+            return
+        self._target = None
+        self.w.pr_target.value = "Finding where it opens…"
+        self.w.pr_popup.open = True
+        self._submit(self._find_target, then=self._found_target)
+
+    def _find_target(self) -> PrTarget | str:
+        try:
+            return self.github.target(self._base())
+        except (RuntimeError, OSError) as error:
+            return str(error)
+
+    def _found_target(self, future) -> None:
+        found = future.result()
+        if isinstance(found, str):
+            self.w.pr_target.value = found
+            return
+        self._target = found
+        self._show_target_text()
+
+    def _base(self) -> str:
+        return self.w.pr_base.value.strip() or "main"
+
+    def _show_target_text(self) -> None:
+        if self._target is not None:
+            self.w.pr_target.value = target_text(self._target, self._base())
+
+    def _create_pull_request(self) -> None:
+        w = self.w
+        title = w.pr_title.value.strip()
+        if self._target is None:
+            w.status.value = "Not known yet where the pull request opens"
+        elif not title:
+            w.status.value = "Write a title first"
+        else:
+            target = dataclasses.replace(self._target, base=self._base(), summary=target_text(self._target, self._base()))
+            w.pr_popup.open = False
+            self._act(self.github.create, target, title, w.pr_body.value, w.pr_draft.value, then=self._reread_pulls)
 
     def _commit(self) -> None:
         message = self.w.git_message.value.strip()

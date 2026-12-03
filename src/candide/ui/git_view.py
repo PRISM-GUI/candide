@@ -6,12 +6,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
+from candide.plugins.github_model import PullRequest, pr_label
 
 
 @dataclass(frozen=True)
 class Row:
     label: str
-    # ("file", path, staged) opens the file's diff; ("commit", sha) the commit's; None: a heading.
+    # ("file", path, staged) opens the file's diff; ("commit", sha) the commit's; ("pr", number)
+    # is a pull request (Check out acts on it); None: a heading or a message.
     target: tuple | None
 
 
@@ -46,7 +48,16 @@ def _file_rows(changes, staged: bool) -> list[Row]:
     return [Row(f"  {status_letter(c)} {c.path}", ("file", c.path, staged)) for c in changes]
 
 
-def change_rows(status: GitStatus, incoming: list[Commit]) -> list[Row]:
+def _pull_rows(pulls: list[PullRequest] | str | None) -> list[Row]:
+    """The open pull requests; a str is why gh could not list them; None: not read (no GitHub)."""
+    if isinstance(pulls, str):
+        return [Row("Pull Requests", None), Row(f"  {pulls}", None)]
+    return _section("Pull Requests", [Row(f"  {pr_label(pr)}", ("pr", pr.number)) for pr in pulls or []])
+
+
+def change_rows(
+    status: GitStatus, incoming: list[Commit], pulls: list[PullRequest] | str | None = None
+) -> list[Row]:
     conflicts = [c for c in status.files if c.kind == "conflicted"]
     others = [c for c in status.files if c.kind != "conflicted"]
     rows = [
@@ -57,5 +68,6 @@ def change_rows(status: GitStatus, incoming: list[Commit]) -> list[Row]:
             "Incoming",
             [Row(f"  {c.sha[:7]} {c.subject} — {c.author}", ("commit", c.sha)) for c in incoming],
         ),
+        *_pull_rows(pulls),
     ]
     return rows or [Row("No changes", None)]
