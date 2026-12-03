@@ -52,6 +52,10 @@ Analyses (queries the user runs or keeps):
 Plots of the facts, drawn with PRISM's plot widget:
 - Histograms: build time per file, test durations, diagnostics per file, function sizes.
 - Lines over runs: warnings, build time, coverage, test count.
+- Flame graphs and timelines for performance work: profiles (perf, py-spy, PRISM's own
+  `prism-trace` dumps) and build steps (ninja's log as a timeline of compile jobs). Zoom, search
+  a function, click a frame to open its source. PRISM's plot widget likely needs two new kinds
+  (stacked spans for a flame graph, lanes of spans for a timeline): a PRISM piece first.
 - A plot opens from a query (the console, or a kept query) as a panel, and updates when its facts
   change.
 
