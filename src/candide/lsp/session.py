@@ -9,8 +9,10 @@ import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+import attrs
 from lsprotocol import types
 from pygls.lsp.client import LanguageClient
+from pygls.protocol import default_converter
 from pygls.uris import from_fs_path, to_fs_path
 
 from candide.core.code_model import (
@@ -34,9 +36,34 @@ class Diagnostic:
     message: str
 
 
+_NOTEBOOK_FILTERS = (
+    ("notebookType", types.NotebookDocumentFilterNotebookType),
+    ("scheme", types.NotebookDocumentFilterScheme),
+    ("pattern", types.NotebookDocumentFilterPattern),
+)
+
+
+def _converter():
+    converter = default_converter()
+
+    def structure_notebook(value, _type):
+        if not isinstance(value, dict):
+            return value
+        filter_class = next(cls for key, cls in _NOTEBOOK_FILTERS if key in value)
+        return converter.structure(value, filter_class)
+
+    # lsprotocol has no hook for the optional notebook of a cells-only
+    # notebookSelector (valid LSP), which made `initialize` fail.
+    converter.register_structure_hook(
+        attrs.fields(types.NotebookDocumentFilterWithCells).notebook.type,
+        structure_notebook,
+    )
+    return converter
+
+
 class _Client(LanguageClient):
     def __init__(self, session: LspSession, generation: int):
-        super().__init__("candide", "0.1")
+        super().__init__("candide", "0.1", converter_factory=_converter)
         self.session = session
         self.generation = generation
 

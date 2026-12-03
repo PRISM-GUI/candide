@@ -1392,3 +1392,61 @@ def test_the_client_says_it_takes_code_action_objects_and_resolves_their_edit(tm
     assert types.CodeActionKind.QuickFix in kinds
     assert "edit" in code_action.resolve_support.properties
     assert code_action.data_support
+
+
+CELLS_ONLY_SELECTOR = {
+    "notebookDocumentSync": {"notebookSelector": [{"cells": [{"language": "python"}]}]}
+}
+
+
+def test_a_cells_only_notebook_selector_structures():
+    from candide.lsp.session import _converter
+
+    result = _converter().structure(
+        {"capabilities": CELLS_ONLY_SELECTOR}, types.InitializeResult
+    )
+
+    selector = result.capabilities.notebook_document_sync.notebook_selector[0]
+    assert selector.notebook is None
+
+
+def test_a_notebook_selector_filter_structures_by_its_keys():
+    from candide.lsp.session import _converter
+
+    selectors = [
+        {"notebook": "jupyter", "cells": [{"language": "python"}]},
+        {"notebook": {"scheme": "file"}, "cells": [{"language": "python"}]},
+    ]
+    result = _converter().structure(
+        {"capabilities": {"notebookDocumentSync": {"notebookSelector": selectors}}},
+        types.InitializeResult,
+    )
+
+    chosen = result.capabilities.notebook_document_sync.notebook_selector
+    assert chosen[0].notebook == "jupyter"
+    assert chosen[1].notebook == types.NotebookDocumentFilterScheme(scheme="file")
+
+
+@pytest.mark.timeout(60)
+def test_a_server_advertising_a_cells_only_notebook_selector_initializes(project):
+    script = project / "fake_server.py"
+    script.write_text(
+        FAKE_SERVER.replace(
+            '"result": {"capabilities": {}}',
+            '"result": {"capabilities": %r}' % CELLS_ONLY_SELECTOR,
+        )
+    )
+    log = project / "opened.log"
+    server = LspSession(
+        [sys.executable, str(script), str(log)],
+        project,
+        {},
+        lambda *args: None,
+        lambda status: None,
+    )
+    try:
+        server.start()
+        server.open("a.py", "python", CONTENT, 0)
+        assert _wait(lambda: log.exists() and log.read_text().splitlines())
+    finally:
+        server.stop()
