@@ -9,6 +9,7 @@ import pathlib
 import queue
 import shutil
 import tempfile
+import threading
 
 import prism
 
@@ -19,8 +20,7 @@ from candide.core.documents import NotTextError
 from candide.core.edits import apply_edits, changed_span
 from candide.core.location import utf16_to_byte
 from candide.core.panels import shown
-from candide.core.syntax_download import DownloadError, download
-from candide.core.trust import user_settings
+from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
 from candide.ui.build_log import BuildLog
 from candide.ui.clipboard import copy_text
@@ -86,10 +86,6 @@ def highlight_of(core: Core, path: str) -> str:
     if prism.has_syntax and (name := prism.syntax_for(pathlib.PurePath(path).name)):
         return name
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
-
-
-def _syntax_folder() -> pathlib.Path:
-    return user_settings() / "syntax"
 
 
 def _has_definitions(folder: pathlib.Path) -> bool:
@@ -173,9 +169,6 @@ class _Window(prism.Model):
         )
         self._runner = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="candide-command"
-        )
-        self._syntax = concurrent.futures.ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="candide-syntax"
         )
         self._reloading: str | None = None
         self._closed = False
@@ -718,8 +711,6 @@ class _Window(prism.Model):
             # A running command still uses the core: it ends first; queued ones never start.
             self._runner.shutdown(wait=True, cancel_futures=True)
             self._searcher.shutdown(wait=True, cancel_futures=True)
-            # A download in progress is left to finish: it writes only whole files.
-            self._syntax.shutdown(wait=False, cancel_futures=True)
             self._close_console()
             self._git.stop()
             self.core.close()
@@ -1561,7 +1552,7 @@ class _Window(prism.Model):
     def _start_syntax(self) -> None:
         if not prism.has_syntax:
             return
-        folder = _syntax_folder()
+        folder = default_folder()
         if _has_definitions(folder):
             self._syntax_ready(folder)
         else:
@@ -1570,26 +1561,28 @@ class _Window(prism.Model):
     def _update_syntax(self) -> None:
         if not prism.has_syntax:
             return
-        folder = _syntax_folder()
+        folder = default_folder()
         self.status.value = "Downloading syntax definitions\u2026"
-        self._syntax.submit(download, folder).add_done_callback(
-            lambda future: self._post(lambda: self._syntax_downloaded(folder, future))
-        )
+        threading.Thread(
+            target=self._fetch_syntax, args=(folder,), name="candide-syntax", daemon=True
+        ).start()
 
-    def _syntax_downloaded(self, folder: pathlib.Path, future) -> None:
+    def _fetch_syntax(self, folder: pathlib.Path) -> None:
+        """On a background thread. A daemon thread, so closing Candide never waits for it."""
         try:
-            future.result()
+            download(folder)
         except DownloadError as error:
-            _LOGGER.warning("syntax definitions not downloaded: %s", error)
-        self._syntax_ready(folder)
+            _LOGGER.warning("syntax definitions offline: %s", error)
+        except Exception:
+            _LOGGER.exception("syntax definitions failed")
+        self._post(lambda: self._syntax_ready(folder))
 
     def _syntax_ready(self, folder: pathlib.Path) -> None:
         if _has_definitions(folder):
             prism.syntax_folder(folder)
         self._reapply_languages()
-        count = len(prism.syntax_names())
-        if count:
-            self.status.value = f"{count} syntax definitions"
+        if _has_definitions(folder):
+            self.status.value = f"{len(prism.syntax_names())} syntax definitions"
         else:
             self.status.value = "Syntax definitions: offline (built-in highlighting)"
 

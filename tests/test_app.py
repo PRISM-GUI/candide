@@ -10,6 +10,7 @@ prism = pytest.importorskip("prism")
 from candide.app import _LAYOUT_VERSION, _panel_names, build_window, problems_text
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
+from candide.core.syntax_download import INDEX_URL
 from candide.ui.files import FileTree
 
 
@@ -2612,8 +2613,13 @@ def test_editor_menu_paste_inserts_the_clipboard_at_the_caret(tmp_path):
         window.close()
 
 
-TOY_DEFINITION = b"""<?xml version="1.0" encoding="UTF-8"?>
-<language name="Toy" section="Sources" extensions="*.toy" version="1" priority="0">
+
+TOY_URL = "https://kate-editor.org/syntax/toy.xml"
+
+
+def toy_definition(version: int) -> bytes:
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<language name="Toy" section="Sources" extensions="*.toy" version="{version}" priority="0">
   <highlighting>
     <itemDatas>
       <itemData name="Normal" defStyleNum="dsNormal"/>
@@ -2627,32 +2633,50 @@ TOY_DEFINITION = b"""<?xml version="1.0" encoding="UTF-8"?>
     </contexts>
   </highlighting>
 </language>
-"""
-TOY_INDEX = b"""<?xml version="1.0" encoding="UTF-8"?>
+""".encode()
+
+
+def toy_index(version: int) -> bytes:
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
 <language-definitions>
-  <Definition name="Toy" url="https://kate-editor.org/syntax/toy.xml" version="1"/>
+  <Definition name="Toy" url="{TOY_URL}" version="{version}"/>
 </language-definitions>
-"""
+""".encode()
+
+
+def serving(site: dict, calls: list):
+    """A fetch that serves `site` and records every url asked for."""
+    from candide.core.syntax_download import DownloadError
+
+    def fetch(url: str) -> bytes:
+        calls.append(url)
+        if url not in site:
+            raise DownloadError(f"offline: {url}")
+        return site[url]
+
+    return fetch
+
+
+def use_site(monkeypatch, site: dict) -> list:
+    from candide.core import syntax_download
+
+    calls: list = []
+    monkeypatch.setattr(syntax_download, "fetch_url", serving(site, calls))
+    return calls
+
+
+def window_with_syntax(tmp_path, monkeypatch):
+    monkeypatch.setattr(prism, "has_syntax", True)
+    return build_window(open_workspace(tmp_path))
 
 
 @pytest.mark.syntax
 def test_kde_definitions_download_in_the_background_and_color_open_editors(tmp_path, monkeypatch):
-    from candide.core import syntax_download
-    from candide.core.trust import user_settings
+    from candide.core.syntax_download import default_folder
 
     if not prism.has_syntax:
         pytest.skip("built without prism-syntax")
-    site = {
-        syntax_download.INDEX_URL: TOY_INDEX,
-        "https://kate-editor.org/syntax/toy.xml": TOY_DEFINITION,
-    }
-
-    def fake_fetch(url):
-        if url not in site:
-            raise syntax_download.DownloadError(f"offline: {url}")
-        return site[url]
-
-    monkeypatch.setattr(syntax_download, "fetch_url", fake_fetch)
+    use_site(monkeypatch, {INDEX_URL: toy_index(1), TOY_URL: toy_definition(1)})
     (tmp_path / "a.toy").write_text("kw other\n", encoding="utf-8")
     window = build_window(open_workspace(tmp_path), initial="a.toy")
     try:
@@ -2660,6 +2684,83 @@ def test_kde_definitions_download_in_the_background_and_color_open_editors(tmp_p
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.status.value == "1 syntax definitions", 5)
         assert window.current_language == "Toy"
-        assert (user_settings() / "syntax" / "toy.xml").exists()
+        assert (default_folder() / "toy.xml").exists()
     finally:
         window.close()
+
+
+@pytest.mark.syntax
+def test_the_offline_message_shows_when_the_network_fails_with_an_os_error(tmp_path, monkeypatch):
+    from candide.core import syntax_download
+
+    if not prism.has_syntax:
+        pytest.skip("built without prism-syntax")
+
+    def no_route(url: str) -> bytes:
+        raise OSError("no route to host")
+
+    monkeypatch.setattr(syntax_download, "fetch_url", no_route)
+    window = window_with_syntax(tmp_path, monkeypatch)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(
+                lambda: window.status.value
+                == "Syntax definitions: offline (built-in highlighting)",
+                5,
+            )
+    finally:
+        window.close()
+
+
+@pytest.mark.syntax
+def test_an_existing_folder_loads_without_a_download(tmp_path, monkeypatch):
+    from candide.core.syntax_download import default_folder
+
+    if not prism.has_syntax:
+        pytest.skip("built without prism-syntax")
+    default_folder().mkdir(parents=True)
+    (default_folder() / "toy.xml").write_bytes(toy_definition(1))
+    calls = use_site(monkeypatch, {INDEX_URL: toy_index(1), TOY_URL: toy_definition(1)})
+    (tmp_path / "a.toy").write_text("kw other\n", encoding="utf-8")
+    window = window_with_syntax(tmp_path, monkeypatch)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.status.value == "1 syntax definitions", 5)
+            window.open_file("a.toy")
+            app.wait_until(lambda: window.current_path == "a.toy", 5)
+        assert window.current_language == "Toy"
+        assert calls == []
+    finally:
+        window.close()
+
+
+@pytest.mark.syntax
+def test_the_update_command_downloads_the_newer_definitions(tmp_path, monkeypatch):
+    from candide.core.syntax_download import default_folder
+
+    if not prism.has_syntax:
+        pytest.skip("built without prism-syntax")
+    default_folder().mkdir(parents=True)
+    (default_folder() / "toy.xml").write_bytes(toy_definition(1))
+    calls = use_site(monkeypatch, {INDEX_URL: toy_index(2), TOY_URL: toy_definition(2)})
+    window = window_with_syntax(tmp_path, monkeypatch)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.status.value == "1 syntax definitions", 5)
+            window.core.commands.run("window.update_syntax")
+            app.wait_until(lambda: b'version="2"' in (default_folder() / "toy.xml").read_bytes(), 5)
+        assert TOY_URL in calls
+    finally:
+        window.close()
+
+
+def test_highlight_of_asks_prism_for_a_kde_name_when_no_plugin_has_one(tmp_path, monkeypatch):
+    from candide.app import highlight_of
+
+    monkeypatch.setattr(prism, "has_syntax", True)
+    monkeypatch.setattr(prism, "syntax_for", lambda name: "Toy" if name == "a.toy" else None)
+    core = open_workspace(tmp_path)
+
+    assert highlight_of(core, "sub/a.toy") == "Toy"
+    assert highlight_of(core, "b.txt") == ""
+    assert highlight_of(core, "a.py") == "python"

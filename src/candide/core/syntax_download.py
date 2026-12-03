@@ -1,30 +1,50 @@
-"""KDE's syntax definitions: the index on kate-editor.org and the files it lists, kept in a folder
-of Candide's own. Downloaded files are data: they are parsed, never run."""
+"""KDE's syntax definitions: the index on kate-editor.org and the files it lists, kept in Candide's
+cache folder. Downloaded files are data: they are parsed, never run."""
 
 from __future__ import annotations
 
+import logging
 import os
 import pathlib
+import re
 import tempfile
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable
+from http.client import HTTPException
 
 INDEX_URL = "https://kate-editor.org/syntax/update-6.33.xml"
 _TIMEOUT = 30  # seconds per request
+# A plain file name: no separators, no drive letters, no leading dot.
+_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.xml")
+_LOGGER = logging.getLogger(__name__)
 
 Fetch = Callable[[str], bytes]
 
 
 class DownloadError(Exception):
-    """The index or a definition could not be fetched or is not XML."""
+    """The index or a definition could not be fetched, written or read as XML."""
+
+
+# Everything a fetch, a write or a parse can raise for one file; each becomes a DownloadError.
+_FAILURES = (DownloadError, OSError, HTTPException, ValueError, SyntaxError)
+
+
+def default_folder() -> pathlib.Path:
+    """Candide's cache: the definitions can always be downloaded again."""
+    if os.name == "nt":
+        root = os.environ.get("LOCALAPPDATA") or pathlib.Path.home()
+        return pathlib.Path(root) / "candide" / "cache" / "syntax"
+    root = os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache"
+    return pathlib.Path(root) / "candide" / "syntax"
 
 
 def fetch_url(url: str) -> bytes:
     try:
         with urllib.request.urlopen(url, timeout=_TIMEOUT) as response:
             return response.read()
-    except (OSError, ValueError) as error:
+    except _FAILURES as error:
         raise DownloadError(f"{url}: {error}") from error
 
 
@@ -37,49 +57,74 @@ def parse_index(xml: str) -> dict[str, tuple[str, int]]:
     }
 
 
+def target(folder: pathlib.Path, url: str) -> pathlib.Path | None:
+    """Where the definition at `url` is written in `folder`; None when the url is not followed."""
+    name = url.rsplit("/", 1)[-1]
+    if urllib.parse.urlsplit(url).scheme != "https" or not _SAFE_NAME.fullmatch(name):
+        return None
+    path = folder / name
+    return path if path.resolve().parent == folder.resolve() else None
+
+
 def stale(index: dict[str, tuple[str, int]], folder: pathlib.Path) -> list[str]:
     """Names whose file is missing from `folder`, unreadable, or older than the index says."""
-    return [
-        name
-        for name, (url, version) in index.items()
-        if _is_stale(folder / _file_name(url), version)
-    ]
+    return [name for name, (url, version) in index.items() if _is_stale(folder, url, version)]
 
 
 def download(folder: pathlib.Path, fetch: Fetch | None = None) -> int:
-    """Fetches the index, then each stale definition into `folder`. Returns how many were written."""
+    """Fetches the index, then each stale definition into `folder`. A definition that fails is
+    skipped and the rest still come. Returns how many were written; raises DownloadError when
+    the index fails or when nothing at all could be written."""
     fetch = fetch or fetch_url
     index = _index(fetch)
     names = stale(index, folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    for url, _version in (index[name] for name in names):
-        _store(folder / _file_name(url), _checked(fetch(url)))
-    return len(names)
+    _make_folder(folder)
+    written = sum(_fetch_into(fetch, folder, index[name][0]) for name in names)
+    if names and not written:
+        raise DownloadError("no syntax definition could be downloaded")
+    return written
 
 
 def _index(fetch: Fetch) -> dict[str, tuple[str, int]]:
     try:
         return parse_index(fetch(INDEX_URL).decode("utf-8"))
-    except (SyntaxError, ValueError, TypeError) as error:
+    except _FAILURES as error:
         raise DownloadError(f"bad syntax index: {error}") from error
 
 
-def _file_name(url: str) -> str:
-    name = url.rsplit("/", 1)[-1]
-    if name in ("", ".", "..") or pathlib.PurePosixPath(name).name != name:
-        raise DownloadError(f"no file name in {url!r}")
-    return name
+def _make_folder(folder: pathlib.Path) -> None:
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise DownloadError(f"{folder}: {error}") from error
+
+
+def _fetch_into(fetch: Fetch, folder: pathlib.Path, url: str) -> bool:
+    """One definition into `folder`. False, with a log line, when it could not be fetched or written."""
+    try:
+        _store(target(folder, url), _checked(fetch(url)))
+        return True
+    except _FAILURES as error:
+        _LOGGER.warning("syntax definition %s not downloaded: %s", url, error)
+        return False
 
 
 def _checked(data: bytes) -> bytes:
+    # Plain ElementTree, not defusedxml: expat (Python 3.7.1+) caps entity expansion and never
+    # fetches external entities, so a hostile definition can only fail to parse.
     try:
-        ElementTree.fromstring(data)
+        root = ElementTree.fromstring(data)
     except SyntaxError as error:
         raise DownloadError(f"not an XML definition: {error}") from error
+    if root.tag != "language":
+        raise DownloadError(f"root is <{root.tag}>, not <language>")
     return data
 
 
-def _is_stale(path: pathlib.Path, version: int) -> bool:
+def _is_stale(folder: pathlib.Path, url: str, version: int) -> bool:
+    path = target(folder, url)
+    if path is None:
+        return False
     local = _local_version(path)
     return local is None or local < version
 

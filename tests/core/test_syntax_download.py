@@ -1,46 +1,59 @@
+from http.client import IncompleteRead
+
 import pytest
 
 from candide.core import syntax_download
 from candide.core.syntax_download import DownloadError, download, parse_index, stale
 
-INDEX = """<?xml version="1.0" encoding="UTF-8"?>
-<language-definitions>
-  <Definition name="Toy" url="https://kate-editor.org/syntax/toy.xml" version="3"/>
-  <Definition name="Other" url="https://kate-editor.org/syntax/other.xml" version="7"/>
-</language-definitions>
-"""
+INDEX_URL = syntax_download.INDEX_URL
+SITE = "https://kate-editor.org/syntax/"
+TWO = [("Toy", SITE + "toy.xml", 3), ("Other", SITE + "other.xml", 7)]
 
 
 def definition(name: str, version: int) -> bytes:
     return f'<language name="{name}" version="{version}"/>'.encode()
 
 
-def fake_fetch(files: dict[str, bytes]):
+def index_of(*entries) -> bytes:
+    rows = "".join(
+        f'  <Definition name="{name}" url="{url}" version="{version}"/>\n'
+        for name, url, version in entries
+    )
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<language-definitions>\n{rows}</language-definitions>\n'.encode()
+
+
+def site_of(entries) -> dict:
+    files = {INDEX_URL: index_of(*entries)}
+    files.update({url: definition(name, version) for name, url, version in entries})
+    return files
+
+
+def fake_fetch(files: dict, calls: list | None = None):
+    """Serves `files`; a value that is an exception (or a non-definition body) fails the way the
+    network or the file does."""
+
     def fetch(url: str) -> bytes:
-        if url not in files:
-            raise DownloadError(f"no {url}")
-        return files[url]
+        if calls is not None:
+            calls.append(url)
+        body = files.get(url)
+        if body is None:
+            raise DownloadError(f"offline: {url}")
+        if isinstance(body, BaseException):
+            raise body
+        return body
 
     return fetch
 
 
-SITE_OTHER = "https://kate-editor.org/syntax/other.xml"
-SITE = {
-    syntax_download.INDEX_URL: INDEX.encode(),
-    "https://kate-editor.org/syntax/toy.xml": definition("Toy", 3),
-    "https://kate-editor.org/syntax/other.xml": definition("Other", 7),
-}
-
-
 def test_parse_index_gives_each_definition_its_url_and_version():
-    assert parse_index(INDEX) == {
-        "Toy": ("https://kate-editor.org/syntax/toy.xml", 3),
-        "Other": ("https://kate-editor.org/syntax/other.xml", 7),
+    assert parse_index(index_of(*TWO).decode()) == {
+        "Toy": (SITE + "toy.xml", 3),
+        "Other": (SITE + "other.xml", 7),
     }
 
 
 def test_stale_lists_a_missing_file_and_an_older_one_but_not_a_current_one(tmp_path):
-    index = parse_index(INDEX)
+    index = parse_index(index_of(*TWO).decode())
     (tmp_path / "toy.xml").write_bytes(definition("Toy", 2))
     assert stale(index, tmp_path) == ["Toy", "Other"]
 
@@ -52,20 +65,89 @@ def test_stale_lists_a_missing_file_and_an_older_one_but_not_a_current_one(tmp_p
 def test_download_writes_the_stale_files_and_counts_them(tmp_path):
     folder = tmp_path / "syntax"
 
-    assert download(folder, fake_fetch(SITE)) == 2
+    assert download(folder, fake_fetch(site_of(TWO))) == 2
 
     assert (folder / "toy.xml").read_bytes() == definition("Toy", 3)
     assert (folder / "other.xml").read_bytes() == definition("Other", 7)
 
 
-def test_a_fetch_error_leaves_no_partial_file(tmp_path):
+def test_unsafe_or_foreign_urls_are_never_fetched_or_written(tmp_path):
+    entries = [
+        ("Up", SITE + "..%5Cevil.xml", 1),
+        ("Backslash", SITE + "..\\evil.xml", 1),
+        ("Drive", "https://kate-editor.org/syntax/c:evil.xml", 1),
+        ("Plain", "file:///tmp/plain.xml", 1),
+        ("Good", SITE + "good.xml", 1),
+    ]
+    calls = []
+
+    assert download(tmp_path / "syntax", fake_fetch(site_of(entries), calls)) == 1
+
+    assert calls == [INDEX_URL, SITE + "good.xml"]
+    assert sorted(path.name for path in (tmp_path / "syntax").iterdir()) == ["good.xml"]
+    assert [path.name for path in tmp_path.iterdir()] == ["syntax"]
+
+
+def test_a_failing_file_is_skipped_and_the_rest_are_written(tmp_path):
+    entries = [
+        ("One", SITE + "one.xml", 1),
+        ("Broken", SITE + "broken.xml", 1),
+        ("Three", SITE + "three.xml", 1),
+    ]
+    files = site_of(entries) | {SITE + "broken.xml": OSError("connection reset")}
+
+    assert download(tmp_path / "syntax", fake_fetch(files)) == 2
+
+    assert sorted(path.name for path in (tmp_path / "syntax").iterdir()) == [
+        "one.xml",
+        "three.xml",
+    ]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        OSError("connection reset"),
+        IncompleteRead(b"partial"),
+        ValueError("bad body"),
+        b"<html>an error page</html>",
+        b"<html/>",
+    ],
+)
+def test_when_no_definition_can_be_fetched_download_raises_and_writes_nothing(
+    tmp_path, failure
+):
     folder = tmp_path / "syntax"
-    site = {key: value for key, value in SITE.items() if key != SITE_OTHER}
+    files = site_of(TWO) | {SITE + "toy.xml": failure, SITE + "other.xml": failure}
 
     with pytest.raises(DownloadError):
-        download(folder, fake_fetch(site))
+        download(folder, fake_fetch(files))
 
-    assert (folder / "toy.xml").exists()
-    assert not (folder / "other.xml").exists()
-    assert [path.name for path in folder.iterdir()] == ["toy.xml"]
+    assert list(folder.iterdir()) == []
 
+
+def test_a_failed_index_fetch_is_a_download_error(tmp_path):
+    with pytest.raises(DownloadError):
+        download(tmp_path / "syntax", fake_fetch({INDEX_URL: OSError("no route")}))
+
+
+def test_a_folder_that_cannot_be_created_is_a_download_error(tmp_path):
+    blocker = tmp_path / "a-file"
+    blocker.write_text("not a folder", encoding="utf-8")
+
+    with pytest.raises(DownloadError):
+        download(blocker / "syntax", fake_fetch(site_of(TWO)))
+
+
+def test_a_failed_write_leaves_no_partial_file(tmp_path, monkeypatch):
+    folder = tmp_path / "syntax"
+
+    def disk_full(source, target):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(syntax_download.os, "replace", disk_full)
+
+    with pytest.raises(DownloadError):
+        download(folder, fake_fetch(site_of(TWO)))
+
+    assert list(folder.iterdir()) == []
