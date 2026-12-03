@@ -1,0 +1,250 @@
+
+from candide.plugins.meson_wraps import (
+    Wrap,
+    lost_keys,
+    parse_wrap_status,
+    read_wraps,
+    restore_keys,
+    stale_copies,
+)
+
+
+def _write(tmp_path, relative, text):
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_read_wraps_lists_and_sorts(tmp_path):
+    _write(
+        tmp_path,
+        "subprojects/b.wrap",
+        "[wrap-git]\ndirectory = b\nurl = https://x/b\nrevision = v2\n",
+    )
+    _write(
+        tmp_path,
+        "subprojects/a.wrap",
+        "[wrap-file]\ndirectory = a\nsource_hash = h\nwrapdb_version = 1.0\n",
+    )
+    (tmp_path / "subprojects" / "a").mkdir()  # a is downloaded, b is not
+
+    wraps = read_wraps(tmp_path)
+
+    assert [wrap.name for wrap in wraps] == ["a", "b"]
+    assert wraps[0] == Wrap(
+        "a", "wrap-file", "1.0", "a", True, True, tmp_path / "subprojects" / "a.wrap"
+    )
+    assert wraps[1] == Wrap(
+        "b", "wrap-git", "v2", "b", False, False, tmp_path / "subprojects" / "b.wrap"
+    )
+
+
+def test_read_wraps_without_wrapdb_version_and_without_a_directory(tmp_path):
+    _write(
+        tmp_path,
+        "subprojects/plain.wrap",
+        "[wrap-file]\nsource_url = https://x/y.tar.gz\nsource_hash = h\n",
+    )
+
+    wraps = read_wraps(tmp_path)
+
+    assert wraps == [
+        Wrap(
+            "plain",
+            "wrap-file",
+            "",
+            "plain",
+            False,
+            False,
+            tmp_path / "subprojects" / "plain.wrap",
+        )
+    ]
+
+
+def test_read_wraps_of_a_broken_file_is_unknown(tmp_path):
+    _write(tmp_path, "subprojects/broken.wrap", "[wrap-file\ndirectory = broken\n")
+
+    wraps = read_wraps(tmp_path)
+
+    assert wraps == [
+        Wrap(
+            "broken",
+            "unknown",
+            "",
+            "broken",
+            False,
+            False,
+            tmp_path / "subprojects" / "broken.wrap",
+        )
+    ]
+
+
+def test_read_wraps_of_a_non_wrap_section_is_unknown(tmp_path):
+    _write(tmp_path, "subprojects/odd.wrap", "[something-else]\ndirectory = odd\n")
+
+    wraps = read_wraps(tmp_path)
+
+    assert wraps[0].kind == "unknown"
+    assert wraps[0].directory == "odd"
+
+
+def test_read_wraps_without_subprojects_is_empty(tmp_path):
+    assert read_wraps(tmp_path) == []
+
+
+# The lines, exactly as the installed meson's wraptool.status prints them
+# (`print('', name, ...)` puts a leading space; two kinds go to stderr).
+_STATUS_TEXT = (
+    "Subproject status\n"
+    " zlib up to date. Branch main, revision 1234.\n"
+    " curl not up to date. Have main abc, but main def is available.\n"
+    " missing not available in wrapdb.\n"
+    " local Wrap file not from wrapdb.\n"
+)
+
+
+def test_parse_wrap_status_of_every_kind_the_code_prints():
+    assert parse_wrap_status(_STATUS_TEXT) == {
+        "zlib": "up to date",
+        "curl": "outdated",
+        "missing": "unknown",
+        "local": "unknown",
+    }
+
+
+def test_parse_wrap_status_ignores_the_header_and_blank_lines():
+    assert parse_wrap_status("Subproject status\n\n") == {}
+
+
+def test_lost_keys_of_a_dropped_key():
+    before = (
+        "[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.0\ndiff_files = a.diff\n"
+    )
+    after = "[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.3.1\n"
+
+    assert lost_keys(before, after) == {"wrap-file": {"diff_files": "a.diff"}}
+
+
+def test_lost_keys_of_a_whole_section_dropped():
+    before = "[wrap-file]\ndirectory = zlib\n\n[extra]\nmine = 1\n"
+    after = "[wrap-file]\ndirectory = zlib\n"
+
+    assert lost_keys(before, after) == {"extra": {"mine": "1"}}
+
+
+def test_lost_keys_of_nothing_dropped():
+    text = "[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.0\n"
+
+    assert lost_keys(text, text) == {}
+
+
+def test_lost_keys_keeps_the_new_values_untouched():
+    before = "[wrap-git]\ndirectory = foo\nrevision = old\n"
+    after = "[wrap-git]\ndirectory = foo\nrevision = new\n"
+
+    assert lost_keys(before, after) == {}
+
+
+def test_restore_keeps_comments_and_new_values_and_puts_the_lost_keys_back():
+    after = (
+        "[wrap-file]\n"
+        "# a comment that must survive\n"
+        "directory = zlib\n"
+        "wrapdb_version = 1.3.1\n"
+        "source_hash = newhash\n"
+    )
+    lost = {"wrap-file": {"diff_files": "a.diff", "patch_directory": "zlib-patches"}}
+
+    restored = restore_keys(after, lost)
+
+    assert restored == (
+        "[wrap-file]\n"
+        "# a comment that must survive\n"
+        "directory = zlib\n"
+        "wrapdb_version = 1.3.1\n"
+        "source_hash = newhash\n"
+        "diff_files = a.diff\n"
+        "patch_directory = zlib-patches\n"
+    )
+
+
+def test_restore_recreates_a_gone_section_at_the_end():
+    after = "[wrap-file]\ndirectory = zlib\n"
+    lost = {"extra": {"mine": "1"}}
+
+    assert (
+        restore_keys(after, lost)
+        == "[wrap-file]\ndirectory = zlib\n[extra]\nmine = 1\n"
+    )
+
+
+def test_restore_of_nothing_keeps_the_text():
+    text = "[wrap-file]\ndirectory = zlib\n"
+    assert restore_keys(text, {}) == text
+
+
+def _stale_tree(tmp_path, **patch_files):
+    """A downloaded wrap with a patch_directory; patch_files maps relative path -> content."""
+    wrap_text = (
+        "[wrap-git]\n"
+        "directory = foo\n"
+        "url = https://x/foo\n"
+        "revision = main\n"
+        "patch_directory = foo-patches\n"
+    )
+    wrap_path = _write(tmp_path, "subprojects/foo.wrap", wrap_text)
+    (tmp_path / "subprojects" / "foo").mkdir()
+    wrap = read_wraps(tmp_path)[0]
+    for relative, content in patch_files.items():
+        _write(tmp_path, f"subprojects/packagefiles/foo-patches/{relative}", content)
+    return wrap, wrap_path
+
+
+def test_stale_copies_of_a_differing_file(tmp_path):
+    wrap, _ = _stale_tree(tmp_path, **{"a.diff": "from packagefiles\n"})
+    _write(tmp_path, "subprojects/foo/a.diff", "different\n")
+
+    assert stale_copies(tmp_path, wrap) == ["a.diff"]
+
+
+def test_stale_copies_of_a_missing_copy(tmp_path):
+    wrap, _ = _stale_tree(tmp_path, **{"deep/b.diff": "patch\n"})
+
+    assert stale_copies(tmp_path, wrap) == ["deep/b.diff"]
+
+
+def test_stale_copies_when_all_are_equal(tmp_path):
+    wrap, _ = _stale_tree(tmp_path, **{"a.diff": "same\n", "b.diff": "same too\n"})
+    _write(tmp_path, "subprojects/foo/a.diff", "same\n")
+    _write(tmp_path, "subprojects/foo/b.diff", "same too\n")
+
+    assert stale_copies(tmp_path, wrap) == []
+
+
+def test_stale_copies_when_not_downloaded(tmp_path):
+    wrap_text = (
+        "[wrap-git]\n"
+        "directory = foo\n"
+        "url = https://x/foo\n"
+        "revision = main\n"
+        "patch_directory = foo-patches\n"
+    )
+    _write(tmp_path, "subprojects/foo.wrap", wrap_text)
+    _write(tmp_path, "subprojects/packagefiles/foo-patches/a.diff", "patch\n")
+    wrap = read_wraps(tmp_path)[0]
+
+    assert wrap.downloaded is False
+    assert stale_copies(tmp_path, wrap) == []
+
+
+def test_stale_copies_without_a_patch_directory(tmp_path):
+    _write(
+        tmp_path,
+        "subprojects/bar.wrap",
+        "[wrap-git]\ndirectory = bar\nurl = https://x/bar\nrevision = main\n",
+    )
+    (tmp_path / "subprojects" / "bar").mkdir()
+    wrap = read_wraps(tmp_path)[0]
+
+    assert stale_copies(tmp_path, wrap) == []

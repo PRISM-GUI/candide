@@ -1,0 +1,183 @@
+"""Meson wrap files: read them, their status, and what an update may have dropped. Pure: files in,
+values out, no subprocess."""
+
+import configparser
+import pathlib
+from dataclasses import dataclass
+
+_KINDS = ("wrap-file", "wrap-git", "wrap-hg", "wrap-svn", "wrap-redirect")
+
+
+@dataclass(frozen=True)
+class Wrap:
+    name: str  # the .wrap file's stem
+    kind: str  # its section: wrap-file, wrap-git, wrap-hg, wrap-svn, wrap-redirect, else unknown
+    version: (
+        str  # wrap-file: wrapdb_version if present else ""; wrap-git: revision; else ""
+    )
+    directory: str  # the "directory" key, else the name
+    wrapdb: bool  # a wrap-file with a wrapdb_version (meson wrap update can update it)
+    downloaded: bool  # subprojects/<directory> exists
+    path: pathlib.Path  # the .wrap file
+
+
+def read_wraps(root: pathlib.Path) -> list[Wrap]:
+    """The subprojects' wraps (`*.wrap` files), sorted by name; none: []."""
+    subprojects = pathlib.Path(root) / "subprojects"
+    if not subprojects.is_dir():
+        return []
+    return [
+        _wrap(path, subprojects)
+        for path in sorted(subprojects.glob("*.wrap"), key=lambda p: p.stem)
+    ]
+
+
+def parse_wrap_status(text: str) -> dict[str, str]:
+    """The states of the lines `meson wrap status` prints, by name:
+    "up to date", "outdated" or "unknown"."""
+    status = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line == "Subproject status":
+            continue
+        name, _, rest = line.partition(" ")
+        if rest.startswith("not up to date."):
+            status[name] = "outdated"
+        elif rest.startswith("up to date."):
+            status[name] = "up to date"
+        else:  # "not available in wrapdb." or "Wrap file not from wrapdb."
+            status[name] = "unknown"
+    return status
+
+
+def lost_keys(before: str, after: str) -> dict[str, dict[str, str]]:
+    """The keys (with their values) in `before` that a rewrite as `after` dropped, by section."""
+    before_p, after_p = _parse(before), _parse(after)
+    lost = {}
+    for section in before_p.sections():
+        for key, value in before_p.items(section):
+            if key in before_p.defaults():
+                continue
+            if not (after_p.has_section(section) and after_p.has_option(section, key)):
+                lost.setdefault(section, {})[key] = value
+    return lost
+
+
+def restore_keys(after: str, lost: dict[str, dict[str, str]]) -> str:
+    """`after` with the `lost` keys written back at the end of their section (created if gone),
+    every other line kept verbatim (no configparser round-trip, so comments survive)."""
+    trailing = after.endswith("\n")
+    lines = after.splitlines()
+    for section, keys in lost.items():
+        additions = [f"{key} = {value}" for key, value in keys.items()]
+        lines = _append_to_section(lines, section, additions)
+    return "\n".join(lines) + ("\n" if trailing else "")
+
+
+def stale_copies(root: pathlib.Path, wrap: Wrap) -> list[str]:
+    """The `packagefiles/<patch_directory>` files whose copy in the downloaded subproject is
+    missing or differs, as sorted relative POSIX paths; [] when not downloaded or no patch_directory."""
+    if not wrap.downloaded:
+        return []
+    patch_dir = _wrap_key(wrap.path, wrap.kind, "patch_directory")
+    if not patch_dir:
+        return []
+    source = pathlib.Path(root) / "subprojects" / "packagefiles" / patch_dir
+    if not source.is_dir():
+        return []
+    target = pathlib.Path(root) / "subprojects" / wrap.directory
+    stale = []
+    for file in source.rglob("*"):
+        if not file.is_file():
+            continue
+        relative = file.relative_to(source).as_posix()
+        copy = target / relative
+        if not copy.is_file() or copy.read_bytes() != file.read_bytes():
+            stale.append(relative)
+    return sorted(stale)
+
+
+def _wrap(path: pathlib.Path, subprojects: pathlib.Path) -> Wrap:
+    name = path.stem
+    text = _read(path)
+    if text is None:
+        return Wrap(
+            name, "unknown", "", name, False, (subprojects / name).is_dir(), path
+        )
+    try:
+        parser = _parse(text)
+    except configparser.Error:
+        return Wrap(
+            name, "unknown", "", name, False, (subprojects / name).is_dir(), path
+        )
+    sections = parser.sections()
+    kind = sections[0] if sections and sections[0] in _KINDS else "unknown"
+    directory = _value(parser, kind, "directory") or name
+    return Wrap(
+        name,
+        kind,
+        _version(parser, kind),
+        directory,
+        kind == "wrap-file" and bool(_value(parser, kind, "wrapdb_version")),
+        (subprojects / directory).is_dir(),
+        path,
+    )
+
+
+def _version(parser, kind) -> str:
+    if kind == "wrap-file":
+        return _value(parser, kind, "wrapdb_version")
+    if kind == "wrap-git":
+        return _value(parser, kind, "revision")
+    return ""
+
+
+def _value(parser, section, key) -> str:
+    if section in _KINDS and parser.has_section(section):
+        return parser.get(section, key, fallback="")
+    return ""
+
+
+def _wrap_key(path: pathlib.Path, section: str, key: str) -> str:
+    text = _read(path)
+    if text is None:
+        return ""
+    try:
+        parser = _parse(text)
+    except configparser.Error:
+        return ""
+    return _value(parser, section, key)
+
+
+def _read(path: pathlib.Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _parse(text: str) -> configparser.ConfigParser:
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read_string(text)
+    return parser
+
+
+def _append_to_section(
+    lines: list[str], section: str, additions: list[str]
+) -> list[str]:
+    header = f"[{section}]"
+    idx = next((i for i, line in enumerate(lines) if line.strip() == header), None)
+    if idx is None:  # the section is gone: create it at the end
+        lines.append(header)
+        lines.extend(additions)
+        return lines
+    end = len(lines)
+    for i in range(idx + 1, len(lines)):
+        if lines[i].strip().startswith("["):
+            end = i
+            break
+    insert_at = end
+    while insert_at > idx + 1 and not lines[insert_at - 1].strip():
+        insert_at -= 1
+    lines[insert_at:insert_at] = additions
+    return lines
