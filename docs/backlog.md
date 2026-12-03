@@ -49,6 +49,12 @@ Analyses (queries the user runs or keeps):
 - Tests that got slower, tests that fail now and then.
 - Files whose build time grew.
 
+Plots of the facts, drawn with PRISM's plot widget:
+- Histograms: build time per file, test durations, diagnostics per file, function sizes.
+- Lines over runs: warnings, build time, coverage, test count.
+- A plot opens from a query (the console, or a kept query) as a panel, and updates when its facts
+  change.
+
 Where to run them: the Python console already reaches the facts (DuckDB). Next steps: kept
 queries shown as panels (a table, or a PRISM plot), and the embedded Jupyter kernel and notebooks
 discussed earlier.
