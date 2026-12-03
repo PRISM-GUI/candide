@@ -13,7 +13,13 @@ from lsprotocol import types
 from pygls.lsp.client import LanguageClient
 from pygls.uris import from_fs_path, to_fs_path
 
-from candide.core.code_model import Completion, RenameError, Symbol, TextEdit
+from candide.core.code_model import (
+    CodeAction,
+    Completion,
+    RenameError,
+    Symbol,
+    TextEdit,
+)
 from candide.core.location import Location, Position, Range
 
 _LOGGER = logging.getLogger(__name__)
@@ -73,6 +79,7 @@ class LspSession:
         self._documents: dict[str, tuple[str, str, int]] = {}
         self._documents_lock = threading.Lock()
         self._sent_to: dict[str, tuple[int, str, int]] = {}
+        self._published: dict[str, list[types.Diagnostic]] = {}
         self._pending: list[tuple[concurrent.futures.Future, object]] = []
         self._pending_lock = threading.Lock()
 
@@ -105,6 +112,7 @@ class LspSession:
         self._thread = None
         self._loop = None
         self._client = None
+        self._published.clear()
         self._stopping = False
 
     def open(self, path: str, language: str, text: str, version: int) -> None:
@@ -283,6 +291,55 @@ class LspSession:
             request,
             lambda result: (
                 _text_edits(uri, result, self._path) if result is not None else []
+            ),
+            [],
+        )
+
+    def code_actions_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[CodeAction]]:
+        async def request(client: _Client) -> list[types.CodeAction] | None:
+            capabilities = self._capabilities
+            # a server without code actions would error, so no request is sent
+            if capabilities is None or not capabilities.code_action_provider:
+                return None
+            provider = capabilities.code_action_provider
+            resolve = isinstance(provider, types.CodeActionOptions) and bool(
+                provider.resolve_provider
+            )
+            uri = self._uri(loc.path)
+            diagnostics = [
+                item
+                for item in self._published.get(uri, [])
+                if _touches(item.range, loc.range)
+            ]
+            answer = await client.text_document_code_action_async(
+                types.CodeActionParams(
+                    text_document=types.TextDocumentIdentifier(uri=uri),
+                    range=_lsp_range(loc.range),
+                    context=types.CodeActionContext(diagnostics=diagnostics),
+                )
+            )
+            if answer is None:
+                return None
+            kept: list[types.CodeAction] = []
+            for item in answer:
+                if isinstance(item, types.Command):
+                    # simplify: commands are not run; add when a fix needs one
+                    continue
+                if item.disabled is not None:
+                    continue
+                if item.edit is None and resolve:
+                    item = await client.code_action_resolve_async(item)
+                if item.edit is None:
+                    continue
+                kept.append(item)
+            return kept
+
+        return self._request_async(
+            request,
+            lambda result: (
+                _code_actions(result, self._path) if result is not None else []
             ),
             [],
         )
@@ -535,6 +592,8 @@ class LspSession:
         return value
 
     def _diagnostics(self, params: types.PublishDiagnosticsParams) -> None:
+        # the raw objects: their data field matters to code action servers
+        self._published[params.uri] = list(params.diagnostics)
         path = self._path(params.uri)
         items = [
             Diagnostic(_range(item), _severity(item.severity), item.message)
@@ -865,6 +924,34 @@ def _text_edits(uri: str, items, to_path: Callable[[str], str]) -> list[TextEdit
         )
         for item in items
     ]
+
+
+def _lsp_range(span: Range) -> types.Range:
+    return types.Range(
+        start=types.Position(line=span.start.line, character=span.start.character),
+        end=types.Position(line=span.end.line, character=span.end.character),
+    )
+
+
+def _touches(span: types.Range, where: Range) -> bool:
+    # a diagnostic counts when it shares a line with the requested range
+    return span.start.line <= where.end.line and span.end.line >= where.start.line
+
+
+def _code_action(item: types.CodeAction, to_path: Callable[[str], str]) -> CodeAction:
+    return CodeAction(
+        title=item.title,
+        kind=item.kind or "",
+        preferred=item.is_preferred or False,
+        edits=_workspace_edits(item.edit, to_path),
+    )
+
+
+def _code_actions(result, to_path: Callable[[str], str]) -> list[CodeAction]:
+    actions = [_code_action(item, to_path) for item in result]
+    # stable: the preferred ones first, then the server's order
+    actions.sort(key=lambda action: not action.preferred)
+    return actions
 
 
 def _workspace_edits(result, to_path: Callable[[str], str]) -> list[TextEdit]:

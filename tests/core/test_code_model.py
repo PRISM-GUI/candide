@@ -69,6 +69,9 @@ class FakeProvider:
     def formatting_async(self, path, tab_size, insert_spaces):
         return _answered([])
 
+    def code_actions_async(self, loc):
+        return _answered([])
+
     def switch_source_header_async(self, path):
         return _answered("other.h")
 
@@ -184,6 +187,14 @@ def test_no_provider_gives_an_empty_formatting(tmp_path):
     model.add_provider("c", FakeProvider())
 
     assert model.formatting_async("a.py", 4, True).result(5) == []
+
+
+def test_no_provider_gives_empty_code_actions(tmp_path):
+    documents, location = _documents(tmp_path)
+    model = CodeModel(documents)
+    model.add_provider("c", FakeProvider())
+
+    assert model.code_actions_async(location).result(5) == []
 
 
 def test_document_symbols_ask_the_provider_of_the_documents_language(tmp_path):

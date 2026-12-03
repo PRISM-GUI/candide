@@ -10,7 +10,7 @@ import time
 import pytest
 from lsprotocol import types
 
-from candide.core.code_model import RenameError, Symbol, TextEdit
+from candide.core.code_model import CodeAction, RenameError, Symbol, TextEdit
 from candide.core.location import Location, Position, Range
 from candide.lsp.session import LspSession, _hover_text, _symbol_kind, _workspace_symbol
 
@@ -606,6 +606,7 @@ import sys
 project = sys.argv[1]
 switch_error = "--switch-error" in sys.argv
 formats = "--formatting" in sys.argv
+quick_fixes = "--quick-fixes" in sys.argv
 stream = sys.stdin.buffer
 
 
@@ -654,11 +655,46 @@ while True:
     method = message.get("method")
     if method == "initialize":
         capabilities = {"documentFormattingProvider": True} if formats else {}
+        if quick_fixes:
+            capabilities["codeActionProvider"] = {"provided": True, "resolveProvider": True}
         send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": capabilities}})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": message["id"], "result": None})
     elif method == "exit":
         break
+    elif method == "textDocument/didOpen":
+        if quick_fixes:
+            send({
+                "jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": {
+                    "uri": message["params"]["textDocument"]["uri"],
+                    "diagnostics": [
+                        {
+                            "range": {
+                                "start": {"line": 0, "character": 0},
+                                "end": {"line": 0, "character": 2},
+                            },
+                            "severity": 1,
+                            "code": "E1",
+                            "source": "fake",
+                            "message": "line zero problem",
+                            "data": {"kind": "missing-include"},
+                        },
+                        {
+                            "range": {
+                                "start": {"line": 2, "character": 0},
+                                "end": {"line": 2, "character": 1},
+                            },
+                            "severity": 2,
+                            "code": "W1",
+                            "source": "fake",
+                            "message": "line two problem",
+                            "data": {"kind": "unused"},
+                        },
+                    ],
+                },
+            })
     elif method == "textDocument/declaration":
         send({"jsonrpc": "2.0", "id": message["id"], "result": location("a.c", 1, 4)})
     elif method == "textDocument/references":
@@ -744,6 +780,82 @@ while True:
                     "newText": "fmt",
                 }],
             })
+    elif method == "textDocument/codeAction":
+        with open(project + "/codeactions.log", "a", encoding="utf-8") as opened:
+            opened.write(json.dumps(message["params"]) + "\\n")
+        send({
+            "jsonrpc": "2.0",
+            "id": message["id"],
+            "result": [
+                {
+                    "title": "Add include",
+                    "kind": "quickfix",
+                    "edit": {
+                        "changes": {
+                            uri(project + "/a.c"): [
+                                {
+                                    "range": {
+                                        "start": {"line": 0, "character": 0},
+                                        "end": {"line": 0, "character": 0},
+                                    },
+                                    "newText": "#include <stdio.h>\\n",
+                                },
+                            ],
+                        },
+                    },
+                },
+                {"title": "Run tool", "command": "run.tool"},
+                {"title": "Remove import", "kind": "refactor.rewrite"},
+                {
+                    "title": "Broken fix",
+                    "kind": "quickfix",
+                    "disabled": {"reason": "not available here"},
+                    "edit": {"changes": {}},
+                },
+                {
+                    "title": "Best fix",
+                    "kind": "quickfix",
+                    "isPreferred": True,
+                    "edit": {
+                        "changes": {
+                            uri(project + "/a.c"): [
+                                {
+                                    "range": {
+                                        "start": {"line": 1, "character": 0},
+                                        "end": {"line": 1, "character": 0},
+                                    },
+                                    "newText": "fixed\\n",
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+        })
+    elif method == "codeAction/resolve":
+        with open(project + "/resolve.log", "a", encoding="utf-8") as opened:
+            opened.write(json.dumps(message["params"]) + "\\n")
+        send({
+            "jsonrpc": "2.0",
+            "id": message["id"],
+            "result": {
+                "title": message["params"]["title"],
+                "kind": message["params"].get("kind"),
+                "edit": {
+                    "changes": {
+                        uri(project + "/a.c"): [
+                            {
+                                "range": {
+                                    "start": {"line": 2, "character": 0},
+                                    "end": {"line": 2, "character": 9},
+                                },
+                                "newText": "",
+                            },
+                        ],
+                    },
+                },
+            },
+        })
     elif method == "textDocument/documentSymbol":
         if message["params"]["textDocument"]["uri"].endswith("/a.py"):
             send({
@@ -808,7 +920,12 @@ while True:
 """
 
 
-def _fixed_session(project, switch_error: bool = False, formatting: bool = False):
+def _fixed_session(
+    project,
+    switch_error: bool = False,
+    formatting: bool = False,
+    quick_fixes: bool = False,
+):
     script = project / "fixed_server.py"
     script.write_text(FIXED_SERVER)
     args = [sys.executable, str(script), str(project)]
@@ -816,6 +933,8 @@ def _fixed_session(project, switch_error: bool = False, formatting: bool = False
         args.append("--switch-error")
     if formatting:
         args.append("--formatting")
+    if quick_fixes:
+        args.append("--quick-fixes")
     server = LspSession(
         args,
         project,
@@ -1058,6 +1177,93 @@ def test_formatting_sends_nothing_when_the_server_cannot_format(project):
 
         assert server.formatting_async("a.c", 4, False).result(5) == []
         assert not (project / "formatting.log").exists()
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_code_actions_carry_the_range_and_the_line_diagnostics(project):
+    server = _fixed_session(project, quick_fixes=True)
+    try:
+        server.open("a.c", "c", "int x;\nint y;\nbroken\n", 0)
+        assert _wait(lambda: server._client is not None)
+        uri = (project / "a.c").as_uri()
+        assert _wait(lambda: len(server._published.get(uri, [])) == 2), (
+            server._published
+        )
+        at = Location("a.c", Range(Position(2, 0), Position(2, 1)))
+
+        server.code_actions_async(at).result(5)
+
+        params = json.loads((project / "codeactions.log").read_text().splitlines()[0])
+        assert params["range"] == {
+            "start": {"line": 2, "character": 0},
+            "end": {"line": 2, "character": 1},
+        }
+        [diagnostic] = params["context"]["diagnostics"]
+        assert diagnostic["range"]["start"]["line"] == 2
+        # the server's own object goes out, not our Diagnostic: data survives
+        assert diagnostic["data"] == {"kind": "unused"}
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_code_actions_convert_skip_and_order_preferred_first(project):
+    server = _fixed_session(project, quick_fixes=True)
+    try:
+        server.open("a.c", "c", "int x;\nint y;\nbroken\n", 0)
+        assert _wait(lambda: server._client is not None)
+        uri = (project / "a.c").as_uri()
+        assert _wait(lambda: len(server._published.get(uri, [])) == 2), (
+            server._published
+        )
+        at = Location("a.c", Range(Position(2, 0), Position(2, 1)))
+
+        actions = server.code_actions_async(at).result(5)
+
+        assert actions == [
+            CodeAction(
+                "Best fix",
+                "quickfix",
+                True,
+                [TextEdit("a.c", Range(Position(1, 0), Position(1, 0)), "fixed\n")],
+            ),
+            CodeAction(
+                "Add include",
+                "quickfix",
+                False,
+                [
+                    TextEdit(
+                        "a.c",
+                        Range(Position(0, 0), Position(0, 0)),
+                        "#include <stdio.h>\n",
+                    )
+                ],
+            ),
+            CodeAction(
+                "Remove import",
+                "refactor.rewrite",
+                False,
+                [TextEdit("a.c", Range(Position(2, 0), Position(2, 9)), "")],
+            ),
+        ]
+        resolved = json.loads((project / "resolve.log").read_text().splitlines()[0])
+        assert resolved["title"] == "Remove import"
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_code_actions_give_empty_and_send_nothing_without_the_capability(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        at = Location("a.c", Range(Position(0, 0), Position(0, 1)))
+
+        assert server.code_actions_async(at).result(5) == []
+        assert not (project / "codeactions.log").exists()
     finally:
         server.stop()
 

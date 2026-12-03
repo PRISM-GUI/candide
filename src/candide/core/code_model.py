@@ -31,6 +31,14 @@ class TextEdit:
     new_text: str
 
 
+@dataclass(frozen=True)
+class CodeAction:
+    title: str
+    kind: str  # LSP CodeActionKind, "" when the server gives none
+    preferred: bool
+    edits: list[TextEdit]
+
+
 class RenameError(Exception):
     """A language server refused a rename; its message says why."""
 
@@ -75,6 +83,10 @@ class CodeProvider(Protocol):
     def formatting_async(
         self, path: str, tab_size: int, insert_spaces: bool
     ) -> concurrent.futures.Future[list[TextEdit]]: ...
+
+    def code_actions_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[CodeAction]]: ...
 
     def switch_source_header_async(
         self, path: str
@@ -173,6 +185,14 @@ class CodeModel:
         if provider is None:
             return _answered([])
         return provider.formatting_async(path, tab_size, insert_spaces)
+
+    def code_actions_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[CodeAction]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _answered([])
+        return provider.code_actions_async(loc)
 
     def switch_source_header_async(
         self, path: str

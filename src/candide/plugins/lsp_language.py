@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from candide.core.code_model import Completion, Symbol, TextEdit
+from candide.core.code_model import CodeAction, Completion, Symbol, TextEdit
 from candide.core.core import Core
 from candide.core.documents import Document
 from candide.core.facts import Fact
@@ -166,6 +166,13 @@ class LspLanguage:
         if self._session is None:
             return _answered([])
         return self._session.formatting_async(path, tab_size, insert_spaces)
+
+    def code_actions_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[CodeAction]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.code_actions_async(loc)
 
     def switch_source_header_async(
         self, path: str

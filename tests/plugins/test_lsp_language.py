@@ -8,7 +8,7 @@ from candide.core.core import Core
 from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
-from candide.core.location import Position, Range
+from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
 from candide.plugins.lsp_language import LspLanguage, Spec, format_edits
@@ -136,3 +136,12 @@ def test_formatter_not_on_the_path_uses_the_session(tmp_path, started):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
 
     assert language.formatting_async("a.py", 4, True).result(5) == []
+
+
+def test_code_actions_without_a_session_answers_empty(tmp_path, started):
+    core = _core(tmp_path)
+    language = started(core, Spec(language="python", server=["no-such-server"]))
+
+    at = Location("a.py", Range(Position(0, 0), Position(0, 1)))
+
+    assert language.code_actions_async(at).result(5) == []
