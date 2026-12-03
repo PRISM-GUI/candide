@@ -167,7 +167,7 @@ class GitSide:
                 vb.hstack(w.git_commit, w.git_pull, w.git_push, w.git_fetch),
                 vb.hstack(w.git_stage, w.git_unstage, w.git_stage_all),
                 vb.hstack(w.git_pr_checkout, w.git_pr_new),
-                vb.tree(w.git_rows, detail=False),
+                vb.tree(w.git_rows, detail=False, filter=True),
             )
         )
 

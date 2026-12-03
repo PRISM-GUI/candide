@@ -53,7 +53,7 @@ class WrapsSide:
             lambda: (
                 vb.hstack(w.wraps_status, w.wraps_update, w.wraps_update_all, w.wraps_restore),
                 vb.hstack(w.wraps_redownload, w.wraps_query, w.wraps_add),
-                vb.tree(w.wraps_rows, detail=False),
+                vb.tree(w.wraps_rows, detail=False, filter=True),
             )
         )
 

@@ -690,9 +690,9 @@ class _Window(prism.Model):
                 vb.tabs(
                     self.meson_tabs,
                     [
-                        ("Options", lambda vb: vb.table(self.meson_options)),
-                        ("Targets", lambda vb: vb.tree(self.meson_targets, detail=False)),
-                        ("Tests", lambda vb: vb.tree(self.meson_tests, detail=False)),
+                        ("Options", lambda vb: vb.table(self.meson_options, filter=True)),
+                        ("Targets", lambda vb: vb.tree(self.meson_targets, detail=False, filter=True)),
+                        ("Tests", lambda vb: vb.tree(self.meson_tests, detail=False, filter=True)),
                         ("Wraps", self._wraps.build_tab),
                     ],
                 ),
@@ -999,7 +999,7 @@ class _Window(prism.Model):
             self._kernel.stop()
 
     def _build_files(self, vb):
-        vb.tree(self.files, detail=False)
+        vb.tree(self.files, detail=False, filter=True)
 
     def _build_document(self, vb, path: str) -> None:
         if path in self._git.diffs:

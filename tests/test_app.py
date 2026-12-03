@@ -155,6 +155,7 @@ def test_a_meson_project_gets_the_meson_panel_on_the_right(tmp_path):
         assert "meson" in [name for name, _title, _build in core.panels.entries()]
         side_by_side = core.panels.default_layout(documents="start")["parts"][0]
         assert side_by_side["sizes"] == [240.0, 960.0, 360.0]
+        assert prism._texts(window).count("Filter") == 2  # the files' box and the options' box
     finally:
         window.close()
 
@@ -772,6 +773,16 @@ def test_the_file_tree_has_no_detail_panel(tmp_path):
     window = build_window(core)
     try:
         assert "No selection" not in prism._texts(window)
+    finally:
+        window.close()
+
+
+def test_the_file_tree_has_a_filter_box_that_keeps_matching_files_and_their_folders(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py", "src/widget.py"])
+    try:
+        assert "Filter" in prism._texts(window)
+        window.files.filter = "widget"
+        assert [row.label for row in window.files.rows()] == [tmp_path.name, "src", "widget.py"]
     finally:
         window.close()
 
