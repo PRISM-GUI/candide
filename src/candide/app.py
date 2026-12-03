@@ -1582,7 +1582,9 @@ class _Window(prism.Model):
             prism.syntax_folder(folder)
         self._reapply_languages()
         if _has_definitions(folder):
-            self.status.value = f"{len(prism.syntax_names())} syntax definitions"
+            count = len(prism.syntax_names())
+            noun = "definition" if count == 1 else "definitions"
+            self.status.value = f"{count} syntax {noun}"
         else:
             self.status.value = "Syntax definitions: offline (built-in highlighting)"
 

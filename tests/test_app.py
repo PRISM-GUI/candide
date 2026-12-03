@@ -2682,7 +2682,7 @@ def test_kde_definitions_download_in_the_background_and_color_open_editors(tmp_p
     try:
         assert window.current_language == ""
         with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: window.status.value == "1 syntax definitions", 5)
+            app.wait_until(lambda: window.status.value == "1 syntax definition", 5)
         assert window.current_language == "Toy"
         assert (default_folder() / "toy.xml").exists()
     finally:
@@ -2725,7 +2725,7 @@ def test_an_existing_folder_loads_without_a_download(tmp_path, monkeypatch):
     window = window_with_syntax(tmp_path, monkeypatch)
     try:
         with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: window.status.value == "1 syntax definitions", 5)
+            app.wait_until(lambda: window.status.value == "1 syntax definition", 5)
             window.open_file("a.toy")
             app.wait_until(lambda: window.current_path == "a.toy", 5)
         assert window.current_language == "Toy"
@@ -2746,7 +2746,7 @@ def test_the_update_command_downloads_the_newer_definitions(tmp_path, monkeypatc
     window = window_with_syntax(tmp_path, monkeypatch)
     try:
         with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: window.status.value == "1 syntax definitions", 5)
+            app.wait_until(lambda: window.status.value == "1 syntax definition", 5)
             window.core.commands.run("window.update_syntax")
             app.wait_until(lambda: b'version="2"' in (default_folder() / "toy.xml").read_bytes(), 5)
         assert TOY_URL in calls
