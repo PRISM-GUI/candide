@@ -939,6 +939,7 @@ class _FakeServer:
         rename_error=None,
         formats=(),
         format_gate=None,
+        actions=(),
     ):
         import concurrent.futures
 
@@ -953,6 +954,8 @@ class _FakeServer:
         self._formats = list(formats)
         self._format_gate = format_gate  # an Event the answer waits for: the user types meanwhile
         self.format_asks = []
+        self._actions = list(actions)
+        self.action_asks = []
         self.renamed_to = []
         self.hovers = []
         self.symbol_queries = []
@@ -994,6 +997,10 @@ class _FakeServer:
             return [replace(edit, new_text=new_name) for edit in self._renames]
 
         return self._pool.submit(answer)
+
+    def code_actions_async(self, loc):
+        self.action_asks.append(loc)
+        return self._pool.submit(lambda: self._actions)
 
     def formatting_async(self, path, tab_size, insert_spaces):
         self.format_asks.append((path, tab_size, insert_spaces))
@@ -1927,5 +1934,50 @@ def test_the_edit_menu_undoes_and_redoes_the_current_file(tmp_path, monkeypatch)
             app.wait_until(lambda: window._documents["a.py"].text == _TWO_FILES["a.py"], 5)
             window._post(lambda: window._edit_chosen("Redo"))
             app.wait_until(lambda: window._documents["a.py"].text == "def f(): pass\n# f()\n", 5)
+    finally:
+        window.close()
+
+
+def _actions():
+    from candide.core.code_model import CodeAction, TextEdit
+
+    return [
+        CodeAction("Add a docstring", "refactor", False, [TextEdit("a.py", _span("a.py", 1, 0, 0).range, "# x\n")]),
+        CodeAction("Rename f to g everywhere", "quickfix", True, [
+            TextEdit("a.py", _span("a.py", 0, 4, 5).range, "g"),
+            TextEdit("a.py", _span("a.py", 1, 0, 1).range, "g"),
+        ]),
+    ]
+
+
+def test_ctrl_dot_lists_the_quick_fixes_and_enter_applies_the_first(tmp_path, monkeypatch):
+    server = _FakeServer(actions=_actions())
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].set_caret(0, 4)
+            app.wait_until(lambda: window._documents["a.py"].caret == (0, 4), 5)
+            app.press_keys(["Ctrl+."])
+            app.wait_until(lambda: window.quick_open.open, 5)
+            assert window.quick_results.to_list() == ["Add a docstring", "Rename f to g everywhere"]
+            assert server.action_asks[0].path == "a.py"
+            app.press_keys(["Down", "Down", "Enter"])  # the first Down selects row 0
+            app.wait_until(lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5)
+            assert window.status.value == "Rename f to g everywhere"
+    finally:
+        window.close()
+
+
+def test_no_quick_fix_at_the_caret_says_so(tmp_path, monkeypatch):
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(), _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._post(lambda: window._edit_chosen("Quick Fix\u2026"))
+            app.wait_until(lambda: window.status.value == "No quick fix here", 5)
+            assert not window.quick_open.open
     finally:
         window.close()

@@ -751,6 +751,7 @@ class _Window(prism.Model):
             "Undo": lambda: self._step_history("undo"),
             "Redo": lambda: self._step_history("redo"),
             "Format Document": self._format_document,
+            "Quick Fix\u2026": self._quick_fix,
         }.get(label)
         if action is not None:
             action()
@@ -759,6 +760,37 @@ class _Window(prism.Model):
         document = self._documents.get(self._path) if self._path else None
         if document is not None and not getattr(document, step)():
             self.status.value = f"Nothing to {step}"
+
+    def _quick_fix(self) -> None:
+        here = self._caret_location()
+        if here is None:
+            self.status.value = "Open a file first"
+            return
+        self.core.code_model.code_actions_async(here).add_done_callback(
+            lambda future: self._post(lambda: self._fixes_found(future))
+        )
+
+    def _fixes_found(self, future) -> None:
+        try:
+            actions = future.result()
+        except Exception as error:
+            _LOGGER.exception("quick fixes failed")
+            self.status.value = f"Quick fixes failed: {error}"
+            return
+        if not actions:
+            self.status.value = "No quick fix here"
+            return
+        # simplify: two actions with the same title apply the first; number them if a server does that
+        by_title = {}
+        for action in actions:
+            by_title.setdefault(action.title, action)
+        self._choose(list(by_title), lambda title: self._apply_fix(by_title[title]))
+
+    def _apply_fix(self, action) -> None:
+        edits = [edit for edit in action.edits if not is_outside(edit.path)]
+        for path, group in by_file(edits).items():
+            self._apply_edits(path, group)
+        self.status.value = action.title
 
     def _format_document(self) -> None:
         path = self._path
@@ -1251,6 +1283,7 @@ _EDIT_MENU = [
     {"text": "Undo", "shortcut": "Ctrl+Z"},
     {"text": "Redo", "shortcut": "Ctrl+Shift+Z"},
     {"text": "Format Document", "shortcut": "Shift+Alt+F"},
+    {"text": "Quick Fix\u2026", "shortcut": "Ctrl+."},
 ]
 
 _GO_MENU = [
