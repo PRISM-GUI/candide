@@ -6,3 +6,4 @@ highlight = "cpp"
 [[servers]]
 name = "clangd"
 command = ["clangd"]
+install = "clangd"

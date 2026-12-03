@@ -11,6 +11,7 @@ class Server:
     name: str
     command: list[str]
     settings: dict = field(default_factory=dict)
+    install: str | None = None  # a pip requirement that installs the server's program
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,9 @@ class Languages:
             ),
             None,
         )
+
+    def all(self) -> list[Language]:
+        return list(self._languages)
 
     def get(self, name: str) -> Language | None:
         return next(

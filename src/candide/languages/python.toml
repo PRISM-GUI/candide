@@ -5,15 +5,19 @@ highlight = "python"
 [[servers]]
 name = "basedpyright"
 command = ["basedpyright-langserver", "--stdio"]
+install = "basedpyright"
 
 [[servers]]
 name = "ty"
 command = ["ty", "server"]
+install = "ty"
 
 [[servers]]
 name = "pyright"
 command = ["pyright-langserver", "--stdio"]
+install = "pyright"
 
 [[servers]]
 name = "pylsp"
 command = ["pylsp"]
+install = "python-lsp-server"

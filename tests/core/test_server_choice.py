@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from candide.core import server_choice
+from candide.core import server_choice, tools
 from candide.core.languages import Language, Languages, Server
 
 
@@ -90,4 +90,33 @@ def test_choices_mark_the_current_server_and_the_missing_ones():
     assert server_choice.choices(ruby) == [
         ("present (current)", "present"),
         ("ghost (not installed)", "ghost"),
+    ]
+
+
+def test_a_server_in_the_tools_environment_is_found_before_the_path(tmp_path, monkeypatch):
+    own = tools.executable("fake-server")
+    own.parent.mkdir(parents=True)
+    own.touch()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "fake-server").touch()
+    monkeypatch.setenv("PATH", str(elsewhere))
+
+    assert server_choice.command(Server("fake-server", ["fake-server"]))[0] == str(own)
+
+
+def test_a_missing_server_with_an_install_recipe_offers_the_install():
+    ruby = Language(
+        "ruby",
+        ["*.rb"],
+        "",
+        servers=[
+            Server("present", [sys.executable]),
+            Server("ghost", ["no-such-server-xyz"], install="ghost"),
+        ],
+    )
+
+    assert server_choice.choices(ruby) == [
+        ("present (current)", "present"),
+        ("ghost (not installed: install)", "ghost"),
     ]

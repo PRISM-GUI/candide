@@ -1,9 +1,11 @@
+import json
+import subprocess
 import sys
 import time
 
 import pytest
 
-from candide.core import server_choice
+from candide.core import server_choice, tools
 from candide.core.code_model import CodeModel, TextEdit
 from candide.core.commands import Commands
 from candide.core.core import Core
@@ -18,6 +20,8 @@ from candide.plugins.lsp_language import (
     Spec,
     choose_server,
     format_edits,
+    install_server,
+    update_servers,
 )
 
 
@@ -314,5 +318,124 @@ def test_choosing_another_server_restarts_it_and_reopens_the_documents(tmp_path)
         choose_server(core, "fake", "second")
 
         assert _wait_for_line(tmp_path, "second opened")
+    finally:
+        plugin.stop()
+
+
+def _done(argv, returncode=0, stdout="", stderr=""):
+    return subprocess.CompletedProcess(argv, returncode, stdout, stderr)
+
+
+def _pip(name, failing=False, versions=None):
+    """A pip stand-in: making the venv makes its python, an install drops the fake server `name`
+    into the tools folder, and `pip list` answers `versions`, one listing per call."""
+    listings = iter(versions or [])
+
+    def run(argv, **kwargs):
+        if "venv" in argv:
+            tools.executable("python").parent.mkdir(parents=True, exist_ok=True)
+            tools.executable("python").touch()
+        elif "list" in argv:
+            return _done(argv, stdout=json.dumps(next(listings)))
+        elif failing:
+            return _done(argv, 1, stderr="ERROR: boom\n")
+        elif "install" in argv and not tools.executable(name).exists():
+            server = tools.executable(name)
+            server.write_text(f"#!{sys.executable}\n" + FAKE_SERVER, encoding="utf-8")
+            server.chmod(0o755)
+        return _done(argv)
+
+    return run
+
+
+def _installable(tmp_path, name):
+    return Server(name, [name, name, str(tmp_path / "log.txt")], install=name)
+
+
+def test_installing_a_missing_server_starts_it(tmp_path):
+    fake = Language(
+        "fake",
+        ["*.fake"],
+        "",
+        servers=[_fake_server(tmp_path, "first"), _installable(tmp_path, "second")],
+    )
+    core = _core(tmp_path, Languages([fake]))
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+        assert _wait_for_line(tmp_path, "first opened")
+
+        install_server(core, "fake", "second", run=_pip("second"))
+
+        assert _wait_for_line(tmp_path, "second opened")
+        assert server_choice.chosen(fake).name == "second"
+    finally:
+        plugin.stop()
+
+
+def test_a_failed_install_keeps_the_running_server(tmp_path):
+    fake = Language(
+        "fake",
+        ["*.fake"],
+        "",
+        servers=[_fake_server(tmp_path, "first"), _installable(tmp_path, "second")],
+    )
+    core = _core(tmp_path, Languages([fake]))
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+        assert _wait_for_line(tmp_path, "first opened")
+        session = plugin._session
+
+        with pytest.raises(tools.InstallError, match="^Could not install second: ERROR: boom$"):
+            install_server(core, "fake", "second", run=_pip("second", failing=True))
+
+        assert plugin._session is session
+        assert server_choice.chosen(fake).name == "first"
+    finally:
+        plugin.stop()
+
+
+def test_update_restarts_the_chosen_server_when_its_version_changed(tmp_path):
+    fake = Language(
+        "fake",
+        ["*.fake"],
+        "",
+        servers=[_fake_server(tmp_path, "first"), _installable(tmp_path, "second")],
+    )
+    core = _core(tmp_path, Languages([fake]))
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        install_server(core, "fake", "second", run=_pip("second"))
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+        assert _wait_for_line(tmp_path, "second opened")
+        session = plugin._session
+        versions = [
+            [{"name": "second", "version": "1"}],
+            [{"name": "second", "version": "2"}],
+        ]
+
+        assert update_servers(core, run=_pip("second", versions=versions)) == "second"
+
+        assert plugin._session is not session
+    finally:
+        plugin.stop()
+
+
+def test_a_missing_default_says_how_to_install(tmp_path):
+    missing = Server("missing", ["no-such-server-xyz"], install="missing")
+    fake = Language("fake", ["*.fake"], "", servers=[missing])
+    core = _core(tmp_path, Languages([fake]))
+    statuses = []
+    core.set_status = statuses.append
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+
+        assert statuses[-1] == "missing not found \u2014 run Install Language Server"
     finally:
         plugin.stop()

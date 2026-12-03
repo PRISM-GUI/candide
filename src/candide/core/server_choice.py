@@ -10,6 +10,7 @@ import shutil
 import sys
 import tomllib
 
+from candide.core import tools
 from candide.core.languages import Language, Server
 from candide.core.trust import user_settings
 
@@ -63,19 +64,31 @@ def _write(values: dict) -> None:
 
 
 def command(server: Server) -> list[str]:
-    """The server's command with its executable found: on the PATH, or next to the interpreter."""
-    executable = shutil.which(server.command[0]) or str(
-        pathlib.Path(sys.executable).with_name(server.command[0])
-    )
-    return [executable, *server.command[1:]]
+    """The server's command with its executable found: in the tools environment first, then on
+    the PATH, then next to the interpreter."""
+    return [_executable(server.command[0]), *server.command[1:]]
+
+
+def _executable(name: str) -> str:
+    # the tools environment first: a server Candide installed wins over one of the same name
+    installed_here = tools.executable(name)
+    if installed_here.exists():
+        return str(installed_here)
+    return shutil.which(name) or str(pathlib.Path(sys.executable).with_name(name))
 
 
 def installed(server: Server) -> bool:
     return pathlib.Path(command(server)[0]).exists()
 
 
+def _missing_note(server: Server) -> list[str]:
+    if installed(server):
+        return []
+    return ["not installed: install" if server.install else "not installed"]
+
+
 def describe(server: Server, current: bool) -> str:
-    notes = (["current"] if current else []) + ([] if installed(server) else ["not installed"])
+    notes = (["current"] if current else []) + _missing_note(server)
     return f"{server.name} ({', '.join(notes)})" if notes else server.name
 
 

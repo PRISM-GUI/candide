@@ -33,9 +33,15 @@ Meson projects build and test from the Build menu, with errors listed in Problem
 
 Languages: Python through basedpyright (a dependency), C and C++ through clangd with the active
 build folder's `compile_commands.json`. Python also has ty, pyright and pylsp: run "Choose Language
-Server…" from the command palette on a Python file to switch. Those three must be installed.
-clangd is not bundled: install it with your system's packages (`dnf install clang-tools-extra`,
-`apt install clangd`, `brew install llvm`).
+Server…" from the command palette on a Python file to switch.
+
+A server that is missing is installed on request. "Install Language Server" installs the file's
+chosen server, and picking a missing one in "Choose Language Server…" installs it first. Candide
+puts it in its own tools environment (`$XDG_DATA_HOME/candide/tools`, by default
+`~/.local/share/candide/tools`; `~/Library/Application Support/candide/tools` on macOS,
+`%LOCALAPPDATA%\candide\tools` on Windows), so nothing is installed into your system or your
+project. A server found on the PATH is used when the tools environment does not have it.
+"Update Language Servers" upgrades the installed ones and restarts the running ones that changed.
 
 ## Run it
 

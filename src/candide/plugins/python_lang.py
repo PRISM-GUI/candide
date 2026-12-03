@@ -5,7 +5,13 @@ import copy
 from candide.core.core import Core
 from candide.core.languages import Server
 from candide.core.workspace import BuildFolder
-from candide.plugins.lsp_language import LspLanguage, Spec, choose_server
+from candide.plugins.lsp_language import (
+    LspLanguage,
+    Spec,
+    choose_server,
+    install_server,
+    update_servers,
+)
 
 LANGUAGE = "python"
 # the servers whose analysis.extraPaths comes from the build folder
@@ -50,12 +56,36 @@ def _choose_server_command(core: Core):
     return choose_language_server
 
 
+def _install_server_command(core: Core):
+    def install_language_server(language: str = "", server: str = "") -> str:
+        """Install Language Server\u2026: installs `server` (the chosen one by default) for `language`
+        into Candide's tools environment, and uses it."""
+        return install_server(core, language, server)
+
+    return install_language_server
+
+
+def _update_servers_command(core: Core):
+    def update_language_servers() -> str:
+        """Update Language Servers: upgrades the servers installed in Candide's tools environment
+        and restarts the running ones that changed."""
+        return update_servers(core)
+
+    return update_language_servers
+
+
 def activate(core: Core):
     plugin = LspLanguage(core, Spec(LANGUAGE, settings=_settings, formatter=FORMATTER))
-    # simplify: the Python plugin owns the language-neutral commands (diagnostics.list and
-    # language.choose_server); move them to the core when a build has no Python plugin.
+    # simplify: the Python plugin owns the language-neutral commands (diagnostics.list and the
+    # language.* server commands); move them to the core when a build has no Python plugin.
     core.commands.command("diagnostics.list")(_diagnostics_list(core))
     core.commands.command("language.choose_server", mutating=True)(
         _choose_server_command(core)
+    )
+    core.commands.command("language.install_server", mutating=True)(
+        _install_server_command(core)
+    )
+    core.commands.command("language.update_servers", mutating=True)(
+        _update_servers_command(core)
     )
     return plugin.stop

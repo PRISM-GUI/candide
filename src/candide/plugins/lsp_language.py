@@ -11,12 +11,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
-from candide.core import server_choice
+from candide.core import server_choice, tools
 from candide.core.code_model import CodeAction, Completion, Symbol, TextEdit
 from candide.core.core import Core
 from candide.core.documents import Document
 from candide.core.facts import Fact
-from candide.core.languages import Server
+from candide.core.languages import Language, Server
 from candide.core.location import Location, Position, Range, byte_to_utf16
 from candide.core.workspace import BuildFolder
 from candide.lsp.session import Diagnostic, LspSession
@@ -46,18 +46,73 @@ class Spec:
 def choose_server(core: Core, language: str, name: str) -> None:
     """Saves the server for `language` and restarts it on the UI thread. A server that is not
     installed is refused, and the running session is left alone."""
-    bundle = core.languages.get(language)
-    if bundle is None:
-        raise ValueError(f"no language {language!r}")
+    bundle = _bundle(core, language)
     server = server_choice.named(bundle, name)
     if not server_choice.installed(server):
         raise ValueError(f"{name} is not installed")
     if server_choice.chosen(bundle).name == name:
         core.post(partial(core.set_status, f"{bundle.display_name}: {name} is already in use"))
         return
+    _use(core, bundle, name)
+
+
+def install_server(
+    core: Core, language: str, name: str = "", run: tools.Run = subprocess.run
+) -> str:
+    """Install Language Server: installs the server `name` (the chosen one when none is named)
+    into Candide's tools environment, then uses it."""
+    bundle = _bundle(core, language)
+    server = server_choice.named(bundle, name or server_choice.chosen(bundle).name)
+    if server.install is None:
+        raise ValueError(f"{server.name} has no install recipe")
+    core.set_status(f"Installing {server.name}\u2026")
+    try:
+        tools.install(server.install, run)
+    except tools.InstallError as error:
+        raise tools.InstallError(f"Could not install {server.name}: {error}") from error
+    _use(core, bundle, server.name)
+    return f"{language}: {server.name}"
+
+
+def update_servers(core: Core, run: tools.Run = subprocess.run) -> str:
+    """Update Language Servers: upgrades the servers installed in Candide's tools environment and
+    restarts the running ones that changed."""
+    requirements = _installed_requirements(core)
+    changed = tools.upgrade(requirements, run) if requirements else []
+    _restart_changed(core, changed)
+    return ", ".join(changed) or "up to date"
+
+
+def _bundle(core: Core, language: str) -> Language:
+    bundle = core.languages.get(language)
+    if bundle is None:
+        raise ValueError(f"no language {language!r}")
+    return bundle
+
+
+def _use(core: Core, bundle: Language, name: str) -> None:
     server_choice.choose(bundle, name)
-    provider = core.code_model.provider_of(language)
+    provider = core.code_model.provider_of(bundle.name)
     core.post(partial(_switch, core, provider, bundle.display_name, name))
+
+
+def _installed_requirements(core: Core) -> list[str]:
+    installed = [
+        server.install
+        for language in core.languages.all()
+        for server in language.servers
+        if server.install and tools.executable(server.command[0]).exists()
+    ]
+    return list(dict.fromkeys(installed))
+
+
+def _restart_changed(core: Core, changed: list[str]) -> None:
+    for language in core.languages.all():
+        if server_choice.chosen(language).install not in changed:
+            continue
+        provider = core.code_model.provider_of(language.name)
+        if isinstance(provider, LspLanguage):
+            core.post(provider.restart)
 
 
 def _switch(core: Core, provider, display: str, name: str) -> None:
@@ -264,9 +319,8 @@ class LspLanguage:
         if not server_choice.installed(server):
             if not self._missing_reported:
                 self._missing_reported = True
-                name = pathlib.Path(command[0]).name
                 self._core.set_status(
-                    f"{name} not found: no {self._spec.language} language server"
+                    f"{server.name} not found \u2014 run Install Language Server"
                 )
             return None
         return [*command, *self._spec.arguments(self._core.workspace.active_build)]

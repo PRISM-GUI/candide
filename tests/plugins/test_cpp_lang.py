@@ -161,7 +161,7 @@ def test_a_missing_clangd_is_one_status_line(tmp_path):
         core.documents.change("a.cpp", NEEDS_FLAG)
 
         assert len(statuses) == 1
-        assert "no-such-clangd-here" in statuses[0]
+        assert statuses[0] == "clangd not found \u2014 run Install Language Server"
         assert core.code_model.definition(
             Location("a.cpp", Range(Position(0, 0), Position(0, 0)))
         ) == []

@@ -13,7 +13,7 @@ import threading
 
 import prism
 
-from candide.core import navigation, server_choice
+from candide.core import navigation, server_choice, tools
 from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -77,6 +77,9 @@ _EXTENSIONS = {
 
 
 _CHOOSE_SERVER = "language.choose_server"
+_INSTALL_SERVER = "language.install_server"
+# these two set the status themselves, on the UI thread, when they switch servers
+_SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 
 
 def status_line(path: str, saved: bool) -> str:
@@ -479,22 +482,42 @@ class _Window(prism.Model):
     def _command_action(self, name: str):
         if name == _CHOOSE_SERVER:
             return self._choose_server
+        if name == _INSTALL_SERVER:
+            return self._install_server
         return functools.partial(self._run_command, name)
 
-    def _choose_server(self) -> None:
-        """The pick list of the current file's language servers; the chosen one restarts."""
+    def _file_language(self):
         language = self.core.languages.for_path(self._path) if self._path else None
         if language is None or not language.servers:
             self.status.value = "No language server for this file"
+            return None
+        return language
+
+    def _choose_server(self) -> None:
+        """The pick list of the current file's language servers; the chosen one restarts."""
+        language = self._file_language()
+        if language is None:
             return
         rows = server_choice.choices(language)
         names = dict(rows)
         self._choose(
             [label for label, _name in rows],
-            lambda label: self._run_command(
-                _CHOOSE_SERVER, language=language.name, server=names[label]
-            ),
+            lambda label: self._pick_server(language.name, names[label]),
         )
+
+    def _pick_server(self, language: str, name: str) -> None:
+        """A missing server with an install recipe is installed first, then used."""
+        server = server_choice.named(self.core.languages.get(language), name)
+        if server.install and not server_choice.installed(server):
+            self._run_command(_INSTALL_SERVER, language=language, server=name)
+        else:
+            self._run_command(_CHOOSE_SERVER, language=language, server=name)
+
+    def _install_server(self) -> None:
+        """The current file's language server is installed, then used."""
+        language = self._file_language()
+        if language is not None:
+            self._run_command(_INSTALL_SERVER, language=language.name)
 
     def _search_text(self, query: str, needle: str) -> None:
         self._show_rows([], [])
@@ -586,11 +609,14 @@ class _Window(prism.Model):
     def _command_done(self, name: str, future) -> None:
         try:
             result = future.result()
+        except tools.InstallError as error:  # the message names the server and pip's last line
+            self.status.value = str(error)
+            return
         except Exception as error:
             _LOGGER.exception("command %s failed", name)
             self.status.value = f"{name} failed: {error}"
             return
-        if name != _CHOOSE_SERVER:  # a switch sets its own status on the UI thread
+        if name not in _SETS_OWN_STATUS:  # a switch sets its own status on the UI thread
             self.status.value = f"{name}: {summary(result)}"
 
     def _quick_key(self, key: str) -> bool:

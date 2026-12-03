@@ -2,6 +2,7 @@ import concurrent.futures
 import os
 import pathlib
 import subprocess
+import sys
 import warnings
 from dataclasses import replace
 
@@ -12,6 +13,7 @@ import pytest
 prism = pytest.importorskip("prism")
 
 from candide.app import _LAYOUT_VERSION, _panel_names, build_window, problems_text
+from candide.core import server_choice, tools
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.core.syntax_download import INDEX_URL
@@ -1463,6 +1465,48 @@ def test_a_failing_command_names_its_error_in_the_status(tmp_path):
                 lambda: window.status.value == "test.broken failed: no build directory",
                 5,
             )
+    finally:
+        window.close()
+
+
+def _fake_install(monkeypatch, failure=None):
+    """tools.install stand-in: the server appears in the tools folder, or the install fails."""
+
+    def install(requirement, run=subprocess.run):
+        if failure is not None:
+            raise tools.InstallError(failure)
+        server = tools.executable(requirement)
+        server.parent.mkdir(parents=True, exist_ok=True)
+        server.write_text(
+            f"#!{sys.executable}\nimport sys\nsys.stdin.read()\n", encoding="utf-8"
+        )
+        server.chmod(0o755)
+
+    monkeypatch.setattr(tools, "install", install)
+
+
+def test_picking_a_missing_server_installs_it_and_switches(tmp_path, monkeypatch):
+    _fake_install(monkeypatch)
+    window = _window_with_commands(tmp_path, lambda commands: None)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._pick_server("python", "ty")
+            app.wait_until(lambda: window.server.value == "Python: ty", 10)
+    finally:
+        window.close()
+
+
+def test_a_failed_install_keeps_the_server_and_says_why(tmp_path, monkeypatch):
+    _fake_install(monkeypatch, failure="ERROR: boom")
+    window = _window_with_commands(tmp_path, lambda commands: None)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._pick_server("python", "ty")
+            app.wait_until(
+                lambda: window.status.value == "Could not install ty: ERROR: boom", 10
+            )
+        chosen = server_choice.chosen(window.core.languages.get("python"))
+        assert chosen.name == "basedpyright"
     finally:
         window.close()
 
