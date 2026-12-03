@@ -26,9 +26,10 @@ def by_file(edits: list) -> dict[str, list]:
 
 
 def uniform_ranges(text: str, edits: list):
-    """(new text, byte ranges) when every edit puts the same text within one line: what an open
+    """(new text, byte ranges) when every edit puts the same one-line text within one line: what an open
     document replaces as one undo step. None otherwise."""
-    if len({edit.new_text for edit in edits}) != 1:
+    texts = {edit.new_text for edit in edits}
+    if len(texts) != 1 or "\n" in next(iter(texts)):
         return None
     if any(edit.range.start.line != edit.range.end.line for edit in edits):
         return None

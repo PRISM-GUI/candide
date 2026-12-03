@@ -43,3 +43,9 @@ def test_the_summary_counts_places_and_files():
     edits = [_edit("a.py", 0, 0, 1), _edit("b.py", 2, 0, 1), _edit("a.py", 3, 0, 1)]
     assert rename_summary(edits) == "Renamed 3 places in 2 files"
     assert rename_summary(edits[:1]) == "Renamed 1 place in 1 file"
+
+
+def test_a_new_text_holding_a_line_break_is_not_uniform():
+    # what a formatter sends: the one-line replace would put the break inside a line
+    text = "def f(): pass\nf()\n"
+    assert uniform_ranges(text, [_edit("a.py", 0, 8, 9, "\n    ")]) is None
