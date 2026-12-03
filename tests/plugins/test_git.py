@@ -152,6 +152,53 @@ def test_stage_unstage_stage_all_and_commit(clones):
     assert [commit.subject for commit in git.outgoing()] == ["two changes"]
 
 
+def test_unstage_all_leaves_the_work_tree_alone(clones):
+    root = clones["a"]
+    git = Git(root)
+    (root / "f.txt").write_text("one\ntwo\nthree\n")
+    (root / "g.txt").write_text("new\n")
+
+    ok, out = git.stage_all()
+    assert ok, out
+    ok, out = git.unstage_all()
+    assert ok, out
+
+    files = _by_path(git.status())
+    assert files["f.txt"].index == "."
+    assert files["f.txt"].worktree == "M"
+    assert files["g.txt"].kind == "untracked"
+    assert (root / "f.txt").read_text() == "one\ntwo\nthree\n"
+    assert (root / "g.txt").read_text() == "new\n"
+
+
+def test_the_workspace_scope_of_stage_all_and_unstage_all(tmp_path):
+    """stage_all stages the whole repository, unstage_all only the workspace subtree."""
+    root = tmp_path / "repo"
+    (root / "sub").mkdir(parents=True)
+    _git(root, "init", "-b", "main")
+    _git(root, "config", "user.name", "Test")
+    _git(root, "config", "user.email", "test@example.com")
+    (root / "top.txt").write_text("top\n")
+    (root / "sub" / "x.txt").write_text("one\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "first")
+    (root / "top.txt").write_text("top changed\n")
+    (root / "sub" / "x.txt").write_text("one changed\n")
+    git = Git(root / "sub")
+
+    ok, out = git.stage_all()
+    assert ok, out
+    staged = {c.path: c for c in Git(root).status().files}
+    assert staged["top.txt"].index == "M"
+    assert staged["sub/x.txt"].index == "M"
+
+    ok, out = git.unstage_all()
+    assert ok, out
+    after = {c.path: c for c in Git(root).status().files}
+    assert after["sub/x.txt"].index == "."
+    assert after["top.txt"].index == "M"
+
+
 def test_discard_restores_a_tracked_file(clones):
     root = clones["a"]
     git = Git(root)
@@ -289,6 +336,7 @@ def test_a_trusted_repository_registers_the_git_commands(clones):
             "git.stage",
             "git.unstage",
             "git.stage_all",
+            "git.unstage_all",
             "git.commit",
             "git.discard",
         }

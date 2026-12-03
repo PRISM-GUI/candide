@@ -1,10 +1,16 @@
 from candide.plugins.git_model import Commit, FileChange, GitStatus
 from candide.plugins.github_model import PullRequest
 from candide.ui.git_view import (
+    ADD,
+    CHECK_OUT,
+    DISCARD,
+    NEW_PR,
+    REMOVE,
     Row,
     branch_summary,
     change_rows,
     menu_items,
+    row_actions,
     tree_letters,
 )
 
@@ -127,9 +133,45 @@ def test_the_menu_of_a_commit():
     ]
 
 
-def test_the_changes_heading_offers_stage_all_and_other_headings_nothing():
+def test_the_headings_offer_their_actions_in_the_menu():
     assert menu_items(Row("Changes (2)", None)) == ["Stage all"]
-    assert menu_items(Row("Staged (1)", None)) == []
+    assert menu_items(Row("Staged (1)", None)) == ["Unstage all"]
     assert menu_items(Row("Incoming (1)", None)) == []
+    assert menu_items(Row("Conflicts (1)", None)) == []
     assert menu_items(Row("No changes", None)) == []
-    assert menu_items(Row("Pull Requests", None)) == []
+    assert menu_items(Row("Pull Requests (1)", None)) == ["New pull request…"]
+    assert menu_items(Row("Pull Requests", None)) == ["New pull request…"]
+
+
+def test_the_actions_of_an_unstaged_file_row():
+    assert row_actions(Row("  M a.py", ("file", "a.py", False))) == [
+        ("Discard changes", DISCARD),
+        ("Stage", ADD),
+    ]
+
+
+def test_the_actions_of_a_staged_file_row():
+    assert row_actions(Row("  M a.py", ("file", "a.py", True))) == [("Unstage", REMOVE)]
+
+
+def test_the_actions_of_a_pull_request_row():
+    assert row_actions(Row("  #12 Fix — bob", ("pr", 12))) == [("Check out", CHECK_OUT)]
+
+
+def test_the_heading_rows_offer_their_actions():
+    assert row_actions(Row("Changes (2)", None)) == [("Stage all", ADD)]
+    assert row_actions(Row("Staged (1)", None)) == [("Unstage all", REMOVE)]
+    assert row_actions(Row("Pull Requests (1)", None)) == [
+        ("New pull request…", NEW_PR)
+    ]
+    assert row_actions(Row("Pull Requests", None)) == [("New pull request…", NEW_PR)]
+
+
+def test_other_rows_have_no_actions():
+    assert row_actions(Row("Conflicts (1)", None)) == []
+    assert row_actions(Row("Incoming (1)", None)) == []
+    assert row_actions(Row("No changes", None)) == []
+    assert row_actions(Row("  gh is not logged in: run gh auth login", None)) == []
+    assert (
+        row_actions(Row("  0123456 fix it — Ann", ("commit", "0123456789abcdef"))) == []
+    )

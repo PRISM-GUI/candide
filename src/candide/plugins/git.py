@@ -120,6 +120,9 @@ class Git:
     def stage_all(self) -> tuple[bool, str]:
         return self._action(["git", "add", "-A"])
 
+    def unstage_all(self) -> tuple[bool, str]:
+        return self._action(["git", "restore", "--staged", "--", "."])
+
     def commit(self, message: str) -> tuple[bool, str]:
         return self._action(["git", "commit", "-m", message])
 
@@ -182,6 +185,7 @@ class GitPlugin:
             ("git.stage", self.stage, True),
             ("git.unstage", self.unstage, True),
             ("git.stage_all", self.stage_all, True),
+            ("git.unstage_all", self.unstage_all, True),
             ("git.commit", self.commit, True),
             ("git.discard", self.discard, True),
         ):
@@ -217,6 +221,10 @@ class GitPlugin:
     def stage_all(self) -> tuple[bool, str]:
         """Stage every change and new file."""
         return self._git.stage_all()
+
+    def unstage_all(self) -> tuple[bool, str]:
+        """Unstage every change, leaving the work tree alone."""
+        return self._git.unstage_all()
 
     def commit(self, message: str) -> tuple[bool, str]:
         """Commit the staged changes with this message."""

@@ -22,8 +22,11 @@ from candide.ui.git_view import (
     branch_summary,
     change_rows,
     menu_items,
+    row_actions,
+    staged_count,
     tree_letters,
 )
+from candide.ui.meson_panel import Items
 
 _FETCH_SECONDS = 300.0
 _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
@@ -82,6 +85,27 @@ def read_pulls(github: GitHub):
         return f"gh: {error}"
 
 
+class ChangeRows(Items):
+    """The Changes panel's rows: a flat Items that keeps the Rows so a row button can act on
+    its own row, not the selected one."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._rows: list[Row] = []
+
+    def show(self, rows: list[Row], activations) -> None:
+        self._rows = rows
+        super().show([row.label for row in rows], activations)
+
+    def actions(self, node) -> list[str] | None:
+        glyphs = [glyph for _label, glyph in row_actions(self._rows[node])]
+        return glyphs or None
+
+    def run_action(self, node, index) -> None:
+        label, _glyph = row_actions(self._rows[node])[index]
+        self.choose(self._rows[node], label)
+
+
 # What a right-click item does, per row kind: (self, *row.target[1:])
 _CHOOSE = {
     "file": {
@@ -94,7 +118,7 @@ _CHOOSE = {
         "Show in Files": lambda s, path, _staged: s._show_in_files(path),
     },
     "pr": {
-        "Check out": lambda s, _number: s._check_out(),
+        "Check out": lambda s, number: s._check_out(number),
         "Open in browser": lambda s, number: s._open_in_browser(number),
         "Copy link": lambda s, number: s._copy_link(number),
     },
@@ -126,6 +150,7 @@ class GitSide:
         self._discard_path: str | None = None
         self._bars_timer: threading.Timer | None = None
         self._stopped = threading.Event()
+        window.git_rows_source.choose = self._choose
         if not self.repository:
             return
         self._worker = concurrent.futures.ThreadPoolExecutor(
@@ -136,14 +161,10 @@ class GitSide:
             (window.git_fetch, "fetch"),
             (window.git_pull, "pull"),
             (window.git_push, "push"),
-            (window.git_stage_all, "stage_all"),
         ):
             button.observe(lambda _clicks, name=name: self._act_named(name))
-        window.git_stage.observe(lambda _clicks: self._on_selected_file("stage"))
-        window.git_unstage.observe(lambda _clicks: self._on_selected_file("unstage"))
+        window.git_more.on_choice(self._more_choice)
         window.git_commit.observe(lambda _clicks: self._commit())
-        window.git_pr_checkout.observe(lambda _clicks: self._check_out())
-        window.git_pr_new.observe(lambda _clicks: self._new_pull_request())
         window.pr_base.observe(lambda _base: self._show_target_text())
         window.pr_create.observe(lambda _clicks: self._create_pull_request())
         window.pr_cancel.observe(
@@ -168,23 +189,40 @@ class GitSide:
             self.refresh()
         elif self.repository:
             self._rows = [Row(_OFF, None)]
-            self.w.git_rows_source.show([_OFF], [self._ask])
+            self.w.git_rows_source.show([Row(_OFF, None)], [self._ask])
             self._ask()
 
     def build_trust(self, vb) -> None:
         w = self.w
-        vb.vstack(lambda: (vb.widget(w.trust_text), vb.hstack(w.trust_yes, w.trust_no)))
+        vb.vstack(
+            lambda: (
+                vb.widget(w.trust_text),
+                vb.hstack(
+                    lambda: (vb.spacer(), vb.widget(w.trust_no), vb.widget(w.trust_yes))
+                ),
+            )
+        )
 
     def build_pull_request(self, vb) -> None:
         w = self.w
         vb.vstack(
             lambda: (
                 vb.widget(w.pr_target),
-                vb.widget(w.pr_title),
-                vb.widget(w.pr_body),
-                vb.hstack(w.pr_base_label, w.pr_base),
-                vb.widget(w.pr_draft),
-                vb.hstack(w.pr_create, w.pr_cancel),
+                vb.form(
+                    lambda: (
+                        vb.form_row("Title", w.pr_title),
+                        vb.form_row("Into branch", w.pr_base),
+                        vb.form_row("Description", w.pr_body),
+                        vb.form_row("", w.pr_draft),
+                    )
+                ),
+                vb.hstack(
+                    lambda: (
+                        vb.spacer(),
+                        vb.widget(w.pr_cancel),
+                        vb.widget(w.pr_create),
+                    )
+                ),
             )
         )
 
@@ -211,10 +249,18 @@ class GitSide:
         w = self.w
         vb.vstack(
             lambda: (
+                vb.hstack(
+                    lambda: (
+                        vb.widget(w.git_branch),
+                        vb.spacer(),
+                        vb.widget(w.git_fetch),
+                        vb.widget(w.git_pull),
+                        vb.widget(w.git_push),
+                        vb.widget(w.git_more),
+                    )
+                ),
                 vb.widget(w.git_message),
-                vb.hstack(w.git_commit, w.git_pull, w.git_push, w.git_fetch),
-                vb.hstack(w.git_stage, w.git_unstage, w.git_stage_all),
-                vb.hstack(w.git_pr_checkout, w.git_pr_new),
+                vb.widget(w.git_commit),
                 vb.tree(w.git_rows, detail=False, filter=True),
                 vb.context_menu(w.git_menu),
             )
@@ -225,7 +271,13 @@ class GitSide:
         vb.vstack(
             lambda: (
                 vb.widget(w.discard_text),
-                vb.hstack(w.discard_yes, w.discard_no),
+                vb.hstack(
+                    lambda: (
+                        vb.spacer(),
+                        vb.widget(w.discard_no),
+                        vb.widget(w.discard_yes),
+                    )
+                ),
             )
         )
 
@@ -293,7 +345,7 @@ class GitSide:
         w.files.refresh()
         self._rows = change_rows(status, incoming, self._pulls)
         w.git_rows_source.show(
-            [row.label for row in self._rows],
+            self._rows,
             [
                 functools.partial(self._open_diff, row.target)
                 if row.target and row.target[0] != "pr"
@@ -301,6 +353,8 @@ class GitSide:
                 for row in self._rows
             ],
         )
+        n = staged_count(status)
+        w.git_commit.text = f"Commit ({n} staged)" if n else "Commit"
         w.git_rows.refresh()
         self._heads.update(heads)
         for path in heads:
@@ -334,44 +388,37 @@ class GitSide:
             else None
         )
 
-    def _selected(self, kind: str) -> tuple | None:
-        row = self._selected_row()
-        return (
-            row.target
-            if row is not None and row.target is not None and row.target[0] == kind
-            else None
-        )
-
-    def _on_selected_file(self, name: str) -> None:
-        target = self._selected("file")
-        if target is None:
-            self.w.status.value = "Select a file in Changes first"
-            return
-        self._act_named(name, target[1])
-
-    def _check_out(self) -> None:
-        target = self._selected("pr")
-        if target is None:
-            self.w.status.value = "Select a pull request in Changes first"
-            return
+    def _check_out(self, number: int) -> None:
         if self.git is not None:
-            self._act(self.github.checkout, target[1], then=self._reread_pulls)
+            self._act(self.github.checkout, number, then=self._reread_pulls)
 
     def _menu_items(self) -> list[str] | None:
         row = self._selected_row()
         return None if row is None else menu_items(row)
 
-    def _menu_choice(self, label: str) -> None:
+    def _choose(self, row: Row | None, label: str) -> None:
+        """One dispatch for a row's menu item and its button: `row` is the row acted on."""
         if label == "Stage all":
             self._act_named("stage_all")
             return
-        row = self._selected_row()
+        if label == "Unstage all":
+            self._act_named("unstage_all")
+            return
+        if label == "New pull request…":
+            self._new_pull_request()
+            return
         if row is None or row.target is None:
             return
         action = _CHOOSE.get(row.target[0], {}).get(label)
         if action is None:
             return
         action(self, *row.target[1:])
+
+    def _menu_choice(self, label: str) -> None:
+        self._choose(self._selected_row(), label)
+
+    def _more_choice(self, label: str) -> None:
+        self._choose(None, label)
 
     def _open_in_browser(self, number: int) -> None:
         link = self.github.pr_link(number)

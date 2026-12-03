@@ -10,7 +10,7 @@ import pytest
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
-from candide.ui.git_view import Row, menu_items
+from candide.ui.git_view import ADD, Row, menu_items
 
 
 def _git(root, *args):
@@ -100,13 +100,83 @@ def test_stage_then_commit_empties_the_changes(trusted):
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
-            window.git_rows.selected = _labels(window).index("  M a.py")
-            window.git_stage.value += 1
+            window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
             app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
             window.git_message.value = "change y"
             window.git_commit.value += 1
             app.wait_until(lambda: _labels(window) == ["Changes (1)", "  ? new.py"], 5)
             assert window.git_message.value == ""
+    finally:
+        window.close()
+
+
+def test_a_row_button_unstages_its_row_while_another_is_selected(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
+            app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  ? new.py")
+            window.git_rows_source.run_action(_labels(window).index("  M a.py"), 0)
+            app.wait_until(
+                lambda: (
+                    "  M a.py" in _labels(window)
+                    and "Staged" not in " ".join(_labels(window))
+                ),
+                5,
+            )
+    finally:
+        window.close()
+
+
+def test_the_commit_button_counts_the_staged_files(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            assert window.git_commit.text == "Commit"
+            window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
+            app.wait_until(lambda: window.git_commit.text == "Commit (1 staged)", 5)
+            window.git_message.value = "change y"
+            window.git_commit.value += 1
+            app.wait_until(
+                lambda: (
+                    _labels(window) == ["Changes (1)", "  ? new.py"]
+                    and window.git_commit.text == "Commit"
+                ),
+                5,
+            )
+    finally:
+        window.close()
+
+
+def test_a_click_on_the_row_glyph_reaches_its_run_action(trusted, monkeypatch):
+    """The glyph is only drawn on a hovered or selected row: select it first, then click
+    the drawn glyph; PRISM's real click path must reach run_action for that row. The 400x300
+    click snapshot is too small for the whole window's dock to give the tree a row viewport,
+    so the window's own Changes tree field is clicked in a view of its own."""
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  M a.py")
+
+        # Outside the app: the glyph click goes through PRISM's real tree to run_action.
+        class Clicks(prism.Model):
+            rows = window.git_rows
+
+            def view(self, vb):
+                vb.tree(self.rows, detail=False, filter=True)
+
+        chosen = []
+        monkeypatch.setattr(
+            window.git_rows_source,
+            "choose",
+            lambda row, label: chosen.append((row, label)),
+        )
+        prism._click(Clicks(), ADD)
+        assert chosen == [(Row("  M a.py", ("file", "a.py", False)), "Stage")]
     finally:
         window.close()
 
@@ -303,8 +373,7 @@ def test_check_out_runs_gh_pr_checkout_on_the_selected_pull_request(
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: _PR_ROW in _labels(window), 5)
-            window.git_rows.selected = _labels(window).index(_PR_ROW)
-            window.git_pr_checkout.value += 1
+            window.git_rows_source.run_action(_labels(window).index(_PR_ROW), 0)
             app.wait_until(lambda: ["pr", "checkout", "12"] in _gh_calls(tmp_path), 5)
     finally:
         window.close()
@@ -318,7 +387,7 @@ def test_a_new_pull_request_shows_its_target_then_pushes_and_opens_it_there(
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value.startswith("main"), 5)
-            window.git_pr_new.value += 1
+            window._git._more_choice("New pull request…")
             app.wait_until(
                 lambda: window.pr_target.value == "alice:main → PRISM-GUI/candide:main",
                 5,
@@ -361,7 +430,7 @@ def test_a_new_pull_request_without_gh_says_how_to_get_it(tmp_path, monkeypatch)
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value.startswith("main"), 5)
-            window.git_pr_new.value += 1
+            window._git._more_choice("New pull request…")
             app.wait_until(
                 lambda: (
                     window.pr_target.value
@@ -465,8 +534,7 @@ def test_the_menu_of_a_staged_file_row_offers_unstage(trusted):
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
-            window.git_rows.selected = _labels(window).index("  M a.py")
-            window.git_stage.value += 1
+            window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
             app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
             assert window._git._menu_items() == [
@@ -580,8 +648,7 @@ def test_the_menu_unstage_item_unstages_the_selected_file(trusted):
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
-            window.git_rows.selected = _labels(window).index("  M a.py")
-            window.git_stage.value += 1
+            window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
             app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
             window._git._menu_choice("Unstage")

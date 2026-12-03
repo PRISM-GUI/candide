@@ -32,7 +32,8 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.ui.files import FileTree, menu_items
-from candide.ui.git_window import TRUST_QUESTION, GitSide, tab_title
+from candide.ui.git_view import FETCH, MORE, PULL, PUSH
+from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.ui.meson_panel import (
     Items,
@@ -1533,7 +1534,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         OptionsTable(),
         Items(),
         Items(),
-        Items(),
+        ChangeRows(),
         Items(),
     )
 
@@ -1609,34 +1610,29 @@ def build_window(core: Core, initial=None) -> prism.Model:
         git_branch = prism.label("")
         git_message = prism.text_field("", placeholder="Commit message")
         git_commit = prism.button("Commit")
-        git_pull = prism.button("Pull")
-        git_push = prism.button("Push")
-        git_fetch = prism.button("Fetch")
-        git_stage = prism.button("Stage")
-        git_unstage = prism.button("Unstage")
-        git_stage_all = prism.button("Stage all")
-        git_pr_checkout = prism.button("Check out")
-        git_pr_new = prism.button("Pull request\u2026")
+        git_fetch = prism.button(FETCH, primary=False, tooltip="Fetch")
+        git_pull = prism.button(PULL, primary=False, tooltip="Pull")
+        git_push = prism.button(PUSH, primary=False, tooltip="Push")
+        git_more = prism.menu(MORE, ["Stage all", "Unstage all", "New pull request…"])
         pr_popup = prism.popup(modal=True)
         pr_target = prism.label("")
-        pr_base_label = prism.label("Into branch")
         pr_base = prism.text_field("main", placeholder="main")
         pr_title = prism.text_field("", placeholder="Title")
         pr_body = prism.text_area("", rows=6, placeholder="Description")
         pr_draft = prism.checkbox(False, "Draft")
         pr_create = prism.button("Create")
-        pr_cancel = prism.button("Cancel")
+        pr_cancel = prism.button("Cancel", primary=False)
         git_rows_source = changes
         git_rows = prism.tree_field(changes)
         trust_popup = prism.popup(modal=True)
         trust_text = prism.label(TRUST_QUESTION)
         trust_yes = prism.button("Trust")
-        trust_no = prism.button("Not now")
+        trust_no = prism.button("Not now", primary=False)
         git_menu = prism.context_menu([])
         discard_popup = prism.popup(modal=True)
         discard_text = prism.label("")
         discard_yes = prism.button("Discard")
-        discard_no = prism.button("Cancel")
+        discard_no = prism.button("Cancel", primary=False)
         files_menu = prism.context_menu([])
         file_name_popup = prism.popup(modal=True)
         file_name_title = prism.label("")

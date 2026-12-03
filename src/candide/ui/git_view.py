@@ -8,6 +8,17 @@ from dataclasses import dataclass
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
 from candide.plugins.github_model import PullRequest, pr_label
 
+# The Changes panel's glyphs (Nerd Font codicons, present in the PRISM font).
+ADD = "\U0000EA60"
+REMOVE = "\U0000EB3B"
+DISCARD = "\U0000EAE2"
+FETCH = "\U0000EA77"
+PULL = "\U0000EB40"
+PUSH = "\U0000EB41"
+MORE = "\U0000EA7C"
+NEW_PR = "\U0000EBBC"
+CHECK_OUT = "\U0000EA64"
+
 
 @dataclass(frozen=True)
 class Row:
@@ -30,6 +41,10 @@ def branch_summary(status: GitStatus) -> str:
 
 def tree_letters(status: GitStatus) -> dict[str, str]:
     return {change.path: status_letter(change) for change in status.files}
+
+
+def staged_count(status: GitStatus) -> int:
+    return sum(1 for change in status.files if _staged(change))
 
 
 def _staged(change: FileChange) -> bool:
@@ -60,10 +75,31 @@ def _pull_rows(pulls: list[PullRequest] | str | None) -> list[Row]:
     )
 
 
+def row_actions(row: Row) -> list[tuple[str, str]]:
+    """The row's buttons as (label, glyph) pairs. The label is the row's menu item too, so one
+    dispatch serves both."""
+    if row.target is None:
+        if row.label.startswith("Changes"):
+            return [("Stage all", ADD)]
+        if row.label.startswith("Staged"):
+            return [("Unstage all", REMOVE)]
+        if row.label.startswith("Pull Requests"):
+            return [("New pull request…", NEW_PR)]
+        return []
+    kind = row.target[0]
+    if kind == "file":
+        if row.target[2]:
+            return [("Unstage", REMOVE)]
+        return [("Discard changes", DISCARD), ("Stage", ADD)]
+    if kind == "pr":
+        return [("Check out", CHECK_OUT)]
+    return []
+
+
 def menu_items(row: Row) -> list[str]:
     """The right-click items of a Changes row; a heading offers the section's own action."""
     if row.target is None:
-        return ["Stage all"] if row.label.startswith("Changes") else []
+        return [label for label, _glyph in row_actions(row)]
     kind = row.target[0]
     if kind == "file":
         stage = "Unstage" if row.target[2] else "Stage"
