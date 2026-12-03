@@ -1,0 +1,54 @@
+# Backlog
+
+Ideas the user asked to keep, not yet designed. Each needs a short design before it is built.
+
+## Soon: KDE syntax highlighting
+
+Highlight with KDE's syntax definitions (the KSyntaxHighlighting XML files, MIT licensed, about 300
+languages) instead of the few built-in highlighters.
+
+- Mostly a PRISM piece: the highlighter lives in PRISM's text stack (`doc/design/text-stack.md`).
+  PRISM loads a definition (contexts, rules, keyword lists, includes between definitions) and
+  highlights incrementally, line by line, keeping each line's end state.
+- Ship the definitions with PRISM, or load them from a folder, so a new language needs no code.
+- Candide picks the definition from the file's extension and MIME type in each definition's
+  header. A language plugin's `highlight` setting keeps working as an override.
+- Map KDE's default styles (Keyword, String, Comment, ...) onto the theme's colors.
+
+## Project templates with Copier
+
+PRISM already generates projects with Copier (`prism new` / `prism update`).
+
+- "File > New Project…" lists templates: a PRISM C++ app (PRISM's own templates), a PRISM Python
+  app, a Meson C/C++ library or program, a Python package.
+- Copier's questions shown as a form (`vb.form`), with the defaults from the template's
+  `copier.yml`.
+- After generating: open the folder, trust it, set up the build folder.
+- "Update from Template" runs `copier update` and shows conflicts like any other change in the
+  Changes panel.
+- The same steps as commands (`project.new`, `project.update`), so agents can use them over MCP.
+
+## More real uses of the facts, and analyses on them
+
+Facts today: diagnostics (language servers, compilers) and test results, replaced per source.
+
+More facts:
+- Build times per target and per file (`value`), from Meson's logs.
+- Test durations, and results kept across runs, to find slow and flaky tests.
+- Coverage per line (gcovr, coverage.py): shown in the editor gutter, and queried.
+- Git churn and authors per file and line range.
+- Size per function or symbol (from a map file, or the language server's symbols).
+- TODO / FIXME notes.
+
+Keep history: a run id and a time on each batch, so a query can compare this build with the last
+one instead of seeing only the latest.
+
+Analyses (queries the user runs or keeps):
+- Warnings per file and their trend over builds.
+- Hot spots: files with high churn and many diagnostics, or low coverage.
+- Tests that got slower, tests that fail now and then.
+- Files whose build time grew.
+
+Where to run them: the Python console already reaches the facts (DuckDB). Next steps: kept
+queries shown as panels (a table, or a PRISM plot), and the embedded Jupyter kernel and notebooks
+discussed earlier.
