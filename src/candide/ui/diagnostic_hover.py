@@ -44,6 +44,20 @@ def hover_text(
     return head if server_hover is None else f"{head}\n\n---\n\n{server_hover}"
 
 
+def line_text(diagnostics: list[dict], line: int) -> str | None:
+    touching = [row for row in diagnostics if _touches(row, line)]
+    return "\n\n".join(_warning_line(row) for row in touching) or None
+
+
+def _touches(row: dict, line: int) -> bool:
+    if row["start_line"] > line:
+        return False
+    ends_before_the_line = row["end_line"] == line and (
+        row["end_char"] == 0 and row["end_line"] > row["start_line"]
+    )
+    return row["end_line"] >= line and not ends_before_the_line
+
+
 def _covers(row: dict, line: int, column: int) -> bool:
     start = (row["start_line"], row["start_char"])
     end = (row["end_line"], row["end_char"])

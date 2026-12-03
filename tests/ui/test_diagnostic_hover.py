@@ -1,4 +1,4 @@
-from candide.ui.diagnostic_hover import hover_text
+from candide.ui.diagnostic_hover import hover_text, line_text
 
 
 def _row(
@@ -88,3 +88,26 @@ def test_a_message_is_markdown_escaped():
 
 def test_no_diagnostics_and_no_hover_is_none():
     assert hover_text([], 0, 0, None) is None
+
+
+def test_a_line_shows_every_diagnostic_touching_it():
+    rows = [
+        _row(0, 4, 0, 9, "on the line", "warning"),
+        _row(0, 0, 2, 3, "spans it", "error"),
+        _row(1, 5, 1, 6, "elsewhere", "warning"),
+    ]
+
+    assert line_text(rows, 0) == (
+        "**Warning**: on the line\n\n**Error**: spans it"
+    )
+    assert line_text(rows, 2) == "**Error**: spans it"
+
+
+def test_a_range_ending_at_the_start_of_a_line_does_not_touch_it():
+    rows = [_row(0, 2, 1, 0, "first line only")]
+
+    assert line_text(rows, 1) is None
+
+
+def test_a_line_without_diagnostics_shows_nothing():
+    assert line_text([_row(3, 0, 3, 1, "far")], 0) is None

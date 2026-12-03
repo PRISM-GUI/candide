@@ -2930,3 +2930,47 @@ def test_hover_shows_the_diagnostic_at_the_spot(tmp_path, monkeypatch):
             )
     finally:
         window.close()
+
+
+def test_the_gutter_hover_shows_the_line_diagnostics(tmp_path, monkeypatch):
+    from candide.core.facts import Fact
+    from candide.core.location import Location, Position, Range
+
+    server = _FakeServer()
+    window = _window_with_server(
+        tmp_path, monkeypatch, server, {"a.py": "x = 1\ny = 2\n"}
+    )
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._post(
+                lambda: window.core.facts.replace(
+                    "lsp:python",
+                    "a.py",
+                    [
+                        Fact(
+                            kind="diagnostic",
+                            location=Location(
+                                "a.py", Range(Position(1, 2), Position(1, 3))
+                            ),
+                            source="lsp:python",
+                            version=0,
+                            message="bad type",
+                            data={"severity": "error"},
+                        )
+                    ],
+                )
+            )
+
+            def gutter(block):
+                return lambda: window._gutter_hover("a.py", block)
+
+            app.wait_until(
+                lambda: "bad type"
+                in (_ask_on_logic_thread(app, window, gutter(1)) or ""),
+                5,
+            )
+            assert _ask_on_logic_thread(app, window, gutter(0)) is None
+    finally:
+        window.close()

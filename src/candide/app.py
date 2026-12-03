@@ -34,7 +34,7 @@ from candide.ui.editor_lsp import (
     location_at,
     marks_of,
 )
-from candide.ui.diagnostic_hover import diagnostic_rows, hover_text
+from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
@@ -1518,6 +1518,9 @@ class _Window(prism.Model):
         warnings = diagnostic_rows(self.core.facts.of(name, "diagnostic"))
         server = self._lsp.hover(name, document, block, byte)
         return hover_text(warnings, block, column, server)
+        source.set_gutter_hover(
+            lambda block, name=path: self._gutter_hover(name, block), markdown=True
+        )
 
     def _reload(self, path: str, text: str) -> None:
         self._reloading = path
@@ -1541,6 +1544,10 @@ class _Window(prism.Model):
         diffs = self._git.diffs
         for key in [key for key in diffs if key not in names]:
             del diffs[key]
+    def _gutter_hover(self, name: str, block: int) -> str | None:
+        warnings = diagnostic_rows(self.core.facts.of(name, "diagnostic"))
+        return line_text(warnings, block)
+
         names -= diffs.keys()
         gone = self._open_paths - names
         self._open_paths = names
