@@ -18,7 +18,7 @@ from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
 from candide.core.edits import apply_edits, changed_span
-from candide.core.location import utf16_to_byte
+from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
@@ -34,6 +34,7 @@ from candide.ui.editor_lsp import (
     location_at,
     marks_of,
 )
+from candide.ui.diagnostic_hover import diagnostic_rows, hover_text
 from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
@@ -1476,9 +1477,7 @@ class _Window(prism.Model):
         source.set_language(highlight_of(self.core, path))
         source.observe(lambda *_, name=path: self._edited(name))
         source.set_hover(
-            lambda block, byte, name=path: self._lsp.hover(
-                name, self._documents[name], block, byte
-            ),
+            lambda block, byte, name=path: self._hover(name, block, byte),
             markdown=True,
         )
         source.observe_follow(
@@ -1496,6 +1495,13 @@ class _Window(prism.Model):
         self._refresh_marks(path)
         self._git.opened(path)
         return source
+
+    def _hover(self, name: str, block: int, byte: int) -> str | None:
+        document = self._documents[name]
+        column = byte_to_utf16(line_of(document.text, block), byte)
+        warnings = diagnostic_rows(self.core.facts.of(name, "diagnostic"))
+        server = self._lsp.hover(name, document, block, byte)
+        return hover_text(warnings, block, column, server)
 
     def _reload(self, path: str, text: str) -> None:
         self._reloading = path
