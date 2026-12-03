@@ -50,7 +50,7 @@ def test_two_diagnostics_on_one_span_both_show():
     ]
 
     assert hover_text(rows, 0, 1, None) == (
-        "**Warning** (a): first\n**Hint** (b): second"
+        "**Warning** (a): first\n\n**Hint** (b): second"
     )
 
 
@@ -70,7 +70,7 @@ def test_each_severity_has_its_word():
         _row(0, 0, 0, 1, "h", "hint"),
     ]
 
-    assert hover_text(rows, 0, 0, None).split("\n") == [
+    assert hover_text(rows, 0, 0, None).split("\n\n") == [
         "**Error**: e",
         "**Warning**: w",
         "**Information**: i",

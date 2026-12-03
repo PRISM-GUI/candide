@@ -1,3 +1,4 @@
+import concurrent.futures
 import os
 import pathlib
 import subprocess
@@ -1298,6 +1299,20 @@ def test_a_failing_command_names_its_error_in_the_status(tmp_path):
                 lambda: window.status.value == "test.broken failed: no build directory",
                 5,
             )
+    finally:
+        window.close()
+
+
+def test_a_switch_keeps_its_own_status_when_the_command_finishes(tmp_path):
+    window = _window_with_commands(tmp_path, lambda commands: None)
+    try:
+        window.status.value = "Python: ty"
+        finished = concurrent.futures.Future()
+        finished.set_result(None)
+
+        window._command_done("language.choose_server", finished)
+
+        assert window.status.value == "Python: ty"
     finally:
         window.close()
 

@@ -23,6 +23,13 @@ def test_python_lists_its_servers_and_the_first_is_the_default():
     ]
 
 
+def test_the_display_name_is_the_files_or_the_capitalised_name():
+    languages = Languages.load_builtin()
+
+    assert languages.get("python").display_name == "Python"
+    assert languages.get("cpp").display_name == "C++"
+
+
 def test_cpp_is_served_by_clangd_only():
     cpp = Languages.load_builtin().get("cpp")
 

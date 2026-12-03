@@ -441,21 +441,14 @@ class _Window(prism.Model):
         if language is None or not language.servers:
             self.status.value = "No language server for this file"
             return
-        self._choices = [
-            (
-                label,
-                functools.partial(
-                    self._run_command,
-                    _CHOOSE_SERVER,
-                    language=language.name,
-                    server=name,
-                ),
-            )
-            for label, name in server_choice.choices(language)
-        ]
-        self.quick_query.value = ""
-        self._refresh_quick_open()
-        self.quick_open.open = True
+        rows = server_choice.choices(language)
+        names = dict(rows)
+        self._choose(
+            [label for label, _name in rows],
+            lambda label: self._run_command(
+                _CHOOSE_SERVER, language=language.name, server=names[label]
+            ),
+        )
 
     def _search_text(self, query: str, needle: str) -> None:
         self._show_rows([], [])
@@ -546,10 +539,13 @@ class _Window(prism.Model):
 
     def _command_done(self, name: str, future) -> None:
         try:
-            self.status.value = f"{name}: {summary(future.result())}"
+            result = future.result()
         except Exception as error:
             _LOGGER.exception("command %s failed", name)
             self.status.value = f"{name} failed: {error}"
+            return
+        if name != _CHOOSE_SERVER:  # a switch sets its own status on the UI thread
+            self.status.value = f"{name}: {summary(result)}"
 
     def _quick_key(self, key: str) -> bool:
         row = moved(self.quick_results.selected, key, len(self._quick_actions))

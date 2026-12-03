@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from candide.core import server_choice
 from candide.core.code_model import CodeAction, Completion, Symbol, TextEdit
@@ -43,15 +44,26 @@ class Spec:
 
 
 def choose_server(core: Core, language: str, name: str) -> None:
-    """Saves the server for `language` and restarts its session on the UI thread."""
+    """Saves the server for `language` and restarts it on the UI thread. A server that is not
+    installed is refused, and the running session is left alone."""
     bundle = core.languages.get(language)
     if bundle is None:
         raise ValueError(f"no language {language!r}")
+    server = server_choice.named(bundle, name)
+    if not server_choice.installed(server):
+        raise ValueError(f"{name} is not installed")
+    if server_choice.chosen(bundle).name == name:
+        core.post(partial(core.set_status, f"{bundle.display_name}: {name} is already in use"))
+        return
     server_choice.choose(bundle, name)
-    core.set_status(f"{language.capitalize()}: {name}")
     provider = core.code_model.provider_of(language)
+    core.post(partial(_switch, core, provider, bundle.display_name, name))
+
+
+def _switch(core: Core, provider, display: str, name: str) -> None:
+    core.set_status(f"{display}: {name}")
     if isinstance(provider, LspLanguage):
-        core.post(provider.restart)
+        provider.restart()
 
 
 def format_edits(path: str, text: str, output: str) -> list[TextEdit]:
@@ -229,16 +241,13 @@ class LspLanguage:
                 self._session.close(document.path)
 
     def restart(self) -> None:
-        """Stops the session and starts a new one with the chosen server, reopening the documents."""
-        if self._session is None:
-            return
+        """Stops the running session, if any, and starts the chosen server for the open documents."""
         old, self._session = self._session, None
-        old.stop()
+        if old is not None:
+            old.stop()
         self._missing_reported = False
         self._core.facts.clear(self._spec.source)
-        if not self._open:
-            return
-        session = self._ensure_session()
+        session = self._ensure_session() if self._open else None
         if session is None:
             return
         for document in list(self._open.values()):

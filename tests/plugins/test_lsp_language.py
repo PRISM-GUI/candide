@@ -3,6 +3,7 @@ import time
 
 import pytest
 
+from candide.core import server_choice
 from candide.core.code_model import CodeModel, TextEdit
 from candide.core.commands import Commands
 from candide.core.core import Core
@@ -200,6 +201,99 @@ def _wait_for_line(tmp_path, prefix: str, timeout: float = 30.0) -> bool:
             return True
         time.sleep(0.05)
     return False
+
+
+@pytest.mark.timeout(90)
+def test_choosing_a_server_starts_it_when_the_first_one_was_missing(tmp_path):
+    missing = Server("missing", ["no-such-server-xyz"])
+    fake = Language(
+        "fake", ["*.fake"], "", servers=[missing, _fake_server(tmp_path, "second")]
+    )
+    core = _core(tmp_path, Languages([fake]))
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+
+        choose_server(core, "fake", "second")
+
+        assert _wait_for_line(tmp_path, "second opened")
+    finally:
+        plugin.stop()
+
+
+@pytest.mark.timeout(90)
+def test_a_server_that_is_not_installed_is_refused_and_the_session_kept(tmp_path):
+    ghost = Server("ghost", ["no-such-server-xyz"])
+    fake = Language(
+        "fake", ["*.fake"], "", servers=[_fake_server(tmp_path, "first"), ghost]
+    )
+    core = _core(tmp_path, Languages([fake]))
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+        assert _wait_for_line(tmp_path, "first opened")
+        session = plugin._session
+
+        with pytest.raises(ValueError, match="ghost is not installed"):
+            choose_server(core, "fake", "ghost")
+
+        assert plugin._session is session
+        assert server_choice.chosen(fake).name == "first"
+    finally:
+        plugin.stop()
+
+
+@pytest.mark.timeout(90)
+def test_choosing_the_server_in_use_keeps_the_session_and_says_so(tmp_path):
+    fake = Language(
+        "fake",
+        ["*.fake"],
+        "",
+        servers=[_fake_server(tmp_path, "first"), _fake_server(tmp_path, "second")],
+    )
+    core = _core(tmp_path, Languages([fake]))
+    statuses = []
+    core.set_status = statuses.append
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+        assert _wait_for_line(tmp_path, "first opened")
+        session = plugin._session
+
+        choose_server(core, "fake", "first")
+
+        assert plugin._session is session
+        assert statuses[-1] == "Fake: first is already in use"
+    finally:
+        plugin.stop()
+
+
+@pytest.mark.timeout(90)
+def test_a_switch_names_the_new_server_in_the_status(tmp_path):
+    fake = Language(
+        "fake",
+        ["*.fake"],
+        "",
+        servers=[_fake_server(tmp_path, "first"), _fake_server(tmp_path, "second")],
+    )
+    core = _core(tmp_path, Languages([fake]))
+    statuses = []
+    core.set_status = statuses.append
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+        assert _wait_for_line(tmp_path, "first opened")
+
+        choose_server(core, "fake", "second")
+
+        assert _wait_for_line(tmp_path, "second opened")
+        assert statuses[-1] == "Fake: second"
+    finally:
+        plugin.stop()
 
 
 @pytest.mark.timeout(90)

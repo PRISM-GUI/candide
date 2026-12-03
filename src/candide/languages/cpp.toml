@@ -1,4 +1,5 @@
 name = "cpp"
+display = "C++"
 patterns = ["*.c", "*.cc", "*.cpp", "*.cxx", "*.h", "*.hh", "*.hpp"]
 highlight = "cpp"
 

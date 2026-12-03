@@ -228,8 +228,9 @@ def test_extra_paths_reach_only_the_servers_that_read_them(tmp_path):
     assert _settings(core, None, servers["ty"]) == {}
 
 
-def test_the_choose_command_saves_the_server_and_lists_as_runnable(core):
+def test_the_choose_command_saves_the_server_and_lists_as_runnable(core, monkeypatch):
     core, _teardown = core
+    monkeypatch.setattr(server_choice, "installed", lambda server: True)
 
     core.commands.run("language.choose_server", language="python", server="ty")
 

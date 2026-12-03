@@ -18,7 +18,12 @@ class Language:
     name: str
     patterns: list[str]
     highlight: str
+    display: str = ""
     servers: list[Server] = field(default_factory=list)  # the first one is the default
+
+    @property
+    def display_name(self) -> str:
+        return self.display or self.name.capitalize()
 
 
 def _load(path: pathlib.Path) -> Language:

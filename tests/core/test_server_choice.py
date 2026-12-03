@@ -62,6 +62,20 @@ def test_the_command_is_resolved_next_to_the_interpreter_when_not_on_the_path():
     assert command[1:] == ["--flag"]
 
 
+def test_a_name_that_is_not_a_bare_toml_key_keeps_the_other_choices():
+    cpp = Language(
+        "c++",
+        ["*.cc"],
+        "",
+        servers=[Server("a", [sys.executable]), Server("b", [sys.executable])],
+    )
+    server_choice.choose(cpp, "b")
+    server_choice.choose(_python(), "ty")
+
+    assert server_choice.chosen(cpp).name == "b"
+    assert server_choice.chosen(_python()).name == "ty"
+
+
 def test_choices_mark_the_current_server_and_the_missing_ones():
     ruby = Language(
         "ruby",

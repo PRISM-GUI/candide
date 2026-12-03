@@ -33,9 +33,15 @@ def chosen(language: Language) -> Server:
     )
 
 
-def choose(language: Language, name: str) -> None:
-    if name not in {server.name for server in language.servers}:
+def named(language: Language, name: str) -> Server:
+    server = next((server for server in language.servers if server.name == name), None)
+    if server is None:
         raise ValueError(f"{language.name} has no language server {name!r}")
+    return server
+
+
+def choose(language: Language, name: str) -> None:
+    named(language, name)
     _write({**_saved(), language.name: name})
 
 
@@ -44,7 +50,9 @@ def _write(values: dict) -> None:
     file.parent.mkdir(parents=True, exist_ok=True)
     temporary = file.with_name(file.name + ".tmp")
     temporary.write_text(
-        "".join(f"{key} = {json.dumps(value)}\n" for key, value in values.items()),
+        "".join(
+            f"{json.dumps(key)} = {json.dumps(value)}\n" for key, value in values.items()
+        ),
         encoding="utf-8",
     )
     try:

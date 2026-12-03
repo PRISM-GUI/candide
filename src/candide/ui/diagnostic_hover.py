@@ -40,7 +40,7 @@ def hover_text(
     warnings = [_warning_line(row) for row in covering]
     if not warnings:
         return server_hover
-    head = "\n".join(warnings)
+    head = "\n\n".join(warnings)
     return head if server_hover is None else f"{head}\n\n---\n\n{server_hover}"
 
 
