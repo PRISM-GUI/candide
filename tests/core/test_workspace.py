@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from candide.core.workspace import BuildFolder, Workspace, project_python
+from candide.core.workspace import BuildFolder, Workspace, is_library, project_python
 
 
 def test_files_skip_vcs_caches_and_build_folders(tmp_path: pathlib.Path):
@@ -254,3 +254,19 @@ def test_a_virtualenv_without_its_python_is_skipped(tmp_path: pathlib.Path):
     python = _venv(tmp_path, "other")
 
     assert project_python(tmp_path) == python
+
+
+def test_a_library_file_is_outside_the_root_or_in_a_virtualenv_or_in_site_packages(tmp_path: pathlib.Path):
+    root = tmp_path / "project"
+    (root / "env" / "lib").mkdir(parents=True)
+    (root / "env" / "pyvenv.cfg").write_text("")
+    (root / "src").mkdir()
+    (root / "vendor" / "site-packages").mkdir(parents=True)
+    outside = tmp_path / "os.py"
+
+    assert is_library(root, str(outside))
+    assert is_library(root, "env/lib/api.py")
+    assert is_library(root, str(root / "env" / "lib" / "api.py"))
+    assert is_library(root, "vendor/site-packages/api.py")
+    assert not is_library(root, "src/main.py")
+    assert not is_library(root, str(root / "src" / "main.py"))

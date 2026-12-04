@@ -29,8 +29,8 @@ def _gdb_has_dap() -> bool:
     if gdb is None:
         return False
     first = subprocess.run([gdb, "--version"], capture_output=True, text=True, check=False).stdout
-    version = re.search(r"(\d+)\.\d+", first.splitlines()[0] if first else "")
-    return version is not None and int(version.group(1)) >= 14
+    versions = re.findall(r"(\d+)\.\d+", first.splitlines()[0] if first else "")
+    return bool(versions) and int(versions[-1]) >= 14  # "GNU gdb (GDB for Arm 2.0) 14.1": the last
 
 
 _AVAILABLE = {

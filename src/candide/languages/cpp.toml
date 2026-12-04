@@ -11,7 +11,8 @@ install = "clangd"
 [[debuggers]]
 name = "lldb-dap"
 command = ["lldb-dap"]
-# disableASLR off: lldb asks personality(2) for it, which a container's seccomp refuses, and the launch fails
+# simplify: disableASLR off for every user, because a container's seccomp refuses the personality(2)
+# lldb asks for it with and the launch fails. Upgrade: retry without it when the refusal says "personality".
 launch = { request = "launch", program = "{exe}", cwd = "{build}", disableASLR = false }
 
 [[debuggers]]

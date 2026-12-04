@@ -21,6 +21,7 @@ from candide.core.edits import apply_edits, changed_span
 from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
 from candide.core.syntax_download import DownloadError, default_folder, download
+from candide.core.workspace import is_library
 from candide.ui import breakpoint_marks
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
 from candide.ui.build_log import BuildLog
@@ -115,7 +116,11 @@ def highlight_of(core: Core, path: str) -> str:
 
 
 def _tab_title(key: str, library: set[str]) -> str:
-    return tab_title(key) + (" (read-only)" if key in library else "")
+    if key not in library:
+        return tab_title(key)
+    path = pathlib.PurePath(key)
+    name = f"{path.parent.name}/{path.name}" if path.name == "__init__.py" else path.name
+    return f"{name} (read-only)"
 
 
 def _has_definitions(folder: pathlib.Path) -> bool:
@@ -780,7 +785,10 @@ class _Window(prism.Model):
             self.core.breakpoints.toggle(*here)
 
     def _caret_line(self) -> tuple[str, int] | None:
-        """Any thread: `_current_line`, read on the logic thread that owns the editors."""
+        """Any thread: `_current_line`, read on the logic thread that owns the editors.
+
+        simplify: a closed window never drains the post, so a foreign caller waits out the 30 s;
+        and before the first drain the editors are read from the caller's thread."""
         if self._logic_thread in (None, threading.get_ident()):
             return self._current_line()
         answer: concurrent.futures.Future = concurrent.futures.Future()
@@ -1112,6 +1120,8 @@ class _Window(prism.Model):
         if self._path is None:
             self.status.value = "Open a file first"
             return
+        if self._refuse_library("run"):
+            return
         self._run_command("run.file", worker=self._builder, path=self._path)
 
     def _show_run_targets(self) -> None:
@@ -1140,9 +1150,18 @@ class _Window(prism.Model):
         elif label == "Toggle Breakpoint":
             self._toggle_breakpoint()
 
+    def _refuse_library(self, verb: str) -> bool:
+        """True, saying so, when the shown tab is a library file."""
+        if self._path not in self._library:
+            return False
+        self.status.value = f"{pathlib.PurePath(self._path).name} is a library file: it is not {verb}"
+        return True
+
     def _debug_file(self) -> None:
         if self._path is None:
             self.status.value = "Open a file first"
+            return
+        if self._refuse_library("debugged"):
             return
         path = self._path
         self._start_debugging(
@@ -1182,10 +1201,14 @@ class _Window(prism.Model):
         there (a short Python run), so it is made on the installer's thread."""
         asked = self._installer.submit(debug_adapters.choices, language)
         asked.add_done_callback(
-            lambda done: self._post(
-                lambda: self._offer_choices(language, dict(done.result()), retry)
-            )
+            lambda done: self._post(lambda: self._offer_made(language, done, retry))
         )
+
+    def _offer_made(self, language, done, retry) -> None:
+        if done.exception() is not None:
+            self.status.value = f"No debugger list: {done.exception()}"
+            return
+        self._offer_choices(language, dict(done.result()), retry)
 
     def _offer_choices(self, language, rows: dict[str, str], retry) -> None:
         self._choose(
@@ -1208,22 +1231,30 @@ class _Window(prism.Model):
     def _apply_debug(self, state) -> None:
         same_stop = state.status == "paused" and state.stop == self._shown_stop
         chosen = self.debug_frames.selected if same_stop else None
+        still_shown = same_stop and self._paused_path is not None
         self._frames = state.frames
         self.debug_frames.replace_all([frame_label(frame) for frame in state.frames])
         if state.status == "paused" and state.frames:
             self._shown_stop = state.stop
-            self._select_frame(chosen if chosen is not None and chosen < len(state.frames) else 0)
+            index = chosen if chosen is not None and chosen < len(state.frames) else 0
+            if still_shown:
+                self._mark_frame(index)
+            else:
+                self._select_frame(index)
         else:
             self._clear_paused()
             self.debug_vars_source.show(None)
         self.status.value = state.text  # last: opening the file would show its name
 
-    def _select_frame(self, index: int) -> None:
+    def _mark_frame(self, index: int) -> None:
         self._selecting = True
         try:
             self.debug_frames.selected = index
         finally:
             self._selecting = False
+
+    def _select_frame(self, index: int) -> None:
+        self._mark_frame(index)
         self._show_frame(self._frames[index])
 
     def _frame_chosen(self, index) -> None:
@@ -1844,16 +1875,13 @@ class _Window(prism.Model):
         return _tab_title(key, self._library)
 
     def _is_library(self, path: str) -> bool:
-        candidate = pathlib.Path(path)
-        return candidate.is_absolute() and not candidate.resolve().is_relative_to(
-            self.core.workspace.root
-        )
+        return is_library(self.core.workspace.root, path)
 
     def _open_library(self, path: str) -> None:
         """A file outside the workspace (a debugged frame's library): a read-only tab, kept
         out of the documents the project and its language servers share."""
         try:
-            text = pathlib.Path(path).read_text(encoding="utf-8")
+            text = (self.core.workspace.root / path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             self.status.value = f"{path} cannot be shown: {error}"
             return

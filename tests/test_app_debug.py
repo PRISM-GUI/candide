@@ -417,6 +417,108 @@ def test_a_library_document_is_not_a_project_file(long_project, library):
         window.close()
 
 
+@pytest.fixture
+def venv_library(long_project, monkeypatch):
+    folder = long_project / ".venv" / "lib" / "pkg"
+    folder.mkdir(parents=True)
+    (long_project / ".venv" / "pyvenv.cfg").write_text("", encoding="utf-8")
+    path = folder / "api.py"
+    path.write_text("x = 1\ny = 2\nz = 3\n", encoding="utf-8")
+    monkeypatch.setenv("FAKE_DAP_SOURCE", str(path))
+    return "/".join((".venv", "lib", "pkg", "api.py"))
+
+
+def test_a_frame_in_a_virtualenv_of_the_workspace_opens_read_only_too(long_project, venv_library):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            app.wait_until(lambda: venv_library in window._documents, 10)
+            app.wait_until(lambda: window._documents[venv_library].paused_line() is not None, 5)
+
+            assert venv_library in window._library
+            assert window._tab_title(venv_library) == "api.py (read-only)"
+            assert window.core.documents.get(venv_library) is None
+            window._save()
+            assert window._modified == set()
+    finally:
+        window.close()
+
+
+def test_running_or_debugging_a_library_tab_is_refused(long_project, library):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _in_library(window, app, library)
+            stop = window.core.debugger.state
+
+            window._run_file()
+            assert window.status.value == "lib.py is a library file: it is not run"
+            window._debug_file()
+            assert window.status.value == "lib.py is a library file: it is not debugged"
+            assert window.core.debugger.state is stop
+    finally:
+        window.close()
+
+
+def test_a_refused_step_keeps_the_frame_the_user_chose(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_REFUSE", "next")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            window.debug_frames.selected = 1
+            app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
+            shown = []
+            original = window._show_frame
+            window._show_frame = lambda frame: (shown.append(frame.id), original(frame))[1]
+
+            window.core.commands.run("debug.step_over")
+
+            app.wait_until(lambda: window.status.value == "Step over failed: refused", 10)
+            app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
+            assert window.debug_frames.selected == 1
+            assert 1000 not in shown
+    finally:
+        window.close()
+
+
+def test_a_message_while_paused_does_not_open_the_frame_again(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_REFUSE", "setBreakpoints")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            shown = []
+            original = window._show_frame
+            window._show_frame = lambda frame: (shown.append(frame.id), original(frame))[1]
+
+            window.core.breakpoints.toggle("long.py", 5)
+
+            app.wait_until(lambda: window.status.value.startswith("Breakpoints of long.py refused"), 5)
+            assert shown == []
+    finally:
+        window.close()
+
+
+def test_an_install_pick_list_that_cannot_be_made_says_so(tmp_path, monkeypatch):
+    def broken(language):
+        raise OSError("no python")
+
+    monkeypatch.setattr(debug_adapters, "choices", broken)
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._offer_install(core.languages.get("cpp"), lambda: None)
+
+            app.wait_until(lambda: "no python" in window.status.value, 5)
+    finally:
+        window.close()
+
+
 class _Probe:
     """Stands in for the view builder: records how the editor is built."""
 

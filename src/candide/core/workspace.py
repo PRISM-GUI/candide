@@ -12,6 +12,20 @@ import watchfiles
 _LOGGER = logging.getLogger(__name__)
 _SKIPPED = {".git", "__pycache__", ".venv", ".candide"}
 _VENV_PYTHONS = ("bin/python", "Scripts/python.exe")
+_PACKAGE_FOLDERS = {"site-packages", "dist-packages"}
+
+
+def is_library(root: pathlib.Path, path: str) -> bool:
+    """Whether `path` (relative to `root`, or absolute) is somebody else's code: outside the
+    root, in a virtualenv folder (found by its pyvenv.cfg) or in a site-packages folder."""
+    try:
+        relative = (root / path).resolve().relative_to(root)
+    except ValueError:
+        return True
+    if _PACKAGE_FOLDERS & set(relative.parts):
+        return True
+    folders = (root.joinpath(*relative.parts[:depth]) for depth in range(1, len(relative.parts)))
+    return any((folder / "pyvenv.cfg").is_file() for folder in folders)
 
 
 def project_python(root: pathlib.Path) -> pathlib.Path:
