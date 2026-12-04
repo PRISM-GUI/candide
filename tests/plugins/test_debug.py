@@ -1,0 +1,303 @@
+import dataclasses
+import json
+import os
+import pathlib
+import sys
+import threading
+import time
+
+import pytest
+
+from candide.core.core import open_workspace
+from candide.core.languages import Debugger
+from candide.core.workspace import BuildFolder
+from candide.plugins.meson_jobs import RunResult
+from candide.plugins.meson_model import MesonModel, Target
+from candide.ui.build_log import BuildLog
+
+FAKE = str(pathlib.Path(__file__).parent.parent / "dap" / "fake_adapter.py")
+_opened = []
+
+
+@pytest.fixture(autouse=True)
+def _close_cores():
+    yield
+    while _opened:
+        core = _opened.pop()
+        if "debug.stop" in {info.name for info in core.commands.list()}:
+            core.commands.run("debug.stop")
+        core.close()
+
+
+@pytest.fixture
+def log(tmp_path, monkeypatch):
+    path = tmp_path / "dap.log"
+    monkeypatch.setenv("FAKE_DAP_LOG", str(path))
+    return lambda: [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def _core(root, language="python", launch=None):
+    core = open_workspace(root)
+    _opened.append(core)
+    fake = Debugger(
+        "fake",
+        [sys.executable, FAKE],
+        launch or {"request": "launch", "program": "{path}", "cwd": "{root}", "python": "{project_python}"},
+    )
+    languages = core.languages._languages
+    for index, each in enumerate(languages):
+        if each.name == language:
+            languages[index] = dataclasses.replace(each, debuggers=[fake])
+    return core
+
+
+def _wait(condition, seconds=10.0):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        time.sleep(0.01)
+    raise AssertionError("timed out")
+
+
+def _status(core):
+    return core.debugger.state.status
+
+
+def _paused(core):
+    _wait(lambda: _status(core) == "paused")
+
+
+def _debug(core, tmp_path, **launch):
+    (tmp_path / "a.py").write_text("one = 1\ntwo = 2\n", encoding="utf-8")
+    core.breakpoints.toggle("a.py", 1)
+    assert core.commands.run("debug.file", path="a.py") is None
+    _paused(core)
+
+
+def test_debug_file_launches_the_file_and_stops_at_its_breakpoint(tmp_path, log):
+    core = _core(tmp_path)
+
+    _debug(core, tmp_path)
+
+    assert core.debugger.state.text == "Paused at a.py:2 (breakpoint)"
+    launch = next(each["arguments"] for each in log() if each["command"] == "launch")
+    assert launch == {"program": str(core.workspace.root / "a.py"), "cwd": str(core.workspace.root), "python": sys.executable}
+
+
+def test_the_program_output_shows_in_the_run_panel_from_start_to_end(tmp_path, log):
+    core = _core(tmp_path)
+    events = []
+    core.output.observe(events.append)
+    _debug(core, tmp_path)
+
+    core.commands.run("debug.continue")
+    _wait(lambda: _status(core) == "ended")
+
+    shown = BuildLog()
+    for event in events:
+        shown.apply(event)
+    assert {event.channel for event in events} == {"run"}
+    assert shown.lines == ["$ Debugging a.py", "hello", "Debug ended (code 0)"]
+
+
+def test_stepping_commands_move_to_the_next_stop(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    for command, line in (("debug.step_over", 3), ("debug.step_into", 4), ("debug.step_out", 5)):
+        assert core.commands.run(command) is None
+        _wait(lambda: core.debugger.state.text.startswith(f"Paused at a.py:{line}"))
+
+
+def test_pause_then_a_stop_shows_where_the_program_is(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert core.commands.run("debug.pause") is None
+
+    _wait(lambda: core.debugger.state.text.endswith("(pause)"))
+
+
+def test_a_command_that_needs_a_stop_says_so_when_there_is_none(tmp_path, log):
+    core = _core(tmp_path)
+
+    assert core.commands.run("debug.continue") == "Not paused"
+    assert core.commands.run("debug.step_over") == "Not paused"
+    assert core.commands.run("debug.pause") == "Nothing is debugged"
+
+
+def test_stop_ends_the_session_and_says_so(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert core.commands.run("debug.stop") == "stopped"
+
+    assert core.debugger.state.text == "Debug stopped"
+    assert core.commands.run("debug.stop") == "Nothing is running"
+
+
+def test_a_breakpoint_toggled_during_the_session_reaches_the_adapter(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    before = [each["command"] for each in log()].count("setBreakpoints")
+
+    core.breakpoints.toggle("a.py", 7)
+
+    _wait(lambda: [each["command"] for each in log()].count("setBreakpoints") == before + 1)
+    last = [each["arguments"] for each in log() if each["command"] == "setBreakpoints"][-1]
+    assert last["breakpoints"] == [{"line": 2}, {"line": 8}]
+
+
+def test_a_new_debug_session_ends_the_one_before_it(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    states = []
+    core.debugger.observe(states.append)
+
+    core.commands.run("debug.file", path="a.py")
+
+    _wait(lambda: [state.status for state in states][-1:] == ["paused"])
+    assert [state.text for state in states][0] == "Debug stopped"
+
+
+def test_the_variables_of_the_stopped_frame_come_from_the_session(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    frame = core.debugger.state.frames[0]
+
+    [scope] = core.debugger.scopes(frame.id).result(10)
+    names = [variable.name for variable in core.debugger.variables(scope.ref).result(10)]
+
+    assert names == ["x", "point"]
+
+
+def test_the_build_folders_python_paths_reach_the_program_as_its_environment(tmp_path, log, monkeypatch):
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    core = _core(tmp_path)
+    paths = [tmp_path / "builddir" / "bindings"]
+    core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", None, paths))
+
+    _debug(core, tmp_path)
+
+    launch = next(each["arguments"] for each in log() if each["command"] == "launch")
+    assert launch["env"] == {"PYTHONPATH": str(paths[0])}
+
+
+def test_a_file_of_a_language_with_no_debugger_says_so(tmp_path, log):
+    (tmp_path / "notes.txt").write_text("hi\n", encoding="utf-8")
+    core = _core(tmp_path)
+
+    assert core.commands.run("debug.file", path="notes.txt") == "No way to debug .txt files"
+
+
+def test_a_debugger_that_is_not_installed_says_so(tmp_path, log):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = _core(tmp_path)
+    languages = core.languages._languages
+    missing = Debugger("ghost", ["no-such-adapter-anywhere"], {})
+    index = next(i for i, each in enumerate(languages) if each.name == "python")
+    languages[index] = dataclasses.replace(languages[index], debuggers=[missing])
+
+    assert core.commands.run("debug.file", path="a.py") == "No debugger for Python is installed"
+
+
+def test_a_cpp_file_cannot_be_debugged_directly_only_through_its_target(tmp_path, log):
+    (tmp_path / "main.cpp").write_text("int main() {}\n", encoding="utf-8")
+    core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
+
+    assert core.commands.run("debug.file", path="main.cpp") == "C++ files are debugged through a target"
+
+
+def _meson(core, build, exit_code=0, calls=None):
+    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+
+    def build_target(target):
+        calls.append(target)
+        return RunResult(f"meson compile {target}", exit_code, False, 0.1)
+
+    core.commands.command("meson.model")(lambda: model)
+    core.commands.command("meson.build_target")(build_target)
+
+
+def test_debug_target_builds_it_then_debugs_its_executable_in_the_build_folder(tmp_path, log):
+    build = tmp_path / "builddir"
+    build.mkdir()
+    (build / "hello").write_text("", encoding="utf-8")
+    core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
+    calls = []
+    _meson(core, build, calls=calls)
+
+    assert core.commands.run("debug.target", target="hello") is None
+    _paused(core)
+
+    assert calls == ["hello"]
+    launch = next(each["arguments"] for each in log() if each["command"] == "launch")
+    assert launch == {"program": str(build / "hello"), "cwd": str(build)}
+
+
+def test_a_failed_build_does_not_start_the_debugger(tmp_path, log):
+    build = tmp_path / "builddir"
+    build.mkdir()
+    core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
+    _meson(core, build, exit_code=1, calls=[])
+
+    assert core.commands.run("debug.target", target="hello") == "Not started: failed (0.1 s)"
+    assert _status(core) == "idle"
+
+
+def test_stop_during_the_build_of_a_target_cancels_it(tmp_path, log):
+    build = tmp_path / "builddir"
+    build.mkdir()
+    core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
+    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+    building, cancelled = threading.Event(), threading.Event()
+
+    def build_target(target):
+        building.set()
+        cancelled.wait(10)
+        return RunResult("meson compile", 0, False, 0.1)
+
+    core.commands.command("meson.model")(lambda: model)
+    core.commands.command("meson.build_target")(build_target)
+    core.commands.command("meson.cancel")(cancelled.set)
+    results = []
+    worker = threading.Thread(target=lambda: results.append(core.commands.run("debug.target", target="hello")))
+    worker.start()
+    assert building.wait(10)
+
+    assert core.commands.run("debug.stop") == "stopped"
+    worker.join(10)
+
+    assert results == ["stopped"]
+    assert _status(core) == "idle"
+
+
+def test_a_debug_session_ends_a_program_the_run_panel_is_running(tmp_path, log):
+    (tmp_path / "sleep.py").write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+    core = _core(tmp_path)
+    events = []
+    core.output.observe(events.append)
+    started = threading.Event()
+    core.output.observe(lambda event: started.set() if event.kind == "start" else None)
+    worker = threading.Thread(target=core.commands.run, args=("run.file",), kwargs={"path": "sleep.py"})
+    worker.start()
+    assert started.wait(10)
+
+    _debug(core, tmp_path)
+    worker.join(10)
+
+    assert not worker.is_alive()
+    assert [event.summary for event in events if event.kind == "finish"] == ["stopped"]
+
+
+def test_installing_a_debugger_installs_its_pip_project(tmp_path, monkeypatch):
+    installed = []
+    monkeypatch.setattr("candide.core.tools.install", installed.append)
+    core = open_workspace(tmp_path)
+    _opened.append(core)
+
+    result = core.commands.run("debug.install_adapter", language="python", adapter="debugpy")
+
+    assert installed == ["debugpy"]
+    assert result == "debugpy installed"

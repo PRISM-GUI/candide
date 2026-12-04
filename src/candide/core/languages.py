@@ -15,12 +15,25 @@ class Server:
 
 
 @dataclass(frozen=True)
+class Debugger:
+    """A Debug Adapter Protocol adapter. `{python}` in the command is a Python that has the
+    adapter's module; the launch arguments take "{path}", "{root}", "{exe}", "{build}" and
+    "{project_python}" (see candide.core.debug_adapters)."""
+
+    name: str
+    command: list[str]
+    launch: dict
+    install: str | None = None  # a bare pip project name (also its module) that installs the adapter
+
+
+@dataclass(frozen=True)
 class Language:
     name: str
     patterns: list[str]
     highlight: str
     display: str = ""
     servers: list[Server] = field(default_factory=list)  # the first one is the default
+    debuggers: list[Debugger] = field(default_factory=list)  # the first one found is used
     # The command that runs a file, "{python}" and "{path}" filled in; empty: none to run.
     run: list[str] = field(default_factory=list)
 
@@ -32,7 +45,8 @@ class Language:
 def _load(path: pathlib.Path) -> Language:
     data = tomllib.loads(path.read_text())
     servers = [Server(**entry) for entry in data.pop("servers", [])]
-    return Language(**data, servers=servers)
+    debuggers = [Debugger(**entry) for entry in data.pop("debuggers", [])]
+    return Language(**data, servers=servers, debuggers=debuggers)
 
 
 class Languages:

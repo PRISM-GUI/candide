@@ -1,0 +1,112 @@
+import pathlib
+import sys
+
+import pytest
+
+from candide.core import debug_adapters, tools
+from candide.core.languages import Debugger, Languages
+
+
+@pytest.fixture
+def languages():
+    return Languages.load_builtin()
+
+
+def test_python_debugs_with_debugpy_installed_on_demand(languages):
+    [debugpy] = languages.get("python").debuggers
+
+    assert debugpy.name == "debugpy"
+    assert debugpy.command == ["{python}", "-m", "debugpy.adapter"]
+    assert debugpy.install == "debugpy"
+    assert debugpy.launch["program"] == "{path}"
+    assert debugpy.launch["python"] == "{project_python}"
+    assert debugpy.launch["justMyCode"] is True
+    assert debugpy.launch["console"] == "internalConsole"
+
+
+def test_cpp_tries_lldb_dap_then_gdb(languages):
+    names = [debugger.name for debugger in languages.get("cpp").debuggers]
+    gdb = languages.get("cpp").debuggers[1]
+
+    assert names == ["lldb-dap", "gdb"]
+    assert gdb.command == ["gdb", "--interpreter=dap"]
+    assert gdb.launch == {"request": "launch", "program": "{exe}", "cwd": "{build}"}
+    assert gdb.install is None
+
+
+def test_a_launch_has_its_placeholders_filled_all_the_way_down():
+    launch = {"program": "{exe}", "args": ["--in", "{root}/x"], "nested": {"cwd": "{build}"}, "flag": True}
+
+    filled = debug_adapters.fill(launch, {"exe": "/b/app", "root": "/r", "build": "/b"})
+
+    assert filled == {"program": "/b/app", "args": ["--in", "/r/x"], "nested": {"cwd": "/b"}, "flag": True}
+
+
+def test_a_launch_needing_what_the_context_lacks_is_refused():
+    with pytest.raises(KeyError, match="exe"):
+        debug_adapters.fill({"program": "{exe}"}, {"path": "a.py"})
+
+
+def test_a_program_adapter_is_found_on_the_path(monkeypatch):
+    gdb = Debugger("gdb", ["gdb", "--interpreter=dap"], {})
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+
+    assert debug_adapters.resolve(gdb) == ["/usr/bin/gdb", "--interpreter=dap"]
+
+
+def test_a_missing_program_adapter_resolves_to_nothing(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+
+    assert debug_adapters.resolve(Debugger("gdb", ["gdb"], {})) is None
+
+
+def test_a_python_adapter_runs_in_the_tools_environment_when_the_module_is_there(monkeypatch, tmp_path):
+    debugpy = Debugger("debugpy", ["{python}", "-m", "debugpy.adapter"], {}, install="debugpy")
+    tools_python = tools.executable("python")
+    tools_python.parent.mkdir(parents=True)
+    tools_python.touch()
+    monkeypatch.setattr(debug_adapters, "_imports", lambda python, module: True)
+
+    assert debug_adapters.resolve(debugpy) == [str(tools_python), "-m", "debugpy.adapter"]
+
+
+def test_a_python_adapter_falls_back_to_the_running_python_that_has_the_module(monkeypatch):
+    debugpy = Debugger("debugpy", ["{python}", "-m", "debugpy.adapter"], {}, install="debugpy")
+    monkeypatch.setattr(debug_adapters, "_imports", lambda python, module: python == sys.executable)
+
+    assert debug_adapters.resolve(debugpy) == [sys.executable, "-m", "debugpy.adapter"]
+
+
+def test_a_python_adapter_with_the_module_nowhere_resolves_to_nothing(monkeypatch):
+    debugpy = Debugger("debugpy", ["{python}", "-m", "debugpy.adapter"], {}, install="debugpy")
+    monkeypatch.setattr(debug_adapters, "_imports", lambda python, module: False)
+
+    assert debug_adapters.resolve(debugpy) is None
+
+
+def test_the_pick_list_says_which_debuggers_are_missing_and_installable(languages, monkeypatch):
+    monkeypatch.setattr(debug_adapters, "_imports", lambda python, module: False)
+
+    assert debug_adapters.choices(languages.get("python")) == [("debugpy (not installed: install)", "debugpy")]
+
+
+def test_the_first_debugger_that_is_there_is_the_one_used(languages, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/gdb" if name == "gdb" else None)
+
+    chosen = debug_adapters.first_available(languages.get("cpp"))
+
+    assert chosen is not None and chosen.name == "gdb"
+
+
+def test_with_no_debugger_there_is_none_to_use(languages, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+
+    assert debug_adapters.first_available(languages.get("cpp")) is None
+
+
+def test_installing_a_debugger_installs_its_pip_project_into_the_tools_environment(languages):
+    installed = []
+
+    debug_adapters.install(languages.get("python").debuggers[0], installer=installed.append)
+
+    assert installed == ["debugpy"]

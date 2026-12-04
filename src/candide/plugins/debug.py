@@ -1,0 +1,180 @@
+"""Debugging a program into the Debug panel: the current file through its language's debug
+adapter, or an executable target once its build succeeds. One session at a time; its program's
+output goes to the Run panel."""
+
+import sys
+
+from candide.core import debug_adapters
+from candide.core.core import Core
+from candide.core.debugger import DebugState
+from candide.core.languages import Debugger, Language
+from candide.dap.session import DebugSession
+from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env
+
+
+class DebugPlugin:
+    def __init__(self, core: Core):
+        self._core = core
+        self._session: DebugSession | None = None
+        self._building = False  # a target's build is running, and so Stop has it to cancel
+        self._stopped = False  # Stop came while a target was building: it must not start
+        for name, function, mutating in (
+            ("debug.file", self.file, True),
+            ("debug.target", self.target, True),
+            ("debug.continue", self.resume, True),
+            ("debug.step_over", self.step_over, True),
+            ("debug.step_into", self.step_into, True),
+            ("debug.step_out", self.step_out, True),
+            ("debug.pause", self.pause, True),
+            ("debug.stop", self.stop, False),
+            ("debug.toggle_breakpoint", self.toggle_breakpoint, True),
+            ("debug.install_adapter", self.install_adapter, True),
+        ):
+            core.commands.command(name, mutating=mutating)(function)
+        core.breakpoints.observe(self._breakpoints_changed)
+
+    def file(self, path: str) -> str | None:
+        """Debug a file with its language's debug adapter, from the project's root."""
+        language = self._core.languages.for_path(path)
+        if language is None or not language.debuggers:
+            return f"No way to debug {kind_of(path, language)} files"
+        adapter = debug_adapters.first_available(language)
+        if adapter is None:
+            return f"No debugger for {language.display_name} is installed"
+        root = self._core.workspace.root
+        context = {"path": str(root / path), "root": str(root), "project_python": sys.executable}
+        try:
+            launch = debug_adapters.fill(adapter.launch, context)
+        except KeyError:
+            return f"{language.display_name} files are debugged through a target"
+        env = python_env(self._core)
+        return self._begin(adapter, launch if not env else {**launch, "env": env}, root, f"Debugging {path}")
+
+    def target(self, target: str) -> str | None:
+        """Build an executable target of the active build folder, then debug it there."""
+        if "meson.model" not in {info.name for info in self._core.commands.list()}:
+            return "Not a Meson project"
+        model = self._core.commands.run("meson.model")
+        if model is None:
+            return "No Meson build folder: set one up first"
+        executable = executable_path(model, target)
+        if executable is None:
+            return f"{target} is not an executable target"
+        language = self._core.languages.get("cpp")
+        adapter = debug_adapters.first_available(language) if language else None
+        if adapter is None:
+            return "No debugger for C++ is installed"
+        if (failure := self._built(target)) is not None:
+            return failure
+        context = {"exe": str(executable), "build": str(model.folder), "root": str(self._core.workspace.root)}
+        launch = debug_adapters.fill(adapter.launch, context)
+        return self._begin(adapter, launch, model.folder, f"Debugging {target}")
+
+    def resume(self) -> str | None:
+        return self._moved(lambda session: session.resume())
+
+    def step_over(self) -> str | None:
+        return self._moved(lambda session: session.step_over())
+
+    def step_into(self) -> str | None:
+        return self._moved(lambda session: session.step_into())
+
+    def step_out(self) -> str | None:
+        return self._moved(lambda session: session.step_out())
+
+    def pause(self) -> str | None:
+        session = self._live()
+        return None if session is not None and session.pause() else "Nothing is debugged"
+
+    def stop(self) -> str:
+        """Stop the debugged program, or the build it waits for."""
+        return "stopped" if self.cancel_running() else "Nothing is running"
+
+    def cancel_running(self) -> bool:
+        """Ends the target's build and the session; True when there was either."""
+        building = self._building
+        if building:
+            self._stopped = True
+            self._core.commands.run("meson.cancel")
+        session = self._live()
+        if self._session is not None:
+            self._session.stop()
+        return session is not None or building
+
+    def toggle_breakpoint(self, path: str, line: int) -> str:
+        """Toggle a breakpoint on a line (0-based) of a file."""
+        return "set" if self._core.breakpoints.toggle(path, line) else "cleared"
+
+    def install_adapter(self, language: str, adapter: str) -> str:
+        """Install a debug adapter of a language into Candide's tools environment."""
+        debugger = _named(self._core.languages.get(language), adapter)
+        debug_adapters.install(debugger)
+        return f"{adapter} installed"
+
+    def _live(self) -> DebugSession | None:
+        session = self._session
+        return session if session is not None and not session.ended else None
+
+    def _moved(self, move) -> str | None:
+        session = self._live()
+        return None if session is not None and move(session) else "Not paused"
+
+    def _built(self, target: str) -> str | None:
+        """None once the target is built; otherwise why it is not."""
+        self._stopped = False
+        self._building = True
+        try:
+            build = self._core.commands.run("meson.build_target", target=target)
+        finally:
+            self._building = False
+        if self._stopped:
+            return "stopped"
+        if build.exit_code != 0 or build.cancelled:
+            return f"Not started: {build}"
+        return None
+
+    def _begin(self, adapter: Debugger, launch: dict, cwd, title: str) -> None:
+        argv = debug_adapters.resolve(adapter)
+        if self._session is not None:
+            self._session.stop()
+        self._stop_run()
+        run = self._core.output.start(title, channel=RUN_CHANNEL)
+        session = DebugSession(
+            argv,
+            cwd,
+            None,
+            launch,
+            self._core.breakpoints,
+            self._core.workspace.root,
+            lambda state: self._changed(run, session, state),
+            lambda lines: self._core.output.write(run, lines),
+        )
+        self._session = session
+        self._core.debugger.source = session
+        session.start()
+
+    def _stop_run(self) -> None:
+        if "run.stop" in {info.name for info in self._core.commands.list()}:
+            self._core.commands.run("run.stop")
+
+    def _changed(self, run: int, session: DebugSession, state: DebugState) -> None:
+        if state.status == "ended":
+            self._core.output.finish(run, state.text)
+        if session is self._session:
+            self._core.debugger.publish(state)
+
+    def _breakpoints_changed(self, path: str, _lines: list[int]) -> None:
+        session = self._live()
+        if session is not None:
+            session.set_breakpoints(path)
+
+
+def _named(language: Language | None, name: str) -> Debugger:
+    debugger = next((each for each in (language.debuggers if language else []) if each.name == name), None)
+    if debugger is None:
+        raise ValueError(f"no debugger {name!r} for that language")
+    return debugger
+
+
+def activate(core: Core):
+    return DebugPlugin(core).cancel_running

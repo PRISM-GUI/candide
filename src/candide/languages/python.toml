@@ -23,3 +23,9 @@ install = "pyright"
 name = "pylsp"
 command = ["pylsp"]
 install = "python-lsp-server"
+
+[[debuggers]]
+name = "debugpy"
+command = ["{python}", "-m", "debugpy.adapter"]
+install = "debugpy"
+launch = { type = "python", request = "launch", program = "{path}", cwd = "{root}", python = "{project_python}", justMyCode = true, console = "internalConsole" }

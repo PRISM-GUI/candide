@@ -7,3 +7,13 @@ highlight = "cpp"
 name = "clangd"
 command = ["clangd"]
 install = "clangd"
+
+[[debuggers]]
+name = "lldb-dap"
+command = ["lldb-dap"]
+launch = { request = "launch", program = "{exe}", cwd = "{build}" }
+
+[[debuggers]]
+name = "gdb"
+command = ["gdb", "--interpreter=dap"]
+launch = { request = "launch", program = "{exe}", cwd = "{build}" }

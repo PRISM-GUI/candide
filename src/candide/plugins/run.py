@@ -29,7 +29,15 @@ def executable_path(model: MesonModel, name: str) -> pathlib.Path | None:
     return None
 
 
-def _kind(path: str, language: Language | None) -> str:
+def python_env(core: Core) -> dict[str, str]:
+    """The build folder's extension modules first, as the language server sees them."""
+    folder = core.workspace.active_build
+    paths = [str(path) for path in folder.python_paths] if folder is not None else []
+    inherited = os.environ.get("PYTHONPATH")
+    return {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
+
+
+def kind_of(path: str, language: Language | None) -> str:
     if language is not None:
         return language.display_name
     return pathlib.PurePath(path).suffix or "these"
@@ -60,9 +68,9 @@ class RunPlugin:
         """Run a file with its language's run command, from the project's root."""
         language = self._core.languages.for_path(path)
         if language is None or not language.run:
-            return f"No way to run {_kind(path, language)} files"
+            return f"No way to run {kind_of(path, language)} files"
         argv = [part.format(python=sys.executable, path=path) for part in language.run]
-        return self._start(argv, self._core.workspace.root, self._python_env())
+        return self._start(argv, self._core.workspace.root, python_env(self._core))
 
     def target(self, target: str) -> str:
         """Build an executable target of the active build folder, then run it there."""
@@ -104,13 +112,6 @@ class RunPlugin:
             self._stopped = True
             self._core.commands.run("meson.cancel")
         return self._jobs.cancel_all() or building
-
-    def _python_env(self) -> dict[str, str]:
-        """The build folder's extension modules first, as the language server sees them."""
-        folder = self._core.workspace.active_build
-        paths = [str(path) for path in folder.python_paths] if folder is not None else []
-        inherited = os.environ.get("PYTHONPATH")
-        return {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
 
     def _start(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> str:
         self._last = (argv, cwd, env)

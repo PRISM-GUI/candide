@@ -1,0 +1,78 @@
+"""Which debug adapter a language uses: the first one of its `[[debuggers]]` that is there."""
+
+from __future__ import annotations
+
+import pathlib
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
+
+from candide.core import tools
+from candide.core.languages import Debugger, Language
+
+_PYTHON = "{python}"
+
+
+def fill(launch, context: dict[str, str]):
+    """`launch` with each "{name}" in its strings replaced from `context`; KeyError for a name
+    the context lacks."""
+    if isinstance(launch, str):
+        return launch.format_map(context)
+    if isinstance(launch, list):
+        return [fill(item, context) for item in launch]
+    if isinstance(launch, dict):
+        return {key: fill(value, context) for key, value in launch.items()}
+    return launch
+
+
+def resolve(debugger: Debugger) -> list[str] | None:
+    """The adapter's command with its program found, or None when it is not installed."""
+    program, *arguments = debugger.command
+    if program == _PYTHON:
+        python = _python_with_module(debugger.install or "")
+        return None if python is None else [python, *arguments]
+    found = shutil.which(program)
+    return None if found is None else [found, *arguments]
+
+
+def first_available(language: Language) -> Debugger | None:
+    return next((debugger for debugger in language.debuggers if resolve(debugger)), None)
+
+
+def choices(language: Language) -> list[tuple[str, str]]:
+    """The pick list: (label, debugger name) for each debugger of the language."""
+    return [(_label(debugger), debugger.name) for debugger in language.debuggers]
+
+
+def install(debugger: Debugger, installer: Callable[[str], None] | None = None) -> None:
+    """Installs the adapter into the tools environment; tools.InstallError says why not."""
+    if debugger.install is None:
+        raise tools.InstallError(f"{debugger.name} is a system tool: install it with your package manager")
+    (installer or tools.install)(debugger.install)
+
+
+def _label(debugger: Debugger) -> str:
+    if resolve(debugger):
+        return debugger.name
+    note = "not installed: install" if debugger.install else "not installed"
+    return f"{debugger.name} ({note})"
+
+
+def _python_with_module(module: str) -> str | None:
+    """The tools environment's Python when it has the module, else the running one; first wins."""
+    candidates = [str(tools.executable("python")), sys.executable]
+    return next(
+        (python for python in candidates if _exists(python) and _imports(python, module)), None
+    )
+
+
+def _exists(python: str) -> bool:
+    return pathlib.Path(python).exists()
+
+
+def _imports(python: str, module: str) -> bool:
+    result = subprocess.run(
+        [python, "-c", f"import {module}"], capture_output=True, check=False, timeout=30
+    )
+    return result.returncode == 0

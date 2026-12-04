@@ -53,6 +53,10 @@ class DebugSession:
         self._status_lock = threading.Lock()
 
     @property
+    def ended(self) -> bool:
+        return self._ended.is_set()
+
+    @property
     def adapter_gone(self) -> bool:
         return self._client is not None and self._client.process.poll() is not None
 
