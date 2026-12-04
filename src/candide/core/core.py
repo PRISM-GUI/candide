@@ -2,8 +2,10 @@ import logging
 import pathlib
 from collections.abc import Callable
 
+from candide.core.breakpoints import Breakpoints
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
+from candide.core.debugger import Debugger
 from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
@@ -48,6 +50,8 @@ class Core:
         self.persist_dir: pathlib.Path | None = None
         self.runner: Runner = LocalRunner()
         self.output = Output()
+        self.breakpoints = Breakpoints()
+        self.debugger = Debugger()
         self._poster: Callable[[Callable[[], None]], None] | None = None
         commands.command("facts.query")(self._facts_query)
 

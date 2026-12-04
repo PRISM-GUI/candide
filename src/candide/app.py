@@ -21,6 +21,7 @@ from candide.core.edits import apply_edits, changed_span
 from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
 from candide.core.syntax_download import DownloadError, default_folder, download
+from candide.ui import breakpoint_marks
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
 from candide.ui.build_log import BuildLog
 from candide.ui.clipboard import copy_text
@@ -269,6 +270,11 @@ class _Window(prism.Model):
         for part, value in places.items():
             setattr(self.layout, part, value)
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
+        self._unsubscribers.append(
+            core.breakpoints.observe(
+                lambda path, lines: self._post(lambda: self._show_breakpoints(path, lines))
+            )
+        )
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
         self._unsubscribers.append(core.observe_status(self._server_status))
         self._unsubscribers.append(
@@ -446,6 +452,10 @@ class _Window(prism.Model):
             "window.run_target": (
                 self._show_run_targets,
                 "Builds an executable target of the build folder and runs it: picks one.",
+            ),
+            "window.toggle_breakpoint": (
+                self._toggle_breakpoint,
+                "Toggles a breakpoint on the caret's line.",
             ),
             "window.update_syntax": (
                 self._update_syntax,
@@ -711,6 +721,17 @@ class _Window(prism.Model):
             return None
         block, byte = self._documents[current.path].caret
         return location_at(current.path, current.text, block, byte)
+
+    def _toggle_breakpoint(self) -> None:
+        if self._path is None:
+            self.status.value = "Open a file first"
+            return
+        self.core.breakpoints.toggle(self._path, self._documents[self._path].caret[0])
+
+    def _show_breakpoints(self, path: str, lines: list[int]) -> None:
+        document = self._documents.get(path)
+        if document is not None:
+            breakpoint_marks.show(document, lines)
 
     def _go_to_definition(self) -> None:
         self._toggle_from(self._caret_location())
@@ -1647,6 +1668,7 @@ class _Window(prism.Model):
         source.set_gutter_hover(
             lambda block, name=path: self._gutter_hover(name, block), markdown=True
         )
+        breakpoint_marks.attach(source, path, self.core.breakpoints)
         source.observe_follow(
             lambda at, name=path: self._post(lambda: self._followed(name, at))
         )
