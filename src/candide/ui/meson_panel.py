@@ -59,7 +59,7 @@ class OptionsTable:
 
     def cell_choices(self, row: int, col: int) -> list[str] | None:
         option = self._options[row]
-        return list(option.choices) if col == _VALUE and option.type != "boolean" and option.choices else None
+        return list(option.choices) if col == _VALUE and option.type in ("combo", "feature") and option.choices else None
 
     def set_cell(self, row: int, col: int, text: str) -> bool:
         option = self._options[row]

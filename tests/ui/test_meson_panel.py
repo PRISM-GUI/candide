@@ -143,6 +143,12 @@ def test_a_boolean_or_a_string_option_has_no_list():
     assert _choices(table, "prefix") is None
 
 
+def test_an_array_option_with_choices_has_no_list():
+    table, _ = _table((Option("c_args", "compiler", "array", ("-O1",), ("-O1", "-g")),))
+
+    assert _choices(table, "c_args") is None
+
+
 def test_only_the_value_column_has_a_list():
     table, _ = _table()
     row = _rows(table, "Option").index("buildtype")
