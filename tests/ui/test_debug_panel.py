@@ -202,3 +202,105 @@ def test_a_row_is_its_watch_even_when_the_list_changed_before_the_rows_were_read
 
     assert source.expression_of(source.root_at(1)) == "point"
     assert source.expression_of(source.root_at(0)) == "x"
+
+
+from candide.core.debugger import DebugState, ThreadInfo
+from candide.ui.debug_panel import CallStack
+
+MAIN = Frame(1, "main", "a.py", 1, 1)
+OUTER = Frame(2, "<module>", "a.py", 98, 1)
+WORK = Frame(3, "work", "a.py", 6, 2)
+
+
+def _paused(*threads, frames=(MAIN, OUTER), thread=1):
+    return DebugState("paused", "", frames, 1, tuple(threads), thread)
+
+
+def test_a_program_with_one_thread_shows_one_open_thread_row_and_its_frames():
+    stack = CallStack()
+
+    stack.show(_paused(ThreadInfo(1, "MainThread")))
+
+    assert stack.labels() == ["v MainThread", "    main  a.py:2", "    <module>  a.py:99"]
+
+
+def test_the_stopped_thread_is_open_and_the_others_are_collapsed():
+    stack = CallStack()
+
+    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+
+    assert stack.labels() == ["v MainThread", "    main  a.py:2", "    <module>  a.py:99", "> Worker"]
+
+
+def test_the_rows_are_the_threads_and_the_frames_they_stand_for():
+    stack = CallStack()
+    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+
+    assert [stack.at(index) for index in range(4)] == [ThreadInfo(1, "MainThread"), MAIN, OUTER, ThreadInfo(2, "Worker")]
+    assert stack.at(9) is None
+    assert stack.top_frame_row() == 1
+    assert stack.row_of(ThreadInfo(2, "Worker")) == 3
+
+
+def test_opening_a_thread_asks_for_its_frames_once_and_then_shows_them():
+    stack = CallStack()
+    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+
+    assert stack.open(2) is True
+    assert stack.labels()[-1] == "v Worker"
+    stack.loaded(2, (WORK,))
+
+    assert stack.labels()[-2:] == ["v Worker", "    work  a.py:7"]
+    assert stack.open(2) is False
+    assert stack.top_frame_row(2) == 4
+
+
+def test_a_thread_that_runs_on_cannot_be_opened():
+    stack = CallStack()
+    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker", False)))
+
+    assert stack.labels()[-1] == "> Worker (running)"
+    assert stack.open(2) is False
+    assert stack.labels()[-1] == "> Worker (running)"
+
+
+def test_frames_that_could_not_be_read_show_why():
+    stack = CallStack()
+    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+    stack.open(2)
+
+    stack.failed(2, "thread is running")
+
+    assert stack.labels()[-2:] == ["v Worker", "    thread is running"]
+
+
+def test_the_same_stop_shown_again_keeps_the_frames_read_of_another_thread():
+    stack = CallStack()
+    state = _paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker"))
+    stack.show(state)
+    stack.open(2)
+    stack.loaded(2, (WORK,))
+
+    stack.show(state, same_stop=True)
+    assert stack.labels()[-2:] == ["v Worker", "    work  a.py:7"]
+
+    stack.show(state)
+    assert stack.labels()[-1] == "> Worker"
+
+
+def test_nothing_is_listed_when_the_program_is_not_paused():
+    stack = CallStack()
+    stack.show(_paused(ThreadInfo(1, "MainThread")))
+
+    stack.show(DebugState("running", "Running"))
+
+    assert stack.labels() == []
+
+
+def test_a_stop_whose_stack_could_not_be_read_lists_its_threads_only():
+    stack = CallStack()
+
+    stack.show(_paused(ThreadInfo(1, "MainThread"), frames=()))
+
+    assert stack.labels() == ["v MainThread"]
+    assert stack.top_frame_row() is None

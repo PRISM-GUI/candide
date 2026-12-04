@@ -4,8 +4,8 @@ an edit that moves a dot moves the breakpoint (the model is what the user sees).
 from candide.core.breakpoints import Breakpoints
 
 
-def show(document, lines: list[int]) -> None:
-    document.set_gutter_marks([(line, "breakpoint") for line in lines])
+def show(document, marks: list[tuple[int, str]]) -> None:
+    document.set_gutter_marks(marks)
 
 
 def attach(document, path: str, breakpoints: Breakpoints) -> None:
@@ -13,4 +13,5 @@ def attach(document, path: str, breakpoints: Breakpoints) -> None:
     document.observe_gutter_marks(
         lambda marks: breakpoints.set_lines(path, [block for block, _kind in marks])
     )
-    show(document, breakpoints.lines(path))
+    breakpoints.clamp(path, max(len(document.text.splitlines()), 1))
+    show(document, breakpoints.marks(path))

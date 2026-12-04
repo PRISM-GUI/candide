@@ -3,11 +3,94 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from candide.core.debugger import Debugger, Frame
+from candide.core.debugger import DebugState, Debugger, Frame, ThreadInfo
 
 
 def frame_label(frame: Frame) -> str:
     return f"{frame.name}  {frame.path}:{frame.line + 1}" if frame.path else frame.name
+
+
+@dataclass
+class _Entry:
+    info: ThreadInfo
+    frames: tuple[Frame, ...] | str | None  # None: not read yet; a str: why it could not be
+    open: bool
+
+
+class CallStack:
+    """The call stack as the rows of a list: each thread, then its frames when it is open. The
+    thread that stopped is open; another one opens when picked and its frames are read then.
+
+    A row is a ThreadInfo, a Frame, or the text saying why a thread's frames are missing."""
+
+    def __init__(self) -> None:
+        self._entries: list[_Entry] = []
+        self._stopped: int | None = None
+
+    def show(self, state: DebugState, same_stop: bool = False) -> None:
+        """The stack of a state; for the stop shown already, what was read of the other threads stays."""
+        kept = {each.info.id: each for each in self._entries} if same_stop else {}
+        threads = state.threads or ((ThreadInfo(state.thread or 0, "main"),) if state.frames else ())
+        self._stopped = state.thread
+        self._entries = (
+            [self._entry(info, state, kept.get(info.id)) for info in threads] if state.status == "paused" else []
+        )
+
+    def labels(self) -> list[str]:
+        return [label for _row, label in self._listed()]
+
+    def at(self, index: int | None) -> ThreadInfo | Frame | str | None:
+        listed = self._listed()
+        return listed[index][0] if index is not None and 0 <= index < len(listed) else None
+
+    def row_of(self, row: ThreadInfo | Frame) -> int | None:
+        rows = [each for each, _label in self._listed()]
+        return rows.index(row) if row in rows else None
+
+    def top_frame_row(self, thread: int | None = None) -> int | None:
+        """The row of the first frame of a thread (the one that stopped by default)."""
+        entry = self._entry_of(self._stopped if thread is None else thread)
+        frames = entry.frames if entry is not None and isinstance(entry.frames, tuple) else ()
+        return self.row_of(frames[0]) if frames else None
+
+    def open(self, thread: int) -> bool:
+        """Opens a thread; True when its frames have still to be read."""
+        entry = self._entry_of(thread)
+        if entry is None or not entry.info.stopped:
+            return False
+        entry.open = True
+        return entry.frames is None
+
+    def loaded(self, thread: int, frames: tuple[Frame, ...]) -> None:
+        self._set(thread, frames)
+
+    def failed(self, thread: int, message: str) -> None:
+        self._set(thread, message)
+
+    def _entry(self, info: ThreadInfo, state: DebugState, kept: _Entry | None) -> _Entry:
+        if info.id == state.thread:
+            return _Entry(info, state.frames, True)
+        return _Entry(info, kept.frames, kept.open) if kept is not None else _Entry(info, None, False)
+
+    def _set(self, thread: int, frames: tuple[Frame, ...] | str) -> None:
+        entry = self._entry_of(thread)
+        if entry is not None:
+            entry.frames = frames
+
+    def _entry_of(self, thread: int | None) -> _Entry | None:
+        return next((each for each in self._entries if each.info.id == thread), None)
+
+    def _listed(self) -> list[tuple[ThreadInfo | Frame | str, str]]:
+        return [pair for each in self._entries for pair in _listed(each)]
+
+
+def _listed(entry: _Entry) -> list[tuple[ThreadInfo | Frame | str, str]]:
+    name = entry.info.name
+    head = f"> {name} (running)" if not entry.info.stopped else f"{'v' if entry.open else '>'} {name}"
+    if not entry.open:
+        return [(entry.info, head)]
+    below = [entry.frames] if isinstance(entry.frames, str) else entry.frames or ()
+    return [(entry.info, head), *((row, "    " + (row if isinstance(row, str) else frame_label(row))) for row in below)]
 
 
 @dataclass

@@ -36,7 +36,8 @@ from candide.ui.editor_lsp import (
     location_at,
     marks_of,
 )
-from candide.ui.debug_panel import VariablesSource, WatchesSource, frame_label
+from candide.core.debugger import Frame, ThreadInfo
+from candide.ui.debug_panel import CallStack, VariablesSource, WatchesSource
 from candide.ui.debug_values import (
     ValueHover,
     function_start,
@@ -298,7 +299,8 @@ class _Window(prism.Model):
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
         # The frames of the stop shown, and the file whose paused line is marked.
-        self._frames: tuple = ()
+        self._stack = CallStack()  # the rows of the Debug panel's call stack
+        self._breakpoint_at: tuple[str, int, str] | None = None  # what the breakpoint prompt sets
         self._paused_path: str | None = None
         self._shown_frame = None  # the frame the editor and the Debug panel show
         self._values = ValueHover(core.debugger, self._post)
@@ -321,9 +323,7 @@ class _Window(prism.Model):
         )
         self._unsubscribers.append(
             core.breakpoints.observe(
-                lambda path, _lines: self._post(
-                    lambda: self._show_breakpoints(path, self.core.breakpoints.lines(path))
-                )
+                lambda path, _lines: self._post(lambda: self._show_breakpoints(path))
             )
         )
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
@@ -343,6 +343,7 @@ class _Window(prism.Model):
             core.debugger.observe_watches(lambda: self._post(self._refresh_watches))
         )
         self.debug_frames.observe_selected(self._frame_chosen)
+        self.breakpoint_text.on_submit(self._breakpoint_submitted)
         self.debug_console_input.on_submit(self._debug_console_submit)
         self.debug_console_input.on_key(self._debug_console_key)
         self.watch_input.on_submit(self._watch_submit)
@@ -441,6 +442,7 @@ class _Window(prism.Model):
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
+                vb.popup(self.breakpoint_popup, self._build_breakpoint),
                 vb.popup(self.trust_popup, self._git.build_trust),
                 vb.popup(self.discard_popup, self._git.build_discard),
                 vb.popup(self.file_name_popup, self._build_file_name),
@@ -520,6 +522,18 @@ class _Window(prism.Model):
             "window.toggle_breakpoint": (
                 self._toggle_breakpoint,
                 "Toggles a breakpoint on the caret's line.",
+            ),
+            "window.edit_breakpoint": (
+                lambda: self._ask_breakpoint("condition"),
+                "Asks for the condition of the breakpoint on the caret's line (empty clears it); makes the breakpoint when there is none.",
+            ),
+            "window.edit_hit_count": (
+                lambda: self._ask_breakpoint("hit_condition"),
+                "Asks for the hit count of the breakpoint on the caret's line, such as >= 3 (empty clears it).",
+            ),
+            "window.add_logpoint": (
+                lambda: self._ask_breakpoint("log_message"),
+                "Asks for the message a log point on the caret's line prints, with {expression} replaced by its value (empty makes it a plain breakpoint).",
             ),
             "window.debug_file": (
                 self._debug_file,
@@ -822,10 +836,10 @@ class _Window(prism.Model):
             return None
         return self._path, self._documents[self._path].caret[0]
 
-    def _show_breakpoints(self, path: str, lines: list[int]) -> None:
+    def _show_breakpoints(self, path: str) -> None:
         document = self._documents.get(path)
         if document is not None:
-            breakpoint_marks.show(document, lines)
+            breakpoint_marks.show(document, self.core.breakpoints.marks(path))
 
     def _go_to_definition(self) -> None:
         self._toggle_from(self._caret_location())
@@ -1186,6 +1200,10 @@ class _Window(prism.Model):
             self._show_debug_targets()
         elif label == "Toggle Breakpoint":
             self._toggle_breakpoint()
+        elif label in _BREAKPOINT_ITEMS:
+            self._ask_breakpoint(_BREAKPOINT_ITEMS[label])
+        elif label == "Toggle Breakpoint Enabled":
+            self.status.value = self.core.commands.run("debug.toggle_breakpoint_enabled")
 
     def _refuse_library(self, verb: str) -> bool:
         """True, saying so, when the shown tab is a library file."""
@@ -1269,11 +1287,11 @@ class _Window(prism.Model):
         same_stop = state.status == "paused" and state.stop == self._shown_stop
         chosen = self.debug_frames.selected if same_stop else None
         still_shown = same_stop and self._shown_frame is not None
-        self._frames = state.frames
-        self.debug_frames.replace_all([frame_label(frame) for frame in state.frames])
+        self._stack.show(state, same_stop)
+        self.debug_frames.replace_all(self._stack.labels())
         if state.status == "paused" and state.frames:
             self._shown_stop = state.stop
-            index = chosen if chosen is not None and chosen < len(state.frames) else 0
+            index = chosen if self._stack.at(chosen) is not None else self._stack.top_frame_row()
             if still_shown:
                 self._mark_frame(index)
                 self._sync_inline()
@@ -1295,16 +1313,65 @@ class _Window(prism.Model):
 
     def _select_frame(self, index: int) -> None:
         self._mark_frame(index)
-        self._show_frame(self._frames[index])
+        self._show_row(self._stack.at(index))
 
     def _frame_chosen(self, index) -> None:
-        if not self._selecting and index is not None and index < len(self._frames):
-            self._show_frame(self._frames[index])
+        if not self._selecting:
+            self._show_row(self._stack.at(index))
+
+    def _show_row(self, row) -> None:
+        if isinstance(row, Frame):
+            self._show_frame(row)
+        elif isinstance(row, ThreadInfo):
+            self._thread_picked(row)
+
+    def _thread_picked(self, thread: ThreadInfo) -> None:
+        """A thread row picked: steps act on that thread, it opens (its frames read now when not
+        yet), and its top frame is shown."""
+        self.core.debugger.thread_id = thread.id
+        if not thread.stopped:
+            return
+        if self._stack.open(thread.id):
+            self._read_thread(thread.id)
+        else:
+            self._show_top_frame(thread.id)
+
+    def _read_thread(self, thread: int) -> None:
+        stop = self._shown_stop
+        self._relist()
+        self.core.debugger.frames(thread).add_done_callback(
+            lambda done: self._post(lambda: self._thread_read(thread, stop, done))
+        )
+
+    def _thread_read(self, thread: int, stop: int, done) -> None:
+        if stop != self._shown_stop or self.core.debugger.state.status != "paused":
+            return
+        error = done.exception()
+        if error is None:
+            self._stack.loaded(thread, done.result())
+        else:
+            self._stack.failed(thread, f"cannot read the stack: {error}")
+        self._relist()
+        if self.core.debugger.thread_id == thread:
+            self._show_top_frame(thread)
+
+    def _relist(self) -> None:
+        """The stack's rows again, the selected row staying where it was."""
+        selected = self.debug_frames.selected
+        self.debug_frames.replace_all(self._stack.labels())
+        if selected is not None:
+            self._mark_frame(selected)
+
+    def _show_top_frame(self, thread: int) -> None:
+        index = self._stack.top_frame_row(thread)
+        if index is not None:
+            self._show_frame(self._stack.at(index))
 
     def _show_frame(self, frame) -> None:
         self._clear_paused()
         self._shown_frame = frame
         self.core.debugger.frame_id = frame.id
+        self.core.debugger.thread_id = frame.thread
         if frame.path and (self.core.workspace.root / frame.path).is_file():
             self._open(frame.path)
             document = self._documents.get(frame.path)
@@ -1500,6 +1567,31 @@ class _Window(prism.Model):
         for path, group in by_file(edits).items():
             self._apply_edits(path, group)
         self.status.value = rename_summary(edits)
+
+    def _build_breakpoint(self, vb):
+        vb.vstack(lambda: (vb.widget(self.breakpoint_title), vb.widget(self.breakpoint_text)))
+
+    def _ask_breakpoint(self, field: str) -> None:
+        here = self._current_line()
+        if here is None:
+            self.status.value = "Open a file first"
+            return
+        held = self.core.breakpoints.get(*here)
+        self._breakpoint_at = (*here, field)
+        self.breakpoint_title.value = _BREAKPOINT_PROMPTS[field]
+        self.breakpoint_text.value = getattr(held, field) if held else ""
+        self.breakpoint_popup.open = True
+
+    def _breakpoint_submitted(self, text: str) -> None:
+        self.breakpoint_popup.open = False
+        if self._breakpoint_at is None:
+            return
+        path, line, field = self._breakpoint_at
+        self._breakpoint_at = None
+        text = text.strip()
+        command, argument = ("debug.add_logpoint", "message") if field == "log_message" else ("debug.edit_breakpoint", field)
+        self.core.commands.run(command, path=path, line=line, **{argument: text})
+        self.status.value = f"{_BREAKPOINT_PROMPTS[field]} {'set' if text else 'cleared'} on line {line + 1}"
 
     def _build_file_name(self, vb):
         vb.vstack(lambda: (vb.widget(self.file_name_title), vb.widget(self.file_name)))
@@ -2119,7 +2211,9 @@ class _Window(prism.Model):
 
     def _gutter_hover(self, name: str, block: int) -> str | None:
         warnings = diagnostic_rows(self.core.facts.of(name, "diagnostic"))
-        return line_text(warnings, block)
+        held = self.core.breakpoints.get(name, block)
+        parts = filter(None, (held.describe() if held else "", line_text(warnings, block)))
+        return "\n\n".join(parts) or None
 
     def _reload(self, path: str, text: str) -> None:
         self._reloading = path
@@ -2347,7 +2441,18 @@ _DEBUG_MENU = [
     {"text": "Pause"},
     {"text": "Stop"},
     {"text": "Toggle Breakpoint", "shortcut": "Ctrl+F8"},
+    {"text": "Edit Breakpoint\u2026"},
+    {"text": "Hit Count\u2026"},
+    {"text": "Add Log Point\u2026"},
+    {"text": "Toggle Breakpoint Enabled"},
 ]
+# The Debug menu items that ask for one field of the breakpoint on the caret's line.
+_BREAKPOINT_ITEMS = {
+    "Edit Breakpoint\u2026": "condition",
+    "Hit Count\u2026": "hit_condition",
+    "Add Log Point\u2026": "log_message",
+}
+_BREAKPOINT_PROMPTS = {"condition": "Condition", "hit_condition": "Hit count", "log_message": "Log message"}
 # The Run menu: each item's label and shortcut; _run_chosen does each one.
 _RUN_MENU = [
     {"text": "Run File", "shortcut": "Ctrl+Shift+F10"},
@@ -2460,6 +2565,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         setup_go = prism.button("Set up")
         setup_cancel = prism.button("Cancel")
         rename_popup = prism.popup(modal=True)
+        breakpoint_popup = prism.popup(modal=True)
+        breakpoint_title = prism.label("")
+        breakpoint_text = prism.text_field("", placeholder="Empty clears")
         rename_title = prism.label("")
         rename_name = prism.text_field("", placeholder="New name")
         quick_open = prism.popup(modal=True)

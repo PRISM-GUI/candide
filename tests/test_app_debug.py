@@ -129,7 +129,7 @@ def test_debug_file_stops_at_the_breakpoint_and_marks_the_paused_line(long_proje
 
             assert window._documents["long.py"].paused_line() == 1
             assert window.status.value == "Paused at long.py:2 (breakpoint)"
-            assert window.debug_frames.to_list() == ["main  long.py:2", "<module>  long.py:99"]
+            assert window.debug_frames.to_list() == ["v MainThread", "    main  long.py:2", "    <module>  long.py:99"]
     finally:
         window.close()
 
@@ -141,7 +141,7 @@ def test_choosing_another_frame_moves_the_paused_line_there(long_project):
             window._debug_file()
             _paused(window, app)
 
-            window.debug_frames.selected = 1
+            window.debug_frames.selected = 2
 
             app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
     finally:
@@ -362,9 +362,9 @@ def test_a_frame_without_a_source_shows_in_the_stack_and_opens_nothing(long_proj
             app.wait_until(lambda: window.debug_vars_source.root_count() == 1, 5)
             assert window.status.value.startswith("Paused")
             assert window._documents["long.py"].paused_line() is None
-            assert len(window.debug_frames.to_list()) == 2
+            assert len(window.debug_frames.to_list()) == 3
 
-            window.debug_frames.selected = 1
+            window.debug_frames.selected = 2
             app.wait_until(lambda: window.debug_vars_source.root_count() == 1, 5)
     finally:
         window.close()
@@ -468,7 +468,7 @@ def test_a_refused_step_keeps_the_frame_the_user_chose(long_project, monkeypatch
         with prism.headless(window, timeout=20) as app:
             window._debug_file()
             _paused(window, app)
-            window.debug_frames.selected = 1
+            window.debug_frames.selected = 2
             app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
             shown = []
             original = window._show_frame
@@ -478,7 +478,7 @@ def test_a_refused_step_keeps_the_frame_the_user_chose(long_project, monkeypatch
 
             app.wait_until(lambda: window.status.value == "Step over failed: refused", 10)
             app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
-            assert window.debug_frames.selected == 1
+            assert window.debug_frames.selected == 2
             assert 1000 not in shown
     finally:
         window.close()
@@ -628,13 +628,13 @@ def test_a_message_while_paused_keeps_the_frame_the_user_chose(long_project, mon
         with prism.headless(window, timeout=20) as app:
             window._debug_file()
             _paused(window, app)
-            window.debug_frames.selected = 1
+            window.debug_frames.selected = 2
             app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
 
             window.core.breakpoints.toggle("long.py", 5)
 
             app.wait_until(lambda: window.status.value.startswith("Breakpoints of long.py refused"), 5)
-            assert window.debug_frames.selected == 1
+            assert window.debug_frames.selected == 2
             assert window._documents["long.py"].paused_line() == 98
     finally:
         window.close()
@@ -788,7 +788,7 @@ def test_picking_another_frame_shows_that_frames_values(prog_project):
             _paused_prog(window, app)
             app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
 
-            window.debug_frames.selected = 1
+            window.debug_frames.selected = 2
 
             app.wait_until(lambda: window.inline_notes.get("prog.py") == [(1, "x = 100"), (2, "x = 100")], 10)
     finally:
@@ -820,7 +820,7 @@ def test_the_console_evaluates_in_the_selected_frame_and_shows_the_result(prog_p
             window._debug_console_submit("x + 1")
             app.wait_until(lambda: window.debug_console_lines.to_list() == ["> x + 1", "2"], 10)
 
-            window.debug_frames.selected = 1
+            window.debug_frames.selected = 2
             app.wait_until(lambda: window.core.debugger.frame_id == 1001, 5)
             window._debug_console_submit("x")
             app.wait_until(lambda: window.debug_console_lines.to_list()[-1] == "100", 10)
@@ -994,7 +994,7 @@ def _step(window, app):
 
 
 def _pick_other_frame(window, app):
-    window.debug_frames.selected = 1
+    window.debug_frames.selected = 2
     app.wait_until(lambda: window._shown_frame is not None and window._shown_frame.id == 1001, 10)
 
 
@@ -1140,7 +1140,7 @@ def test_picking_another_frame_evaluates_the_watches_in_it(prog_project, log):
             window.core.commands.run("debug.add_watch", expression="x")
             app.wait_until(lambda: _watch_labels(window) == ["x = 1"], 10)
 
-            window.debug_frames.selected = 1
+            window.debug_frames.selected = 2
 
             app.wait_until(lambda: _watch_labels(window) == ["x = 100"], 10)
             assert {"expression": "x", "frameId": 1001, "context": "watch"} in _evaluations(log, "watch")
@@ -1183,5 +1183,355 @@ def test_a_state_published_again_for_a_frame_without_a_source_does_not_redo_the_
             _on_logic_thread(app, window, lambda: None)
 
             assert len(_evaluations(log, "watch")) == 1
+    finally:
+        window.close()
+
+
+def _mark_kinds(window, path="a.py"):
+    return window._documents[path].gutter_marks()
+
+
+@pytest.mark.parametrize(
+    ("fields", "kind"),
+    [
+        ({"condition": "x"}, "breakpoint-conditional"),
+        ({"hit_condition": ">= 2"}, "breakpoint-conditional"),
+        ({"log_message": "x"}, "logpoint"),
+        ({"enabled": False}, "breakpoint-disabled"),
+    ],
+)
+def test_a_breakpoint_with_something_set_shows_its_own_kind_of_dot(project, fields, kind):
+    window = _opened(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.breakpoints.edit("a.py", 2, **fields)
+
+            app.wait_until(lambda: _mark_kinds(window) == [(2, kind)], 5)
+    finally:
+        window.close()
+
+
+def test_a_file_opened_later_shows_the_kinds_the_breakpoints_already_have(project):
+    core = open_workspace(project)
+    core.breakpoints.edit("a.py", 0, log_message="x")
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._open("a.py")
+
+            app.wait_until(lambda: _mark_kinds(window) == [(0, "logpoint")], 5)
+    finally:
+        window.close()
+
+
+def test_an_edit_that_moves_a_conditional_breakpoint_keeps_its_condition(project):
+    window = _opened(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.breakpoints.edit("a.py", 1, condition="x")
+            document = window._documents["a.py"]
+            app.wait_until(lambda: _mark_kinds(window) == [(1, "breakpoint-conditional")], 5)
+
+            document.replace((0, 0), (0, 0), "zero = 0\n")
+
+            app.wait_until(lambda: window.core.breakpoints.lines("a.py") == [2], 5)
+            assert window.core.breakpoints.get("a.py", 2).condition == "x"
+            assert _mark_kinds(window) == [(2, "breakpoint-conditional")]
+    finally:
+        window.close()
+
+
+def test_the_gutter_hover_over_a_dot_shows_its_condition_and_its_message(project):
+    window = _opened(project)
+    try:
+        window.core.breakpoints.edit("a.py", 1, condition="two == 2")
+        window.core.breakpoints.edit("a.py", 2, log_message="three is {three}")
+        window.core.breakpoints.apply_results("a.py", [(2, False, None, "no code here")])
+
+        assert "two == 2" in window._gutter_hover("a.py", 1)
+        assert "three is {three}" in window._gutter_hover("a.py", 2)
+        assert "no code here" in window._gutter_hover("a.py", 2)
+        assert window._gutter_hover("a.py", 0) is None
+    finally:
+        window.close()
+
+
+def test_a_saved_line_past_the_end_is_brought_back_when_the_file_is_opened(project):
+    core = open_workspace(project)
+    core.breakpoints.restore({"a.py": [{"line": 50, "condition": "x"}]})
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._open("a.py")
+
+            app.wait_until(lambda: core.breakpoints.lines("a.py") == [2], 5)
+            assert core.breakpoints.get("a.py", 2).condition == "x"
+            app.wait_until(lambda: _mark_kinds(window) == [(2, "breakpoint-conditional")], 5)
+    finally:
+        window.close()
+
+
+def _caret_at(window, app, line):
+    window._documents["a.py"].set_caret(line, 0)
+    app.wait_until(lambda: window._documents["a.py"].caret == (line, 0), 5)
+
+
+@pytest.mark.parametrize(
+    ("command", "title", "field"),
+    [
+        ("window.edit_breakpoint", "Condition", "condition"),
+        ("window.edit_hit_count", "Hit count", "hit_condition"),
+        ("window.add_logpoint", "Log message", "log_message"),
+    ],
+)
+def test_the_breakpoint_commands_ask_for_a_text_and_set_it_on_the_caret_line(project, command, title, field):
+    window = _opened(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            _caret_at(window, app, 1)
+
+            window.core.commands.run(command)
+            app.wait_until(lambda: window.breakpoint_popup.open, 5)
+            assert window.breakpoint_title.value == title
+            assert window.breakpoint_text.value == ""
+            window._post(lambda: window._breakpoint_submitted("some text"))
+
+            app.wait_until(lambda: window.core.breakpoints.get("a.py", 1) is not None, 5)
+            assert getattr(window.core.breakpoints.get("a.py", 1), field) == "some text"
+            assert not window.breakpoint_popup.open
+    finally:
+        window.close()
+
+
+def test_the_prompt_starts_with_what_the_breakpoint_holds_and_an_empty_answer_clears_it(project):
+    window = _opened(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.breakpoints.edit("a.py", 1, condition="two == 2")
+            _caret_at(window, app, 1)
+
+            window.core.commands.run("window.edit_breakpoint")
+            app.wait_until(lambda: window.breakpoint_popup.open, 5)
+            assert window.breakpoint_text.value == "two == 2"
+            window._post(lambda: window._breakpoint_submitted("  "))
+
+            app.wait_until(lambda: window.core.breakpoints.get("a.py", 1).condition == "", 5)
+    finally:
+        window.close()
+
+
+def test_the_debug_menu_offers_the_breakpoint_commands():
+    from candide.app import _DEBUG_MENU
+
+    texts = [entry["text"] for entry in _DEBUG_MENU if isinstance(entry, dict)]
+    assert {"Edit Breakpoint…", "Hit Count…", "Add Log Point…", "Toggle Breakpoint Enabled"} <= set(texts)
+
+
+def test_the_menu_toggles_a_breakpoint_on_or_off(project):
+    window = _opened(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.breakpoints.toggle("a.py", 1)
+            _caret_at(window, app, 1)
+
+            window._debug_chosen("Toggle Breakpoint Enabled")
+
+            app.wait_until(lambda: _mark_kinds(window) == [(1, "breakpoint-disabled")], 5)
+    finally:
+        window.close()
+
+
+def test_the_breakpoint_commands_are_in_the_registry(tmp_path):
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        names = {info.name for info in core.commands.list()}
+        assert {
+            "debug.edit_breakpoint", "debug.add_logpoint", "debug.toggle_breakpoint_enabled",
+            "window.edit_breakpoint", "window.edit_hit_count", "window.add_logpoint",
+        } <= names
+    finally:
+        window.close()
+
+
+def test_a_breakpoint_the_adapter_moved_moves_its_dot(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_MOVE", "2:4")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            app.wait_until(lambda: _mark_kinds(window, "long.py") == [(3, "breakpoint")], 5)
+    finally:
+        window.close()
+
+
+def test_an_unverified_breakpoint_shows_disabled_with_the_message_in_the_hover(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_UNVERIFIED", "2")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            app.wait_until(lambda: _mark_kinds(window, "long.py") == [(1, "breakpoint-disabled")], 5)
+            assert "no code on this line" in window._gutter_hover("long.py", 1)
+    finally:
+        window.close()
+
+
+def test_a_breakpoint_event_turns_a_pending_dot_into_a_plain_one(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_LATE_VERIFY", "1")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            app.wait_until(lambda: _mark_kinds(window, "long.py") == [(1, "breakpoint")], 5)
+    finally:
+        window.close()
+
+
+def test_a_condition_set_while_debugging_reaches_the_adapter(long_project, monkeypatch, log):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsConditionalBreakpoints")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            window.core.commands.run("debug.edit_breakpoint", path="long.py", line=1, condition="x1 == 1")
+
+            sent = lambda: [r["arguments"]["breakpoints"] for r in log() if r["command"] == "setBreakpoints"]
+            app.wait_until(lambda: len(sent()) == 2, 10)
+            assert sent()[-1] == [{"line": 2, "condition": "x1 == 1"}]
+    finally:
+        window.close()
+
+
+def test_the_log_point_output_shows_in_the_run_panel(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CONSOLE", "x1 is 1")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            app.wait_until(lambda: "x1 is 1" in window.run_lines.to_list(), 5)
+    finally:
+        window.close()
+
+
+def _stack(window):
+    return window.debug_frames.to_list()
+
+
+def test_the_call_stack_of_a_program_with_one_thread_is_one_open_row_and_its_frames(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            assert _stack(window) == ["v MainThread", "    main  long.py:2", "    <module>  long.py:99"]
+            assert window.debug_frames.selected == 1
+    finally:
+        window.close()
+
+
+def test_the_stopped_thread_is_open_and_selected_and_the_other_is_collapsed(long_project, monkeypatch, log):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            assert _stack(window) == ["v MainThread", "    main  long.py:2", "    <module>  long.py:99", "> Worker"]
+            assert window.debug_frames.selected == 1
+            assert [r["arguments"]["threadId"] for r in log() if r["command"] == "stackTrace"] == [1]
+    finally:
+        window.close()
+
+
+def test_picking_another_thread_reads_its_frames_and_selects_it(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            window.debug_frames.selected = 3
+
+            app.wait_until(lambda: len(_stack(window)) == 6, 10)
+            assert _stack(window)[3:] == ["v Worker", "    work  long.py:7", "    run  long.py:30"]
+            app.wait_until(lambda: window.core.debugger.thread_id == 2, 5)
+            app.wait_until(lambda: window._shown_frame is not None and window._shown_frame.id == 2000, 5)
+            assert window._documents["long.py"].paused_line() == 6
+    finally:
+        window.close()
+
+
+def test_picking_a_frame_of_another_thread_selects_that_thread_and_stepping_acts_on_it(
+    long_project, monkeypatch, log
+):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            window.debug_frames.selected = 3
+            app.wait_until(lambda: len(_stack(window)) == 6, 10)
+            window.debug_frames.selected = 1
+            app.wait_until(lambda: window.core.debugger.thread_id == 1, 5)
+            window.debug_frames.selected = 5
+            app.wait_until(lambda: window.core.debugger.thread_id == 2, 5)
+
+            window._debug_chosen("Step Over")
+
+            app.wait_until(lambda: any(r["command"] == "next" for r in log()), 10)
+            assert [r["arguments"] for r in log() if r["command"] == "next"] == [{"threadId": 2}]
+    finally:
+        window.close()
+
+
+def test_a_thread_that_runs_on_is_not_read_when_picked(long_project, monkeypatch, log):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    monkeypatch.setenv("FAKE_DAP_ONE_STOPPED", "1")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            assert _stack(window)[3] == "> Worker (running)"
+
+            window.debug_frames.selected = 3
+
+            _on_logic_thread(app, window, lambda: None)
+            assert _stack(window)[3] == "> Worker (running)"
+            assert [r["arguments"]["threadId"] for r in log() if r["command"] == "stackTrace"] == [1]
+    finally:
+        window.close()
+
+
+def test_a_step_leaves_the_other_threads_collapsed_again(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            window.debug_frames.selected = 3
+            app.wait_until(lambda: len(_stack(window)) == 6, 10)
+
+            window._debug_chosen("Step Over")
+
+            app.wait_until(lambda: window.core.debugger.state.stop == 2 and window._shown_frame is not None, 10)
+            assert _stack(window)[-1] == "> Worker"
+            assert window.debug_frames.selected == 1
     finally:
         window.close()
