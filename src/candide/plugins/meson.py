@@ -8,6 +8,7 @@ import shutil
 import sys
 
 from candide.core.facts import Fact
+from candide.core.files import read_json
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import BuildFolder
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
@@ -26,6 +27,7 @@ _LOGGER = logging.getLogger(__name__)
 TEST_SOURCE = "meson.test"
 _FAILED = {"FAIL", "TIMEOUT", "ERROR", "UNEXPECTEDPASS"}
 _SAVED = "meson.json"
+_MAX_SAVED_BYTES = 100_000
 # The machine file template's [binaries]: Meson's name for each tool, the program looked up.
 _TOOLS = (("c", "cc"), ("cpp", "c++"), ("ar", "ar"), ("strip", "strip"), ("pkg-config", "pkg-config"))
 
@@ -330,9 +332,10 @@ class MesonPlugin:
     def _saved_choice(self) -> str | None:
         if self._core.persist_dir is None:
             return None
+        saved = read_json(self._core.persist_dir / _SAVED, _MAX_SAVED_BYTES)
         try:
-            return json.loads((self._core.persist_dir / _SAVED).read_text(encoding="utf-8"))["active"]
-        except (OSError, ValueError, KeyError, TypeError):
+            return saved["active"]
+        except (KeyError, TypeError):
             return None
 
     def _save_choice(self, name: str) -> None:

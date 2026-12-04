@@ -105,7 +105,7 @@ def _json_list(read_text: ReadText, path: pathlib.Path) -> list:
         return []
     try:
         data = json.loads(text)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         # A build folder Meson has not finished configuring is normal: one line, no traceback.
         _LOGGER.warning("meson: cannot read %s: %s", path, error)
         return []
@@ -184,7 +184,7 @@ def _results(text: str | None) -> tuple[TestResult, ...]:
     for line in (text or "").splitlines():
         try:
             item = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(item, dict) or "name" not in item:
             continue

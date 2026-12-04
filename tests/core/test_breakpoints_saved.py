@@ -212,3 +212,24 @@ def test_a_file_over_one_megabyte_is_ignored_with_a_warning(tmp_path, caplog):
 
     assert read_saved(file, tmp_path) == {}
     assert any(each.levelname == "WARNING" for each in caplog.records)
+
+
+def test_deeply_nested_json_loads_nothing(tmp_path):
+    file = _write(tmp_path, {})
+    file.write_text("[" * 500_000, encoding="utf-8")
+
+    assert read_saved(file, tmp_path) == {}
+
+
+def test_a_project_with_a_deeply_nested_breakpoints_file_opens(tmp_path):
+    from candide.core.core import open_workspace
+
+    (tmp_path / "a.py").write_text("x\n", encoding="utf-8")
+    (tmp_path / ".candide").mkdir()
+    (tmp_path / ".candide" / "breakpoints.json").write_text("[" * 500_000, encoding="utf-8")
+
+    core = open_workspace(tmp_path)
+    try:
+        assert core.breakpoints.paths() == []
+    finally:
+        core.close()

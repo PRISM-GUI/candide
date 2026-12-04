@@ -11,7 +11,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from candide.core.files import write_atomic
+from candide.core.files import read_json, write_atomic
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -259,26 +259,16 @@ def _within_limits(saved: dict[str, list[dict]]) -> dict[str, list[dict]]:
 
 def read_saved(file: pathlib.Path, root: pathlib.Path) -> dict[str, list[dict]]:
     """The saved breakpoints, less the files that are gone and what is over the limits; nothing
-    when the file is missing, broken or over 1 MB."""
-    if file.is_symlink():
-        _LOGGER.warning("not reading the saved breakpoints: %s is a symlink", file)
+    when the file is missing, broken, nested too deep or over 1 MB."""
+    data = read_json(file, _MAX_FILE_BYTES, allow_symlink=False)
+    if not isinstance(data, dict):
         return {}
-    try:
-        if file.stat().st_size > _MAX_FILE_BYTES:
-            _LOGGER.warning("not reading the saved breakpoints: %s is over %d bytes", file, _MAX_FILE_BYTES)
-            return {}
-        data = json.loads(file.read_text(encoding="utf-8"))
-        saved = {
-            path: [entry for entry in entries if _valid(entry)]
-            for path, entries in data.items()
-            if (root / path).exists() and isinstance(entries, list)
-        }
-        return _within_limits({path: entries for path, entries in saved.items() if entries})
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError, AttributeError, TypeError):
-        _LOGGER.warning("ignoring the saved breakpoints in %s", file, exc_info=True)
-        return {}
+    saved = {
+        path: [entry for entry in entries if _valid(entry)]
+        for path, entries in itertools.islice(data.items(), _MAX_TOTAL)
+        if isinstance(entries, list) and (root / path).exists()
+    }
+    return _within_limits({path: entries for path, entries in saved.items() if entries})
 
 
 def write_saved(file: pathlib.Path, data: dict[str, list[dict]]) -> None:

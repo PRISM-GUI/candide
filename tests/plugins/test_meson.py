@@ -83,3 +83,12 @@ def test_a_broken_intro_file_is_skipped_not_fatal(tmp_path):
     folder = core.workspace.active_build
     assert folder is not None
     assert folder.python_paths == []
+
+
+def test_a_deeply_nested_saved_choice_is_no_choice(tmp_path):
+    import types
+
+    (tmp_path / "meson.json").write_text("[" * 500_000, encoding="utf-8")
+    plugin = types.SimpleNamespace(_core=types.SimpleNamespace(persist_dir=tmp_path))
+
+    assert meson.MesonPlugin._saved_choice(plugin) is None

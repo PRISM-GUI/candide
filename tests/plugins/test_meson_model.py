@@ -108,3 +108,15 @@ def test_an_unfinished_folder_gives_an_empty_model(tmp_path):
 
 def test_python_paths_are_the_folders_of_extension_modules():
     assert python_paths(_model(FIXTURE)) == [FIXTURE / "python"]
+
+
+def test_deeply_nested_introspection_and_test_log_give_nothing(tmp_path):
+    folder = tmp_path / "b"
+    shutil.copytree(FIXTURE, folder)
+    (folder / "meson-info" / "intro-targets.json").write_text("[" * 500_000, encoding="utf-8")
+    (folder / "meson-logs" / "testlog.json").write_text("[" * 500_000 + "\n", encoding="utf-8")
+
+    model = _model(folder)
+
+    assert model.targets == ()
+    assert model.results == ()
