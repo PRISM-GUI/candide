@@ -1,5 +1,6 @@
 import logging
 import pathlib
+import threading
 from collections.abc import Callable
 
 from candide.core.breakpoints import Breakpoints, read_saved, write_saved
@@ -134,17 +135,19 @@ def _keep_breakpoints(breakpoints: Breakpoints, file: pathlib.Path, root: pathli
     is saved: an adapter's verdict is not)."""
     breakpoints.restore(read_saved(file, root))
     saved = breakpoints.to_data()
+    writing = threading.Lock()  # the snapshot is taken inside it: the last save written is the newest
 
     def save(_path: str, _lines: list[int]) -> None:
         nonlocal saved
-        data = breakpoints.to_data()
-        if data == saved:
-            return
-        try:
-            write_saved(file, data)
-            saved = data
-        except OSError:
-            _LOGGER.exception("could not save the breakpoints")
+        with writing:
+            data = breakpoints.to_data()
+            if data == saved:
+                return
+            try:
+                write_saved(file, data)
+                saved = data
+            except OSError:
+                _LOGGER.exception("could not save the breakpoints")
 
     breakpoints.observe(save)
 
@@ -158,6 +161,9 @@ def _persist_dir(root: pathlib.Path) -> pathlib.Path | None:
         candidate.mkdir(parents=True, exist_ok=True)
     except OSError:
         _LOGGER.exception("not persisting: cannot create %s", candidate)
+        return None
+    if candidate.resolve().parent != root.resolve():
+        _LOGGER.warning("not persisting: %s resolves outside the workspace", candidate)
         return None
     for name in ("facts.duckdb", "facts.duckdb.wal"):
         if (candidate / name).is_symlink():

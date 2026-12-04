@@ -4,11 +4,9 @@ import concurrent.futures
 import functools
 import json
 import logging
-import os
 import pathlib
 import queue
 import shutil
-import tempfile
 import threading
 
 import prism
@@ -17,6 +15,7 @@ from candide.core import debug_adapters, navigation, server_choice, tools
 from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
+from candide.core.files import write_atomic
 from candide.core.edits import apply_edits, changed_span
 from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
@@ -1328,9 +1327,9 @@ class _Window(prism.Model):
     def _thread_picked(self, thread: ThreadInfo) -> None:
         """A thread row picked: steps act on that thread, it opens (its frames read now when not
         yet), and its top frame is shown."""
-        self.core.debugger.thread_id = thread.id
         if not thread.stopped:
             return
+        self.core.debugger.thread_id = thread.id
         if self._stack.open(thread.id):
             self._read_thread(thread.id)
         else:
@@ -2081,27 +2080,20 @@ class _Window(prism.Model):
         if persist_dir is None:
             return
         path = persist_dir / "layout.json"
-        descriptor, temporary = tempfile.mkstemp(
-            dir=persist_dir, prefix="layout-", suffix=".json"
+        write_atomic(
+            path,
+            json.dumps(
+                {
+                    "version": _LAYOUT_VERSION,
+                    "layout": self.layout.value,
+                    "auto_hidden": self.layout.auto_hidden,
+                    "closed": self.layout.closed,
+                    "floating": self.layout.floating,
+                    "auto_open": self.layout.auto_open,
+                    "places": self.layout.places,
+                },
+            ),
         )
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-                json.dump(
-                    {
-                        "version": _LAYOUT_VERSION,
-                        "layout": self.layout.value,
-                        "auto_hidden": self.layout.auto_hidden,
-                        "closed": self.layout.closed,
-                        "floating": self.layout.floating,
-                        "auto_open": self.layout.auto_open,
-                        "places": self.layout.places,
-                    },
-                    file,
-                )
-            os.replace(temporary, path)
-        except Exception:
-            pathlib.Path(temporary).unlink(missing_ok=True)
-            raise
 
     def _tab_title(self, key: str) -> str:
         return _tab_title(key, self._library)

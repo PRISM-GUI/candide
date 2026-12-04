@@ -43,7 +43,7 @@ def test_a_failed_replace_keeps_the_old_choice(monkeypatch):
     def fail(source, target):
         raise OSError("disk full")
 
-    monkeypatch.setattr(server_choice.os, "replace", fail)
+    monkeypatch.setattr(os, "replace", fail)
     with pytest.raises(OSError):
         server_choice.choose(_python(), "pylsp")
 
