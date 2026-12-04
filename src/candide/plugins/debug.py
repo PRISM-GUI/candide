@@ -12,6 +12,8 @@ from candide.core.workspace import project_python
 from candide.dap.session import DebugSession
 from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env
 
+_EVALUATE_TIMEOUT = 30.0
+
 
 class NoDebugger(str):
     """The answer of a debug command that found no installed debugger for the language: the
@@ -39,6 +41,10 @@ class DebugPlugin:
             ("debug.stop", self.stop, False),
             ("debug.toggle_breakpoint", self.toggle_breakpoint, True),
             ("debug.install_adapter", self.install_adapter, True),
+            ("debug.evaluate", self.evaluate, True),
+            ("debug.add_watch", self.add_watch, True),
+            ("debug.remove_watch", self.remove_watch, True),
+            ("debug.toggle_inline_values", self.toggle_inline_values, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
         core.breakpoints.observe(self._breakpoints_changed)
@@ -121,6 +127,24 @@ class DebugPlugin:
                 return "Open a file first"
             path, line = here
         return "set" if self._core.breakpoints.toggle(self._key(path), line) else "cleared"
+
+    def evaluate(self, expression: str) -> str:
+        """Evaluate an expression in the paused program's selected frame; its result as text."""
+        if self._core.debugger.state.status != "paused":
+            return "Not paused"
+        return self._core.debugger.evaluate(expression, context="repl").result(_EVALUATE_TIMEOUT).value
+
+    def add_watch(self, expression: str) -> str:
+        """Watch an expression: it is evaluated at every stop and frame change."""
+        return "added" if self._core.debugger.add_watch(expression) else "already watched"
+
+    def remove_watch(self, expression: str) -> str:
+        """Stop watching an expression."""
+        return "removed" if self._core.debugger.remove_watch(expression) else "not watched"
+
+    def toggle_inline_values(self) -> str:
+        """Show or hide the variables' values after the lines of the paused function."""
+        return "on" if self._core.debugger.toggle_inline_values() else "off"
 
     def _key(self, path: str) -> str:
         """The path as the editor keys it: relative to the workspace."""

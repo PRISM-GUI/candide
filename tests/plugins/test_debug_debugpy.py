@@ -42,3 +42,20 @@ def test_debugpy_stops_at_a_breakpoint_shows_a_variable_and_runs_to_the_end(tmp_
     finally:
         core.commands.run("debug.stop")
         core.close()
+
+
+def test_debugpy_evaluates_an_expression_in_the_stopped_frame(tmp_path):
+    (tmp_path / "two.py").write_text("answer = 42\nprint(answer)\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    core.breakpoints.toggle("two.py", 1)
+    try:
+        assert core.commands.run("debug.file", path="two.py") is None
+        _wait(lambda: core.debugger.state.status == "paused")
+
+        assert core.commands.run("debug.evaluate", expression="answer + 1") == "43"
+        frame = core.debugger.state.frames[0]
+        result = core.debugger.evaluate("answer", frame.id, "hover").result(30)
+        assert (result.value, result.type) == ("42", "int")
+    finally:
+        core.commands.run("debug.stop")
+        core.close()

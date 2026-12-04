@@ -7,7 +7,7 @@ import time
 import pytest
 
 from candide.core.breakpoints import Breakpoints
-from candide.core.debugger import Frame, Scope, Variable
+from candide.core.debugger import EvalResult, Frame, Scope, Variable
 from candide.dap.client import DapClient, DapError
 from candide.dap.session import DebugSession
 
@@ -445,3 +445,23 @@ class _InterleavingLock:
         action, self.after_next_release = self.after_next_release, None
         if action is not None:
             action()
+
+
+def test_evaluate_asks_the_adapter_in_a_frame_with_a_context_and_returns_value_type_and_reference(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.evaluate("point", 1000, "hover").result(10) == EvalResult("Point", "Point", 11)
+
+    request = next(q for q in r.requests if q["command"] == "evaluate")
+    assert request["arguments"] == {"expression": "point", "frameId": 1000, "context": "hover"}
+
+
+def test_a_refused_evaluate_is_a_dap_error_with_the_adapters_message(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    with pytest.raises(DapError, match="NameError"):
+        r.session.evaluate("boom", 1000, "repl").result(10)

@@ -62,6 +62,7 @@ def log(request):
 class Adapter:
     program = ""
     line = 1
+    stops = 0
     launch = None
 
     def handle(self, request):
@@ -112,6 +113,7 @@ class Adapter:
         self.stop("breakpoint")
 
     def stop(self, reason):
+        self.stops += 1
         event("stopped", {"reason": reason, "threadId": 1, "allThreadsStopped": True})
 
     def on_threads(self, request):
@@ -126,11 +128,12 @@ class Adapter:
             return
         respond(request, {"stackFrames": [
             {"id": 1000, "name": "main", "line": self.line, "column": 1, **extra},
-            {"id": 1001, "name": "<module>", "line": 99, "column": 1, **extra},
+            {"id": 1001, "name": "<module>", "line": int(os.environ.get("FAKE_DAP_OUTER_LINE", "99")), "column": 1, **extra},
         ]})
 
     def on_scopes(self, request):
-        respond(request, {"scopes": [{"name": "Locals", "variablesReference": 10, "expensive": False}]})
+        ref = 20 if request["arguments"].get("frameId") == 1001 else 10
+        respond(request, {"scopes": [{"name": "Locals", "variablesReference": ref, "expensive": False}]})
 
     def on_variables(self, request):
         tables = {
@@ -139,8 +142,25 @@ class Adapter:
                 {"name": "point", "value": "Point", "type": "Point", "variablesReference": 11},
             ],
             11: [{"name": "y", "value": "2", "type": "int", "variablesReference": 0}],
+            20: [{"name": "x", "value": "100", "type": "int", "variablesReference": 0}],
         }
         respond(request, {"variables": tables.get(request["arguments"]["variablesReference"], [])})
+
+    def on_evaluate(self, request):
+        arguments = request["arguments"]
+        expression = arguments["expression"]
+        values = {
+            "x": ("100" if arguments.get("frameId") == 1001 else "1", "int", 0),
+            "x + 1": ("2", "int", 0),
+            "point": ("Point", "Point", 11),
+            "point.y": ("2", "int", 0),
+            "counter": (str(self.stops), "int", 0),
+        }
+        if expression not in values:
+            respond(request, success=False, message=f"NameError: name '{expression}' is not defined")
+            return
+        result, kind, ref = values[expression]
+        respond(request, {"result": result, "type": kind, "variablesReference": ref})
 
     def on_continue(self, request):
         respond(request, {"allThreadsContinued": True})

@@ -1,4 +1,5 @@
-"""What a debug session shows the rest of Candide: its state, and where its variables come from.
+"""What a debug session shows the rest of Candide: its state, where its variables come from, and
+what the user asks of it (the frame to look at, the watches, whether values show in the code).
 
 The session (in `candide.dap`) publishes here; the window observes. Any thread."""
 
@@ -34,6 +35,13 @@ class Variable:
 
 
 @dataclass(frozen=True)
+class EvalResult:
+    value: str
+    type: str
+    ref: int  # 0: nothing to expand
+
+
+@dataclass(frozen=True)
 class DebugState:
     status: Literal["idle", "starting", "running", "paused", "ended"] = "idle"
     text: str = ""  # the status bar's line
@@ -46,6 +54,8 @@ class VariableSource(Protocol):
 
     def variables(self, ref: int) -> Future: ...
 
+    def evaluate(self, expression: str, frame_id: int, context: str) -> Future: ...
+
 
 class Debugger:
     """The current debug session's state and variables."""
@@ -53,9 +63,15 @@ class Debugger:
     def __init__(self) -> None:
         self.state = DebugState()
         self.source: VariableSource | None = None
+        self.frame_id: int | None = None  # the frame the window shows; None: the top one
+        self.watches: list[str] = []
+        self.inline_values = True
         self._observers: list[Callable[[DebugState], None]] = []
+        self._watch_observers: list[Callable[[], None]] = []
 
     def publish(self, state: DebugState) -> None:
+        if state.status != "paused" or state.stop != self.state.stop:
+            self.frame_id = None
         self.state = state
         for callback in list(self._observers):
             try:
@@ -72,8 +88,59 @@ class Debugger:
 
         return unsubscribe
 
+    def observe_watches(self, callback: Callable[[], None]) -> Callable[[], None]:
+        self._watch_observers.append(callback)
+
+        def unsubscribe() -> None:
+            if callback in self._watch_observers:
+                self._watch_observers.remove(callback)
+
+        return unsubscribe
+
+    def add_watch(self, expression: str) -> bool:
+        if expression in self.watches:
+            return False
+        self.watches.append(expression)
+        self._watches_changed()
+        return True
+
+    def remove_watch(self, expression: str) -> bool:
+        if expression not in self.watches:
+            return False
+        self.watches.remove(expression)
+        self._watches_changed()
+        return True
+
+    def toggle_inline_values(self) -> bool:
+        """Flips whether values show in the code; the observers hear it as the same state again."""
+        self.inline_values = not self.inline_values
+        self.publish(self.state)
+        return self.inline_values
+
+    def _watches_changed(self) -> None:
+        for callback in list(self._watch_observers):
+            try:
+                callback()
+            except Exception:
+                _LOGGER.exception("watch observer failed")
+
     def scopes(self, frame_id: int) -> Future:
         return self._ask(lambda source: source.scopes(frame_id))
+
+    def evaluate(self, expression: str, frame_id: int | None = None, context: str = "repl") -> Future:
+        """The expression in a frame (the shown one by default) as an EvalResult."""
+        frame = frame_id if frame_id is not None else self._current_frame()
+        if frame is None:
+            failed: Future = Future()
+            failed.set_exception(RuntimeError("not paused"))
+            return failed
+        return self._ask(lambda source: source.evaluate(expression, frame, context))
+
+    def _current_frame(self) -> int | None:
+        if self.frame_id is not None:
+            return self.frame_id
+        frames = self.state.frames if self.state.status == "paused" else ()
+        return frames[0].id if frames else None
 
     def variables(self, ref: int) -> Future:
         return self._ask(lambda source: source.variables(ref))

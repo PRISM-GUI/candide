@@ -365,3 +365,52 @@ def test_debug_file_launches_with_the_virtualenv_python_of_the_workspace(tmp_pat
     launch = next(each["arguments"] for each in log() if each["command"] == "launch")
     assert launch["python"] == python
     assert events[0].title == f"Debugging a.py with {python}"
+
+
+def test_the_evaluate_command_answers_the_text_of_an_expression_in_the_top_frame(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert core.commands.run("debug.evaluate", expression="x + 1") == "2"
+
+    request = next(r for r in log() if r["command"] == "evaluate")
+    assert request["arguments"] == {"expression": "x + 1", "frameId": 1000, "context": "repl"}
+
+
+def test_the_evaluate_command_uses_the_frame_the_window_selected(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    core.debugger.frame_id = 1001
+
+    assert core.commands.run("debug.evaluate", expression="x") == "100"
+
+
+def test_the_evaluate_command_raises_the_adapters_error_and_refuses_when_not_paused(tmp_path, log):
+    from candide.dap.client import DapError
+
+    core = _core(tmp_path)
+    assert core.commands.run("debug.evaluate", expression="x") == "Not paused"
+    _debug(core, tmp_path)
+
+    with pytest.raises(DapError, match="NameError"):
+        core.commands.run("debug.evaluate", expression="boom")
+
+
+def test_watches_are_added_once_and_removed_by_their_commands(tmp_path):
+    core = _core(tmp_path)
+
+    assert core.commands.run("debug.add_watch", expression="x") == "added"
+    assert core.commands.run("debug.add_watch", expression="x") == "already watched"
+    assert core.debugger.watches == ["x"]
+    assert core.commands.run("debug.remove_watch", expression="x") == "removed"
+    assert core.commands.run("debug.remove_watch", expression="x") == "not watched"
+    assert core.debugger.watches == []
+
+
+def test_the_inline_values_command_turns_them_off_and_on(tmp_path):
+    core = _core(tmp_path)
+
+    assert core.debugger.inline_values is True
+    assert core.commands.run("debug.toggle_inline_values") == "off"
+    assert core.debugger.inline_values is False
+    assert core.commands.run("debug.toggle_inline_values") == "on"

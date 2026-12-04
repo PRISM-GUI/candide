@@ -9,7 +9,7 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
 from candide.core.breakpoints import Breakpoints
-from candide.core.debugger import DebugState, Frame, Scope, Variable
+from candide.core.debugger import DebugState, EvalResult, Frame, Scope, Variable
 from candide.dap.client import AdapterEnded, DapClient, DapError
 
 _LOGGER = logging.getLogger(__name__)
@@ -140,6 +140,14 @@ class DebugSession:
                 )
                 for variable in body["variables"]
             ],
+        )
+
+    def evaluate(self, expression: str, frame_id: int, context: str) -> Future:
+        return _mapped(
+            self._ask("evaluate", {"expression": expression, "frameId": frame_id, "context": context}),
+            lambda body: EvalResult(
+                body.get("result", ""), body.get("type", ""), body.get("variablesReference", 0)
+            ),
         )
 
     def _ask(self, command: str, arguments: dict) -> Future:
