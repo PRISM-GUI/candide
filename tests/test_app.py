@@ -1912,6 +1912,29 @@ def test_closing_the_window_cancels_a_running_build(tmp_path):
     assert state["stop"].is_set()
 
 
+def test_closing_the_window_ends_a_program_that_never_exits(tmp_path):
+    import time
+
+    window = _window_with_files(tmp_path, ["forever.py"])
+    pidfile = tmp_path / "pid"
+    (tmp_path / "forever.py").write_text(
+        f"import os, time\nopen({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
+        "while True:\n    time.sleep(1)\n",
+        encoding="utf-8",
+    )
+    window._activated(window.tree_source.id_of("forever.py"))
+    with prism.headless(window, timeout=15) as app:
+        window._run_chosen("Run File")
+        app.wait_until(lambda: pidfile.exists() and pidfile.read_text(), 10)
+    pid = int(pidfile.read_text())
+    start = time.monotonic()
+    window.close()
+    assert time.monotonic() - start < 5
+    time.sleep(0.3)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
 def test_choosing_an_error_outside_the_workspace_says_so(tmp_path):
     from candide.core.workspace import BuildFolder
 
@@ -3147,7 +3170,7 @@ def test_the_run_menu_runs_the_shown_file_into_the_run_panel(tmp_path):
             app.wait_until(
                 lambda: window.run_lines.to_list()[-1:] == ["exited with code 0"], 10
             )
-            assert window.run_lines.to_list()[0] == f"$ {sys.executable} hello.py"
+            assert window.run_lines.to_list()[0] == f"$ {sys.executable} -u hello.py"
             bottom = window.layout.value["parts"][1]
             assert bottom["panels"][bottom["active"]] == "run"  # its tab in front
     finally:

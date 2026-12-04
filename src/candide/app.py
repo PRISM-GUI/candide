@@ -857,6 +857,7 @@ class _Window(prism.Model):
         finally:
             # A running build stops now rather than keep Candide alive until it ends.
             self._cancel_builds()
+            self._stop_run()
             self._builder.shutdown(wait=True, cancel_futures=True)
             # A running command still uses the core: it ends first; queued ones never start.
             self._runner.shutdown(wait=True, cancel_futures=True)
@@ -1400,6 +1401,11 @@ class _Window(prism.Model):
     def _cancel_builds(self) -> None:
         if "meson.cancel" in {info.name for info in self.core.commands.list()}:
             self.core.commands.run("meson.cancel")
+
+    def _stop_run(self) -> None:
+        """The running program ends now: the shutdown below waits for the task running it."""
+        if "run.stop" in {info.name for info in self.core.commands.list()}:
+            self.core.commands.run("run.stop")
 
     def _meson_call(self, name: str):
         """A Meson query, or None when the project has no Meson plugin active."""

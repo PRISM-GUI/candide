@@ -1,3 +1,4 @@
+import os
 import sys
 import time
 
@@ -74,3 +75,55 @@ def test_run_cancel_kills_a_process_that_ignores_terminate_after_the_grace(tmp_p
     handle.cancel(0.5)  # the grace: the default 3 s would take longer than the bound below
     assert handle.wait(10) == -1
     assert time.monotonic() - begun < 2.5
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _leaves_a_child(tmp_path, child_code):
+    """A program that starts a child (in its own pid file) and exits at once; returns the pid."""
+    pidfile = tmp_path / "child.pid"
+    script = (
+        "import subprocess, sys; "
+        f"p = subprocess.Popen([sys.executable, '-c', {child_code!r}]); "
+        f"open({str(pidfile)!r}, 'w').write(str(p.pid))"
+    )
+    return script, pidfile
+
+
+@pytest.mark.timeout(30)
+def test_cancel_after_the_main_process_exited_still_ends_its_children(tmp_path):
+    script, pidfile = _leaves_a_child(tmp_path, "import time; time.sleep(60)")
+    handle = LocalRunner().run([sys.executable, "-c", script], tmp_path, lambda _: None)
+    handle._process.wait()
+    while not pidfile.exists() or not pidfile.read_text():
+        time.sleep(0.05)
+    pid = int(pidfile.read_text())
+    handle.cancel(grace=1.0)
+    handle.wait(10)
+    time.sleep(0.3)
+    assert not _pid_alive(pid)
+
+
+@pytest.mark.timeout(30)
+def test_wait_does_not_hang_on_a_child_that_holds_the_pipe(tmp_path):
+    script, pidfile = _leaves_a_child(tmp_path, "import time; time.sleep(60)")
+    handle = LocalRunner().run([sys.executable, "-c", script], tmp_path, lambda _: None)
+    assert handle.wait() == 0
+    time.sleep(0.3)
+    assert not _pid_alive(int(pidfile.read_text()))
+
+
+def test_the_environment_is_added_to_the_inherited_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("CANDIDE_KEPT", "kept")
+    lines = []
+    script = "import os; print(os.environ['CANDIDE_KEPT'], os.environ['CANDIDE_ADDED'])"
+    LocalRunner().run(
+        [sys.executable, "-c", script], tmp_path, lines.append, {"CANDIDE_ADDED": "added"}
+    ).wait(10)
+    assert lines == ["kept added"]

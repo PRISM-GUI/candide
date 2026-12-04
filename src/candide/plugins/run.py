@@ -1,6 +1,7 @@
 """Running a program into the Run panel: the current file through its language's run command,
 or an executable target once its build succeeds. Run Again repeats the last one; Stop ends it."""
 
+import os
 import pathlib
 import sys
 
@@ -44,7 +45,9 @@ class RunPlugin:
             summarize=exit_line,
             grace=_GRACE_SECONDS,
         )
-        self._last: tuple[list[str], pathlib.Path] | None = None
+        self._last: tuple[list[str], pathlib.Path, dict[str, str] | None] | None = None
+        self._building = False  # a target's build is running, and so Stop has it to cancel
+        self._stopped = False  # Stop came while a target was building: it must not start
         for name, function, mutating in (
             ("run.file", self.file, True),
             ("run.target", self.target, True),
@@ -59,7 +62,7 @@ class RunPlugin:
         if language is None or not language.run:
             return f"No way to run {_kind(path, language)} files"
         argv = [part.format(python=sys.executable, path=path) for part in language.run]
-        return self._start(argv, self._core.workspace.root)
+        return self._start(argv, self._core.workspace.root, self._python_env())
 
     def target(self, target: str) -> str:
         """Build an executable target of the active build folder, then run it there."""
@@ -71,7 +74,15 @@ class RunPlugin:
         executable = executable_path(model, target)
         if executable is None:
             return f"{target} is not an executable target"
-        build = self._core.commands.run("meson.build_target", target=target)
+        self._jobs.cancel_all()
+        self._stopped = False
+        self._building = True
+        try:
+            build = self._core.commands.run("meson.build_target", target=target)
+        finally:
+            self._building = False
+        if self._stopped:
+            return "stopped"
         if build.exit_code != 0 or build.cancelled:
             return f"Not started: {build}"
         return self._start([str(executable)], model.folder)
@@ -83,15 +94,27 @@ class RunPlugin:
         return self._start(*self._last)
 
     def stop(self) -> str:
-        """Stop the running program: it ends as stopped, as this says."""
-        return "stopped" if self._jobs.cancel_all() else "Nothing is running"
+        """Stop the running program, or the build it waits for: it ends as stopped, as this says."""
+        return "stopped" if self.cancel_running() else "Nothing is running"
 
-    def cancel_running(self) -> None:
-        self._jobs.cancel_all()
+    def cancel_running(self) -> bool:
+        """Ends the target's build and the program; True when there was either."""
+        building = self._building
+        if building:
+            self._stopped = True
+            self._core.commands.run("meson.cancel")
+        return self._jobs.cancel_all() or building
 
-    def _start(self, argv: list[str], cwd: pathlib.Path) -> str:
-        self._last = (argv, cwd)
-        return exit_line(self._jobs.run(_KEY, argv, cwd, cancellable=True))
+    def _python_env(self) -> dict[str, str]:
+        """The build folder's extension modules first, as the language server sees them."""
+        folder = self._core.workspace.active_build
+        paths = [str(path) for path in folder.python_paths] if folder is not None else []
+        inherited = os.environ.get("PYTHONPATH")
+        return {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
+
+    def _start(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> str:
+        self._last = (argv, cwd, env)
+        return exit_line(self._jobs.run(_KEY, argv, cwd, cancellable=True, env=env))
 
 
 def activate(core: Core):

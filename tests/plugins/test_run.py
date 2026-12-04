@@ -1,15 +1,30 @@
+import os
 import sys
 import threading
 import time
 
+import pytest
+
 from candide.core.core import open_workspace
+from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.meson_model import MesonModel, Target
 from candide.ui.build_log import BuildLog
 
 
+_opened = []
+
+
+@pytest.fixture(autouse=True)
+def _close_cores():
+    yield
+    while _opened:
+        _opened.pop().close()  # its file watcher thread would live on
+
+
 def _core(root):
-    return open_workspace(root)
+    _opened.append(open_workspace(root))
+    return _opened[-1]
 
 
 def _capture(core):
@@ -37,7 +52,7 @@ def test_run_file_runs_the_python_file_in_the_project_root(tmp_path):
     core.commands.run("run.file", path="hello.py")
 
     assert _shown(events) == [
-        f"$ {sys.executable} hello.py",
+        f"$ {sys.executable} -u hello.py",
         f"hello {core.workspace.root}",
         "exited with code 0",
     ]
@@ -69,7 +84,7 @@ def test_run_again_repeats_the_last_run(tmp_path):
     core.commands.run("run.again")
 
     titles = [event.title for event in events if event.kind == "start"]
-    assert titles == [f"{sys.executable} hello.py"] * 2
+    assert titles == [f"{sys.executable} -u hello.py"] * 2
 
 
 def test_run_again_with_nothing_run_says_so(tmp_path):
@@ -159,3 +174,87 @@ def test_a_new_run_stops_the_one_before_it(tmp_path):
         "stopped",
         "exited with code 0",
     ]
+
+
+def _started_on_a_thread(core, name, **args):
+    worker = threading.Thread(target=core.commands.run, args=(name,), kwargs=args)
+    worker.start()
+    return worker
+
+
+def test_python_output_shows_while_the_program_still_runs(tmp_path):
+    _script(tmp_path, "loop.py", "import time\nprint('listening')\ntime.sleep(60)\n")
+    core = _core(tmp_path)
+    seen = threading.Event()
+    core.output.observe(lambda event: seen.set() if event.kind == "lines" else None)
+    worker = _started_on_a_thread(core, "run.file", path="loop.py")
+    try:
+        assert seen.wait(10)
+    finally:
+        core.commands.run("run.stop")
+        worker.join(10)
+
+
+def test_stop_during_the_build_of_a_target_cancels_it_and_the_program_never_starts(tmp_path):
+    build = tmp_path / "builddir"
+    build.mkdir()
+    _executable(build / "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
+    core = _core(tmp_path)
+    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+    building, cancelled = threading.Event(), threading.Event()
+
+    def build_target(target):
+        building.set()
+        cancelled.wait(10)
+        return RunResult("meson compile", 0, False, 0.1)
+
+    core.commands.command("meson.model")(lambda: model)
+    core.commands.command("meson.build_target")(build_target)
+    core.commands.command("meson.cancel")(cancelled.set)
+    results = []
+    worker = threading.Thread(
+        target=lambda: results.append(core.commands.run("run.target", target="hello"))
+    )
+    worker.start()
+    assert building.wait(10)
+
+    assert core.commands.run("run.stop") == "stopped"
+    worker.join(10)
+
+    assert results == ["stopped"]
+    assert not (build / "ran.txt").exists()
+
+
+def test_run_file_puts_the_build_folders_python_paths_before_the_inherited_ones(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", "/inherited")
+    _script(tmp_path, "show.py", "import os\nprint(os.environ['PYTHONPATH'])\n")
+    core = _core(tmp_path)
+    paths = [tmp_path / "builddir" / "bindings", tmp_path / "builddir" / "other"]
+    core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", None, paths))
+    events = _capture(core)
+
+    core.commands.run("run.file", path="show.py")
+
+    assert _shown(events)[1] == os.pathsep.join([*map(str, paths), "/inherited"])
+
+
+def test_three_quick_runs_leave_only_the_last_one_running(tmp_path):
+    ignores_term = "import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\ntime.sleep(60)\n"
+    _script(tmp_path, "stubborn.py", ignores_term)
+    _script(tmp_path, "last.py", "print('last')\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+    first = _started_on_a_thread(core, "run.file", path="stubborn.py")
+    while not any(event.kind == "start" for event in events):
+        time.sleep(0.02)
+    time.sleep(0.5)  # the program has installed its SIGTERM handler
+
+    second = _started_on_a_thread(core, "run.file", path="stubborn.py")
+    time.sleep(0.3)
+    third = _started_on_a_thread(core, "run.file", path="last.py")
+    for worker in (first, second, third):
+        worker.join(20)
+
+    assert not any(worker.is_alive() for worker in (first, second, third))
+    starts = [event.title for event in events if event.kind == "start"]
+    assert starts == [f"{sys.executable} -u stubborn.py", f"{sys.executable} -u last.py"]

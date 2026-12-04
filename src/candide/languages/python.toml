@@ -1,7 +1,8 @@
 name = "python"
 patterns = ["*.py", "*.pyi"]
 highlight = "python"
-run = ["{python}", "{path}"]
+# -u: a pipe would otherwise hold the output back until the program ends
+run = ["{python}", "-u", "{path}"]
 
 [[servers]]
 name = "basedpyright"

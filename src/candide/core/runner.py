@@ -13,6 +13,11 @@ from collections.abc import Callable
 from typing import Protocol
 
 _GRACE_SECONDS = 3.0
+_WINDOWS = os.name == "nt"
+# a group of its own, for cancel
+_OWN_GROUP = (
+    {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if _WINDOWS else {"start_new_session": True}
+)
 
 
 class RunHandle(Protocol):
@@ -25,7 +30,11 @@ class RunHandle(Protocol):
 
 class Runner(Protocol):
     def run(
-        self, argv: list[str], cwd: pathlib.Path, on_line: Callable[[str], None]
+        self,
+        argv: list[str],
+        cwd: pathlib.Path,
+        on_line: Callable[[str], None],
+        env: dict[str, str] | None = None,
     ) -> RunHandle: ...
 
     def read_text(self, path: pathlib.Path) -> str | None: ...
@@ -42,35 +51,45 @@ class _LocalHandle:
 
     def wait(self, timeout: float | None = None) -> int:
         code = self._process.wait(timeout)
-        self._reader.join(timeout)  # every line delivered before the result
+        self._reader.join(_GRACE_SECONDS if timeout is None else timeout)  # every line before the result
+        if self._reader.is_alive() and timeout is None:
+            self._end_group()  # a child that outlives the program and holds the pipe open
         return -1 if self.cancelled else code
 
     def cancel(self, grace: float = _GRACE_SECONDS) -> None:
-        if self._process.poll() is not None:
+        if self._process.poll() is not None and not self._reader.is_alive():
             return
         self.cancelled = True
-        # The whole group: ninja's compilers must stop with it.
-        _signal_group(self._process, signal.SIGTERM)
-        try:
-            self._process.wait(grace)  # a process that ignores SIGTERM is killed after this
-        except subprocess.TimeoutExpired:
-            _signal_group(self._process, signal.SIGKILL)
+        # The whole group, also once the main process is gone: ninja's compilers, a server
+        # the program started, must stop with it.
+        _signal_group(self._process, kill=False)
+        self._reader.join(grace)  # the pipe closes when the last of the group is gone
+        self._end_group()
+
+    def _end_group(self) -> None:
+        _signal_group(self._process, kill=True)
+        self._process.wait()
+        self._reader.join()
 
 
 class LocalRunner:
     """Commands as subprocesses of Candide; stdout and stderr as one stream of lines."""
 
     def run(
-        self, argv: list[str], cwd: pathlib.Path, on_line: Callable[[str], None]
+        self,
+        argv: list[str],
+        cwd: pathlib.Path,
+        on_line: Callable[[str], None],
+        env: dict[str, str] | None = None,
     ) -> _LocalHandle:
         process = subprocess.Popen(
             argv,
             cwd=cwd,
+            env=None if env is None else {**os.environ, **env},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            # simplify: a process group is POSIX; on Windows use a job object.
-            start_new_session=True,  # a process group of its own, for cancel
+            **_OWN_GROUP,
         )
         return _LocalHandle(process, on_line)
 
@@ -87,8 +106,12 @@ def _read_lines(stream, on_line: Callable[[str], None]) -> None:
     stream.close()
 
 
-def _signal_group(process: subprocess.Popen, sig: int) -> None:
+def _signal_group(process: subprocess.Popen, *, kill: bool) -> None:
     try:
-        os.killpg(process.pid, sig)
-    except ProcessLookupError:
+        if _WINDOWS:
+            # simplify: Windows reaches the main process only; its children need a job object.
+            process.kill() if kill else process.terminate()
+        else:
+            os.killpg(process.pid, signal.SIGKILL if kill else signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
         pass  # already gone
