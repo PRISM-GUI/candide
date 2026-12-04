@@ -2047,7 +2047,7 @@ class _Window(prism.Model):
         if persist_dir is not None:
             path = persist_dir / "layout.json"
             if path.is_file():
-                payload = read_json(path, _MAX_LAYOUT_BYTES)
+                payload = read_json(path, _MAX_LAYOUT_BYTES, allow_symlink=False)
                 # A name the app no longer has (a deleted file, a plugin's panel) just leaves
                 # the layout: the dock drops it, and adds the panels the layout lacks.
                 if (

@@ -233,3 +233,10 @@ def test_a_project_with_a_deeply_nested_breakpoints_file_opens(tmp_path):
         assert core.breakpoints.paths() == []
     finally:
         core.close()
+
+
+def test_odd_path_keys_are_dropped_and_the_others_still_load(tmp_path):
+    keys = ["x" * 100_000, "a\x00b.py", "../a.py", str(tmp_path / "a.py"), "a.py"]
+    file = _write(tmp_path, {key: [{"line": 1}] for key in keys})
+
+    assert read_saved(file, tmp_path) == {"a.py": [{"line": 1}]}

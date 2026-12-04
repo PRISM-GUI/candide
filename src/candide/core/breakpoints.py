@@ -257,6 +257,23 @@ def _within_limits(saved: dict[str, list[dict]]) -> dict[str, list[dict]]:
     return limited
 
 
+_MAX_KEY = 1000
+
+
+def _is_project_file(root: pathlib.Path, key) -> bool:
+    """Whether a saved key names a file of the project; a key that is odd (not text, absolute,
+    leaving the project, too long, holding a NUL) is not one, and costs nothing else."""
+    if not isinstance(key, str) or len(key) > _MAX_KEY or "\x00" in key:
+        return False
+    relative = pathlib.PurePath(key)
+    if relative.is_absolute() or ".." in relative.parts:
+        return False
+    try:
+        return (root / relative).exists()
+    except (OSError, ValueError):
+        return False
+
+
 def read_saved(file: pathlib.Path, root: pathlib.Path) -> dict[str, list[dict]]:
     """The saved breakpoints, less the files that are gone and what is over the limits; nothing
     when the file is missing, broken, nested too deep or over 1 MB."""
@@ -266,7 +283,7 @@ def read_saved(file: pathlib.Path, root: pathlib.Path) -> dict[str, list[dict]]:
     saved = {
         path: [entry for entry in entries if _valid(entry)]
         for path, entries in itertools.islice(data.items(), _MAX_TOTAL)
-        if isinstance(entries, list) and (root / path).exists()
+        if isinstance(entries, list) and _is_project_file(root, path)
     }
     return _within_limits({path: entries for path, entries in saved.items() if entries})
 

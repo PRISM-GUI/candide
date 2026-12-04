@@ -332,7 +332,7 @@ class MesonPlugin:
     def _saved_choice(self) -> str | None:
         if self._core.persist_dir is None:
             return None
-        saved = read_json(self._core.persist_dir / _SAVED, _MAX_SAVED_BYTES)
+        saved = read_json(self._core.persist_dir / _SAVED, _MAX_SAVED_BYTES, allow_symlink=False)
         try:
             return saved["active"]
         except (KeyError, TypeError):

@@ -92,3 +92,13 @@ def test_a_deeply_nested_saved_choice_is_no_choice(tmp_path):
     plugin = types.SimpleNamespace(_core=types.SimpleNamespace(persist_dir=tmp_path))
 
     assert meson.MesonPlugin._saved_choice(plugin) is None
+
+
+def test_a_symlinked_saved_choice_is_no_choice(tmp_path):
+    import types
+
+    (tmp_path / "elsewhere.json").write_text('{"active": "b"}', encoding="utf-8")
+    (tmp_path / "meson.json").symlink_to(tmp_path / "elsewhere.json")
+    plugin = types.SimpleNamespace(_core=types.SimpleNamespace(persist_dir=tmp_path))
+
+    assert meson.MesonPlugin._saved_choice(plugin) is None

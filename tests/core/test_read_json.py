@@ -1,5 +1,8 @@
 import json
+import os
 import logging
+
+import pytest
 
 from candide.core.files import read_json
 
@@ -44,3 +47,13 @@ def test_a_symlink_is_ignored_when_the_caller_forbids_one_and_read_otherwise(tmp
     assert read_json(link, 100, allow_symlink=False) is None
     assert read_json(link, 100) == [1]
     assert len(caplog.records) == 1
+
+
+@pytest.mark.timeout(10)
+def test_a_fifo_is_ignored_with_one_warning_and_does_not_hang(tmp_path, caplog):
+    fifo = tmp_path / "x.json"
+    os.mkfifo(fifo)
+
+    assert read_json(fifo, 100) is None
+    assert [each.levelname for each in caplog.records] == ["WARNING"]
+
