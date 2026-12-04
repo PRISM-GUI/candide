@@ -2,7 +2,7 @@ import logging
 import pathlib
 from collections.abc import Callable
 
-from candide.core.breakpoints import Breakpoints
+from candide.core.breakpoints import Breakpoints, read_saved, write_saved
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.debugger import Debugger
@@ -122,9 +122,31 @@ def open_workspace(root: pathlib.Path) -> Core:
         languages,
     )
     core.persist_dir = persist_dir
+    if persist_dir is not None:
+        _keep_breakpoints(core.breakpoints, persist_dir / "breakpoints.json", root)
     _loaded, core.plugin_failures = load_plugins(core)
     workspace.watch()
     return core
+
+
+def _keep_breakpoints(breakpoints: Breakpoints, file: pathlib.Path, root: pathlib.Path) -> None:
+    """Loads the project's breakpoints, then saves them after each change (when it changes what
+    is saved: an adapter's verdict is not)."""
+    breakpoints.restore(read_saved(file, root))
+    saved = breakpoints.to_data()
+
+    def save(_path: str, _lines: list[int]) -> None:
+        nonlocal saved
+        data = breakpoints.to_data()
+        if data == saved:
+            return
+        try:
+            write_saved(file, data)
+            saved = data
+        except OSError:
+            _LOGGER.exception("could not save the breakpoints")
+
+    breakpoints.observe(save)
 
 
 def _persist_dir(root: pathlib.Path) -> pathlib.Path | None:

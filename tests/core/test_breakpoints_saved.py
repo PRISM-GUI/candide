@@ -1,0 +1,123 @@
+import json
+
+from candide.core.breakpoints import Breakpoints, read_saved, write_saved
+
+
+def test_the_breakpoints_with_their_fields_survive_a_save_and_a_load(tmp_path):
+    (tmp_path / "a.py").write_text("x\n" * 10, encoding="utf-8")
+    breakpoints = Breakpoints()
+    breakpoints.edit("a.py", 1, condition="i == 3", hit_condition=">= 2")
+    breakpoints.edit("a.py", 4, log_message="x={x}")
+    breakpoints.edit("a.py", 6, enabled=False)
+    breakpoints.toggle("a.py", 8)
+    file = tmp_path / "breakpoints.json"
+
+    write_saved(file, breakpoints.to_data())
+    loaded = Breakpoints()
+    loaded.restore(read_saved(file, tmp_path))
+
+    assert loaded.lines("a.py") == [1, 4, 6, 8]
+    assert loaded.get("a.py", 1).condition == "i == 3"
+    assert loaded.get("a.py", 1).hit_condition == ">= 2"
+    assert loaded.get("a.py", 4).log_message == "x={x}"
+    assert loaded.get("a.py", 6).enabled is False
+    assert loaded.marks("a.py")[3] == (8, "breakpoint")
+
+
+def test_a_path_that_no_longer_exists_is_dropped_on_load(tmp_path):
+    (tmp_path / "here.py").write_text("x\n", encoding="utf-8")
+    file = tmp_path / "breakpoints.json"
+    file.write_text(
+        json.dumps({"here.py": [{"line": 0}], "gone.py": [{"line": 0}]}), encoding="utf-8"
+    )
+
+    assert sorted(read_saved(file, tmp_path)) == ["here.py"]
+
+
+def test_a_missing_or_broken_file_loads_nothing(tmp_path):
+    assert read_saved(tmp_path / "none.json", tmp_path) == {}
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    assert read_saved(broken, tmp_path) == {}
+
+
+def test_a_saved_line_past_the_end_of_the_file_is_clamped_when_the_file_is_opened():
+    breakpoints = Breakpoints()
+    breakpoints.restore({"a.py": [{"line": 50}, {"line": 2}]})
+
+    breakpoints.clamp("a.py", 10)
+
+    assert breakpoints.lines("a.py") == [2, 9]
+
+
+def test_clamping_two_breakpoints_onto_one_line_keeps_one():
+    breakpoints = Breakpoints()
+    breakpoints.restore({"a.py": [{"line": 50}, {"line": 60}]})
+
+    breakpoints.clamp("a.py", 10)
+
+    assert breakpoints.lines("a.py") == [9]
+
+
+def test_the_data_holds_only_what_the_user_set():
+    breakpoints = Breakpoints()
+    breakpoints.toggle("a.py", 1)
+    breakpoints.apply_results("a.py", [(1, False, None, "pending")])
+
+    assert breakpoints.to_data() == {"a.py": [{"line": 1}]}
+
+
+def test_writing_leaves_no_temporary_file(tmp_path):
+    write_saved(tmp_path / "breakpoints.json", {"a.py": [{"line": 1}]})
+
+    assert [each.name for each in tmp_path.iterdir()] == ["breakpoints.json"]
+
+
+def test_a_change_is_saved_in_the_project_and_loaded_when_it_is_opened_again(tmp_path):
+    from candide.core.core import open_workspace
+
+    (tmp_path / "a.py").write_text("x\n" * 5, encoding="utf-8")
+    first = open_workspace(tmp_path)
+    try:
+        first.breakpoints.edit("a.py", 2, condition="x > 1")
+        saved = json.loads((tmp_path / ".candide" / "breakpoints.json").read_text(encoding="utf-8"))
+        assert saved == {"a.py": [{"line": 2, "condition": "x > 1"}]}
+    finally:
+        first.close()
+
+    second = open_workspace(tmp_path)
+    try:
+        assert second.breakpoints.get("a.py", 2).condition == "x > 1"
+    finally:
+        second.close()
+
+
+def test_a_file_deleted_since_is_dropped_when_the_project_is_opened(tmp_path):
+    from candide.core.core import open_workspace
+
+    (tmp_path / ".candide").mkdir()
+    (tmp_path / ".candide" / "breakpoints.json").write_text(json.dumps({"gone.py": [{"line": 1}]}), encoding="utf-8")
+
+    core = open_workspace(tmp_path)
+    try:
+        assert core.breakpoints.paths() == []
+    finally:
+        core.close()
+
+
+def test_what_the_adapter_says_does_not_rewrite_the_saved_file(tmp_path):
+    from candide.core.core import open_workspace
+
+    (tmp_path / "a.py").write_text("x\n" * 5, encoding="utf-8")
+    core = open_workspace(tmp_path)
+    try:
+        core.breakpoints.toggle("a.py", 1)
+        file = tmp_path / ".candide" / "breakpoints.json"
+        before = file.stat().st_mtime_ns
+
+        core.breakpoints.apply_results("a.py", [(1, False, None, "pending")])
+
+        assert file.stat().st_mtime_ns == before
+        assert json.loads(file.read_text(encoding="utf-8")) == {"a.py": [{"line": 1}]}
+    finally:
+        core.close()
