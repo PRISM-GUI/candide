@@ -427,3 +427,148 @@ def test_an_evaluate_that_never_answers_says_so_instead_of_an_empty_timeout(tmp_
 
     with pytest.raises(TimeoutError, match="did not answer"):
         core.commands.run("debug.evaluate", expression="x")
+
+
+def _requests(log, command):
+    return [each["arguments"] for each in log() if each["command"] == command]
+
+
+def test_edit_breakpoint_sets_a_condition_and_creates_the_breakpoint(tmp_path):
+    core = _core(tmp_path)
+
+    result = core.commands.run("debug.edit_breakpoint", path="a.py", line=3, condition="i == 3")
+
+    assert "i == 3" in result
+    assert core.breakpoints.get("a.py", 3).condition == "i == 3"
+
+
+def test_edit_breakpoint_with_an_empty_condition_clears_it(tmp_path):
+    core = _core(tmp_path)
+    core.breakpoints.edit("a.py", 3, condition="i == 3")
+
+    core.commands.run("debug.edit_breakpoint", path="a.py", line=3, condition="")
+
+    assert core.breakpoints.get("a.py", 3).condition == ""
+    assert core.breakpoints.lines("a.py") == [3]
+
+
+def test_edit_breakpoint_sets_a_hit_count_and_leaves_the_condition(tmp_path):
+    core = _core(tmp_path)
+    core.breakpoints.edit("a.py", 3, condition="i == 3")
+
+    core.commands.run("debug.edit_breakpoint", path="a.py", line=3, hit_condition=">= 2")
+
+    assert core.breakpoints.get("a.py", 3).condition == "i == 3"
+    assert core.breakpoints.get("a.py", 3).hit_condition == ">= 2"
+
+
+def test_edit_breakpoint_without_a_line_acts_on_the_caret_line(tmp_path):
+    core = _core(tmp_path)
+    core.current_line = lambda: ("a.py", 2)
+
+    core.commands.run("debug.edit_breakpoint", condition="x")
+
+    assert core.breakpoints.get("a.py", 2).condition == "x"
+
+
+def test_edit_breakpoint_with_no_editor_says_so(tmp_path):
+    core = _core(tmp_path)
+
+    assert core.commands.run("debug.edit_breakpoint", condition="x") == "Open a file first"
+
+
+def test_add_logpoint_sets_the_message_and_an_empty_one_clears_it(tmp_path):
+    core = _core(tmp_path)
+
+    core.commands.run("debug.add_logpoint", path="a.py", line=1, message="x is {x}")
+    assert core.breakpoints.marks("a.py") == [(1, "logpoint")]
+
+    core.commands.run("debug.add_logpoint", path="a.py", line=1, message="")
+    assert core.breakpoints.marks("a.py") == [(1, "breakpoint")]
+
+
+def test_toggle_breakpoint_enabled_flips_it_and_says_when_there_is_none(tmp_path):
+    core = _core(tmp_path)
+    core.breakpoints.toggle("a.py", 1)
+
+    assert core.commands.run("debug.toggle_breakpoint_enabled", path="a.py", line=1) == "disabled"
+    assert core.breakpoints.marks("a.py") == [(1, "breakpoint-disabled")]
+    assert core.commands.run("debug.toggle_breakpoint_enabled", path="a.py", line=1) == "enabled"
+    assert core.commands.run("debug.toggle_breakpoint_enabled", path="a.py", line=5) == "No breakpoint on that line"
+
+
+def test_a_condition_edited_while_debugging_is_sent_to_the_adapter(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsConditionalBreakpoints")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    core.commands.run("debug.edit_breakpoint", path="a.py", line=1, condition="two == 2")
+
+    _wait(lambda: len(_requests(log, "setBreakpoints")) == 2)
+    assert _requests(log, "setBreakpoints")[-1]["breakpoints"] == [{"line": 2, "condition": "two == 2"}]
+
+
+def test_a_breakpoint_disabled_while_debugging_is_withdrawn_from_the_adapter(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    core.commands.run("debug.toggle_breakpoint_enabled", path="a.py", line=1)
+
+    _wait(lambda: len(_requests(log, "setBreakpoints")) == 2)
+    assert _requests(log, "setBreakpoints")[-1]["breakpoints"] == []
+
+
+def test_the_verification_is_forgotten_when_the_session_ends(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_UNVERIFIED", "2")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    _wait(lambda: core.breakpoints.marks("a.py") == [(1, "breakpoint-disabled")])
+
+    core.commands.run("debug.stop")
+
+    _wait(lambda: core.breakpoints.marks("a.py") == [(1, "breakpoint")])
+
+
+def test_a_move_acts_on_the_selected_thread(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    core.debugger.thread_id = 2
+
+    assert core.commands.run("debug.step_over") is None
+
+    _wait(lambda: _requests(log, "next"))
+    assert _requests(log, "next") == [{"threadId": 2}]
+
+
+def test_a_move_acts_on_the_stopped_thread_when_none_was_selected(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    core.commands.run("debug.continue")
+
+    _wait(lambda: _requests(log, "continue"))
+    assert _requests(log, "continue") == [{"threadId": 1}]
+
+
+def test_a_new_stop_selects_the_stopped_thread_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    core.debugger.thread_id = 2
+
+    core.commands.run("debug.step_over")
+    _wait(lambda: core.debugger.state.stop == 2)
+
+    assert core.debugger.thread_id is None
+
+
+def test_another_threads_frames_are_read_through_the_debugger(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    frames = core.debugger.frames(2).result(10)
+
+    assert [frame.name for frame in frames] == ["work", "run"]

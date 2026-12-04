@@ -2,7 +2,13 @@
 it gets, one JSON line each, in the file FAKE_DAP_LOG.
 
 It stops once, on the first breakpoint it was given (line 1 without one), after
-configurationDone. A step moves its line on by one and stops again; continue ends the program."""
+configurationDone. A step moves its line on by one and stops again; continue ends the program.
+
+Environment: FAKE_DAP_CAPS (capabilities to advertise, comma separated), FAKE_DAP_MOVE ("3:5": the
+adapter puts the breakpoint asked on line 3 on line 5), FAKE_DAP_UNVERIFIED (lines it cannot set),
+FAKE_DAP_LATE_VERIFY (every breakpoint is unverified, then a `breakpoint` event verifies it),
+FAKE_DAP_THREADS=2 (a second thread, "Worker"), FAKE_DAP_ONE_STOPPED (only the stopped thread
+stops), FAKE_DAP_CONSOLE (a console output event at the start)."""
 
 import json
 import os
@@ -72,6 +78,7 @@ class Adapter:
     launch = None
     x_set = None  # what the user assigned to x in the console
     held = 0
+    breakpoint_ids = 0
 
     def handle(self, request):
         if request["command"] in os.environ.get("FAKE_DAP_REFUSE", "").split(","):
@@ -107,7 +114,8 @@ class Adapter:
 
     def on_initialize(self, request):
         time.sleep(float(os.environ.get("FAKE_DAP_SLEEP", "0")))
-        respond(request, {"supportsConfigurationDoneRequest": True})
+        capabilities = {name: True for name in os.environ.get("FAKE_DAP_CAPS", "").split(",") if name}
+        respond(request, {"supportsConfigurationDoneRequest": True, **capabilities})
         if os.environ.get("FAKE_DAP_DIE"):
             sys.stderr.write(os.environ.get("FAKE_DAP_STDERR", ""))
             sys.stderr.flush()
@@ -132,25 +140,53 @@ class Adapter:
                 file.write(f"{child.pid}\n")
 
     def on_setBreakpoints(self, request):
-        lines = [entry["line"] for entry in request["arguments"].get("breakpoints", [])]
-        if lines:
-            self.line = lines[0]
-        respond(request, {"breakpoints": [{"verified": True, "line": line} for line in lines]})
+        asked = request["arguments"].get("breakpoints", [])
+        moves = dict(pair.split(":") for pair in os.environ.get("FAKE_DAP_MOVE", "").split(",") if pair)
+        refused = os.environ.get("FAKE_DAP_UNVERIFIED", "").split(",")
+        late = bool(os.environ.get("FAKE_DAP_LATE_VERIFY"))
+        results = []
+        for entry in asked:
+            self.breakpoint_ids += 1
+            line = int(moves.get(str(entry["line"]), entry["line"]))
+            ok = str(entry["line"]) not in refused and not late
+            result = {"id": self.breakpoint_ids, "verified": ok, "line": line}
+            if not ok:
+                result["message"] = "pending" if late else "no code on this line"
+            results.append(result)
+        if results:
+            self.line = results[0]["line"]
+        respond(request, {"breakpoints": results})
+        if late:
+            for result in results:
+                event("breakpoint", {"reason": "changed", "breakpoint": {"id": result["id"], "verified": True, "line": result["line"]}})
 
     def on_configurationDone(self, request):
         respond(request)
         respond(self.launch)
         event("output", {"category": "stdout", "output": "hello\n"})
+        if os.environ.get("FAKE_DAP_CONSOLE"):
+            event("output", {"category": "console", "output": os.environ["FAKE_DAP_CONSOLE"] + "\n"})
         self.stop("breakpoint")
 
     def stop(self, reason):
         self.stops += 1
-        event("stopped", {"reason": reason, "threadId": 1, "allThreadsStopped": True})
+        one = bool(os.environ.get("FAKE_DAP_ONE_STOPPED"))
+        event("stopped", {"reason": reason, "threadId": 1, "allThreadsStopped": not one})
 
     def on_threads(self, request):
-        respond(request, {"threads": [{"id": 1, "name": "MainThread"}]})
+        threads = [{"id": 1, "name": "MainThread"}]
+        if os.environ.get("FAKE_DAP_THREADS") == "2":
+            threads.append({"id": 2, "name": "Worker"})
+        respond(request, {"threads": threads})
 
     def on_stackTrace(self, request):
+        if request["arguments"].get("threadId") == 2:
+            source = {"path": self.program}
+            respond(request, {"stackFrames": [
+                {"id": 2000, "name": "work", "line": 7, "column": 1, "source": source},
+                {"id": 2001, "name": "run", "line": 30, "column": 1, "source": source},
+            ]})
+            return
         override = os.environ.get("FAKE_DAP_SOURCE")
         source = {"path": override or self.program}
         extra = {} if override == "none" else {"source": source}

@@ -59,3 +59,25 @@ def test_debugpy_evaluates_an_expression_in_the_stopped_frame(tmp_path):
     finally:
         core.commands.run("debug.stop")
         core.close()
+
+
+def test_debugpy_stops_a_conditional_breakpoint_once_with_the_condition_true(tmp_path):
+    (tmp_path / "loop.py").write_text(
+        "total = 0\nfor i in range(6):\n    total += i\nprint(total)\n", encoding="utf-8"
+    )
+    core = open_workspace(tmp_path)
+    stops = []
+    core.debugger.observe(lambda state: stops.append(state.stop) if state.status == "paused" else None)
+    core.commands.run("debug.edit_breakpoint", path="loop.py", line=2, condition="i == 3")
+    try:
+        assert core.commands.run("debug.file", path="loop.py") is None
+        _wait(lambda: core.debugger.state.status == "paused")
+
+        assert core.commands.run("debug.evaluate", expression="i") == "3"
+        assert core.commands.run("debug.continue") is None
+        _wait(lambda: core.debugger.state.status == "ended")
+        assert sorted(set(stops)) == [1]
+        assert core.breakpoints.marks("loop.py") == [(2, "breakpoint-conditional")]
+    finally:
+        core.commands.run("debug.stop")
+        core.close()

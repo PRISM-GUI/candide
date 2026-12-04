@@ -7,7 +7,7 @@ import time
 import pytest
 
 from candide.core.breakpoints import Breakpoints
-from candide.core.debugger import EvalResult, Frame, Scope, Variable
+from candide.core.debugger import EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.dap.client import DapClient, DapError
 from candide.dap.session import DebugSession
 
@@ -24,7 +24,7 @@ def wait_for(condition, seconds=10.0):
 
 
 class Rig:
-    def __init__(self, tmp_path, argv=None):
+    def __init__(self, tmp_path, argv=None, env=None):
         self.root = tmp_path
         self.log = tmp_path / "dap.log"
         self.breakpoints = Breakpoints()
@@ -33,7 +33,7 @@ class Rig:
         self.session = DebugSession(
             argv or FAKE,
             tmp_path,
-            {"FAKE_DAP_LOG": str(self.log)},
+            {"FAKE_DAP_LOG": str(self.log), **(env or {})},
             {"request": "launch", "type": "python", "program": str(tmp_path / "a.py"), "justMyCode": True},
             self.breakpoints,
             tmp_path,
@@ -99,7 +99,7 @@ def test_starting_sends_the_launch_then_every_breakpoint_then_configuration_done
 
     assert r.commands() == [
         "initialize", "launch", "setBreakpoints", "setBreakpoints", "configurationDone",
-        "stackTrace",
+        "threads", "stackTrace",
     ]
     first, second = [q["arguments"] for q in r.requests if q["command"] == "setBreakpoints"]
     assert first == {"source": {"path": str(r.root / "a.py")}, "breakpoints": [{"line": 2}]}
@@ -116,7 +116,7 @@ def test_a_stop_shows_the_frames_with_workspace_paths_and_zero_based_lines(rig):
     r.wait_status("paused")
 
     assert r.last().text == "Paused at a.py:2 (breakpoint)"
-    assert r.last().frames == (Frame(1000, "main", "a.py", 1), Frame(1001, "<module>", "a.py", 98))
+    assert r.last().frames == (Frame(1000, "main", "a.py", 1, 1), Frame(1001, "<module>", "a.py", 98, 1))
     assert [state.status for state in r.states] == ["starting", "running", "paused"]
 
 
@@ -329,7 +329,7 @@ def test_a_refused_step_leaves_the_session_paused_with_the_error(rig, monkeypatc
     assert getattr(r.session, method)() is True
 
     wait_for(lambda: r.last().status == "paused" and r.last().text == text)
-    assert r.last().frames == (Frame(1000, "main", "a.py", 1), Frame(1001, "<module>", "a.py", 98))
+    assert r.last().frames == (Frame(1000, "main", "a.py", 1, 1), Frame(1001, "<module>", "a.py", 98, 1))
     assert r.session.ended is False
 
 
@@ -465,3 +465,183 @@ def test_a_refused_evaluate_is_a_dap_error_with_the_adapters_message(rig):
 
     with pytest.raises(DapError, match="NameError"):
         r.session.evaluate("boom", 1000, "repl").result(10)
+
+
+ALL = "supportsConditionalBreakpoints,supportsHitConditionalBreakpoints,supportsLogPoints"
+
+
+def _sent(r, index=-1):
+    return [q["arguments"] for q in r.requests if q["command"] == "setBreakpoints"][index]
+
+
+def test_conditions_hit_counts_and_log_messages_are_sent_when_the_adapter_supports_them(rig):
+    r = rig(env={"FAKE_DAP_CAPS": ALL})
+    r.breakpoints.edit("a.py", 1, condition="i == 3")
+    r.breakpoints.edit("a.py", 2, hit_condition=">= 2")
+    r.breakpoints.edit("a.py", 3, log_message="i is {i}")
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert _sent(r)["breakpoints"] == [
+        {"line": 2, "condition": "i == 3"},
+        {"line": 3, "hitCondition": ">= 2"},
+        {"line": 4, "logMessage": "i is {i}"},
+    ]
+
+
+def test_what_the_adapter_does_not_support_is_sent_as_a_plain_breakpoint_and_said_once(rig):
+    r = rig(env={"FAKE_DAP_CAPS": "supportsConditionalBreakpoints"})
+    r.breakpoints.edit("a.py", 1, condition="i == 3")
+    r.breakpoints.edit("a.py", 2, hit_condition=">= 2")
+    r.breakpoints.edit("a.py", 3, log_message="i is {i}")
+    r.session.start()
+    r.wait_status("paused")
+
+    r.breakpoints.edit("a.py", 4, log_message="again")
+    r.session.set_breakpoints("a.py")
+    wait_for(lambda: r.commands().count("setBreakpoints") == 2)
+
+    assert _sent(r, 0)["breakpoints"] == [
+        {"line": 2, "condition": "i == 3"},
+        {"line": 3},
+        {"line": 4},
+    ]
+    said = [state.text for state in r.states if "does not support" in state.text]
+    assert said == [
+        "The debug adapter does not support hit counts: set as plain breakpoints",
+        "The debug adapter does not support log points: set as plain breakpoints",
+    ]
+
+
+def test_a_disabled_breakpoint_is_not_sent(rig):
+    r = rig()
+    r.breakpoints.toggle("a.py", 1)
+    r.breakpoints.edit("a.py", 2, enabled=False)
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert _sent(r)["breakpoints"] == [{"line": 2}]
+
+
+def test_disabling_the_last_breakpoint_of_a_file_sends_an_empty_list(rig):
+    r = rig()
+    r.breakpoints.toggle("a.py", 1)
+    r.session.start()
+    r.wait_status("paused")
+
+    r.breakpoints.edit("a.py", 1, enabled=False)
+    r.session.set_breakpoints("a.py")
+
+    wait_for(lambda: r.commands().count("setBreakpoints") == 2)
+    assert _sent(r)["breakpoints"] == []
+
+
+def test_a_request_equal_to_the_last_one_is_not_sent_again(rig):
+    r = rig()
+    r.breakpoints.toggle("a.py", 1)
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.set_breakpoints("a.py")
+    r.session.set_breakpoints("a.py")
+    r.session.pause()
+    wait_for(lambda: "pause" in r.commands())
+
+    assert r.commands().count("setBreakpoints") == 1
+
+
+def test_a_line_the_adapter_moved_moves_the_breakpoint(rig):
+    r = rig(env={"FAKE_DAP_MOVE": "2:4"})
+    r.breakpoints.edit("a.py", 1, condition="x")
+
+    r.session.start()
+    r.wait_status("paused")
+
+    wait_for(lambda: r.breakpoints.lines("a.py") == [3])
+    assert r.breakpoints.get("a.py", 3).condition == "x"
+
+
+def test_a_breakpoint_the_adapter_cannot_set_is_unverified_with_its_message(rig):
+    r = rig(env={"FAKE_DAP_UNVERIFIED": "2"})
+    r.breakpoints.toggle("a.py", 1)
+    r.breakpoints.toggle("a.py", 2)
+
+    r.session.start()
+    r.wait_status("paused")
+
+    wait_for(lambda: r.breakpoints.marks("a.py") == [(1, "breakpoint-disabled"), (2, "breakpoint")])
+    assert "no code on this line" in r.breakpoints.get("a.py", 1).describe()
+
+
+def test_a_breakpoint_event_verifies_a_pending_breakpoint(rig):
+    r = rig(env={"FAKE_DAP_LATE_VERIFY": "1"})
+    r.breakpoints.toggle("a.py", 1)
+    kinds = []
+    r.breakpoints.observe(lambda path, _lines: kinds.append(r.breakpoints.marks(path)[0][1]))
+
+    r.session.start()
+    r.wait_status("paused")
+
+    wait_for(lambda: kinds[-1:] == ["breakpoint"])
+    assert kinds == ["breakpoint-disabled", "breakpoint"]
+    assert r.breakpoints.get("a.py", 1).message == ""
+
+
+def test_the_adapters_console_output_goes_to_the_output_callback(rig):
+    r = rig(env={"FAKE_DAP_CONSOLE": "i is 3"})
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.output == ["hello", "i is 3"]
+
+
+def test_a_program_with_one_thread_stops_with_that_one_thread(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().threads == (ThreadInfo(1, "MainThread", True),)
+    assert r.last().thread == 1
+    assert {frame.thread for frame in r.last().frames} == {1}
+
+
+def test_a_stop_lists_every_thread_and_the_frames_of_the_stopped_one(rig):
+    r = rig(env={"FAKE_DAP_THREADS": "2"})
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().threads == (ThreadInfo(1, "MainThread", True), ThreadInfo(2, "Worker", True))
+    assert [frame.name for frame in r.last().frames] == ["main", "<module>"]
+    stack_requests = [q["arguments"]["threadId"] for q in r.requests if q["command"] == "stackTrace"]
+    assert stack_requests == [1]
+
+
+def test_another_threads_frames_are_read_when_asked_for(rig):
+    r = rig(env={"FAKE_DAP_THREADS": "2"})
+    r.session.start()
+    r.wait_status("paused")
+
+    frames = r.session.frames(2).result(10)
+
+    assert frames == (Frame(2000, "work", "a.py", 6, 2), Frame(2001, "run", "a.py", 29, 2))
+
+
+def test_when_only_one_thread_stopped_the_others_are_running(rig):
+    r = rig(env={"FAKE_DAP_THREADS": "2", "FAKE_DAP_ONE_STOPPED": "1"})
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().threads == (ThreadInfo(1, "MainThread", True), ThreadInfo(2, "Worker", False))
+
+
+def test_a_move_acts_on_the_thread_it_is_given(rig):
+    r = rig(env={"FAKE_DAP_THREADS": "2"})
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.step_over(2) is True
+
+    wait_for(lambda: "next" in r.commands())
+    assert next(q["arguments"] for q in r.requests if q["command"] == "next") == {"threadId": 2}

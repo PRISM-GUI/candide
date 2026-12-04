@@ -40,6 +40,9 @@ class DebugPlugin:
             ("debug.pause", self.pause, True),
             ("debug.stop", self.stop, False),
             ("debug.toggle_breakpoint", self.toggle_breakpoint, True),
+            ("debug.edit_breakpoint", self.edit_breakpoint, True),
+            ("debug.add_logpoint", self.add_logpoint, True),
+            ("debug.toggle_breakpoint_enabled", self.toggle_breakpoint_enabled, True),
             ("debug.install_adapter", self.install_adapter, True),
             ("debug.evaluate", self.evaluate, True),
             ("debug.add_watch", self.add_watch, True),
@@ -88,16 +91,16 @@ class DebugPlugin:
         return self._begin(adapter, launch, model.folder, f"Debugging {target}")
 
     def resume(self) -> str | None:
-        return self._moved(lambda session: session.resume())
+        return self._moved(lambda session, thread: session.resume(thread))
 
     def step_over(self) -> str | None:
-        return self._moved(lambda session: session.step_over())
+        return self._moved(lambda session, thread: session.step_over(thread))
 
     def step_into(self) -> str | None:
-        return self._moved(lambda session: session.step_into())
+        return self._moved(lambda session, thread: session.step_into(thread))
 
     def step_out(self) -> str | None:
-        return self._moved(lambda session: session.step_out())
+        return self._moved(lambda session, thread: session.step_out(thread))
 
     def pause(self) -> str | None:
         session = self._live()
@@ -121,12 +124,55 @@ class DebugPlugin:
     def toggle_breakpoint(self, path: str | None = None, line: int | None = None) -> str:
         """Toggle a breakpoint on a line (0-based) of a file; without them, on the caret's line
         in the shown file."""
+        located = self._located(path, line)
+        if isinstance(located, str):
+            return located
+        return "set" if self._core.breakpoints.toggle(*located) else "cleared"
+
+    def _located(self, path: str | None, line: int | None) -> tuple[str, int] | str:
+        """The breakpoint key (file as the editor keys it, line) of the arguments, or why there is none."""
         if path is None or line is None:
             here = self._core.current_line()
             if here is None:
                 return "Open a file first"
             path, line = here
-        return "set" if self._core.breakpoints.toggle(self._key(path), line) else "cleared"
+        return self._key(path), line
+
+    def _edited(self, path: str | None, line: int | None, fields: dict) -> str:
+        located = self._located(path, line)
+        if isinstance(located, str):
+            return located
+        return self._core.breakpoints.edit(*located, **fields).describe() or "plain breakpoint"
+
+    def edit_breakpoint(
+        self,
+        path: str | None = None,
+        line: int | None = None,
+        condition: str | None = None,
+        hit_condition: str | None = None,
+    ) -> str:
+        """Set the condition and/or the hit count (such as ">= 3") of the breakpoint on a line
+        (0-based) of a file, making the breakpoint when there is none; an empty text clears
+        it. Without a line: the caret's line in the shown file."""
+        fields = {"condition": condition, "hit_condition": hit_condition}
+        return self._edited(path, line, {name: text for name, text in fields.items() if text is not None})
+
+    def add_logpoint(self, path: str | None = None, line: int | None = None, message: str = "") -> str:
+        """Make the breakpoint on a line a log point: it prints the message, with {expression}
+        replaced by its value, instead of stopping. An empty message makes it a plain breakpoint."""
+        return self._edited(path, line, {"log_message": message})
+
+    def toggle_breakpoint_enabled(self, path: str | None = None, line: int | None = None) -> str:
+        """Disable the breakpoint on a line (it stays, but is not sent), or enable it again."""
+        located = self._located(path, line)
+        if isinstance(located, str):
+            return located
+        key, line = located
+        held = self._core.breakpoints.get(key, line)
+        if held is None:
+            return "No breakpoint on that line"
+        self._core.breakpoints.edit(key, line, enabled=not held.enabled)
+        return "disabled" if held.enabled else "enabled"
 
     def evaluate(self, expression: str) -> str:
         """Evaluate an expression in the paused program's selected frame; its result as text."""
@@ -169,7 +215,7 @@ class DebugPlugin:
 
     def _moved(self, move) -> str | None:
         session = self._live()
-        return None if session is not None and move(session) else "Not paused"
+        return None if session is not None and move(session, self._core.debugger.thread_id) else "Not paused"
 
     def _built(self, target: str) -> str | None:
         """None once the target is built; otherwise why it is not."""
@@ -212,6 +258,7 @@ class DebugPlugin:
     def _changed(self, run: int, session: DebugSession, state: DebugState) -> None:
         if state.status == "ended":
             self._core.output.finish(run, state.text)
+            self._core.breakpoints.reset_verification()
         if session is self._session:
             self._core.debugger.publish(state)
 

@@ -18,6 +18,14 @@ class Frame:
     name: str
     path: str  # relative to the workspace when inside it, else absolute; "" without a source
     line: int  # 0-based
+    thread: int | None = None  # the thread whose stack it is in
+
+
+@dataclass(frozen=True)
+class ThreadInfo:
+    id: int
+    name: str
+    stopped: bool = True  # False: it runs on, with no stack to read
 
 
 @dataclass(frozen=True)
@@ -47,6 +55,8 @@ class DebugState:
     text: str = ""  # the status bar's line
     frames: tuple[Frame, ...] = ()
     stop: int = 0  # which stop the frames belong to: a message while paused keeps it
+    threads: tuple[ThreadInfo, ...] = ()  # every thread of the program while paused
+    thread: int | None = None  # the thread `frames` belong to: the one that stopped
 
 
 class VariableSource(Protocol):
@@ -56,6 +66,8 @@ class VariableSource(Protocol):
 
     def evaluate(self, expression: str, frame_id: int, context: str) -> Future: ...
 
+    def frames(self, thread: int) -> Future: ...
+
 
 class Debugger:
     """The current debug session's state and variables."""
@@ -64,6 +76,7 @@ class Debugger:
         self.state = DebugState()
         self.source: VariableSource | None = None
         self.frame_id: int | None = None  # the frame the window shows; None: the top one
+        self.thread_id: int | None = None  # the thread a step acts on; None: the one that stopped
         self.watches: list[str] = []
         self.inline_values = True
         self._observers: list[Callable[[DebugState], None]] = []
@@ -72,6 +85,7 @@ class Debugger:
     def publish(self, state: DebugState) -> None:
         if state.status != "paused" or state.stop != self.state.stop:
             self.frame_id = None
+            self.thread_id = None
         self.state = state
         for callback in list(self._observers):
             try:
@@ -144,6 +158,10 @@ class Debugger:
 
     def variables(self, ref: int) -> Future:
         return self._ask(lambda source: source.variables(ref))
+
+    def frames(self, thread: int) -> Future:
+        """The frames of a thread, as a tuple of Frame."""
+        return self._ask(lambda source: source.frames(thread))
 
     def _ask(self, ask: Callable[[VariableSource], Future]) -> Future:
         source = self.source

@@ -8,8 +8,8 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
-from candide.core.breakpoints import Breakpoints
-from candide.core.debugger import DebugState, EvalResult, Frame, Scope, Variable
+from candide.core.breakpoints import Breakpoint, Breakpoints
+from candide.core.debugger import DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.dap.client import AdapterEnded, DapClient, DapError
 
 _LOGGER = logging.getLogger(__name__)
@@ -18,6 +18,12 @@ _TIMEOUT = 30.0  # a first launch loads a lot
 _STOP_GRACE = 2.0
 _FRAMES = 50
 _MOVES = {"continue": "Continue", "next": "Step over", "stepIn": "Step into", "stepOut": "Step out"}
+# What a breakpoint may hold, the capability that lets the adapter take it, and how to say it
+_EXTRAS = (
+    ("condition", "condition", "supportsConditionalBreakpoints", "conditional breakpoints"),
+    ("hit_condition", "hitCondition", "supportsHitConditionalBreakpoints", "hit counts"),
+    ("log_message", "logMessage", "supportsLogPoints", "log points"),
+)
 _CLIENT = {
     "clientID": "candide",
     "adapterID": "candide",
@@ -55,6 +61,10 @@ class DebugSession:
         self._stops = 0
         self._program_ended = False  # the adapter said the program is over: its exit is no crash
         self._status_lock = threading.RLock()
+        self._capabilities: dict = {}
+        self._unsupported_said: set[str] = set()
+        self._sent: dict[str, dict] = {}  # the last request of each file, to send none twice
+        self._asked: dict[int, tuple[str, int]] = {}  # an adapter's breakpoint id -> (file, line)
 
     @property
     def ended(self) -> bool:
@@ -84,17 +94,17 @@ class DebugSession:
         """Tells the adapter `path`'s breakpoints as they are now."""
         self._submit(self._job, "Breakpoints", self._send_breakpoints, path)
 
-    def resume(self) -> bool:
-        return self._move("continue")
+    def resume(self, thread: int | None = None) -> bool:
+        return self._move("continue", thread)
 
-    def step_over(self) -> bool:
-        return self._move("next")
+    def step_over(self, thread: int | None = None) -> bool:
+        return self._move("next", thread)
 
-    def step_into(self) -> bool:
-        return self._move("stepIn")
+    def step_into(self, thread: int | None = None) -> bool:
+        return self._move("stepIn", thread)
 
-    def step_out(self) -> bool:
-        return self._move("stepOut")
+    def step_out(self, thread: int | None = None) -> bool:
+        return self._move("stepOut", thread)
 
     def pause(self) -> bool:
         if self._client is None or self._ended.is_set():
@@ -142,6 +152,12 @@ class DebugSession:
             ],
         )
 
+    def frames(self, thread: int) -> Future:
+        return _mapped(
+            self._ask("stackTrace", {"threadId": thread, "startFrame": 0, "levels": _FRAMES}),
+            lambda body: tuple(self._frame(entry, thread) for entry in body.get("stackFrames", [])),
+        )
+
     def evaluate(self, expression: str, frame_id: int, context: str) -> Future:
         return _mapped(
             self._ask("evaluate", {"expression": expression, "frameId": frame_id, "context": context}),
@@ -176,7 +192,7 @@ class DebugSession:
             self._note(f"{what} failed: {error}")
 
     def _start(self) -> None:
-        self._client.request("initialize", _CLIENT).result(_TIMEOUT)
+        self._capabilities = self._client.request("initialize", _CLIENT).result(_TIMEOUT)
         launched = self._client.request(self._request, self._arguments)
         launched.add_done_callback(lambda _future: self._initialized.set())  # a refusal ends the wait
         if not self._initialized.wait(_TIMEOUT):
@@ -189,27 +205,49 @@ class DebugSession:
         self._publish("running", "Running")
 
     def _send_breakpoints(self, path: str) -> None:
-        lines = self._breakpoints.lines(path)
+        arguments, unsupported = _breakpoints_request(
+            str(self._root / path), self._breakpoints.items(path), self._capabilities
+        )
+        for feature in [each for each in unsupported if each not in self._unsupported_said]:
+            self._unsupported_said.add(feature)
+            self._note(f"The debug adapter does not support {feature}: set as plain breakpoints")
+        if arguments == self._sent.get(path):
+            return
         try:
-            self._client.request(
-                "setBreakpoints",
-                {
-                    "source": {"path": str(self._root / path)},
-                    "breakpoints": [{"line": line + 1} for line in lines],
-                },
-            ).result(_TIMEOUT)
+            body = self._client.request("setBreakpoints", arguments).result(_TIMEOUT)
         except AdapterEnded:
             raise
         except DapError as error:
             self._note(f"Breakpoints of {path} refused: {error}")
+            return
+        self._sent[path] = arguments
+        self._verified(path, [entry["line"] - 1 for entry in arguments["breakpoints"]], body.get("breakpoints", []))
 
-    def _move(self, command: str) -> bool:
+    def _verified(self, path: str, asked: list[int], answers: list[dict]) -> None:
+        """What the adapter said of the breakpoints asked, in the order asked."""
+        self._asked = {each: where for each, where in self._asked.items() if where[0] != path}
+        for line, answer in zip(asked, answers):
+            if "id" in answer:
+                self._asked[answer["id"]] = (path, line)
+        self._breakpoints.apply_results(path, [(line, *_result(line, answer)) for line, answer in zip(asked, answers)])
+
+    def _breakpoint_event(self, body: dict) -> None:
+        answer = body.get("breakpoint") or {}
+        where = self._asked.get(answer.get("id"))
+        if where is None or body.get("reason") not in ("changed", "new"):
+            return
+        path, line = where
+        verified, moved_to, message = _result(line, answer)
+        self._breakpoints.apply_results(path, [(line, verified, moved_to, message)])
+        self._asked[answer["id"]] = (path, line if moved_to is None else moved_to)
+
+    def _move(self, command: str, thread: int | None) -> bool:
         with self._status_lock:
             if self._state.status != "paused" or self._thread is None:
                 return False
         previous = self._state
         self._publish("running", "Running")
-        sent = self._client.request(command, {"threadId": self._thread})
+        sent = self._client.request(command, {"threadId": self._thread if thread is None else thread})
         sent.add_done_callback(lambda future: self._move_done(command, previous, future))
         return True
 
@@ -218,7 +256,10 @@ class DebugSession:
         error = future.exception()
         if error is None or isinstance(error, AdapterEnded) or self._ended.is_set():
             return
-        self._publish(previous.status, f"{_MOVES[command]} failed: {error}", previous.frames, previous.stop)
+        self._publish(
+            previous.status, f"{_MOVES[command]} failed: {error}", previous.frames, previous.stop,
+            previous.threads, previous.thread,
+        )
 
     def _pause(self) -> None:
         thread = self._thread
@@ -233,7 +274,9 @@ class DebugSession:
             self._submit(self._job, "Stop", self._stopped, body)
         elif name == "continued":
             self._publish("running", "Running")
-        elif name == "output" and body.get("category") in ("stdout", "stderr"):
+        elif name == "breakpoint":
+            self._submit(self._job, "Breakpoint", self._breakpoint_event, body)
+        elif name == "output" and body.get("category") in ("stdout", "stderr", "console"):
             # simplify: each event's text is split into lines; a line cut across events shows as two
             self._on_output(body.get("output", "").splitlines())
         elif name == "exited":
@@ -253,6 +296,7 @@ class DebugSession:
             return
         self._thread = body.get("threadId", self._thread)
         reason = body.get("reason", "")
+        threads = self._threads(self._thread, body.get("allThreadsStopped", True))
         try:
             frames, trouble = self._frames(self._thread), ""
         except AdapterEnded:
@@ -263,19 +307,25 @@ class DebugSession:
         where = f"{frames[0].path}:{frames[0].line + 1}" if frames and frames[0].path else ""
         text = f"Paused at {where} ({reason})" if where else f"Paused ({reason}){trouble}"
         self._stops += 1
-        self._publish("paused", text, frames, self._stops)
+        self._publish("paused", text, frames, self._stops, threads, self._thread)
+
+    def _threads(self, stopped: int | None, all_stopped: bool) -> tuple[ThreadInfo, ...]:
+        """Every thread of the program; the stopped one alone when that is all the adapter says."""
+        try:
+            listed = self._client.request("threads").result(_TIMEOUT)["threads"]
+        except AdapterEnded:
+            raise
+        except Exception:
+            _LOGGER.debug("the threads could not be listed", exc_info=True)
+            listed = [{"id": stopped, "name": f"Thread {stopped}"}] if stopped is not None else []
+        return tuple(ThreadInfo(each["id"], each.get("name", ""), all_stopped or each["id"] == stopped) for each in listed)
 
     def _frames(self, thread: int | None) -> tuple[Frame, ...]:
-        if thread is None:
-            return ()
-        body = self._client.request(
-            "stackTrace", {"threadId": thread, "startFrame": 0, "levels": _FRAMES}
-        ).result(_TIMEOUT)
-        return tuple(self._frame(entry) for entry in body.get("stackFrames", []))
+        return () if thread is None else self.frames(thread).result(_TIMEOUT)
 
-    def _frame(self, entry: dict) -> Frame:
+    def _frame(self, entry: dict, thread: int | None) -> Frame:
         path = (entry.get("source") or {}).get("path", "")
-        return Frame(entry["id"], entry.get("name", ""), self._display(path), entry.get("line", 1) - 1)
+        return Frame(entry["id"], entry.get("name", ""), self._display(path), entry.get("line", 1) - 1, thread)
 
     def _display(self, path: str) -> str:
         if not path:
@@ -340,11 +390,19 @@ class DebugSession:
             self._ended.set()
             return True
 
-    def _publish(self, status: str, text: str, frames: tuple[Frame, ...] = (), stop: int = 0) -> None:
+    def _publish(
+        self,
+        status: str,
+        text: str,
+        frames: tuple[Frame, ...] = (),
+        stop: int = 0,
+        threads: tuple[ThreadInfo, ...] = (),
+        thread: int | None = None,
+    ) -> None:
         with self._status_lock:
             if self._ended.is_set() and status != "ended":
                 return
-            self._state = DebugState(status, text, frames, stop)
+            self._state = DebugState(status, text, frames, stop, threads, thread)
             self._on_state(self._state)
 
 
@@ -353,6 +411,35 @@ def _launch_request(launch: dict) -> tuple[str, dict]:
     launch file's, not the protocol's."""
     arguments = {key: value for key, value in launch.items() if key not in ("request", "type")}
     return launch.get("request", "launch"), arguments
+
+
+def _breakpoints_request(source: str, items: list[tuple[int, Breakpoint]], capabilities: dict) -> tuple[dict, list[str]]:
+    """The `setBreakpoints` arguments of a file (a disabled breakpoint is left out; a field the
+    adapter cannot take is left off), and what it was asked for that the adapter cannot take."""
+    unsupported = [
+        feature
+        for name, _key, capability, feature in _EXTRAS
+        if not capabilities.get(capability) and any(getattr(each, name) for _line, each in items if each.enabled)
+    ]
+    breakpoints = [
+        {
+            "line": line + 1,
+            **{
+                key: getattr(each, name)
+                for name, key, capability, _feature in _EXTRAS
+                if getattr(each, name) and capabilities.get(capability)
+            },
+        }
+        for line, each in items
+        if each.enabled
+    ]
+    return {"source": {"path": source}, "breakpoints": breakpoints}, unsupported
+
+
+def _result(line: int, answer: dict) -> tuple[bool, int | None, str]:
+    """(verified, the line the adapter put it on when not `line`, its message)."""
+    moved_to = answer["line"] - 1 if "line" in answer else line
+    return answer.get("verified", True), None if moved_to == line else moved_to, answer.get("message", "")
 
 
 def _mapped(future: Future, convert: Callable[[dict], object]) -> Future:
