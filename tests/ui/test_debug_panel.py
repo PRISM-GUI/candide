@@ -1,7 +1,7 @@
 from concurrent.futures import Future
 
-from candide.core.debugger import Frame, Scope, Variable
-from candide.ui.debug_panel import VariablesSource, frame_label
+from candide.core.debugger import EvalResult, Frame, Scope, Variable
+from candide.ui.debug_panel import VariablesSource, WatchesSource, frame_label
 
 
 def _done(value) -> Future:
@@ -14,6 +14,19 @@ class FakeDebugger:
     def __init__(self):
         self.asked = []
         self.pending: dict[int, Future] = {}
+        self.watches: list[str] = []
+        self.evaluated = []
+        self.answers: dict[str, Future] = {}
+
+    def evaluate(self, expression, frame_id=None, context="repl"):
+        self.evaluated.append((expression, frame_id, context))
+        if expression in self.answers:
+            return self.answers[expression]
+        if expression == "boom":
+            failed: Future = Future()
+            failed.set_exception(RuntimeError("NameError: boom"))
+            return failed
+        return _done({"x": EvalResult("1", "int", 0), "point": EvalResult("Point", "Point", 11)}[expression])
 
     def scopes(self, frame_id):
         self.asked.append(("scopes", frame_id))
@@ -115,3 +128,67 @@ def test_a_failed_read_leaves_the_scope_empty_instead_of_failing():
 def test_a_frame_is_shown_as_its_function_and_place():
     assert frame_label(Frame(1, "main", "src/a.py", 1)) == "main  src/a.py:2"
     assert frame_label(Frame(1, "<module>", "", 0)) == "<module>"
+
+
+def _watches(*expressions):
+    debugger = FakeDebugger()
+    debugger.watches = list(expressions)
+    changes = []
+    source = WatchesSource(debugger, lambda call: call(), lambda: changes.append(1))
+    return source, debugger, changes
+
+
+def _roots(source):
+    return [source.label(source.root_at(index)) for index in range(source.root_count())]
+
+
+def test_a_watch_without_a_frame_is_listed_by_its_expression_and_not_evaluated():
+    source, debugger, _changes = _watches("x", "point")
+
+    source.show(None)
+
+    assert _roots(source) == ["x", "point"]
+    assert debugger.evaluated == []
+
+
+def test_each_watch_is_evaluated_in_the_frame_with_the_watch_context():
+    source, debugger, _changes = _watches("x", "point")
+
+    source.show(1000)
+
+    assert _roots(source) == ["x = 1", "point = Point"]
+    assert debugger.evaluated == [("x", 1000, "watch"), ("point", 1000, "watch")]
+
+
+def test_a_watch_that_fails_shows_the_error_instead_of_a_value():
+    source, _debugger, _changes = _watches("boom")
+
+    source.show(1000)
+
+    assert _roots(source) == ["boom: NameError: boom"]
+    assert source.has_children(source.root_at(0)) is False
+
+
+def test_a_watch_with_a_reference_opens_into_its_variables():
+    source, debugger, _changes = _watches("point")
+    source.show(1000)
+    node = source.root_at(0)
+
+    assert source.has_children(node) is True
+    source.child_count(node)
+    assert _children(source, node) == ["y = 2"]
+    assert ("variables", 11) in debugger.asked
+
+
+def test_showing_again_evaluates_again_and_drops_a_late_answer_of_the_earlier_one():
+    source, debugger, _changes = _watches("x")
+    late: Future = Future()
+    debugger.answers["x"] = late
+    source.show(1000)
+
+    debugger.answers["x"] = _done(EvalResult("7", "int", 0))
+    source.show(1001)
+    late.set_result(EvalResult("0", "int", 0))
+
+    assert _roots(source) == ["x = 7"]
+    assert debugger.evaluated == [("x", 1000, "watch"), ("x", 1001, "watch")]

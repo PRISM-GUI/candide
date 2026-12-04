@@ -638,3 +638,330 @@ def test_a_message_while_paused_keeps_the_frame_the_user_chose(long_project, mon
             assert window._documents["long.py"].paused_line() == 98
     finally:
         window.close()
+
+
+PROG = "def main():\n    x = 5\n    y = point.y + x\n    return boom\nmain()\n"
+Y_LINE = "    y = point.y + x"
+
+
+@pytest.fixture
+def prog_project(project, monkeypatch):
+    (project / "prog.py").write_text(PROG, encoding="utf-8")
+    monkeypatch.setenv("FAKE_DAP_OUTER_LINE", "5")
+    return project
+
+
+def _debugging_prog(project):
+    core = open_workspace(project)
+    _fake_debugger(core)
+    window = build_window(core)
+    window._open("prog.py")
+    core.breakpoints.toggle("prog.py", 2)
+    return window
+
+
+def _paused_prog(window, app):
+    window._debug_file()
+    app.wait_until(lambda: window.core.debugger.state.status == "paused", 10)
+    app.wait_until(lambda: window._documents["prog.py"].paused_line() is not None, 5)
+
+
+def _on_logic_thread(app, window, ask):
+    answers = []
+    window._post(lambda: answers.append(ask()))
+    app.wait_until(lambda: answers, 5)
+    return answers[0]
+
+
+def _hovered(app, window, name, line, column):
+    return _on_logic_thread(app, window, lambda: window._hover(name, line, column))
+
+
+def _evaluations(log, context):
+    return [r["arguments"] for r in log() if r["command"] == "evaluate" and r["arguments"]["context"] == context]
+
+
+def test_hovering_a_name_while_paused_shows_its_value_and_type(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+
+            app.wait_until(lambda: _hovered(app, window, "prog.py", 2, Y_LINE.rindex("x")), 10)
+
+            assert _hovered(app, window, "prog.py", 2, Y_LINE.rindex("x")).startswith("`x = 1` (int)")
+    finally:
+        window.close()
+
+
+def test_hovering_a_dotted_name_evaluates_the_whole_chain_up_to_the_hovered_part(prog_project, log):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            at = Y_LINE.index("point.y") + len("point.")
+
+            app.wait_until(lambda: _hovered(app, window, "prog.py", 2, at), 10)
+
+            assert _hovered(app, window, "prog.py", 2, at).startswith("`point.y = 2` (int)")
+            assert {"expression": "point.y", "frameId": 1000, "context": "hover"} in _evaluations(log, "hover")
+    finally:
+        window.close()
+
+
+def test_hovering_once_the_program_ran_on_asks_the_adapter_for_nothing(prog_project, log):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            window._debug_chosen("Continue")
+            app.wait_until(lambda: window.core.debugger.state.status == "ended", 10)
+
+            hovered = _hovered(app, window, "prog.py", 2, Y_LINE.rindex("x"))
+
+            assert not (hovered or "").startswith("`")
+            assert _evaluations(log, "hover") == []
+    finally:
+        window.close()
+
+
+def test_hovering_another_file_while_paused_shows_nothing_extra(prog_project, log):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._open("a.py")
+            window._open("prog.py")
+            _paused_prog(window, app)
+
+            assert not (_hovered(app, window, "a.py", 0, 0) or "").startswith("`")
+            assert _evaluations(log, "hover") == []
+    finally:
+        window.close()
+
+
+def test_a_hover_whose_evaluation_fails_shows_nothing_extra(prog_project, log):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+
+            _hovered(app, window, "prog.py", 3, len("    return b"))
+            app.wait_until(lambda: _evaluations(log, "hover"), 10)
+
+            assert _evaluations(log, "hover")[0]["expression"] == "boom"
+            assert not (_hovered(app, window, "prog.py", 3, len("    return b")) or "").startswith("`")
+    finally:
+        window.close()
+
+
+def test_the_paused_function_shows_its_locals_after_the_lines_that_name_them(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+
+            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+
+            assert window.inline_notes["prog.py"] == [(1, "x = 1"), (2, "point = Point, x = 1")]
+    finally:
+        window.close()
+
+
+def test_continuing_clears_the_inline_values(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+
+            window._debug_chosen("Continue")
+
+            app.wait_until(lambda: not window.inline_notes.get("prog.py"), 10)
+    finally:
+        window.close()
+
+
+def test_picking_another_frame_shows_that_frames_values(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+
+            window.debug_frames.selected = 1
+
+            app.wait_until(lambda: window.inline_notes.get("prog.py") == [(1, "x = 100"), (2, "x = 100")], 10)
+    finally:
+        window.close()
+
+
+def test_the_toggle_command_hides_and_shows_the_inline_values(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+
+            window.core.commands.run("debug.toggle_inline_values")
+            app.wait_until(lambda: not window.inline_notes.get("prog.py"), 10)
+
+            window.core.commands.run("debug.toggle_inline_values")
+            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+    finally:
+        window.close()
+
+
+def test_the_console_evaluates_in_the_selected_frame_and_shows_the_result(prog_project, log):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+
+            window._debug_console_submit("x + 1")
+            app.wait_until(lambda: window.debug_console_lines.to_list() == ["> x + 1", "2"], 10)
+
+            window.debug_frames.selected = 1
+            app.wait_until(lambda: window.core.debugger.frame_id == 1001, 5)
+            window._debug_console_submit("x")
+            app.wait_until(lambda: window.debug_console_lines.to_list()[-1] == "100", 10)
+            assert {"expression": "x", "frameId": 1001, "context": "repl"} in _evaluations(log, "repl")
+    finally:
+        window.close()
+
+
+def test_the_console_shows_an_error_as_a_marked_line(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+
+            window._debug_console_submit("boom")
+
+            app.wait_until(
+                lambda: window.debug_console_lines.to_list()
+                == ["> boom", "! NameError: name 'boom' is not defined"],
+                10,
+            )
+    finally:
+        window.close()
+
+
+def test_the_console_refuses_while_nothing_is_paused_and_is_enabled_only_when_paused(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            assert window.debug_paused.value is False
+            window._debug_console_submit("x")
+            assert window.debug_console_lines.to_list() == ["> x", "! Not paused"]
+
+            _paused_prog(window, app)
+            app.wait_until(lambda: window.debug_paused.value is True, 5)
+
+            window._debug_chosen("Continue")
+            app.wait_until(lambda: window.debug_paused.value is False, 10)
+    finally:
+        window.close()
+
+
+def test_up_and_down_recall_the_console_history(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            window._debug_console_submit("x")
+            window._debug_console_submit("point")
+            app.wait_until(lambda: len(window.debug_console_lines.to_list()) == 4, 10)
+
+            window._debug_console_key("Up")
+            assert window.debug_console_input.value == "point"
+            window._debug_console_key("Up")
+            assert window.debug_console_input.value == "x"
+            window._debug_console_key("Down")
+            assert window.debug_console_input.value == "point"
+    finally:
+        window.close()
+
+
+def _watch_labels(window):
+    source = window.debug_watches_source
+    return [source.label(source.root_at(index)) for index in range(source.root_count())]
+
+
+def test_a_watch_is_evaluated_at_every_stop(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+
+            window.core.commands.run("debug.add_watch", expression="counter")
+            app.wait_until(lambda: _watch_labels(window) == ["counter = 1"], 10)
+
+            window._debug_chosen("Step Over")
+            app.wait_until(lambda: _watch_labels(window) == ["counter = 2"], 10)
+    finally:
+        window.close()
+
+
+def test_a_watch_with_a_reference_expands_into_its_variables(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            window.core.commands.run("debug.add_watch", expression="point")
+            source = window.debug_watches_source
+            app.wait_until(lambda: _watch_labels(window) == ["point = Point"], 10)
+            node = source.root_at(0)
+
+            source.child_count(node)
+            app.wait_until(lambda: source.child_count(node) == 1, 5)
+
+            assert source.label(source.child_at(node, 0)) == "y = 2"
+    finally:
+        window.close()
+
+
+def test_a_watch_typed_in_the_panel_is_added_and_the_field_cleared(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            window.watch_input.value = "x"
+
+            window._watch_submit("x")
+
+            app.wait_until(lambda: _watch_labels(window) == ["x = 1"], 10)
+            assert window.core.debugger.watches == ["x"]
+            assert window.watch_input.value == ""
+    finally:
+        window.close()
+
+
+def test_the_menu_removes_the_selected_watch(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            window.core.commands.run("debug.add_watch", expression="x")
+            window.core.commands.run("debug.add_watch", expression="point")
+            app.wait_until(lambda: _watch_labels(window) == ["x = 1", "point = Point"], 10)
+            window.debug_watches.selected = window.debug_watches_source.root_at(0)
+
+            window._watches_chosen("Remove watch")
+
+            app.wait_until(lambda: _watch_labels(window) == ["point = Point"], 10)
+            assert window.core.debugger.watches == ["point"]
+    finally:
+        window.close()
+
+
+def test_the_debug_console_and_watch_commands_are_in_the_registry(tmp_path):
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        names = {info.name for info in core.commands.list()}
+        assert {
+            "debug.evaluate", "debug.add_watch", "debug.remove_watch", "debug.toggle_inline_values"
+        } <= names
+        assert ("debug_console", "Debug Console") in [(name, title) for name, title, _ in core.panels.entries()]
+    finally:
+        window.close()

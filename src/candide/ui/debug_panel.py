@@ -78,17 +78,21 @@ class VariablesSource:
         entry.reading = True
         self._read(self._debugger.variables(entry.ref), lambda items: self._variables_read(node, items))
 
-    def _read(self, future, then: Callable[[list], None]) -> None:
+    def _read(self, future, then: Callable[[list], None], failed: Callable[[Exception], None] | None = None) -> None:
         frame = self._frame
-        future.add_done_callback(lambda done: self._post(lambda: self._arrived(frame, done, then)))
+        future.add_done_callback(lambda done: self._post(lambda: self._arrived(frame, done, then, failed)))
 
-    def _arrived(self, frame: int, done, then: Callable[[list], None]) -> None:
+    def _arrived(self, frame: int, done, then: Callable[[list], None], failed) -> None:
         if frame != self._frame:
             return
         try:
             items = done.result()
-        except Exception:
+        except Exception as error:
             items = []
+            if failed is not None:
+                failed(error)
+                self.changed()
+                return
         then(items)
         self.changed()
 
@@ -103,3 +107,37 @@ class VariablesSource:
     def _add(self, label: str, ref: int) -> int:
         self._rows.nodes.append(_Node(label, ref))
         return len(self._rows.nodes) - 1
+
+
+class WatchesSource(VariablesSource):
+    """The debugger's watch expressions as the roots, each evaluated in the shown frame and
+    opened into the variables of its value, like the variables of a frame."""
+
+    def show(self, frame_id: int | None) -> None:
+        self._frame += 1
+        expressions = list(self._debugger.watches)
+        self._rows = _Rows()
+        self._rows.roots = [self._add(expression, 0) for expression in expressions]
+        self.changed()
+        if frame_id is not None:
+            for node, expression in zip(self._rows.roots, expressions):
+                self._evaluate(node, expression, frame_id)
+
+    def expression_of(self, node: int) -> str | None:
+        """The watch a root row is, None for any other row."""
+        index = self._rows.roots.index(node) if node in self._rows.roots else None
+        return None if index is None else self._debugger.watches[index]
+
+    def _evaluate(self, node: int, expression: str, frame_id: int) -> None:
+        self._read(
+            self._debugger.evaluate(expression, frame_id, "watch"),
+            lambda result: self._evaluated(node, expression, result),
+            lambda error: self._failed(node, expression, error),
+        )
+
+    def _evaluated(self, node: int, expression: str, result) -> None:
+        entry = self._rows.nodes[node]
+        entry.label, entry.ref = f"{expression} = {result.value}", result.ref
+
+    def _failed(self, node: int, expression: str, error: Exception) -> None:
+        self._rows.nodes[node].label = f"{expression}: {error}"

@@ -36,7 +36,14 @@ from candide.ui.editor_lsp import (
     location_at,
     marks_of,
 )
-from candide.ui.debug_panel import VariablesSource, frame_label
+from candide.ui.debug_panel import VariablesSource, WatchesSource, frame_label
+from candide.ui.debug_values import (
+    ValueHover,
+    function_start,
+    inline_notes,
+    name_at,
+    read_locals,
+)
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
@@ -275,6 +282,9 @@ class _Window(prism.Model):
         core.panels.add("build", "Build", self._build_build_panel, area="bottom")
         core.panels.add("run", "Run", self._build_run_panel, area="bottom")
         core.panels.add("debug", "Debug", self._build_debug_panel, area="bottom")
+        core.panels.add(
+            "debug_console", "Debug Console", self._build_debug_console, area="bottom"
+        )
         if "meson.model" in {
             info.name for info in core.commands.list()
         }:  # a Meson project
@@ -290,6 +300,10 @@ class _Window(prism.Model):
         # The frames of the stop shown, and the file whose paused line is marked.
         self._frames: tuple = ()
         self._paused_path: str | None = None
+        self._shown_frame = None  # the frame the editor and the Debug panel show
+        self._values = ValueHover(core.debugger, self._post)
+        self.inline_notes: dict[str, list[tuple[int, str]]] = {}
+        self._debug_history = History()
         self._shown_stop = 0  # the stop whose frames the Debug panel lists
         self._selecting = False
         # Each open Markdown file rendered, shown beside its editor.
@@ -324,7 +338,15 @@ class _Window(prism.Model):
         )
         self.meson_options_source.configure = self._configure_option
         self.debug_vars_source.changed = self.debug_vars.refresh
+        self.debug_watches_source.changed = self.debug_watches.refresh
+        self._unsubscribers.append(
+            core.debugger.observe_watches(lambda: self._post(self._refresh_watches))
+        )
         self.debug_frames.observe_selected(self._frame_chosen)
+        self.debug_console_input.on_submit(self._debug_console_submit)
+        self.debug_console_input.on_key(self._debug_console_key)
+        self.watch_input.on_submit(self._watch_submit)
+        self.watches_menu.on_choice(self._watches_chosen)
         self.meson_targets.observe_activate(self.meson_targets_source.activate)
         self.meson_tests.observe_activate(self.meson_tests_source.activate)
         self.wraps_rows.observe_activate(self.wraps_rows_source.activate)
@@ -977,6 +999,21 @@ class _Window(prism.Model):
             lambda: (
                 vb.list(self.debug_frames, selectable=True),
                 vb.tree(self.debug_vars, detail=False),
+                vb.vstack(
+                    lambda: (
+                        vb.tree(self.debug_watches, detail=False),
+                        vb.widget(self.watch_input),
+                        vb.context_menu(self.watches_menu),
+                    )
+                ),
+            )
+        )
+
+    def _build_debug_console(self, vb):
+        vb.vstack(
+            lambda: (
+                vb.list(self.debug_console_lines, follow_tail=True),
+                vb.widget(self.debug_console_input, enabled=self.debug_paused),
             )
         )
 
@@ -1239,11 +1276,14 @@ class _Window(prism.Model):
             index = chosen if chosen is not None and chosen < len(state.frames) else 0
             if still_shown:
                 self._mark_frame(index)
+                self._sync_inline()
             else:
                 self._select_frame(index)
         else:
             self._clear_paused()
             self.debug_vars_source.show(None)
+            self.debug_watches_source.show(None)
+        self.debug_paused.value = state.status == "paused"
         self.status.value = state.text  # last: opening the file would show its name
 
     def _mark_frame(self, index: int) -> None:
@@ -1263,19 +1303,65 @@ class _Window(prism.Model):
 
     def _show_frame(self, frame) -> None:
         self._clear_paused()
+        self._shown_frame = frame
+        self.core.debugger.frame_id = frame.id
         if frame.path and (self.core.workspace.root / frame.path).is_file():
             self._open(frame.path)
             document = self._documents.get(frame.path)
             if document is not None:
                 document.set_paused_line(frame.line)
                 self._paused_path = frame.path
+        self._show_inline(frame)
         self.debug_vars_source.show(frame.id)
+        self.debug_watches_source.show(frame.id)
 
     def _clear_paused(self) -> None:
         document = self._documents.get(self._paused_path) if self._paused_path else None
         if document is not None:
             document.set_paused_line(None)
+            self._set_notes(self._paused_path, [])
         self._paused_path = None
+        self._shown_frame = None
+        self._values.clear()
+
+    def _set_notes(self, path: str, notes: list[tuple[int, str]]) -> None:
+        self._documents[path].set_line_notes(notes)
+        if notes:
+            self.inline_notes[path] = notes
+        else:
+            self.inline_notes.pop(path, None)
+
+    def _show_inline(self, frame) -> None:
+        if not self.core.debugger.inline_values or self._paused_path != frame.path:
+            return
+        stop = self._shown_stop
+        read_locals(self.core.debugger, frame.id).add_done_callback(
+            lambda done: self._post(lambda: self._inline_read(frame, stop, done))
+        )
+
+    def _inline_read(self, frame, stop: int, done) -> None:
+        shown = self._shown_frame is frame and self._shown_stop == stop
+        if not shown or done.exception() is not None or not self.core.debugger.inline_values:
+            return
+        document = self._documents[self._paused_path]
+        lines = document.text.split("\n")
+        last = min(frame.line, len(lines) - 1)
+        first = function_start(lines, frame.name, last)
+        values = done.result()
+        self._set_notes(
+            self._paused_path,
+            inline_notes(lines, first, last, values, document.language == "python"),
+        )
+
+    def _sync_inline(self) -> None:
+        """The inline values as the toggle says, for the frame already shown."""
+        frame = self._shown_frame
+        if frame is None or self._paused_path is None:
+            return
+        if not self.core.debugger.inline_values:
+            self._set_notes(self._paused_path, [])
+        elif not self.inline_notes.get(self._paused_path):
+            self._show_inline(frame)
 
     def _targets_menu_items(self) -> list[str] | None:
         return target_menu(self._shown_targets, self.meson_targets.selected)
@@ -1801,12 +1887,59 @@ class _Window(prism.Model):
             self._console_append([f"console error: {error}"])
 
     def _console_append(self, lines: list[str]) -> None:
-        if self.console_lines.size() + len(lines) > MAX_LINES:
-            kept = (self.console_lines.to_list() + lines)[-MAX_LINES:]
-            self.console_lines.replace_all(kept)
+        _append_lines(self.console_lines, lines)
+
+    def _debug_console_submit(self, text: str) -> None:
+        expression = text.strip()
+        if not expression:
             return
-        for line in lines:
-            self.console_lines.push(line)
+        self._debug_history.add(expression)
+        self.debug_console_input.value = ""
+        _append_lines(self.debug_console_lines, [f"> {expression}"])
+        if self.core.debugger.state.status != "paused":
+            _append_lines(self.debug_console_lines, ["! Not paused"])
+            return
+        self.core.debugger.evaluate(expression, context="repl").add_done_callback(
+            lambda done: self._post(lambda: self._debug_console_answered(done))
+        )
+
+    def _debug_console_answered(self, done) -> None:
+        error = done.exception()
+        lines = [f"! {error}"] if error else done.result().value.splitlines() or [""]
+        _append_lines(self.debug_console_lines, lines)
+
+    def _debug_console_key(self, key: str) -> bool:
+        if key == "Up":
+            self.debug_console_input.value = self._debug_history.older(
+                self.debug_console_input.value
+            )
+        elif key == "Down":
+            self.debug_console_input.value = self._debug_history.newer()
+        else:
+            return False
+        return True
+
+    def _watch_submit(self, text: str) -> None:
+        if text.strip():
+            self.core.debugger.add_watch(text.strip())
+        self.watch_input.value = ""
+
+    def _watches_chosen(self, label: str) -> None:
+        debugger = self.core.debugger
+        if label == "Add watch":
+            self._watch_submit(self.watch_input.value)
+        elif label == "Remove watch":
+            node = self.debug_watches.selected
+            expression = None if node is None else self.debug_watches_source.expression_of(node)
+            if expression is not None:
+                debugger.remove_watch(expression)
+        elif label == "Remove all watches":
+            for expression in list(debugger.watches):
+                debugger.remove_watch(expression)
+
+    def _refresh_watches(self) -> None:
+        frame = self._shown_frame
+        self.debug_watches_source.show(None if frame is None else frame.id)
 
     def _console_key(self, key: str) -> bool:
         if key == "Up":
@@ -1964,7 +2097,18 @@ class _Window(prism.Model):
         column = byte_to_utf16(line_of(document.text, block), byte)
         warnings = diagnostic_rows(self.core.facts.of(name, "diagnostic"))
         server = self._lsp.hover(name, document, block, byte)
-        return hover_text(warnings, block, column, server)
+        text = hover_text(warnings, block, column, server)
+        value = self._value_hover(name, document, block, byte)
+        return text if value is None else "\n\n---\n\n".join(filter(None, (value, text)))
+
+    def _value_hover(self, name: str, document, block: int, byte: int) -> str | None:
+        frame = self._shown_frame
+        if frame is None or frame.path != name or self.core.debugger.state.status != "paused":
+            return None
+        expression = name_at(line_of(document.text, block), byte)
+        if expression is None:
+            return None
+        return self._values.text(self._shown_stop, frame.id, expression, document.refresh_hover)
 
     def _gutter_hover(self, name: str, block: int) -> str | None:
         warnings = diagnostic_rows(self.core.facts.of(name, "diagnostic"))
@@ -2213,9 +2357,18 @@ _BUILD_COMMANDS = {
 }
 
 
+def _append_lines(handle, lines: list[str]) -> None:
+    if handle.size() + len(lines) > MAX_LINES:
+        handle.replace_all((handle.to_list() + lines)[-MAX_LINES:])
+        return
+    for line in lines:
+        handle.push(line)
+
+
 def build_window(core: Core, initial=None) -> prism.Model:
     source = FileTree(core.workspace.root, core.workspace.files())
     variables = VariablesSource(core.debugger, core.post, lambda: None)
+    watches = WatchesSource(core.debugger, core.post, lambda: None)
     options, targets, tests, changes, wraps = (
         OptionsTable(),
         Items(),
@@ -2250,6 +2403,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_frames = prism.list_field([])
         debug_vars_source = variables
         debug_vars = prism.tree_field(variables)
+        debug_watches_source = watches
+        debug_watches = prism.tree_field(watches)
+        watch_input = prism.text_field("", placeholder="Add watch")
+        watches_menu = prism.context_menu(["Add watch", "Remove watch", "Remove all watches"])
+        debug_console_lines = prism.list_field([])
+        debug_console_input = prism.text_field("", placeholder="Evaluate in the selected frame")
+        debug_paused = prism.field(False)
         build_lines = prism.list_field([])
         run_lines = prism.list_field([])
         meson_targets_menu = prism.context_menu([])
