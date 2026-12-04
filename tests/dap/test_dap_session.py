@@ -645,3 +645,38 @@ def test_a_move_acts_on_the_thread_it_is_given(rig):
 
     wait_for(lambda: "next" in r.commands())
     assert next(q["arguments"] for q in r.requests if q["command"] == "next") == {"threadId": 2}
+
+
+def test_the_unsupported_note_comes_after_running_and_is_also_written_to_the_output(rig):
+    r = rig()
+    r.breakpoints.edit("a.py", 1, log_message="x")
+
+    r.session.start()
+    r.wait_status("paused")
+
+    texts = [state.text for state in r.states]
+    note = "The debug adapter does not support log points: set as plain breakpoints"
+    assert texts.index(note) > texts.index("Running")
+    assert f"debug adapter: {note}" in r.output
+
+
+def test_a_move_for_a_thread_that_runs_goes_to_the_stopped_thread(rig):
+    r = rig(env={"FAKE_DAP_THREADS": "2", "FAKE_DAP_ONE_STOPPED": "1"})
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.step_over(2) is True
+
+    wait_for(lambda: "next" in r.commands())
+    assert next(q["arguments"] for q in r.requests if q["command"] == "next") == {"threadId": 1}
+
+
+def test_a_thread_that_stopped_earlier_stays_stopped_when_another_one_stops(rig):
+    r = rig(env={"FAKE_DAP_THREADS": "2", "FAKE_DAP_ONE_STOPPED": "1", "FAKE_DAP_STEP_THREAD": "2"})
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.step_over()
+    wait_for(lambda: r.last().status == "paused" and r.last().thread == 2)
+
+    assert r.last().threads == (ThreadInfo(1, "MainThread", True), ThreadInfo(2, "Worker", True))

@@ -3,13 +3,15 @@
 (verified, and why not). Observers hear a file's lines after each change; any thread."""
 
 import dataclasses
+import functools
 import json
 import logging
-import os
 import pathlib
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from candide.core.files import write_atomic
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,10 +85,15 @@ class Breakpoints:
 
     def set_lines(self, path: str, lines) -> None:
         """The file's lines are now `lines` (an edit moved some, or a dot was clicked)."""
-        new = sorted(set(lines))
+        self.set_marks(path, [(line, None) for line in set(lines)])
+
+    def set_marks(self, path: str, marks: list[tuple[int, str | None]]) -> None:
+        """The file's dots are now `marks` (line, gutter kind; None: any), as the editor reports
+        them after an edit: each is matched to a breakpoint it had, which keeps its fields."""
+        new = sorted(marks)
         with self._lock:
             old = self._marks.get(path, {})
-            if new == sorted(old):
+            if [line for line, _kind in new] == sorted(old):
                 return
             self._store(path, _carried(old, new))
         self._notify(path)
@@ -140,7 +147,7 @@ class Breakpoints:
             last = max(line_count - 1, 0)
             new: dict[int, Breakpoint] = {}
             for line in sorted(old):
-                new.setdefault(min(line, last), old[line])
+                new.setdefault(max(0, min(line, last)), old[line])
             if new == old:
                 return
             self._store(path, new)
@@ -184,49 +191,90 @@ class Breakpoints:
                 _LOGGER.exception("breakpoint observer failed")
 
 
-def _carried(old: dict[int, Breakpoint], new: list[int]) -> dict[int, Breakpoint]:
-    """The breakpoints on the new lines: a line that was one keeps its fields; when only the
-    lines moved (as many as before) each keeps its fields in order.
+_UNMATCHED = 5000  # a new dot with no old one costs more than any other choice
+_KIND_MISMATCH = 1000
+_NEW_SHIFT = 100  # an edit moves the dots after it by one amount: a different one costs
 
-    simplify: an edit that moves some and removes or adds another at once loses the moved
-    ones' fields; the editor does not say which dot went where."""
-    if len(new) == len(old):
-        return {line: old[was] for line, was in zip(new, sorted(old))}
-    return {line: old.get(line, Breakpoint()) for line in new}
+
+def _carried(old: dict[int, Breakpoint], new: list[tuple[int, str | None]]) -> dict[int, Breakpoint]:
+    """The breakpoints on the new dots. An edit keeps the dots in order, so the new ones are
+    some of the old ones, moved: they are matched in order, each keeping its fields; a dot with
+    no match is a plain breakpoint."""
+    olds = sorted(old)
+    matched = _alignment(olds, [old[line].kind for line in olds], new)
+    return {line: old[olds[was]] if was is not None else Breakpoint() for (line, _kind), was in zip(new, matched)}
+
+
+def _alignment(olds: list[int], kinds: list[str], new: list[tuple[int, str | None]]) -> list[int | None]:
+    """For each new dot, the index of the old one it is, or None. As many as before: in order.
+    Otherwise (a dot went with its line) the cheapest order-keeping match: of the same kind, with
+    the fewest changes of shift (dots before an edit stay, dots after it all move alike), then
+    the least shift."""
+    if len(olds) == len(new):
+        return list(range(len(new)))
+
+    @functools.cache
+    def best(j: int, i: int, previous: int) -> tuple[int, tuple[int | None, ...]]:
+        if j == len(new):
+            return 0, ()
+        skipped, rest = best(j + 1, i, previous)
+        options = [(skipped + _UNMATCHED, (None, *rest))]
+        line, kind = new[j]
+        for k in range(i, len(olds)):
+            shift = line - olds[k]
+            own = (_KIND_MISMATCH if kind is not None and kind != kinds[k] else 0) + abs(shift)
+            own += 0 if shift == previous else _NEW_SHIFT
+            then, rest = best(j + 1, k + 1, shift)
+            options.append((own + then, (k, *rest)))
+        return min(options, key=lambda option: option[0])
+
+    return list(best(0, 0, 0)[1])
 
 
 def _saved(line: int, each: Breakpoint) -> dict:
     return {"line": line, **{_SAVED_NAMES[name]: getattr(each, name) for name, default in _FIELDS.items() if getattr(each, name) != default}}
 
 
+_TYPES = {"line": int, "condition": str, "hitCondition": str, "logMessage": str, "enabled": bool}
+
+
+def _valid(entry) -> bool:
+    return (
+        isinstance(entry, dict)
+        and "line" in entry
+        and all(key in _TYPES and type(value) is _TYPES[key] for key, value in entry.items())
+    )
+
+
 def _loaded(entries: list[dict]) -> dict[int, Breakpoint]:
     names = {saved: name for name, saved in _SAVED_NAMES.items()}
     return {
-        int(entry["line"]): Breakpoint(**{names[key]: value for key, value in entry.items() if key in names})
+        entry["line"]: Breakpoint(**{names[key]: value for key, value in entry.items() if key in names})
         for entry in entries
     }
 
 
 def read_saved(file: pathlib.Path, root: pathlib.Path) -> dict[str, list[dict]]:
     """The saved breakpoints, less the files that are gone; nothing when the file is missing or broken."""
+    if file.is_symlink():
+        _LOGGER.warning("not reading the saved breakpoints: %s is a symlink", file)
+        return {}
     try:
         data = json.loads(file.read_text(encoding="utf-8"))
-        saved = {path: entries for path, entries in data.items() if (root / path).exists()}
-        for entries in saved.values():
-            _loaded(entries)  # a broken entry fails here, not later
-        return saved
+        saved = {
+            path: [entry for entry in entries if _valid(entry)]
+            for path, entries in data.items()
+            if (root / path).exists() and isinstance(entries, list)
+        }
+        return {path: entries for path, entries in saved.items() if entries}
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, AttributeError, TypeError, KeyError):
+    except (OSError, ValueError, AttributeError, TypeError):
         _LOGGER.warning("ignoring the saved breakpoints in %s", file, exc_info=True)
         return {}
 
 
 def write_saved(file: pathlib.Path, data: dict[str, list[dict]]) -> None:
-    temporary = file.with_name(file.name + ".tmp")
-    temporary.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-    try:
-        os.replace(temporary, file)
-    except OSError:
-        temporary.unlink(missing_ok=True)
-        raise
+    if file.is_symlink():
+        raise OSError(f"{file} is a symlink: not writing through it")
+    write_atomic(file, json.dumps(data, indent=1) + "\n")

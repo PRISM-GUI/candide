@@ -63,6 +63,8 @@ class DebugSession:
         self._status_lock = threading.RLock()
         self._capabilities: dict = {}
         self._unsupported_said: set[str] = set()
+        self._held_notes: list[str] = []  # said once the status stops saying "Starting"
+        self._stopped_threads: set[int] = set()  # the threads known to be stopped, whichever stop said so
         self._sent: dict[str, dict] = {}  # the last request of each file, to send none twice
         self._asked: dict[int, tuple[str, int]] = {}  # an adapter's breakpoint id -> (file, line)
 
@@ -203,6 +205,9 @@ class DebugSession:
             self._send_breakpoints(path)
         self._client.request("configurationDone").result(_TIMEOUT)
         self._publish("running", "Running")
+        for text in self._held_notes:
+            self._note(text)
+        self._held_notes.clear()
 
     def _send_breakpoints(self, path: str) -> None:
         arguments, unsupported = _breakpoints_request(
@@ -210,7 +215,7 @@ class DebugSession:
         )
         for feature in [each for each in unsupported if each not in self._unsupported_said]:
             self._unsupported_said.add(feature)
-            self._note(f"The debug adapter does not support {feature}: set as plain breakpoints")
+            self._announce(f"The debug adapter does not support {feature}: set as plain breakpoints")
         if arguments == self._sent.get(path):
             return
         try:
@@ -222,6 +227,15 @@ class DebugSession:
             return
         self._sent[path] = arguments
         self._verified(path, [entry["line"] - 1 for entry in arguments["breakpoints"]], body.get("breakpoints", []))
+
+    def _announce(self, text: str) -> None:
+        """In the output, where a later status cannot cover it, and in the status line (after
+        "Running" when the session is still starting)."""
+        self._on_output([f"debug adapter: {text}"])
+        if self._state.status == "starting":
+            self._held_notes.append(text)
+        else:
+            self._note(text)
 
     def _verified(self, path: str, asked: list[int], answers: list[dict]) -> None:
         """What the adapter said of the breakpoints asked, in the order asked."""
@@ -245,11 +259,19 @@ class DebugSession:
         with self._status_lock:
             if self._state.status != "paused" or self._thread is None:
                 return False
-        previous = self._state
+            previous = self._state
+            target = thread if self._may_target(thread) else self._thread
+        if command == "continue":
+            self._stopped_threads.clear()
         self._publish("running", "Running")
-        sent = self._client.request(command, {"threadId": self._thread if thread is None else thread})
+        sent = self._client.request(command, {"threadId": target})
         sent.add_done_callback(lambda future: self._move_done(command, previous, future))
         return True
+
+    def _may_target(self, thread: int | None) -> bool:
+        """Only a thread the adapter said is stopped can be stepped; the state is the one held."""
+        stopped = {each.id for each in self._state.threads if each.stopped}
+        return thread is not None and (thread in stopped or not self._state.threads)
 
     def _move_done(self, command: str, previous: DebugState, future: Future) -> None:
         """A refused move: the program is where it was, so the session shows it paused again."""
@@ -273,6 +295,8 @@ class DebugSession:
         elif name == "stopped":
             self._submit(self._job, "Stop", self._stopped, body)
         elif name == "continued":
+            if body.get("allThreadsContinued", True):
+                self._stopped_threads.clear()
             self._publish("running", "Running")
         elif name == "breakpoint":
             self._submit(self._job, "Breakpoint", self._breakpoint_event, body)
@@ -297,6 +321,7 @@ class DebugSession:
         self._thread = body.get("threadId", self._thread)
         reason = body.get("reason", "")
         threads = self._threads(self._thread, body.get("allThreadsStopped", True))
+        self._stopped_threads = {each.id for each in threads if each.stopped}
         try:
             frames, trouble = self._frames(self._thread), ""
         except AdapterEnded:
@@ -318,7 +343,10 @@ class DebugSession:
         except Exception:
             _LOGGER.debug("the threads could not be listed", exc_info=True)
             listed = [{"id": stopped, "name": f"Thread {stopped}"}] if stopped is not None else []
-        return tuple(ThreadInfo(each["id"], each.get("name", ""), all_stopped or each["id"] == stopped) for each in listed)
+        return tuple(
+            ThreadInfo(each["id"], each.get("name", ""), all_stopped or each["id"] == stopped or each["id"] in self._stopped_threads)
+            for each in listed
+        )
 
     def _frames(self, thread: int | None) -> tuple[Frame, ...]:
         return () if thread is None else self.frames(thread).result(_TIMEOUT)

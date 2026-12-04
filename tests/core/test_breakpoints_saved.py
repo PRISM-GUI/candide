@@ -121,3 +121,48 @@ def test_what_the_adapter_says_does_not_rewrite_the_saved_file(tmp_path):
         assert json.loads(file.read_text(encoding="utf-8")) == {"a.py": [{"line": 1}]}
     finally:
         core.close()
+
+
+def test_one_bad_entry_loses_only_itself(tmp_path):
+    (tmp_path / "a.py").write_text("x\n", encoding="utf-8")
+    file = tmp_path / "breakpoints.json"
+    file.write_text(
+        json.dumps({"a.py": [{"line": 1, "condition": "ok"}, {"line": "x"}, {"line": 2, "condition": 5}, {"line": 3, "enabled": "no"}, 7]}),
+        encoding="utf-8",
+    )
+
+    assert read_saved(file, tmp_path) == {"a.py": [{"line": 1, "condition": "ok"}]}
+
+
+def test_a_slow_older_save_never_lands_after_a_newer_one(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from candide.core import core as core_module
+    from candide.core.core import open_workspace
+
+    (tmp_path / "a.py").write_text("x\n" * 5, encoding="utf-8")
+    core = open_workspace(tmp_path)
+    entered = threading.Event()
+    real = core_module.write_saved
+    first = []
+
+    def slow(file, data):
+        if not first:
+            first.append(1)
+            entered.set()
+            time.sleep(0.3)
+        real(file, data)
+
+    monkeypatch.setattr(core_module, "write_saved", slow)
+    try:
+        older = threading.Thread(target=lambda: core.breakpoints.toggle("a.py", 1))
+        older.start()
+        entered.wait(5)
+        core.breakpoints.toggle("a.py", 2)
+        older.join()
+
+        saved = json.loads((tmp_path / ".candide" / "breakpoints.json").read_text(encoding="utf-8"))
+        assert saved == core.breakpoints.to_data() == {"a.py": [{"line": 1}, {"line": 2}]}
+    finally:
+        core.close()

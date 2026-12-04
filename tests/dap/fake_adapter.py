@@ -171,7 +171,8 @@ class Adapter:
     def stop(self, reason):
         self.stops += 1
         one = bool(os.environ.get("FAKE_DAP_ONE_STOPPED"))
-        event("stopped", {"reason": reason, "threadId": 1, "allThreadsStopped": not one})
+        thread = int(os.environ.get("FAKE_DAP_STEP_THREAD", "1")) if reason == "step" else 1
+        event("stopped", {"reason": reason, "threadId": thread, "allThreadsStopped": not one})
 
     def on_threads(self, request):
         threads = [{"id": 1, "name": "MainThread"}]

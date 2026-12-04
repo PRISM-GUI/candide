@@ -203,3 +203,50 @@ def test_the_description_says_what_the_breakpoint_holds():
     assert ">= 2" in breakpoints.get("a.py", 1).describe()
     assert "x is {x}" in breakpoints.get("a.py", 2).describe()
     assert breakpoints.get("a.py", 1).describe() != ""
+
+
+COND = "breakpoint-conditional"
+
+
+def test_deleting_a_dotted_line_keeps_the_fields_of_the_dots_that_moved():
+    breakpoints = Breakpoints()
+    breakpoints.edit("a.py", 5, condition="a")
+    breakpoints.edit("a.py", 10, condition="b")
+    breakpoints.edit("a.py", 20, log_message="c", enabled=False)
+
+    breakpoints.set_marks("a.py", [(7, COND), (17, "breakpoint-disabled")])
+
+    assert breakpoints.get("a.py", 7).condition == "b"
+    assert breakpoints.get("a.py", 17).log_message == "c"
+    assert breakpoints.get("a.py", 17).enabled is False
+
+
+def test_deleting_the_last_dotted_line_keeps_the_ones_above():
+    breakpoints = Breakpoints()
+    breakpoints.edit("a.py", 5, condition="a")
+    breakpoints.edit("a.py", 10, condition="b")
+    breakpoints.edit("a.py", 20, condition="c")
+
+    breakpoints.set_marks("a.py", [(5, COND), (10, COND)])
+
+    assert [breakpoints.get("a.py", line).condition for line in (5, 10)] == ["a", "b"]
+
+
+def test_inserting_lines_above_while_deleting_a_dot_below_keeps_the_survivors_fields():
+    breakpoints = Breakpoints()
+    breakpoints.edit("a.py", 5, condition="a")
+    breakpoints.edit("a.py", 10, condition="b")
+    breakpoints.edit("a.py", 20, condition="c")
+
+    breakpoints.set_marks("a.py", [(6, COND), (11, COND)])
+
+    assert [breakpoints.get("a.py", line).condition for line in (6, 11)] == ["a", "b"]
+
+
+def test_a_negative_saved_line_is_brought_to_the_first_line():
+    breakpoints = Breakpoints()
+    breakpoints.restore({"a.py": [{"line": -4}]})
+
+    breakpoints.clamp("a.py", 10)
+
+    assert breakpoints.lines("a.py") == [0]

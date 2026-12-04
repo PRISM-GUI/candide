@@ -142,7 +142,11 @@ class DebugPlugin:
         located = self._located(path, line)
         if isinstance(located, str):
             return located
-        return self._core.breakpoints.edit(*located, **fields).describe() or "plain breakpoint"
+        key, at = located
+        cleared = all(value in ("", True) for value in fields.values())
+        if cleared and self._core.breakpoints.get(key, at) is None:
+            return "No breakpoint on that line"
+        return self._core.breakpoints.edit(key, at, **fields).describe() or "plain breakpoint"
 
     def edit_breakpoint(
         self,

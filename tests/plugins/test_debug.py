@@ -572,3 +572,12 @@ def test_another_threads_frames_are_read_through_the_debugger(tmp_path, monkeypa
     frames = core.debugger.frames(2).result(10)
 
     assert [frame.name for frame in frames] == ["work", "run"]
+
+
+def test_clearing_a_condition_on_a_line_without_a_breakpoint_makes_none(tmp_path):
+    core = _core(tmp_path)
+
+    result = core.commands.run("debug.edit_breakpoint", path="a.py", line=3, condition="")
+
+    assert result == "No breakpoint on that line"
+    assert core.breakpoints.lines("a.py") == []

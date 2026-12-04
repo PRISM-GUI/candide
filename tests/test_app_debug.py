@@ -1264,9 +1264,9 @@ def test_a_saved_line_past_the_end_is_brought_back_when_the_file_is_opened(proje
         with prism.headless(window, timeout=10) as app:
             window._open("a.py")
 
-            app.wait_until(lambda: core.breakpoints.lines("a.py") == [2], 5)
-            assert core.breakpoints.get("a.py", 2).condition == "x"
-            app.wait_until(lambda: _mark_kinds(window) == [(2, "breakpoint-conditional")], 5)
+            app.wait_until(lambda: core.breakpoints.lines("a.py") == [3], 5)
+            assert core.breakpoints.get("a.py", 3).condition == "x"
+            app.wait_until(lambda: _mark_kinds(window) == [(3, "breakpoint-conditional")], 5)
     finally:
         window.close()
 
@@ -1533,5 +1533,39 @@ def test_a_step_leaves_the_other_threads_collapsed_again(long_project, monkeypat
             app.wait_until(lambda: window.core.debugger.state.stop == 2 and window._shown_frame is not None, 10)
             assert _stack(window)[-1] == "> Worker"
             assert window.debug_frames.selected == 1
+    finally:
+        window.close()
+
+
+def test_a_dot_on_the_last_empty_line_of_a_file_is_not_moved_when_it_opens(project):
+    core = open_workspace(project)
+    core.breakpoints.toggle("a.py", 3)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._open("a.py")
+
+            app.wait_until(lambda: _mark_kinds(window) == [(3, "breakpoint")], 5)
+            assert core.breakpoints.lines("a.py") == [3]
+    finally:
+        window.close()
+
+
+def test_stepping_after_picking_a_thread_that_runs_acts_on_the_stopped_one(long_project, monkeypatch, log):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    monkeypatch.setenv("FAKE_DAP_ONE_STOPPED", "1")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            window.debug_frames.selected = 3
+            _on_logic_thread(app, window, lambda: None)
+
+            assert window.core.debugger.thread_id != 2
+            window._debug_chosen("Step Over")
+
+            app.wait_until(lambda: any(r["command"] == "next" for r in log()), 10)
+            assert [r["arguments"] for r in log() if r["command"] == "next"] == [{"threadId": 1}]
     finally:
         window.close()
