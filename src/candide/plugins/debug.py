@@ -13,8 +13,13 @@ from candide.dap.session import DebugSession
 from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env
 
 
-def not_installed(language: str) -> str:
-    return f"No debugger for {language} is installed"
+class NoDebugger(str):
+    """The answer of a debug command that found no installed debugger for the language: the
+    window offers to install one."""
+
+
+def not_installed(language: str) -> NoDebugger:
+    return NoDebugger(f"No debugger for {language} is installed")
 
 
 class DebugPlugin:
@@ -69,7 +74,7 @@ class DebugPlugin:
         language = self._core.languages.get("cpp")
         adapter = debug_adapters.first_available(language) if language else None
         if adapter is None:
-            return "No debugger for C++ is installed"
+            return not_installed("C++")
         if (failure := self._built(target)) is not None:
             return failure
         context = {"exe": str(executable), "build": str(model.folder), "root": str(self._core.workspace.root)}

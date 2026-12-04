@@ -10,12 +10,14 @@ import os
 import pathlib
 import subprocess
 import threading
+from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future
 
 from candide.core.runner import _OWN_GROUP, _signal_group
 
 _LOGGER = logging.getLogger(__name__)
+_STDERR_LINES = 20
 
 
 class DapError(Exception):
@@ -42,16 +44,24 @@ class DapClient:
         self._lock = threading.Lock()
         self._writing = threading.Lock()
         self._gone = False
+        self._stderr: deque[str] = deque(maxlen=_STDERR_LINES)
         self.process = subprocess.Popen(
             argv,
             cwd=cwd,
             env=None if env is None else {**os.environ, **env},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             **_OWN_GROUP,
         )
         threading.Thread(target=self._read, daemon=True).start()
+        self._stderr_reader = threading.Thread(target=self._drain_stderr, daemon=True)
+        self._stderr_reader.start()
+
+    def stderr_tail(self) -> list[str]:
+        """The last lines the adapter wrote to stderr, once it has closed it."""
+        self._stderr_reader.join(2.0)
+        return list(self._stderr)
 
     def request(self, command: str, arguments: dict | None = None) -> Future:
         """A future of the response's body; a refusal is a DapError."""
@@ -97,6 +107,11 @@ class DapClient:
         self._fail_pending()
         self._on_closed()
 
+    def _drain_stderr(self) -> None:
+        for line in self.process.stderr:
+            if text := line.decode(errors="replace").rstrip():
+                self._stderr.append(text)
+
     def _dispatch_safely(self, message: dict) -> None:
         try:
             self._dispatch(message)
@@ -129,7 +144,7 @@ class DapClient:
         if message.get("success"):
             future.set_result(message.get("body") or {})
         else:
-            future.set_exception(DapError(message.get("message") or "request failed"))
+            future.set_exception(DapError(_refusal(message)))
 
     def _fail_pending(self) -> None:
         with self._lock:
@@ -137,6 +152,13 @@ class DapClient:
             pending, self._pending = list(self._pending.values()), {}
         for future in pending:
             future.set_exception(AdapterEnded("the debug adapter has ended"))
+
+
+def _refusal(response: dict) -> str:
+    """Why the adapter refused: its message, else the formatted error some adapters (lldb-dap)
+    put in the body instead."""
+    error = (response.get("body") or {}).get("error") or {}
+    return response.get("message") or error.get("format") or "request failed"
 
 
 def _read_message(stream) -> dict | None:

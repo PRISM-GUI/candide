@@ -1,7 +1,10 @@
+import concurrent.futures
 import dataclasses
 import json
 import pathlib
 import sys
+import threading
+import types
 
 import pytest
 
@@ -12,6 +15,7 @@ from candide.app import build_window
 from candide.core import debug_adapters
 from candide.core.core import open_workspace
 from candide.core.languages import Debugger
+from candide.plugins.debug import NoDebugger
 
 FAKE = str(pathlib.Path(__file__).parent / "dap" / "fake_adapter.py")
 
@@ -241,15 +245,60 @@ def test_a_missing_system_debugger_says_how_to_get_it(tmp_path, monkeypatch):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        window._offer_install(core.languages.get("cpp"), lambda: None)
-        assert [label for label, _action in window._choices] == [
-            "lldb-dap (not installed)",
-            "gdb (not installed)",
-        ]
+        with prism.headless(window, timeout=10) as app:
+            window._offer_install(core.languages.get("cpp"), lambda: None)
+            app.wait_until(lambda: window._choices is not None, 5)
+            assert [label for label, _action in window._choices] == [
+                "lldb-dap (not installed)",
+                "gdb (not installed)",
+            ]
 
-        window._choices[0][1]()
+            window._choices[0][1]()
 
-        assert window.status.value == "lldb-dap is a system tool: install it with your package manager"
+            assert window.status.value == "lldb-dap is a system tool: install it with your package manager"
+    finally:
+        window.close()
+
+
+def test_the_install_pick_list_is_probed_off_the_logic_thread(tmp_path, monkeypatch):
+    probed = []
+    real = debug_adapters.choices
+
+    def choices(language):
+        probed.append(threading.get_ident())
+        return real(language)
+
+    monkeypatch.setattr(debug_adapters, "choices", choices)
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            logic = []
+            window._post(lambda: logic.append(threading.get_ident()))
+            app.wait_until(lambda: logic, 5)
+
+            window._post(lambda: window._offer_install(core.languages.get("cpp"), lambda: None))
+            app.wait_until(lambda: window._choices is not None, 5)
+
+            assert probed and probed[0] != logic[0]
+    finally:
+        window.close()
+
+
+def test_the_install_offer_does_not_depend_on_the_wording_of_the_refusal(long_project, monkeypatch):
+    monkeypatch.setattr(debug_adapters, "_imports", lambda python, module: False)
+    monkeypatch.setattr(
+        "candide.plugins.debug.not_installed", lambda language: NoDebugger(f"Aucun debogueur pour {language}")
+    )
+    core = open_workspace(long_project)
+    window = build_window(core)
+    window._open("long.py")
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+
+            app.wait_until(lambda: window.quick_open.open, 10)
+            assert [label for label, _action in window._choices] == ["debugpy (not installed: install)"]
     finally:
         window.close()
 
@@ -435,5 +484,55 @@ def test_a_version_5_layout_is_kept_and_the_debug_panel_still_shows(tmp_path):
     try:
         assert window.layout.value == saved
         assert "Debug" in prism._texts(window)
+    finally:
+        window.close()
+
+
+class _Recording(dict):
+    """The window's editors, noting which thread looks at one."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.threads = []
+
+    def __getitem__(self, key):
+        self.threads.append(threading.get_ident())
+        return super().__getitem__(key)
+
+
+def test_the_caret_line_is_read_on_the_logic_thread_whoever_asks(project):
+    window = build_window(open_workspace(project))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            logic = []
+            window._post(lambda: logic.append(threading.get_ident()))
+            app.wait_until(lambda: logic, 5)
+            window._path = "a.py"
+            window._documents = _Recording({"a.py": types.SimpleNamespace(caret=(2, 0))})
+
+            with concurrent.futures.ThreadPoolExecutor(1) as other:
+                asked = other.submit(window.core.current_line).result(10)
+
+            assert asked == ("a.py", 2)
+            assert window._documents.threads == logic
+    finally:
+        window.close()
+
+
+def test_a_message_while_paused_keeps_the_frame_the_user_chose(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_REFUSE", "setBreakpoints")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            window.debug_frames.selected = 1
+            app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
+
+            window.core.breakpoints.toggle("long.py", 5)
+
+            app.wait_until(lambda: window.status.value.startswith("Breakpoints of long.py refused"), 5)
+            assert window.debug_frames.selected == 1
+            assert window._documents["long.py"].paused_line() == 98
     finally:
         window.close()

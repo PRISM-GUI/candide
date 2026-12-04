@@ -1,6 +1,7 @@
 """One debug session: the adapter's start-up, the breakpoints it is given, and what each stop
 shows. Runs on its own thread; it reports through `on_state` and `on_output` from there."""
 
+import dataclasses
 import logging
 import pathlib
 import threading
@@ -51,6 +52,7 @@ class DebugSession:
         self._thread: int | None = None
         self._exit_code: int | None = None
         self._state = DebugState()
+        self._stops = 0
         self._program_ended = False  # the adapter said the program is over: its exit is no crash
         self._status_lock = threading.RLock()
 
@@ -208,7 +210,7 @@ class DebugSession:
         error = future.exception()
         if error is None or isinstance(error, AdapterEnded) or self._ended.is_set():
             return
-        self._publish(previous.status, f"{_MOVES[command]} failed: {error}", previous.frames)
+        self._publish(previous.status, f"{_MOVES[command]} failed: {error}", previous.frames, previous.stop)
 
     def _pause(self) -> None:
         thread = self._thread
@@ -244,14 +246,16 @@ class DebugSession:
         self._thread = body.get("threadId", self._thread)
         reason = body.get("reason", "")
         try:
-            frames = self._frames(self._thread)
+            frames, trouble = self._frames(self._thread), ""
         except AdapterEnded:
             raise
-        except DapError:
-            frames = ()  # the stop still shows, and can be stepped from
+        except Exception as error:  # the stop still shows, and can be stepped from
+            _LOGGER.debug("the stack could not be read", exc_info=True)
+            frames, trouble = (), f": the stack could not be read: {error or type(error).__name__}"
         where = f"{frames[0].path}:{frames[0].line + 1}" if frames and frames[0].path else ""
-        text = f"Paused at {where} ({reason})" if where else f"Paused ({reason})"
-        self._publish("paused", text, frames)
+        text = f"Paused at {where} ({reason})" if where else f"Paused ({reason}){trouble}"
+        self._stops += 1
+        self._publish("paused", text, frames, self._stops)
 
     def _frames(self, thread: int | None) -> tuple[Frame, ...]:
         if thread is None:
@@ -287,8 +291,9 @@ class DebugSession:
         self._work.shutdown(wait=False)
 
     def _died(self) -> None:
-        """The adapter is gone and the program was not over: say so, with its exit code."""
-        if not self._begin_end():
+        """The adapter is gone and the program was not over: say so, with its exit code and the
+        last lines it wrote to stderr."""
+        if self._ended.is_set():
             return
         code = None
         try:
@@ -296,15 +301,21 @@ class DebugSession:
         except Exception:
             _LOGGER.debug("the adapter's exit code is unknown", exc_info=True)
         self._client.close()
-        detail = "" if code is None else f" (code {code})"
+        tail = self._client.stderr_tail()
+        self._on_output([f"debug adapter: {line}" for line in tail])  # the owner drops it once ended
+        if not self._begin_end():
+            return
+        detail = ("" if code is None else f" (code {code})") + (f": {tail[-1]}" if tail else "")
         self._publish("ended", f"Debugger stopped unexpectedly{detail}")
         self._work.shutdown(wait=False, cancel_futures=True)
 
     def _note(self, text: str) -> None:
         """A message in the status line, the state staying what it is."""
         with self._status_lock:
-            state = self._state
-        self._publish(state.status, text, state.frames)
+            if self._ended.is_set():
+                return
+            self._state = dataclasses.replace(self._state, text=text)
+            self._on_state(self._state)  # under the lock: callbacks arrive in the order of the states
 
     def _fail(self, reason: str) -> None:
         if not self._begin_end():
@@ -321,13 +332,12 @@ class DebugSession:
             self._ended.set()
             return True
 
-    def _publish(self, status: str, text: str, frames: tuple[Frame, ...] = ()) -> None:
+    def _publish(self, status: str, text: str, frames: tuple[Frame, ...] = (), stop: int = 0) -> None:
         with self._status_lock:
             if self._ended.is_set() and status != "ended":
                 return
-            self._state = DebugState(status, text, frames)
-            state = self._state
-        self._on_state(state)
+            self._state = DebugState(status, text, frames, stop)
+            self._on_state(self._state)
 
 
 def _launch_request(launch: dict) -> tuple[str, dict]:

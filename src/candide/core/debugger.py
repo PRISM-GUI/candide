@@ -38,6 +38,7 @@ class DebugState:
     status: Literal["idle", "starting", "running", "paused", "ended"] = "idle"
     text: str = ""  # the status bar's line
     frames: tuple[Frame, ...] = ()
+    stop: int = 0  # which stop the frames belong to: a message while paused keeps it
 
 
 class VariableSource(Protocol):

@@ -68,12 +68,17 @@ class Adapter:
         if request["command"] in os.environ.get("FAKE_DAP_REFUSE", "").split(","):
             respond(request, success=False, message="refused")
             return
+        if request["command"] in os.environ.get("FAKE_DAP_REFUSE_IN_BODY", "").split(","):
+            respond(request, {"error": {"id": 1, "format": "personality set failed"}}, success=False)
+            return
         getattr(self, "on_" + request["command"], self.on_unknown)(request)
 
     def on_initialize(self, request):
         time.sleep(float(os.environ.get("FAKE_DAP_SLEEP", "0")))
         respond(request, {"supportsConfigurationDoneRequest": True})
         if os.environ.get("FAKE_DAP_DIE"):
+            sys.stderr.write(os.environ.get("FAKE_DAP_STDERR", ""))
+            sys.stderr.flush()
             sys.exit(3)
 
     def on_launch(self, request):
@@ -116,6 +121,9 @@ class Adapter:
         override = os.environ.get("FAKE_DAP_SOURCE")
         source = {"path": override or self.program}
         extra = {} if override == "none" else {"source": source}
+        if os.environ.get("FAKE_DAP_BAD_STACK"):
+            respond(request, {"stackFrames": [{"name": "no id", "line": 1}]})
+            return
         respond(request, {"stackFrames": [
             {"id": 1000, "name": "main", "line": self.line, "column": 1, **extra},
             {"id": 1001, "name": "<module>", "line": 99, "column": 1, **extra},

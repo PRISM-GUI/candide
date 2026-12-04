@@ -379,3 +379,69 @@ def test_an_adapter_dying_in_the_middle_of_the_session_is_reported_as_a_crash(ri
 
     r.wait_status("ended")
     assert r.last().text == "Debugger stopped unexpectedly (code 4)"
+
+
+def test_a_refusal_that_says_why_only_in_its_body_shows_that(rig, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_REFUSE_IN_BODY", "launch")
+    r = rig()
+
+    r.session.start()
+    r.wait_status("ended")
+
+    assert r.last().text == "Debug failed: personality set failed"
+
+
+def test_an_adapter_that_dies_shows_the_last_lines_it_wrote_to_stderr(rig, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_DIE", "1")
+    monkeypatch.setenv("FAKE_DAP_STDERR", "first\nsecond\nlast words\n")
+    r = rig()
+
+    r.session.start()
+    r.wait_status("ended")
+
+    assert r.last().text == "Debugger stopped unexpectedly (code 3): last words"
+    assert r.output == ["debug adapter: first", "debug adapter: second", "debug adapter: last words"]
+
+
+def test_a_stack_that_cannot_be_read_leaves_the_session_paused_with_the_error(rig, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_BAD_STACK", "1")
+    r = rig()
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().frames == ()
+    assert r.last().text.startswith("Paused (breakpoint): the stack could not be read:")
+    assert r.session.resume() is True
+    r.wait_status("ended")
+
+
+def test_a_note_does_not_overwrite_a_state_that_changed_while_it_was_made(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+    lock = _InterleavingLock(r.session._status_lock)
+    r.session._status_lock = lock
+
+    lock.after_next_release = lambda: r.session._publish("running", "Running")
+    r.session._note("a message")
+
+    assert r.last().status == "running"
+
+
+class _InterleavingLock:
+    """A lock that, once, runs `after_next_release` right after the next time it is released:
+    another thread's change landing between two steps of the code under test."""
+
+    def __init__(self, lock):
+        self._lock = lock
+        self.after_next_release = None
+
+    def __enter__(self):
+        return self._lock.__enter__()
+
+    def __exit__(self, *error):
+        self._lock.__exit__(*error)
+        action, self.after_next_release = self.after_next_release, None
+        if action is not None:
+            action()

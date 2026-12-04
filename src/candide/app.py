@@ -41,7 +41,7 @@ from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
-from candide.plugins.debug import not_installed
+from candide.plugins.debug import NoDebugger
 from candide.plugins.run import RUN_CHANNEL
 from candide.ui.meson_panel import (
     RUN_ITEM,
@@ -251,11 +251,12 @@ class _Window(prism.Model):
         self._closed = False
         self._moving = False
         self._calls: queue.SimpleQueue = queue.SimpleQueue()
+        self._logic_thread: int | None = None  # known once a posted call has run on it
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
         self._jumps = navigation.History()
         core.set_poster(self._post)
         self._register_commands()
-        core.current_line = self._current_line
+        core.current_line = self._caret_line
         self._kernel = None
         self._history = History()
         # Its own worker: a slow cell must not hold up the palette's commands.
@@ -284,6 +285,7 @@ class _Window(prism.Model):
         # The frames of the stop shown, and the file whose paused line is marked.
         self._frames: tuple = ()
         self._paused_path: str | None = None
+        self._shown_stop = 0  # the stop whose frames the Debug panel lists
         self._selecting = False
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
@@ -451,6 +453,7 @@ class _Window(prism.Model):
         self.calls.send(0)
 
     def _run_posted(self) -> None:
+        self._logic_thread = threading.get_ident()
         while True:
             try:
                 call = self._calls.get_nowait()
@@ -772,9 +775,17 @@ class _Window(prism.Model):
         if self._path is None:
             self.status.value = "Open a file first"
             return
-        here = self._current_line()
+        here = self._caret_line()
         if here is not None:
             self.core.breakpoints.toggle(*here)
+
+    def _caret_line(self) -> tuple[str, int] | None:
+        """Any thread: `_current_line`, read on the logic thread that owns the editors."""
+        if self._logic_thread in (None, threading.get_ident()):
+            return self._current_line()
+        answer: concurrent.futures.Future = concurrent.futures.Future()
+        self._post(lambda: answer.set_result(self._current_line()))
+        return answer.result(timeout=30)
 
     def _current_line(self) -> tuple[str, int] | None:
         if self._path is None:
@@ -1162,13 +1173,21 @@ class _Window(prism.Model):
         if (
             language is not None
             and done.exception() is None
-            and done.result() == not_installed(language.display_name)
+            and isinstance(done.result(), NoDebugger)
         ):
             self._offer_install(language, lambda: self._start_debugging(language, command, args))
 
     def _offer_install(self, language, retry) -> None:
-        # simplify: each label asks whether its adapter is there (a short Python run); cache if slow.
-        rows = dict(debug_adapters.choices(language))
+        """The pick list of the language's debuggers. Each label asks whether its adapter is
+        there (a short Python run), so it is made on the installer's thread."""
+        asked = self._installer.submit(debug_adapters.choices, language)
+        asked.add_done_callback(
+            lambda done: self._post(
+                lambda: self._offer_choices(language, dict(done.result()), retry)
+            )
+        )
+
+    def _offer_choices(self, language, rows: dict[str, str], retry) -> None:
         self._choose(
             list(rows),
             lambda label: self._install_debugger(language, rows[label], retry),
@@ -1187,10 +1206,13 @@ class _Window(prism.Model):
         )
 
     def _apply_debug(self, state) -> None:
+        same_stop = state.status == "paused" and state.stop == self._shown_stop
+        chosen = self.debug_frames.selected if same_stop else None
         self._frames = state.frames
         self.debug_frames.replace_all([frame_label(frame) for frame in state.frames])
         if state.status == "paused" and state.frames:
-            self._select_frame(0)
+            self._shown_stop = state.stop
+            self._select_frame(chosen if chosen is not None and chosen < len(state.frames) else 0)
         else:
             self._clear_paused()
             self.debug_vars_source.show(None)
