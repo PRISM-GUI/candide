@@ -3,10 +3,10 @@ or an executable target once its build succeeds. Run Again repeats the last one;
 
 import os
 import pathlib
-import sys
 
 from candide.core.core import Core
 from candide.core.languages import Language
+from candide.core.workspace import project_python
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.meson_model import MesonModel
 
@@ -69,7 +69,7 @@ class RunPlugin:
         language = self._core.languages.for_path(path)
         if language is None or not language.run:
             return f"No way to run {kind_of(path, language)} files"
-        argv = [part.format(python=sys.executable, path=path) for part in language.run]
+        argv = [part.format(python=project_python(self._core.workspace.root), path=path) for part in language.run]
         return self._start(argv, self._core.workspace.root, python_env(self._core))
 
     def target(self, target: str) -> str:

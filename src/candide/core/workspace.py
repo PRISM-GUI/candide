@@ -1,6 +1,7 @@
 import logging
 import os
 import pathlib
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -10,6 +11,18 @@ import watchfiles
 
 _LOGGER = logging.getLogger(__name__)
 _SKIPPED = {".git", "__pycache__", ".venv", ".candide"}
+_VENV_PYTHONS = ("bin/python", "Scripts/python.exe")
+
+
+def project_python(root: pathlib.Path) -> pathlib.Path:
+    """The Python of the virtualenv directly in `root` (any name, found by its pyvenv.cfg; `.venv`
+    first), else the one Candide runs on."""
+    folders = sorted(
+        (folder for folder in root.iterdir() if (folder / "pyvenv.cfg").is_file()),
+        key=lambda folder: (folder.name != ".venv", folder.name),
+    )
+    pythons = (folder / relative for folder in folders for relative in _VENV_PYTHONS)
+    return next((python for python in pythons if python.is_file()), pathlib.Path(sys.executable))
 
 
 @dataclass(frozen=True)

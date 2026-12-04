@@ -3,12 +3,12 @@ adapter, or an executable target once its build succeeds. One session at a time;
 output goes to the Run panel."""
 
 import pathlib
-import sys
 
 from candide.core import debug_adapters
 from candide.core.core import Core
 from candide.core.debugger import DebugState
 from candide.core.languages import Debugger, Language
+from candide.core.workspace import project_python
 from candide.dap.session import DebugSession
 from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env
 
@@ -47,13 +47,14 @@ class DebugPlugin:
         if adapter is None:
             return not_installed(language.display_name)
         root = self._core.workspace.root
-        context = {"path": str(root / path), "root": str(root), "project_python": sys.executable}
+        context = {"path": str(root / path), "root": str(root), "project_python": str(project_python(root))}
         try:
             launch = debug_adapters.fill(adapter.launch, context)
         except KeyError:
             return f"{language.display_name} files are debugged through a target"
         env = python_env(self._core)
-        return self._begin(adapter, launch if not env else {**launch, "env": env}, root, f"Debugging {path}")
+        title = f"Debugging {path}" + (f" with {launch['python']}" if "python" in launch else "")
+        return self._begin(adapter, launch if not env else {**launch, "env": env}, root, title)
 
     def target(self, target: str) -> str | None:
         """Build an executable target of the active build folder, then debug it there."""

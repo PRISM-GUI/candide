@@ -98,7 +98,7 @@ def test_the_program_output_shows_in_the_run_panel_from_start_to_end(tmp_path, l
     for event in events:
         shown.apply(event)
     assert {event.channel for event in events} == {"run"}
-    assert shown.lines == ["$ Debugging a.py", "hello", "Debug ended (code 0)"]
+    assert shown.lines == [f"$ Debugging a.py with {sys.executable}", "hello", "Debug ended (code 0)"]
 
 
 def test_stepping_commands_move_to_the_next_stop(tmp_path, log):
@@ -349,3 +349,19 @@ def test_toggle_breakpoint_takes_an_absolute_path_as_the_editors_key(tmp_path, l
     core.commands.run("debug.toggle_breakpoint", path=str(core.workspace.root / "src" / "a.py"), line=1)
 
     assert core.breakpoints.paths() == ["src/a.py"]
+
+
+def test_debug_file_launches_with_the_virtualenv_python_of_the_workspace(tmp_path, log):
+    (tmp_path / "env" / "bin").mkdir(parents=True)
+    (tmp_path / "env" / "pyvenv.cfg").write_text("")
+    (tmp_path / "env" / "bin" / "python").write_text("")
+    core = _core(tmp_path)
+    events = []
+    core.output.observe(events.append)
+
+    _debug(core, tmp_path)
+
+    python = str(core.workspace.root / "env" / "bin" / "python")
+    launch = next(each["arguments"] for each in log() if each["command"] == "launch")
+    assert launch["python"] == python
+    assert events[0].title == f"Debugging a.py with {python}"

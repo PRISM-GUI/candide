@@ -258,3 +258,17 @@ def test_three_quick_runs_leave_only_the_last_one_running(tmp_path):
     assert not any(worker.is_alive() for worker in (first, second, third))
     starts = [event.title for event in events if event.kind == "start"]
     assert starts == [f"{sys.executable} -u stubborn.py", f"{sys.executable} -u last.py"]
+
+
+def test_run_file_uses_the_virtualenv_python_of_the_workspace(tmp_path):
+    _script(tmp_path, "hello.py", "print('hi')\n")
+    (tmp_path / "env" / "bin").mkdir(parents=True)
+    (tmp_path / "env" / "pyvenv.cfg").write_text("")
+    python = tmp_path / "env" / "bin" / "python"
+    python.symlink_to(sys.executable)
+    core = _core(tmp_path)
+    events = _capture(core)
+
+    core.commands.run("run.file", path="hello.py")
+
+    assert _shown(events)[0] == f"$ {core.workspace.root / 'env' / 'bin' / 'python'} -u hello.py"

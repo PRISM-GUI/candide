@@ -1,9 +1,10 @@
 import pathlib
+import sys
 import time
 
 import pytest
 
-from candide.core.workspace import BuildFolder, Workspace
+from candide.core.workspace import BuildFolder, Workspace, project_python
 
 
 def test_files_skip_vcs_caches_and_build_folders(tmp_path: pathlib.Path):
@@ -216,3 +217,40 @@ def test_a_virtualenv_of_any_name_is_skipped(tmp_path: pathlib.Path):
     (tmp_path / "env3.12" / "lib" / "site.py").write_text("")
 
     assert Workspace(tmp_path).files() == ["a.py"]
+
+
+def _venv(root: pathlib.Path, name: str) -> pathlib.Path:
+    folder = root / name
+    (folder / "bin").mkdir(parents=True)
+    (folder / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    python = folder / "bin" / "python"
+    python.write_text("")
+    return python
+
+
+def test_the_project_python_is_the_virtualenv_in_the_root_whatever_its_name(tmp_path: pathlib.Path):
+    python = _venv(tmp_path, "env")
+
+    assert project_python(tmp_path) == python
+
+
+def test_the_project_python_prefers_dot_venv_among_several(tmp_path: pathlib.Path):
+    _venv(tmp_path, "aaa")
+    python = _venv(tmp_path, ".venv")
+
+    assert project_python(tmp_path) == python
+
+
+def test_the_project_python_is_candides_own_without_a_virtualenv(tmp_path: pathlib.Path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "plain").mkdir()  # a folder without pyvenv.cfg is no virtualenv
+
+    assert project_python(tmp_path) == pathlib.Path(sys.executable)
+
+
+def test_a_virtualenv_without_its_python_is_skipped(tmp_path: pathlib.Path):
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "pyvenv.cfg").write_text("")
+    python = _venv(tmp_path, "other")
+
+    assert project_python(tmp_path) == python
