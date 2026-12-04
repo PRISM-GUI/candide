@@ -114,10 +114,8 @@ def highlight_of(core: Core, path: str) -> str:
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
 
 
-def _in_workspace(path: str) -> bool:
-    """A frame's path the editor can open: relative (the session makes those inside the
-    workspace so); a library's absolute path, or none, is only shown in the stack."""
-    return bool(path) and not pathlib.PurePath(path).is_absolute()
+def _tab_title(key: str, library: set[str]) -> str:
+    return tab_title(key) + (" (read-only)" if key in library else "")
 
 
 def _has_definitions(folder: pathlib.Path) -> bool:
@@ -225,6 +223,7 @@ class _Window(prism.Model):
         self._modified: set[str] = set()
         self._documents: dict[str, object] = {}
         self._open_paths: set[str] = set()
+        self._library: set[str] = set()  # absolute paths of files outside the workspace, read-only
         self._recent: list[str] = []
         # What each quick-open row does when chosen: open a file, run a command, go to a match.
         self._quick_actions: list = []
@@ -424,7 +423,7 @@ class _Window(prism.Model):
                     self.core.panels.entries(),
                     documents=self.open_files,
                     document=self._build_document,
-                    title=tab_title,
+                    title=lambda key: _tab_title(key, self._library),
                     tab_menu=self._tab_menu,
                     on_tab_menu=self._tab_menu_chosen,
                     start=(_START, "Start", self._build_start),
@@ -1211,7 +1210,7 @@ class _Window(prism.Model):
 
     def _show_frame(self, frame) -> None:
         self._clear_paused()
-        if _in_workspace(frame.path) and (self.core.workspace.root / frame.path).is_file():
+        if frame.path and (self.core.workspace.root / frame.path).is_file():
             self._open(frame.path)
             document = self._documents.get(frame.path)
             if document is not None:
@@ -1448,7 +1447,7 @@ class _Window(prism.Model):
         if start == end:
             return
         copy_text(selected_text(document.text, (start, end)))
-        if cut:
+        if cut and self._path not in self._library:
             document.replace(start, end, "")
 
     def _problems_menu_choice(self, label: str) -> None:
@@ -1680,7 +1679,14 @@ class _Window(prism.Model):
             vb.text_view(self._git.diffs[path])
             return
         document = self._documents.get(path)
-        if path in self._rendered:
+        if path in self._library:
+            vb.vstack(
+                lambda: (
+                    vb.code_editor(document, read_only=True),
+                    vb.context_menu(self.editor_menu),
+                )
+            )
+        elif path in self._rendered:
             rendered = self._rendered[path]
             vb.vstack(
                 lambda: (
@@ -1812,7 +1818,38 @@ class _Window(prism.Model):
             pathlib.Path(temporary).unlink(missing_ok=True)
             raise
 
+    def _tab_title(self, key: str) -> str:
+        return _tab_title(key, self._library)
+
+    def _is_library(self, path: str) -> bool:
+        candidate = pathlib.Path(path)
+        return candidate.is_absolute() and not candidate.resolve().is_relative_to(
+            self.core.workspace.root
+        )
+
+    def _open_library(self, path: str) -> None:
+        """A file outside the workspace (a debugged frame's library): a read-only tab, kept
+        out of the documents the project and its language servers share."""
+        try:
+            text = pathlib.Path(path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            self.status.value = f"{path} cannot be shown: {error}"
+            return
+        if path not in self._documents:
+            self._library.add(path)
+            self._new_document(path, text, library=True)
+        if path in self.open_files.to_list():
+            self.current_file.value = path
+        else:
+            self.open_files.push(path)
+        self._path = path
+        self._refresh_status()
+        self._refresh_problems()
+
     def _open(self, path: str) -> None:
+        if self._is_library(path):
+            self._open_library(path)
+            return
         was_open = self.core.documents.get(path) is not None
         try:
             document = self.core.documents.open(path)
@@ -1840,9 +1877,16 @@ class _Window(prism.Model):
         self._refresh_status()
         self._refresh_problems()
 
-    def _new_document(self, path: str, text: str):
+    def _new_document(self, path: str, text: str, library: bool = False):
         source = self.new_document(text)
         source.set_language(highlight_of(self.core, path))
+        breakpoint_marks.attach(source, path, self.core.breakpoints)
+        self._documents[path] = source
+        if not library:
+            self._wire_project_document(source, path)
+        return source
+
+    def _wire_project_document(self, source, path: str) -> None:
         source.observe(lambda *_, name=path: self._edited(name))
         source.set_hover(
             lambda block, byte, name=path: self._hover(name, block, byte),
@@ -1851,7 +1895,6 @@ class _Window(prism.Model):
         source.set_gutter_hover(
             lambda block, name=path: self._gutter_hover(name, block), markdown=True
         )
-        breakpoint_marks.attach(source, path, self.core.breakpoints)
         source.observe_follow(
             lambda at, name=path: self._post(lambda: self._followed(name, at))
         )
@@ -1860,13 +1903,11 @@ class _Window(prism.Model):
                 name, self._documents[name], block, byte
             )
         )
-        self._documents[path] = source
         if prism.has_markdown and _is_markdown(path):
             self._rendered[path] = self.new_document("")
             self._render(path)
         self._refresh_marks(path)
         self._git.opened(path)
-        return source
 
     def _hover(self, name: str, block: int, byte: int) -> str | None:
         document = self._documents[name]
@@ -1902,6 +1943,9 @@ class _Window(prism.Model):
         for key in [key for key in diffs if key not in names]:
             del diffs[key]
         names -= diffs.keys()
+        for key in self._library - names:
+            self._library.discard(key)
+            del self._documents[key]
         gone = self._open_paths - names
         self._open_paths = names
         kept = gone & self._modified
@@ -1930,7 +1974,7 @@ class _Window(prism.Model):
             self._refresh_status()
 
     def _save(self) -> None:
-        if self._path is None:
+        if self._path is None or self._path in self._library:
             return
         document = self._documents[self._path]
         (self.core.workspace.root / self._path).write_text(
@@ -2013,6 +2057,8 @@ class _Window(prism.Model):
     def _refresh_status(self) -> None:
         if self._path is None:
             self.status.value = "No file open"
+        elif self._path in self._library:
+            self.status.value = f"{self._path} (read-only)"
         else:
             self.status.value = status_line(self._path, not self.modified)
 

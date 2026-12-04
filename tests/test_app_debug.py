@@ -17,6 +17,13 @@ FAKE = str(pathlib.Path(__file__).parent / "dap" / "fake_adapter.py")
 
 
 @pytest.fixture
+def log(tmp_path_factory, monkeypatch):
+    path = tmp_path_factory.mktemp("log") / "dap.log"
+    monkeypatch.setenv("FAKE_DAP_LOG", str(path))
+    return lambda: [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@pytest.fixture
 def project(tmp_path):
     (tmp_path / "a.py").write_text("one = 1\ntwo = 2\nthree = 3\n", encoding="utf-8")
     return tmp_path
@@ -295,13 +302,8 @@ def test_the_toggle_command_without_arguments_acts_on_the_caret_line_of_the_show
         window.close()
 
 
-@pytest.mark.parametrize("source", ["outside", "none"])
-def test_a_frame_outside_the_workspace_or_without_a_source_shows_in_the_stack_and_opens_nothing(
-    long_project, tmp_path_factory, monkeypatch, source
-):
-    outside = tmp_path_factory.mktemp("library") / "lib.py"
-    outside.write_text("x = 1\n", encoding="utf-8")
-    monkeypatch.setenv("FAKE_DAP_SOURCE", str(outside) if source == "outside" else "none")
+def test_a_frame_without_a_source_shows_in_the_stack_and_opens_nothing(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_SOURCE", "none")
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
@@ -315,6 +317,108 @@ def test_a_frame_outside_the_workspace_or_without_a_source_shows_in_the_stack_an
 
             window.debug_frames.selected = 1
             app.wait_until(lambda: window.debug_vars_source.root_count() == 1, 5)
+    finally:
+        window.close()
+
+
+@pytest.fixture
+def library(long_project, tmp_path_factory, monkeypatch):
+    path = tmp_path_factory.mktemp("library") / "lib.py"
+    path.write_text("x = 1\ny = 2\nz = 3\n", encoding="utf-8")
+    path.chmod(0o444)
+    monkeypatch.setenv("FAKE_DAP_SOURCE", str(path))
+    return path
+
+
+def _in_library(window, app, library):
+    window._debug_file()
+    app.wait_until(lambda: str(library) in window._documents, 10)
+    app.wait_until(lambda: window._documents[str(library)].paused_line() is not None, 5)
+
+
+def test_a_library_frame_opens_read_only_with_the_paused_line(long_project, library):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _in_library(window, app, library)
+
+            key = str(library)
+            assert window._documents[key].paused_line() == 1
+            assert window.open_files.to_list()[-1] == key
+            assert window._tab_title(key) == "lib.py (read-only)"
+            assert window._tab_title("long.py") == "long.py"
+            assert window._documents[key].language == "python"
+    finally:
+        window.close()
+
+
+def test_a_library_document_is_not_a_project_file(long_project, library):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _in_library(window, app, library)
+
+            assert window.core.documents.get(str(library)) is None
+            window.quick_query.value = "lib"
+            assert str(library) not in window.quick_results.to_list()
+            window._save()  # the file is read-only on disk: a write would raise
+            assert library.read_text(encoding="utf-8") == "x = 1\ny = 2\nz = 3\n"
+            assert window._modified == set()
+    finally:
+        window.close()
+
+
+class _Probe:
+    """Stands in for the view builder: records how the editor is built."""
+
+    def __init__(self):
+        self.editors = []
+
+    def vstack(self, children):
+        children()
+
+    def code_editor(self, document, **options):
+        self.editors.append(options)
+
+    def context_menu(self, _menu):
+        pass
+
+
+def test_a_library_editor_is_built_read_only_and_the_project_one_is_not(long_project, library):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _in_library(window, app, library)
+
+            library_view, project_view = _Probe(), _Probe()
+            window._build_document(library_view, str(library))
+            window._build_document(project_view, "long.py")
+
+            assert library_view.editors == [{"read_only": True}]
+            assert project_view.editors == [{}]
+    finally:
+        window.close()
+
+
+def test_a_breakpoint_set_in_a_library_file_is_sent_and_shown(long_project, library, log):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _in_library(window, app, library)
+            document = window._documents[str(library)]
+
+            window.core.breakpoints.toggle(str(library), 2)
+
+            app.wait_until(lambda: document.gutter_marks() == [(2, "breakpoint")], 5)
+            app.wait_until(
+                lambda: any(
+                    each["command"] == "setBreakpoints"
+                    and each["arguments"]["source"]["path"] == str(library)
+                    and each["arguments"]["breakpoints"] == [{"line": 3}]
+                    for each in log()
+                ),
+                5,
+            )
     finally:
         window.close()
 
