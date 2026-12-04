@@ -34,3 +34,10 @@ def test_cpp_is_served_by_clangd_only():
     cpp = Languages.load_builtin().get("cpp")
 
     assert [server.name for server in cpp.servers] == ["clangd"]
+
+
+def test_python_has_a_run_command_and_cpp_has_none():
+    languages = Languages.load_builtin()
+
+    assert languages.get("python").run == ["{python}", "{path}"]
+    assert languages.get("cpp").run == []

@@ -1,6 +1,7 @@
 name = "python"
 patterns = ["*.py", "*.pyi"]
 highlight = "python"
+run = ["{python}", "{path}"]
 
 [[servers]]
 name = "basedpyright"

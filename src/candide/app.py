@@ -39,12 +39,15 @@ from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
+from candide.plugins.run import RUN_CHANNEL
 from candide.ui.meson_panel import (
+    RUN_ITEM,
     Items,
     OptionsTable,
     folder_summary,
     result_labels,
     target_labels,
+    target_menu,
 )
 from candide.ui.palette import PROMPT, command_query, label, runnable, summary
 from candide.ui.problems import problems_text
@@ -81,6 +84,8 @@ _INSTALL_SERVER = "language.install_server"
 _UPDATE_SERVERS = "language.update_servers"
 # these two set the status themselves, on the UI thread, when they switch servers
 _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
+# a run's outcome is the status as it is: "stopped", "exited with code 0"
+_RUN_COMMANDS = ("run.file", "run.target", "run.again", "run.stop")
 
 
 def status_line(path: str, saved: bool) -> str:
@@ -243,6 +248,7 @@ class _Window(prism.Model):
         core.panels.add("problems", "Problems", self._build_problems, area="bottom")
         core.panels.add("console", "Console", self._build_console, area="bottom")
         core.panels.add("build", "Build", self._build_build_panel, area="bottom")
+        core.panels.add("run", "Run", self._build_run_panel, area="bottom")
         if "meson.model" in {
             info.name for info in core.commands.list()
         }:  # a Meson project
@@ -250,6 +256,9 @@ class _Window(prism.Model):
         self._git = GitSide(self, core.workspace.root)
         self._wraps = WrapsSide(self)
         self._build_log = BuildLog()
+        self._run_log = BuildLog()
+        # The Meson target rows as shown, for their right-click menu (row index -> target).
+        self._shown_targets: tuple = ()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
         # Each open Markdown file rendered, shown beside its editor.
@@ -285,6 +294,9 @@ class _Window(prism.Model):
         self.edit_menu.on_choice(self._edit_chosen)
         self.go_menu.on_choice(self._go_chosen)
         self.build_menu.on_choice(self._build_chosen)
+        self.run_menu.on_choice(self._run_chosen)
+        self.meson_targets_menu.on_open(self._targets_menu_items)
+        self.meson_targets_menu.on_choice(self._targets_menu_choice)
         self.build_lines.observe_selected(self._build_line_chosen)
         self._setup_buildtype = _BUILDTYPES[0]
         self.setup_buildtype.observe(self._setup_buildtype_changed)
@@ -351,7 +363,11 @@ class _Window(prism.Model):
         vb.vstack(
             lambda: (
                 vb.hstack(
-                    self.file_menu, self.edit_menu, self.go_menu, self.build_menu
+                    self.file_menu,
+                    self.edit_menu,
+                    self.go_menu,
+                    self.build_menu,
+                    self.run_menu,
                 ),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
@@ -422,6 +438,14 @@ class _Window(prism.Model):
             "window.go_to_definition": (
                 self._go_to_definition,
                 "Goes to the definition of the symbol at the caret.",
+            ),
+            "window.run_file": (
+                self._run_file,
+                "Runs the shown file with its language's run command.",
+            ),
+            "window.run_target": (
+                self._show_run_targets,
+                "Builds an executable target of the build folder and runs it: picks one.",
             ),
             "window.update_syntax": (
                 self._update_syntax,
@@ -641,7 +665,9 @@ class _Window(prism.Model):
             _LOGGER.exception("command %s failed", name)
             self.status.value = f"{name} failed: {error}"
             return
-        if name not in _SETS_OWN_STATUS:  # a switch sets its own status on the UI thread
+        if name in _RUN_COMMANDS:
+            self.status.value = summary(result)
+        elif name not in _SETS_OWN_STATUS:  # a switch sets its own status on the UI thread
             self.status.value = f"{name}: {summary(result)}"
 
     def _quick_key(self, key: str) -> bool:
@@ -849,6 +875,9 @@ class _Window(prism.Model):
             )
         )
 
+    def _build_run_panel(self, vb):
+        vb.list(self.run_lines, selectable=True, follow_tail=True)
+
     def rendered(self, path: str):
         """The rendered Markdown shown beside `path`'s editor."""
         return self._rendered[path]
@@ -870,8 +899,13 @@ class _Window(prism.Model):
                         ),
                         (
                             "Targets",
-                            lambda vb: vb.tree(
-                                self.meson_targets, detail=False, filter=True
+                            lambda vb: vb.vstack(
+                                lambda: (
+                                    vb.tree(
+                                        self.meson_targets, detail=False, filter=True
+                                    ),
+                                    vb.context_menu(self.meson_targets_menu),
+                                )
                             ),
                         ),
                         (
@@ -893,6 +927,7 @@ class _Window(prism.Model):
         )
         self.meson_folder.value = folder_summary(model)
         self.meson_options_source.show(model.options if model else ())
+        self._shown_targets = model.targets if model else ()
         self.meson_targets_source.show(
             target_labels(model) if model else [],
             [
@@ -958,6 +993,40 @@ class _Window(prism.Model):
             names = self._meson_call("meson.folders") or []
             self._choose(
                 names, lambda name: self._run_command("meson.select", name=name)
+            )
+
+    def _run_chosen(self, label: str) -> None:
+        if label == "Run File":
+            self._run_file()
+        elif label == "Run Target\u2026":
+            self._show_run_targets()
+        elif label == "Run Again":
+            self._run_command("run.again", worker=self._builder)
+        elif label == "Stop":
+            self._run_command("run.stop", worker=self._builder)
+
+    def _run_file(self) -> None:
+        if self._path is None:
+            self.status.value = "Open a file first"
+            return
+        self._run_command("run.file", worker=self._builder, path=self._path)
+
+    def _show_run_targets(self) -> None:
+        model = self._meson_model()
+        names = [t.name for t in model.targets if t.type == "executable"] if model else []
+        self._choose(
+            names,
+            lambda name: self._run_command("run.target", worker=self._builder, target=name),
+        )
+
+    def _targets_menu_items(self) -> list[str] | None:
+        return target_menu(self._shown_targets, self.meson_targets.selected)
+
+    def _targets_menu_choice(self, label: str) -> None:
+        row = self.meson_targets.selected
+        if label == RUN_ITEM and row is not None:
+            self._run_command(
+                "run.target", worker=self._builder, target=self._shown_targets[row].name
             )
 
     def _edit_chosen(self, label: str) -> None:
@@ -1350,24 +1419,18 @@ class _Window(prism.Model):
         self.quick_open.open = True
 
     def _apply_output(self, event) -> None:
+        if event.channel == RUN_CHANNEL:
+            if event.kind == "start":  # a program's output in front
+                self.layout.value = shown(self.layout.value, "run")
+            _show_log(self._run_log, self.run_lines, event)
+            return
         if event.kind == "start":  # a build or a test run: its output in front
             self.layout.value = shown(self.layout.value, "build")
         elif (
             event.kind == "finish"
         ):  # a compile may have reconfigured; a test run has results
             self._refresh_meson()
-        before = len(self._build_log.lines)
-        self._build_log.apply(event)
-        lines = self._build_log.lines
-        if (
-            event.kind == "start"
-            or len(lines) >= BUILD_MAX_LINES
-            or len(lines) < before
-        ):
-            self.build_lines.replace_all(list(lines))
-            return
-        for line in lines[before:]:
-            self.build_lines.push(line)
+        _show_log(self._build_log, self.build_lines, event)
 
     def _build_line_chosen(self, index) -> None:
         folder = self.core.workspace.active_build
@@ -1778,6 +1841,18 @@ _GO_MENU = [
 ]
 
 
+def _show_log(log: BuildLog, rows, event) -> None:
+    """Puts an output event into a panel's log, adding only the new lines when it can."""
+    before = len(log.lines)
+    log.apply(event)
+    lines = log.lines
+    if event.kind == "start" or len(lines) >= BUILD_MAX_LINES or len(lines) < before:
+        rows.replace_all(list(lines))
+        return
+    for line in lines[before:]:
+        rows.push(line)
+
+
 def _is_markdown(path: str) -> bool:
     return path.lower().endswith((".md", ".markdown"))
 
@@ -1802,6 +1877,13 @@ _BUILD_MENU = [
     "-",
     {"text": "New Build Folder\u2026"},
     {"text": "Build Folder\u2026"},
+]
+# The Run menu: each item's label and shortcut; _run_chosen does each one.
+_RUN_MENU = [
+    {"text": "Run File", "shortcut": "Ctrl+Shift+F10"},
+    {"text": "Run Target\u2026"},
+    {"text": "Run Again", "shortcut": "Shift+F10"},
+    {"text": "Stop", "shortcut": "Ctrl+F2"},
 ]
 _BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
 _MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
@@ -1843,7 +1925,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         edit_menu = prism.menu("&Edit", _EDIT_MENU)
         go_menu = prism.menu("&Go", _GO_MENU)
         build_menu = prism.menu("&Build", _BUILD_MENU)
+        run_menu = prism.menu("&Run", _RUN_MENU)
         build_lines = prism.list_field([])
+        run_lines = prism.list_field([])
+        meson_targets_menu = prism.context_menu([])
         meson_folder = prism.label("")
         meson_tabs = prism.tabs()
         meson_options_source = options

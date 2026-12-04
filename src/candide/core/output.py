@@ -16,6 +16,7 @@ class OutputEvent:
     title: str = ""
     lines: tuple[str, ...] = ()
     summary: str = ""
+    channel: str = "build"  # which panel shows it: "build" or "run"
 
 
 class Output:
@@ -26,17 +27,21 @@ class Output:
     def __init__(self) -> None:
         self._ids = itertools.count(1)
         self._observers: list[Callable[[OutputEvent], None]] = []
+        self._channels: dict[int, str] = {}  # run -> channel, until it finishes
 
-    def start(self, title: str) -> int:
+    def start(self, title: str, channel: str = "build") -> int:
         run = next(self._ids)
-        self._emit(OutputEvent(run, "start", title=title))
+        self._channels[run] = channel
+        self._emit(OutputEvent(run, "start", title=title, channel=channel))
         return run
 
     def write(self, run: int, lines: list[str]) -> None:
-        self._emit(OutputEvent(run, "lines", lines=tuple(lines)))
+        channel = self._channels.get(run, "build")
+        self._emit(OutputEvent(run, "lines", lines=tuple(lines), channel=channel))
 
     def finish(self, run: int, summary: str) -> None:
-        self._emit(OutputEvent(run, "finish", summary=summary))
+        channel = self._channels.pop(run, "build")
+        self._emit(OutputEvent(run, "finish", summary=summary, channel=channel))
 
     def observe(self, callback: Callable[[OutputEvent], None]) -> Callable[[], None]:
         self._observers.append(callback)

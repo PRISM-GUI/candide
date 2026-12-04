@@ -55,3 +55,22 @@ def test_read_text_of_a_missing_file_is_none(tmp_path):
 def test_read_text_reads_a_file(tmp_path):
     (tmp_path / "a.json").write_text("[1]", encoding="utf-8")
     assert LocalRunner().read_text(tmp_path / "a.json") == "[1]"
+
+
+@pytest.mark.timeout(20)
+def test_run_cancel_kills_a_process_that_ignores_terminate_after_the_grace(tmp_path):
+    import threading
+
+    started = threading.Event()
+    script = (
+        "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "print('ready', flush=True); time.sleep(30)"
+    )
+    handle = LocalRunner().run(
+        [sys.executable, "-c", script], tmp_path, lambda _line: started.set()
+    )
+    assert started.wait(10)
+    begun = time.monotonic()
+    handle.cancel(0.5)  # the grace: the default 3 s would take longer than the bound below
+    assert handle.wait(10) == -1
+    assert time.monotonic() - begun < 2.5

@@ -1,5 +1,6 @@
 import pathlib
 import threading
+import time
 
 from candide.core.output import Output
 from candide.plugins.meson_jobs import Jobs
@@ -53,3 +54,106 @@ def test_without_ninja_on_the_path_meson_is_told_the_bundled_one(monkeypatch):
     assert pathlib.Path(env["NINJA"]).exists()
     monkeypatch.setattr(meson.shutil, "which", lambda name: "/usr/bin/ninja")
     assert meson.ninja_env() == {}
+
+
+class _Echo:
+    """A runner whose command prints one line and exits 0."""
+
+    def run(self, argv, cwd, on_line):
+        on_line("hi")
+        return _Done()
+
+    def read_text(self, path):
+        return None
+
+
+class _Done:
+    cancelled = False
+
+    def wait(self, timeout=None):
+        return 0
+
+    def cancel(self, grace=3.0):
+        pass
+
+
+class _Waiting:
+    def __init__(self):
+        self.cancelled = False
+        self.grace = None
+        self._gone = threading.Event()
+
+    def wait(self, timeout=None):
+        self._gone.wait(timeout)
+        return -1 if self.cancelled else 0
+
+    def cancel(self, grace=3.0):
+        self.cancelled = True
+        self.grace = grace
+        self._gone.set()
+
+
+class _Starts:
+    def __init__(self, handle):
+        self._handle = handle
+        self.started = threading.Event()
+
+    def run(self, argv, cwd, on_line):
+        self.started.set()
+        return self._handle
+
+    def read_text(self, path):
+        return None
+
+
+def test_a_job_writes_on_its_channel_and_summarises_its_own_way(tmp_path):
+    output = Output()
+    events = []
+    output.observe(events.append)
+    jobs = Jobs(_Echo(), output, channel="run", summarize=lambda done: f"code {done.exit_code}")
+    jobs.run("run", ["prog"], tmp_path, cancellable=True)
+    assert [event.channel for event in events] == ["run", "run", "run"]
+    assert events[-1].summary == "code 0"
+
+
+def test_cancel_all_gives_the_handle_the_jobs_grace(tmp_path):
+    handle = _Waiting()
+    runner = _Starts(handle)
+    jobs = Jobs(runner, Output(), grace=2.0)
+    worker = threading.Thread(target=jobs.run, args=("run", ["prog"], tmp_path), kwargs={"cancellable": True})
+    worker.start()
+    assert runner.started.wait(10)
+    jobs.cancel_all()
+    worker.join(10)
+    assert handle.grace == 2.0
+
+
+class _Gated:
+    """A runner that starts its command only when released: a cancel can come meanwhile."""
+
+    def __init__(self, handle):
+        self.handle = handle
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def run(self, argv, cwd, on_line):
+        self.entered.set()
+        self.release.wait(10)
+        return self.handle
+
+    def read_text(self, path):
+        return None
+
+
+def test_a_cancel_that_comes_while_the_command_starts_still_cancels_it(tmp_path):
+    runner = _Gated(_Waiting())
+    jobs = Jobs(runner, Output(), grace=2.0)
+    worker = threading.Thread(
+        target=jobs.run, args=("run", ["prog"], tmp_path), kwargs={"cancellable": True}, daemon=True
+    )
+    worker.start()
+    assert runner.entered.wait(10)
+    jobs.cancel_all()
+    runner.release.set()
+    worker.join(10)
+    assert runner.handle.cancelled

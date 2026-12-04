@@ -6,7 +6,7 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Callable, Sequence
 
-from candide.plugins.meson_model import MesonModel, Option, option_text
+from candide.plugins.meson_model import MesonModel, Option, Target, option_text
 
 _COLUMNS = ("Option", "Value", "Section", "Description")
 _VALUE = _COLUMNS.index("Value")
@@ -100,6 +100,16 @@ class Items:
     def activate(self, node: int) -> None:
         if 0 <= node < len(self._actions):
             self._actions[node]()
+
+
+RUN_ITEM = "Run"
+
+
+def target_menu(targets: Sequence[Target], row: int | None) -> list[str] | None:
+    """The right-click menu of a target row: Run for an executable, none for the others."""
+    if row is None or not 0 <= row < len(targets):
+        return None
+    return [RUN_ITEM] if targets[row].type == "executable" else None
 
 
 def target_labels(model: MesonModel) -> list[str]:

@@ -21,6 +21,8 @@ class Language:
     highlight: str
     display: str = ""
     servers: list[Server] = field(default_factory=list)  # the first one is the default
+    # The command that runs a file, "{python}" and "{path}" filled in; empty: none to run.
+    run: list[str] = field(default_factory=list)
 
     @property
     def display_name(self) -> str:

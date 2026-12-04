@@ -20,7 +20,7 @@ class RunHandle(Protocol):
 
     def wait(self, timeout: float | None = None) -> int: ...
 
-    def cancel(self) -> None: ...
+    def cancel(self, grace: float = _GRACE_SECONDS) -> None: ...
 
 
 class Runner(Protocol):
@@ -45,14 +45,14 @@ class _LocalHandle:
         self._reader.join(timeout)  # every line delivered before the result
         return -1 if self.cancelled else code
 
-    def cancel(self) -> None:
+    def cancel(self, grace: float = _GRACE_SECONDS) -> None:
         if self._process.poll() is not None:
             return
         self.cancelled = True
         # The whole group: ninja's compilers must stop with it.
         _signal_group(self._process, signal.SIGTERM)
         try:
-            self._process.wait(_GRACE_SECONDS)
+            self._process.wait(grace)  # a process that ignores SIGTERM is killed after this
         except subprocess.TimeoutExpired:
             _signal_group(self._process, signal.SIGKILL)
 

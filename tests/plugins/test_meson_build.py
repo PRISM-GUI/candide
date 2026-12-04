@@ -225,7 +225,7 @@ class _Done:
     def wait(self, timeout=None):
         return self._code
 
-    def cancel(self):
+    def cancel(self, grace=3.0):
         pass
 
 
@@ -238,7 +238,7 @@ class _Waiting:
         self._gone.wait(timeout)
         return -1 if self.cancelled else 0
 
-    def cancel(self):
+    def cancel(self, grace=3.0):
         self.cancelled = True
         self._gone.set()
 

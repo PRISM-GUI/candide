@@ -3123,3 +3123,32 @@ def test_the_gutter_hover_shows_the_line_diagnostics(tmp_path, monkeypatch):
             assert _ask_on_logic_thread(app, window, gutter(0)) is None
     finally:
         window.close()
+
+
+def test_the_run_menu_lists_the_four_entries():
+    from candide.app import _RUN_MENU
+
+    assert [item["text"] for item in _RUN_MENU] == [
+        "Run File",
+        "Run Target…",
+        "Run Again",
+        "Stop",
+    ]
+
+
+def test_the_run_menu_runs_the_shown_file_into_the_run_panel(tmp_path):
+    import sys
+
+    window = _window_with_files(tmp_path, ["hello.py"])
+    try:
+        window._activated(window.tree_source.id_of("hello.py"))
+        with prism.headless(window, timeout=10) as app:
+            window._run_chosen("Run File")
+            app.wait_until(
+                lambda: window.run_lines.to_list()[-1:] == ["exited with code 0"], 10
+            )
+            assert window.run_lines.to_list()[0] == f"$ {sys.executable} hello.py"
+            bottom = window.layout.value["parts"][1]
+            assert bottom["panels"][bottom["active"]] == "run"  # its tab in front
+    finally:
+        window.close()

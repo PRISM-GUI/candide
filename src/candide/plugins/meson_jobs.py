@@ -3,6 +3,7 @@
 import pathlib
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.output import Output
@@ -86,17 +87,45 @@ class _Batcher:
             self.flush()  # a slow step's last lines show without waiting for the next
 
 
+def _summary(finished: Finished) -> str:
+    if finished.cancelled:
+        return f"cancelled after {finished.seconds:.1f} s"
+    verdict = "done" if finished.exit_code == 0 else f"failed (exit code {finished.exit_code})"
+    return f"{verdict} in {finished.seconds:.1f} s"
+
+
+class _Slot:
+    """A folder's command from its start: its handle once the process exists. A cancel that
+    comes before then is kept, and applied as soon as the handle is there."""
+
+    def __init__(self, cancellable: bool):
+        self.cancellable = cancellable
+        self.handle: RunHandle | None = None
+        self.cancel_requested = False
+
+
 class Jobs:
     """At most one command per build folder. `setup` and `configure` hold the folder until
     done (a half-written folder is worse than a wait); a build or test cancels a running build
     or test of the same folder first."""
 
-    def __init__(self, runner: Runner, output: Output):
+    def __init__(
+        self,
+        runner: Runner,
+        output: Output,
+        *,
+        channel: str = "build",
+        summarize: Callable[[Finished], str] = _summary,
+        grace: float = 3.0,
+    ):
         self._runner = runner
         self._output = output
+        self._channel = channel  # the output's panel for these commands
+        self._summarize = summarize  # the line a command's end leaves in the output
+        self._grace = grace  # seconds a cancelled command has to stop before it is killed
         self._guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
-        self._running: dict[str, tuple[RunHandle, bool]] = {}  # folder -> (handle, cancellable)
+        self._running: dict[str, _Slot] = {}
 
     def run(
         self, folder: str, argv: list[str], cwd: pathlib.Path, *, cancellable: bool
@@ -104,20 +133,28 @@ class Jobs:
         if cancellable:
             self._cancel_running(folder)
         with self._lock_of(folder):
+            slot = _Slot(cancellable)  # before the start event: whoever sees it can cancel
+            with self._guard:
+                self._running[folder] = slot
             title = " ".join(argv)
-            run = self._output.start(title)
+            run = self._output.start(title, self._channel)
             batcher = _Batcher(self._output, run)
             start = time.monotonic()
             try:
                 handle = self._runner.run(argv, cwd, batcher.add)
             except OSError as error:  # not installed, not executable: said in the output
+                with self._guard:
+                    self._running.pop(folder, None)
                 batcher.add(f"cannot run {argv[0]}: {error.strerror or error}")
                 batcher.close()
                 finished = Finished(-1, False, time.monotonic() - start, tuple(batcher.all))
-                self._output.finish(run, _summary(finished))
+                self._output.finish(run, self._summarize(finished))
                 return finished
             with self._guard:
-                self._running[folder] = (handle, cancellable)
+                slot.handle = handle
+                cancel_now = slot.cancel_requested
+            if cancel_now:
+                handle.cancel(self._grace)
             try:
                 code = handle.wait()
             finally:
@@ -126,29 +163,31 @@ class Jobs:
                 batcher.close()
             seconds = time.monotonic() - start
             finished = Finished(code, handle.cancelled, seconds, tuple(batcher.all))
-            self._output.finish(run, _summary(finished))
+            self._output.finish(run, self._summarize(finished))
             return finished
 
-    def cancel_all(self) -> None:
-        with self._guard:
-            running = list(self._running.values())
-        for handle, cancellable in running:
-            if cancellable:
-                handle.cancel()
+    def cancel_all(self) -> bool:
+        """Cancels the running cancellable commands; True when there were any."""
+        return self._cancel(None)
 
     def _cancel_running(self, folder: str) -> None:
+        self._cancel([folder])
+
+    def _cancel(self, folders: list[str] | None) -> bool:
+        """Cancels the cancellable commands of `folders` (all when None); True when there were any."""
+        handles = []
         with self._guard:
-            running = self._running.get(folder)
-        if running is not None and running[1]:
-            running[0].cancel()
+            names = list(self._running) if folders is None else folders
+            slots = [self._running[name] for name in names if name in self._running]
+            slots = [slot for slot in slots if slot.cancellable]
+            for slot in slots:
+                slot.cancel_requested = True
+                if slot.handle is not None:
+                    handles.append(slot.handle)
+        for handle in handles:
+            handle.cancel(self._grace)
+        return bool(slots)
 
     def _lock_of(self, folder: str) -> threading.Lock:
         with self._guard:
             return self._locks.setdefault(folder, threading.Lock())
-
-
-def _summary(finished: Finished) -> str:
-    if finished.cancelled:
-        return f"cancelled after {finished.seconds:.1f} s"
-    verdict = "done" if finished.exit_code == 0 else f"failed (exit code {finished.exit_code})"
-    return f"{verdict} in {finished.seconds:.1f} s"

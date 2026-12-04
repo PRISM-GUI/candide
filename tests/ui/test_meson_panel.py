@@ -154,3 +154,15 @@ def test_only_the_value_column_has_a_list():
     row = _rows(table, "Option").index("buildtype")
 
     assert table.cell_choices(row, _column(table, "Description")) is None
+
+
+def test_an_executable_target_gets_a_run_item_and_the_others_none():
+    from candide.ui.meson_panel import target_menu
+
+    targets = (
+        Target("hello", "executable", "id1", ("hello",)),
+        Target("lib", "static library", "id2", ("liblib.a",)),
+    )
+    assert target_menu(targets, 0) == ["Run"]
+    assert target_menu(targets, 1) is None
+    assert target_menu(targets, None) is None

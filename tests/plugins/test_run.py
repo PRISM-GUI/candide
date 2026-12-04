@@ -1,0 +1,161 @@
+import sys
+import threading
+import time
+
+from candide.core.core import open_workspace
+from candide.plugins.meson_jobs import RunResult
+from candide.plugins.meson_model import MesonModel, Target
+from candide.ui.build_log import BuildLog
+
+
+def _core(root):
+    return open_workspace(root)
+
+
+def _capture(core):
+    events = []
+    core.output.observe(events.append)
+    return events
+
+
+def _shown(events):
+    log = BuildLog()
+    for event in events:
+        log.apply(event)
+    return log.lines
+
+
+def _script(root, name, body):
+    (root / name).write_text(body, encoding="utf-8")
+
+
+def test_run_file_runs_the_python_file_in_the_project_root(tmp_path):
+    _script(tmp_path, "hello.py", "import os\nprint('hello', os.getcwd())\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+
+    core.commands.run("run.file", path="hello.py")
+
+    assert _shown(events) == [
+        f"$ {sys.executable} hello.py",
+        f"hello {core.workspace.root}",
+        "exited with code 0",
+    ]
+
+
+def test_a_non_zero_exit_shows_its_code_and_stderr_too(tmp_path):
+    _script(tmp_path, "bad.py", "import sys\nprint('out', flush=True)\nprint('bad', file=sys.stderr)\nsys.exit(3)\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+
+    core.commands.run("run.file", path="bad.py")
+
+    assert _shown(events)[1:] == ["out", "bad", "exited with code 3"]
+
+
+def test_run_file_of_a_language_with_no_run_command_says_so(tmp_path):
+    (tmp_path / "main.cpp").write_text("int main() {}\n", encoding="utf-8")
+    core = _core(tmp_path)
+
+    assert core.commands.run("run.file", path="main.cpp") == "No way to run C++ files"
+
+
+def test_run_again_repeats_the_last_run(tmp_path):
+    _script(tmp_path, "hello.py", "print('hi')\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+
+    core.commands.run("run.file", path="hello.py")
+    core.commands.run("run.again")
+
+    titles = [event.title for event in events if event.kind == "start"]
+    assert titles == [f"{sys.executable} hello.py"] * 2
+
+
+def test_run_again_with_nothing_run_says_so(tmp_path):
+    core = _core(tmp_path)
+
+    assert core.commands.run("run.again") == "Nothing to run again"
+
+
+def _meson(core, build, exit_code=0, calls=None):
+    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+
+    def build_target(target):
+        calls.append(("build", target))
+        return RunResult(f"meson compile -C builddir {target}", exit_code, False, 0.1)
+
+    core.commands.command("meson.model")(lambda: model)
+    core.commands.command("meson.build_target")(build_target)
+
+
+def _executable(path, body):
+    path.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+    path.chmod(0o755)
+
+
+def test_run_target_builds_the_target_then_starts_its_executable_in_the_build_folder(tmp_path):
+    build = tmp_path / "builddir"
+    build.mkdir()
+    _executable(build / "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
+    core = _core(tmp_path)
+    calls = []
+    _meson(core, build, calls=calls)
+
+    core.commands.run("run.target", target="hello")
+
+    assert calls == [("build", "hello")]
+    assert (build / "ran.txt").read_text(encoding="utf-8") == "ran"
+
+
+def test_a_failed_build_does_not_start_the_executable(tmp_path):
+    build = tmp_path / "builddir"
+    build.mkdir()
+    _executable(build / "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
+    core = _core(tmp_path)
+    calls = []
+    _meson(core, build, exit_code=1, calls=calls)
+
+    result = core.commands.run("run.target", target="hello")
+
+    assert calls == [("build", "hello")]
+    assert not (build / "ran.txt").exists()
+    assert result == "Not started: failed (0.1 s)"
+
+
+def test_stop_terminates_the_running_program_and_says_stopped(tmp_path):
+    _script(tmp_path, "sleep.py", "import time\ntime.sleep(60)\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+    started = threading.Event()
+    core.output.observe(lambda event: started.set() if event.kind == "start" else None)
+    worker = threading.Thread(target=core.commands.run, args=("run.file",), kwargs={"path": "sleep.py"})
+    worker.start()
+    assert started.wait(10)
+
+    while core.commands.run("run.stop") != "stopped":  # the program may still be starting
+        time.sleep(0.05)
+    worker.join(10)
+
+    assert not worker.is_alive()
+    assert _shown(events)[-1] == "stopped"
+
+
+def test_a_new_run_stops_the_one_before_it(tmp_path):
+    _script(tmp_path, "sleep.py", "import time\ntime.sleep(60)\n")
+    _script(tmp_path, "hello.py", "print('hi')\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+    started = threading.Event()
+    core.output.observe(lambda event: started.set() if event.kind == "start" else None)
+    worker = threading.Thread(target=core.commands.run, args=("run.file",), kwargs={"path": "sleep.py"})
+    worker.start()
+    assert started.wait(10)
+
+    core.commands.run("run.file", path="hello.py")
+    worker.join(10)
+
+    assert [event.summary for event in events if event.kind == "finish"] == [
+        "stopped",
+        "exited with code 0",
+    ]

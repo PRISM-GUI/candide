@@ -67,3 +67,22 @@ def test_the_core_has_a_local_runner_and_an_output(tmp_path):
     core = _core(tmp_path)
     assert isinstance(core.runner, LocalRunner)
     assert isinstance(core.output, Output)
+
+
+def test_a_run_names_its_channel_on_every_event():
+    output = Output()
+    seen = []
+    output.observe(seen.append)
+    run = output.start("hello.py", "run")
+    output.write(run, ["hi"])
+    output.finish(run, "exited with code 0")
+    assert [event.channel for event in seen] == ["run", "run", "run"]
+
+
+def test_a_run_without_a_channel_is_a_build():
+    output = Output()
+    seen = []
+    output.observe(seen.append)
+    run = output.start("meson compile")
+    output.finish(run, "done")
+    assert [event.channel for event in seen] == ["build", "build"]
