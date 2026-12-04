@@ -1,9 +1,18 @@
+import dataclasses
+import pathlib
+import sys
+
 import pytest
 
 prism = pytest.importorskip("prism")
 
+from candide import app as app_module
 from candide.app import build_window
+from candide.core import debug_adapters
 from candide.core.core import open_workspace
+from candide.core.languages import Debugger
+
+FAKE = str(pathlib.Path(__file__).parent / "dap" / "fake_adapter.py")
 
 
 @pytest.fixture
@@ -68,5 +77,204 @@ def test_the_toggle_command_acts_on_the_caret_line(project):
             window.core.commands.run("window.toggle_breakpoint")
 
             app.wait_until(lambda: window.core.breakpoints.lines("a.py") == [2], 5)
+    finally:
+        window.close()
+
+
+def _fake_debugger(core):
+    fake = Debugger("fake", [sys.executable, FAKE], {"request": "launch", "program": "{path}"})
+    languages = core.languages._languages
+    index = next(i for i, each in enumerate(languages) if each.name == "python")
+    languages[index] = dataclasses.replace(languages[index], debuggers=[fake])
+
+
+@pytest.fixture
+def long_project(project):
+    (project / "long.py").write_text("".join(f"x{n} = {n}\n" for n in range(1, 101)), encoding="utf-8")
+    return project
+
+
+def _debugging(project):
+    core = open_workspace(project)
+    _fake_debugger(core)
+    window = build_window(core)
+    window._open("long.py")
+    core.breakpoints.toggle("long.py", 1)
+    return window
+
+
+def _paused(window, app):
+    app.wait_until(lambda: window.core.debugger.state.status == "paused", 10)
+    app.wait_until(lambda: window._documents["long.py"].paused_line() is not None, 5)
+
+
+def test_debug_file_stops_at_the_breakpoint_and_marks_the_paused_line(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            assert window._documents["long.py"].paused_line() == 1
+            assert window.status.value == "Paused at long.py:2 (breakpoint)"
+            assert window.debug_frames.to_list() == ["main  long.py:2", "<module>  long.py:99"]
+    finally:
+        window.close()
+
+
+def test_choosing_another_frame_moves_the_paused_line_there(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            window.debug_frames.selected = 1
+
+            app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
+    finally:
+        window.close()
+
+
+def test_the_stopped_frames_variables_are_listed_and_open_one_level_at_a_time(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            source = window.debug_vars_source
+            app.wait_until(lambda: source.root_count() == 1, 5)
+            locals_ = source.root_at(0)
+
+            assert source.label(locals_) == "Locals"
+            source.child_count(locals_)
+            app.wait_until(lambda: source.child_count(locals_) == 2, 5)
+            assert [source.label(source.child_at(locals_, i)) for i in range(2)] == ["x = 1", "point = Point"]
+    finally:
+        window.close()
+
+
+def test_continuing_clears_the_paused_line_and_the_end_is_in_the_status(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            window._debug_chosen("Continue")
+
+            app.wait_until(lambda: window.status.value == "Debug ended (code 0)", 10)
+            assert window._documents["long.py"].paused_line() is None
+            assert window.debug_frames.to_list() == []
+            assert window.debug_vars_source.root_count() == 0
+    finally:
+        window.close()
+
+
+def test_the_program_output_shows_in_the_run_panel(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            app.wait_until(lambda: "hello" in window.run_lines.to_list(), 5)
+    finally:
+        window.close()
+
+
+def test_stop_from_the_menu_ends_the_session(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            window._run_chosen("Stop")
+
+            app.wait_until(lambda: window.status.value == "stopped", 10)
+            assert window.core.debugger.state.text == "Debug stopped"
+            assert window._documents["long.py"].paused_line() is None
+    finally:
+        window.close()
+
+
+def test_a_missing_python_debugger_is_offered_for_install_then_the_file_is_debugged(long_project, monkeypatch):
+    installed = []
+    available = []
+    monkeypatch.setattr(debug_adapters, "_imports", lambda python, module: bool(available))
+
+    def install(requirement):
+        installed.append(requirement)
+        available.append(True)
+
+    monkeypatch.setattr("candide.core.tools.install", install)
+    core = open_workspace(long_project)
+    window = build_window(core)
+    window._open("long.py")
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            app.wait_until(lambda: window.quick_open.open, 10)
+            assert window._choices is not None
+            assert [label for label, _action in window._choices] == ["debugpy (not installed: install)"]
+
+            window.quick_query.value = ""
+            window.accept_quick_open()
+
+            app.wait_until(lambda: installed == ["debugpy"], 10)
+            app.wait_until(lambda: window.core.debugger.state.status != "idle", 10)
+    finally:
+        window.close()
+
+
+def test_a_missing_system_debugger_says_how_to_get_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        window._offer_install(core.languages.get("cpp"), lambda: None)
+        assert [label for label, _action in window._choices] == [
+            "lldb-dap (not installed)",
+            "gdb (not installed)",
+        ]
+
+        window._choices[0][1]()
+
+        assert window.status.value == "lldb-dap is a system tool: install it with your package manager"
+    finally:
+        window.close()
+
+
+def test_the_debug_menu_keys_clash_with_no_other_menu():
+    others = [
+        item["shortcut"]
+        for menu in (app_module._EDIT_MENU, app_module._GO_MENU, app_module._BUILD_MENU, app_module._RUN_MENU)
+        for item in menu
+        if "shortcut" in item
+    ]
+    keys = {item["text"]: item["shortcut"] for item in app_module._DEBUG_MENU if "shortcut" in item}
+
+    assert keys == {
+        "Debug File": "Shift+F9",
+        "Continue": "F9",
+        "Step Over": "F8",
+        "Step Into": "F7",
+        "Step Out": "Shift+F8",
+        "Toggle Breakpoint": "Ctrl+F8",
+    }
+    assert not set(keys.values()) & set(others)
+
+
+def test_the_debug_commands_are_in_the_registry(tmp_path):
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        names = {info.name for info in core.commands.list()}
+        assert {
+            "debug.file", "debug.target", "debug.continue", "debug.step_over", "debug.step_into",
+            "debug.step_out", "debug.pause", "debug.stop", "debug.toggle_breakpoint",
+            "window.debug_file", "window.debug_target", "window.toggle_breakpoint", "window.stop",
+        } <= names
     finally:
         window.close()

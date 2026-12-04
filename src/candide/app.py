@@ -13,7 +13,7 @@ import threading
 
 import prism
 
-from candide.core import navigation, server_choice, tools
+from candide.core import debug_adapters, navigation, server_choice, tools
 from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -35,11 +35,13 @@ from candide.ui.editor_lsp import (
     location_at,
     marks_of,
 )
+from candide.ui.debug_panel import VariablesSource, frame_label
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
+from candide.plugins.debug import not_installed
 from candide.plugins.run import RUN_CHANNEL
 from candide.ui.meson_panel import (
     RUN_ITEM,
@@ -65,7 +67,7 @@ from candide.ui.symbols import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_LAYOUT_VERSION = 5  # 5: the Changes panel on the right
+_LAYOUT_VERSION = 6  # 6: the Debug panel at the bottom (5: the Changes panel on the right)
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
 
@@ -86,7 +88,17 @@ _UPDATE_SERVERS = "language.update_servers"
 # these two set the status themselves, on the UI thread, when they switch servers
 _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
-_RUN_COMMANDS = ("run.file", "run.target", "run.again", "run.stop")
+_RUN_COMMANDS = ("run.file", "run.target", "run.again", "window.stop")
+# a debug command's answer is a problem to show; a start or a step shows through the debug state
+_DEBUG_COMMANDS = (
+    "debug.file",
+    "debug.target",
+    "debug.continue",
+    "debug.step_over",
+    "debug.step_into",
+    "debug.step_out",
+    "debug.pause",
+)
 
 
 def status_line(path: str, saved: bool) -> str:
@@ -250,6 +262,7 @@ class _Window(prism.Model):
         core.panels.add("console", "Console", self._build_console, area="bottom")
         core.panels.add("build", "Build", self._build_build_panel, area="bottom")
         core.panels.add("run", "Run", self._build_run_panel, area="bottom")
+        core.panels.add("debug", "Debug", self._build_debug_panel, area="bottom")
         if "meson.model" in {
             info.name for info in core.commands.list()
         }:  # a Meson project
@@ -262,6 +275,10 @@ class _Window(prism.Model):
         self._shown_targets: tuple = ()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
+        # The frames of the stop shown, and the file whose paused line is marked.
+        self._frames: tuple = ()
+        self._paused_path: str | None = None
+        self._selecting = False
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
         # What F2 renames: where the caret was, and the word there.
@@ -270,6 +287,11 @@ class _Window(prism.Model):
         for part, value in places.items():
             setattr(self.layout, part, value)
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
+        self._unsubscribers.append(
+            core.debugger.observe(
+                lambda state: self._post(lambda: self._apply_debug(state))
+            )
+        )
         self._unsubscribers.append(
             core.breakpoints.observe(
                 lambda path, lines: self._post(lambda: self._show_breakpoints(path, lines))
@@ -286,6 +308,8 @@ class _Window(prism.Model):
             core.workspace.observe_build(lambda _folder: self._refresh_meson())
         )
         self.meson_options_source.configure = self._configure_option
+        self.debug_vars_source.changed = self.debug_vars.refresh
+        self.debug_frames.observe_selected(self._frame_chosen)
         self.meson_targets.observe_activate(self.meson_targets_source.activate)
         self.meson_tests.observe_activate(self.meson_tests_source.activate)
         self.wraps_rows.observe_activate(self.wraps_rows_source.activate)
@@ -301,6 +325,7 @@ class _Window(prism.Model):
         self.go_menu.on_choice(self._go_chosen)
         self.build_menu.on_choice(self._build_chosen)
         self.run_menu.on_choice(self._run_chosen)
+        self.debug_menu.on_choice(self._debug_chosen)
         self.meson_targets_menu.on_open(self._targets_menu_items)
         self.meson_targets_menu.on_choice(self._targets_menu_choice)
         self.build_lines.observe_selected(self._build_line_chosen)
@@ -374,6 +399,7 @@ class _Window(prism.Model):
                     self.go_menu,
                     self.build_menu,
                     self.run_menu,
+                    self.debug_menu,
                 ),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
@@ -457,6 +483,14 @@ class _Window(prism.Model):
                 self._toggle_breakpoint,
                 "Toggles a breakpoint on the caret's line.",
             ),
+            "window.debug_file": (
+                self._debug_file,
+                "Debugs the shown file with its language's debug adapter.",
+            ),
+            "window.debug_target": (
+                self._show_debug_targets,
+                "Builds an executable target of the build folder and debugs it: picks one.",
+            ),
             "window.update_syntax": (
                 self._update_syntax,
                 "Downloads the newest KDE syntax definitions and colors with them.",
@@ -466,6 +500,7 @@ class _Window(prism.Model):
             self.core.commands.command(name, mutating=name == "window.save")(
                 self._posting(action, doc)
             )
+        self.core.commands.command("window.stop")(self._stop_everything)
 
     def _posting(self, action, doc: str):
         def run() -> None:
@@ -677,6 +712,9 @@ class _Window(prism.Model):
             return
         if name in _RUN_COMMANDS:
             self.status.value = summary(result)
+        elif name in _DEBUG_COMMANDS:
+            if isinstance(result, str):
+                self.status.value = result
         elif name not in _SETS_OWN_STATUS:  # a switch sets its own status on the UI thread
             self.status.value = f"{name}: {summary(result)}"
 
@@ -900,6 +938,14 @@ class _Window(prism.Model):
     def _build_run_panel(self, vb):
         vb.list(self.run_lines, selectable=True, follow_tail=True)
 
+    def _build_debug_panel(self, vb):
+        vb.hstack(
+            lambda: (
+                vb.list(self.debug_frames, selectable=True),
+                vb.tree(self.debug_vars, detail=False),
+            )
+        )
+
     def rendered(self, path: str):
         """The rendered Markdown shown beside `path`'s editor."""
         return self._rendered[path]
@@ -1025,7 +1071,16 @@ class _Window(prism.Model):
         elif label == "Run Again":
             self._run_command("run.again", worker=self._builder)
         elif label == "Stop":
-            self._run_command("run.stop", worker=self._builder)
+            self._run_command("window.stop", worker=self._builder)
+
+    def _stop_everything(self) -> str:
+        """Stop the running program, the debugged one and the build of a target, whichever is
+        there."""
+        names = {info.name for info in self.core.commands.list()}
+        answers = [
+            self.core.commands.run(name) for name in ("run.stop", "debug.stop") if name in names
+        ]
+        return "stopped" if "stopped" in answers else "Nothing is running"
 
     def _run_file(self) -> None:
         if self._path is None:
@@ -1040,6 +1095,119 @@ class _Window(prism.Model):
             names,
             lambda name: self._run_command("run.target", worker=self._builder, target=name),
         )
+
+    def _debug_chosen(self, label: str) -> None:
+        commands = {
+            "Continue": "debug.continue",
+            "Step Over": "debug.step_over",
+            "Step Into": "debug.step_into",
+            "Step Out": "debug.step_out",
+            "Pause": "debug.pause",
+            "Stop": "window.stop",
+        }
+        if label in commands:
+            self._run_command(commands[label], worker=self._builder)
+        elif label == "Debug File":
+            self._debug_file()
+        elif label == "Debug Target\u2026":
+            self._show_debug_targets()
+        elif label == "Toggle Breakpoint":
+            self._toggle_breakpoint()
+
+    def _debug_file(self) -> None:
+        if self._path is None:
+            self.status.value = "Open a file first"
+            return
+        path = self._path
+        self._start_debugging(
+            self.core.languages.for_path(path), "debug.file", {"path": path}
+        )
+
+    def _show_debug_targets(self) -> None:
+        model = self._meson_model()
+        names = [t.name for t in model.targets if t.type == "executable"] if model else []
+        self._choose(
+            names,
+            lambda name: self._start_debugging(
+                self.core.languages.get("cpp"), "debug.target", {"target": name}
+            ),
+        )
+
+    def _start_debugging(self, language, command: str, args: dict) -> None:
+        """Runs a debug command; with no debugger installed for the language, offers to install
+        one and tries again."""
+        future = self._run_command(command, worker=self._builder, **args)
+        future.add_done_callback(
+            lambda done: self._post(
+                lambda: self._debugger_missing(done, language, command, args)
+            )
+        )
+
+    def _debugger_missing(self, done, language, command: str, args: dict) -> None:
+        if (
+            language is not None
+            and done.exception() is None
+            and done.result() == not_installed(language.display_name)
+        ):
+            self._offer_install(language, lambda: self._start_debugging(language, command, args))
+
+    def _offer_install(self, language, retry) -> None:
+        # simplify: each label asks whether its adapter is there (a short Python run); cache if slow.
+        rows = dict(debug_adapters.choices(language))
+        self._choose(
+            list(rows),
+            lambda label: self._install_debugger(language, rows[label], retry),
+        )
+
+    def _install_debugger(self, language, name: str, retry) -> None:
+        debugger = next(each for each in language.debuggers if each.name == name)
+        if debugger.install is None:
+            self.status.value = f"{name} is a system tool: install it with your package manager"
+            return
+        future = self._run_command(
+            "debug.install_adapter", worker=self._installer, language=language.name, adapter=name
+        )
+        future.add_done_callback(
+            lambda done: self._post(retry) if done.exception() is None else None
+        )
+
+    def _apply_debug(self, state) -> None:
+        self._frames = state.frames
+        self.debug_frames.replace_all([frame_label(frame) for frame in state.frames])
+        if state.status == "paused" and state.frames:
+            self._select_frame(0)
+        else:
+            self._clear_paused()
+            self.debug_vars_source.show(None)
+        self.status.value = state.text  # last: opening the file would show its name
+
+    def _select_frame(self, index: int) -> None:
+        self._selecting = True
+        try:
+            self.debug_frames.selected = index
+        finally:
+            self._selecting = False
+        self._show_frame(self._frames[index])
+
+    def _frame_chosen(self, index) -> None:
+        if not self._selecting and index is not None and index < len(self._frames):
+            self._show_frame(self._frames[index])
+
+    def _show_frame(self, frame) -> None:
+        self._clear_paused()
+        if frame.path and (self.core.workspace.root / frame.path).is_file():
+            self._open(frame.path)
+            document = self._documents.get(frame.path)
+            if document is not None:
+                document.set_paused_line(frame.line)
+                self._paused_path = frame.path
+        self.debug_vars_source.show(frame.id)
+
+    def _clear_paused(self) -> None:
+        document = self._documents.get(self._paused_path) if self._paused_path else None
+        if document is not None:
+            document.set_paused_line(None)
+        self._paused_path = None
 
     def _targets_menu_items(self) -> list[str] | None:
         return target_menu(self._shown_targets, self.meson_targets.selected)
@@ -1425,8 +1593,7 @@ class _Window(prism.Model):
 
     def _stop_run(self) -> None:
         """The running program ends now: the shutdown below waits for the task running it."""
-        if "run.stop" in {info.name for info in self.core.commands.list()}:
-            self.core.commands.run("run.stop")
+        self._stop_everything()
 
     def _meson_call(self, name: str):
         """A Meson query, or None when the project has no Meson plugin active."""
@@ -1906,6 +2073,18 @@ _BUILD_MENU = [
     {"text": "New Build Folder\u2026"},
     {"text": "Build Folder\u2026"},
 ]
+# The Debug menu, with JetBrains' keys; _debug_chosen does each one. Stop is the Run menu's.
+_DEBUG_MENU = [
+    {"text": "Debug File", "shortcut": "Shift+F9"},
+    {"text": "Debug Target\u2026"},
+    {"text": "Continue", "shortcut": "F9"},
+    {"text": "Step Over", "shortcut": "F8"},
+    {"text": "Step Into", "shortcut": "F7"},
+    {"text": "Step Out", "shortcut": "Shift+F8"},
+    {"text": "Pause"},
+    {"text": "Stop"},
+    {"text": "Toggle Breakpoint", "shortcut": "Ctrl+F8"},
+]
 # The Run menu: each item's label and shortcut; _run_chosen does each one.
 _RUN_MENU = [
     {"text": "Run File", "shortcut": "Ctrl+Shift+F10"},
@@ -1924,6 +2103,7 @@ _BUILD_COMMANDS = {
 
 def build_window(core: Core, initial=None) -> prism.Model:
     source = FileTree(core.workspace.root, core.workspace.files())
+    variables = VariablesSource(core.debugger, core.post, lambda: None)
     options, targets, tests, changes, wraps = (
         OptionsTable(),
         Items(),
@@ -1954,6 +2134,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         go_menu = prism.menu("&Go", _GO_MENU)
         build_menu = prism.menu("&Build", _BUILD_MENU)
         run_menu = prism.menu("&Run", _RUN_MENU)
+        debug_menu = prism.menu("&Debug", _DEBUG_MENU)
+        debug_frames = prism.list_field([])
+        debug_vars_source = variables
+        debug_vars = prism.tree_field(variables)
         build_lines = prism.list_field([])
         run_lines = prism.list_field([])
         meson_targets_menu = prism.context_menu([])

@@ -1,0 +1,105 @@
+"""The Debug panel's data: frame labels, and the variables as a lazily read PRISM TreeSource."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from candide.core.debugger import Debugger, Frame
+
+
+def frame_label(frame: Frame) -> str:
+    return f"{frame.name}  {frame.path}:{frame.line + 1}" if frame.path else frame.name
+
+
+@dataclass
+class _Node:
+    label: str
+    ref: int  # 0: nothing to expand
+    children: list[int] | None = None  # None: not read yet
+    reading: bool = False
+
+
+@dataclass
+class _Rows:
+    nodes: list[_Node] = field(default_factory=list)
+    roots: list[int] = field(default_factory=list)
+
+
+class VariablesSource:
+    """A frame's scopes, each opened by reading its variables, and each variable with a
+    reference by reading its own. Nothing is read until the row is opened.
+
+    `post` runs a call on the UI thread (an answer arrives on another); `changed` tells the
+    tree to read the source again."""
+
+    def __init__(
+        self,
+        debugger: Debugger,
+        post: Callable[[Callable[[], None]], None],
+        changed: Callable[[], None],
+    ):
+        self._debugger = debugger
+        self._post = post
+        self.changed = changed
+        self._rows = _Rows()
+        self._frame = 0  # which frame's answers are still wanted
+
+    def show(self, frame_id: int | None) -> None:
+        self._frame += 1
+        self._rows = _Rows()
+        self.changed()
+        if frame_id is not None:
+            self._read(self._debugger.scopes(frame_id), self._scopes_read)
+
+    def root_count(self) -> int:
+        return len(self._rows.roots)
+
+    def root_at(self, index: int) -> int:
+        return self._rows.roots[index]
+
+    def child_count(self, node: int) -> int:
+        entry = self._rows.nodes[node]
+        if entry.children is None:
+            self._open(node, entry)
+            return 0
+        return len(entry.children)
+
+    def child_at(self, node: int, index: int) -> int:
+        return self._rows.nodes[node].children[index]
+
+    def has_children(self, node: int) -> bool:
+        return self._rows.nodes[node].ref > 0
+
+    def label(self, node: int) -> str:
+        return self._rows.nodes[node].label
+
+    def _open(self, node: int, entry: _Node) -> None:
+        if entry.reading or entry.ref <= 0:
+            return
+        entry.reading = True
+        self._read(self._debugger.variables(entry.ref), lambda items: self._variables_read(node, items))
+
+    def _read(self, future, then: Callable[[list], None]) -> None:
+        frame = self._frame
+        future.add_done_callback(lambda done: self._post(lambda: self._arrived(frame, done, then)))
+
+    def _arrived(self, frame: int, done, then: Callable[[list], None]) -> None:
+        if frame != self._frame:
+            return
+        try:
+            items = done.result()
+        except Exception:
+            items = []
+        then(items)
+        self.changed()
+
+    def _scopes_read(self, scopes: list) -> None:
+        self._rows.roots = [self._add(scope.name, scope.ref) for scope in scopes]
+
+    def _variables_read(self, node: int, variables: list) -> None:
+        self._rows.nodes[node].children = [
+            self._add(f"{variable.name} = {variable.value}", variable.ref) for variable in variables
+        ]
+
+    def _add(self, label: str, ref: int) -> int:
+        self._rows.nodes.append(_Node(label, ref))
+        return len(self._rows.nodes) - 1

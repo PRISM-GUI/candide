@@ -12,6 +12,10 @@ from candide.dap.session import DebugSession
 from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env
 
 
+def not_installed(language: str) -> str:
+    return f"No debugger for {language} is installed"
+
+
 class DebugPlugin:
     def __init__(self, core: Core):
         self._core = core
@@ -40,7 +44,7 @@ class DebugPlugin:
             return f"No way to debug {kind_of(path, language)} files"
         adapter = debug_adapters.first_available(language)
         if adapter is None:
-            return f"No debugger for {language.display_name} is installed"
+            return not_installed(language.display_name)
         root = self._core.workspace.root
         context = {"path": str(root / path), "root": str(root), "project_python": sys.executable}
         try:
