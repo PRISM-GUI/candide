@@ -1268,7 +1268,7 @@ class _Window(prism.Model):
     def _apply_debug(self, state) -> None:
         same_stop = state.status == "paused" and state.stop == self._shown_stop
         chosen = self.debug_frames.selected if same_stop else None
-        still_shown = same_stop and self._paused_path is not None
+        still_shown = same_stop and self._shown_frame is not None
         self._frames = state.frames
         self.debug_frames.replace_all([frame_label(frame) for frame in state.frames])
         if state.status == "paused" and state.frames:
@@ -1311,6 +1311,11 @@ class _Window(prism.Model):
             if document is not None:
                 document.set_paused_line(frame.line)
                 self._paused_path = frame.path
+        self._refresh_frame_values(frame)
+
+    def _refresh_frame_values(self, frame) -> None:
+        """What depends on the frame's variables, read again: a console line may have changed them."""
+        self._values.clear()
         self._show_inline(frame)
         self.debug_vars_source.show(frame.id)
         self.debug_watches_source.show(frame.id)
@@ -1346,7 +1351,7 @@ class _Window(prism.Model):
         document = self._documents[self._paused_path]
         lines = document.text.split("\n")
         last = min(frame.line, len(lines) - 1)
-        first = function_start(lines, frame.name, last)
+        first = function_start(lines, frame.name, last, document.language == "python")
         values = done.result()
         self._set_notes(
             self._paused_path,
@@ -1907,6 +1912,8 @@ class _Window(prism.Model):
         error = done.exception()
         lines = [f"! {error}"] if error else done.result().value.splitlines() or [""]
         _append_lines(self.debug_console_lines, lines)
+        if error is None and self._shown_frame is not None:
+            self._refresh_frame_values(self._shown_frame)
 
     def _debug_console_key(self, key: str) -> bool:
         if key == "Up":

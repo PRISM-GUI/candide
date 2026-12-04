@@ -414,3 +414,16 @@ def test_the_inline_values_command_turns_them_off_and_on(tmp_path):
     assert core.commands.run("debug.toggle_inline_values") == "off"
     assert core.debugger.inline_values is False
     assert core.commands.run("debug.toggle_inline_values") == "on"
+
+
+def test_an_evaluate_that_never_answers_says_so_instead_of_an_empty_timeout(tmp_path, log, monkeypatch):
+    from candide.plugins import debug as debug_plugin
+
+    monkeypatch.setenv("FAKE_DAP_GATED", "evaluate")
+    monkeypatch.setenv("FAKE_DAP_GATE", str(tmp_path / "never"))
+    monkeypatch.setattr(debug_plugin, "_EVALUATE_TIMEOUT", 0.3)
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    with pytest.raises(TimeoutError, match="did not answer"):
+        core.commands.run("debug.evaluate", expression="x")

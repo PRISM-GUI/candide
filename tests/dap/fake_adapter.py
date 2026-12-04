@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 
 
@@ -26,10 +27,15 @@ def read():
     return json.loads(sys.stdin.buffer.read(length))
 
 
+writing = threading.Lock()
+frozen = threading.local()  # a held reply says what was true when it was asked
+
+
 def write(message):
     data = json.dumps(message).encode()
-    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
-    sys.stdout.buffer.flush()
+    with writing:
+        sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
+        sys.stdout.buffer.flush()
 
 
 seq = 0
@@ -64,6 +70,8 @@ class Adapter:
     line = 1
     stops = 0
     launch = None
+    x_set = None  # what the user assigned to x in the console
+    held = 0
 
     def handle(self, request):
         if request["command"] in os.environ.get("FAKE_DAP_REFUSE", "").split(","):
@@ -72,7 +80,30 @@ class Adapter:
         if request["command"] in os.environ.get("FAKE_DAP_REFUSE_IN_BODY", "").split(","):
             respond(request, {"error": {"id": 1, "format": "personality set failed"}}, success=False)
             return
-        getattr(self, "on_" + request["command"], self.on_unknown)(request)
+        handler = getattr(self, "on_" + request["command"], self.on_unknown)
+        if self.holds(request["command"]):
+            threading.Thread(
+                target=self.answer_when_released, args=(handler, request, self.stops), daemon=True
+            ).start()
+        else:
+            handler(request)
+
+    def holds(self, command):
+        """The first request of a command in FAKE_DAP_GATED waits for the file FAKE_DAP_GATE."""
+        if command not in os.environ.get("FAKE_DAP_GATED", "").split(",") or self.held:
+            return False
+        self.held = 1
+        return True
+
+    def answer_when_released(self, handler, request, stops):
+        frozen.stops = stops
+        while not os.path.exists(os.environ["FAKE_DAP_GATE"]):
+            time.sleep(0.01)
+        handler(request)
+        log({"command": "released", "arguments": {}})
+
+    def x_value(self):
+        return self.x_set or str(getattr(frozen, "stops", self.stops))
 
     def on_initialize(self, request):
         time.sleep(float(os.environ.get("FAKE_DAP_SLEEP", "0")))
@@ -144,13 +175,18 @@ class Adapter:
             11: [{"name": "y", "value": "2", "type": "int", "variablesReference": 0}],
             20: [{"name": "x", "value": "100", "type": "int", "variablesReference": 0}],
         }
+        tables[10][0]["value"] = self.x_value()
         respond(request, {"variables": tables.get(request["arguments"]["variablesReference"], [])})
 
     def on_evaluate(self, request):
         arguments = request["arguments"]
         expression = arguments["expression"]
+        if expression == "x = 10":
+            self.x_set = "10"
+            respond(request, {"result": "", "variablesReference": 0})
+            return
         values = {
-            "x": ("100" if arguments.get("frameId") == 1001 else "1", "int", 0),
+            "x": ("100" if arguments.get("frameId") == 1001 else self.x_value(), "int", 0),
             "x + 1": ("2", "int", 0),
             "point": ("Point", "Point", 11),
             "point.y": ("2", "int", 0),
@@ -164,11 +200,15 @@ class Adapter:
 
     def on_continue(self, request):
         respond(request, {"allThreadsContinued": True})
+        if os.environ.get("FAKE_DAP_STAY"):
+            return
         event("exited", {"exitCode": 0})
         event("terminated")
 
     def step(self, request):
         respond(request)
+        if os.environ.get("FAKE_DAP_HOLD"):
+            return
         self.line += 1
         self.stop("step")
 

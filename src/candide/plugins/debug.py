@@ -132,7 +132,11 @@ class DebugPlugin:
         """Evaluate an expression in the paused program's selected frame; its result as text."""
         if self._core.debugger.state.status != "paused":
             return "Not paused"
-        return self._core.debugger.evaluate(expression, context="repl").result(_EVALUATE_TIMEOUT).value
+        future = self._core.debugger.evaluate(expression, context="repl")
+        try:
+            return future.result(_EVALUATE_TIMEOUT).value
+        except TimeoutError:
+            raise TimeoutError(f"the debug adapter did not answer within {_EVALUATE_TIMEOUT:g} s") from None
 
     def add_watch(self, expression: str) -> str:
         """Watch an expression: it is evaluated at every stop and frame change."""

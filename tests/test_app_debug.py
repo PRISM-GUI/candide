@@ -965,3 +965,223 @@ def test_the_debug_console_and_watch_commands_are_in_the_registry(tmp_path):
         assert ("debug_console", "Debug Console") in [(name, title) for name, title, _ in core.panels.entries()]
     finally:
         window.close()
+
+
+@pytest.fixture
+def gate(tmp_path_factory, monkeypatch):
+    path = tmp_path_factory.mktemp("gate") / "open"
+    monkeypatch.setenv("FAKE_DAP_GATE", str(path))
+    return path
+
+
+def _released(window, app, gate, log):
+    """Opens the gate, and returns once the held reply has been handled on the logic thread."""
+    gate.write_text("")
+    app.wait_until(lambda: any(r["command"] == "released" for r in log()), 10)
+    window.core.debugger.scopes(1000).result(10)  # answered after the held reply: the reader saw it first
+    _on_logic_thread(app, window, lambda: None)
+
+
+def _resume(window, app):
+    window._debug_chosen("Continue")
+    app.wait_until(lambda: window.core.debugger.state.status == "running", 10)
+    app.wait_until(lambda: window._shown_frame is None, 10)
+
+
+def _step(window, app):
+    window._debug_chosen("Step Over")
+    app.wait_until(lambda: window.core.debugger.state.stop == 2 and window._shown_frame is not None, 10)
+
+
+def _pick_other_frame(window, app):
+    window.debug_frames.selected = 1
+    app.wait_until(lambda: window._shown_frame is not None and window._shown_frame.id == 1001, 10)
+
+
+_MOVES = [("resume", _resume), ("step", _step), ("frame", _pick_other_frame)]
+
+
+@pytest.mark.parametrize("name, move", _MOVES, ids=[name for name, _ in _MOVES])
+def test_a_hover_value_that_arrives_after_the_program_moved_on_is_dropped(
+    prog_project, log, gate, monkeypatch, name, move
+):
+    monkeypatch.setenv("FAKE_DAP_STAY", "1")
+    monkeypatch.setenv("FAKE_DAP_GATED", "evaluate")
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=30) as app:
+            _paused_prog(window, app)
+            _hovered(app, window, "prog.py", 2, Y_LINE.rindex("x"))
+
+            move(window, app)
+            _released(window, app, gate, log)
+
+            assert window._values._answers == {}
+    finally:
+        window.close()
+
+
+def _watched_failures(window) -> list:
+    """What the window's handler of the inline values raised: a posted call's failure is not seen."""
+    failures, handler = [], window._inline_read
+
+    def watching(*arguments):
+        try:
+            handler(*arguments)
+        except Exception as error:
+            failures.append(error)
+            raise
+
+    window._inline_read = watching
+    return failures
+
+
+@pytest.mark.parametrize(
+    "name, move, notes",
+    [
+        ("resume", _resume, []),
+        ("step", _step, [(1, "x = 2"), (2, "point = Point, x = 2")]),
+        ("frame", _pick_other_frame, [(1, "x = 100"), (2, "x = 100")]),
+    ],
+    ids=["resume", "step", "frame"],
+)
+def test_inline_values_that_arrive_after_the_program_moved_on_are_dropped(
+    prog_project, log, gate, monkeypatch, name, move, notes
+):
+    monkeypatch.setenv("FAKE_DAP_STAY", "1")
+    monkeypatch.setenv("FAKE_DAP_GATED", "variables")
+    window = _debugging_prog(prog_project)
+    failures = _watched_failures(window)
+    try:
+        with prism.headless(window, timeout=30) as app:
+            _paused_prog(window, app)
+            move(window, app)
+            app.wait_until(lambda: window.inline_notes.get("prog.py", []) == notes, 10)
+
+            _released(window, app, gate, log)
+
+            assert window.inline_notes.get("prog.py", []) == notes
+            assert failures == []
+    finally:
+        window.close()
+
+
+def test_a_console_evaluate_refreshes_the_hover_the_inline_values_and_the_watches(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            window.core.commands.run("debug.add_watch", expression="x")
+            app.wait_until(lambda: _watch_labels(window) == ["x = 1"], 10)
+            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            at = Y_LINE.rindex("x")
+            app.wait_until(lambda: _hovered(app, window, "prog.py", 2, at), 10)
+
+            window._debug_console_submit("x = 10")
+
+            app.wait_until(lambda: _watch_labels(window) == ["x = 10"], 10)
+            app.wait_until(
+                lambda: window.inline_notes.get("prog.py") == [(1, "x = 10"), (2, "point = Point, x = 10")], 10
+            )
+            app.wait_until(lambda: (_hovered(app, window, "prog.py", 2, at) or "").startswith("`x = 10`"), 10)
+    finally:
+        window.close()
+
+
+def test_starting_a_step_clears_the_inline_values(prog_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_HOLD", "1")
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+
+            window._debug_chosen("Step Over")
+
+            app.wait_until(lambda: not window.inline_notes.get("prog.py"), 10)
+            assert window.core.debugger.state.status == "running"
+    finally:
+        window.close()
+
+
+def test_the_end_of_the_session_clears_the_inline_values(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+
+            window._run_chosen("Stop")
+
+            app.wait_until(lambda: window.core.debugger.state.status == "ended", 10)
+            assert not window.inline_notes.get("prog.py")
+    finally:
+        window.close()
+
+
+def test_a_failing_watch_shows_its_error_and_stays_listed(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+
+            window.core.commands.run("debug.add_watch", expression="boom")
+
+            app.wait_until(lambda: _watch_labels(window) == ["boom: NameError: name 'boom' is not defined"], 10)
+    finally:
+        window.close()
+
+
+def test_picking_another_frame_evaluates_the_watches_in_it(prog_project, log):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            window.core.commands.run("debug.add_watch", expression="x")
+            app.wait_until(lambda: _watch_labels(window) == ["x = 1"], 10)
+
+            window.debug_frames.selected = 1
+
+            app.wait_until(lambda: _watch_labels(window) == ["x = 100"], 10)
+            assert {"expression": "x", "frameId": 1001, "context": "watch"} in _evaluations(log, "watch")
+    finally:
+        window.close()
+
+
+def test_down_after_up_brings_back_the_line_being_typed(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            window._debug_console_submit("x")
+            window.debug_console_input.value = "dra"
+
+            window._debug_console_key("Up")
+            assert window.debug_console_input.value == "x"
+            window._debug_console_key("Down")
+
+            assert window.debug_console_input.value == "dra"
+    finally:
+        window.close()
+
+
+def test_a_state_published_again_for_a_frame_without_a_source_does_not_redo_the_frame(
+    prog_project, log, monkeypatch
+):
+    monkeypatch.setenv("FAKE_DAP_SOURCE", "none")
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            app.wait_until(lambda: window.core.debugger.state.status == "paused", 10)
+            app.wait_until(lambda: window._shown_frame is not None, 10)
+            window.core.commands.run("debug.add_watch", expression="x")
+            app.wait_until(lambda: len(_evaluations(log, "watch")) == 1, 10)
+
+            window.core.debugger.publish(window.core.debugger.state)
+            _on_logic_thread(app, window, lambda: None)
+            _on_logic_thread(app, window, lambda: None)
+
+            assert len(_evaluations(log, "watch")) == 1
+    finally:
+        window.close()

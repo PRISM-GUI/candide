@@ -1,5 +1,7 @@
 from candide.core.debugger import EvalResult
-from candide.ui.debug_values import function_start, hover_value, inline_notes, name_at
+from concurrent.futures import Future
+
+from candide.ui.debug_values import ValueHover, function_start, hover_value, inline_notes, name_at
 
 PY = """import os
 
@@ -39,14 +41,14 @@ def test_the_byte_is_a_utf8_offset():
 
 
 def test_the_function_starts_at_the_nearest_definition_above():
-    assert function_start(LINES, "main", 9) == 5
-    assert function_start(LINES, "helper", 3) == 2
+    assert function_start(LINES, "main", 9, python=True) == 5
+    assert function_start(LINES, "helper", 3, python=True) == 2
 
 
 def test_a_recursive_call_is_not_a_definition():
     lines = ["def f(n):", "    if n:", "        return f(n - 1)", "    return 0"]
 
-    assert function_start(lines, "f", 2) == 0
+    assert function_start(lines, "f", 2, python=True) == 0
 
 
 def test_a_c_declaration_starts_a_function():
@@ -129,3 +131,56 @@ def test_lines_past_the_last_one_and_before_the_first_have_no_notes():
 def test_the_hover_shows_name_value_and_type_in_a_code_span():
     assert hover_value("x", EvalResult("1", "int", 0)) == "`x = 1` (int)"
     assert hover_value("x", EvalResult("a`b\nc", "", 0)) == "`x = a'b c`"
+
+
+def test_a_call_in_a_statement_is_not_a_definition_in_c_either():
+    for call in ("    await f(n)", "    if not f(n):", "    if f(n):", "    while f(n):", "    assert f(n)",
+                 "    yield f(n)", "    co_await f(n);", "    x = f(n)"):
+        assert function_start(["int f(int n)", call, "    pass"], "f", 2) == 0, call
+        assert function_start(["int f(int n)", "{", "    pass", call, "    pass"], "f", 4) == 0, call
+
+
+def test_in_python_only_a_def_starts_a_function():
+    lines = ["def f(n):", "    pass", "f(1)", "    pass"]
+
+    assert function_start(lines, "f", 3, python=True) == 0
+    assert function_start(["f(1)"] + ["    pass"] * 30, "f", 25, python=True) == 5  # no def: the lines above
+
+
+def test_the_part_after_a_call_or_an_index_is_not_a_name_of_its_own():
+    line = "    r = make().value + items[0].size + a.b.c"
+
+    assert name_at(line, line.index("value")) is None
+    assert name_at(line, line.index("size")) is None
+    assert name_at(line, line.index("b.c")) == "a.b"
+    assert name_at(line, line.index("make")) == "make"
+
+
+def test_self_and_cls_get_no_note():
+    notes = inline_notes(["self.x = x + cls"], 0, 0, {"self": "<A>", "cls": "<C>", "x": "1"}, python=True)
+
+    assert notes == [(0, "x = 1")]
+
+
+class _Debugger:
+    def __init__(self):
+        self.answers = []
+
+    def evaluate(self, expression, frame_id, context):
+        future = Future()
+        self.answers.append(future)
+        return future
+
+
+def test_a_failed_hover_is_asked_again_the_next_time():
+    debugger = _Debugger()
+    hover = ValueHover(debugger, lambda call: call())
+    refreshed = []
+
+    assert hover.text(1, 1000, "x", lambda: refreshed.append(1)) is None
+    debugger.answers[0].set_exception(RuntimeError("busy"))
+    assert hover.text(1, 1000, "x", lambda: refreshed.append(1)) is None
+    debugger.answers[1].set_result(EvalResult("1", "int", 0))
+
+    assert len(debugger.answers) == 2
+    assert hover.text(1, 1000, "x", lambda: None) == "`x = 1` (int)"

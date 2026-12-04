@@ -17,7 +17,12 @@ _HOVER_CHARS = 200
 _LINES_UP = 50
 _LINES_ABOVE_WITHOUT_DEFINITION = 20
 _LOCAL_SCOPES = ("local", "arg")
-_NOT_A_TYPE = r"(?!(?:return|else|throw|new|co_return)\b)"
+_STATEMENT_WORDS = (
+    "return else throw new co_return co_await co_yield await yield assert not if elif while for with "
+    "in is and or del raise switch case delete lambda"
+).replace(" ", "|")
+_NOT_A_TYPE = rf"(?!(?:{_STATEMENT_WORDS})\b)"
+_NO_NOTE = frozenset({"self", "cls", "this"})
 _CHAIN = re.compile(r"(?<!\w)(?:[^\W\d]\w*\.)*[^\W\d]\w*")
 _IDENTIFIER = re.compile(r"[^\W\d]\w*")
 _MEMBER_FREE_IDENTIFIER = re.compile(r"(?<![\w.])(?<!->)[^\W\d]\w*")
@@ -29,7 +34,8 @@ def name_at(line: str, byte: int) -> str | None:
     at = len(line.encode()[:byte].decode(errors="ignore"))
     for chain in _CHAIN.finditer(line):
         if chain.start() <= at < chain.end():
-            return _up_to_the_hovered_part(chain, at)
+            after_a_call_or_index = chain.start() > 0 and line[chain.start() - 1] == "."
+            return None if after_a_call_or_index else _up_to_the_hovered_part(chain, at)
     return None
 
 
@@ -41,10 +47,10 @@ def _up_to_the_hovered_part(chain: re.Match, at: int) -> str | None:
     return None
 
 
-def function_start(lines: list[str], name: str, paused: int) -> int:
+def function_start(lines: list[str], name: str, paused: int, python: bool = False) -> int:
     """The line where the paused function begins: the nearest declaration of `name` up from the
     paused line, else the lines just above it."""
-    declaration = _declaration(name)
+    declaration = _declaration(name, python)
     paused = min(paused, len(lines) - 1)
     for line in range(paused, max(paused - _LINES_UP, 0) - 1, -1):
         if declaration is not None and declaration.match(lines[line]):
@@ -52,10 +58,12 @@ def function_start(lines: list[str], name: str, paused: int) -> int:
     return max(paused - _LINES_ABOVE_WITHOUT_DEFINITION, 0)
 
 
-def _declaration(frame_name: str) -> re.Pattern | None:
+def _declaration(frame_name: str, python: bool) -> re.Pattern | None:
     plain = frame_name.split("(")[0].split("::")[-1].strip()
     if not plain.isidentifier():
         return None
+    if python:
+        return re.compile(rf"\s*(?:async\s+)?def\s+{re.escape(plain)}\s*\(")
     qualified = r"(?:[\w:~]+::)*"
     return re.compile(
         rf"(?:\s*(?:async\s+)?def\s+"
@@ -73,7 +81,7 @@ def inline_notes(
 
 
 def _note(names, values: dict[str, str]) -> str:
-    shown = [f"{name} = {_shorten(values[name], _VALUE_CHARS)}" for name in dict.fromkeys(names) if name in values]
+    shown = [f"{name} = {_shorten(values[name], _VALUE_CHARS)}" for name in dict.fromkeys(names) if name in values and name not in _NO_NOTE]
     return _shorten(", ".join(shown), _NOTE_CHARS)
 
 
@@ -136,9 +144,13 @@ class ValueHover:
         self._answers.clear()
 
     def _answered(self, key: tuple, expression: str, done: Future, refresh: Callable[[], None]) -> None:
-        if done.exception() is None and key in self._answers:
+        if key not in self._answers:
+            return
+        if done.exception() is None:
             self._answers[key] = hover_value(expression, done.result())
             refresh()
+        else:
+            del self._answers[key]  # a failure may be a busy adapter: the next hover asks again
 
 
 def read_locals(debugger: Debugger, frame_id: int) -> Future:

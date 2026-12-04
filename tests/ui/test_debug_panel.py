@@ -192,3 +192,13 @@ def test_showing_again_evaluates_again_and_drops_a_late_answer_of_the_earlier_on
 
     assert _roots(source) == ["x = 7"]
     assert debugger.evaluated == [("x", 1000, "watch"), ("x", 1001, "watch")]
+
+
+def test_a_row_is_its_watch_even_when_the_list_changed_before_the_rows_were_read_again():
+    source, debugger, _changes = _watches("x", "point")
+    source.show(None)
+
+    debugger.watches.pop(0)
+
+    assert source.expression_of(source.root_at(1)) == "point"
+    assert source.expression_of(source.root_at(0)) == "x"

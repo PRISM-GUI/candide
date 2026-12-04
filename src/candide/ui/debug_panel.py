@@ -113,9 +113,12 @@ class WatchesSource(VariablesSource):
     """The debugger's watch expressions as the roots, each evaluated in the shown frame and
     opened into the variables of its value, like the variables of a frame."""
 
+    _expressions: list[str] = []  # the watches as the rows were made, whatever the list is now
+
     def show(self, frame_id: int | None) -> None:
         self._frame += 1
         expressions = list(self._debugger.watches)
+        self._expressions = expressions
         self._rows = _Rows()
         self._rows.roots = [self._add(expression, 0) for expression in expressions]
         self.changed()
@@ -126,7 +129,7 @@ class WatchesSource(VariablesSource):
     def expression_of(self, node: int) -> str | None:
         """The watch a root row is, None for any other row."""
         index = self._rows.roots.index(node) if node in self._rows.roots else None
-        return None if index is None else self._debugger.watches[index]
+        return None if index is None else self._expressions[index]
 
     def _evaluate(self, node: int, expression: str, frame_id: int) -> None:
         self._read(
