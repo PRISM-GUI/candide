@@ -36,7 +36,7 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.core.debugger import Frame, ThreadInfo
-from candide.ui.debug_panel import CallStack, VariablesSource, WatchesSource
+from candide.ui.debug_panel import CallStackSource, VariablesSource, WatchesSource
 from candide.ui.debug_values import (
     ValueHover,
     function_start,
@@ -298,7 +298,7 @@ class _Window(prism.Model):
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
         # The frames of the stop shown, and the file whose paused line is marked.
-        self._stack = CallStack()  # the rows of the Debug panel's call stack
+        self._marked = None  # the thread or frame the call stack tree has selected
         self._breakpoint_at: tuple[str, int, str] | None = None  # what the breakpoint prompt sets
         self._paused_path: str | None = None
         self._shown_frame = None  # the frame the editor and the Debug panel show
@@ -336,12 +336,14 @@ class _Window(prism.Model):
             core.workspace.observe_build(lambda _folder: self._refresh_meson())
         )
         self.meson_options_source.configure = self._configure_option
+        self.debug_stack_source.changed = self.debug_stack.refresh
+        self.debug_stack_source.on_loaded = self._thread_loaded
         self.debug_vars_source.changed = self.debug_vars.refresh
         self.debug_watches_source.changed = self.debug_watches.refresh
         self._unsubscribers.append(
             core.debugger.observe_watches(lambda: self._post(self._refresh_watches))
         )
-        self.debug_frames.observe_selected(self._frame_chosen)
+        self.debug_stack.observe_selection(self._frame_chosen)
         self.breakpoint_text.on_submit(self._breakpoint_submitted)
         self.debug_console_input.on_submit(self._debug_console_submit)
         self.debug_console_input.on_key(self._debug_console_key)
@@ -838,7 +840,7 @@ class _Window(prism.Model):
     def _show_breakpoints(self, path: str) -> None:
         document = self._documents.get(path)
         if document is not None:
-            breakpoint_marks.show(document, self.core.breakpoints.marks(path))
+            breakpoint_marks.show(document, self.core.breakpoints.gutter(path))
 
     def _go_to_definition(self) -> None:
         self._toggle_from(self._caret_location())
@@ -1010,7 +1012,7 @@ class _Window(prism.Model):
     def _build_debug_panel(self, vb):
         vb.hstack(
             lambda: (
-                vb.list(self.debug_frames, selectable=True),
+                vb.tree(self.debug_stack, detail=False),
                 vb.tree(self.debug_vars, detail=False),
                 vb.vstack(
                     lambda: (
@@ -1284,18 +1286,21 @@ class _Window(prism.Model):
 
     def _apply_debug(self, state) -> None:
         same_stop = state.status == "paused" and state.stop == self._shown_stop
-        chosen = self.debug_frames.selected if same_stop else None
+        chosen = self._marked if same_stop else None
+        opened = [*self._open_threads(), state.thread or 0] if same_stop else [state.thread or 0]
         still_shown = same_stop and self._shown_frame is not None
-        self._stack.show(state, same_stop)
-        self.debug_frames.replace_all(self._stack.labels())
+        stack = self.debug_stack_source
+        stack.show(state, same_stop)
+        self._expand_threads(opened)
         if state.status == "paused" and state.frames:
             self._shown_stop = state.stop
-            index = chosen if self._stack.at(chosen) is not None else self._stack.top_frame_row()
+            node = stack.node_of(chosen) if chosen is not None else None
+            node = node if node is not None else stack.top_frame_node(state.thread or 0)
             if still_shown:
-                self._mark_frame(index)
+                self._mark_frame(node)
                 self._sync_inline()
             else:
-                self._select_frame(index)
+                self._select_frame(node)
         else:
             self._clear_paused()
             self.debug_vars_source.show(None)
@@ -1303,20 +1308,32 @@ class _Window(prism.Model):
         self.debug_paused.value = state.status == "paused"
         self.status.value = state.text  # last: opening the file would show its name
 
-    def _mark_frame(self, index: int) -> None:
+    def _open_threads(self) -> list[int]:
+        stack = self.debug_stack_source
+        return [thread for thread in stack.thread_ids() if self.debug_stack.is_expanded(stack.thread_node(thread))]
+
+    def _expand_threads(self, threads: list[int]) -> None:
+        """Exactly these threads open: the tree keeps a node open while its id exists."""
+        stack = self.debug_stack_source
+        for thread in stack.thread_ids():
+            (self.debug_stack.expand if thread in threads else self.debug_stack.collapse)(stack.thread_node(thread))
+
+    def _mark_frame(self, node: int | None) -> None:
+        self._marked = self.debug_stack_source.row(node)
         self._selecting = True
         try:
-            self.debug_frames.selected = index
+            self.debug_stack.selected = node
         finally:
             self._selecting = False
 
-    def _select_frame(self, index: int) -> None:
-        self._mark_frame(index)
-        self._show_row(self._stack.at(index))
+    def _select_frame(self, node: int | None) -> None:
+        self._mark_frame(node)
+        self._show_row(self._marked)
 
-    def _frame_chosen(self, index) -> None:
-        if not self._selecting:
-            self._show_row(self._stack.at(index))
+    def _frame_chosen(self, nodes) -> None:
+        if not self._selecting and len(nodes) == 1:
+            self._marked = self.debug_stack_source.row(nodes[0])
+            self._show_row(self._marked)
 
     def _show_row(self, row) -> None:
         if isinstance(row, Frame):
@@ -1325,46 +1342,31 @@ class _Window(prism.Model):
             self._thread_picked(row)
 
     def _thread_picked(self, thread: ThreadInfo) -> None:
-        """A thread row picked: steps act on that thread, it opens (its frames read now when not
-        yet), and its top frame is shown."""
+        """A thread row picked: steps act on that thread, and its top frame is shown, its frames
+        being read first (by opening it) when not yet."""
         if not thread.stopped:
             return
         self.core.debugger.thread_id = thread.id
-        if self._stack.open(thread.id):
-            self._read_thread(thread.id)
+        stack = self.debug_stack_source
+        top = stack.top_frame_node(thread.id)
+        if top is not None:
+            self._show_frame(stack.row(top))
         else:
-            self._show_top_frame(thread.id)
+            self.debug_stack.expand(stack.thread_node(thread.id))
 
-    def _read_thread(self, thread: int) -> None:
-        stop = self._shown_stop
-        self._relist()
-        self.core.debugger.frames(thread).add_done_callback(
-            lambda done: self._post(lambda: self._thread_read(thread, stop, done))
-        )
-
-    def _thread_read(self, thread: int, stop: int, done) -> None:
-        if stop != self._shown_stop or self.core.debugger.state.status != "paused":
+    def _thread_loaded(self, thread: int) -> None:
+        """A thread's frames arrived: the rows were made again, so the selection is put back."""
+        if self.core.debugger.state.status != "paused":
             return
-        error = done.exception()
-        if error is None:
-            self._stack.loaded(thread, done.result())
-        else:
-            self._stack.failed(thread, f"cannot read the stack: {error}")
-        self._relist()
+        if self._marked is not None and self.debug_stack_source.node_of(self._marked) is not None:
+            self._mark_frame(self.debug_stack_source.node_of(self._marked))
         if self.core.debugger.thread_id == thread:
             self._show_top_frame(thread)
 
-    def _relist(self) -> None:
-        """The stack's rows again, the selected row staying where it was."""
-        selected = self.debug_frames.selected
-        self.debug_frames.replace_all(self._stack.labels())
-        if selected is not None:
-            self._mark_frame(selected)
-
     def _show_top_frame(self, thread: int) -> None:
-        index = self._stack.top_frame_row(thread)
-        if index is not None:
-            self._show_frame(self._stack.at(index))
+        node = self.debug_stack_source.top_frame_node(thread)
+        if node is not None:
+            self._show_frame(self.debug_stack_source.row(node))
 
     def _show_frame(self, frame) -> None:
         self._clear_paused()
@@ -2471,6 +2473,7 @@ def _append_lines(handle, lines: list[str]) -> None:
 
 def build_window(core: Core, initial=None) -> prism.Model:
     source = FileTree(core.workspace.root, core.workspace.files())
+    stack = CallStackSource(core.debugger, core.post, lambda: None)
     variables = VariablesSource(core.debugger, core.post, lambda: None)
     watches = WatchesSource(core.debugger, core.post, lambda: None)
     options, targets, tests, changes, wraps = (
@@ -2504,7 +2507,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         build_menu = prism.menu("&Build", _BUILD_MENU)
         run_menu = prism.menu("&Run", _RUN_MENU)
         debug_menu = prism.menu("&Debug", _DEBUG_MENU)
-        debug_frames = prism.list_field([])
+        debug_stack_source = stack
+        debug_stack = prism.tree_field(stack)
         debug_vars_source = variables
         debug_vars = prism.tree_field(variables)
         debug_watches_source = watches

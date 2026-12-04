@@ -205,102 +205,172 @@ def test_a_row_is_its_watch_even_when_the_list_changed_before_the_rows_were_read
 
 
 from candide.core.debugger import DebugState, ThreadInfo
-from candide.ui.debug_panel import CallStack
+from candide.ui.debug_panel import CallStackSource
 
 MAIN = Frame(1, "main", "a.py", 1, 1)
 OUTER = Frame(2, "<module>", "a.py", 98, 1)
 WORK = Frame(3, "work", "a.py", 6, 2)
 
 
-def _paused(*threads, frames=(MAIN, OUTER), thread=1):
-    return DebugState("paused", "", frames, 1, tuple(threads), thread)
+class FakeThreads:
+    def __init__(self):
+        self.asked = []
+        self.answers: dict[int, Future] = {}
+
+    def frames(self, thread):
+        self.asked.append(thread)
+        return self.answers.get(thread) or _done((WORK,))
 
 
-def test_a_program_with_one_thread_shows_one_open_thread_row_and_its_frames():
-    stack = CallStack()
-
-    stack.show(_paused(ThreadInfo(1, "MainThread")))
-
-    assert stack.labels() == ["v MainThread", "    main  a.py:2", "    <module>  a.py:99"]
+def _paused(*threads, frames=(MAIN, OUTER), thread=1, stop=1):
+    return DebugState("paused", "", frames, stop, tuple(threads), thread)
 
 
-def test_the_stopped_thread_is_open_and_the_others_are_collapsed():
-    stack = CallStack()
+def _stack(debugger=None):
+    heard, changes = [], []
+    source = CallStackSource(debugger or FakeThreads(), lambda call: call(), lambda: changes.append(1))
+    source.on_loaded = heard.append
+    return source, heard, changes
 
-    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
 
-    assert stack.labels() == ["v MainThread", "    main  a.py:2", "    <module>  a.py:99", "> Worker"]
+def _tree(source, node=None):
+    """The labels below a node (the roots by default), each followed by its children's."""
+    count, at = (source.root_count(), source.root_at) if node is None else (source.child_count(node), lambda i: source.child_at(node, i))
+    return [(source.label(at(i)), _tree(source, at(i))) for i in range(count)]
+
+
+def _worker(source):
+    return next(source.root_at(i) for i in range(source.root_count()) if source.row(source.root_at(i)).id == 2)
+
+
+def test_a_program_with_one_thread_shows_one_thread_with_its_frames_below():
+    source, _heard, _changes = _stack()
+
+    source.show(_paused(ThreadInfo(1, "MainThread")))
+
+    assert _tree(source) == [("MainThread", [("main  a.py:2", []), ("<module>  a.py:99", [])])]
+
+
+def test_a_state_without_the_threads_list_shows_one_main_thread():
+    source, _heard, _changes = _stack()
+
+    source.show(_paused())
+
+    assert [label for label, _children in _tree(source)] == ["main"]
+
+
+def test_the_frames_of_the_stopped_thread_are_known_and_the_others_are_read_when_opened():
+    debugger = FakeThreads()
+    source, heard, changes = _stack(debugger)
+    source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+    worker = _worker(source)
+
+    assert debugger.asked == []
+    assert source.has_children(worker) is True
+    assert source.child_count(worker) == 0
+    assert debugger.asked == [2]
+    assert [source.label(source.child_at(worker, i)) for i in range(source.child_count(worker))] == ["work  a.py:7"]
+    source.child_count(worker)
+
+    assert debugger.asked == [2]
+    assert heard == [2]
+    assert len(changes) == 2
 
 
 def test_the_rows_are_the_threads_and_the_frames_they_stand_for():
-    stack = CallStack()
-    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+    source, _heard, _changes = _stack()
+    source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+    main = source.root_at(0)
 
-    assert [stack.at(index) for index in range(4)] == [ThreadInfo(1, "MainThread"), MAIN, OUTER, ThreadInfo(2, "Worker")]
-    assert stack.at(9) is None
-    assert stack.top_frame_row() == 1
-    assert stack.row_of(ThreadInfo(2, "Worker")) == 3
-
-
-def test_opening_a_thread_asks_for_its_frames_once_and_then_shows_them():
-    stack = CallStack()
-    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
-
-    assert stack.open(2) is True
-    assert stack.labels()[-1] == "v Worker"
-    stack.loaded(2, (WORK,))
-
-    assert stack.labels()[-2:] == ["v Worker", "    work  a.py:7"]
-    assert stack.open(2) is False
-    assert stack.top_frame_row(2) == 4
+    assert source.row(main) == ThreadInfo(1, "MainThread")
+    assert source.row(source.child_at(main, 0)) == MAIN
+    assert source.row(999) is None
+    assert source.node_of(OUTER) == source.child_at(main, 1)
+    assert source.node_of(ThreadInfo(2, "Worker")) == _worker(source)
+    assert source.top_frame_node(1) == source.child_at(main, 0)
+    assert source.top_frame_node(2) is None
 
 
-def test_a_thread_that_runs_on_cannot_be_opened():
-    stack = CallStack()
-    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker", False)))
+def test_once_read_the_frames_of_a_thread_give_its_top_frame():
+    source, _heard, _changes = _stack()
+    source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+    source.child_count(_worker(source))
 
-    assert stack.labels()[-1] == "> Worker (running)"
-    assert stack.open(2) is False
-    assert stack.labels()[-1] == "> Worker (running)"
+    assert source.row(source.top_frame_node(2)) == WORK
+
+
+def test_a_thread_that_runs_on_has_nothing_to_open_and_is_never_read():
+    debugger = FakeThreads()
+    source, _heard, _changes = _stack(debugger)
+    source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker", False)))
+    worker = _worker(source)
+
+    assert source.label(worker) == "Worker (running)"
+    assert source.has_children(worker) is False
+    assert source.child_count(worker) == 0
+    assert debugger.asked == []
 
 
 def test_frames_that_could_not_be_read_show_why():
-    stack = CallStack()
-    stack.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
-    stack.open(2)
+    debugger = FakeThreads()
+    failed: Future = Future()
+    failed.set_exception(RuntimeError("thread is running"))
+    debugger.answers[2] = failed
+    source, heard, _changes = _stack(debugger)
+    source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+    worker = _worker(source)
 
-    stack.failed(2, "thread is running")
+    source.child_count(worker)
 
-    assert stack.labels()[-2:] == ["v Worker", "    thread is running"]
+    assert [label for label, _ in _tree(source)[1][1]] == ["cannot read the stack: thread is running"]
+    assert source.top_frame_node(2) is None
+    assert heard == [2]
 
 
-def test_the_same_stop_shown_again_keeps_the_frames_read_of_another_thread():
-    stack = CallStack()
+def test_the_same_stop_shown_again_keeps_what_was_read_and_a_new_stop_forgets_it():
+    debugger = FakeThreads()
+    source, _heard, _changes = _stack(debugger)
     state = _paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker"))
-    stack.show(state)
-    stack.open(2)
-    stack.loaded(2, (WORK,))
+    source.show(state)
+    source.child_count(_worker(source))
 
-    stack.show(state, same_stop=True)
-    assert stack.labels()[-2:] == ["v Worker", "    work  a.py:7"]
+    source.show(state, same_stop=True)
+    assert _tree(source)[1] == ("Worker", [("work  a.py:7", [])])
+    assert debugger.asked == [2]
 
-    stack.show(state)
-    assert stack.labels()[-1] == "> Worker"
+    source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker"), stop=2))
+    assert source.child_count(_worker(source)) == 0
+    assert debugger.asked == [2, 2]
+
+
+def test_an_answer_that_comes_after_the_stop_changed_is_dropped():
+    debugger = FakeThreads()
+    debugger.answers[2] = Future()
+    source, heard, changes = _stack(debugger)
+    source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+    source.child_count(_worker(source))
+
+    source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker"), stop=2))
+    before = len(changes)
+    debugger.answers[2].set_result((WORK,))
+
+    assert len(changes) == before
+    assert heard == []
 
 
 def test_nothing_is_listed_when_the_program_is_not_paused():
-    stack = CallStack()
-    stack.show(_paused(ThreadInfo(1, "MainThread")))
+    source, _heard, _changes = _stack()
+    source.show(_paused(ThreadInfo(1, "MainThread")))
 
-    stack.show(DebugState("running", "Running"))
+    source.show(DebugState("running", "Running"))
 
-    assert stack.labels() == []
+    assert source.root_count() == 0
 
 
-def test_a_stop_whose_stack_could_not_be_read_lists_its_threads_only():
-    stack = CallStack()
+def test_a_stop_whose_stack_could_not_be_read_lists_its_thread_only():
+    source, _heard, _changes = _stack()
 
-    stack.show(_paused(ThreadInfo(1, "MainThread"), frames=()))
+    source.show(_paused(ThreadInfo(1, "MainThread"), frames=()))
 
-    assert stack.labels() == ["v MainThread"]
-    assert stack.top_frame_row() is None
+    assert _tree(source) == [("MainThread", [])]
+    assert source.top_frame_node(1) is None

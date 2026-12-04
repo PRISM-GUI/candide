@@ -1,4 +1,4 @@
-"""The Debug panel's data: frame labels, and the variables as a lazily read PRISM TreeSource."""
+"""The Debug panel's data: frame labels, and the call stack, the variables and the watches as lazily read PRISM TreeSources."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -11,86 +11,125 @@ def frame_label(frame: Frame) -> str:
 
 
 @dataclass
-class _Entry:
-    info: ThreadInfo
-    frames: tuple[Frame, ...] | str | None  # None: not read yet; a str: why it could not be
-    open: bool
+class _Row:
+    row: ThreadInfo | Frame | str  # a str: why a thread's frames are missing
+    children: list[int] | None = None  # None: not read yet
 
 
-class CallStack:
-    """The call stack as the rows of a list: each thread, then its frames when it is open. The
-    thread that stopped is open; another one opens when picked and its frames are read then.
+class CallStackSource:
+    """The call stack as a lazily read PRISM TreeSource: the threads are the roots, the frames of
+    a thread its children. The thread that stopped has its frames already; another one is read
+    when it is opened (`child_count` runs then), and `on_loaded(thread)` hears the answer.
 
-    A row is a ThreadInfo, a Frame, or the text saying why a thread's frames are missing."""
+    `post` runs a call on the UI thread (an answer arrives on another); `changed` tells the
+    tree to read the source again."""
 
-    def __init__(self) -> None:
-        self._entries: list[_Entry] = []
-        self._stopped: int | None = None
+    def __init__(
+        self,
+        debugger: Debugger,
+        post: Callable[[Callable[[], None]], None],
+        changed: Callable[[], None],
+    ):
+        self._debugger = debugger
+        self._post = post
+        self.changed = changed
+        self.on_loaded: Callable[[int], None] = lambda thread: None
+        self._nodes: list[_Row] = []
+        self._roots: list[int] = []
+        self._known: dict[int, tuple[Frame, ...] | str] = {}  # what was read of each thread
+        self._reading: set[int] = set()
+        self._threads: tuple[ThreadInfo, ...] = ()
+        self._stop = 0  # which stop's answers are still wanted
 
     def show(self, state: DebugState, same_stop: bool = False) -> None:
         """The stack of a state; for the stop shown already, what was read of the other threads stays."""
-        kept = {each.info.id: each for each in self._entries} if same_stop else {}
         threads = state.threads or ((ThreadInfo(state.thread or 0, "main"),) if state.frames else ())
-        self._stopped = state.thread
-        self._entries = (
-            [self._entry(info, state, kept.get(info.id)) for info in threads] if state.status == "paused" else []
+        threads = threads if state.status == "paused" else ()
+        if same_stop and threads == self._threads:
+            return
+        if not same_stop:
+            self._stop += 1
+            self._known, self._reading = {}, set()
+        if threads:
+            self._known[state.thread or 0] = state.frames
+        self._threads = threads
+        self._build()
+        self.changed()
+
+    def root_count(self) -> int:
+        return len(self._roots)
+
+    def root_at(self, index: int) -> int:
+        return self._roots[index]
+
+    def child_count(self, node: int) -> int:
+        entry = self._nodes[node]
+        if entry.children is None:
+            self._read(node, entry.row)
+            return 0
+        return len(entry.children)
+
+    def child_at(self, node: int, index: int) -> int:
+        return self._nodes[node].children[index]
+
+    def has_children(self, node: int) -> bool:
+        row = self._nodes[node].row
+        return isinstance(row, ThreadInfo) and row.stopped
+
+    def label(self, node: int) -> str:
+        row = self._nodes[node].row
+        if isinstance(row, ThreadInfo):
+            return row.name if row.stopped else f"{row.name} (running)"
+        return row if isinstance(row, str) else frame_label(row)
+
+    def row(self, node: int | None) -> ThreadInfo | Frame | str | None:
+        return self._nodes[node].row if node is not None and 0 <= node < len(self._nodes) else None
+
+    def node_of(self, row: ThreadInfo | Frame) -> int | None:
+        return next((node for node, each in enumerate(self._nodes) if each.row == row), None)
+
+    def thread_ids(self) -> list[int]:
+        return [self._nodes[node].row.id for node in self._roots]
+
+    def thread_node(self, thread: int) -> int | None:
+        return next((node for node in self._roots if self._nodes[node].row.id == thread), None)
+
+    def top_frame_node(self, thread: int) -> int | None:
+        """The first frame of a thread, once read (the one that stopped, by default)."""
+        node = self.thread_node(thread)
+        children = self._nodes[node].children if node is not None else None
+        first = children[0] if children else None
+        return first if first is not None and isinstance(self._nodes[first].row, Frame) else None
+
+    def _build(self) -> None:
+        self._nodes = [_Row(info) for info in self._threads]
+        self._roots = list(range(len(self._nodes)))
+        for node, info in zip(self._roots, self._threads):
+            known = self._known.get(info.id)
+            self._nodes[node].children = self._add_frames(known) if known is not None else ([] if not info.stopped else None)
+
+    def _add_frames(self, frames: tuple[Frame, ...] | str) -> list[int]:
+        rows = [frames] if isinstance(frames, str) else frames
+        self._nodes.extend(_Row(row, []) for row in rows)
+        return list(range(len(self._nodes) - len(rows), len(self._nodes)))
+
+    def _read(self, node: int, thread) -> None:
+        if not isinstance(thread, ThreadInfo) or not thread.stopped or thread.id in self._reading:
+            return
+        self._reading.add(thread.id)
+        stop = self._stop
+        self._debugger.frames(thread.id).add_done_callback(
+            lambda done: self._post(lambda: self._arrived(stop, thread.id, done))
         )
 
-    def labels(self) -> list[str]:
-        return [label for _row, label in self._listed()]
-
-    def at(self, index: int | None) -> ThreadInfo | Frame | str | None:
-        listed = self._listed()
-        return listed[index][0] if index is not None and 0 <= index < len(listed) else None
-
-    def row_of(self, row: ThreadInfo | Frame) -> int | None:
-        rows = [each for each, _label in self._listed()]
-        return rows.index(row) if row in rows else None
-
-    def top_frame_row(self, thread: int | None = None) -> int | None:
-        """The row of the first frame of a thread (the one that stopped by default)."""
-        entry = self._entry_of(self._stopped if thread is None else thread)
-        frames = entry.frames if entry is not None and isinstance(entry.frames, tuple) else ()
-        return self.row_of(frames[0]) if frames else None
-
-    def open(self, thread: int) -> bool:
-        """Opens a thread; True when its frames have still to be read."""
-        entry = self._entry_of(thread)
-        if entry is None or not entry.info.stopped:
-            return False
-        entry.open = True
-        return entry.frames is None
-
-    def loaded(self, thread: int, frames: tuple[Frame, ...]) -> None:
-        self._set(thread, frames)
-
-    def failed(self, thread: int, message: str) -> None:
-        self._set(thread, message)
-
-    def _entry(self, info: ThreadInfo, state: DebugState, kept: _Entry | None) -> _Entry:
-        if info.id == state.thread:
-            return _Entry(info, state.frames, True)
-        return _Entry(info, kept.frames, kept.open) if kept is not None else _Entry(info, None, False)
-
-    def _set(self, thread: int, frames: tuple[Frame, ...] | str) -> None:
-        entry = self._entry_of(thread)
-        if entry is not None:
-            entry.frames = frames
-
-    def _entry_of(self, thread: int | None) -> _Entry | None:
-        return next((each for each in self._entries if each.info.id == thread), None)
-
-    def _listed(self) -> list[tuple[ThreadInfo | Frame | str, str]]:
-        return [pair for each in self._entries for pair in _listed(each)]
-
-
-def _listed(entry: _Entry) -> list[tuple[ThreadInfo | Frame | str, str]]:
-    name = entry.info.name
-    head = f"> {name} (running)" if not entry.info.stopped else f"{'v' if entry.open else '>'} {name}"
-    if not entry.open:
-        return [(entry.info, head)]
-    below = [entry.frames] if isinstance(entry.frames, str) else entry.frames or ()
-    return [(entry.info, head), *((row, "    " + (row if isinstance(row, str) else frame_label(row))) for row in below)]
+    def _arrived(self, stop: int, thread: int, done) -> None:
+        if stop != self._stop:
+            return
+        error = done.exception()
+        self._known[thread] = done.result() if error is None else f"cannot read the stack: {error}"
+        self._build()
+        self.changed()
+        self.on_loaded(thread)
 
 
 @dataclass
