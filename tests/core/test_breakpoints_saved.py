@@ -166,3 +166,49 @@ def test_a_slow_older_save_never_lands_after_a_newer_one(tmp_path, monkeypatch):
         assert saved == core.breakpoints.to_data() == {"a.py": [{"line": 1}, {"line": 2}]}
     finally:
         core.close()
+
+
+def _write(tmp_path, data):
+    (tmp_path / "a.py").write_text("x\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("x\n", encoding="utf-8")
+    file = tmp_path / "breakpoints.json"
+    file.write_text(json.dumps(data), encoding="utf-8")
+    return file
+
+
+def test_a_file_keeps_at_most_1000_breakpoints_and_the_rest_are_dropped_with_one_warning(tmp_path, caplog):
+    file = _write(tmp_path, {"a.py": [{"line": line} for line in range(1500)]})
+
+    saved = read_saved(file, tmp_path)
+
+    assert saved == {"a.py": [{"line": line} for line in range(1000)]}
+    assert len([each for each in caplog.records if each.levelname == "WARNING"]) == 1
+
+
+def test_at_most_10000_breakpoints_are_read_in_all(tmp_path, caplog):
+    root = tmp_path
+    names = [f"f{index}.py" for index in range(12)]
+    for name in names:
+        (root / name).write_text("x\n", encoding="utf-8")
+    file = root / "breakpoints.json"
+    file.write_text(json.dumps({name: [{"line": line} for line in range(1000)] for name in names}), encoding="utf-8")
+
+    saved = read_saved(file, root)
+
+    assert sum(len(entries) for entries in saved.values()) == 10000
+    assert len(saved) == 10
+    assert len([each for each in caplog.records if each.levelname == "WARNING"]) == 1
+
+
+def test_a_file_within_the_limits_loads_without_a_warning(tmp_path, caplog):
+    file = _write(tmp_path, {"a.py": [{"line": line} for line in range(1000)]})
+
+    assert len(read_saved(file, tmp_path)["a.py"]) == 1000
+    assert not caplog.records
+
+
+def test_a_file_over_one_megabyte_is_ignored_with_a_warning(tmp_path, caplog):
+    file = _write(tmp_path, {"a.py": [{"line": 1, "condition": "x" * 1_100_000}]})
+
+    assert read_saved(file, tmp_path) == {}
+    assert any(each.levelname == "WARNING" for each in caplog.records)

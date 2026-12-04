@@ -35,4 +35,4 @@ def test_the_editor_starts_with_the_breakpoints_the_file_already_has():
 
     probe = _probe(breakpoints)
 
-    assert probe.source.gutter_marks() == [(0, "breakpoint"), (2, "breakpoint")]
+    assert [(b, k) for b, k, _t in probe.source.gutter_marks()] == [(0, "breakpoint"), (2, "breakpoint")]

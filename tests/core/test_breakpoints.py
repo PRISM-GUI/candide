@@ -134,18 +134,6 @@ def test_an_edit_of_a_field_is_heard_though_the_lines_are_the_same():
     assert seen == [("a.py", [1])]
 
 
-def test_moving_the_lines_carries_each_breakpoints_fields_along():
-    breakpoints = Breakpoints()
-    breakpoints.edit("a.py", 1, condition="a")
-    breakpoints.edit("a.py", 5, log_message="b")
-
-    breakpoints.set_lines("a.py", [2, 6])
-
-    assert breakpoints.get("a.py", 2).condition == "a"
-    assert breakpoints.get("a.py", 6).log_message == "b"
-    assert breakpoints.get("a.py", 1) is None
-
-
 def test_a_line_the_adapter_moved_moves_the_breakpoint_and_keeps_its_fields():
     breakpoints = Breakpoints()
     breakpoints.edit("a.py", 3, condition="x")
@@ -205,42 +193,100 @@ def test_the_description_says_what_the_breakpoint_holds():
     assert breakpoints.get("a.py", 1).describe() != ""
 
 
-COND = "breakpoint-conditional"
+def _tag(breakpoints, line, path="a.py"):
+    return breakpoints.get(path, line).id
 
 
-def test_deleting_a_dotted_line_keeps_the_fields_of_the_dots_that_moved():
+def test_each_breakpoint_has_its_own_tag_that_toggling_other_lines_leaves_alone():
+    breakpoints = Breakpoints()
+    breakpoints.toggle("a.py", 1)
+    first = _tag(breakpoints, 1)
+
+    breakpoints.toggle("a.py", 4)
+    breakpoints.toggle("a.py", 4)
+    breakpoints.toggle("a.py", 4)
+
+    assert _tag(breakpoints, 1) == first
+    assert _tag(breakpoints, 4) != first
+
+
+def test_the_gutter_marks_carry_the_tags():
+    breakpoints = Breakpoints()
+    breakpoints.edit("a.py", 5, condition="a")
+    breakpoints.toggle("a.py", 2)
+
+    assert breakpoints.gutter("a.py") == [
+        (2, "breakpoint", _tag(breakpoints, 2)),
+        (5, "breakpoint-conditional", _tag(breakpoints, 5)),
+    ]
+
+
+def test_following_an_edit_moves_each_breakpoint_to_where_its_tag_now_is_and_keeps_its_fields():
+    breakpoints = Breakpoints()
+    breakpoints.edit("a.py", 1, condition="a")
+    breakpoints.edit("a.py", 5, log_message="b")
+    one, five = _tag(breakpoints, 1), _tag(breakpoints, 5)
+
+    breakpoints.follow("a.py", [(2, "breakpoint-conditional", one), (9, "logpoint", five)])
+
+    assert breakpoints.get("a.py", 2).condition == "a"
+    assert breakpoints.get("a.py", 9).log_message == "b"
+    assert breakpoints.lines("a.py") == [2, 9]
+
+
+def test_a_breakpoint_whose_tag_is_gone_is_dropped_and_the_others_keep_their_fields():
     breakpoints = Breakpoints()
     breakpoints.edit("a.py", 5, condition="a")
     breakpoints.edit("a.py", 10, condition="b")
     breakpoints.edit("a.py", 20, log_message="c", enabled=False)
+    tags = [_tag(breakpoints, line) for line in (5, 10, 20)]
 
-    breakpoints.set_marks("a.py", [(7, COND), (17, "breakpoint-disabled")])
+    breakpoints.follow("a.py", [(7, "x", tags[1]), (17, "y", tags[2])])
 
     assert breakpoints.get("a.py", 7).condition == "b"
     assert breakpoints.get("a.py", 17).log_message == "c"
     assert breakpoints.get("a.py", 17).enabled is False
+    assert breakpoints.lines("a.py") == [7, 17]
 
 
-def test_deleting_the_last_dotted_line_keeps_the_ones_above():
+def test_a_mark_with_no_tag_or_an_unknown_one_makes_no_breakpoint():
     breakpoints = Breakpoints()
-    breakpoints.edit("a.py", 5, condition="a")
-    breakpoints.edit("a.py", 10, condition="b")
-    breakpoints.edit("a.py", 20, condition="c")
+    breakpoints.toggle("a.py", 1)
 
-    breakpoints.set_marks("a.py", [(5, COND), (10, COND)])
+    breakpoints.follow("a.py", [(1, "breakpoint", _tag(breakpoints, 1)), (4, "breakpoint", None), (6, "breakpoint", 999)])
 
-    assert [breakpoints.get("a.py", line).condition for line in (5, 10)] == ["a", "b"]
+    assert breakpoints.lines("a.py") == [1]
 
 
-def test_inserting_lines_above_while_deleting_a_dot_below_keeps_the_survivors_fields():
+def test_following_marks_that_change_nothing_says_nothing():
     breakpoints = Breakpoints()
-    breakpoints.edit("a.py", 5, condition="a")
-    breakpoints.edit("a.py", 10, condition="b")
-    breakpoints.edit("a.py", 20, condition="c")
+    breakpoints.toggle("a.py", 1)
+    heard = []
+    breakpoints.observe(lambda path, lines: heard.append(lines))
 
-    breakpoints.set_marks("a.py", [(6, COND), (11, COND)])
+    breakpoints.follow("a.py", [(1, "breakpoint", _tag(breakpoints, 1))])
+    breakpoints.follow("a.py", [(3, "breakpoint", _tag(breakpoints, 1))])
 
-    assert [breakpoints.get("a.py", line).condition for line in (6, 11)] == ["a", "b"]
+    assert heard == [[3]]
+
+
+def test_restored_breakpoints_get_distinct_tags():
+    breakpoints = Breakpoints()
+    breakpoints.restore({"a.py": [{"line": 1}, {"line": 2}], "b.py": [{"line": 1}]})
+
+    tags = {_tag(breakpoints, 1), _tag(breakpoints, 2), _tag(breakpoints, 1, "b.py")}
+
+    assert len(tags) == 3 and 0 not in tags
+
+
+def test_many_breakpoints_all_shifted_are_followed_at_once():
+    breakpoints = Breakpoints()
+    breakpoints.set_lines("a.py", range(2000))
+    marks = [(line + 1, "breakpoint", _tag(breakpoints, line)) for line in range(2000)]
+
+    breakpoints.follow("a.py", marks)
+
+    assert breakpoints.lines("a.py") == list(range(1, 2001))
 
 
 def test_a_negative_saved_line_is_brought_to_the_first_line():

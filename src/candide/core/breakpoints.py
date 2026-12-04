@@ -3,7 +3,7 @@
 (verified, and why not). Observers hear a file's lines after each change; any thread."""
 
 import dataclasses
-import functools
+import itertools
 import json
 import logging
 import pathlib
@@ -21,6 +21,7 @@ _SAVED_NAMES = {"condition": "condition", "hit_condition": "hitCondition", "log_
 
 @dataclass(frozen=True)
 class Breakpoint:
+    id: int = 0  # the gutter mark's tag: how an edit says which breakpoint is where; not saved
     condition: str = ""
     hit_condition: str = ""
     log_message: str = ""
@@ -54,6 +55,7 @@ class Breakpoints:
         self._marks: dict[str, dict[int, Breakpoint]] = {}
         self._observers: list[Callable[[str, list[int]], None]] = []
         self._lock = threading.Lock()
+        self._ids = itertools.count(1)
 
     def lines(self, path: str) -> list[int]:
         with self._lock:
@@ -72,6 +74,11 @@ class Breakpoints:
         with self._lock:
             return sorted((line, each.kind) for line, each in self._marks.get(path, {}).items())
 
+    def gutter(self, path: str) -> list[tuple[int, str, int]]:
+        """(line, gutter kind, tag) of each breakpoint of the file: what the editor shows."""
+        with self._lock:
+            return sorted((line, each.kind, each.id) for line, each in self._marks.get(path, {}).items())
+
     def paths(self) -> list[str]:
         with self._lock:
             return sorted(self._marks)
@@ -84,18 +91,29 @@ class Breakpoints:
         return line in now
 
     def set_lines(self, path: str, lines) -> None:
-        """The file's lines are now `lines` (an edit moved some, or a dot was clicked)."""
-        self.set_marks(path, [(line, None) for line in set(lines)])
-
-    def set_marks(self, path: str, marks: list[tuple[int, str | None]]) -> None:
-        """The file's dots are now `marks` (line, gutter kind; None: any), as the editor reports
-        them after an edit: each is matched to a breakpoint it had, which keeps its fields."""
-        new = sorted(marks)
+        """The file's lines are now `lines` (a dot was clicked): those already there keep their
+        breakpoint, the others are new."""
         with self._lock:
             old = self._marks.get(path, {})
-            if [line for line, _kind in new] == sorted(old):
+            new = {line: old[line] if line in old else self._new() for line in set(lines)}
+            if new == old:
                 return
-            self._store(path, _carried(old, new))
+            self._store(path, new)
+        self._notify(path)
+
+    def follow(self, path: str, marks: list[tuple[int, str, int | None]]) -> None:
+        """The editor's dots after an edit, (line, gutter kind, tag): each breakpoint moves to
+        where its tag is now and keeps its fields; one whose tag is gone is dropped."""
+        with self._lock:
+            old = self._marks.get(path, {})
+            by_tag = {each.id: each for each in old.values()}
+            new: dict[int, Breakpoint] = {}
+            for line, _kind, tag in sorted(marks, key=lambda mark: mark[0]):
+                if tag in by_tag:
+                    new[line] = by_tag.pop(tag)
+            if new == old:
+                return
+            self._store(path, new)
         self._notify(path)
 
     def edit(self, path: str, line: int, **fields) -> Breakpoint:
@@ -106,7 +124,7 @@ class Breakpoints:
             raise TypeError(f"no breakpoint field {sorted(unknown)[0]!r}")
         with self._lock:
             old = self._marks.get(path, {})
-            changed = dataclasses.replace(old.get(line, Breakpoint()), **fields)
+            changed = dataclasses.replace(old.get(line) or self._new(), **fields)
             if old.get(line) == changed:
                 return changed
             self._store(path, {**old, line: changed})
@@ -162,7 +180,7 @@ class Breakpoints:
         """Replaces everything with saved data; the observers hear each file."""
         with self._lock:
             before = set(self._marks)
-            self._marks = {path: _loaded(entries) for path, entries in data.items() if entries}
+            self._marks = {path: self._loaded(entries) for path, entries in data.items() if entries}
             touched = before | set(self._marks)
         for path in sorted(touched):
             self._notify(path)
@@ -175,6 +193,12 @@ class Breakpoints:
                 self._observers.remove(callback)
 
         return unsubscribe
+
+    def _new(self) -> Breakpoint:
+        return Breakpoint(id=next(self._ids))
+
+    def _loaded(self, entries: list[dict]) -> dict[int, Breakpoint]:
+        return {line: dataclasses.replace(each, id=next(self._ids)) for line, each in _loaded(entries).items()}
 
     def _store(self, path: str, marks: dict[int, Breakpoint]) -> None:
         if marks:
@@ -189,46 +213,6 @@ class Breakpoints:
                 callback(path, lines)
             except Exception:
                 _LOGGER.exception("breakpoint observer failed")
-
-
-_UNMATCHED = 5000  # a new dot with no old one costs more than any other choice
-_KIND_MISMATCH = 1000
-_NEW_SHIFT = 100  # an edit moves the dots after it by one amount: a different one costs
-
-
-def _carried(old: dict[int, Breakpoint], new: list[tuple[int, str | None]]) -> dict[int, Breakpoint]:
-    """The breakpoints on the new dots. An edit keeps the dots in order, so the new ones are
-    some of the old ones, moved: they are matched in order, each keeping its fields; a dot with
-    no match is a plain breakpoint."""
-    olds = sorted(old)
-    matched = _alignment(olds, [old[line].kind for line in olds], new)
-    return {line: old[olds[was]] if was is not None else Breakpoint() for (line, _kind), was in zip(new, matched)}
-
-
-def _alignment(olds: list[int], kinds: list[str], new: list[tuple[int, str | None]]) -> list[int | None]:
-    """For each new dot, the index of the old one it is, or None. As many as before: in order.
-    Otherwise (a dot went with its line) the cheapest order-keeping match: of the same kind, with
-    the fewest changes of shift (dots before an edit stay, dots after it all move alike), then
-    the least shift."""
-    if len(olds) == len(new):
-        return list(range(len(new)))
-
-    @functools.cache
-    def best(j: int, i: int, previous: int) -> tuple[int, tuple[int | None, ...]]:
-        if j == len(new):
-            return 0, ()
-        skipped, rest = best(j + 1, i, previous)
-        options = [(skipped + _UNMATCHED, (None, *rest))]
-        line, kind = new[j]
-        for k in range(i, len(olds)):
-            shift = line - olds[k]
-            own = (_KIND_MISMATCH if kind is not None and kind != kinds[k] else 0) + abs(shift)
-            own += 0 if shift == previous else _NEW_SHIFT
-            then, rest = best(j + 1, k + 1, shift)
-            options.append((own + then, (k, *rest)))
-        return min(options, key=lambda option: option[0])
-
-    return list(best(0, 0, 0)[1])
 
 
 def _saved(line: int, each: Breakpoint) -> dict:
@@ -254,19 +238,42 @@ def _loaded(entries: list[dict]) -> dict[int, Breakpoint]:
     }
 
 
+_MAX_FILE_BYTES = 1_000_000
+_MAX_PER_PATH = 1000
+_MAX_TOTAL = 10000
+
+
+def _within_limits(saved: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """The first breakpoints, as many as the limits allow; one warning when some are dropped."""
+    room = _MAX_TOTAL
+    limited: dict[str, list[dict]] = {}
+    for path, entries in saved.items():
+        kept = entries[: min(_MAX_PER_PATH, room)]
+        room -= len(kept)
+        if kept:
+            limited[path] = kept
+    if sum(map(len, limited.values())) < sum(map(len, saved.values())):
+        _LOGGER.warning("too many saved breakpoints (limits: %d a file, %d in all): the rest are dropped", _MAX_PER_PATH, _MAX_TOTAL)
+    return limited
+
+
 def read_saved(file: pathlib.Path, root: pathlib.Path) -> dict[str, list[dict]]:
-    """The saved breakpoints, less the files that are gone; nothing when the file is missing or broken."""
+    """The saved breakpoints, less the files that are gone and what is over the limits; nothing
+    when the file is missing, broken or over 1 MB."""
     if file.is_symlink():
         _LOGGER.warning("not reading the saved breakpoints: %s is a symlink", file)
         return {}
     try:
+        if file.stat().st_size > _MAX_FILE_BYTES:
+            _LOGGER.warning("not reading the saved breakpoints: %s is over %d bytes", file, _MAX_FILE_BYTES)
+            return {}
         data = json.loads(file.read_text(encoding="utf-8"))
         saved = {
             path: [entry for entry in entries if _valid(entry)]
             for path, entries in data.items()
             if (root / path).exists() and isinstance(entries, list)
         }
-        return {path: entries for path, entries in saved.items() if entries}
+        return _within_limits({path: entries for path, entries in saved.items() if entries})
     except FileNotFoundError:
         return {}
     except (OSError, ValueError, AttributeError, TypeError):
