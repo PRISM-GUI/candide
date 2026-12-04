@@ -15,7 +15,7 @@ from candide.core import debug_adapters, navigation, server_choice, tools
 from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
-from candide.core.files import write_atomic
+from candide.core.files import read_json, write_atomic
 from candide.core.edits import apply_edits, changed_span
 from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
@@ -36,7 +36,7 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.core.debugger import Frame, ThreadInfo
-from candide.ui.debug_panel import CallStackSource, VariablesSource, WatchesSource
+from candide.ui.debug_panel import CallStackSource, VariablesSource, open_later, WatchesSource
 from candide.ui.debug_values import (
     ValueHover,
     function_start,
@@ -75,6 +75,7 @@ from candide.ui.symbols import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_MAX_LAYOUT_BYTES = 1_000_000
 _LAYOUT_VERSION = 5  # 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
@@ -298,7 +299,7 @@ class _Window(prism.Model):
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
         self._choices: list[tuple[str, object]] | None = None
         # The frames of the stop shown, and the file whose paused line is marked.
-        self._marked = None  # the thread or frame the call stack tree has selected
+        self._marked = None  # the call stack tree node the user or the stop selected
         self._breakpoint_at: tuple[str, int, str] | None = None  # what the breakpoint prompt sets
         self._paused_path: str | None = None
         self._shown_frame = None  # the frame the editor and the Debug panel show
@@ -1294,8 +1295,7 @@ class _Window(prism.Model):
         self._expand_threads(opened)
         if state.status == "paused" and state.frames:
             self._shown_stop = state.stop
-            node = stack.node_of(chosen) if chosen is not None else None
-            node = node if node is not None else stack.top_frame_node(state.thread or 0)
+            node = chosen if stack.row(chosen) is not None else stack.top_frame_node(state.thread or 0)
             if still_shown:
                 self._mark_frame(node)
                 self._sync_inline()
@@ -1319,7 +1319,7 @@ class _Window(prism.Model):
             (self.debug_stack.expand if thread in threads else self.debug_stack.collapse)(stack.thread_node(thread))
 
     def _mark_frame(self, node: int | None) -> None:
-        self._marked = self.debug_stack_source.row(node)
+        self._marked = node
         self._selecting = True
         try:
             self.debug_stack.selected = node
@@ -1328,12 +1328,12 @@ class _Window(prism.Model):
 
     def _select_frame(self, node: int | None) -> None:
         self._mark_frame(node)
-        self._show_row(self._marked)
+        self._show_row(self.debug_stack_source.row(node))
 
     def _frame_chosen(self, nodes) -> None:
         if not self._selecting and len(nodes) == 1:
-            self._marked = self.debug_stack_source.row(nodes[0])
-            self._show_row(self._marked)
+            self._marked = nodes[0]
+            self._show_row(self.debug_stack_source.row(nodes[0]))
 
     def _show_row(self, row) -> None:
         if isinstance(row, Frame):
@@ -1342,25 +1342,16 @@ class _Window(prism.Model):
             self._thread_picked(row)
 
     def _thread_picked(self, thread: ThreadInfo) -> None:
-        """A thread row picked: steps act on that thread, and its top frame is shown, its frames
-        being read first (by opening it) when not yet."""
+        """A thread row picked: steps act on that thread, it opens (so its frames are read when
+        not yet), and its top frame is shown once known."""
         if not thread.stopped:
             return
         self.core.debugger.thread_id = thread.id
-        stack = self.debug_stack_source
-        top = stack.top_frame_node(thread.id)
-        if top is not None:
-            self._show_frame(stack.row(top))
-        else:
-            self.debug_stack.expand(stack.thread_node(thread.id))
+        open_later(self.debug_stack, self.debug_stack_source, thread.id, self._post)
+        self._show_top_frame(thread.id)
 
     def _thread_loaded(self, thread: int) -> None:
-        """A thread's frames arrived: the rows were made again, so the selection is put back."""
-        if self.core.debugger.state.status != "paused":
-            return
-        if self._marked is not None and self.debug_stack_source.node_of(self._marked) is not None:
-            self._mark_frame(self.debug_stack_source.node_of(self._marked))
-        if self.core.debugger.thread_id == thread:
+        if self.core.debugger.state.status == "paused" and self.core.debugger.thread_id == thread:
             self._show_top_frame(thread)
 
     def _show_top_frame(self, thread: int) -> None:
@@ -2056,10 +2047,7 @@ class _Window(prism.Model):
         if persist_dir is not None:
             path = persist_dir / "layout.json"
             if path.is_file():
-                try:
-                    payload = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    payload = None
+                payload = read_json(path, _MAX_LAYOUT_BYTES)
                 # A name the app no longer has (a deleted file, a plugin's panel) just leaves
                 # the layout: the dock drops it, and adds the panels the layout lacks.
                 if (

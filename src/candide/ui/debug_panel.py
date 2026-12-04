@@ -34,8 +34,9 @@ class CallStackSource:
         self._post = post
         self.changed = changed
         self.on_loaded: Callable[[int], None] = lambda thread: None
-        self._nodes: list[_Row] = []
+        self._nodes: dict[int, _Row] = {}
         self._roots: list[int] = []
+        self._ids: dict[tuple, int] = {}  # a thread, or a frame of a thread by position: always the same id
         self._known: dict[int, tuple[Frame, ...] | str] = {}  # what was read of each thread
         self._reading: set[int] = set()
         self._threads: tuple[ThreadInfo, ...] = ()
@@ -83,10 +84,7 @@ class CallStackSource:
         return row if isinstance(row, str) else frame_label(row)
 
     def row(self, node: int | None) -> ThreadInfo | Frame | str | None:
-        return self._nodes[node].row if node is not None and 0 <= node < len(self._nodes) else None
-
-    def node_of(self, row: ThreadInfo | Frame) -> int | None:
-        return next((node for node, each in enumerate(self._nodes) if each.row == row), None)
+        return self._nodes[node].row if node in self._nodes else None
 
     def thread_ids(self) -> list[int]:
         return [self._nodes[node].row.id for node in self._roots]
@@ -102,16 +100,20 @@ class CallStackSource:
         return first if first is not None and isinstance(self._nodes[first].row, Frame) else None
 
     def _build(self) -> None:
-        self._nodes = [_Row(info) for info in self._threads]
-        self._roots = list(range(len(self._nodes)))
+        self._nodes = {}
+        self._roots = [self._node(("thread", info.id), _Row(info)) for info in self._threads]
         for node, info in zip(self._roots, self._threads):
             known = self._known.get(info.id)
-            self._nodes[node].children = self._add_frames(known) if known is not None else ([] if not info.stopped else None)
+            self._nodes[node].children = self._frames(info.id, known) if known is not None else ([] if not info.stopped else None)
 
-    def _add_frames(self, frames: tuple[Frame, ...] | str) -> list[int]:
+    def _frames(self, thread: int, frames: tuple[Frame, ...] | str) -> list[int]:
         rows = [frames] if isinstance(frames, str) else frames
-        self._nodes.extend(_Row(row, []) for row in rows)
-        return list(range(len(self._nodes) - len(rows), len(self._nodes)))
+        return [self._node(("frame", thread, index), _Row(row, [])) for index, row in enumerate(rows)]
+
+    def _node(self, key: tuple, row: _Row) -> int:
+        node = self._ids.setdefault(key, len(self._ids))
+        self._nodes[node] = row
+        return node
 
     def _read(self, node: int, thread) -> None:
         if not isinstance(thread, ThreadInfo) or not thread.stopped or thread.id in self._reading:
@@ -266,3 +268,11 @@ class WatchesSource(VariablesSource):
 
     def _failed(self, node: int, expression: str, error: Exception) -> None:
         self._rows.nodes[node].label = f"{expression}: {error}"
+
+
+def open_later(tree, source: CallStackSource, thread: int, post: Callable[[Callable[[], None]], None]) -> None:
+    """Opens a thread once the click that picked it has been handled: a click selects a row and
+    then toggles it, so opening it right away would be undone, and an open row would be closed."""
+    node = source.thread_node(thread)
+    if node is not None and source.has_children(node):
+        post(lambda: tree.expand(node))

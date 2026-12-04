@@ -93,6 +93,21 @@ def test_the_toggle_command_acts_on_the_caret_line(project):
         window.close()
 
 
+def test_reloading_a_file_from_disk_keeps_its_breakpoints(project):
+    window = _opened(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.breakpoints.toggle("a.py", 1)
+            app.wait_until(lambda: window._documents["a.py"].gutter_marks() != [], 5)
+
+            window._reload("a.py", "one = 1\ntwo = 22\nthree = 3\n")
+
+            app.wait_until(lambda: window._documents["a.py"].text.startswith("one = 1\ntwo = 22"), 5)
+            assert window.core.breakpoints.lines("a.py") == [1]
+    finally:
+        window.close()
+
+
 def test_the_editor_marks_carry_the_breakpoints_tags(project):
     window = _opened(project)
     try:
@@ -123,7 +138,6 @@ def test_an_edit_above_a_breakpoint_keeps_its_fields_through_its_tag(project):
         window.close()
 
 
-@pytest.mark.xfail(strict=True, reason="PRISM: join keeps the first block's mark; fixed next")
 def test_deleting_a_whole_marked_line_drops_its_breakpoint_and_the_next_one_keeps_its_own(project):
     window = _opened(project)
     try:

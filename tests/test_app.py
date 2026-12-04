@@ -3175,3 +3175,15 @@ def test_the_run_menu_runs_the_shown_file_into_the_run_panel(tmp_path):
             assert bottom["panels"][bottom["active"]] == "run"  # its tab in front
     finally:
         window.close()
+
+
+def test_a_deeply_nested_layout_file_falls_back_to_the_default(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    (tmp_path / ".candide").mkdir()
+    (tmp_path / ".candide" / "layout.json").write_text("[" * 500_000, encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        assert window.layout.value == core.panels.default_layout(documents="start")
+    finally:
+        window.close()

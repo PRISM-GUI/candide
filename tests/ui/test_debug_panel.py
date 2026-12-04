@@ -1,5 +1,9 @@
 from concurrent.futures import Future
 
+import pytest
+
+prism = pytest.importorskip("prism")
+
 from candide.core.debugger import EvalResult, Frame, Scope, Variable
 from candide.ui.debug_panel import VariablesSource, WatchesSource, frame_label
 
@@ -205,7 +209,7 @@ def test_a_row_is_its_watch_even_when_the_list_changed_before_the_rows_were_read
 
 
 from candide.core.debugger import DebugState, ThreadInfo
-from candide.ui.debug_panel import CallStackSource
+from candide.ui.debug_panel import CallStackSource, open_later
 
 MAIN = Frame(1, "main", "a.py", 1, 1)
 OUTER = Frame(2, "<module>", "a.py", 98, 1)
@@ -285,8 +289,6 @@ def test_the_rows_are_the_threads_and_the_frames_they_stand_for():
     assert source.row(main) == ThreadInfo(1, "MainThread")
     assert source.row(source.child_at(main, 0)) == MAIN
     assert source.row(999) is None
-    assert source.node_of(OUTER) == source.child_at(main, 1)
-    assert source.node_of(ThreadInfo(2, "Worker")) == _worker(source)
     assert source.top_frame_node(1) == source.child_at(main, 0)
     assert source.top_frame_node(2) is None
 
@@ -374,3 +376,92 @@ def test_a_stop_whose_stack_could_not_be_read_lists_its_thread_only():
 
     assert _tree(source) == [("MainThread", [])]
     assert source.top_frame_node(1) is None
+
+
+def test_node_ids_do_not_change_when_another_threads_frames_are_read():
+    source, _heard, _changes = _stack()
+    source.show(_paused(ThreadInfo(2, "Worker"), ThreadInfo(1, "MainThread")))
+    main = source.thread_node(1)
+    before = (source.thread_node(2), main, source.child_at(main, 0), source.child_at(main, 1))
+
+    source.child_count(source.thread_node(2))
+
+    assert (source.thread_node(2), main, source.child_at(main, 0), source.child_at(main, 1)) == before
+    assert source.row(source.child_at(main, 1)) == OUTER
+
+
+def test_node_ids_do_not_change_when_the_same_stop_is_shown_again_after_running():
+    source, _heard, _changes = _stack()
+    state = _paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker"))
+    source.show(state)
+    before = (source.thread_node(2), source.child_at(source.thread_node(1), 1))
+
+    source.show(DebugState("running", "Running"))
+    source.show(state, same_stop=True)
+
+    assert (source.thread_node(2), source.child_at(source.thread_node(1), 1)) == before
+
+
+def test_node_ids_are_all_different():
+    source, _heard, _changes = _stack()
+    source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+    source.child_count(source.thread_node(2))
+
+    nodes = [source.thread_node(1), source.thread_node(2), *(source.child_at(source.thread_node(t), i) for t in (1, 2) for i in range(source.child_count(source.thread_node(t))))]
+
+    assert len(set(nodes)) == len(nodes) == 5
+
+
+class _Clicked:
+    """A tree of the call stack on a model that is not running: a click, then the calls posted
+    meanwhile (the loop runs them after the click has been handled)."""
+
+    def __init__(self):
+        self.later = []
+        self.source = CallStackSource(FakeThreads(), lambda call: call(), lambda: None)
+        source = self.source
+
+        class Probe(prism.Model):
+            stack = prism.tree_field(source)
+
+            def view(self, vb):
+                vb.tree(self.stack, detail=False)
+
+        self.probe = Probe()
+        source.changed = self.probe.stack.refresh
+        source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
+        self.probe.stack.observe_selection(lambda nodes: open_later(self.probe.stack, source, source.row(nodes[0]).id, self.later.append))
+
+    def click(self, text):
+        prism._click(self.probe, text)
+        while self.later:
+            self.later.pop(0)()
+
+    def opened(self, thread):
+        return self.probe.stack.is_expanded(self.source.thread_node(thread))
+
+
+def test_a_click_on_a_closed_thread_leaves_it_open():
+    clicked = _Clicked()
+
+    clicked.click("Worker")
+
+    assert clicked.opened(2)
+
+
+def test_a_click_on_an_open_thread_does_not_close_it():
+    clicked = _Clicked()
+    clicked.probe.stack.expand(clicked.source.thread_node(1))
+
+    clicked.click("MainThread")
+
+    assert clicked.opened(1)
+
+
+def test_a_click_on_a_thread_that_runs_on_opens_nothing():
+    clicked = _Clicked()
+    clicked.source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker", False)))
+
+    clicked.click("Worker (running)")
+
+    assert not clicked.opened(2)
