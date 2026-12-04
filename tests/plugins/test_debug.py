@@ -301,3 +301,51 @@ def test_installing_a_debugger_installs_its_pip_project(tmp_path, monkeypatch):
 
     assert installed == ["debugpy"]
     assert result == "debugpy installed"
+
+
+def _alive(pid):
+    try:
+        import os
+        os.kill(pid, 0)
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
+    except OSError:
+        return False
+
+
+def test_pressing_debug_twice_while_it_starts_leaves_nothing_of_the_first_behind(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_SLEEP", "0.5")
+    monkeypatch.setenv("FAKE_DAP_CHILD", str(tmp_path / "pids"))
+    core = _core(tmp_path)
+    (tmp_path / "a.py").write_text("one = 1\ntwo = 2\n", encoding="utf-8")
+
+    core.commands.run("debug.file", path="a.py")
+    core.commands.run("debug.file", path="a.py")
+    _paused(core)
+    core.commands.run("debug.stop")
+    time.sleep(2)
+
+    pids = [int(line) for line in (tmp_path / "pids").read_text().split()]
+    assert pids and not any(_alive(pid) for pid in pids)
+
+
+def test_toggle_breakpoint_without_arguments_uses_the_current_editor_line(tmp_path, log):
+    core = _core(tmp_path)
+    core.current_line = lambda: ("a.py", 3)
+
+    assert core.commands.run("debug.toggle_breakpoint") == "set"
+    assert core.breakpoints.lines("a.py") == [3]
+    assert core.commands.run("debug.toggle_breakpoint") == "cleared"
+
+
+def test_toggle_breakpoint_without_arguments_and_no_editor_says_so(tmp_path, log):
+    core = _core(tmp_path)
+
+    assert core.commands.run("debug.toggle_breakpoint") == "Open a file first"
+
+
+def test_toggle_breakpoint_takes_an_absolute_path_as_the_editors_key(tmp_path, log):
+    core = _core(tmp_path)
+
+    core.commands.run("debug.toggle_breakpoint", path=str(core.workspace.root / "src" / "a.py"), line=1)
+
+    assert core.breakpoints.paths() == ["src/a.py"]

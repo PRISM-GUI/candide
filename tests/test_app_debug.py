@@ -1,4 +1,5 @@
 import dataclasses
+import json
 import pathlib
 import sys
 
@@ -276,5 +277,59 @@ def test_the_debug_commands_are_in_the_registry(tmp_path):
             "debug.step_out", "debug.pause", "debug.stop", "debug.toggle_breakpoint",
             "window.debug_file", "window.debug_target", "window.toggle_breakpoint", "window.stop",
         } <= names
+    finally:
+        window.close()
+
+
+def test_the_toggle_command_without_arguments_acts_on_the_caret_line_of_the_shown_file(project):
+    window = _opened(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._documents["a.py"].set_caret(1, 0)
+            app.wait_until(lambda: window._documents["a.py"].caret == (1, 0), 5)
+
+            assert window.core.commands.run("debug.toggle_breakpoint") == "set"
+
+            assert window.core.breakpoints.lines("a.py") == [1]
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize("source", ["outside", "none"])
+def test_a_frame_outside_the_workspace_or_without_a_source_shows_in_the_stack_and_opens_nothing(
+    long_project, tmp_path_factory, monkeypatch, source
+):
+    outside = tmp_path_factory.mktemp("library") / "lib.py"
+    outside.write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setenv("FAKE_DAP_SOURCE", str(outside) if source == "outside" else "none")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            app.wait_until(lambda: window.debug_frames.to_list() != [], 10)
+
+            app.wait_until(lambda: window.debug_vars_source.root_count() == 1, 5)
+            assert window.status.value.startswith("Paused")
+            assert window._documents["long.py"].paused_line() is None
+            assert len(window.debug_frames.to_list()) == 2
+
+            window.debug_frames.selected = 1
+            app.wait_until(lambda: window.debug_vars_source.root_count() == 1, 5)
+    finally:
+        window.close()
+
+
+def test_a_version_5_layout_is_kept_and_the_debug_panel_still_shows(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    candide_dir = tmp_path / ".candide"
+    candide_dir.mkdir()
+    saved = {"panels": ["files", "problems", "run"], "active": 0, "vertical": False, "sizes": [], "parts": []}
+    (candide_dir / "layout.json").write_text(
+        json.dumps({"version": 5, "layout": saved}), encoding="utf-8"
+    )
+    window = build_window(open_workspace(tmp_path))
+    try:
+        assert window.layout.value == saved
+        assert "Debug" in prism._texts(window)
     finally:
         window.close()

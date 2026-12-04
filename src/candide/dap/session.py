@@ -9,13 +9,14 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from candide.core.breakpoints import Breakpoints
 from candide.core.debugger import DebugState, Frame, Scope, Variable
-from candide.dap.client import DapClient, DapError
+from candide.dap.client import AdapterEnded, DapClient, DapError
 
 _LOGGER = logging.getLogger(__name__)
 
 _TIMEOUT = 30.0  # a first launch loads a lot
 _STOP_GRACE = 2.0
 _FRAMES = 50
+_MOVES = {"continue": "Continue", "next": "Step over", "stepIn": "Step into", "stepOut": "Step out"}
 _CLIENT = {
     "clientID": "candide",
     "adapterID": "candide",
@@ -50,7 +51,8 @@ class DebugSession:
         self._thread: int | None = None
         self._exit_code: int | None = None
         self._state = DebugState()
-        self._status_lock = threading.Lock()
+        self._program_ended = False  # the adapter said the program is over: its exit is no crash
+        self._status_lock = threading.RLock()
 
     @property
     def ended(self) -> bool:
@@ -61,12 +63,24 @@ class DebugSession:
         return self._client is not None and self._client.process.poll() is not None
 
     def start(self) -> None:
+        """Starts the adapter at once, under the lock `stop` takes: a stop is either before (and
+        nothing starts) or after (and ends the adapter), never in between."""
+        with self._status_lock:
+            if self._ended.is_set():
+                return
+            try:
+                self._client = DapClient(
+                    self._argv, self._cwd, self._env, self._event, self._adapter_closed
+                )
+            except OSError as error:
+                self._fail(str(error))
+                return
         self._publish("starting", "Starting the debugger…")
-        self._work.submit(self._guarded, self._start)
+        self._submit(self._starting)
 
     def set_breakpoints(self, path: str) -> None:
         """Tells the adapter `path`'s breakpoints as they are now."""
-        self._work.submit(self._guarded, self._send_breakpoints, path)
+        self._submit(self._job, "Breakpoints", self._send_breakpoints, path)
 
     def resume(self) -> bool:
         return self._move("continue")
@@ -83,7 +97,7 @@ class DebugSession:
     def pause(self) -> bool:
         if self._client is None or self._ended.is_set():
             return False
-        self._work.submit(self._guarded, self._pause)
+        self._submit(self._job, "Pause", self._pause)
         return True
 
     def stop(self) -> None:
@@ -99,6 +113,12 @@ class DebugSession:
             client.close()
         self._publish("ended", "Debug stopped")
         self._work.shutdown(wait=False, cancel_futures=True)
+
+    def _submit(self, job, *args) -> None:
+        try:
+            self._work.submit(job, *args)
+        except RuntimeError:  # the session has ended and shut its worker down
+            pass
 
     def scopes(self, frame_id: int) -> Future:
         return _mapped(
@@ -127,17 +147,25 @@ class DebugSession:
             return failed
         return self._client.request(command, arguments)
 
-    def _guarded(self, job, *args) -> None:
+    def _starting(self) -> None:
+        """The start-up: a failure of any of its steps ends the session."""
+        try:
+            self._start()
+        except AdapterEnded:
+            self._died()
+        except Exception as error:
+            _LOGGER.debug("debug start failed", exc_info=True)
+            self._fail(str(error) or type(error).__name__)
+
+    def _job(self, what: str, job, *args) -> None:
+        """Any later work: a failure is reported and the session goes on."""
         try:
             job(*args)
         except Exception as error:
             _LOGGER.debug("debug job failed", exc_info=True)
-            self._fail(str(error) or type(error).__name__)
+            self._note(f"{what} failed: {error}")
 
     def _start(self) -> None:
-        self._client = DapClient(
-            self._argv, self._cwd, self._env, self._event, self._adapter_closed
-        )
         self._client.request("initialize", _CLIENT).result(_TIMEOUT)
         launched = self._client.request(self._request, self._arguments)
         launched.add_done_callback(lambda _future: self._initialized.set())  # a refusal ends the wait
@@ -152,21 +180,35 @@ class DebugSession:
 
     def _send_breakpoints(self, path: str) -> None:
         lines = self._breakpoints.lines(path)
-        self._client.request(
-            "setBreakpoints",
-            {
-                "source": {"path": str(self._root / path)},
-                "breakpoints": [{"line": line + 1} for line in lines],
-            },
-        ).result(_TIMEOUT)
+        try:
+            self._client.request(
+                "setBreakpoints",
+                {
+                    "source": {"path": str(self._root / path)},
+                    "breakpoints": [{"line": line + 1} for line in lines],
+                },
+            ).result(_TIMEOUT)
+        except AdapterEnded:
+            raise
+        except DapError as error:
+            self._note(f"Breakpoints of {path} refused: {error}")
 
     def _move(self, command: str) -> bool:
         with self._status_lock:
             if self._state.status != "paused" or self._thread is None:
                 return False
+        previous = self._state
         self._publish("running", "Running")
-        self._client.request(command, {"threadId": self._thread})
+        sent = self._client.request(command, {"threadId": self._thread})
+        sent.add_done_callback(lambda future: self._move_done(command, previous, future))
         return True
+
+    def _move_done(self, command: str, previous: DebugState, future: Future) -> None:
+        """A refused move: the program is where it was, so the session shows it paused again."""
+        error = future.exception()
+        if error is None or isinstance(error, AdapterEnded) or self._ended.is_set():
+            return
+        self._publish(previous.status, f"{_MOVES[command]} failed: {error}", previous.frames)
 
     def _pause(self) -> None:
         thread = self._thread
@@ -178,26 +220,35 @@ class DebugSession:
         if name == "initialized":
             self._initialized.set()
         elif name == "stopped":
-            self._work.submit(self._guarded, self._stopped, body)
+            self._submit(self._job, "Stop", self._stopped, body)
         elif name == "continued":
             self._publish("running", "Running")
         elif name == "output" and body.get("category") in ("stdout", "stderr"):
             # simplify: each event's text is split into lines; a line cut across events shows as two
             self._on_output(body.get("output", "").splitlines())
         elif name == "exited":
+            self._program_ended = True
             self._exit_code = body.get("exitCode")
         elif name == "terminated":
-            self._work.submit(self._guarded, self._finish)
+            self._program_ended = True
+            self._submit(self._finish)
 
     def _adapter_closed(self) -> None:
-        self._work.submit(self._guarded, self._finish)
+        if self._ended.is_set():
+            return
+        self._submit(self._finish if self._program_ended else self._died)
 
     def _stopped(self, body: dict) -> None:
         if self._ended.is_set():
             return
         self._thread = body.get("threadId", self._thread)
         reason = body.get("reason", "")
-        frames = self._frames(self._thread)
+        try:
+            frames = self._frames(self._thread)
+        except AdapterEnded:
+            raise
+        except DapError:
+            frames = ()  # the stop still shows, and can be stepped from
         where = f"{frames[0].path}:{frames[0].line + 1}" if frames and frames[0].path else ""
         text = f"Paused at {where} ({reason})" if where else f"Paused ({reason})"
         self._publish("paused", text, frames)
@@ -234,6 +285,26 @@ class DebugSession:
         code = "" if self._exit_code is None else f" (code {self._exit_code})"
         self._publish("ended", f"Debug ended{code}")
         self._work.shutdown(wait=False)
+
+    def _died(self) -> None:
+        """The adapter is gone and the program was not over: say so, with its exit code."""
+        if not self._begin_end():
+            return
+        code = None
+        try:
+            code = self._client.process.wait(_STOP_GRACE)
+        except Exception:
+            _LOGGER.debug("the adapter's exit code is unknown", exc_info=True)
+        self._client.close()
+        detail = "" if code is None else f" (code {code})"
+        self._publish("ended", f"Debugger stopped unexpectedly{detail}")
+        self._work.shutdown(wait=False, cancel_futures=True)
+
+    def _note(self, text: str) -> None:
+        """A message in the status line, the state staying what it is."""
+        with self._status_lock:
+            state = self._state
+        self._publish(state.status, text, state.frames)
 
     def _fail(self, reason: str) -> None:
         if not self._begin_end():

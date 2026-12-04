@@ -231,7 +231,7 @@ def test_an_adapter_that_dies_ends_the_session(rig, monkeypatch):
     r.session.start()
     r.wait_status("ended")
 
-    assert r.last().text == "Debug failed: the debug adapter has ended"
+    assert r.last().text == "Debugger stopped unexpectedly (code 3)"
 
 
 def test_a_launch_the_adapter_refuses_says_why(rig):
@@ -246,3 +246,136 @@ def test_a_launch_the_adapter_refuses_says_why(rig):
 
     assert r.last().text == "Debug failed: no such program"
     r.session.stop()
+
+
+def _pids(path):
+    return [int(line) for line in path.read_text().split()] if path.exists() else []
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
+    except OSError:
+        return False
+
+
+def _all_gone(pids, seconds=5.0):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not any(_alive(pid) for pid in pids):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_stopping_while_the_adapter_is_still_starting_leaves_nothing_running(rig, monkeypatch, tmp_path):
+    monkeypatch.setenv("FAKE_DAP_SLEEP", "1")
+    monkeypatch.setenv("FAKE_DAP_CHILD", str(tmp_path / "pids"))
+    r = rig()
+
+    r.session.start()
+    r.session.stop()
+
+    wait_for(lambda: r.session.adapter_gone, 5)
+    time.sleep(2)  # what a leaked start-up would have launched by now
+    assert _all_gone(_pids(tmp_path / "pids"))
+    assert r.last().text == "Debug stopped"
+
+
+def test_a_session_stopped_before_it_starts_never_starts(rig):
+    r = rig()
+
+    r.session.stop()
+    r.session.start()
+
+    time.sleep(1)
+    assert r.commands() == []
+    assert r.last().text == "Debug stopped"
+
+
+def test_stopping_a_paused_session_ends_the_debuggee_too(rig, monkeypatch, tmp_path):
+    monkeypatch.setenv("FAKE_DAP_CHILD", str(tmp_path / "pids"))
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+    pids = _pids(tmp_path / "pids")
+    assert pids and all(_alive(pid) for pid in pids)
+
+    r.session.stop()
+
+    assert _all_gone(pids)
+
+
+@pytest.mark.parametrize(
+    "refused, method, text",
+    [
+        ("next", "step_over", "Step over failed: refused"),
+        ("stepIn", "step_into", "Step into failed: refused"),
+        ("stepOut", "step_out", "Step out failed: refused"),
+        ("continue", "resume", "Continue failed: refused"),
+    ],
+)
+def test_a_refused_step_leaves_the_session_paused_with_the_error(rig, monkeypatch, refused, method, text):
+    monkeypatch.setenv("FAKE_DAP_REFUSE", refused)
+    r = rig()
+    r.breakpoints.toggle("a.py", 1)
+    r.session.start()
+    r.wait_status("paused")
+
+    assert getattr(r.session, method)() is True
+
+    wait_for(lambda: r.last().status == "paused" and r.last().text == text)
+    assert r.last().frames == (Frame(1000, "main", "a.py", 1), Frame(1001, "<module>", "a.py", 98))
+    assert r.session.ended is False
+
+
+def test_a_refused_pause_is_reported_and_the_session_goes_on(rig, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_REFUSE", "pause")
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.pause()
+
+    wait_for(lambda: r.last().text == "Pause failed: refused")
+    assert r.last().status == "paused" and r.session.ended is False
+    assert r.session.resume() is True
+    r.wait_status("ended")
+
+
+def test_breakpoints_the_adapter_refuses_do_not_end_the_session(rig, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_REFUSE", "setBreakpoints")
+    r = rig()
+    r.breakpoints.toggle("a.py", 1)
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.ended is False
+
+
+def test_a_stack_the_adapter_cannot_give_still_shows_the_stop(rig, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_REFUSE", "stackTrace")
+    r = rig()
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().frames == () and r.last().text.startswith("Paused")
+    assert r.session.ended is False
+
+
+def test_an_adapter_dying_in_the_middle_of_the_session_is_reported_as_a_crash(rig, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_DIE_ON_PAUSE", "1")
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.pause()
+
+    r.wait_status("ended")
+    assert r.last().text == "Debugger stopped unexpectedly (code 4)"

@@ -6,7 +6,9 @@ configurationDone. A step moves its line on by one and stops again; continue end
 
 import json
 import os
+import subprocess
 import sys
+import time
 
 
 def read():
@@ -63,9 +65,13 @@ class Adapter:
     launch = None
 
     def handle(self, request):
+        if request["command"] in os.environ.get("FAKE_DAP_REFUSE", "").split(","):
+            respond(request, success=False, message="refused")
+            return
         getattr(self, "on_" + request["command"], self.on_unknown)(request)
 
     def on_initialize(self, request):
+        time.sleep(float(os.environ.get("FAKE_DAP_SLEEP", "0")))
         respond(request, {"supportsConfigurationDoneRequest": True})
         if os.environ.get("FAKE_DAP_DIE"):
             sys.exit(3)
@@ -77,7 +83,16 @@ class Adapter:
             return
         self.program = arguments.get("program", "")
         self.launch = request
+        self.start_debuggee()
         event("initialized")
+
+    def start_debuggee(self):
+        """A stand-in for the program: a process of the adapter's group, its pid recorded."""
+        path = os.environ.get("FAKE_DAP_CHILD")
+        if path:
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            with open(path, "a", encoding="utf-8") as file:
+                file.write(f"{child.pid}\n")
 
     def on_setBreakpoints(self, request):
         lines = [entry["line"] for entry in request["arguments"].get("breakpoints", [])]
@@ -98,10 +113,12 @@ class Adapter:
         respond(request, {"threads": [{"id": 1, "name": "MainThread"}]})
 
     def on_stackTrace(self, request):
-        source = {"path": self.program}
+        override = os.environ.get("FAKE_DAP_SOURCE")
+        source = {"path": override or self.program}
+        extra = {} if override == "none" else {"source": source}
         respond(request, {"stackFrames": [
-            {"id": 1000, "name": "main", "line": self.line, "column": 1, "source": source},
-            {"id": 1001, "name": "<module>", "line": 99, "column": 1, "source": source},
+            {"id": 1000, "name": "main", "line": self.line, "column": 1, **extra},
+            {"id": 1001, "name": "<module>", "line": 99, "column": 1, **extra},
         ]})
 
     def on_scopes(self, request):
@@ -130,6 +147,8 @@ class Adapter:
     on_next = on_stepIn = on_stepOut = step
 
     def on_pause(self, request):
+        if os.environ.get("FAKE_DAP_DIE_ON_PAUSE"):
+            sys.exit(4)
         respond(request)
         self.stop("pause")
 

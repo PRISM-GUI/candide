@@ -19,7 +19,11 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class DapError(Exception):
-    """The adapter refused a request, or went away before it answered."""
+    """The adapter refused a request."""
+
+
+class AdapterEnded(DapError):
+    """The adapter went away before it answered."""
 
 
 class DapClient:
@@ -55,7 +59,7 @@ class DapClient:
         number = next(self._numbers)
         with self._lock:
             if self._gone:
-                future.set_exception(DapError("the debug adapter has ended"))
+                future.set_exception(AdapterEnded("the debug adapter has ended"))
                 return future
             self._pending[number] = future
         message = {"seq": number, "type": "request", "command": command}
@@ -87,11 +91,17 @@ class DapClient:
         stream = self.process.stdout
         try:
             while (message := _read_message(stream)) is not None:
-                self._dispatch(message)
+                self._dispatch_safely(message)
         except (OSError, ValueError):
             _LOGGER.exception("debug adapter stream broke")
         self._fail_pending()
         self._on_closed()
+
+    def _dispatch_safely(self, message: dict) -> None:
+        try:
+            self._dispatch(message)
+        except Exception:  # a handler's failure must not end the reading
+            _LOGGER.exception("debug adapter message handler failed")
 
     def _dispatch(self, message: dict) -> None:
         kind = message.get("type")
@@ -126,7 +136,7 @@ class DapClient:
             self._gone = True
             pending, self._pending = list(self._pending.values()), {}
         for future in pending:
-            future.set_exception(DapError("the debug adapter has ended"))
+            future.set_exception(AdapterEnded("the debug adapter has ended"))
 
 
 def _read_message(stream) -> dict | None:

@@ -2,6 +2,7 @@
 adapter, or an executable target once its build succeeds. One session at a time; its program's
 output goes to the Run panel."""
 
+import pathlib
 import sys
 
 from candide.core import debug_adapters
@@ -105,9 +106,22 @@ class DebugPlugin:
             self._session.stop()
         return session is not None or building
 
-    def toggle_breakpoint(self, path: str, line: int) -> str:
-        """Toggle a breakpoint on a line (0-based) of a file."""
-        return "set" if self._core.breakpoints.toggle(path, line) else "cleared"
+    def toggle_breakpoint(self, path: str | None = None, line: int | None = None) -> str:
+        """Toggle a breakpoint on a line (0-based) of a file; without them, on the caret's line
+        in the shown file."""
+        if path is None or line is None:
+            here = self._core.current_line()
+            if here is None:
+                return "Open a file first"
+            path, line = here
+        return "set" if self._core.breakpoints.toggle(self._key(path), line) else "cleared"
+
+    def _key(self, path: str) -> str:
+        """The path as the editor keys it: relative to the workspace."""
+        try:
+            return pathlib.Path(path).relative_to(self._core.workspace.root).as_posix()
+        except ValueError:
+            return path
 
     def install_adapter(self, language: str, adapter: str) -> str:
         """Install a debug adapter of a language into Candide's tools environment."""
@@ -151,7 +165,7 @@ class DebugPlugin:
             self._core.breakpoints,
             self._core.workspace.root,
             lambda state: self._changed(run, session, state),
-            lambda lines: self._core.output.write(run, lines),
+            lambda lines: None if session.ended else self._core.output.write(run, lines),
         )
         self._session = session
         self._core.debugger.source = session

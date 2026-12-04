@@ -67,7 +67,7 @@ from candide.ui.symbols import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_LAYOUT_VERSION = 6  # 6: the Debug panel at the bottom (5: the Changes panel on the right)
+_LAYOUT_VERSION = 5  # 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
 
@@ -112,6 +112,12 @@ def highlight_of(core: Core, path: str) -> str:
     if prism.has_syntax and (name := prism.syntax_for(pathlib.PurePath(path).name)):
         return name
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
+
+
+def _in_workspace(path: str) -> bool:
+    """A frame's path the editor can open: relative (the session makes those inside the
+    workspace so); a library's absolute path, or none, is only shown in the stack."""
+    return bool(path) and not pathlib.PurePath(path).is_absolute()
 
 
 def _has_definitions(folder: pathlib.Path) -> bool:
@@ -250,6 +256,7 @@ class _Window(prism.Model):
         self._jumps = navigation.History()
         core.set_poster(self._post)
         self._register_commands()
+        core.current_line = self._current_line
         self._kernel = None
         self._history = History()
         # Its own worker: a slow cell must not hold up the palette's commands.
@@ -294,7 +301,9 @@ class _Window(prism.Model):
         )
         self._unsubscribers.append(
             core.breakpoints.observe(
-                lambda path, lines: self._post(lambda: self._show_breakpoints(path, lines))
+                lambda path, _lines: self._post(
+                    lambda: self._show_breakpoints(path, self.core.breakpoints.lines(path))
+                )
             )
         )
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
@@ -764,7 +773,14 @@ class _Window(prism.Model):
         if self._path is None:
             self.status.value = "Open a file first"
             return
-        self.core.breakpoints.toggle(self._path, self._documents[self._path].caret[0])
+        here = self._current_line()
+        if here is not None:
+            self.core.breakpoints.toggle(*here)
+
+    def _current_line(self) -> tuple[str, int] | None:
+        if self._path is None:
+            return None
+        return self._path, self._documents[self._path].caret[0]
 
     def _show_breakpoints(self, path: str, lines: list[int]) -> None:
         document = self._documents.get(path)
@@ -1195,7 +1211,7 @@ class _Window(prism.Model):
 
     def _show_frame(self, frame) -> None:
         self._clear_paused()
-        if frame.path and (self.core.workspace.root / frame.path).is_file():
+        if _in_workspace(frame.path) and (self.core.workspace.root / frame.path).is_file():
             self._open(frame.path)
             document = self._documents.get(frame.path)
             if document is not None:
