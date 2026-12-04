@@ -1,0 +1,275 @@
+"""One debug session: the adapter's start-up, the breakpoints it is given, and what each stop
+shows. Runs on its own thread; it reports through `on_state` and `on_output` from there."""
+
+import logging
+import pathlib
+import threading
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+
+from candide.core.breakpoints import Breakpoints
+from candide.core.debugger import DebugState, Frame, Scope, Variable
+from candide.dap.client import DapClient, DapError
+
+_LOGGER = logging.getLogger(__name__)
+
+_TIMEOUT = 30.0  # a first launch loads a lot
+_STOP_GRACE = 2.0
+_FRAMES = 50
+_CLIENT = {
+    "clientID": "candide",
+    "adapterID": "candide",
+    "linesStartAt1": True,
+    "columnsStartAt1": True,
+    "pathFormat": "path",
+}
+
+
+class DebugSession:
+    def __init__(
+        self,
+        argv: list[str],
+        cwd: pathlib.Path,
+        env: dict[str, str] | None,
+        launch: dict,
+        breakpoints: Breakpoints,
+        root: pathlib.Path,
+        on_state: Callable[[DebugState], None],
+        on_output: Callable[[list[str]], None],
+    ):
+        self._argv, self._cwd, self._env = argv, cwd, env
+        self._request, self._arguments = _launch_request(launch)
+        self._breakpoints = breakpoints
+        self._root = pathlib.Path(root)
+        self._on_state = on_state
+        self._on_output = on_output
+        self._work = ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-debug")
+        self._initialized = threading.Event()
+        self._ended = threading.Event()
+        self._client: DapClient | None = None
+        self._thread: int | None = None
+        self._exit_code: int | None = None
+        self._state = DebugState()
+        self._status_lock = threading.Lock()
+
+    @property
+    def adapter_gone(self) -> bool:
+        return self._client is not None and self._client.process.poll() is not None
+
+    def start(self) -> None:
+        self._publish("starting", "Starting the debugger…")
+        self._work.submit(self._guarded, self._start)
+
+    def set_breakpoints(self, path: str) -> None:
+        """Tells the adapter `path`'s breakpoints as they are now."""
+        self._work.submit(self._guarded, self._send_breakpoints, path)
+
+    def resume(self) -> bool:
+        return self._move("continue")
+
+    def step_over(self) -> bool:
+        return self._move("next")
+
+    def step_into(self) -> bool:
+        return self._move("stepIn")
+
+    def step_out(self) -> bool:
+        return self._move("stepOut")
+
+    def pause(self) -> bool:
+        if self._client is None or self._ended.is_set():
+            return False
+        self._work.submit(self._guarded, self._pause)
+        return True
+
+    def stop(self) -> None:
+        """Ends the program and the adapter. Idempotent; any thread but the session's own."""
+        if not self._begin_end():
+            return
+        client = self._client
+        if client is not None:
+            try:
+                client.request("disconnect", {"terminateDebuggee": True}).result(_STOP_GRACE)
+            except Exception:
+                _LOGGER.debug("disconnect did not complete", exc_info=True)
+            client.close()
+        self._publish("ended", "Debug stopped")
+        self._work.shutdown(wait=False, cancel_futures=True)
+
+    def scopes(self, frame_id: int) -> Future:
+        return _mapped(
+            self._ask("scopes", {"frameId": frame_id}),
+            lambda body: [Scope(scope["name"], scope.get("variablesReference", 0)) for scope in body["scopes"]],
+        )
+
+    def variables(self, ref: int) -> Future:
+        return _mapped(
+            self._ask("variables", {"variablesReference": ref}),
+            lambda body: [
+                Variable(
+                    variable["name"],
+                    variable.get("value", ""),
+                    variable.get("type", ""),
+                    variable.get("variablesReference", 0),
+                )
+                for variable in body["variables"]
+            ],
+        )
+
+    def _ask(self, command: str, arguments: dict) -> Future:
+        if self._client is None:
+            failed: Future = Future()
+            failed.set_exception(DapError("not started"))
+            return failed
+        return self._client.request(command, arguments)
+
+    def _guarded(self, job, *args) -> None:
+        try:
+            job(*args)
+        except Exception as error:
+            _LOGGER.debug("debug job failed", exc_info=True)
+            self._fail(str(error) or type(error).__name__)
+
+    def _start(self) -> None:
+        self._client = DapClient(
+            self._argv, self._cwd, self._env, self._event, self._adapter_closed
+        )
+        self._client.request("initialize", _CLIENT).result(_TIMEOUT)
+        launched = self._client.request(self._request, self._arguments)
+        launched.add_done_callback(lambda _future: self._initialized.set())  # a refusal ends the wait
+        if not self._initialized.wait(_TIMEOUT):
+            raise DapError("the debug adapter did not start")
+        if launched.done():
+            launched.result()
+        for path in self._breakpoints.paths():
+            self._send_breakpoints(path)
+        self._client.request("configurationDone").result(_TIMEOUT)
+        self._publish("running", "Running")
+
+    def _send_breakpoints(self, path: str) -> None:
+        lines = self._breakpoints.lines(path)
+        self._client.request(
+            "setBreakpoints",
+            {
+                "source": {"path": str(self._root / path)},
+                "breakpoints": [{"line": line + 1} for line in lines],
+            },
+        ).result(_TIMEOUT)
+
+    def _move(self, command: str) -> bool:
+        with self._status_lock:
+            if self._state.status != "paused" or self._thread is None:
+                return False
+        self._publish("running", "Running")
+        self._client.request(command, {"threadId": self._thread})
+        return True
+
+    def _pause(self) -> None:
+        thread = self._thread
+        if thread is None:
+            thread = self._client.request("threads").result(_TIMEOUT)["threads"][0]["id"]
+        self._client.request("pause", {"threadId": thread}).result(_TIMEOUT)
+
+    def _event(self, name: str, body: dict) -> None:
+        if name == "initialized":
+            self._initialized.set()
+        elif name == "stopped":
+            self._work.submit(self._guarded, self._stopped, body)
+        elif name == "continued":
+            self._publish("running", "Running")
+        elif name == "output" and body.get("category") in ("stdout", "stderr"):
+            # simplify: each event's text is split into lines; a line cut across events shows as two
+            self._on_output(body.get("output", "").splitlines())
+        elif name == "exited":
+            self._exit_code = body.get("exitCode")
+        elif name == "terminated":
+            self._work.submit(self._guarded, self._finish)
+
+    def _adapter_closed(self) -> None:
+        self._work.submit(self._guarded, self._finish)
+
+    def _stopped(self, body: dict) -> None:
+        if self._ended.is_set():
+            return
+        self._thread = body.get("threadId", self._thread)
+        reason = body.get("reason", "")
+        frames = self._frames(self._thread)
+        where = f"{frames[0].path}:{frames[0].line + 1}" if frames and frames[0].path else ""
+        text = f"Paused at {where} ({reason})" if where else f"Paused ({reason})"
+        self._publish("paused", text, frames)
+
+    def _frames(self, thread: int | None) -> tuple[Frame, ...]:
+        if thread is None:
+            return ()
+        body = self._client.request(
+            "stackTrace", {"threadId": thread, "startFrame": 0, "levels": _FRAMES}
+        ).result(_TIMEOUT)
+        return tuple(self._frame(entry) for entry in body.get("stackFrames", []))
+
+    def _frame(self, entry: dict) -> Frame:
+        path = (entry.get("source") or {}).get("path", "")
+        return Frame(entry["id"], entry.get("name", ""), self._display(path), entry.get("line", 1) - 1)
+
+    def _display(self, path: str) -> str:
+        if not path:
+            return ""
+        try:
+            return pathlib.Path(path).relative_to(self._root).as_posix()
+        except ValueError:
+            return path
+
+    def _finish(self) -> None:
+        if not self._begin_end():
+            return
+        if self._client is not None:
+            try:
+                self._client.request("disconnect", {}).result(_STOP_GRACE)
+            except Exception:
+                pass
+            self._client.close()
+        code = "" if self._exit_code is None else f" (code {self._exit_code})"
+        self._publish("ended", f"Debug ended{code}")
+        self._work.shutdown(wait=False)
+
+    def _fail(self, reason: str) -> None:
+        if not self._begin_end():
+            return
+        if self._client is not None:
+            self._client.close()
+        self._publish("ended", f"Debug failed: {reason}")
+        self._work.shutdown(wait=False, cancel_futures=True)
+
+    def _begin_end(self) -> bool:
+        with self._status_lock:
+            if self._ended.is_set():
+                return False
+            self._ended.set()
+            return True
+
+    def _publish(self, status: str, text: str, frames: tuple[Frame, ...] = ()) -> None:
+        with self._status_lock:
+            if self._ended.is_set() and status != "ended":
+                return
+            self._state = DebugState(status, text, frames)
+            state = self._state
+        self._on_state(state)
+
+
+def _launch_request(launch: dict) -> tuple[str, dict]:
+    """The request ("launch" or "attach") and its arguments: `request` and `type` are the
+    launch file's, not the protocol's."""
+    arguments = {key: value for key, value in launch.items() if key not in ("request", "type")}
+    return launch.get("request", "launch"), arguments
+
+
+def _mapped(future: Future, convert: Callable[[dict], object]) -> Future:
+    mapped: Future = Future()
+
+    def done(source: Future) -> None:
+        try:
+            mapped.set_result(convert(source.result()))
+        except Exception as error:
+            mapped.set_exception(error)
+
+    future.add_done_callback(done)
+    return mapped
