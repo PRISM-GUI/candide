@@ -787,6 +787,18 @@ def test_hovering_once_the_program_ran_on_asks_the_adapter_for_nothing(prog_proj
         window.close()
 
 
+def test_hovering_before_any_debug_session_shows_no_value_and_asks_the_adapter_for_nothing(prog_project, log):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            hovered = _hovered(app, window, "prog.py", 2, Y_LINE.rindex("x"))
+
+            assert not (hovered or "").startswith("`")
+            assert _evaluations(log, "hover") == []
+    finally:
+        window.close()
+
+
 def test_hovering_another_file_while_paused_shows_nothing_extra(prog_project, log):
     window = _debugging_prog(prog_project)
     try:
@@ -960,6 +972,20 @@ def test_a_watch_is_evaluated_at_every_stop(prog_project):
 
             window._debug_chosen("Step Over")
             app.wait_until(lambda: _watch_labels(window) == ["counter = 2"], 10)
+    finally:
+        window.close()
+
+
+def test_a_watch_added_before_debugging_is_evaluated_at_the_first_stop(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window.core.commands.run("debug.add_watch", expression="counter")
+            _on_logic_thread(app, window, lambda: None)
+
+            _paused_prog(window, app)
+
+            app.wait_until(lambda: _watch_labels(window) == ["counter = 1"], 10)
     finally:
         window.close()
 
