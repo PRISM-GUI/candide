@@ -269,10 +269,3 @@ class WatchesSource(VariablesSource):
     def _failed(self, node: int, expression: str, error: Exception) -> None:
         self._rows.nodes[node].label = f"{expression}: {error}"
 
-
-def open_later(tree, source: CallStackSource, thread: int, post: Callable[[Callable[[], None]], None]) -> None:
-    """Opens a thread once the click that picked it has been handled: a click selects a row and
-    then toggles it, so opening it right away would be undone, and an open row would be closed."""
-    node = source.thread_node(thread)
-    if node is not None and source.has_children(node):
-        post(lambda: tree.expand(node))

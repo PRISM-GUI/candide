@@ -209,7 +209,7 @@ def test_a_row_is_its_watch_even_when_the_list_changed_before_the_rows_were_read
 
 
 from candide.core.debugger import DebugState, ThreadInfo
-from candide.ui.debug_panel import CallStackSource, open_later
+from candide.ui.debug_panel import CallStackSource
 
 MAIN = Frame(1, "main", "a.py", 1, 1)
 OUTER = Frame(2, "<module>", "a.py", 98, 1)
@@ -413,11 +413,9 @@ def test_node_ids_are_all_different():
 
 
 class _Clicked:
-    """A tree of the call stack on a model that is not running: a click, then the calls posted
-    meanwhile (the loop runs them after the click has been handled)."""
+    """A tree of the call stack on a model that is not running, a thread opening as it is picked."""
 
     def __init__(self):
-        self.later = []
         self.source = CallStackSource(FakeThreads(), lambda call: call(), lambda: None)
         source = self.source
 
@@ -430,12 +428,15 @@ class _Clicked:
         self.probe = Probe()
         source.changed = self.probe.stack.refresh
         source.show(_paused(ThreadInfo(1, "MainThread"), ThreadInfo(2, "Worker")))
-        self.probe.stack.observe_selection(lambda nodes: open_later(self.probe.stack, source, source.row(nodes[0]).id, self.later.append))
+        self.probe.stack.observe_selection(self._open)
+
+    def _open(self, nodes):
+        node = self.source.thread_node(self.source.row(nodes[0]).id)
+        if node is not None and self.source.has_children(node):
+            self.probe.stack.expand(node)
 
     def click(self, text):
         prism._click(self.probe, text)
-        while self.later:
-            self.later.pop(0)()
 
     def opened(self, thread):
         return self.probe.stack.is_expanded(self.source.thread_node(thread))
