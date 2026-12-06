@@ -1,15 +1,18 @@
 from candide.kernel import CellResult
-from candide.ui.console import History, code_lines, output_lines
+from candide.ui.console import History, code_lines, output_lines, plain_text
 
 
 def test_code_shows_with_prompts():
-    assert code_lines("x = 1") == [">>> x = 1"]
-    assert code_lines("for i in x:\n    print(i)") == [">>> for i in x:", "...     print(i)"]
+    assert code_lines("x = 1") == [(">>> x = 1", "muted")]
+    assert code_lines("for i in x:\n    print(i)") == [
+        (">>> for i in x:", "muted"),
+        ("...     print(i)", "muted"),
+    ]
 
 
 def test_output_shows_printed_text_then_the_value():
     result = CellResult(stdout="hello\nworld\n", stderr="", result="2", error=None)
-    assert output_lines(result) == ["hello", "world", "2"]
+    assert output_lines(result) == [("hello", "normal"), ("world", "normal"), ("2", "normal")]
 
 
 def test_an_error_shows_its_traceback_and_nothing_printed_is_lost():
@@ -20,10 +23,10 @@ def test_an_error_shows_its_traceback_and_nothing_printed_is_lost():
         error="Traceback (most recent call last):\nZeroDivisionError: division by zero\n",
     )
     assert output_lines(result) == [
-        "before",
-        "warn",
-        "Traceback (most recent call last):",
-        "ZeroDivisionError: division by zero",
+        ("before", "normal"),
+        ("warn", "normal"),
+        ("Traceback (most recent call last):", "error"),
+        ("ZeroDivisionError: division by zero", "error"),
     ]
 
 
@@ -53,3 +56,7 @@ def test_history_skips_a_repeat_and_restarts_after_an_entry():
     assert history.older("") == "z"
     assert history.older("z") == "y"
     assert history.older("y") == "x"
+
+
+def test_copied_text_is_the_rows_text_without_the_tones():
+    assert plain_text([(">>> x", "muted"), ("boom", "error")]) == ">>> x\nboom"

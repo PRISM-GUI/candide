@@ -252,7 +252,7 @@ def test_the_program_output_shows_in_the_run_panel(long_project):
             window._debug_file()
             _paused(window, app)
 
-            app.wait_until(lambda: "hello" in window.run_lines.to_list(), 5)
+            app.wait_until(lambda: ("hello", "normal") in window.run_lines.to_list(), 5)
     finally:
         window.close()
 
@@ -892,12 +892,12 @@ def test_the_console_evaluates_in_the_selected_frame_and_shows_the_result(prog_p
             _paused_prog(window, app)
 
             window._debug_console_submit("x + 1")
-            app.wait_until(lambda: window.debug_console_lines.to_list() == ["> x + 1", "2"], 10)
+            app.wait_until(lambda: window.debug_console_lines.to_list() == [("> x + 1", "muted"), ("2", "normal")], 10)
 
             _pick(window, 2)
             app.wait_until(lambda: window.core.debugger.frame_id == 1001, 5)
             window._debug_console_submit("x")
-            app.wait_until(lambda: window.debug_console_lines.to_list()[-1] == "100", 10)
+            app.wait_until(lambda: window.debug_console_lines.to_list()[-1] == ("100", "normal"), 10)
             assert {"expression": "x", "frameId": 1001, "context": "repl"} in _evaluations(log, "repl")
     finally:
         window.close()
@@ -913,7 +913,7 @@ def test_the_console_shows_an_error_as_a_marked_line(prog_project):
 
             app.wait_until(
                 lambda: window.debug_console_lines.to_list()
-                == ["> boom", "! NameError: name 'boom' is not defined"],
+                == [("> boom", "muted"), ("NameError: name 'boom' is not defined", "error")],
                 10,
             )
     finally:
@@ -926,7 +926,7 @@ def test_the_console_refuses_while_nothing_is_paused_and_is_enabled_only_when_pa
         with prism.headless(window, timeout=20) as app:
             assert window.debug_paused.value is False
             window._debug_console_submit("x")
-            assert window.debug_console_lines.to_list() == ["> x", "! Not paused"]
+            assert window.debug_console_lines.to_list() == [("> x", "muted"), ("Not paused", "warning")]
 
             _paused_prog(window, app)
             app.wait_until(lambda: window.debug_paused.value is True, 5)
@@ -1511,7 +1511,7 @@ def test_the_log_point_output_shows_in_the_run_panel(long_project, monkeypatch):
             window._debug_file()
             _paused(window, app)
 
-            app.wait_until(lambda: "x1 is 1" in window.run_lines.to_list(), 5)
+            app.wait_until(lambda: ("x1 is 1", "normal") in window.run_lines.to_list(), 5)
     finally:
         window.close()
 
@@ -1587,6 +1587,23 @@ def test_picking_another_thread_reads_its_frames_and_selects_it(long_project, mo
             app.wait_until(lambda: window.core.debugger.thread_id == 2, 5)
             app.wait_until(lambda: window._shown_frame is not None and window._shown_frame.id == 2000, 5)
             assert window._documents["long.py"].paused_line() == 6
+    finally:
+        window.close()
+
+
+def test_picking_a_thread_opens_it_at_once_with_no_posted_call(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            worker = _flat(window)[3][0]
+            window._post = lambda call: pytest.fail("the thread opens directly, not through a posted call")
+
+            window._show_row(window.debug_stack_source.row(worker))
+
+            assert window.debug_stack.is_expanded(worker)
     finally:
         window.close()
 

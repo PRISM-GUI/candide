@@ -25,7 +25,7 @@ from candide.ui import breakpoint_marks
 from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
 from candide.ui.build_log import BuildLog
 from candide.ui.clipboard import copy_text
-from candide.ui.console import MAX_LINES, History, code_lines, output_lines
+from candide.ui.console import MAX_LINES, History, code_lines, output_lines, plain_text
 from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
 from candide.ui.editor_lsp import (
     EditorLsp,
@@ -36,7 +36,7 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.core.debugger import Frame, ThreadInfo
-from candide.ui.debug_panel import CallStackSource, VariablesSource, open_later, WatchesSource
+from candide.ui.debug_panel import CallStackSource, VariablesSource, WatchesSource
 from candide.ui.debug_values import (
     ValueHover,
     function_start,
@@ -1347,8 +1347,13 @@ class _Window(prism.Model):
         if not thread.stopped:
             return
         self.core.debugger.thread_id = thread.id
-        open_later(self.debug_stack, self.debug_stack_source, thread.id, self._post)
+        self._open_thread(thread.id)
         self._show_top_frame(thread.id)
+
+    def _open_thread(self, thread: int) -> None:
+        node = self.debug_stack_source.thread_node(thread)
+        if node is not None and self.debug_stack_source.has_children(node):
+            self.debug_stack.expand(node)
 
     def _thread_loaded(self, thread: int) -> None:
         if self.core.debugger.state.status == "paused" and self.core.debugger.thread_id == thread:
@@ -1686,7 +1691,7 @@ class _Window(prism.Model):
 
     def _console_menu_choice(self, label: str) -> None:
         if label == "Copy all":
-            copy_text("\n".join(self.console_lines.to_list()))
+            copy_text(plain_text(self.console_lines.to_list()))
         elif label == "Clear":
             self.console_lines.replace_all([])
 
@@ -1859,7 +1864,7 @@ class _Window(prism.Model):
         if event.channel == RUN_CHANNEL:
             if event.kind == "start":  # a program's output in front
                 self.layout.value = shown(self.layout.value, "run")
-            _show_log(self._run_log, self.run_lines, event)
+            _show_log(self._run_log, self.run_lines, event, toned=True)
             return
         if event.kind == "start":  # a build or a test run: its output in front
             self.layout.value = shown(self.layout.value, "build")
@@ -1973,9 +1978,9 @@ class _Window(prism.Model):
             self._console_append(output_lines(future.result()))
         except Exception as error:
             _LOGGER.exception("the console failed")
-            self._console_append([f"console error: {error}"])
+            self._console_append([(f"console error: {error}", "error")])
 
-    def _console_append(self, lines: list[str]) -> None:
+    def _console_append(self, lines: list[tuple[str, str]]) -> None:
         _append_lines(self.console_lines, lines)
 
     def _debug_console_submit(self, text: str) -> None:
@@ -1984,9 +1989,9 @@ class _Window(prism.Model):
             return
         self._debug_history.add(expression)
         self.debug_console_input.value = ""
-        _append_lines(self.debug_console_lines, [f"> {expression}"])
+        _append_lines(self.debug_console_lines, [(f"> {expression}", "muted")])
         if self.core.debugger.state.status != "paused":
-            _append_lines(self.debug_console_lines, ["! Not paused"])
+            _append_lines(self.debug_console_lines, [("Not paused", "warning")])
             return
         self.core.debugger.evaluate(expression, context="repl").add_done_callback(
             lambda done: self._post(lambda: self._debug_console_answered(done))
@@ -1994,7 +1999,7 @@ class _Window(prism.Model):
 
     def _debug_console_answered(self, done) -> None:
         error = done.exception()
-        lines = [f"! {error}"] if error else done.result().value.splitlines() or [""]
+        lines = [(str(error), "error")] if error else _value_rows(done.result().value)
         _append_lines(self.debug_console_lines, lines)
         if error is None and self._shown_frame is not None:
             self._refresh_frame_values(self._shown_frame)
@@ -2375,16 +2380,16 @@ _GO_MENU = [
 ]
 
 
-def _show_log(log: BuildLog, rows, event) -> None:
+def _show_log(log: BuildLog, rows, event, toned: bool = False) -> None:
     """Puts an output event into a panel's log, adding only the new lines when it can."""
     before = len(log.lines)
     log.apply(event)
-    lines = log.lines
-    if event.kind == "start" or len(lines) >= BUILD_MAX_LINES or len(lines) < before:
-        rows.replace_all(list(lines))
+    shown = log.rows() if toned else log.lines
+    if event.kind == "start" or len(shown) >= BUILD_MAX_LINES or len(shown) < before:
+        rows.replace_all(shown)
         return
-    for line in lines[before:]:
-        rows.push(line)
+    for row in shown[before:]:
+        rows.push(row)
 
 
 def _is_markdown(path: str) -> bool:
@@ -2451,7 +2456,11 @@ _BUILD_COMMANDS = {
 }
 
 
-def _append_lines(handle, lines: list[str]) -> None:
+def _value_rows(value: str) -> list[tuple[str, str]]:
+    return [(line, "normal") for line in value.splitlines() or [""]]
+
+
+def _append_lines(handle, lines: list) -> None:
     if handle.size() + len(lines) > MAX_LINES:
         handle.replace_all((handle.to_list() + lines)[-MAX_LINES:])
         return
@@ -2503,11 +2512,11 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_watches = prism.tree_field(watches)
         watch_input = prism.text_field("", placeholder="Add watch")
         watches_menu = prism.context_menu(["Add watch", "Remove watch", "Remove all watches"])
-        debug_console_lines = prism.list_field([])
+        debug_console_lines = prism.list_field(toned=True)
         debug_console_input = prism.text_field("", placeholder="Evaluate in the selected frame")
         debug_paused = prism.field(False)
         build_lines = prism.list_field([])
-        run_lines = prism.list_field([])
+        run_lines = prism.list_field(toned=True)
         meson_targets_menu = prism.context_menu([])
         meson_folder = prism.label("")
         meson_tabs = prism.tabs()
@@ -2598,7 +2607,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         delete_yes = prism.button("Delete")
         delete_no = prism.button("Cancel")
         problems = prism.document("")
-        console_lines = prism.list_field([])
+        console_lines = prism.list_field(toned=True)
         console_input = prism.text_field("", placeholder='Python: core, run("command")')
         tree_events = prism.channel(0)
         facts_events = prism.channel("")

@@ -11,16 +11,29 @@ if TYPE_CHECKING:  # the kernel imports IPython, which the window loads on first
 MAX_LINES = 5000
 
 
-def code_lines(code: str) -> list[str]:
+Row = tuple[str, str]
+
+
+def plain_text(rows: list[Row]) -> str:
+    return "\n".join(text for text, _tone in rows)
+
+
+def code_lines(code: str) -> list[Row]:
     first, *rest = code.splitlines() or [""]
-    return [f">>> {first}"] + [f"... {line}" for line in rest]
+    return [(f">>> {first}", "muted")] + [(f"... {line}", "muted") for line in rest]
 
 
-def output_lines(result: CellResult) -> list[str]:
-    shown = result.error if result.error is not None else result.result
+def output_lines(result: CellResult) -> list[Row]:
+    shown, tone = (
+        (result.error, "error") if result.error is not None else (result.result, "normal")
+    )
     return [
-        line
-        for text in (result.stdout, result.stderr, shown or "")
+        (line, line_tone)
+        for text, line_tone in (
+            (result.stdout, "normal"),
+            (result.stderr, "normal"),
+            (shown or "", tone),
+        )
         for line in text.splitlines()
     ]
 

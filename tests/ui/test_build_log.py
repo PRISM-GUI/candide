@@ -19,6 +19,23 @@ def test_a_run_shows_its_title_lines_and_summary():
     assert log.lines == ["$ meson compile", "a", "b", "failed in 2.1 s"]
 
 
+def test_the_rows_tone_candides_own_lines_and_a_failed_exit_only():
+    log = BuildLog()
+    _run(log, "out", summary="exited with code 3")
+    assert log.rows() == [
+        ("$ meson compile", "muted"),
+        ("out", "normal"),
+        ("exited with code 3", "error"),
+    ]
+
+
+def test_a_clean_exit_or_a_stop_is_muted():
+    for summary in ("exited with code 0", "stopped"):
+        log = BuildLog()
+        _run(log, summary=summary)
+        assert log.rows()[-1] == (summary, "muted")
+
+
 def test_a_new_run_clears_the_last_one():
     log = BuildLog()
     _run(log, "old")

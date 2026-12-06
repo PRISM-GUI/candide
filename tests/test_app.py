@@ -1607,15 +1607,15 @@ def test_the_console_runs_a_line_and_shows_its_value_and_output(tmp_path):
     try:
         with prism.headless(window, timeout=30) as app:
             _console_run(app, window, "print('hi'); 6 * 7")
-            app.wait_until(lambda: "42" in window.console_lines.to_list(), 20)
+            app.wait_until(lambda: ("42", "normal") in window.console_lines.to_list(), 20)
             assert window.console_lines.to_list()[-3:] == [
-                ">>> print('hi'); 6 * 7",
-                "hi",
-                "42",
+                (">>> print('hi'); 6 * 7", "muted"),
+                ("hi", "normal"),
+                ("42", "normal"),
             ]
             assert window.console_input.value == ""
             _console_run(app, window, "len(core.workspace.files())")
-            app.wait_until(lambda: window.console_lines.to_list()[-1] == "1", 20)
+            app.wait_until(lambda: window.console_lines.to_list()[-1] == ("1", "normal"), 20)
     finally:
         window.close()
 
@@ -1627,8 +1627,8 @@ def test_the_console_shows_an_error_and_up_recalls_the_line(tmp_path):
             _console_run(app, window, "1 / 0")
             app.wait_until(
                 lambda: any(
-                    "ZeroDivisionError" in line
-                    for line in window.console_lines.to_list()
+                    "ZeroDivisionError" in text and tone == "error"
+                    for text, tone in window.console_lines.to_list()
                 ),
                 20,
             )
@@ -2783,7 +2783,7 @@ def test_the_tab_menu_close_saved_keeps_a_modified_file_open(tmp_path, monkeypat
 def test_the_console_menu_clear_empties_the_console(tmp_path):
     window = build_window(open_workspace(tmp_path))
     try:
-        window._console_append(["1", "2"])
+        window._console_append([("1", "normal"), ("2", "error")])
         window._console_menu_choice("Clear")
         assert window.console_lines.to_list() == []
     finally:
@@ -3168,9 +3168,9 @@ def test_the_run_menu_runs_the_shown_file_into_the_run_panel(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window._run_chosen("Run File")
             app.wait_until(
-                lambda: window.run_lines.to_list()[-1:] == ["exited with code 0"], 10
+                lambda: window.run_lines.to_list()[-1:] == [("exited with code 0", "muted")], 10
             )
-            assert window.run_lines.to_list()[0] == f"$ {sys.executable} -u hello.py"
+            assert window.run_lines.to_list()[0] == (f"$ {sys.executable} -u hello.py", "muted")
             bottom = window.layout.value["parts"][1]
             assert bottom["panels"][bottom["active"]] == "run"  # its tab in front
     finally:
@@ -3185,5 +3185,29 @@ def test_a_deeply_nested_layout_file_falls_back_to_the_default(tmp_path):
     window = build_window(core)
     try:
         assert window.layout.value == core.panels.default_layout(documents="start")
+    finally:
+        window.close()
+
+
+def test_a_double_click_on_a_folder_opens_it_and_no_tab(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        window._activated(window.tree_source.id_of("src"))
+        assert window.current_path is None
+        assert window.open_files.to_list() == []
+    finally:
+        window.close()
+
+
+def test_the_console_copy_all_gives_the_text_without_the_tones(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr("candide.app.copy_text", copied.append)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        window._console_append([(">>> 1 / 0", "muted"), ("ZeroDivisionError", "error")])
+        window._console_menu_choice("Copy all")
+        assert copied == [">>> 1 / 0\nZeroDivisionError"]
     finally:
         window.close()
