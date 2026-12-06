@@ -40,6 +40,7 @@ python = "candide.plugins.python_lang:activate"
 cpp = "candide.plugins.cpp_lang:activate"
 run = "candide.plugins.run:activate"
 debug = "candide.plugins.debug:activate"
+symbol_graph = "candide.plugins.symbol_graph:activate"
 
 [project.urls]
 Repository = "https://github.com/PRISM-GUI/candide"

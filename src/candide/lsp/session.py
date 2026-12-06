@@ -33,6 +33,7 @@ _LOGGER = logging.getLogger(__name__)
 _REQUEST_TIMEOUT = 10.0
 # prepare and relation are two requests; the headless commands wait 20 s at most
 _HIERARCHY_TIMEOUT = 20.0
+_INDEX_PROGRESS_TOKEN = "backgroundIndexProgress"
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,8 @@ class LspSession:
         self._capabilities: types.ServerCapabilities | None = None
         self._hierarchy_timeout = _HIERARCHY_TIMEOUT
         self._started = threading.Event()
+        self._connected = threading.Event()
+        self._indexing = False
         self._connect_future: asyncio.Task | None = None
         self._status_reported = False
         self._stopping = False
@@ -121,8 +124,18 @@ class LspSession:
         self._start_loop()
         self._start_connect()
 
+    def wait_connected(self, timeout: float) -> bool:
+        return self._connected.wait(timeout)
+
+    @property
+    def indexing(self) -> bool:
+        """The server reports background indexing (clangd's work-done progress)."""
+        return self._indexing
+
     def stop(self) -> None:
         self._stopping = True
+        self._connected.clear()
+        self._indexing = False
         loop = self._loop
         if loop is not None and not loop.is_closed():
             try:
@@ -640,6 +653,8 @@ class LspSession:
 
         client.feature("textDocument/publishDiagnostics")(diagnostics)
         client.feature("workspace/configuration")(configuration)
+        client.feature("window/workDoneProgress/create")(lambda params: None)
+        client.feature("$/progress")(lambda params: self._on_progress(params))
         try:
             await client.start_io(*self._command)
             if self._stopping:
@@ -661,6 +676,7 @@ class LspSession:
         self._client = client
         self._status_reported = False
         self._send_every_open(client)
+        self._connected.set()
 
     def _remember(self, path: str, language: str, text: str, version: int) -> None:
         with self._documents_lock:
@@ -739,6 +755,7 @@ class LspSession:
                 workspace=types.WorkspaceClientCapabilities(
                     configuration=True, workspace_folders=True
                 ),
+                window=types.WindowClientCapabilities(work_done_progress=True),
                 text_document=types.TextDocumentClientCapabilities(
                     synchronization=types.TextDocumentSyncClientCapabilities(
                         dynamic_registration=False
@@ -782,6 +799,16 @@ class LspSession:
                 types.WorkspaceFolder(uri=root_uri, name=self._root.name)
             ],
         )
+
+    def _on_progress(self, params: types.ProgressParams) -> None:
+        if params.token != _INDEX_PROGRESS_TOKEN:
+            return
+        value = params.value
+        kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
+        if kind in ("begin", "report"):
+            self._indexing = True
+        elif kind == "end":
+            self._indexing = False
 
     def _configuration(self, params: types.ConfigurationParams) -> list:
         return [self._section(item.section) for item in params.items]

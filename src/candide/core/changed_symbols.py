@@ -160,3 +160,21 @@ def _is_covered(symbol: Symbol, lines: range) -> bool:
 def _inside(inner: Symbol, outer: Symbol) -> bool:
     (a, b), (c, d) = _span(inner), _span(outer)
     return inner != outer and c <= a and b <= d and (c, d) != (a, b)
+
+
+_KEYWORD_HEADER = re.compile(r"^\s*(?:async\s+def|def|class|struct|enum|interface|fn|function)\s+(\w+)")
+_BRACE_FUNCTION = re.compile(
+    r"^\s*(?=\S)(?!(?:if|for|while|switch|catch|return|else|do)\b)[\w:<>,~*&\s]+?\b(\w+)\s*\(.*\)[\w\s]*\{?\s*$"
+)
+
+
+def deleted_definitions(old_text: str | None, hunk: Hunk) -> list[str]:
+    """Names of the definitions whose header line the hunk removed, read from the old text.
+
+    simplify: a regex over the removed lines (def/class-like keywords, or a C-style `type name(...) {`),
+    not a parse; a header split over lines, or a macro-built one, is missed. Upgrade: ask the language
+    server for the old text's symbols.
+    """
+    removed = (old_text or "").splitlines()[hunk.old_start : hunk.old_start + hunk.old_count]
+    matches = (_KEYWORD_HEADER.match(line) or _BRACE_FUNCTION.match(line) for line in removed)
+    return [match.group(1) for match in matches if match]

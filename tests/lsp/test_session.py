@@ -1797,3 +1797,29 @@ def test_clangd_subtypes_of_the_base_and_outgoing_calls_of_g(project):
         assert [call.item.name for call in callees] == ["f"]
     finally:
         server.stop()
+
+
+def _progress(kind):
+    return types.ProgressParams(
+        token="backgroundIndexProgress", value=types.WorkDoneProgressBegin(title="indexing") if kind == "begin" else types.WorkDoneProgressEnd()
+    )
+
+
+def test_clangd_background_index_progress_sets_indexing():
+    session = LspSession(["x"], pathlib.Path("."), {}, lambda *a: None, lambda *a: None)
+    assert session.indexing is False
+    session._on_progress(_progress("begin"))
+    assert session.indexing is True
+    session._on_progress(_progress("end"))
+    assert session.indexing is False
+
+
+def test_other_progress_tokens_do_not_count_as_indexing():
+    session = LspSession(["x"], pathlib.Path("."), {}, lambda *a: None, lambda *a: None)
+    session._on_progress(types.ProgressParams(token="other", value=types.WorkDoneProgressBegin(title="x")))
+    assert session.indexing is False
+
+
+def test_wait_connected_times_out_without_a_connection():
+    session = LspSession(["x"], pathlib.Path("."), {}, lambda *a: None, lambda *a: None)
+    assert session.wait_connected(0.01) is False

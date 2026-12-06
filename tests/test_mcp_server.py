@@ -147,3 +147,51 @@ def test_facts_query_refuses_writes_over_mcp(server):
     )
     assert not counted.is_error
     assert '"n": 1' in _text(counted)
+
+
+def test_the_graph_commands_are_tools_and_answer(tmp_path):
+    from candide.core.code_model import Call, HierarchyItem
+    from candide.plugins.symbol_graph import SymbolGraphPlugin
+
+    (tmp_path / "a.py").write_text("def f():\n    pass\n")
+
+    class Provider:
+        def wait_ready(self, timeout):
+            return True
+
+        def definition_async(self, loc):
+            return _done([loc])
+
+        def incoming_calls_async(self, loc):
+            item = HierarchyItem("g", "function", loc)
+            return _done([Call(item, ())])
+
+    core = _core(tmp_path)
+    core.code_model.add_provider("python", Provider())
+    SymbolGraphPlugin(core, None)
+    url, token = start_mcp(core)
+    try:
+
+        async def listing():
+            headers = {"Authorization": f"Bearer {token}"}
+            async with httpx2.AsyncClient(headers=headers) as http:
+                async with streamable_http_client(url, http_client=http) as (read, write):
+                    async with ClientSession(read, write) as session:
+                        await session.initialize()
+                        return {t.name for t in (await session.list_tools()).tools}
+
+        assert "graph.callers" in asyncio.run(listing())
+        result = _call(url, token, "graph.callers", {"path": "a.py", "line": 0, "character": 4})
+        assert not result.is_error
+        assert '"status": "ok"' in _text(result).replace('":"', '": "')
+    finally:
+        stop_mcp(url)
+        core.facts.close()
+
+
+def _done(value):
+    import concurrent.futures
+
+    future = concurrent.futures.Future()
+    future.set_result(value)
+    return future

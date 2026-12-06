@@ -102,8 +102,12 @@ class Git:
 
     def head_text(self, path: str) -> str | None:
         """The file at HEAD, or None when it is not there (new file, or no commit yet)."""
+        return self.text_at("HEAD", path)
+
+    def text_at(self, revision: str, path: str) -> str | None:
+        """The file at `revision`, or None when it is not there."""
         code, out, _ = self._run(
-            ["git", "show", f"HEAD:./{path}"]
+            ["git", "show", "--end-of-options", f"{revision}:./{path}"]
         )  # ./: from the workspace
         return None if code != 0 else out
 

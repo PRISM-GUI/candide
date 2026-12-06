@@ -104,7 +104,7 @@ class SymbolGraph:
         self._cache: dict[tuple, tuple[Answer, dict[str, object]]] = {}
 
     def in_project(self, path: str) -> bool:
-        resolved = pathlib.Path(path).resolve()
+        resolved = (self._root / path).resolve()
         excluded = [self._root / "subprojects", *self._build_dirs()]
         return resolved.is_relative_to(self._root) and not any(
             resolved.is_relative_to(d.resolve()) for d in excluded

@@ -117,3 +117,25 @@ def test_a_removed_line_that_looks_like_a_file_header_is_a_body_line():
 def test_a_path_with_a_space_loses_the_trailing_tab():
     text = "diff --git a/a b.py b/a b.py\n--- a/a b.py\t\n+++ b/a b.py\t\n@@ -1 +1 @@\n-x\n+y\n"
     assert [h.path for h in parse_hunks(text)] == ["a b.py"]
+
+
+def test_deleted_definitions_names_the_headers_in_the_removed_lines():
+    from candide.core.changed_symbols import deleted_definitions
+
+    old = (
+        "import os\n\n"
+        "def gone(a):\n    return a\n\n"
+        "class Old:\n    pass\n"
+        "int Foo::bar(int x) const {\n  return x;\n}\n"
+        "    if (x) {\n"
+    )
+    hunk = Hunk("a.py", 0, 0, 2, 9)
+    assert deleted_definitions(old, hunk) == ["gone", "Old", "bar"]
+
+
+def test_deleted_definitions_ignores_lines_outside_the_hunk():
+    from candide.core.changed_symbols import deleted_definitions
+
+    old = "def kept():\n    pass\ndef gone():\n    pass\n"
+    assert deleted_definitions(old, Hunk("a.py", 2, 0, 2, 2)) == ["gone"]
+    assert deleted_definitions(None, Hunk("a.py", 2, 0, 2, 2)) == []

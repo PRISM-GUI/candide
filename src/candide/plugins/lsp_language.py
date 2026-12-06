@@ -161,6 +161,16 @@ class LspLanguage:
             session.stop()
         self._format_pool.shutdown()
 
+    def wait_ready(self, timeout: float) -> bool:
+        """The server is connected, waiting up to `timeout` s for it; False without a session."""
+        session = self._session
+        return session is not None and session.wait_connected(timeout)
+
+    @property
+    def indexing(self) -> bool:
+        session = self._session
+        return session is not None and session.indexing
+
     def definition(self, loc: Location) -> list[Location]:
         return self._session.definition(loc) if self._session is not None else []
 
