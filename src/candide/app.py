@@ -277,6 +277,7 @@ class _Window(prism.Model):
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
         self._jumps = navigation.History()
         core.set_poster(self._post)
+        core.on_ui_thread = lambda: threading.get_ident() == self._logic_thread
         self._register_commands()
         core.current_line = self._caret_line
         self._kernel = None

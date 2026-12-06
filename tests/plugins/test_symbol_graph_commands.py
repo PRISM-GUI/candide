@@ -43,6 +43,8 @@ class FakeProvider:
         self.symbols = list(symbols)
         self.error = error
         self.asked = 0
+        self.caller_asks = 0
+        self.hang = False
         self.ready = True
         self.indexing = False
 
@@ -55,6 +57,10 @@ class FakeProvider:
 
     def incoming_calls_async(self, loc):
         self.asked += 1
+        self.caller_asks += 1
+        self.seen = getattr(self, "seen", []) + [loc]
+        if self.hang:
+            return concurrent.futures.Future()
         return done(self.calls, self.error)
 
     outgoing_calls_async = incoming_calls_async
@@ -340,3 +346,86 @@ def test_changed_symbols_skips_files_without_a_server(tmp_path):
     (tmp_path / "notes.txt").write_text("hello\n")
     core = make(tmp_path, FakeProvider(), Git(tmp_path))
     assert core.commands.run("graph.changed_symbols")["items"] == []
+
+
+def test_an_answer_given_while_indexing_is_partial_and_not_cached_as_complete(project):
+    provider = FakeProvider(calls=[Call(hierarchy_item("g", "a.py", 3), ())])
+    provider.indexing = True
+    core = make(project, provider)
+    assert run(core, "graph.callers")["partial"] is True
+    provider.indexing = False
+    again = run(core, "graph.callers")
+    assert (provider.asked, again["partial"]) == (2, False)
+    run(core, "graph.callers")
+    assert provider.asked == 2
+
+
+def test_called_on_the_ui_thread_it_does_not_wait_for_itself(project):
+    core = make(project, FakeProvider())
+    core.set_poster(lambda call: None)
+    core.on_ui_thread = lambda: True
+    assert run(core, "graph.callers")["status"] == "ok"
+
+
+def test_a_timed_out_open_closes_the_document_when_it_finally_runs(project, monkeypatch):
+    monkeypatch.setattr(symbol_graph, "WAIT_SECONDS", 0.05)
+    core = make(project, FakeProvider())
+    queued = []
+    core.set_poster(queued.append)
+    core.on_ui_thread = lambda: False
+    assert run(core, "graph.callers")["status"] == "unavailable"
+    for call in queued:
+        call()
+    assert core.documents.get("a.py") is None
+
+
+def test_a_negative_or_huge_limit_is_clamped(project):
+    calls = [Call(hierarchy_item(f"c{i}", "a.py", i), ()) for i in range(3)]
+    core = make(project, FakeProvider(calls=calls))
+    negative = run(core, "graph.callers", limit=-1)
+    assert (negative["items"], negative["total"]) == ([], 3)
+    assert len(run(core, "graph.callers", limit=10**9)["items"]) == 3
+
+
+def test_a_path_with_dots_is_normalised_against_the_root(project):
+    (project / "src").mkdir()
+    provider = FakeProvider()
+    core = make(project, provider)
+    run(core, "graph.callers", path="src/../a.py")
+    assert [loc.path for loc in provider.seen] == ["a.py"]
+
+
+def test_a_negative_position_is_no_symbol(project):
+    core = make(project, FakeProvider())
+    result = run(core, "graph.callers", line=-1)
+    assert (result["status"], result["reason"]) == ("unavailable", "no symbol at a.py:-1:4")
+
+
+def test_an_unexpected_server_error_is_unavailable_with_a_reason(project):
+    class Broken(FakeProvider):
+        def definition_async(self, loc):
+            raise RuntimeError("server blew up")
+
+    result = run(make(project, Broken()), "graph.callers")
+    assert (result["status"], result["reason"]) == ("unavailable", "server blew up")
+
+
+def test_a_server_that_never_answers_gives_a_readable_timeout(project, monkeypatch):
+    monkeypatch.setattr(symbol_graph, "WAIT_SECONDS", 0.05)
+    provider = FakeProvider()
+    provider.hang = True
+    result = run(make(project, provider), "graph.callers")
+    assert result["reason"] == "the language server did not answer in 0.05 s"
+
+
+def test_changed_symbols_asks_for_callers_only_of_the_listed_items(tmp_path):
+    repo(tmp_path, "def f():\n    pass\n\ndef h():\n    pass\n")
+    (tmp_path / "a.py").write_text("def f():\n    return 1\n\ndef h():\n    return 2\n")
+    symbols = [
+        Symbol("f", "function", Location("a.py", span(0, character=4)), extent=span(0, 1)),
+        Symbol("h", "function", Location("a.py", span(3, character=4)), extent=span(3, 4)),
+    ]
+    provider = FakeProvider(symbols=symbols)
+    core = make(tmp_path, provider, Git(tmp_path))
+    core.commands.run("graph.changed_symbols", limit=1)
+    assert provider.caller_asks == 1

@@ -634,6 +634,7 @@ class LspSession:
             return
         self._generation += 1
         self._capabilities = None
+        self._indexing = False
         client = _Client(self, self._generation)
         self._connecting = client
         task = asyncio.ensure_future(self._connect(client))

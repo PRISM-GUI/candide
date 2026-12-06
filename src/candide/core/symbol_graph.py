@@ -1,4 +1,5 @@
 import concurrent.futures
+import dataclasses
 import pathlib
 import threading
 from dataclasses import dataclass
@@ -91,11 +92,13 @@ class SymbolGraph:
         root: pathlib.Path,
         build_dirs: Callable[[], list[pathlib.Path]],
         stamp: Callable[[str], object],
+        indexing: Callable[[Location], bool] = lambda loc: False,
     ):
         self._code = code
         self._root = root.resolve()
         self._build_dirs = build_dirs
         self._stamp = stamp
+        self._indexing = indexing
         self._lock = threading.Lock()
         self._clock = 0
         self._changed_at: dict[str, int] = {}
@@ -142,15 +145,21 @@ class SymbolGraph:
             return _settle(result, cached)
         with self._lock:
             started = self._clock
+        was_indexing = self._indexing(loc)
         request = _REQUEST[relation](self._code, loc)
         request.add_done_callback(
-            lambda done: self._completed(key, loc, relation, started, retry, result, done)
+            lambda done: self._completed(
+                key, loc, relation, (started, was_indexing), retry, result, done
+            )
         )
 
-    def _completed(self, key, loc, relation, started, retry, result, done) -> None:
+    def _completed(self, key, loc, relation, begun, retry, result, done) -> None:
+        started, was_indexing = begun
         try:
             raw = done.result()
             answer = self._answer(loc, relation, raw)
+            partial = was_indexing or self._indexing(loc)
+            answer = dataclasses.replace(answer, partial=partial)
             stamps = {p: self._stamp(p) for p in _paths(loc, answer)}
             outcome = self._store(key, loc, answer, stamps, started)
         except Exception as error:
@@ -168,7 +177,8 @@ class SymbolGraph:
             changed = {p for p in stamps if self._changed_at.get(p, 0) > started}
             if loc.path in changed:
                 return _CENTRE_CHANGED
-            if not changed:
+            # a partial answer (the server was still indexing) is returned but never cached
+            if not changed and not answer.partial:
                 self._cache[key] = (answer, stamps)
             return None
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import pathlib
+import threading
 import time
 from collections.abc import Callable
 
@@ -18,6 +19,7 @@ from candide.plugins.git import Git, inside_repository
 from candide.core.trust import Trust
 
 WAIT_SECONDS = 20.0
+MAX_LIMIT = 1000
 _POSITION_NOTE = "line and character are 0-based, as in the language server protocol."
 
 
@@ -43,6 +45,16 @@ def _failed(reason: str, limit: int, relation: str = "") -> dict:
     return answer_to_dict(Answer("unavailable", reason), limit, relation)
 
 
+def _reason(error: Exception) -> str:
+    if isinstance(error, (TimeoutError, concurrent.futures.TimeoutError)):
+        return f"the language server did not answer in {WAIT_SECONDS:g} s"
+    return str(error) or type(error).__name__
+
+
+def _clamped(limit: int) -> int:
+    return min(max(limit, 0), MAX_LIMIT)
+
+
 def _timer(seconds: float) -> Callable[[], float]:
     end = time.monotonic() + seconds
     return lambda: max(0.0, end - time.monotonic())
@@ -53,12 +65,15 @@ class SymbolGraphPlugin:
         self._core = core
         self._git = git
         self._root = core.workspace.root
-        self._ours: dict[str, int] = {}  # documents this plugin opened, with their users
+        self._holds: dict[str, int] = {}  # documents a command uses, with the number of users
+        self._opened: set[str] = set()  # the ones this plugin opened, so it closes them
+        self._holds_lock = threading.Lock()
         self.graph = SymbolGraph(
             core.code_model,
             self._root,
             lambda: build_dirs(core),
             lambda path: file_stamp(core, path),
+            lambda loc: self._indexing(loc.path),
         )
         self._unsubscribers = [
             core.workspace.observe(self._files_changed),
@@ -87,7 +102,7 @@ class SymbolGraphPlugin:
         command.__doc__ = (
             f"The {relation} of the symbol at a position, as plain data: status "
             '("ok" or "unavailable" with a reason), partial (the server is still indexing), '
-            f"total, and up to `limit` items. {_POSITION_NOTE} A position on a use of a symbol "
+            f"total, and up to `limit` items (clamped to 0..{MAX_LIMIT}). {_POSITION_NOTE} A position on a use of a symbol "
             "resolves to its definition first."
         )
         return command
@@ -97,15 +112,17 @@ class SymbolGraphPlugin:
         `ref` "" is the work tree against HEAD, otherwise that commit; a deleted definition has
         "deleted": true and no callers."""
         left = _timer(WAIT_SECONDS)
+        limit = _clamped(limit)
         try:
             if self._git is None:
                 raise Unavailable("no git repository")
             return self._changed(ref, limit, left)
-        except (Unavailable, ValueError, OSError, TimeoutError, concurrent.futures.TimeoutError) as error:
-            return {**_failed(str(error) or type(error).__name__, limit), "total": 0}
+        except Exception as error:
+            return {**_failed(_reason(error), limit), "total": 0}
 
     def _related(self, relation: str, path: str, line: int, character: int, limit: int) -> dict:
         left = _timer(WAIT_SECONDS)
+        limit = _clamped(limit)
         key = self._key(path)
         try:
             with contextlib.ExitStack() as stack:
@@ -113,13 +130,13 @@ class SymbolGraphPlugin:
                 centre = self._centre(key, line, character, left)
                 self._use(stack, centre.path, left)
                 answer = self.graph.related_async(centre, relation).result(left())
-                partial = self._indexing(centre.path)
-        except (Unavailable, ValueError, OSError, TimeoutError, concurrent.futures.TimeoutError) as error:
-            return _failed(str(error) or type(error).__name__, limit, relation)
-        found = answer_to_dict(answer, limit, relation=relation)
-        return {**found, "partial": found["partial"] or partial}
+        except Exception as error:
+            return _failed(_reason(error), limit, relation)
+        return answer_to_dict(answer, limit, relation=relation)
 
     def _centre(self, key: str, line: int, character: int, left) -> Location:
+        if line < 0 or character < 0:
+            raise Unavailable(f"no symbol at {key}:{line}:{character}")
         at = Position(line, character)
         found = self._core.code_model.definition_async(Location(key, Range(at, at))).result(left())
         if not found:
@@ -135,14 +152,14 @@ class SymbolGraphPlugin:
             symbols_of,
             lambda hunk: deleted_definitions(self._git.text_at(base, hunk.path), hunk),
         )
-        items = [self._changed_item(change, limit, left) for change in changes]
+        items = [self._changed_item(change, limit, left) for change in changes[:limit]]
         partial = any(self._indexing(change.path) for change in changes)
         return {
             "status": "ok",
             "reason": "",
             "partial": partial,
-            "total": len(items),
-            "items": items[:limit],
+            "total": len(changes),
+            "items": items,
         }
 
     def _symbols_of(self, path: str, left) -> list:
@@ -173,15 +190,15 @@ class SymbolGraphPlugin:
             with contextlib.ExitStack() as stack:
                 self._use(stack, centre.path, left)
                 answer = self.graph.related_async(centre, "callers").result(left())
-        except (Unavailable, ValueError, OSError, TimeoutError, concurrent.futures.TimeoutError) as error:
-            return _failed(str(error) or type(error).__name__, limit, "callers")
+        except Exception as error:
+            return _failed(_reason(error), limit, "callers")
         return answer_to_dict(answer, limit, relation="callers")
 
     def _key(self, path: str) -> str:
-        candidate = pathlib.Path(path)
-        if candidate.is_absolute() and candidate.resolve().is_relative_to(self._root):
-            return candidate.resolve().relative_to(self._root).as_posix()
-        return path
+        resolved = (self._root / path).resolve()
+        if resolved.is_relative_to(self._root):
+            return resolved.relative_to(self._root).as_posix()
+        return resolved.as_posix()
 
     def _provider(self, path: str):
         language = self._core.languages.for_path(path)
@@ -196,30 +213,37 @@ class SymbolGraphPlugin:
         provider = self._provider(path)
         if provider is None:
             raise Unavailable(f"no language server for {path}")
-        self._on_ui(lambda: self._acquire(path), left())
         stack.callback(self._core.post, lambda: self._release(path))
+        self._on_ui(lambda: self._acquire(path), left())
         wait = getattr(provider, "wait_ready", None)
         if wait is not None and not wait(left()):
             raise Unavailable(f"the language server did not start in {WAIT_SECONDS:g} s")
 
     def _acquire(self, path: str) -> None:
-        if path in self._ours:
-            self._ours[path] += 1
-        elif self._core.documents.get(path) is None:
-            self._core.documents.open(path)
-            self._ours[path] = 1
+        with self._holds_lock:
+            self._holds[path] = self._holds.get(path, 0) + 1
+            if self._core.documents.get(path) is None:
+                self._core.documents.open(path)
+                self._opened.add(path)
 
     def _release(self, path: str) -> None:
         # simplify: a file the user opens while a command holds it is closed under them with it
-        if path not in self._ours:
-            return
-        self._ours[path] -= 1
-        if self._ours[path] == 0:
-            del self._ours[path]
-            self._core.documents.close(path)
+        with self._holds_lock:
+            if path not in self._holds:
+                return
+            self._holds[path] -= 1
+            if self._holds[path] > 0:
+                return
+            del self._holds[path]
+            if path in self._opened:
+                self._opened.discard(path)
+                self._core.documents.close(path)
 
     def _on_ui(self, call: Callable[[], None], timeout: float) -> None:
         """Documents change on the UI thread only; a command runs on the MCP server's thread."""
+        if self._core.on_ui_thread():
+            call()  # posting from the thread that runs the posts would wait for itself
+            return
         finished: concurrent.futures.Future = concurrent.futures.Future()
 
         def run() -> None:

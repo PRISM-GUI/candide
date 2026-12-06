@@ -139,3 +139,14 @@ def test_deleted_definitions_ignores_lines_outside_the_hunk():
     old = "def kept():\n    pass\ndef gone():\n    pass\n"
     assert deleted_definitions(old, Hunk("a.py", 2, 0, 2, 2)) == ["gone"]
     assert deleted_definitions(None, Hunk("a.py", 2, 0, 2, 2)) == []
+
+
+def test_a_hostile_long_line_is_processed_quickly():
+    import time
+
+    from candide.core.changed_symbols import deleted_definitions
+
+    for line in ("a " * 25000 + "(", "a " * 25000 + "(" + ")" * 100, "(" * 50000):
+        started = time.monotonic()
+        assert deleted_definitions(line + "\n", Hunk("a.py", 0, 0, 0, 1)) == []
+        assert time.monotonic() - started < 0.5

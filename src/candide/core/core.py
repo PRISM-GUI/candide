@@ -59,6 +59,8 @@ class Core:
         self.debugger = Debugger()
         # The window's: (path, 0-based line) of the caret in the shown file, None without one.
         self.current_line: Callable[[], tuple[str, int] | None] = lambda: None
+        # The window's: whether the calling thread is the one that runs posted calls (always, without one).
+        self.on_ui_thread: Callable[[], bool] = lambda: True
         self._poster: Callable[[Callable[[], None]], None] | None = None
         commands.command("facts.query")(self._facts_query)
 

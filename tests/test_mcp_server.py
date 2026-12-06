@@ -195,3 +195,22 @@ def _done(value):
     future = concurrent.futures.Future()
     future.set_result(value)
     return future
+
+
+def test_a_slow_command_does_not_block_another_call(tmp_path):
+    import threading
+
+    core = _core(tmp_path)
+    release = threading.Event()
+    core.commands.command("demo.slow")(lambda: release.wait(10) and "slow")
+    core.commands.command("demo.add")(lambda a: a + 1)
+    url, token = start_mcp(core)
+    try:
+        slow = threading.Thread(target=_call, args=(url, token, "demo.slow", {}))
+        slow.start()
+        assert _text(_call(url, token, "demo.add", {"a": 1})) == "2"
+    finally:
+        release.set()
+        slow.join()
+        stop_mcp(url)
+        core.facts.close()

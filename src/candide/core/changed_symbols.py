@@ -163,9 +163,29 @@ def _inside(inner: Symbol, outer: Symbol) -> bool:
 
 
 _KEYWORD_HEADER = re.compile(r"^\s*(?:async\s+def|def|class|struct|enum|interface|fn|function)\s+(\w+)")
-_BRACE_FUNCTION = re.compile(
-    r"^\s*(?=\S)(?!(?:if|for|while|switch|catch|return|else|do)\b)[\w:<>,~*&\s]+?\b(\w+)\s*\(.*\)[\w\s]*\{?\s*$"
-)
+_CONTROL = frozenset({"if", "for", "while", "switch", "catch", "return", "else", "do"})
+_TYPE_TOKEN = re.compile(r"[\w:<>,~*&]+")
+_QUALIFIED_END = re.compile(r"\)[\w\s]*\{?$")
+_MAX_LINE = 500
+
+
+def _c_function_name(line: str) -> str | None:
+    """`type name(...) [qualifiers] [{` without a semicolon: the name; plain str ops and
+    single-class patterns, so a hostile line cannot backtrack (and a long one is skipped)."""
+    if len(line) > _MAX_LINE:
+        return None
+    head, paren, _ = line.strip().partition("(")
+    tokens = head.split()
+    if not paren or not tokens or tokens[0] in _CONTROL:
+        return None
+    if not all(_TYPE_TOKEN.fullmatch(token) for token in tokens):
+        return None
+    if len(tokens) < 2 and "::" not in tokens[0]:
+        return None
+    if not _QUALIFIED_END.search(line.strip()):
+        return None
+    name = re.search(r"\w+$", tokens[-1])
+    return name.group(0) if name else None
 
 
 def deleted_definitions(old_text: str | None, hunk: Hunk) -> list[str]:
@@ -176,5 +196,10 @@ def deleted_definitions(old_text: str | None, hunk: Hunk) -> list[str]:
     server for the old text's symbols.
     """
     removed = (old_text or "").splitlines()[hunk.old_start : hunk.old_start + hunk.old_count]
-    matches = (_KEYWORD_HEADER.match(line) or _BRACE_FUNCTION.match(line) for line in removed)
-    return [match.group(1) for match in matches if match]
+    names = (_keyword_name(line) or _c_function_name(line) for line in removed)
+    return [name for name in names if name]
+
+
+def _keyword_name(line: str) -> str | None:
+    match = _KEYWORD_HEADER.match(line) if len(line) <= _MAX_LINE else None
+    return match.group(1) if match else None
