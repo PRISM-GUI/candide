@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from candide.core.code_model import Unavailable
 from candide.core.commands import Commands
 from candide.core.trust import Trust
 from candide.plugins.git import Git, activate
@@ -457,3 +458,48 @@ def test_changed_ranges_before_the_first_commit(tmp_path):
         ("loose.py", 1),
         ("staged.py", 2),
     ]
+
+
+def test_changed_ranges_of_an_unknown_ref_raises_instead_of_saying_nothing(tmp_path):
+    root = tmp_path / "r"
+    _repo(root, ("a.py", "one\n"))
+    with pytest.raises(Unavailable):
+        Git(root).changed_ranges("nosuchref")
+
+
+def test_changed_ranges_when_git_times_out_raises(tmp_path, monkeypatch):
+    root = tmp_path / "r"
+    _repo(root, ("a.py", "one\n"))
+    git = Git(root)
+    monkeypatch.setattr(git, "_run", lambda argv, timeout=0: (-1, "", "timed out"))
+    with pytest.raises(Unavailable, match="timed out"):
+        git.changed_ranges()
+
+
+def test_a_file_named_head_does_not_hide_the_changes(tmp_path):
+    root = tmp_path / "r"
+    _repo(root, ("HEAD", "one\n"), ("a.py", "one\n"))
+    (root / "a.py").write_text("two\n")
+    assert [h.path for h in _hunks(root)] == ["a.py"]
+
+
+def test_a_revision_range_is_refused_with_a_reason(tmp_path):
+    root = tmp_path / "r"
+    _repo(root, ("a.py", "one\n"))
+    with pytest.raises(ValueError, match="range"):
+        Git(root).changed_ranges("HEAD~1..HEAD")
+
+
+def test_an_untracked_symlink_is_not_read(tmp_path):
+    root = tmp_path / "r"
+    _repo(root, ("a.py", "one\n"))
+    (tmp_path / "secret.py").write_text("x\ny\n")
+    (root / "link.py").symlink_to(tmp_path / "secret.py")
+    assert [h.path for h in _hunks(root)] == []
+
+
+def test_an_untracked_file_over_two_megabytes_is_not_read(tmp_path):
+    root = tmp_path / "r"
+    _repo(root, ("a.py", "one\n"))
+    (root / "big.py").write_text("x\n" * 1_100_000)
+    assert [h.path for h in _hunks(root)] == []

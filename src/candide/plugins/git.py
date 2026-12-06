@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 from candide.core.changed_symbols import Hunk, parse_hunks
+from candide.core.code_model import Unavailable
 from candide.core.trust import Trust
 from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
 
@@ -17,6 +18,7 @@ _LOG_FORMAT = "%H%x1f%an%x1f%at%x1f%s"
 # (.gitattributes + filter.*.clean) still run; a workspace-trust prompt is the complete answer.
 _SAFE = ("-c", "core.fsmonitor=false", "-c", "core.quotePath=false")
 _NO_PROGRAMS = ("--no-ext-diff", "--no-textconv")
+_MAX_WHOLE_FILE = 2_000_000
 _DIFF_ARGS = (*_NO_PROGRAMS, "-U0", "--no-color", "--relative")
 
 
@@ -86,11 +88,13 @@ class Git:
         """The changed blocks of the work tree against HEAD, new files whole, or of the commit `ref`."""
         if ref.startswith("-"):
             raise ValueError(f"not a revision: {ref!r}")
+        if ".." in ref:
+            raise ValueError(f"a revision range is not supported, give one commit: {ref!r}")
         if ref:
             return self._hunks(
-                ["git", "show", *_DIFF_ARGS, "--format=", "--end-of-options", ref]
+                ["git", "show", *_DIFF_ARGS, "--format=", "--end-of-options", ref, "--"]
             )
-        tracked = self._hunks(["git", "diff", *_DIFF_ARGS, self._base()])
+        tracked = self._hunks(["git", "diff", *_DIFF_ARGS, self._base(), "--"])
         return tracked + [
             hunk for path in self._untracked() if (hunk := self._whole_file(path))
         ]
@@ -175,8 +179,10 @@ class Git:
         return out.strip()
 
     def _hunks(self, argv: list[str]) -> list[Hunk]:
-        code, out, _ = self._run(argv)
-        return parse_hunks(out) if code == 0 else []
+        code, out, err = self._run(argv)
+        if code != 0:
+            raise Unavailable(err.strip() or "git failed")
+        return parse_hunks(out)
 
     def _untracked(self) -> list[str]:
         _, out, _ = self._run(
@@ -185,8 +191,11 @@ class Git:
         return [path for path in out.split("\0") if path]
 
     def _whole_file(self, path: str) -> Hunk | None:
+        file = self.root / path
         try:
-            lines = len((self.root / path).read_text(encoding="utf-8").splitlines())
+            if file.is_symlink() or file.stat().st_size > _MAX_WHOLE_FILE:
+                return None
+            lines = len(file.read_text(encoding="utf-8").splitlines())
         except (OSError, UnicodeDecodeError):
             return None
         return Hunk(path, 0, lines, 0, 0) if lines else None
