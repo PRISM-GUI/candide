@@ -80,6 +80,15 @@ def inline_notes(
     return [(line, text) for line, text in notes if text]
 
 
+def with_exception(notes: list[tuple[int, str]], line: int, text: str) -> list[tuple[int, str]]:
+    """The notes with the exception shown on `line`: after the values there, or alone."""
+    if not text:
+        return notes
+    if any(each == line for each, _note in notes):
+        return [(each, f"{note}  {text}" if each == line else note) for each, note in notes]
+    return sorted([*notes, (line, text)])
+
+
 def _note(names, values: dict[str, str]) -> str:
     shown = [f"{name} = {_shorten(values[name], _VALUE_CHARS)}" for name in dict.fromkeys(names) if name in values and name not in _NO_NOTE]
     return _shorten(", ".join(shown), _NOTE_CHARS)

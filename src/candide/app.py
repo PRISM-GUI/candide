@@ -36,13 +36,20 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.core.debugger import Frame, ThreadInfo
-from candide.ui.debug_panel import CallStackSource, VariablesSource, WatchesSource, open_thread
+from candide.ui.debug_panel import (
+    CallStackSource,
+    ExceptionFiltersSource,
+    VariablesSource,
+    WatchesSource,
+    open_thread,
+)
 from candide.ui.debug_values import (
     ValueHover,
     function_start,
     inline_notes,
     name_at,
     read_locals,
+    with_exception,
 )
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.files import FileTree, menu_items
@@ -107,6 +114,8 @@ _DEBUG_COMMANDS = (
     "debug.step_into",
     "debug.step_out",
     "debug.pause",
+    "debug.restart",
+    "debug.run_to_cursor",
 )
 
 
@@ -303,6 +312,7 @@ class _Window(prism.Model):
         self._breakpoint_at: tuple[str, int, str] | None = None  # what the breakpoint prompt sets
         self._paused_path: str | None = None
         self._shown_frame = None  # the frame the editor and the Debug panel show
+        self._inline_frame = None  # the frame whose values were asked for, to ask once
         self._values = ValueHover(core.debugger, self._post)
         self.inline_notes: dict[str, list[tuple[int, str]]] = {}
         self._debug_history = History()
@@ -341,6 +351,10 @@ class _Window(prism.Model):
         self.debug_stack_source.on_loaded = self._thread_loaded
         self.debug_vars_source.changed = self.debug_vars.refresh
         self.debug_watches_source.changed = self.debug_watches.refresh
+        self.debug_exceptions_source.changed = self.debug_exceptions.refresh
+        self._unsubscribers.append(
+            core.exception_filters.observe(lambda: self._post(self._exception_filters_changed))
+        )
         self._unsubscribers.append(
             core.debugger.observe_watches(lambda: self._post(self._refresh_watches))
         )
@@ -1020,6 +1034,7 @@ class _Window(prism.Model):
                         vb.tree(self.debug_watches, detail=False),
                         vb.widget(self.watch_input),
                         vb.context_menu(self.watches_menu),
+                        vb.tree(self.debug_exceptions, detail=False),
                     )
                 ),
             )
@@ -1192,6 +1207,8 @@ class _Window(prism.Model):
             "Step Into": "debug.step_into",
             "Step Out": "debug.step_out",
             "Pause": "debug.pause",
+            "Restart": "debug.restart",
+            "Run to Cursor": "debug.run_to_cursor",
             "Stop": "window.stop",
         }
         if label in commands:
@@ -1285,6 +1302,12 @@ class _Window(prism.Model):
             lambda done: self._post(retry) if done.exception() is None else None
         )
 
+    def _exception_filters_changed(self) -> None:
+        source = self.debug_exceptions_source
+        source.changed()
+        if source.root_count():
+            self.debug_exceptions.expand(source.root_at(0))
+
     def _apply_debug(self, state) -> None:
         same_stop = state.status == "paused" and state.stop == self._shown_stop
         chosen = self._marked if same_stop else None
@@ -1371,6 +1394,18 @@ class _Window(prism.Model):
                 document.set_paused_line(frame.line)
                 self._paused_path = frame.path
         self._refresh_frame_values(frame)
+        self._show_exception()
+
+    def _show_exception(self) -> None:
+        if self._paused_path is not None:
+            self._set_notes(self._paused_path, self._with_exception([]))
+
+    def _with_exception(self, notes: list[tuple[int, str]]) -> list[tuple[int, str]]:
+        """The notes, and the exception when the frame shown is the one it was raised in. A note
+        has no tone: the exception reads as any other value after the line."""
+        state, frame = self.core.debugger.state, self._shown_frame
+        raised_in = frame is not None and state.frames and frame.id == state.frames[0].id
+        return with_exception(notes, frame.line, state.exception) if raised_in else notes
 
     def _refresh_frame_values(self, frame) -> None:
         """What depends on the frame's variables, read again: a console line may have changed them."""
@@ -1386,6 +1421,7 @@ class _Window(prism.Model):
             self._set_notes(self._paused_path, [])
         self._paused_path = None
         self._shown_frame = None
+        self._inline_frame = None
         self._values.clear()
 
     def _set_notes(self, path: str, notes: list[tuple[int, str]]) -> None:
@@ -1398,6 +1434,7 @@ class _Window(prism.Model):
     def _show_inline(self, frame) -> None:
         if not self.core.debugger.inline_values or self._paused_path != frame.path:
             return
+        self._inline_frame = frame
         stop = self._shown_stop
         read_locals(self.core.debugger, frame.id).add_done_callback(
             lambda done: self._post(lambda: self._inline_read(frame, stop, done))
@@ -1414,7 +1451,7 @@ class _Window(prism.Model):
         values = done.result()
         self._set_notes(
             self._paused_path,
-            inline_notes(lines, first, last, values, document.language == "python"),
+            self._with_exception(inline_notes(lines, first, last, values, document.language == "python")),
         )
 
     def _sync_inline(self) -> None:
@@ -1423,8 +1460,9 @@ class _Window(prism.Model):
         if frame is None or self._paused_path is None:
             return
         if not self.core.debugger.inline_values:
-            self._set_notes(self._paused_path, [])
-        elif not self.inline_notes.get(self._paused_path):
+            self._inline_frame = None
+            self._set_notes(self._paused_path, self._with_exception([]))
+        elif self._inline_frame is not frame:
             self._show_inline(frame)
 
     def _targets_menu_items(self) -> list[str] | None:
@@ -2420,7 +2458,9 @@ _DEBUG_MENU = [
     {"text": "Step Over", "shortcut": "F8"},
     {"text": "Step Into", "shortcut": "F7"},
     {"text": "Step Out", "shortcut": "Shift+F8"},
+    {"text": "Run to Cursor"},
     {"text": "Pause"},
+    {"text": "Restart"},
     {"text": "Stop"},
     {"text": "Toggle Breakpoint", "shortcut": "Ctrl+F8"},
     {"text": "Edit Breakpoint\u2026"},
@@ -2468,6 +2508,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     stack = CallStackSource(core.debugger, core.post, lambda: None)
     variables = VariablesSource(core.debugger, core.post, lambda: None)
     watches = WatchesSource(core.debugger, core.post, lambda: None)
+    exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
     options, targets, tests, changes, wraps = (
         OptionsTable(),
         Items(),
@@ -2505,6 +2546,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_vars = prism.tree_field(variables)
         debug_watches_source = watches
         debug_watches = prism.tree_field(watches)
+        debug_exceptions_source = exceptions
+        debug_exceptions = prism.tree_field(exceptions)
         watch_input = prism.text_field("", placeholder="Add watch")
         watches_menu = prism.context_menu(["Add watch", "Remove watch", "Remove all watches"])
         debug_console_lines = prism.list_field(toned=True)

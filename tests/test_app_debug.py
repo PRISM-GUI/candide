@@ -1702,3 +1702,106 @@ def test_stepping_after_picking_a_thread_that_runs_acts_on_the_stopped_one(long_
             assert [r["arguments"] for r in log() if r["command"] == "next"] == [{"threadId": 1}]
     finally:
         window.close()
+
+
+def _filters_of(window):
+    source = window.debug_exceptions_source
+    return [
+        (source.label(row), source.checked(row))
+        for section in (source.root_at(each) for each in range(source.root_count()))
+        for row in (source.child_at(section, each) for each in range(source.child_count(section)))
+    ]
+
+
+def test_the_debug_panel_lists_the_adapters_exception_filters_and_ticking_one_sends_it(long_project, monkeypatch, log):
+    monkeypatch.setenv("FAKE_DAP_FILTERS", "raised:Raised Exceptions:0,uncaught:Uncaught Exceptions:1")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            assert _filters_of(window) == []
+
+            window._debug_file()
+            _paused(window, app)
+
+            app.wait_until(lambda: _filters_of(window) == [("Raised Exceptions", False), ("Uncaught Exceptions", True)], 5)
+            window.debug_exceptions_source.set_checked(window.debug_exceptions_source.child_at(0, 0), True)
+            app.wait_until(
+                lambda: [r["arguments"]["filters"] for r in log() if r["command"] == "setExceptionBreakpoints"][-1:]
+                == [["raised", "uncaught"]],
+                10,
+            )
+    finally:
+        window.close()
+
+
+def test_an_adapter_without_filters_leaves_the_section_out(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            assert window.debug_exceptions_source.root_count() == 0
+    finally:
+        window.close()
+
+
+def test_an_exception_stop_shows_the_exception_in_the_status_and_on_the_paused_line_until_the_program_goes_on(
+    long_project, monkeypatch
+):
+    monkeypatch.setenv("FAKE_DAP_EXCEPTION", "1")
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsExceptionInfoRequest")
+    monkeypatch.setenv("FAKE_DAP_STAY", "1")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            app.wait_until(lambda: window.inline_notes.get("long.py"), 10)
+            assert window.status.value == "Paused at long.py:2 (exception): ValueError: boom"
+            assert [text for line, text in window.inline_notes["long.py"] if line == 1][0].endswith("ValueError: boom")
+
+            window._debug_chosen("Continue")
+
+            app.wait_until(lambda: not window.inline_notes.get("long.py"), 10)
+    finally:
+        window.close()
+
+
+def test_the_debug_menu_offers_restart_and_run_to_cursor():
+    texts = [entry["text"] for entry in app_module._DEBUG_MENU if isinstance(entry, dict)]
+
+    assert {"Restart", "Run to Cursor"} <= set(texts)
+
+
+def test_the_menu_runs_to_the_caret_line(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_RUN_TO_BREAKS", "1")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            window._documents["long.py"].set_caret(7, 0)
+            app.wait_until(lambda: window._documents["long.py"].caret == (7, 0), 5)
+
+            window._debug_chosen("Run to Cursor")
+
+            app.wait_until(lambda: window.status.value.startswith("Paused at long.py:8"), 10)
+    finally:
+        window.close()
+
+
+def test_the_menu_restarts_the_debugged_program(long_project, log):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+
+            window._debug_chosen("Restart")
+
+            app.wait_until(lambda: [r["command"] for r in log()].count("initialize") == 2, 10)
+            app.wait_until(lambda: window.core.debugger.state.status == "paused", 10)
+    finally:
+        window.close()

@@ -184,3 +184,11 @@ def test_a_failed_hover_is_asked_again_the_next_time():
 
     assert len(debugger.answers) == 2
     assert hover.text(1, 1000, "x", lambda: None) == "`x = 1` (int)"
+
+
+def test_an_exception_note_is_added_on_its_line_or_after_the_values_there():
+    from candide.ui.debug_values import with_exception
+
+    assert with_exception([(1, "x = 1")], 3, "ValueError: boom") == [(1, "x = 1"), (3, "ValueError: boom")]
+    assert with_exception([(1, "x = 1")], 1, "ValueError: boom") == [(1, "x = 1  ValueError: boom")]
+    assert with_exception([], 2, "") == []
