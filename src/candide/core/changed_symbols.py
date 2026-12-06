@@ -30,17 +30,36 @@ class Changed:
 
 
 def parse_hunks(diff_text: str) -> list[Hunk]:
-    """The hunks of `git diff -U0` output."""
+    """The hunks of `git diff -U0` output.
+
+    File headers are read only between "diff --git" and a file's first hunk, and a hunk's body
+    is skipped by its line counts (exact with -U0), so a body line like "--- x" is never a header.
+    """
     hunks: list[Hunk] = []
     path = ""
-    for line in diff_text.splitlines():
-        if line.startswith("--- "):
-            path = _strip(line[4:])
-        elif line.startswith("+++ ") and line[4:] != "/dev/null":
-            path = _strip(line[4:])
+    in_header = False
+    lines = iter(diff_text.splitlines())
+    for line in lines:
+        if line.startswith("diff --git "):
+            in_header, path = True, ""
+        elif in_header and line.startswith("--- "):
+            path = path or _strip(line[4:])
+        elif in_header and line.startswith("+++ "):
+            path = _strip(line[4:]) if line[4:] != "/dev/null" else path
         elif match := _HUNK.match(line):
-            hunks.append(_hunk(path, match))
+            in_header = False
+            hunk = _hunk(path, match)
+            hunks.append(hunk)
+            _skip_body(lines, hunk.old_count + hunk.new_count)
     return hunks
+
+
+def _skip_body(lines, count: int) -> None:
+    while count:
+        line = next(lines, None)
+        if line is None:
+            return
+        count -= not line.startswith("\\")
 
 
 def symbols_touched(
@@ -57,7 +76,7 @@ def symbols_touched(
 
 
 def _strip(name: str) -> str:
-    name = name.strip('"')
+    name = name.removesuffix("\t").strip('"')
     return name[2:] if name[:2] in ("a/", "b/") else name
 
 
@@ -99,8 +118,10 @@ def _definitions(symbols: list[Symbol]) -> list[Symbol]:
 
 
 def _span(symbol: Symbol) -> tuple[int, int]:
+    """First and last line; an LSP end at column 0 of a later line is exclusive."""
     extent = symbol.extent or symbol.location.range
-    return extent.start.line, extent.end.line
+    ends_before = extent.end.character == 0 and extent.end.line > extent.start.line
+    return extent.start.line, extent.end.line - ends_before
 
 
 def _height(symbol: Symbol) -> int:

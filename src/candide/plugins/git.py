@@ -15,7 +15,7 @@ _LOG_FORMAT = "%H%x1f%an%x1f%at%x1f%s"
 # Candide runs status and diffs by itself, on opening a folder: a .git/config that came with the
 # folder (an unpacked archive) must not run its programs through them. simplify: filter drivers
 # (.gitattributes + filter.*.clean) still run; a workspace-trust prompt is the complete answer.
-_SAFE = ("-c", "core.fsmonitor=false")
+_SAFE = ("-c", "core.fsmonitor=false", "-c", "core.quotePath=false")
 _NO_PROGRAMS = ("--no-ext-diff", "--no-textconv")
 _DIFF_ARGS = (*_NO_PROGRAMS, "-U0", "--no-color", "--relative")
 
@@ -84,9 +84,13 @@ class Git:
 
     def changed_ranges(self, ref: str = "") -> list[Hunk]:
         """The changed blocks of the work tree against HEAD, new files whole, or of the commit `ref`."""
+        if ref.startswith("-"):
+            raise ValueError(f"not a revision: {ref!r}")
         if ref:
-            return self._hunks(["git", "show", *_DIFF_ARGS, "--format=", ref])
-        tracked = self._hunks(["git", "diff", *_DIFF_ARGS, "HEAD"])
+            return self._hunks(
+                ["git", "show", *_DIFF_ARGS, "--format=", "--end-of-options", ref]
+            )
+        tracked = self._hunks(["git", "diff", *_DIFF_ARGS, self._base()])
         return tracked + [
             hunk for path in self._untracked() if (hunk := self._whole_file(path))
         ]
@@ -157,6 +161,14 @@ class Git:
         """Where the workspace sits in the repository: "" at its top, else "sub/"."""
         code, out, _ = self._run(["git", "rev-parse", "--show-prefix"])
         return out.strip() if code == 0 else ""
+
+    def _base(self) -> str:
+        """HEAD, or the empty tree before the first commit."""
+        code, _, _ = self._run(["git", "rev-parse", "--verify", "-q", "HEAD"])
+        if code == 0:
+            return "HEAD"
+        _, out, _ = self._run(["git", "hash-object", "-t", "tree", "/dev/null"])
+        return out.strip()
 
     def _hunks(self, argv: list[str]) -> list[Hunk]:
         code, out, _ = self._run(argv)

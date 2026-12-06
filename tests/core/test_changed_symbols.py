@@ -44,7 +44,7 @@ def sym(name, kind, start, end, container=""):
         kind,
         Location("m.py", where),
         container,
-        extent=Range(Position(start, 0), Position(end, 0)),
+        extent=Range(Position(start, 0), Position(end + 1, 0)),
     )
 
 
@@ -91,3 +91,29 @@ def test_a_deletion_inside_a_body_maps_to_the_enclosing_symbol():
 def test_two_hunks_in_one_symbol_collapse():
     hunks = [Hunk("m.py", 2, 1, 2, 1), Hunk("m.py", 3, 1, 3, 1)]
     assert names(touched(hunks)) == [("get", False)]
+
+
+def test_a_range_ending_at_column_zero_stops_before_that_line():
+    assert touched([Hunk("m.py", 10, 1, 10, 1)]) == []
+    assert names(touched([Hunk("m.py", 9, 1, 9, 1)])) == [("put", False)]
+
+
+def test_a_removed_line_that_looks_like_a_file_header_is_a_body_line():
+    text = (
+        "diff --git a/a.sql b/a.sql\n--- a/a.sql\n+++ b/a.sql\n"
+        "@@ -1 +0,0 @@\n--- sql comment\n@@ -4,0 +4 @@\n+++ plus\n"
+        "diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n"
+        "@@ -2 +2 @@\n-x\n+y\n"
+        "@@ -5,0 +6 @@\n+z\n"
+    )
+    assert parse_hunks(text) == [
+        Hunk("a.sql", 0, 0, 0, 1),
+        Hunk("a.sql", 3, 1, 4, 0),
+        Hunk("b.py", 1, 1, 1, 1),
+        Hunk("b.py", 5, 1, 5, 0),
+    ]
+
+
+def test_a_path_with_a_space_loses_the_trailing_tab():
+    text = "diff --git a/a b.py b/a b.py\n--- a/a b.py\t\n+++ b/a b.py\t\n@@ -1 +1 @@\n-x\n+y\n"
+    assert [h.path for h in parse_hunks(text)] == ["a b.py"]

@@ -427,3 +427,33 @@ def test_changed_ranges_of_the_first_commit(tmp_path):
     root = tmp_path / "r"
     _repo(root, ("a.py", "one\ntwo\n"))
     assert [(h.path, h.new_count) for h in _hunks(root, "HEAD")] == [("a.py", 2)]
+
+
+@pytest.mark.parametrize("ref", ["--output=injected", "-p"])
+def test_a_ref_that_looks_like_an_option_is_refused(tmp_path, ref):
+    root = tmp_path / "r"
+    _repo(root, ("a.py", "one\n"))
+    with pytest.raises(ValueError):
+        Git(root).changed_ranges(ref)
+    assert not (root / "injected").exists()
+
+
+def test_changed_ranges_names_with_a_space_and_non_ascii(tmp_path):
+    root = tmp_path / "r"
+    _repo(root, ("a b.py", "one\n"), ("é.py", "one\n"))
+    (root / "a b.py").write_text("two\n")
+    (root / "é.py").write_text("two\n")
+    assert sorted(h.path for h in _hunks(root)) == ["a b.py", "é.py"]
+
+
+def test_changed_ranges_before_the_first_commit(tmp_path):
+    root = tmp_path / "r"
+    root.mkdir()
+    _git(root, "init", "-b", "main")
+    (root / "staged.py").write_text("a\nb\n")
+    (root / "loose.py").write_text("c\n")
+    _git(root, "add", "staged.py")
+    assert sorted((h.path, h.new_count) for h in _hunks(root)) == [
+        ("loose.py", 1),
+        ("staged.py", 2),
+    ]
