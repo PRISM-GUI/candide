@@ -3,6 +3,7 @@ adapter, or an executable target once its build succeeds. One session at a time;
 output goes to the Run panel."""
 
 import pathlib
+from collections.abc import Callable
 
 from candide.core import debug_adapters
 from candide.core.core import Core
@@ -30,7 +31,7 @@ class DebugPlugin:
         self._session: DebugSession | None = None
         self._building = False  # a target's build is running, and so Stop has it to cancel
         self._stopped = False  # Stop came while a target was building: it must not start
-        self._last: tuple[Debugger, dict, pathlib.Path, str] | None = None  # what Restart starts again
+        self._again: Callable[[], str | None] | None = None  # the start the user made, for Restart
         for name, function, mutating in (
             ("debug.file", self.file, True),
             ("debug.target", self.target, True),
@@ -59,6 +60,7 @@ class DebugPlugin:
 
     def file(self, path: str) -> str | None:
         """Debug a file with its language's debug adapter, from the project's root."""
+        self._again = lambda: self.file(path)
         language = self._core.languages.for_path(path)
         if language is None or not language.debuggers:
             return f"No way to debug {kind_of(path, language)} files"
@@ -77,6 +79,7 @@ class DebugPlugin:
 
     def target(self, target: str) -> str | None:
         """Build an executable target of the active build folder, then debug it there."""
+        self._again = lambda: self.target(target)
         if "meson.model" not in {info.name for info in self._core.commands.list()}:
             return "Not a Meson project"
         model = self._core.commands.run("meson.model")
@@ -111,16 +114,16 @@ class DebugPlugin:
         session = self._live()
         return None if session is not None and session.pause() else "Nothing is debugged"
 
-    def restart(self) -> str:
+    def restart(self) -> str | None:
         """Restart the debugged program: through the adapter when it can, else by stopping the
-        session and starting the same file or target again (a target is not built again)."""
+        session and making the same start again (a target is built again). Refused while a
+        build runs."""
+        if self._building:
+            return "A build is running: not restarting"
         session = self._live()
         if session is not None and session.restart():
-            return "restarting"
-        if self._last is None:
-            return "Nothing to restart"
-        self._begin(*self._last)
-        return "restarted"
+            return None
+        return "Nothing to restart" if self._again is None else self._again()
 
     def run_to_cursor(self) -> str | None:
         """Continue the paused program until the caret's line in the shown file."""
@@ -136,6 +139,8 @@ class DebugPlugin:
         """Break on an exception kind the debug adapter offers ("raised", "uncaught"…), or stop
         breaking on it; the choice is kept for the project."""
         now = self._core.exception_filters.toggle(filter_id)
+        if now is None and self._live() is None:
+            return "No debug session is running: the adapter offers the filters"
         if now is None:
             return f"No exception filter {filter_id!r}"
         return "on" if now else "off"
@@ -271,7 +276,6 @@ class DebugPlugin:
 
     def _begin(self, adapter: Debugger, launch: dict, cwd, title: str) -> None:
         argv = debug_adapters.resolve(adapter)
-        self._last = (adapter, launch, cwd, title)
         if self._session is not None:
             self._session.stop()
         self._stop_run()

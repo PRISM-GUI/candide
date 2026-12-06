@@ -15,7 +15,8 @@ Exceptions:1": id:label:default), FAKE_DAP_EXCEPTION (the first stop is an excep
 says ValueError: boom, the stopped event's text something else), FAKE_DAP_EXCEPTION_TEXT (the
 description), FAKE_DAP_EXIT_CODE (what the program exits with), FAKE_DAP_RUN_TO_BREAKS (a continue
 stops at the next breakpoint line instead of ending the program). A `restart` stops again at the
-breakpoint."""
+breakpoint. FAKE_DAP_NO_EXITED (a continue sends `terminated` without `exited`),
+FAKE_DAP_BAD_EXCEPTION_INFO (`exceptionInfo` answers with an id and a description that are no text)."""
 
 import json
 import os
@@ -190,11 +191,15 @@ class Adapter:
 
     def on_exceptionInfo(self, request):
         description = os.environ.get("FAKE_DAP_EXCEPTION_TEXT", "boom")
+        if os.environ.get("FAKE_DAP_BAD_EXCEPTION_INFO"):
+            respond(request, {"exceptionId": 7, "description": ["a"]})
+            return
         respond(request, {"exceptionId": "ValueError", "description": description, "breakMode": "always"})
 
     def on_restart(self, request):
         respond(request)
-        self.stop("breakpoint")
+        if not os.environ.get("FAKE_DAP_HOLD"):
+            self.stop("breakpoint")
 
     def stop(self, reason):
         self.stops += 1
@@ -273,7 +278,8 @@ class Adapter:
             self.line = ahead[0]
             self.stop("breakpoint")
             return
-        event("exited", {"exitCode": int(os.environ.get("FAKE_DAP_EXIT_CODE", "0"))})
+        if not os.environ.get("FAKE_DAP_NO_EXITED"):
+            event("exited", {"exitCode": int(os.environ.get("FAKE_DAP_EXIT_CODE", "0"))})
         event("terminated")
 
     def step(self, request):

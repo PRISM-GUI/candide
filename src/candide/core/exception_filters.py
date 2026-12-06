@@ -15,7 +15,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _MAX_FILE_BYTES = 100_000
 _MAX_CHOICES = 100
-_MAX_ID = 200
+MAX_ID = 200
 
 
 @dataclass(frozen=True)
@@ -99,7 +99,7 @@ def read_saved(file: pathlib.Path) -> dict[str, bool]:
     if not isinstance(data, dict):
         return {}
     first = list(data.items())[:_MAX_CHOICES]
-    return {key: value for key, value in first if len(key) <= _MAX_ID and type(value) is bool}
+    return {key: value for key, value in first if len(key) <= MAX_ID and type(value) is bool}
 
 
 def write_saved(file: pathlib.Path, data: dict[str, bool]) -> None:

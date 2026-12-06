@@ -889,3 +889,165 @@ def test_a_program_that_exits_with_zero_is_no_failure(rig):
     r.wait_status("ended")
 
     assert r.last().failed is False
+
+
+RESTARTABLE = {"FAKE_DAP_CAPS": "supportsRestartRequest"}
+
+
+def test_a_refused_restart_leaves_the_session_paused_where_it_was(rig):
+    r = rig(env={**RESTARTABLE, "FAKE_DAP_REFUSE": "restart"})
+    r.session.start()
+    r.wait_status("paused")
+    frames = r.last().frames
+
+    r.session.restart()
+
+    wait_for(lambda: "Restart failed" in r.last().text)
+    assert (r.last().status, r.last().frames) == ("paused", frames)
+    assert r.session.step_over() is True
+
+
+def test_the_stop_is_shown_even_when_dropping_the_temporary_breakpoint_fails(rig, monkeypatch):
+    r = rig(env={"FAKE_DAP_RUN_TO_BREAKS": "1"})
+    r.session.start()
+    r.wait_status("paused")
+    real, calls = r.session._send_breakpoints, []
+
+    def flaky(path):
+        calls.append(path)
+        if len(calls) == 2:
+            raise TimeoutError("the adapter did not answer")
+        return real(path)
+
+    monkeypatch.setattr(r.session, "_send_breakpoints", flaky)
+    stops = r.last().stop
+    r.session.run_to("a.py", 5)
+
+    wait_for(lambda: len(calls) == 2 and r.last().status == "paused" and r.last().stop > stops)
+    wait_for(lambda: "not removed" in r.last().text)
+    assert r.last().frames[0].line == 5
+
+
+def test_a_refused_temporary_breakpoint_does_not_continue(rig):
+    r = rig(env={"FAKE_DAP_REFUSE": "setBreakpoints"})
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.run_to("a.py", 5)
+
+    wait_for(lambda: "refused" in r.last().text)
+    assert "continue" not in r.commands()
+    assert r.last().status == "paused"
+
+
+def test_a_refused_continue_drops_the_temporary_breakpoint(rig):
+    r = rig(env={"FAKE_DAP_REFUSE": "continue"})
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.run_to("a.py", 5)
+
+    wait_for(lambda: len(_setting(r)) == 2)
+    assert _setting(r)[-1] == []
+
+
+def test_restarting_drops_a_pending_temporary_breakpoint(rig):
+    r = rig(env={**RESTARTABLE, "FAKE_DAP_HOLD": "1"})
+    r.session.start()
+    r.wait_status("paused")
+    r.session._temporary = ("a.py", 5)
+
+    r.session.restart()
+
+    wait_for(lambda: "restart" in r.commands())
+    assert r.session._temporary is None
+
+
+def test_a_second_run_to_cursor_in_another_file_drops_the_first_ones_breakpoint(rig):
+    r = rig(env={"FAKE_DAP_STAY": "1"})
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.run_to("a.py", 5)
+    wait_for(lambda: r.last().status == "running")
+    r.session._submit(r.session._job, "x", r.session._run_to, "b.py", 9)
+
+    wait_for(lambda: len(_setting(r)) == 4)
+    assert [q["arguments"]["source"]["path"][-4:] for q in r.requests if q["command"] == "setBreakpoints"] == ["a.py", "a.py", "b.py", "b.py"]
+    assert _setting(r)[1] == []
+
+
+def test_a_temporary_breakpoint_the_adapter_moves_does_not_move_a_disabled_saved_one(rig):
+    r = rig(env={"FAKE_DAP_RUN_TO_BREAKS": "1", "FAKE_DAP_MOVE": "6:9"})
+    r.breakpoints.toggle("a.py", 0)
+    r.breakpoints.edit("a.py", 5, enabled=False)
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.run_to("a.py", 5)
+
+    wait_for(lambda: r.last().status == "paused" and r.last().text.startswith("Paused at a.py:9"))
+    assert r.breakpoints.lines("a.py") == [0, 5]
+
+
+def test_an_exception_id_that_is_no_text_still_shows_the_stop(rig):
+    r = rig(env={"FAKE_DAP_EXCEPTION": "1", "FAKE_DAP_CAPS": "supportsExceptionInfoRequest", "FAKE_DAP_BAD_EXCEPTION_INFO": "1"})
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().exception == "7: ['a']"
+
+
+def test_a_stale_exit_code_from_before_a_restart_is_forgotten(rig):
+    r = rig(env={**RESTARTABLE, "FAKE_DAP_NO_EXITED": "1"})
+    r.session.start()
+    r.wait_status("paused")
+    r.session._event("exited", {"exitCode": 5})
+    stops = r.last().stop
+
+    r.session.restart()
+    wait_for(lambda: r.last().status == "paused" and r.last().stop > stops)
+    r.session.resume()
+    r.wait_status("ended")
+
+    assert (r.last().text, r.last().failed) == ("Debug ended", False)
+
+
+def test_a_terminated_event_that_says_restart_does_not_end_the_session(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session._event("terminated", {"restart": True})
+    time.sleep(0.2)
+
+    assert r.last().status == "paused"
+
+
+def test_a_failed_start_ends_the_session_as_a_failure(rig):
+    r = rig()
+    r.session = DebugSession(
+        FAKE, r.root, {"FAKE_DAP_LOG": str(r.log)}, {"program": "missing"}, r.breakpoints, r.root,
+        r.states.append, r.output.extend,
+    )
+    r.session.start()
+    r.wait_status("ended")
+
+    assert r.last().failed is True
+
+
+def test_an_adapter_that_dies_is_a_failure(rig):
+    r = rig(env={"FAKE_DAP_DIE": "1"})
+    r.session.start()
+    r.wait_status("ended")
+
+    assert r.last().failed is True
+
+
+def test_a_filter_id_too_long_to_be_saved_is_not_offered(rig):
+    r = rig(env={"FAKE_DAP_FILTERS": f"{'x' * 300}:Long:0,raised:Raised:0"})
+    r.session.start()
+    r.wait_status("paused")
+
+    assert [each.id for each in r.filters.offered()] == ["raised"]

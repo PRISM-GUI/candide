@@ -603,8 +603,15 @@ def test_toggling_an_exception_filter_flips_it_and_tells_the_adapter(tmp_path, l
     assert core.commands.run("debug.toggle_exception_filter", filter_id="raised") == "off"
 
 
-def test_toggling_a_filter_nobody_offers_says_so(tmp_path):
+def test_toggling_a_filter_without_a_session_says_there_is_none(tmp_path):
     core = _core(tmp_path)
+
+    assert core.commands.run("debug.toggle_exception_filter", filter_id="raised") == "No debug session is running: the adapter offers the filters"
+
+
+def test_toggling_a_filter_the_running_adapter_does_not_offer_says_so(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
 
     assert core.commands.run("debug.toggle_exception_filter", filter_id="raised") == "No exception filter 'raised'"
 
@@ -718,3 +725,52 @@ def test_a_program_exiting_cleanly_ends_the_output_in_the_muted_tone(tmp_path, l
 
     _wait(lambda: any(event.kind == "finish" for event in events))
     assert [event.tone for event in events if event.kind == "finish"] == ["muted"]
+
+
+def test_restart_answers_nothing_when_it_restarts(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsRestartRequest")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert core.commands.run("debug.restart") is None
+
+
+def test_restarting_a_target_builds_it_again(tmp_path, log):
+    build = tmp_path / "builddir"
+    build.mkdir()
+    (build / "hello").write_text("", encoding="utf-8")
+    core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
+    calls = []
+    _meson(core, build, calls=calls)
+    assert core.commands.run("debug.target", target="hello") is None
+    _paused(core)
+
+    assert core.commands.run("debug.restart") is None
+
+    _wait(lambda: _commands(log).count("initialize") == 2 and _status(core) == "paused")
+    assert calls == ["hello", "hello"]
+
+
+def test_restarting_while_a_target_builds_is_refused(tmp_path, log):
+    build = tmp_path / "builddir"
+    build.mkdir()
+    core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
+    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+    building, release = threading.Event(), threading.Event()
+
+    def build_target(target):
+        building.set()
+        release.wait(10)
+        return RunResult("meson compile", 1, False, 0.1)
+
+    core.commands.command("meson.model")(lambda: model)
+    core.commands.command("meson.build_target")(build_target)
+    worker = threading.Thread(target=core.commands.run, args=("debug.target",), kwargs={"target": "hello"})
+    worker.start()
+    try:
+        assert building.wait(10)
+
+        assert core.commands.run("debug.restart") == "A build is running: not restarting"
+    finally:
+        release.set()
+        worker.join(10)
