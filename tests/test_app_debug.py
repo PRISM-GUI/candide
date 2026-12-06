@@ -1742,6 +1742,68 @@ def test_an_adapter_without_filters_leaves_the_section_out(long_project):
             _paused(window, app)
 
             assert window.debug_exceptions_source.root_count() == 0
+            assert window.has_exception_filters.value is False
+    finally:
+        window.close()
+
+
+def test_the_section_shows_while_the_adapter_offers_filters_and_goes_with_the_session(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_FILTERS", "raised:Raised Exceptions:0")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug_file()
+            _paused(window, app)
+            app.wait_until(lambda: window.has_exception_filters.value, 5)
+
+            window.core.commands.run("debug.stop")
+
+            app.wait_until(lambda: not window.has_exception_filters.value, 5)
+    finally:
+        window.close()
+
+
+def test_the_exception_note_is_not_put_on_a_line_of_another_file(long_project):
+    from candide.core.debugger import DebugState, Frame
+
+    window = _debugging(long_project)
+    try:
+        frame = Frame(1000, "main", "elsewhere.py", 3)
+        window.core.debugger.state = DebugState("paused", "", (frame,), 1, exception="E: x")
+        window._shown_frame, window._paused_path = frame, "long.py"
+
+        assert window._with_exception([]) == []
+
+        window._paused_path = "elsewhere.py"
+        assert window._with_exception([]) == [(3, "E: x", "error")]
+    finally:
+        window.close()
+
+
+def test_a_failed_read_of_the_values_is_asked_again_at_the_next_state_of_the_same_stop(prog_project, monkeypatch):
+    from concurrent.futures import Future
+
+    window = _debugging_prog(prog_project)
+    real, asked = app_module.read_locals, []
+
+    def flaky(debugger, frame_id):
+        asked.append(frame_id)
+        if len(asked) > 1:
+            return real(debugger, frame_id)
+        failed: Future = Future()
+        failed.set_exception(RuntimeError("no"))
+        return failed
+
+    monkeypatch.setattr(app_module, "read_locals", flaky)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            app.wait_until(lambda: len(asked) == 1, 5)
+            app.wait_until(lambda: window._inline_frame is None, 5)
+
+            window.core.debugger.publish(window.core.debugger.state)
+
+            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
     finally:
         window.close()
 
@@ -1760,7 +1822,7 @@ def test_an_exception_stop_shows_the_exception_in_the_status_and_on_the_paused_l
 
             app.wait_until(lambda: window.inline_notes.get("long.py"), 10)
             assert window.status.value == "Paused at long.py:2 (exception): ValueError: boom"
-            assert [text for line, text in window.inline_notes["long.py"] if line == 1][0].endswith("ValueError: boom")
+            assert (1, "ValueError: boom", "error") in window.inline_notes["long.py"]
 
             window._debug_chosen("Continue")
 

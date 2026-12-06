@@ -1034,7 +1034,10 @@ class _Window(prism.Model):
                         vb.tree(self.debug_watches, detail=False),
                         vb.widget(self.watch_input),
                         vb.context_menu(self.watches_menu),
-                        vb.tree(self.debug_exceptions, detail=False),
+                        vb.visible_if(
+                            self.has_exception_filters,
+                            lambda: vb.tree(self.debug_exceptions, detail=False),
+                        ),
                     )
                 ),
             )
@@ -1304,7 +1307,8 @@ class _Window(prism.Model):
 
     def _exception_filters_changed(self) -> None:
         source = self.debug_exceptions_source
-        source.changed()
+        source.update()
+        self.has_exception_filters.value = source.root_count() > 0
         if source.root_count():
             self.debug_exceptions.expand(source.root_at(0))
 
@@ -1401,10 +1405,15 @@ class _Window(prism.Model):
             self._set_notes(self._paused_path, self._with_exception([]))
 
     def _with_exception(self, notes: list[tuple[int, str]]) -> list[tuple[int, str]]:
-        """The notes, and the exception when the frame shown is the one it was raised in. A note
-        has no tone: the exception reads as any other value after the line."""
+        """The notes, and the exception (in the error tone) when the frame shown is the one it was
+        raised in, in the file shown."""
         state, frame = self.core.debugger.state, self._shown_frame
-        raised_in = frame is not None and state.frames and frame.id == state.frames[0].id
+        raised_in = (
+            frame is not None
+            and state.frames
+            and frame.id == state.frames[0].id
+            and frame.path == self._paused_path
+        )
         return with_exception(notes, frame.line, state.exception) if raised_in else notes
 
     def _refresh_frame_values(self, frame) -> None:
@@ -1442,6 +1451,8 @@ class _Window(prism.Model):
 
     def _inline_read(self, frame, stop: int, done) -> None:
         shown = self._shown_frame is frame and self._shown_stop == stop
+        if shown and done.exception() is not None:
+            self._inline_frame = None
         if not shown or done.exception() is not None or not self.core.debugger.inline_values:
             return
         document = self._documents[self._paused_path]
@@ -2548,6 +2559,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_watches = prism.tree_field(watches)
         debug_exceptions_source = exceptions
         debug_exceptions = prism.tree_field(exceptions)
+        has_exception_filters = prism.field(False)
         watch_input = prism.text_field("", placeholder="Add watch")
         watches_menu = prism.context_menu(["Add watch", "Remove watch", "Remove all watches"])
         debug_console_lines = prism.list_field(toned=True)

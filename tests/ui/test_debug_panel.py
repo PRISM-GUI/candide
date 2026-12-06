@@ -469,7 +469,9 @@ def test_a_click_on_a_thread_that_runs_on_opens_nothing():
 def _exception_source(filters):
     from candide.ui.debug_panel import ExceptionFiltersSource
 
-    return ExceptionFiltersSource(filters, lambda: None)
+    source = ExceptionFiltersSource(filters, lambda: None)
+    source.update()
+    return source
 
 
 def _offered(*pairs):
@@ -499,6 +501,18 @@ def test_the_exception_filters_are_one_section_of_checkable_rows():
         ("Raised Exceptions", False),
         ("Uncaught Exceptions", True),
     ]
+
+
+def test_rows_of_filters_that_just_went_do_not_fail_before_the_tree_reads_the_source_again():
+    filters = _offered(("raised", "Raised Exceptions", False))
+    source = _exception_source(filters)
+    row = source.child_at(source.root_at(0), 0)
+
+    filters.offer([])
+
+    assert (source.label(row), source.checked(row)) == ("Raised Exceptions", False)
+    source.update()
+    assert source.root_count() == 0
 
 
 def test_ticking_a_row_turns_its_filter_on_and_unticking_turns_it_off():

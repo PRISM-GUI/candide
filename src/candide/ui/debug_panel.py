@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from candide.core.debugger import DebugState, Debugger, Frame, ThreadInfo
-from candide.core.exception_filters import ExceptionFilters
+from candide.core.exception_filters import ExceptionFilter, ExceptionFilters
 
 
 def frame_label(frame: Frame) -> str:
@@ -273,23 +273,29 @@ class WatchesSource(VariablesSource):
 
 class ExceptionFiltersSource:
     """The adapter's exception filters as a PRISM TreeSource: one section, "Break on exceptions",
-    whose rows are checkboxes. No filters offered, no section. `changed` tells the tree to read
-    the source again."""
+    whose rows are checkboxes. No filters offered, no section. The rows are the filters as of the
+    last `update()` (the tree reads them on the UI thread, a session offers them on its own);
+    `changed` tells the tree to read the source again."""
 
     _SECTION = 0
 
     def __init__(self, filters: ExceptionFilters, changed: Callable[[], None]):
         self._filters = filters
         self.changed = changed
+        self._rows: list[ExceptionFilter] = []
+
+    def update(self) -> None:
+        self._rows = self._filters.offered()
+        self.changed()
 
     def root_count(self) -> int:
-        return 1 if self._filters.offered() else 0
+        return 1 if self._rows else 0
 
     def root_at(self, index: int) -> int:
         return self._SECTION
 
     def child_count(self, node: int) -> int:
-        return len(self._filters.offered()) if node == self._SECTION else 0
+        return len(self._rows) if node == self._SECTION else 0
 
     def child_at(self, node: int, index: int) -> int:
         return index + 1
@@ -309,7 +315,7 @@ class ExceptionFiltersSource:
             self._filters.toggle(filter_id)
 
     def _filter(self, node: int):
-        return self._filters.offered()[node - 1]
+        return self._rows[node - 1]
 
 
 def open_thread(tree, source: CallStackSource, thread: int) -> None:
