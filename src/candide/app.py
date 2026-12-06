@@ -72,7 +72,12 @@ from candide.ui.problems import problems_text
 from candide.ui.quick_open import moved, rank
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
 from candide.ui.search import PREFIX, Hit, find, hit_label, text_query, workspace_texts
-from candide.ui.symbol_graph_panel import MoreSource, SymbolGraphPanel, register_commands
+from candide.ui.symbol_graph_panel import (
+    MoreSource,
+    SymbolGraphPanel,
+    raise_panel,
+    register_commands,
+)
 from candide.ui.symbols import (
     FILE_PREFIX,
     WORKSPACE_PREFIX,
@@ -1064,6 +1069,7 @@ class _Window(prism.Model):
             code=self.symbol_code,
             show_list=self._show_symbol_list,
             more=self.symbol_more_source,
+            reveal=self._reveal_symbol_graph,
         )
         self.symbol_more.observe_activate(self._symbols.more_chosen)
         register_commands(self.core, self._symbols)
@@ -1071,6 +1077,14 @@ class _Window(prism.Model):
         self.core.panels.add(
             "symbol_graph", "Symbol graph", self._build_symbol_graph, area="bottom"
         )
+
+    def _reveal_symbol_graph(self) -> None:
+        name = "symbol_graph"
+        if name in self.layout.closed:
+            self.layout.closed = [n for n in self.layout.closed if n != name]
+        if any(entry["name"] == name for entry in self.layout.auto_hidden):
+            self.layout.auto_open = name
+        self.layout.value = raise_panel(self.layout.value, name)
 
     def _show_symbol_list(self, shown: bool) -> None:
         self.symbol_list_shown.value = shown

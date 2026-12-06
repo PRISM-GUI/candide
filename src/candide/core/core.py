@@ -2,6 +2,7 @@ import logging
 import pathlib
 import threading
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from candide.core.breakpoints import Breakpoints, read_saved, write_saved
 from candide.core.code_model import CodeModel
@@ -18,6 +19,9 @@ from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
 from candide.core.runner import LocalRunner, Runner
 from candide.core.workspace import Workspace
+
+if TYPE_CHECKING:
+    from candide.plugins.symbol_graph import SymbolGraphPlugin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,7 +52,7 @@ class Core:
         self.languages = languages
         self.plugin_failures: list[tuple[str, str]] = []
         # The symbol graph plugin, once loaded: the window's Symbol graph panel draws on it.
-        self.symbol_graph = None
+        self.symbol_graph: "SymbolGraphPlugin | None" = None
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False
         self._status = ""

@@ -16,7 +16,7 @@ from candide.core.workspace import Workspace
 from candide.plugins import symbol_graph as symbol_graph_plugin
 from candide.plugins.symbol_graph import SymbolGraphPlugin
 from candide.ui.context_menus import editor_items
-from candide.ui.symbol_graph_panel import MoreSource, SymbolGraphPanel, register_commands
+from candide.ui.symbol_graph_panel import MoreSource, SymbolGraphPanel, raise_panel, register_commands
 
 SOURCE = "def f():\n    pass\n\ndef g():\n    f()\n\ndef h():\n    g()\n"
 
@@ -112,7 +112,7 @@ class Env:
         self.core.code_model.add_provider("python", provider)
         self.plugin = SymbolGraphPlugin(self.core, None)
         self.provider = provider
-        self.said, self.opened, self.listed = [], [], []
+        self.said, self.opened, self.listed, self.revealed = [], [], [], []
         self.code, self.more = Code(), MoreSource()
         self.caret_at = at("a.py", 3, 4)
         self.diagram = prism.Diagram()
@@ -127,6 +127,7 @@ class Env:
             code=self.code,
             show_list=self.listed.append,
             more=self.more,
+            reveal=lambda: self.revealed.append(1),
             spawn=lambda work: work(),
         )
 
@@ -360,9 +361,87 @@ def test_the_commands_are_registered(project):
     assert env.titles() == ["g"]
 
 
-def test_the_window_has_the_panel_and_builds_it(project):
+def test_unavailable_callers_of_a_changed_symbol_are_shown_as_such(project):
+    env = make(project)
+    entry = changed("f", 0)
+    entry["callers"] = {"status": "unavailable", "reason": "server down", "items": []}
+    env.plugin.changed_symbols = lambda ref="", limit=50: {"status": "ok", "items": [entry]}
+    env.panel.show_changes()
+    card = env.panel.plan.cards[env.card("callers: not available")]
+    assert card.subtitle == "server down"
+    assert ("callers: not available", "f") in env.edges()
+
+
+def test_show_says_the_symbol_and_asks_for_the_panel_to_come_forward(project):
+    env = make(project)
+    env.panel.show("a.py", 3, 4)
+    assert env.said[-1] == "Symbol graph: g"
+    assert env.revealed == [1]
+
+
+def test_show_changes_asks_for_the_panel_too(project):
+    env = make(project)
+    env.plugin.changed_symbols = lambda ref="", limit=50: {"status": "ok", "items": [changed("f", 0)]}
+    env.panel.show_changes()
+    assert env.revealed == [1]
+    assert env.said[-1].startswith("Symbol graph: ")
+
+
+def test_raise_panel_selects_the_tab_in_its_group():
+    layout = {
+        "parts": [
+            {"panels": ["files"], "active": 0},
+            {"parts": [{"panels": ["problems", "symbol_graph", "run"], "active": 0}]},
+        ]
+    }
+    raised = raise_panel(layout, "symbol_graph")
+    assert raised["parts"][1]["parts"][0]["active"] == 1
+    assert raised["parts"][0]["active"] == 0
+    assert raise_panel(layout, "nowhere") == layout
+
+
+def test_an_older_locate_answering_last_is_ignored(project):
+    env = make(project)
+    slow, fast = Future(), Future()
+    answers = iter([slow, fast])
+    env.provider.definition_async = lambda loc: next(answers)
+    env.panel.show("a.py", 0, 4)
+    env.panel.show("a.py", 3, 4)
+    fast.set_result([at("a.py", 3, 4)])
+    slow.set_result([at("a.py", 0, 4)])
+    assert env.titles() == ["g"]
+
+
+def test_mutual_recursion_is_two_cards_and_both_links(project):
+    f = HierarchyItem("f", "function", at("a.py", 0, 4))
+    env = make(project, callers=[Call(f, ())], callees=[Call(f, ())])
+    env.panel.show("a.py", 3, 4)
+    assert env.titles() == ["g", "f"]
+    assert env.edges() == {("f", "g"), ("g", "f")}
+
+
+def test_a_failing_provider_gives_a_card_and_the_next_show_still_works(project):
+    env = make(project, callers=RuntimeError("boom"))
+    env.panel.show("a.py", 3, 4)
+    assert env.panel.plan.cards[env.card("callers: not available")].subtitle == "boom"
+    env.provider.answers["callers"] = [call("h", 6)]
+    env.panel.show("a.py", 0, 4)
+    assert env.titles()[0] == "f"
+    assert "h" in env.titles()
+
+
+def test_a_target_that_is_not_a_symbol_is_said_not_drawn(project):
+    env = make(project)
+    env.provider.symbols = []
+    env.panel.show("a.py", 3, 4)
+    assert env.said[-1].startswith("not a function or class")
+    assert env.titles() == []
+
+
+def test_the_window_has_the_panel_draws_a_card_and_raises_it(project):
     from candide.app import build_window
     from candide.core.core import open_workspace
+    from candide.core.symbol_graph import SymbolNode
 
     core = open_workspace(project)
     if core.symbol_graph is None:  # an environment installed before the plugin existed
@@ -371,7 +450,16 @@ def test_the_window_has_the_panel_and_builds_it(project):
     try:
         assert "symbol_graph" in [name for name, _title, _build in window.core.panels.entries()]
         with prism.headless(window, timeout=10) as app:
-            window._symbols.show_symbol()
-            app.wait_until(lambda: window.status.value != "", 5)
+            node = SymbolNode("f", "function", at("a.py", 0, 4), True)
+            window._symbols._centre(node, push=True)
+            assert [card.title for card in window._symbols.plan.cards][0] == "f"
+            window._reveal_symbol_graph()
+            app.wait_until(lambda: _active(window.layout.value, "symbol_graph"), 5)
     finally:
         window.close()
+
+
+def _active(node, name):
+    if name in node.get("panels", []):
+        return node["panels"][node["active"]] == name
+    return any(_active(part, name) for part in node.get("parts", []))

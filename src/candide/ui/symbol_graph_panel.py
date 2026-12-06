@@ -71,11 +71,12 @@ class _Builder:
         if once is not None and once in self._seen:
             return self._seen[once]
         self.cards.append(card)
-        self._seen[once or (len(self.cards),)] = len(self.cards) - 1
+        if once is not None:
+            self._seen[once] = len(self.cards) - 1
         return len(self.cards) - 1
 
     def link(self, source: int, target: int) -> None:
-        if (source, target) not in self.links:
+        if source != target and (source, target) not in self.links:
             self.links.append((source, target))
 
     def plan(self, pinned: tuple[int, ...]) -> Plan:
@@ -102,10 +103,19 @@ def _add_relation(builder: _Builder, centre: int, relation: str, answer: Answer)
         attach(builder.card(Card(f"+{len(hidden)} more", relation, "more", More(hidden))))
 
 
+def raise_panel(node: dict, name: str) -> dict:
+    """The dock layout with `name` the shown tab of its group."""
+    if name in node.get("panels", []):
+        return {**node, "active": node["panels"].index(name)}
+    if "parts" in node:
+        return {**node, "parts": [raise_panel(part, name) for part in node["parts"]]}
+    return node
+
+
 def symbol_plan(centre: SymbolNode, answers: dict[str, Answer]) -> Plan:
     builder = _Builder()
     recursive = any(answer.recursive for answer in answers.values())
-    index = builder.card(symbol_card(centre, "recursive" if recursive else ""))
+    index = builder.card(symbol_card(centre, "recursive" if recursive else ""), _place(centre))
     for relation in RELATIONS:
         if relation in answers:
             _add_relation(builder, index, relation, answers[relation])
@@ -136,9 +146,7 @@ def changes_plan(result: dict) -> tuple[Plan, list[str]]:
         node = _node_of(entry)
         index = builder.card(symbol_card(node), _place(node))
         pinned.append(index)
-        callers = _callers_of(entry)
-        if callers.status == "ok":
-            _add_relation(builder, index, "callers", callers)
+        _add_relation(builder, index, "callers", _callers_of(entry))
     return builder.plan(tuple(pinned)), deleted
 
 
@@ -190,11 +198,14 @@ class SymbolGraphPanel:
         code,
         show_list: Callable[[bool], None],
         more: MoreSource,
+        reveal: Callable[[], None] = lambda: None,
         spawn: Callable[[Callable[[], None]], object] | None = None,
     ):
         self._core, self._plugin, self._diagram = core, plugin, diagram
         self._caret, self._open_at, self._language_of = caret, open_at, language_of
         self._say, self._code, self._show_list, self._more = say, code, show_list, more
+        self._reveal = reveal
+        self._locating = 0
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-graph")
         self._spawn = spawn or self._worker.submit
         self.plan = Plan()
@@ -267,11 +278,17 @@ class SymbolGraphPanel:
 
     def _locate(self, here: Location) -> None:
         here = Location(self._plugin.key(here.path), here.range)
+        self._locating += 1
+        token = self._locating
         self._hold(here.path)
         found = self._core.code_model.definition_async(here)
-        found.add_done_callback(lambda done: self._core.post(lambda: self._located(here, done)))
+        found.add_done_callback(
+            lambda done: self._core.post(lambda: self._located(token, here, done))
+        )
 
-    def _located(self, here: Location, done: concurrent.futures.Future) -> None:
+    def _located(self, token: int, here: Location, done: concurrent.futures.Future) -> None:
+        if token != self._locating:
+            return
         found = [] if done.exception() else done.result()
         if not found:
             start = here.range.start
@@ -279,15 +296,21 @@ class SymbolGraphPanel:
             return
         symbols = self._core.code_model.document_symbols_async(found[0].path)
         symbols.add_done_callback(
-            lambda done: self._core.post(lambda: self._named(found[0], done))
+            lambda done: self._core.post(lambda: self._named(token, found[0], done))
         )
 
-    def _named(self, target: Location, done: concurrent.futures.Future) -> None:
+    def _named(self, token: int, target: Location, done: concurrent.futures.Future) -> None:
+        if token != self._locating:
+            return
         symbols = [] if done.exception() else done.result()
         symbol = next((s for s in symbols if s.location.range.start == target.range.start), None)
-        name, kind = (symbol.name, symbol.kind) if symbol else (self._text_at(target), "function")
+        if symbol is None:
+            self._say(f"not a function or class: {self._text_at(target)}")
+            return
         in_project = self._plugin.graph.in_project(target.path)
-        self._centre(SymbolNode(name, kind, target, in_project), push=True)
+        self._centre(SymbolNode(symbol.name, symbol.kind, target, in_project), push=True)
+        self._say(f"Symbol graph: {symbol.name}")
+        self._reveal()
 
     def _text_at(self, target: Location) -> str:
         text = self._text_of(target.path) or ""
@@ -316,7 +339,7 @@ class SymbolGraphPanel:
     def _arrived(self, epoch: int, relation: str, done: concurrent.futures.Future) -> None:
         if epoch != self._epoch or self._node is None:
             return
-        error = done.exception()
+        error = done.exception()  # core settles failures as answers; a provider bug must not stop the redraw
         answer = Answer("unavailable", str(error) or type(error).__name__) if error else done.result()
         self._answers[relation] = answer
         self._draw(symbol_plan(self._node, self._answers))
@@ -328,6 +351,7 @@ class SymbolGraphPanel:
         epoch = self._epoch
         if push:
             self._push(("changes", ref))
+        self._reveal()
         self._say("Reading the changed symbols…")
         self._spawn(lambda: self._read_changes(epoch, ref))
 
@@ -344,7 +368,7 @@ class SymbolGraphPanel:
         plan, deleted = changes_plan(result)
         self._node = None
         self._draw(plan)
-        self._say(_changes_message(len(plan.pinned), deleted))
+        self._say("Symbol graph: " + _changes_message(len(plan.pinned), deleted))
 
     def _push(self, entry: tuple) -> None:
         self._history = [*self._history[: self._at + 1], entry]
