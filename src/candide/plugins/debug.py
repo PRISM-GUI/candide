@@ -30,6 +30,7 @@ class DebugPlugin:
         self._session: DebugSession | None = None
         self._building = False  # a target's build is running, and so Stop has it to cancel
         self._stopped = False  # Stop came while a target was building: it must not start
+        self._last: tuple[Debugger, dict, pathlib.Path, str] | None = None  # what Restart starts again
         for name, function, mutating in (
             ("debug.file", self.file, True),
             ("debug.target", self.target, True),
@@ -38,6 +39,9 @@ class DebugPlugin:
             ("debug.step_into", self.step_into, True),
             ("debug.step_out", self.step_out, True),
             ("debug.pause", self.pause, True),
+            ("debug.restart", self.restart, True),
+            ("debug.run_to_cursor", self.run_to_cursor, True),
+            ("debug.toggle_exception_filter", self.toggle_exception_filter, True),
             ("debug.stop", self.stop, False),
             ("debug.toggle_breakpoint", self.toggle_breakpoint, True),
             ("debug.edit_breakpoint", self.edit_breakpoint, True),
@@ -51,6 +55,7 @@ class DebugPlugin:
         ):
             core.commands.command(name, mutating=mutating)(function)
         core.breakpoints.observe(self._breakpoints_changed)
+        core.exception_filters.observe(self._filters_changed)
 
     def file(self, path: str) -> str | None:
         """Debug a file with its language's debug adapter, from the project's root."""
@@ -105,6 +110,35 @@ class DebugPlugin:
     def pause(self) -> str | None:
         session = self._live()
         return None if session is not None and session.pause() else "Nothing is debugged"
+
+    def restart(self) -> str:
+        """Restart the debugged program: through the adapter when it can, else by stopping the
+        session and starting the same file or target again (a target is not built again)."""
+        session = self._live()
+        if session is not None and session.restart():
+            return "restarting"
+        if self._last is None:
+            return "Nothing to restart"
+        self._begin(*self._last)
+        return "restarted"
+
+    def run_to_cursor(self) -> str | None:
+        """Continue the paused program until the caret's line in the shown file."""
+        session = self._live()
+        if session is None or self._core.debugger.state.status != "paused":
+            return "Not paused"
+        located = self._located(None, None)
+        if isinstance(located, str):
+            return located
+        return None if session.run_to(*located) else "Not paused"
+
+    def toggle_exception_filter(self, filter_id: str) -> str:
+        """Break on an exception kind the debug adapter offers ("raised", "uncaught"…), or stop
+        breaking on it; the choice is kept for the project."""
+        now = self._core.exception_filters.toggle(filter_id)
+        if now is None:
+            return f"No exception filter {filter_id!r}"
+        return "on" if now else "off"
 
     def stop(self) -> str:
         """Stop the debugged program, or the build it waits for."""
@@ -237,6 +271,7 @@ class DebugPlugin:
 
     def _begin(self, adapter: Debugger, launch: dict, cwd, title: str) -> None:
         argv = debug_adapters.resolve(adapter)
+        self._last = (adapter, launch, cwd, title)
         if self._session is not None:
             self._session.stop()
         self._stop_run()
@@ -250,6 +285,7 @@ class DebugPlugin:
             self._core.workspace.root,
             lambda state: self._changed(run, session, state),
             lambda lines: None if session.ended else self._core.output.write(run, lines),
+            self._core.exception_filters,
         )
         self._session = session
         self._core.debugger.source = session
@@ -261,10 +297,17 @@ class DebugPlugin:
 
     def _changed(self, run: int, session: DebugSession, state: DebugState) -> None:
         if state.status == "ended":
-            self._core.output.finish(run, state.text)
+            self._core.output.finish(run, state.text, "error" if state.failed else "muted")
             self._core.breakpoints.reset_verification()
+            if session is self._session:
+                self._core.exception_filters.offer([])
         if session is self._session:
             self._core.debugger.publish(state)
+
+    def _filters_changed(self) -> None:
+        session = self._live()
+        if session is not None:
+            session.set_exception_filters()
 
     def _breakpoints_changed(self, path: str, _lines: list[int]) -> None:
         session = self._live()

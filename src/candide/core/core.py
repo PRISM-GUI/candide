@@ -8,6 +8,9 @@ from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.debugger import Debugger
 from candide.core.documents import Documents
+from candide.core.exception_filters import ExceptionFilters
+from candide.core.exception_filters import read_saved as read_saved_filters
+from candide.core.exception_filters import write_saved as write_saved_filters
 from candide.core.facts import Facts
 from candide.core.languages import Languages
 from candide.core.output import Output
@@ -52,6 +55,7 @@ class Core:
         self.runner: Runner = LocalRunner()
         self.output = Output()
         self.breakpoints = Breakpoints()
+        self.exception_filters = ExceptionFilters()
         self.debugger = Debugger()
         # The window's: (path, 0-based line) of the caret in the shown file, None without one.
         self.current_line: Callable[[], tuple[str, int] | None] = lambda: None
@@ -125,6 +129,7 @@ def open_workspace(root: pathlib.Path) -> Core:
     core.persist_dir = persist_dir
     if persist_dir is not None:
         _keep_breakpoints(core.breakpoints, persist_dir / "breakpoints.json", root)
+        _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.json")
     _loaded, core.plugin_failures = load_plugins(core)
     workspace.watch()
     return core
@@ -150,6 +155,27 @@ def _keep_breakpoints(breakpoints: Breakpoints, file: pathlib.Path, root: pathli
                 _LOGGER.exception("could not save the breakpoints")
 
     breakpoints.observe(save)
+
+
+def _keep_exception_filters(filters: ExceptionFilters, file: pathlib.Path) -> None:
+    """Loads the project's exception filter choices, then saves them after each change."""
+    filters.restore(read_saved_filters(file))
+    saved = filters.to_data()
+    writing = threading.Lock()
+
+    def save() -> None:
+        nonlocal saved
+        with writing:
+            data = filters.to_data()
+            if data == saved:
+                return
+            try:
+                write_saved_filters(file, data)
+                saved = data
+            except OSError:
+                _LOGGER.exception("could not save the exception filters")
+
+    filters.observe(save)
 
 
 def _persist_dir(root: pathlib.Path) -> pathlib.Path | None:

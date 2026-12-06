@@ -7,6 +7,7 @@ import time
 import pytest
 
 from candide.core.breakpoints import Breakpoints
+from candide.core.exception_filters import ExceptionFilters
 from candide.core.debugger import EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.dap.client import DapClient, DapError
 from candide.dap.session import DebugSession
@@ -28,6 +29,7 @@ class Rig:
         self.root = tmp_path
         self.log = tmp_path / "dap.log"
         self.breakpoints = Breakpoints()
+        self.filters = ExceptionFilters()
         self.states = []
         self.output = []
         self.session = DebugSession(
@@ -39,6 +41,7 @@ class Rig:
             tmp_path,
             self.states.append,
             self.output.extend,
+            exception_filters=self.filters,
         )
 
     @property
@@ -680,3 +683,209 @@ def test_a_thread_that_stopped_earlier_stays_stopped_when_another_one_stops(rig)
     wait_for(lambda: r.last().status == "paused" and r.last().thread == 2)
 
     assert r.last().threads == (ThreadInfo(1, "MainThread", True), ThreadInfo(2, "Worker", True))
+
+
+FILTERS = {"FAKE_DAP_FILTERS": "raised:Raised Exceptions:0,uncaught:Uncaught Exceptions:1"}
+
+
+def _sent_filters(r):
+    return [q["arguments"]["filters"] for q in r.requests if q["command"] == "setExceptionBreakpoints"]
+
+
+def test_the_adapters_exception_filters_are_offered_and_the_ones_on_are_sent_before_configuration_done(rig):
+    r = rig(env=FILTERS)
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert [(each.id, each.label, each.default) for each in r.filters.offered()] == [
+        ("raised", "Raised Exceptions", False),
+        ("uncaught", "Uncaught Exceptions", True),
+    ]
+    commands = r.commands()
+    assert commands.index("setExceptionBreakpoints") < commands.index("configurationDone")
+    assert _sent_filters(r) == [["uncaught"]]
+
+
+def test_an_adapter_without_filters_is_sent_none_and_offers_none(rig):
+    r = rig()
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.filters.offered() == []
+    assert "setExceptionBreakpoints" not in r.commands()
+
+
+def test_a_choice_made_before_the_session_overrides_the_default(rig):
+    r = rig(env=FILTERS)
+    r.filters.restore({"uncaught": False, "raised": True})
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert _sent_filters(r) == [["raised"]]
+
+
+def test_changing_a_filter_while_the_program_is_stopped_sends_them_again(rig):
+    r = rig(env=FILTERS)
+    r.session.start()
+    r.wait_status("paused")
+
+    r.filters.toggle("raised")
+    r.session.set_exception_filters()
+
+    wait_for(lambda: len(_sent_filters(r)) == 2)
+    assert _sent_filters(r)[-1] == ["raised", "uncaught"]
+
+
+def test_an_exception_stop_shows_the_id_and_description_the_adapter_gives(rig):
+    r = rig(env={"FAKE_DAP_EXCEPTION": "1", "FAKE_DAP_CAPS": "supportsExceptionInfoRequest"})
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().exception == "ValueError: boom"
+    assert r.last().text == "Paused at a.py:1 (exception): ValueError: boom"
+    assert "exceptionInfo" in r.commands()
+
+
+def test_without_the_exception_info_request_the_stopped_events_text_is_shown(rig):
+    r = rig(env={"FAKE_DAP_EXCEPTION": "1"})
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().exception == "ValueError (from the event)"
+    assert "exceptionInfo" not in r.commands()
+
+
+def test_a_long_exception_is_shortened_to_one_line(rig):
+    long = "bad\nvalue " + "x" * 400
+    r = rig(env={"FAKE_DAP_EXCEPTION": "1", "FAKE_DAP_CAPS": "supportsExceptionInfoRequest", "FAKE_DAP_EXCEPTION_TEXT": long})
+
+    r.session.start()
+    r.wait_status("paused")
+
+    assert len(r.last().exception) <= 120
+    assert r.last().exception.startswith("ValueError: bad value xxx")
+    assert "\n" not in r.last().exception
+
+
+def test_a_stop_that_is_no_exception_shows_none_and_going_on_clears_it(rig):
+    r = rig(env={"FAKE_DAP_EXCEPTION": "1", "FAKE_DAP_STAY": "1"})
+    r.session.start()
+    r.wait_status("paused")
+    assert r.last().exception
+
+    r.session.resume()
+    r.wait_status("running")
+
+    assert r.last().exception == ""
+
+
+def test_a_stop_that_is_a_breakpoint_has_no_exception(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().exception == ""
+
+
+def test_restart_is_sent_when_the_adapter_supports_it_and_the_program_stops_again(rig):
+    r = rig(env={"FAKE_DAP_CAPS": "supportsRestartRequest"})
+    r.breakpoints.toggle("a.py", 1)
+    r.session.start()
+    r.wait_status("paused")
+    stops = r.last().stop
+
+    assert r.session.restart() is True
+
+    wait_for(lambda: r.last().status == "paused" and r.last().stop > stops)
+    assert r.commands().count("restart") == 1
+    assert r.commands().count("initialize") == 1
+
+
+def test_restart_is_refused_when_the_adapter_cannot_do_it(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.restart() is False
+    assert "restart" not in r.commands()
+
+
+def _setting(r):
+    return [q["arguments"]["breakpoints"] for q in r.requests if q["command"] == "setBreakpoints"]
+
+
+def test_run_to_cursor_stops_at_the_line_and_the_temporary_breakpoint_is_gone_after(rig):
+    r = rig(env={"FAKE_DAP_RUN_TO_BREAKS": "1"})
+    r.breakpoints.toggle("a.py", 0)
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.run_to("a.py", 5) is True
+
+    wait_for(lambda: r.last().status == "paused" and r.last().text.startswith("Paused at a.py:6"))
+    wait_for(lambda: len(_setting(r)) == 3)
+    assert _setting(r) == [[{"line": 1}], [{"line": 1}, {"line": 6}], [{"line": 1}]]
+    assert r.breakpoints.lines("a.py") == [0]
+
+
+def test_the_temporary_breakpoint_is_removed_when_another_breakpoint_is_hit_first(rig):
+    r = rig(env={"FAKE_DAP_RUN_TO_BREAKS": "1"})
+    r.breakpoints.toggle("a.py", 0)
+    r.breakpoints.toggle("a.py", 3)
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.run_to("a.py", 8)
+
+    wait_for(lambda: r.last().status == "paused" and r.last().text.startswith("Paused at a.py:4"))
+    wait_for(lambda: len(_setting(r)) == 3)
+    assert _setting(r)[-1] == [{"line": 1}, {"line": 4}]
+    assert r.breakpoints.lines("a.py") == [0, 3]
+
+
+def test_run_to_cursor_in_a_file_without_breakpoints_clears_that_file_afterwards(rig):
+    r = rig(env={"FAKE_DAP_RUN_TO_BREAKS": "1"})
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.run_to("b.py", 9)
+
+    wait_for(lambda: len(_setting(r)) == 2)
+    assert _setting(r) == [[{"line": 10}], []]
+
+
+def test_run_to_cursor_does_nothing_while_the_program_runs(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+    r.session.resume()
+    r.wait_status("ended")
+
+    assert r.session.run_to("a.py", 5) is False
+
+
+def test_a_program_that_exits_with_a_code_is_a_failure(rig):
+    r = rig(env={"FAKE_DAP_EXIT_CODE": "3"})
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.resume()
+    r.wait_status("ended")
+
+    assert (r.last().text, r.last().failed) == ("Debug ended (code 3)", True)
+
+
+def test_a_program_that_exits_with_zero_is_no_failure(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.resume()
+    r.wait_status("ended")
+
+    assert r.last().failed is False

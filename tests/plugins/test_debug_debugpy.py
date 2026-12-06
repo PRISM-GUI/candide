@@ -81,3 +81,19 @@ def test_debugpy_stops_a_conditional_breakpoint_once_with_the_condition_true(tmp
     finally:
         core.commands.run("debug.stop")
         core.close()
+
+
+def test_debugpy_stops_on_an_uncaught_exception_and_shows_it(tmp_path):
+    (tmp_path / "boom.py").write_text("print('before')\nraise ValueError('boom')\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    try:
+        assert core.commands.run("debug.file", path="boom.py") is None
+        _wait(lambda: core.debugger.state.status == "paused")
+
+        state = core.debugger.state
+        assert "uncaught" in [each.id for each in core.exception_filters.offered()]
+        assert state.exception == "ValueError: boom"
+        assert state.text == "Paused at boom.py:2 (exception): ValueError: boom"
+    finally:
+        core.commands.run("debug.stop")
+        core.close()

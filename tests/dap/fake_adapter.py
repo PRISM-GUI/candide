@@ -8,7 +8,14 @@ Environment: FAKE_DAP_CAPS (capabilities to advertise, comma separated), FAKE_DA
 adapter puts the breakpoint asked on line 3 on line 5), FAKE_DAP_UNVERIFIED (lines it cannot set),
 FAKE_DAP_LATE_VERIFY (every breakpoint is unverified, then a `breakpoint` event verifies it),
 FAKE_DAP_THREADS=2 (a second thread, "Worker"), FAKE_DAP_ONE_STOPPED (only the stopped thread
-stops), FAKE_DAP_CONSOLE (a console output event at the start)."""
+stops), FAKE_DAP_CONSOLE (a console output event at the start).
+
+Exceptions, restart, run to cursor: FAKE_DAP_FILTERS ("raised:Raised Exceptions:0,uncaught:Uncaught
+Exceptions:1": id:label:default), FAKE_DAP_EXCEPTION (the first stop is an exception; `exceptionInfo`
+says ValueError: boom, the stopped event's text something else), FAKE_DAP_EXCEPTION_TEXT (the
+description), FAKE_DAP_EXIT_CODE (what the program exits with), FAKE_DAP_RUN_TO_BREAKS (a continue
+stops at the next breakpoint line instead of ending the program). A `restart` stops again at the
+breakpoint."""
 
 import json
 import os
@@ -79,6 +86,10 @@ class Adapter:
     x_set = None  # what the user assigned to x in the console
     held = 0
     breakpoint_ids = 0
+    breaks = None  # the lines asked of each file
+
+    def __init__(self):
+        self.breaks = {}
 
     def handle(self, request):
         if request["command"] in os.environ.get("FAKE_DAP_REFUSE", "").split(","):
@@ -115,7 +126,12 @@ class Adapter:
     def on_initialize(self, request):
         time.sleep(float(os.environ.get("FAKE_DAP_SLEEP", "0")))
         capabilities = {name: True for name in os.environ.get("FAKE_DAP_CAPS", "").split(",") if name}
-        respond(request, {"supportsConfigurationDoneRequest": True, **capabilities})
+        filters = [
+            {"filter": id, "label": label, "default": default == "1"}
+            for id, label, default in (each.split(":") for each in os.environ.get("FAKE_DAP_FILTERS", "").split(",") if each)
+        ]
+        extra = {"exceptionBreakpointFilters": filters} if filters else {}
+        respond(request, {"supportsConfigurationDoneRequest": True, **capabilities, **extra})
         if os.environ.get("FAKE_DAP_DIE"):
             sys.stderr.write(os.environ.get("FAKE_DAP_STDERR", ""))
             sys.stderr.flush()
@@ -153,8 +169,9 @@ class Adapter:
             if not ok:
                 result["message"] = "pending" if late else "no code on this line"
             results.append(result)
-        if results:
+        if results and self.stops == 0:
             self.line = results[0]["line"]
+        self.breaks[request["arguments"]["source"]["path"]] = [each["line"] for each in results]
         respond(request, {"breakpoints": results})
         if late:
             for result in results:
@@ -166,13 +183,25 @@ class Adapter:
         event("output", {"category": "stdout", "output": "hello\n"})
         if os.environ.get("FAKE_DAP_CONSOLE"):
             event("output", {"category": "console", "output": os.environ["FAKE_DAP_CONSOLE"] + "\n"})
+        self.stop("exception" if os.environ.get("FAKE_DAP_EXCEPTION") else "breakpoint")
+
+    def on_setExceptionBreakpoints(self, request):
+        respond(request)
+
+    def on_exceptionInfo(self, request):
+        description = os.environ.get("FAKE_DAP_EXCEPTION_TEXT", "boom")
+        respond(request, {"exceptionId": "ValueError", "description": description, "breakMode": "always"})
+
+    def on_restart(self, request):
+        respond(request)
         self.stop("breakpoint")
 
     def stop(self, reason):
         self.stops += 1
         one = bool(os.environ.get("FAKE_DAP_ONE_STOPPED"))
         thread = int(os.environ.get("FAKE_DAP_STEP_THREAD", "1")) if reason == "step" else 1
-        event("stopped", {"reason": reason, "threadId": thread, "allThreadsStopped": not one})
+        extra = {"text": "ValueError (from the event)"} if reason == "exception" else {}
+        event("stopped", {"reason": reason, "threadId": thread, "allThreadsStopped": not one, **extra})
 
     def on_threads(self, request):
         threads = [{"id": 1, "name": "MainThread"}]
@@ -239,7 +268,12 @@ class Adapter:
         respond(request, {"allThreadsContinued": True})
         if os.environ.get("FAKE_DAP_STAY"):
             return
-        event("exited", {"exitCode": 0})
+        ahead = sorted(line for lines in self.breaks.values() for line in lines if line > self.line)
+        if os.environ.get("FAKE_DAP_RUN_TO_BREAKS") and ahead:
+            self.line = ahead[0]
+            self.stop("breakpoint")
+            return
+        event("exited", {"exitCode": int(os.environ.get("FAKE_DAP_EXIT_CODE", "0"))})
         event("terminated")
 
     def step(self, request):

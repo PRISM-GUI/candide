@@ -581,3 +581,140 @@ def test_clearing_a_condition_on_a_line_without_a_breakpoint_makes_none(tmp_path
 
     assert result == "No breakpoint on that line"
     assert core.breakpoints.lines("a.py") == []
+
+
+def _commands(log):
+    return [entry["command"] for entry in log()]
+
+
+def _filter_requests(log):
+    return [entry["arguments"]["filters"] for entry in log() if entry["command"] == "setExceptionBreakpoints"]
+
+
+def test_toggling_an_exception_filter_flips_it_and_tells_the_adapter(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_FILTERS", "raised:Raised Exceptions:0,uncaught:Uncaught Exceptions:1")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert core.commands.run("debug.toggle_exception_filter", filter_id="raised") == "on"
+
+    _wait(lambda: len(_filter_requests(log)) == 2)
+    assert _filter_requests(log)[-1] == ["raised", "uncaught"]
+    assert core.commands.run("debug.toggle_exception_filter", filter_id="raised") == "off"
+
+
+def test_toggling_a_filter_nobody_offers_says_so(tmp_path):
+    core = _core(tmp_path)
+
+    assert core.commands.run("debug.toggle_exception_filter", filter_id="raised") == "No exception filter 'raised'"
+
+
+def test_the_filters_are_offered_only_while_a_session_runs(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_FILTERS", "raised:Raised Exceptions:0")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    assert [each.id for each in core.exception_filters.offered()] == ["raised"]
+
+    core.commands.run("debug.stop")
+
+    _wait(lambda: core.exception_filters.offered() == [])
+
+
+def test_restart_without_the_adapters_help_stops_and_starts_the_same_configuration(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    core.debugger.add_watch("x")
+
+    core.commands.run("debug.restart")
+
+    _wait(lambda: _commands(log).count("initialize") == 2 and _status(core) == "paused")
+    launches = [entry["arguments"] for entry in log() if entry["command"] == "launch"]
+    assert launches[0] == launches[1]
+    assert [entry["arguments"]["breakpoints"] for entry in log() if entry["command"] == "setBreakpoints"] == [[{"line": 2}]] * 2
+    assert core.debugger.watches == ["x"]
+    assert core.breakpoints.lines("a.py") == [1]
+
+
+def test_restart_uses_the_adapters_request_when_it_has_one(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsRestartRequest")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    stops = core.debugger.state.stop
+
+    core.commands.run("debug.restart")
+
+    _wait(lambda: _status(core) == "paused" and core.debugger.state.stop > stops)
+    assert _commands(log).count("restart") == 1
+    assert _commands(log).count("initialize") == 1
+
+
+def test_restart_starts_the_last_configuration_again_after_it_ended(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    core.commands.run("debug.continue")
+    _wait(lambda: _status(core) == "ended")
+
+    core.commands.run("debug.restart")
+
+    _wait(lambda: _status(core) == "paused")
+    assert _commands(log).count("initialize") == 2
+
+
+def test_restart_with_nothing_started_says_so(tmp_path):
+    core = _core(tmp_path)
+
+    assert core.commands.run("debug.restart") == "Nothing to restart"
+
+
+def test_run_to_cursor_stops_at_the_caret_line_of_the_current_editor(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_RUN_TO_BREAKS", "1")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    core.current_line = lambda: ("a.py", 5)
+
+    assert core.commands.run("debug.run_to_cursor") is None
+
+    _wait(lambda: _status(core) == "paused" and core.debugger.state.text.startswith("Paused at a.py:6"))
+    _wait(lambda: [e["arguments"]["breakpoints"] for e in log() if e["command"] == "setBreakpoints"][-1] == [{"line": 2}])
+    assert core.breakpoints.lines("a.py") == [1]
+
+
+def test_run_to_cursor_when_not_paused_says_so(tmp_path):
+    core = _core(tmp_path)
+    core.current_line = lambda: ("a.py", 5)
+
+    assert core.commands.run("debug.run_to_cursor") == "Not paused"
+
+
+def test_run_to_cursor_without_a_shown_file_says_so(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    core.current_line = lambda: None
+
+    assert core.commands.run("debug.run_to_cursor") == "Open a file first"
+
+
+def test_a_program_exiting_with_a_code_ends_the_output_in_the_error_tone(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_EXIT_CODE", "3")
+    core = _core(tmp_path)
+    events = []
+    core.output.observe(events.append)
+    _debug(core, tmp_path)
+
+    core.commands.run("debug.continue")
+
+    _wait(lambda: any(event.kind == "finish" for event in events))
+    [finish] = [event for event in events if event.kind == "finish"]
+    assert (finish.summary, finish.tone) == ("Debug ended (code 3)", "error")
+
+
+def test_a_program_exiting_cleanly_ends_the_output_in_the_muted_tone(tmp_path, log):
+    core = _core(tmp_path)
+    events = []
+    core.output.observe(events.append)
+    _debug(core, tmp_path)
+
+    core.commands.run("debug.continue")
+
+    _wait(lambda: any(event.kind == "finish" for event in events))
+    assert [event.tone for event in events if event.kind == "finish"] == ["muted"]

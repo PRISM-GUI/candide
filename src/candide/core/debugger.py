@@ -57,6 +57,8 @@ class DebugState:
     stop: int = 0  # which stop the frames belong to: a message while paused keeps it
     threads: tuple[ThreadInfo, ...] = ()  # every thread of the program while paused
     thread: int | None = None  # the thread `frames` belong to: the one that stopped
+    exception: str = ""  # "ValueError: boom" while paused on an exception
+    failed: bool = False  # ended with the program's non-zero exit code
 
 
 class VariableSource(Protocol):

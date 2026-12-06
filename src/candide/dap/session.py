@@ -10,6 +10,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from candide.core.breakpoints import Breakpoint, Breakpoints
 from candide.core.debugger import DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
+from candide.core.exception_filters import ExceptionFilter, ExceptionFilters
 from candide.dap.client import AdapterEnded, DapClient, DapError
 
 _LOGGER = logging.getLogger(__name__)
@@ -17,6 +18,8 @@ _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = 30.0  # a first launch loads a lot
 _STOP_GRACE = 2.0
 _FRAMES = 50
+_EXCEPTION_CHARS = 120
+_MAX_FILTERS = 50
 _MOVES = {"continue": "Continue", "next": "Step over", "stepIn": "Step into", "stepOut": "Step out"}
 # What a breakpoint may hold, the capability that lets the adapter take it, and how to say it
 _EXTRAS = (
@@ -44,10 +47,12 @@ class DebugSession:
         root: pathlib.Path,
         on_state: Callable[[DebugState], None],
         on_output: Callable[[list[str]], None],
+        exception_filters: ExceptionFilters | None = None,
     ):
         self._argv, self._cwd, self._env = argv, cwd, env
         self._request, self._arguments = _launch_request(launch)
         self._breakpoints = breakpoints
+        self._filters = exception_filters or ExceptionFilters()
         self._root = pathlib.Path(root)
         self._on_state = on_state
         self._on_output = on_output
@@ -67,6 +72,8 @@ class DebugSession:
         self._stopped_threads: set[int] = set()  # the threads known to be stopped, whichever stop said so
         self._sent: dict[str, dict] = {}  # the last request of each file, to send none twice
         self._asked: dict[int, tuple[str, int]] = {}  # an adapter's breakpoint id -> (file, line)
+        self._sent_filters: list[str] | None = None  # the filters the adapter has, to send none twice
+        self._temporary: tuple[str, int] | None = None  # run to cursor's breakpoint: never saved or shown
 
     @property
     def ended(self) -> bool:
@@ -95,6 +102,27 @@ class DebugSession:
     def set_breakpoints(self, path: str) -> None:
         """Tells the adapter `path`'s breakpoints as they are now."""
         self._submit(self._job, "Breakpoints", self._send_breakpoints, path)
+
+    def set_exception_filters(self) -> None:
+        """Tells the adapter which exception filters are on now."""
+        self._submit(self._job, "Exception breakpoints", self._send_exception_filters)
+
+    def run_to(self, path: str, line: int) -> bool:
+        """Continues until `line` (0-based) of `path`: a breakpoint of the session's own, dropped
+        at the next stop, whatever it is. False when not paused."""
+        with self._status_lock:
+            if self._state.status != "paused" or self._thread is None:
+                return False
+        self._submit(self._job, "Run to cursor", self._run_to, path, line)
+        return True
+
+    def restart(self) -> bool:
+        """Asks the adapter to restart the program; False when it cannot (the owner then starts
+        a new session)."""
+        if self._client is None or self._ended.is_set() or not self._capabilities.get("supportsRestartRequest"):
+            return False
+        self._submit(self._job, "Restart", self._restart)
+        return True
 
     def resume(self, thread: int | None = None) -> bool:
         return self._move("continue", thread)
@@ -195,6 +223,7 @@ class DebugSession:
 
     def _start(self) -> None:
         self._capabilities = self._client.request("initialize", _CLIENT).result(_TIMEOUT)
+        self._filters.offer(_offered_filters(self._capabilities))
         launched = self._client.request(self._request, self._arguments)
         launched.add_done_callback(lambda _future: self._initialized.set())  # a refusal ends the wait
         if not self._initialized.wait(_TIMEOUT):
@@ -203,15 +232,46 @@ class DebugSession:
             launched.result()
         for path in self._breakpoints.paths():
             self._send_breakpoints(path)
+        self._send_exception_filters()
         self._client.request("configurationDone").result(_TIMEOUT)
         self._publish("running", "Running")
         for text in self._held_notes:
             self._note(text)
         self._held_notes.clear()
 
+    def _send_exception_filters(self) -> None:
+        if not self._filters.offered():
+            return
+        enabled = self._filters.enabled()
+        if enabled == self._sent_filters:
+            return
+        try:
+            self._client.request("setExceptionBreakpoints", {"filters": enabled}).result(_TIMEOUT)
+            self._sent_filters = enabled
+        except AdapterEnded:
+            raise
+        except DapError as error:
+            self._note(f"Exception breakpoints refused: {error}")
+
+    def _run_to(self, path: str, line: int) -> None:
+        self._temporary = (path, line)
+        self._send_breakpoints(path)
+        self._move("continue", None)
+
+    def _drop_temporary(self) -> None:
+        temporary, self._temporary = self._temporary, None
+        if temporary is not None:
+            self._send_breakpoints(temporary[0])
+
+    def _restart(self) -> None:
+        self._stopped_threads.clear()
+        self._publish("running", "Restarting…")
+        self._client.request("restart", {"arguments": self._arguments}).result(_TIMEOUT)
+
     def _send_breakpoints(self, path: str) -> None:
+        temporary = [self._temporary[1]] if self._temporary and self._temporary[0] == path else []
         arguments, unsupported = _breakpoints_request(
-            str(self._root / path), self._breakpoints.items(path), self._capabilities
+            str(self._root / path), self._breakpoints.items(path), self._capabilities, temporary
         )
         for feature in [each for each in unsupported if each not in self._unsupported_said]:
             self._unsupported_said.add(feature)
@@ -280,7 +340,7 @@ class DebugSession:
             return
         self._publish(
             previous.status, f"{_MOVES[command]} failed: {error}", previous.frames, previous.stop,
-            previous.threads, previous.thread,
+            previous.threads, previous.thread, previous.exception,
         )
 
     def _pause(self) -> None:
@@ -330,9 +390,25 @@ class DebugSession:
             _LOGGER.debug("the stack could not be read", exc_info=True)
             frames, trouble = (), f": the stack could not be read: {error or type(error).__name__}"
         where = f"{frames[0].path}:{frames[0].line + 1}" if frames and frames[0].path else ""
-        text = f"Paused at {where} ({reason})" if where else f"Paused ({reason}){trouble}"
+        exception = self._exception_text(body, self._thread) if reason == "exception" else ""
+        detail = f": {exception}" if exception else ""
+        text = f"Paused at {where} ({reason}){detail}" if where else f"Paused ({reason}){detail}{trouble}"
+        self._drop_temporary()
         self._stops += 1
-        self._publish("paused", text, frames, self._stops, threads, self._thread)
+        self._publish("paused", text, frames, self._stops, threads, self._thread, exception)
+
+    def _exception_text(self, body: dict, thread: int | None) -> str:
+        """"ValueError: boom": what the adapter says of the exception, else what the stopped event says."""
+        info: dict = {}
+        if thread is not None and self._capabilities.get("supportsExceptionInfoRequest"):
+            try:
+                info = self._client.request("exceptionInfo", {"threadId": thread}).result(_TIMEOUT)
+            except AdapterEnded:
+                raise
+            except Exception:
+                _LOGGER.debug("the exception could not be read", exc_info=True)
+        named = ": ".join(each for each in (info.get("exceptionId", ""), info.get("description", "")) if each)
+        return _one_line(named or body.get("text") or body.get("description") or "", _EXCEPTION_CHARS)
 
     def _threads(self, stopped: int | None, all_stopped: bool) -> tuple[ThreadInfo, ...]:
         """Every thread of the program; the stopped one alone when that is all the adapter says."""
@@ -373,7 +449,7 @@ class DebugSession:
                 pass
             self._client.close()
         code = "" if self._exit_code is None else f" (code {self._exit_code})"
-        self._publish("ended", f"Debug ended{code}")
+        self._publish("ended", f"Debug ended{code}", failed=self._exit_code not in (None, 0))
         self._work.shutdown(wait=False)
 
     def _died(self) -> None:
@@ -426,11 +502,13 @@ class DebugSession:
         stop: int = 0,
         threads: tuple[ThreadInfo, ...] = (),
         thread: int | None = None,
+        exception: str = "",
+        failed: bool = False,
     ) -> None:
         with self._status_lock:
             if self._ended.is_set() and status != "ended":
                 return
-            self._state = DebugState(status, text, frames, stop, threads, thread)
+            self._state = DebugState(status, text, frames, stop, threads, thread, exception, failed)
             self._on_state(self._state)
 
 
@@ -441,9 +519,27 @@ def _launch_request(launch: dict) -> tuple[str, dict]:
     return launch.get("request", "launch"), arguments
 
 
-def _breakpoints_request(source: str, items: list[tuple[int, Breakpoint]], capabilities: dict) -> tuple[dict, list[str]]:
+def _one_line(text: str, limit: int) -> str:
+    one_line = " ".join(str(text).split())
+    return one_line if len(one_line) <= limit else one_line[: limit - 1] + "…"
+
+
+def _offered_filters(capabilities: dict) -> list[ExceptionFilter]:
+    """The exception filters of the adapter's capabilities; an entry that is not one is skipped."""
+    listed = capabilities.get("exceptionBreakpointFilters")
+    entries = [each for each in listed if isinstance(each, dict) and isinstance(each.get("filter"), str)] if isinstance(listed, list) else []
+    return [
+        ExceptionFilter(each["filter"], _one_line(each.get("label") or each["filter"], _EXCEPTION_CHARS), each.get("default") is True)
+        for each in entries[:_MAX_FILTERS]
+    ]
+
+
+def _breakpoints_request(
+    source: str, items: list[tuple[int, Breakpoint]], capabilities: dict, temporary: list[int] = ()
+) -> tuple[dict, list[str]]:
     """The `setBreakpoints` arguments of a file (a disabled breakpoint is left out; a field the
-    adapter cannot take is left off), and what it was asked for that the adapter cannot take."""
+    adapter cannot take is left off; a `temporary` line is added unless a breakpoint is on it),
+    and what it was asked for that the adapter cannot take."""
     unsupported = [
         feature
         for name, _key, capability, feature in _EXTRAS
@@ -461,6 +557,8 @@ def _breakpoints_request(source: str, items: list[tuple[int, Breakpoint]], capab
         for line, each in items
         if each.enabled
     ]
+    held = {entry["line"] - 1 for entry in breakpoints}
+    breakpoints = sorted([*breakpoints, *({"line": line + 1} for line in temporary if line not in held)], key=lambda entry: entry["line"])
     return {"source": {"path": source}, "breakpoints": breakpoints}, unsupported
 
 
