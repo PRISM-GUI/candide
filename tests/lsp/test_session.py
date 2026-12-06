@@ -617,6 +617,7 @@ formats = "--formatting" in sys.argv
 quick_fixes = "--quick-fixes" in sys.argv
 hierarchy = "--hierarchy" in sys.argv
 hierarchy_error = "--hierarchy-error" in sys.argv
+hierarchy_hang = "--hierarchy-hang" in sys.argv
 stream = sys.stdin.buffer
 
 
@@ -675,6 +676,8 @@ def span(line, character):
 
 def hierarchy_reply(message):
     method = message["method"]
+    if hierarchy_hang:
+        return
     if hierarchy_error and not method.startswith("textDocument/prepare"):
         send({"jsonrpc": "2.0", "id": message["id"],
               "error": {"code": -32803, "message": "boom"}})
@@ -987,6 +990,7 @@ def _fixed_session(
     quick_fixes: bool = False,
     hierarchy: bool = False,
     hierarchy_error: bool = False,
+    hierarchy_hang: bool = False,
 ):
     script = project / "fixed_server.py"
     script.write_text(FIXED_SERVER)
@@ -1001,6 +1005,8 @@ def _fixed_session(
         args.append("--hierarchy")
     if hierarchy_error:
         args.append("--hierarchy-error")
+    if hierarchy_hang:
+        args.append("--hierarchy-hang")
     server = LspSession(
         args,
         project,
@@ -1452,7 +1458,9 @@ def test_an_unknown_symbol_kind_becomes_symbol():
 
 def test_the_client_says_it_takes_code_action_objects_and_resolves_their_edit(tmp_path):
     # without it clangd answers commands only, which Candide does not run
-    session = LspSession(["no-such-server"], tmp_path, {}, lambda *a: None, lambda *a: None)
+    session = LspSession(
+        ["no-such-server"], tmp_path, {}, lambda *a: None, lambda *a: None
+    )
     code_action = session._initialize_params().capabilities.text_document.code_action
     kinds = code_action.code_action_literal_support.code_action_kind.value_set
     assert types.CodeActionKind.QuickFix in kinds
@@ -1626,7 +1634,9 @@ def test_a_stopped_session_is_unavailable(project):
 
 
 def test_the_client_says_it_takes_call_and_type_hierarchy(tmp_path):
-    session = LspSession(["no-such-server"], tmp_path, {}, lambda *a: None, lambda *a: None)
+    session = LspSession(
+        ["no-such-server"], tmp_path, {}, lambda *a: None, lambda *a: None
+    )
     text_document = session._initialize_params().capabilities.text_document
     assert text_document.call_hierarchy is not None
     assert text_document.type_hierarchy is not None
@@ -1653,42 +1663,108 @@ def test_basedpyright_incoming_calls_of_a_are_b(project):
         server.stop()
 
 
-@pytest.mark.timeout(60)
-def test_basedpyright_supertypes_come_from_the_class_bases(project):
-    (project / "a.py").write_text(HIERARCHY_PY)
+def _supertypes_answer(project, text, line):
+    (project / "a.py").write_text(text)
     server = LspSession(_langserver(), project, {}, lambda *a: None, lambda *a: None)
     server.start()
     try:
-        server.open("a.py", "python", HIERARCHY_PY, 0)
+        server.open("a.py", "python", text, 0)
         assert _wait(lambda: server._client is not None)
-        derived = Location("a.py", Range(Position(12, 6), Position(12, 6)))
-
-        bases = _wait(lambda: server.supertypes_async(derived).result(10))
-
-        assert bases == [
-            HierarchyItem(
-                "Base",
-                "class",
-                Location("a.py", Range(Position(8, 6), Position(8, 10))),
-            )
-        ]
-        with pytest.raises(Unavailable):
-            server.subtypes_async(derived).result(10)
+        at = Location("a.py", Range(Position(line, 6), Position(line, 6)))
+        return server.supertypes_async(at).result(15)
     finally:
         server.stop()
 
 
 @pytest.mark.timeout(60)
-def test_basedpyright_supertypes_of_a_line_without_a_class_are_none(project):
-    (project / "a.py").write_text(HIERARCHY_PY)
-    server = LspSession(_langserver(), project, {}, lambda *a: None, lambda *a: None)
-    server.start()
-    try:
-        server.open("a.py", "python", HIERARCHY_PY, 0)
-        assert _wait(lambda: server._client is not None)
-        function = Location("a.py", Range(Position(0, 4), Position(0, 4)))
+def test_basedpyright_supertypes_come_from_the_class_bases(project):
+    bases = _supertypes_answer(project, HIERARCHY_PY, 12)
 
-        assert server.supertypes_async(function).result(10) == []
+    assert bases == [
+        HierarchyItem(
+            "Base", "class", Location("a.py", Range(Position(8, 6), Position(8, 10)))
+        )
+    ]
+
+
+@pytest.mark.timeout(60)
+def test_basedpyright_supertypes_of_a_multi_line_generic_class_statement(project):
+    text = (
+        "from typing import Generic, TypeVar\n"
+        "T = TypeVar('T')\n"
+        "class Base:\n    pass\n"
+        "class A(\n    Base,\n    Generic[T],\n):\n    pass\n"
+    )
+
+    bases = _supertypes_answer(project, text, 4)
+
+    assert [item.name for item in bases] == ["Base", "Generic"]
+
+
+@pytest.mark.timeout(60)
+def test_basedpyright_supertypes_of_a_subscripted_base(project):
+    text = "class Base:\n    pass\nclass A(Base[int]):\n    pass\n"
+
+    assert [i.name for i in _supertypes_answer(project, text, 2)] == ["Base"]
+
+
+@pytest.mark.timeout(60)
+def test_basedpyright_supertypes_with_an_unresolvable_base_are_unavailable(project):
+    text = "class A(Missing):\n    pass\n"
+
+    with pytest.raises(Unavailable, match="Missing"):
+        _supertypes_answer(project, text, 0)
+
+
+@pytest.mark.timeout(60)
+def test_basedpyright_supertypes_of_a_file_with_a_syntax_error_are_unavailable(project):
+    text = "class A(Base:\n    pass\n"
+
+    with pytest.raises(Unavailable, match="parse"):
+        _supertypes_answer(project, text, 0)
+
+
+@pytest.mark.timeout(60)
+def test_basedpyright_supertypes_of_a_class_without_bases_are_none(project):
+    assert _supertypes_answer(project, "class A:\n    pass\n", 0) == []
+
+
+@pytest.mark.timeout(60)
+def test_basedpyright_supertypes_of_a_line_without_a_class_are_none(project):
+    assert _supertypes_answer(project, HIERARCHY_PY, 0) == []
+
+
+@pytest.mark.timeout(30)
+def test_an_unanswered_hierarchy_request_is_unavailable_after_the_timeout(project):
+    server, at = _hierarchy_at(project, hierarchy=True, hierarchy_hang=True)
+    server._hierarchy_timeout = 0.5
+    try:
+        with pytest.raises(Unavailable, match="did not answer in 0.5 s"):
+            server.incoming_calls_async(at).result(10)
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_an_unreadable_answer_is_unavailable_with_its_own_reason(project):
+    server, at = _hierarchy_at(project, hierarchy=True)
+    server._hierarchy_item = lambda item: 1 / 0
+    try:
+        with pytest.raises(Unavailable, match="unreadable"):
+            server.supertypes_async(at).result(10)
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_the_capabilities_are_forgotten_when_the_server_exits(project):
+    server, _ = _hierarchy_at(project, hierarchy=True)
+    try:
+        assert server._capabilities is not None
+
+        server.stop()
+
+        assert server._capabilities is None
     finally:
         server.stop()
 

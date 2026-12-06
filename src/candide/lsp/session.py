@@ -5,7 +5,6 @@ import concurrent.futures
 import logging
 import os
 import pathlib
-import re
 import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -27,10 +26,13 @@ from candide.core.code_model import (
     Unavailable,
 )
 from candide.core.location import Location, Position, Range
+from candide.lsp.class_bases import class_bases
 
 _LOGGER = logging.getLogger(__name__)
 
 _REQUEST_TIMEOUT = 10.0
+# prepare and relation are two requests; the headless commands wait 20 s at most
+_HIERARCHY_TIMEOUT = 20.0
 
 
 @dataclass(frozen=True)
@@ -102,6 +104,7 @@ class LspSession:
         self._client: _Client | None = None
         self._connecting: _Client | None = None
         self._capabilities: types.ServerCapabilities | None = None
+        self._hierarchy_timeout = _HIERARCHY_TIMEOUT
         self._started = threading.Event()
         self._connect_future: asyncio.Task | None = None
         self._status_reported = False
@@ -446,37 +449,40 @@ class LspSession:
     ) -> concurrent.futures.Future[list[HierarchyItem]]:
         # basedpyright has no type hierarchy: read the class statement's bases instead
         async def request(client: _Client) -> list[HierarchyItem]:
-            bases = _class_bases(self._line_of(loc), loc.range.start.line)
-            found = [
-                (name, await client.text_document_definition_async(
-                    types.DefinitionParams(
-                        text_document=types.TextDocumentIdentifier(
-                            uri=self._uri(loc.path)
-                        ),
-                        position=at,
-                    )
-                ))
-                for name, at in bases
-            ]
+            bases = class_bases(self._text_of(loc.path), loc.range.start.line)
             return [
-                HierarchyItem(name, "class", place)
-                for name, answer in found
-                for place in _locations(answer, self._path)
+                item
+                for name, line, character in bases
+                for item in await self._resolved_base(
+                    client, loc.path, name, line, character
+                )
             ]
 
-        return self._request_async(
-            request,
-            lambda result: result,
-            Unavailable("the language server is not running"),
-            errors=Unavailable,
-        )
+        return self._hierarchy_request(request, lambda items: items)
 
-    def _line_of(self, loc: Location) -> str:
+    async def _resolved_base(
+        self, client: _Client, path: str, name: str, line: int, character: int
+    ) -> list[HierarchyItem]:
+        answer = await client.text_document_definition_async(
+            types.DefinitionParams(
+                text_document=types.TextDocumentIdentifier(uri=self._uri(path)),
+                position=types.Position(line=line, character=character),
+            )
+        )
+        places = _locations(answer, self._path)
+        if not places:
+            raise Unavailable(f"the language server cannot resolve the base {name}")
+        return [HierarchyItem(name, "class", place) for place in places]
+
+    def _text_of(self, path: str) -> str:
         with self._documents_lock:
-            _, text, _ = self._documents.get(loc.path, ("", "", 0))
-        lines = text.splitlines()
-        line = loc.range.start.line
-        return lines[line] if line < len(lines) else ""
+            remembered = self._documents.get(path)
+        if remembered is not None:
+            return remembered[1]
+        try:
+            return (self._root / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise Unavailable(f"cannot read {path}: {error}") from error
 
     def _has(self, capability: str) -> bool:
         return bool(getattr(self._capabilities, capability, None))
@@ -506,11 +512,24 @@ class LspSession:
             }
             centres = await prepare(client, at) or []
             answers = [await relate(client, centre) or [] for centre in centres]
-            return [convert(found) for answer in answers for found in answer]
+            return [found for answer in answers for found in answer]
+
+        return self._hierarchy_request(
+            request, lambda found: [convert(one) for one in found]
+        )
+
+    def _hierarchy_request(self, request, convert):
+        async def timed(client: _Client):
+            try:
+                return await asyncio.wait_for(request(client), self._hierarchy_timeout)
+            except asyncio.TimeoutError:
+                raise Unavailable(
+                    f"the language server did not answer in {self._hierarchy_timeout:g} s"
+                ) from None
 
         return self._request_async(
-            request,
-            lambda result: result,
+            timed,
+            _unreadable_as_unavailable(convert),
             Unavailable("the language server is not running"),
             errors=Unavailable,
         )
@@ -601,6 +620,7 @@ class LspSession:
         if self._stopping or self._client is not None or self._connecting is not None:
             return
         self._generation += 1
+        self._capabilities = None
         client = _Client(self, self._generation)
         self._connecting = client
         task = asyncio.ensure_future(self._connect(client))
@@ -791,6 +811,7 @@ class LspSession:
 
     def _server_exited(self, server: asyncio.subprocess.Process) -> None:
         self._client = None
+        self._capabilities = None
         if not self._stopping:
             self._report_unavailable(f"server exited with code {server.returncode}")
 
@@ -835,6 +856,7 @@ class LspSession:
         if connecting is not None:
             await self._discard(connecting)
         client, self._client = self._client, None
+        self._capabilities = None
         if client is None:
             return
         try:
@@ -959,29 +981,19 @@ class LspSession:
             return pathlib.Path(path).as_posix()
 
 
-_CLASS_STATEMENT = re.compile(r"^\s*class\s+\w+\s*\((?P<bases>[^)]*)\)")
-_BASE = re.compile(r"(?:^|,)\s*(?P<base>[A-Za-z_][\w.]*)\s*(?=,|$)")
+def _unreadable_as_unavailable(convert):
+    """A converter that returns Unavailable, which fails the future, where convert raises."""
 
+    def converted(result):
+        try:
+            return convert(result)
+        except Unavailable as error:
+            return error
+        except Exception as error:
+            _LOGGER.exception("language server result conversion failed")
+            return Unavailable(f"unreadable language server answer: {error}")
 
-def _class_bases(line_text: str, line: int) -> list[tuple[str, Position]]:
-    """The last name of each base of the class statement on this line, and where it starts.
-
-    simplify: one line, plain (dotted) names, characters counted as code points;
-    add multi-line statements and subscripted bases when a server needs them.
-    """
-    statement = _CLASS_STATEMENT.match(line_text)
-    if statement is None:
-        return []
-    offset = statement.start("bases")
-    return [
-        (
-            base.group("base").rsplit(".", 1)[-1],
-            Position(
-                line, offset + base.start("base") + base.group("base").rfind(".") + 1
-            ),
-        )
-        for base in _BASE.finditer(statement.group("bases"))
-    ]
+    return converted
 
 
 def _answer(future: concurrent.futures.Future, value) -> None:
