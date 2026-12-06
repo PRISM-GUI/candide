@@ -1,5 +1,6 @@
 import concurrent.futures
 import subprocess
+import time
 
 import pytest
 
@@ -37,10 +38,14 @@ def hierarchy_item(name, path, line):
 
 
 class FakeProvider:
-    def __init__(self, definitions=None, calls=(), symbols=(), error=None):
+    def __init__(self, definitions=None, calls=(), symbols=None, error=None):
         self.definitions = definitions
         self.calls = list(calls)
-        self.symbols = list(symbols)
+        self.symbols = (
+            [Symbol("f", "function", Location("a.py", span(0, character=4)))]
+            if symbols is None
+            else list(symbols)
+        )
         self.error = error
         self.asked = 0
         self.caller_asks = 0
@@ -76,7 +81,7 @@ class FakeProvider:
         return done(self.symbols, self.error)
 
 
-def make(root, provider, git=None):
+def make_core(root, provider):
     workspace = Workspace(root)
     languages = Languages.load_builtin()
     documents = Documents(languages, workspace)
@@ -84,7 +89,12 @@ def make(root, provider, git=None):
         workspace, documents, CodeModel(documents), Facts(None), Panels(), Commands(), languages
     )
     core.code_model.add_provider("python", provider)
-    SymbolGraphPlugin(core, git)
+    return core
+
+
+def make(root, provider, git=None):
+    core = make_core(root, provider)
+    core.symbol_graph = SymbolGraphPlugin(core, git)
     return core
 
 
@@ -226,11 +236,11 @@ def test_a_saved_file_drops_its_cached_answers(project):
     core = make(project, provider)
     run(core, "graph.callers")
     run(core, "graph.callers")
-    assert provider.asked == 1
+    assert provider.caller_asks == 1
     for observer in list(core.workspace._observers):
         observer({"a.py"})
     run(core, "graph.callers")
-    assert provider.asked == 2
+    assert provider.caller_asks == 2
 
 
 def test_an_edited_file_drops_its_cached_answers(project):
@@ -240,7 +250,7 @@ def test_an_edited_file_drops_its_cached_answers(project):
     run(core, "graph.callers")
     core.documents.change("a.py", "def f():\n    return 1\n")
     run(core, "graph.callers")
-    assert provider.asked == 2
+    assert provider.caller_asks == 2
 
 
 def test_in_project_uses_the_workspace_root_for_relative_paths(project):
@@ -355,9 +365,9 @@ def test_an_answer_given_while_indexing_is_partial_and_not_cached_as_complete(pr
     assert run(core, "graph.callers")["partial"] is True
     provider.indexing = False
     again = run(core, "graph.callers")
-    assert (provider.asked, again["partial"]) == (2, False)
+    assert (provider.caller_asks, again["partial"]) == (2, False)
     run(core, "graph.callers")
-    assert provider.asked == 2
+    assert provider.caller_asks == 2
 
 
 def test_called_on_the_ui_thread_it_does_not_wait_for_itself(project):
@@ -429,3 +439,128 @@ def test_changed_symbols_asks_for_callers_only_of_the_listed_items(tmp_path):
     core = make(tmp_path, provider, Git(tmp_path))
     core.commands.run("graph.changed_symbols", limit=1)
     assert provider.caller_asks == 1
+
+
+def test_a_document_the_user_opens_meanwhile_is_not_closed_by_the_plugin(project):
+    core = make(project, FakeProvider())
+    events = []
+    core.documents.observe(lambda event, document: events.append(event))
+    core.symbol_graph.hold("a.py")
+    core.documents.open("a.py")
+    core.symbol_graph.drop("a.py")
+    assert core.documents.get("a.py") is not None
+    assert "close" not in events
+    core.documents.change("a.py", "x = 1\n")
+
+
+def test_a_document_only_the_plugin_opened_is_closed_on_drop(project):
+    core = make(project, FakeProvider())
+    core.symbol_graph.hold("a.py")
+    assert core.documents.get("a.py") is not None
+    core.symbol_graph.drop("a.py")
+    assert core.documents.get("a.py") is None
+
+
+def test_holding_a_path_outside_the_workspace_raises_and_leaves_no_hold(project, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("lib") / "x.py"
+    outside.write_text("def x(): pass\n")
+    core = make(project, FakeProvider())
+    with pytest.raises(ValueError):
+        core.symbol_graph.hold(str(outside))
+    assert core.symbol_graph._holds == {}
+    core.symbol_graph.hold("a.py")
+    core.symbol_graph.drop("a.py")
+    assert core.documents.get("a.py") is None
+
+
+def test_changed_symbols_of_an_unknown_ref_is_unavailable_with_git_s_reason(tmp_path):
+    repo(tmp_path, "def f():\n    pass\n")
+    core = make(tmp_path, FakeProvider(), Git(tmp_path))
+    result = core.commands.run("graph.changed_symbols", ref="nosuchref")
+    assert result["status"] == "unavailable"
+    assert "nosuchref" in result["reason"]
+
+
+def test_changed_symbols_with_a_file_named_head_is_still_ok(tmp_path):
+    repo(tmp_path, "def f():\n    pass\n")
+    (tmp_path / "HEAD").write_text("x\n")
+    _git(tmp_path, "add", "HEAD")
+    _git(tmp_path, "commit", "-m", "head")
+    (tmp_path / "a.py").write_text("def f():\n    return 1\n")
+    symbols = [Symbol("f", "function", Location("a.py", span(0, character=4)), extent=span(0, 1))]
+    core = make(tmp_path, FakeProvider(symbols=symbols), Git(tmp_path))
+    result = core.commands.run("graph.changed_symbols")
+    assert (result["status"], [i["name"] for i in result["items"]]) == ("ok", ["f"])
+
+
+def test_changed_symbols_over_budget_returns_what_it_has_as_partial(tmp_path, monkeypatch):
+    repo(tmp_path, "def f():\n    pass\n")
+    (tmp_path / "b.py").write_text("def f():\n    pass\n")
+    _git(tmp_path, "add", "b.py")
+    _git(tmp_path, "commit", "-m", "b")
+    for name in ("a.py", "b.py"):
+        (tmp_path / name).write_text("def f():\n    return 1\n")
+    symbols = [Symbol("f", "function", Location("a.py", span(0, character=4)), extent=span(0, 1))]
+
+    class Slow(FakeProvider):
+        def document_symbols_async(self, path):
+            time.sleep(0.15)
+            return super().document_symbols_async(path)
+
+    monkeypatch.setattr(symbol_graph, "WAIT_SECONDS", 0.1)
+    core = make(tmp_path, Slow(symbols=symbols), Git(tmp_path))
+    result = core.commands.run("graph.changed_symbols")
+    assert (result["status"], result["partial"], result["total"]) == ("ok", True, 1)
+
+
+@pytest.mark.parametrize("kind", ["variable", "parameter"])
+def test_a_position_that_is_not_a_callable_or_type_is_unavailable(project, kind):
+    symbols = [Symbol("x", kind, Location("a.py", span(1, character=4)))]
+    core = make(project, FakeProvider(symbols=symbols))
+    for command in COMMANDS:
+        result = run(core, f"graph.{command}", line=1, character=4)
+        assert (result["status"], result["reason"]) == (
+            "unavailable",
+            "not a function, method or class: pass",
+        )
+
+
+def test_a_position_with_no_symbol_at_all_is_unavailable_too(project):
+    core = make(project, FakeProvider(symbols=[]))
+    result = run(core, "graph.callers")
+    assert result["status"] == "unavailable"
+    assert result["reason"].startswith("not a function, method or class")
+
+
+def test_the_callers_of_each_changed_symbol_are_capped_at_fifty(tmp_path):
+    repo(tmp_path, "def f():\n    pass\n")
+    (tmp_path / "a.py").write_text("def f():\n    return 1\n")
+    symbols = [Symbol("f", "function", Location("a.py", span(0, character=4)), extent=span(0, 1))]
+    calls = [Call(hierarchy_item(f"c{i}", "a.py", i), ()) for i in range(60)]
+    core = make(tmp_path, FakeProvider(symbols=symbols, calls=calls), Git(tmp_path))
+    callers = core.commands.run("graph.changed_symbols", limit=1000)["items"][0]["callers"]
+    assert (len(callers["items"]), callers["total"]) == (50, 60)
+
+
+def test_a_revision_range_is_unavailable_with_a_reason(tmp_path):
+    repo(tmp_path, "x = 1\n")
+    core = make(tmp_path, FakeProvider(), Git(tmp_path))
+    result = core.commands.run("graph.changed_symbols", ref="HEAD~1..HEAD")
+    assert (result["status"], "range" in result["reason"]) == ("unavailable", True)
+
+
+def test_a_path_with_a_nul_byte_is_unavailable(project):
+    core = make(project, FakeProvider())
+    assert run(core, "graph.callers", path="a\0.py")["status"] == "unavailable"
+
+
+def test_a_folder_trusted_after_start_up_gets_git(tmp_path):
+    from candide.core.trust import Trust
+
+    repo(tmp_path, "def f():\n    pass\n")
+    (tmp_path / "a.py").write_text("def f():\n    return 1\n")
+    core = make_core(tmp_path, FakeProvider())
+    symbol_graph.activate(core)
+    assert core.commands.run("graph.changed_symbols")["reason"] == "no git repository"
+    Trust().trust(tmp_path)
+    assert core.commands.run("graph.changed_symbols")["reason"] != "no git repository"

@@ -6,6 +6,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import pathlib
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -14,12 +15,13 @@ from candide.core.changed_symbols import deleted_definitions, symbols_touched
 from candide.core.code_model import Unavailable
 from candide.core.core import Core
 from candide.core.location import Location, Position, Range
-from candide.core.symbol_graph import RELATIONS, Answer, SymbolGraph, answer_to_dict
+from candide.core.symbol_graph import RELATIONS, Answer, SymbolGraph, answer_to_dict, definition_at
 from candide.plugins.git import Git, inside_repository
 from candide.core.trust import Trust
 
 WAIT_SECONDS = 20.0
 MAX_LIMIT = 1000
+CALLERS_PER_CHANGE = 50
 _POSITION_NOTE = "line and character are 0-based, as in the language server protocol."
 
 
@@ -64,9 +66,8 @@ class SymbolGraphPlugin:
     def __init__(self, core: Core, git: Git | None):
         self._core = core
         self._git = git
-        self._root = core.workspace.root
+        self._root = core.workspace.root.resolve()
         self._holds: dict[str, int] = {}  # documents a command uses, with the number of users
-        self._opened: set[str] = set()  # the ones this plugin opened, so it closes them
         self._holds_lock = threading.Lock()
         self.graph = SymbolGraph(
             core.code_model,
@@ -114,21 +115,20 @@ class SymbolGraphPlugin:
         left = _timer(WAIT_SECONDS)
         limit = _clamped(limit)
         try:
-            if self._git is None:
-                raise Unavailable("no git repository")
-            return self._changed(ref, limit, left)
+            return self._changed(self._repository(), ref, limit, left)
         except Exception as error:
             return {**_failed(_reason(error), limit), "total": 0}
 
     def _related(self, relation: str, path: str, line: int, character: int, limit: int) -> dict:
         left = _timer(WAIT_SECONDS)
         limit = _clamped(limit)
-        key = self._key(path)
         try:
+            key = self._key(path)
             with contextlib.ExitStack() as stack:
                 self._use(stack, key, left)
                 centre = self._centre(key, line, character, left)
                 self._use(stack, centre.path, left)
+                self._require_definition(centre, left)
                 answer = self.graph.related_async(centre, relation).result(left())
         except Exception as error:
             return _failed(_reason(error), limit, relation)
@@ -143,17 +143,37 @@ class SymbolGraphPlugin:
             raise Unavailable(f"no symbol at {key}:{line}:{character}")
         return found[0]
 
-    def _changed(self, ref: str, limit: int, left) -> dict:
-        hunks = [h for h in self._git.changed_ranges(ref) if self._provider(h.path) is not None]
+    def _require_definition(self, centre: Location, left) -> None:
+        symbols = self._core.code_model.document_symbols_async(centre.path).result(left())
+        if definition_at(symbols, centre) is None:
+            raise Unavailable(f"not a function, method or class: {self._word_at(centre)}")
+
+    def _word_at(self, at: Location) -> str:
+        document = self._core.documents.get(at.path)
+        lines = document.text.splitlines() if document else []
+        line = lines[at.range.start.line] if at.range.start.line < len(lines) else ""
+        return re.match(r"\w*", line[at.range.start.character :]).group() or at.path
+
+    def _repository(self) -> Git:
+        """Git is only on in a trusted folder; trusting it after start-up counts from then on."""
+        self._git = self._git or open_git(self._root)
+        if self._git is None:
+            raise Unavailable("no git repository")
+        return self._git
+
+    def _changed(self, git: Git, ref: str, limit: int, left) -> dict:
+        hunks = [h for h in git.changed_ranges(ref) if self._provider(h.path) is not None]
         base = f"{ref}^" if ref else "HEAD"
         symbols_of = _once(lambda path: self._symbols_of(path, left))
         changes = symbols_touched(
             hunks,
             symbols_of,
-            lambda hunk: deleted_definitions(self._git.text_at(base, hunk.path), hunk),
+            lambda hunk: deleted_definitions(git.text_at(base, hunk.path), hunk),
+            stop=lambda: left() <= 0,
         )
-        items = [self._changed_item(change, limit, left) for change in changes[:limit]]
-        partial = any(self._indexing(change.path) for change in changes)
+        callers = min(limit, CALLERS_PER_CHANGE)
+        items = [self._changed_item(change, callers, left) for change in changes[:limit]]
+        partial = left() <= 0 or any(self._indexing(change.path) for change in changes)
         return {
             "status": "ok",
             "reason": "",
@@ -206,7 +226,7 @@ class SymbolGraphPlugin:
         self._release(path)
 
     def _key(self, path: str) -> str:
-        resolved = (self._root / path).resolve()
+        resolved = (self._root / path).resolve()  # a NUL byte raises ValueError here
         if resolved.is_relative_to(self._root):
             return resolved.relative_to(self._root).as_posix()
         return resolved.as_posix()
@@ -232,13 +252,10 @@ class SymbolGraphPlugin:
 
     def _acquire(self, path: str) -> None:
         with self._holds_lock:
+            self._core.documents.open(path, lease=True)
             self._holds[path] = self._holds.get(path, 0) + 1
-            if self._core.documents.get(path) is None:
-                self._core.documents.open(path)
-                self._opened.add(path)
 
     def _release(self, path: str) -> None:
-        # simplify: a file the user opens while a command holds it is closed under them with it
         with self._holds_lock:
             if path not in self._holds:
                 return
@@ -246,9 +263,7 @@ class SymbolGraphPlugin:
             if self._holds[path] > 0:
                 return
             del self._holds[path]
-            if path in self._opened:
-                self._opened.discard(path)
-                self._core.documents.close(path)
+            self._core.documents.release(path)
 
     def _on_ui(self, call: Callable[[], None], timeout: float) -> None:
         """Documents change on the UI thread only; a command runs on the MCP server's thread."""
@@ -272,10 +287,12 @@ def _once(function: Callable[[str], list]) -> Callable[[str], list]:
     return lambda path: seen[path] if path in seen else seen.setdefault(path, function(path))
 
 
-def activate(core: Core):
-    root = core.workspace.root
+def open_git(root: pathlib.Path) -> Git | None:
     git = Git(root) if inside_repository(root) and Trust().trusts(root) else None
-    git = git if git is not None and git.available() else None
-    plugin = SymbolGraphPlugin(core, git)
+    return git if git is not None and git.available() else None
+
+
+def activate(core: Core):
+    plugin = SymbolGraphPlugin(core, open_git(core.workspace.root))
     core.symbol_graph = plugin
     return plugin.stop

@@ -1,5 +1,6 @@
 """Which functions and classes a git diff touches."""
 
+import bisect
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -7,7 +8,7 @@ from dataclasses import dataclass
 from candide.core.code_model import Symbol
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-_DEFINITIONS = frozenset({"function", "method", "constructor", "class", "interface", "struct", "enum"})
+DEFINITION_KINDS = frozenset({"function", "method", "constructor", "class", "interface", "struct", "enum"})
 
 
 @dataclass(frozen=True)
@@ -66,13 +67,33 @@ def symbols_touched(
     hunks: list[Hunk],
     symbols_of: Callable[[str], list[Symbol]],
     old_names: Callable[[Hunk], list[str]],
+    stop: Callable[[], bool] = lambda: False,
 ) -> list[Changed]:
-    """The definitions each hunk changes or deletes, each once."""
+    """The definitions each hunk changes or deletes, each once. `stop()` is asked before each
+    hunk: when it says True the changes found so far are returned."""
     found: dict[Changed, None] = {}
+    bounds = _bounds(hunks)
+    indexes: dict[str, _Index] = {}
     for hunk in hunks:
-        for change in _touched_by(hunk, symbols_of(hunk.path), old_names):
+        if stop():
+            break
+        if hunk.path not in indexes:
+            indexes[hunk.path] = _Index(symbols_of(hunk.path), *bounds[hunk.path])
+        for change in _touched_by(hunk, indexes[hunk.path], old_names):
             found[change] = None
     return list(found)
+
+
+def _bounds(hunks: list[Hunk]) -> dict[str, tuple[int, int]]:
+    """The first and last line any hunk of each file looks at."""
+    lines: dict[str, tuple[int, int]] = {}
+    for hunk in hunks:
+        first, last = lines.get(hunk.path, (hunk.new_start - 1, hunk.new_start))
+        lines[hunk.path] = (
+            min(first, hunk.new_start - 1),
+            max(last, hunk.new_start + hunk.new_count),
+        )
+    return lines
 
 
 def _strip(name: str) -> str:
@@ -93,20 +114,64 @@ def _hunk(path: str, match: re.Match) -> Hunk:
     )
 
 
-def _touched_by(
-    hunk: Hunk, symbols: list[Symbol], old_names: Callable[[Hunk], list[str]]
-) -> list[Changed]:
+class _Index:
+    """The definitions of one file in start order (outer before inner), the innermost one on each
+    line between `low` and `high`, and each one's enclosing definition: built once per file, so
+    a hunk costs its own lines, not the number of definitions."""
+
+    def __init__(self, symbols: list[Symbol], low: int, high: int):
+        spans = {id(s): _span(s) for s in _definitions(symbols)}
+        self.symbols = sorted(_definitions(symbols), key=lambda s: (spans[id(s)][0], -spans[id(s)][1]))
+        self.spans = [spans[id(s)] for s in self.symbols]
+        self.starts = [start for start, _ in self.spans]
+        self.parent: list[int | None] = []
+        self.innermost: dict[int, int] = {}
+        enclosing: list[int] = []
+        for i, (start, end) in enumerate(self.spans):
+            while enclosing and end > self.spans[enclosing[-1]][1]:
+                enclosing.pop()
+            self.parent.append(enclosing[-1] if enclosing else None)
+            enclosing.append(i)
+            for line in range(max(start, low), min(end, high) + 1):
+                painted = self.innermost.get(line)
+                if painted is None or self.spans[painted] != (start, end):
+                    self.innermost[line] = i
+
+
+def _touched_by(hunk: Hunk, index: _Index, old_names: Callable[[Hunk], list[str]]) -> list[Changed]:
     if hunk.new_count == 0:
         deleted = [Changed(None, hunk.path, True, name) for name in old_names(hunk)]
-        return deleted or _around_a_gap(hunk, symbols)
-    lines = range(hunk.new_start, hunk.new_start + hunk.new_count)
-    return _changed(hunk.path, _outermost_whole(_innermost_per_line(symbols, lines), symbols, lines))
+        return deleted or _around_a_gap(hunk, index)
+    last = hunk.new_start + hunk.new_count
+    hit = dict.fromkeys(index.innermost[l] for l in range(hunk.new_start, last) if l in index.innermost)
+    outer = _covered_outermost(index, hunk.new_start, last)
+    kept = [i for i in hit if not _inside_one_of(index.spans[i], outer)]
+    return _changed(hunk.path, [index.symbols[i] for i in kept])
 
 
-def _around_a_gap(hunk: Hunk, symbols: list[Symbol]) -> list[Changed]:
+def _covered_outermost(index: _Index, first: int, stop: int) -> list[tuple[int, int]]:
+    """Spans of the definitions lying wholly in [first, stop) that no other such definition holds."""
+    outer: list[tuple[int, int]] = []
+    for j in range(bisect.bisect_left(index.starts, first), len(index.spans)):
+        start, end = index.spans[j]
+        if start >= stop:
+            break
+        if end < stop and not (outer and end <= outer[-1][1]):
+            outer.append((start, end))
+    return outer
+
+
+def _inside_one_of(span: tuple[int, int], outer: list[tuple[int, int]]) -> bool:
+    i = bisect.bisect_right([start for start, _ in outer], span[0]) - 1
+    return i >= 0 and outer[i][1] >= span[1] and outer[i] != span
+
+
+def _around_a_gap(hunk: Hunk, index: _Index) -> list[Changed]:
     """A deletion inside one body: only a symbol holding the lines on both sides is touched."""
-    both = [s for s in _definitions(symbols) if _holds(s, hunk.new_start - 1) and _holds(s, hunk.new_start)]
-    return _changed(hunk.path, [min(both, key=_height)] if both else [])
+    i = index.innermost.get(hunk.new_start - 1)
+    while i is not None and not index.spans[i][0] <= hunk.new_start <= index.spans[i][1]:
+        i = index.parent[i]
+    return _changed(hunk.path, [index.symbols[i]] if i is not None else [])
 
 
 def _changed(path: str, symbols: list[Symbol]) -> list[Changed]:
@@ -114,7 +179,7 @@ def _changed(path: str, symbols: list[Symbol]) -> list[Changed]:
 
 
 def _definitions(symbols: list[Symbol]) -> list[Symbol]:
-    return [s for s in symbols if s.kind in _DEFINITIONS]
+    return [s for s in symbols if s.kind in DEFINITION_KINDS]
 
 
 def _span(symbol: Symbol) -> tuple[int, int]:
@@ -122,44 +187,6 @@ def _span(symbol: Symbol) -> tuple[int, int]:
     extent = symbol.extent or symbol.location.range
     ends_before = extent.end.character == 0 and extent.end.line > extent.start.line
     return extent.start.line, extent.end.line - ends_before
-
-
-def _height(symbol: Symbol) -> int:
-    start, end = _span(symbol)
-    return end - start
-
-
-def _holds(symbol: Symbol, line: int) -> bool:
-    start, end = _span(symbol)
-    return start <= line <= end
-
-
-def _innermost_per_line(symbols: list[Symbol], lines: range) -> list[Symbol]:
-    definitions = _definitions(symbols)
-    innermost = (
-        min(holders, key=_height)
-        for line in lines
-        if (holders := [s for s in definitions if _holds(s, line)])
-    )
-    return list(dict.fromkeys(innermost))
-
-
-def _outermost_whole(
-    candidates: list[Symbol], symbols: list[Symbol], lines: range
-) -> list[Symbol]:
-    """A definition added whole stands for what is inside it."""
-    whole = [s for s in _definitions(symbols) if _is_covered(s, lines)]
-    return [c for c in candidates if not any(_inside(c, w) for w in whole)]
-
-
-def _is_covered(symbol: Symbol, lines: range) -> bool:
-    start, end = _span(symbol)
-    return start >= lines.start and end < lines.stop
-
-
-def _inside(inner: Symbol, outer: Symbol) -> bool:
-    (a, b), (c, d) = _span(inner), _span(outer)
-    return inner != outer and c <= a and b <= d and (c, d) != (a, b)
 
 
 _KEYWORD_HEADER = re.compile(r"^\s*(?:async\s+def|def|class|struct|enum|interface|fn|function)\s+(\w+)")

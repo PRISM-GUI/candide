@@ -243,3 +243,16 @@ def test_members_are_symbols_with_the_class_as_container(tmp_path):
     graph, _ = make(tmp_path, FakeCode(symbols=symbols))
     answer = graph.related_async(loc("t.py", 0), "members").result()
     assert [r.node.name for r in answer.items] == ["m"]
+
+
+def test_the_build_folders_are_asked_once_per_answer_not_per_item(tmp_path):
+    asked = []
+    calls = [Call(item(f"c{i}", f"c{i}.py"), ()) for i in range(5)]
+    graph = SymbolGraph(
+        FakeCode(calls),
+        tmp_path,
+        lambda: asked.append(1) or [tmp_path / "builddir"],
+        lambda path: 0,
+    )
+    graph.related_async(loc("t.py"), "callers").result()
+    assert len(asked) == 1

@@ -150,3 +150,36 @@ def test_a_hostile_long_line_is_processed_quickly():
         started = time.monotonic()
         assert deleted_definitions(line + "\n", Hunk("a.py", 0, 0, 0, 1)) == []
         assert time.monotonic() - started < 0.5
+
+
+def test_a_big_new_file_with_thousands_of_functions_maps_quickly():
+    import time
+
+    functions = [sym(f"f{i}", "function", 4 * i, 4 * i + 2) for i in range(5000)]
+    started = time.monotonic()
+    found = symbols_touched([Hunk("m.py", 0, 20000, 0, 0)], lambda path: functions, lambda hunk: [])
+    assert len(found) == 5000
+    assert time.monotonic() - started < 2
+
+
+def test_many_small_hunks_in_a_big_file_map_quickly():
+    import time
+
+    functions = [sym(f"f{i}", "function", 4 * i, 4 * i + 2) for i in range(5000)]
+    hunks = [Hunk("m.py", 4 * i + 1, 1, 4 * i + 1, 1) for i in range(5000)]
+    started = time.monotonic()
+    found = symbols_touched(hunks, lambda path: functions, lambda hunk: [])
+    assert len(found) == 5000
+    assert time.monotonic() - started < 2
+
+
+def test_a_hunk_inside_a_nested_method_still_maps_to_the_method():
+    found = touched([Hunk("m.py", 2, 1, 2, 1), Hunk("m.py", 13, 1, 13, 1)])
+    assert [c.name for c in found] == ["get", "free"]
+
+
+def test_symbols_touched_stops_when_told_and_keeps_what_it_has():
+    hunks = [Hunk("m.py", 2, 1, 2, 1), Hunk("m.py", 13, 1, 13, 1)]
+    calls = iter([False, True])
+    found = symbols_touched(hunks, lambda path: SYMBOLS, lambda hunk: [], stop=lambda: next(calls))
+    assert [c.name for c in found] == ["get"]

@@ -5,6 +5,7 @@ import threading
 from dataclasses import dataclass
 from typing import Callable
 
+from candide.core.changed_symbols import DEFINITION_KINDS
 from candide.core.code_model import Call, CodeModel, HierarchyItem, Symbol
 from candide.core.location import Location, Range
 
@@ -41,6 +42,14 @@ class Answer:
     partial: bool = False
     items: tuple[Related, ...] = ()
     recursive: bool = False  # the centre calls itself (callers/callees only)
+
+
+def definition_at(symbols: list[Symbol], target: Location) -> Symbol | None:
+    """The function, method or type whose name sits at `target`."""
+    start = target.range.start
+    return next(
+        (s for s in symbols if s.kind in DEFINITION_KINDS and s.location.range.start == start), None
+    )
 
 
 def _unavailable(reason: str) -> Answer:
@@ -106,12 +115,16 @@ class SymbolGraph:
         # upgrade to an LRU (or drop entries on forget) if sessions get long.
         self._cache: dict[tuple, tuple[Answer, dict[str, object]]] = {}
 
-    def in_project(self, path: str) -> bool:
+    def in_project(self, path: str, excluded: list[pathlib.Path] | None = None) -> bool:
+        """`excluded` (from `excluded_dirs`) saves asking for the build folders once per path."""
         resolved = (self._root / path).resolve()
-        excluded = [self._root / "subprojects", *self._build_dirs()]
+        excluded = self.excluded_dirs() if excluded is None else excluded
         return resolved.is_relative_to(self._root) and not any(
-            resolved.is_relative_to(d.resolve()) for d in excluded
+            resolved.is_relative_to(d) for d in excluded
         )
+
+    def excluded_dirs(self) -> list[pathlib.Path]:
+        return [(self._root / "subprojects").resolve(), *(d.resolve() for d in self._build_dirs())]
 
     def forget(self, path: str) -> None:
         with self._lock:
@@ -193,22 +206,28 @@ class SymbolGraph:
 
     def _answer(self, loc: Location, relation: str, raw: list) -> Answer:
         if relation == "members":
-            return Answer("ok", items=tuple(self._related(m) for m in _members(loc, raw)))
+            return Answer("ok", items=self._relateds([(m, ()) for m in _members(loc, raw)]))
         pairs = [_as_pair(entry) for entry in raw]
         others = [p for p in pairs if not _is_self(loc, p[0].location)]
         recursive = relation in _CALL_RELATIONS and len(others) != len(pairs)
         shown = others if relation in _CALL_RELATIONS else pairs
-        return Answer("ok", items=tuple(self._related(*p) for p in shown), recursive=recursive)
+        return Answer("ok", items=self._relateds(shown), recursive=recursive)
 
-    def _related(self, item: HierarchyItem | Symbol, sites: tuple = ()) -> Related:
-        node = SymbolNode(
-            item.name,
-            item.kind,
-            item.location,
-            self.in_project(item.location.path),
-            getattr(item, "detail", ""),
+    def _relateds(self, entries: list[tuple[HierarchyItem | Symbol, tuple]]) -> tuple[Related, ...]:
+        excluded = self.excluded_dirs()
+        return tuple(
+            Related(
+                SymbolNode(
+                    item.name,
+                    item.kind,
+                    item.location,
+                    self.in_project(item.location.path, excluded),
+                    getattr(item, "detail", ""),
+                ),
+                sites,
+            )
+            for item, sites in entries
         )
-        return Related(node, sites)
 
 
 _CENTRE_CHANGED = object()

@@ -27,12 +27,17 @@ class Documents:
         self._languages = languages
         self._workspace = workspace
         self._documents: dict[str, Document] = {}
+        self._wanted: set[str] = set()  # opened by a user (not leased), which release leaves alone
         self._lock = threading.Lock()
         self._observers: list[Callable[[str, Document | None], None]] = []
 
-    def open(self, path: str) -> Document:
+    def open(self, path: str, lease: bool = False) -> Document:
+        """Opens `path`. A `lease` is for a plugin that needs the document only for a while: it
+        gives it back with `release`, which closes it unless somebody opened it without a lease."""
         key = self._require_key(path)
         with self._lock:
+            if not lease:
+                self._wanted.add(key)
             existing = self._documents.get(key)
             if existing is not None:
                 return existing
@@ -69,9 +74,18 @@ class Documents:
         if key is None:
             return
         with self._lock:
+            self._wanted.discard(key)
             document = self._documents.pop(key, None)
         if document is not None:
             self._notify("close", document)
+
+    def release(self, path: str) -> None:
+        """Gives back a leased document: closed unless it was opened without a lease meanwhile."""
+        key = self._key(path)
+        with self._lock:
+            wanted = key in self._wanted
+        if key is not None and not wanted:
+            self.close(key)
 
     def get(self, path: str) -> Document | None:
         key = self._key(path)

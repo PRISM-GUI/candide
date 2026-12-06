@@ -115,3 +115,24 @@ def test_open_refuses_a_binary_file_and_keeps_it_closed(tmp_path):
         documents.open("logo.png")
 
     assert documents.get("logo.png") is None
+
+
+def test_releasing_a_leased_document_closes_it(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    documents = Documents(Languages.load_builtin(), Workspace(tmp_path))
+    documents.open("a.py", lease=True)
+    documents.release("a.py")
+    assert documents.get("a.py") is None
+
+
+def test_a_document_opened_without_a_lease_survives_release(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    documents = Documents(Languages.load_builtin(), Workspace(tmp_path))
+    documents.open("a.py", lease=True)
+    documents.open("a.py")
+    documents.release("a.py")
+    assert documents.get("a.py") is not None
+    documents.close("a.py")
+    documents.open("a.py", lease=True)
+    documents.release("a.py")
+    assert documents.get("a.py") is None
