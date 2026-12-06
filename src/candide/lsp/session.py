@@ -5,6 +5,7 @@ import concurrent.futures
 import logging
 import os
 import pathlib
+import re
 import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -16,11 +17,14 @@ from pygls.protocol import default_converter
 from pygls.uris import from_fs_path, to_fs_path
 
 from candide.core.code_model import (
+    Call,
     CodeAction,
     Completion,
+    HierarchyItem,
     RenameError,
     Symbol,
     TextEdit,
+    Unavailable,
 )
 from candide.core.location import Location, Position, Range
 
@@ -388,6 +392,140 @@ class LspSession:
             None,
         )
 
+    def incoming_calls_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Call]]:
+        return self._hierarchy_async(
+            loc,
+            "call_hierarchy_provider",
+            lambda client, at: client.text_document_prepare_call_hierarchy_async(
+                types.CallHierarchyPrepareParams(**at)
+            ),
+            lambda client, item: client.call_hierarchy_incoming_calls_async(
+                types.CallHierarchyIncomingCallsParams(item=item)
+            ),
+            lambda call: Call(
+                self._hierarchy_item(call.from_), _sites(call.from_ranges)
+            ),
+        )
+
+    def outgoing_calls_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Call]]:
+        return self._hierarchy_async(
+            loc,
+            "call_hierarchy_provider",
+            lambda client, at: client.text_document_prepare_call_hierarchy_async(
+                types.CallHierarchyPrepareParams(**at)
+            ),
+            lambda client, item: client.call_hierarchy_outgoing_calls_async(
+                types.CallHierarchyOutgoingCallsParams(item=item)
+            ),
+            lambda call: Call(self._hierarchy_item(call.to), _sites(call.from_ranges)),
+        )
+
+    def supertypes_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[HierarchyItem]]:
+        if self._language == "python" and not self._has("type_hierarchy_provider"):
+            return self._bases_async(loc)
+        return self._hierarchy_async(
+            loc,
+            "type_hierarchy_provider",
+            lambda client, at: client.text_document_prepare_type_hierarchy_async(
+                types.TypeHierarchyPrepareParams(**at)
+            ),
+            lambda client, item: client.type_hierarchy_supertypes_async(
+                types.TypeHierarchySupertypesParams(item=item)
+            ),
+            self._hierarchy_item,
+        )
+
+    def _bases_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[HierarchyItem]]:
+        # basedpyright has no type hierarchy: read the class statement's bases instead
+        async def request(client: _Client) -> list[HierarchyItem]:
+            bases = _class_bases(self._line_of(loc), loc.range.start.line)
+            found = [
+                (name, await client.text_document_definition_async(
+                    types.DefinitionParams(
+                        text_document=types.TextDocumentIdentifier(
+                            uri=self._uri(loc.path)
+                        ),
+                        position=at,
+                    )
+                ))
+                for name, at in bases
+            ]
+            return [
+                HierarchyItem(name, "class", place)
+                for name, answer in found
+                for place in _locations(answer, self._path)
+            ]
+
+        return self._request_async(
+            request,
+            lambda result: result,
+            Unavailable("the language server is not running"),
+            errors=Unavailable,
+        )
+
+    def _line_of(self, loc: Location) -> str:
+        with self._documents_lock:
+            _, text, _ = self._documents.get(loc.path, ("", "", 0))
+        lines = text.splitlines()
+        line = loc.range.start.line
+        return lines[line] if line < len(lines) else ""
+
+    def _has(self, capability: str) -> bool:
+        return bool(getattr(self._capabilities, capability, None))
+
+    def subtypes_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[HierarchyItem]]:
+        return self._hierarchy_async(
+            loc,
+            "type_hierarchy_provider",
+            lambda client, at: client.text_document_prepare_type_hierarchy_async(
+                types.TypeHierarchyPrepareParams(**at)
+            ),
+            lambda client, item: client.type_hierarchy_subtypes_async(
+                types.TypeHierarchySubtypesParams(item=item)
+            ),
+            self._hierarchy_item,
+        )
+
+    def _hierarchy_async(self, loc, capability, prepare, relate, convert):
+        async def request(client: _Client) -> list:
+            if not self._has(capability):
+                raise Unavailable("the language server does not support it")
+            at = {
+                "text_document": types.TextDocumentIdentifier(uri=self._uri(loc.path)),
+                "position": _position(loc.range.start),
+            }
+            centres = await prepare(client, at) or []
+            answers = [await relate(client, centre) or [] for centre in centres]
+            return [convert(found) for answer in answers for found in answer]
+
+        return self._request_async(
+            request,
+            lambda result: result,
+            Unavailable("the language server is not running"),
+            errors=Unavailable,
+        )
+
+    def _hierarchy_item(self, item: types.CallHierarchyItem) -> HierarchyItem:
+        span = item.selection_range
+        return HierarchyItem(
+            item.name,
+            _symbol_kind(item.kind),
+            Location(
+                self._path(item.uri), Range(_position(span.start), _position(span.end))
+            ),
+            item.detail or "",
+        )
+
     def _definition_params(self, loc: Location) -> types.DefinitionParams:
         return types.DefinitionParams(
             text_document=types.TextDocumentIdentifier(uri=self._uri(loc.path)),
@@ -597,6 +735,12 @@ class LspSession:
                             snippet_support=False
                         )
                     ),
+                    call_hierarchy=types.CallHierarchyClientCapabilities(
+                        dynamic_registration=False
+                    ),
+                    type_hierarchy=types.TypeHierarchyClientCapabilities(
+                        dynamic_registration=False
+                    ),
                     # without it servers (clangd) answer commands only, which are not run
                     code_action=types.CodeActionClientCapabilities(
                         code_action_literal_support=types.ClientCodeActionLiteralOptions(
@@ -726,12 +870,12 @@ class LspSession:
         client = self._client
         loop = self._loop
         if self._stopping or client is None or loop is None or loop.is_closed():
-            future.set_result(default)
+            _answer(future, default)
             return future
         try:
             source = asyncio.run_coroutine_threadsafe(make(client), loop)
         except RuntimeError:
-            future.set_result(default)
+            _answer(future, default)
             return future
         with self._pending_lock:
             self._pending.append((future, default))
@@ -765,10 +909,7 @@ class LspSession:
         error: Exception | None = None,
     ) -> None:
         if not future.done():
-            if error is not None:
-                future.set_exception(error)
-            else:
-                future.set_result(value)
+            _answer(future, error if error is not None else value)
         with self._pending_lock:
             self._pending = [item for item in self._pending if item[0] is not future]
 
@@ -777,7 +918,7 @@ class LspSession:
             pending, self._pending = self._pending, []
         for future, default in pending:
             if not future.done():
-                future.set_result(default)
+                _answer(future, default)
 
     def _notify(self, action: Callable[[_Client], None]) -> None:
         client = self._client
@@ -816,6 +957,43 @@ class LspSession:
             return pathlib.Path(path).relative_to(self._root).as_posix()
         except ValueError:
             return pathlib.Path(path).as_posix()
+
+
+_CLASS_STATEMENT = re.compile(r"^\s*class\s+\w+\s*\((?P<bases>[^)]*)\)")
+_BASE = re.compile(r"(?:^|,)\s*(?P<base>[A-Za-z_][\w.]*)\s*(?=,|$)")
+
+
+def _class_bases(line_text: str, line: int) -> list[tuple[str, Position]]:
+    """The last name of each base of the class statement on this line, and where it starts.
+
+    simplify: one line, plain (dotted) names, characters counted as code points;
+    add multi-line statements and subscripted bases when a server needs them.
+    """
+    statement = _CLASS_STATEMENT.match(line_text)
+    if statement is None:
+        return []
+    offset = statement.start("bases")
+    return [
+        (
+            base.group("base").rsplit(".", 1)[-1],
+            Position(
+                line, offset + base.start("base") + base.group("base").rfind(".") + 1
+            ),
+        )
+        for base in _BASE.finditer(statement.group("bases"))
+    ]
+
+
+def _answer(future: concurrent.futures.Future, value) -> None:
+    """Settle a future with a value, or fail it when the value is an exception."""
+    if isinstance(value, Exception):
+        future.set_exception(value)
+    else:
+        future.set_result(value)
+
+
+def _sites(ranges) -> tuple[Range, ...]:
+    return tuple(Range(_position(span.start), _position(span.end)) for span in ranges)
 
 
 def _position(position: types.Position) -> Position:

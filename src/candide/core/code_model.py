@@ -39,6 +39,25 @@ class CodeAction:
     edits: list[TextEdit]
 
 
+@dataclass(frozen=True)
+class HierarchyItem:
+    name: str
+    kind: str  # lower-case LSP SymbolKind name, like Symbol.kind
+    location: Location  # the name itself (selection range), like Symbol.location
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class Call:
+    item: HierarchyItem
+    # call sites: in the caller's file for incoming calls, in the centre's for outgoing
+    sites: tuple[Range, ...]
+
+
+class Unavailable(Exception):
+    """A language server does not answer a request; the message says why."""
+
+
 class RenameError(Exception):
     """A language server refused a rename; its message says why."""
 
@@ -91,6 +110,22 @@ class CodeProvider(Protocol):
     def switch_source_header_async(
         self, path: str
     ) -> concurrent.futures.Future[str | None]: ...
+
+    def incoming_calls_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Call]]: ...
+
+    def outgoing_calls_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Call]]: ...
+
+    def supertypes_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[HierarchyItem]]: ...
+
+    def subtypes_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[HierarchyItem]]: ...
 
 
 class CodeModel:
@@ -205,6 +240,38 @@ class CodeModel:
             return _answered(None)
         return provider.switch_source_header_async(path)
 
+    def incoming_calls_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Call]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _unavailable(loc.path)
+        return provider.incoming_calls_async(loc)
+
+    def outgoing_calls_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[Call]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _unavailable(loc.path)
+        return provider.outgoing_calls_async(loc)
+
+    def supertypes_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[HierarchyItem]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _unavailable(loc.path)
+        return provider.supertypes_async(loc)
+
+    def subtypes_async(
+        self, loc: Location
+    ) -> concurrent.futures.Future[list[HierarchyItem]]:
+        provider = self._provider(loc)
+        if provider is None:
+            return _unavailable(loc.path)
+        return provider.subtypes_async(loc)
+
     def _provider(self, loc: Location) -> CodeProvider | None:
         return self._provider_for_path(loc.path)
 
@@ -218,6 +285,12 @@ class CodeModel:
 def _answered(value):
     future: concurrent.futures.Future = concurrent.futures.Future()
     future.set_result(value)
+    return future
+
+
+def _unavailable(path: str):
+    future: concurrent.futures.Future = concurrent.futures.Future()
+    future.set_exception(Unavailable(f"no language server for {path}"))
     return future
 
 

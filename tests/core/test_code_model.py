@@ -2,11 +2,28 @@ import concurrent.futures
 
 import pytest
 
-from candide.core.code_model import CodeModel, Completion, Symbol
+from candide.core.code_model import (
+    Call,
+    CodeModel,
+    Completion,
+    HierarchyItem,
+    Symbol,
+    Unavailable,
+)
 from candide.core.documents import Documents
 from candide.core.languages import Languages
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import Workspace
+
+
+class HierarchyProvider:
+    ITEM = HierarchyItem("x", "class", Location("a.py", Range(Position(0, 0), Position(0, 1))))
+
+    def subtypes_async(self, loc):
+        return _answered([self.ITEM])
+
+    def incoming_calls_async(self, loc):
+        return _answered([Call(self.ITEM, ())])
 
 
 class FakeProvider:
@@ -251,3 +268,22 @@ def test_a_slow_provider_delays_the_workspace_answer(tmp_path):
             "sq", "function", Location("a.py", Range(Position(0, 0), Position(0, 1)))
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    "ask", ["incoming_calls_async", "outgoing_calls_async", "supertypes_async", "subtypes_async"]
+)
+def test_hierarchy_without_a_provider_is_unavailable(tmp_path, ask):
+    documents, location = _documents(tmp_path)
+    model = CodeModel(documents)
+    with pytest.raises(Unavailable, match="no language server"):
+        getattr(model, ask)(location).result(1)
+
+
+def test_hierarchy_goes_to_the_provider_of_the_language(tmp_path):
+    documents, at = _documents(tmp_path)
+    model = CodeModel(documents)
+    model.add_provider("python", HierarchyProvider())
+
+    assert model.subtypes_async(at).result(1) == [HierarchyProvider.ITEM]
+    assert model.incoming_calls_async(at).result(1) == [Call(HierarchyProvider.ITEM, ())]

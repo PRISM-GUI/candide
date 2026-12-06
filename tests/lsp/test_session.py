@@ -10,7 +10,15 @@ import time
 import pytest
 from lsprotocol import types
 
-from candide.core.code_model import CodeAction, RenameError, Symbol, TextEdit
+from candide.core.code_model import (
+    Call,
+    CodeAction,
+    HierarchyItem,
+    RenameError,
+    Symbol,
+    TextEdit,
+    Unavailable,
+)
 from candide.core.location import Location, Position, Range
 from candide.lsp.session import LspSession, _hover_text, _symbol_kind, _workspace_symbol
 
@@ -607,6 +615,8 @@ project = sys.argv[1]
 switch_error = "--switch-error" in sys.argv
 formats = "--formatting" in sys.argv
 quick_fixes = "--quick-fixes" in sys.argv
+hierarchy = "--hierarchy" in sys.argv
+hierarchy_error = "--hierarchy-error" in sys.argv
 stream = sys.stdin.buffer
 
 
@@ -648,6 +658,51 @@ def send(message):
     sys.stdout.buffer.flush()
 
 
+def item(name, kind, path, line):
+    return {
+        "name": name,
+        "kind": kind,
+        "detail": "detail of " + name,
+        "uri": uri(project + "/" + path),
+        "range": location(path, line, 0)["range"],
+        "selectionRange": location(path, line, 4)["range"],
+    }
+
+
+def span(line, character):
+    return location("x", line, character)["range"]
+
+
+def hierarchy_reply(message):
+    method = message["method"]
+    if hierarchy_error and not method.startswith("textDocument/prepare"):
+        send({"jsonrpc": "2.0", "id": message["id"],
+              "error": {"code": -32803, "message": "boom"}})
+        return
+    if method.startswith("textDocument/prepare"):
+        empty = message["params"]["position"]["line"] == 9
+        result = None if empty else [item("centre", 12, "a.c", 2)]
+    elif method == "callHierarchy/incomingCalls":
+        result = [{"from": item("caller", 12, "b.c", 5), "fromRanges": [span(6, 1)]}]
+    elif method == "callHierarchy/outgoingCalls":
+        result = [{"to": item("callee", 6, "a.c", 8), "fromRanges": [span(3, 2), span(4, 2)]}]
+    elif method == "typeHierarchy/supertypes":
+        result = [item("Base", 5, "b.c", 1)]
+    else:
+        result = [item("Derived", 5, "c.c", 1), item("Other", 5, "d.c", 2)]
+    send({"jsonrpc": "2.0", "id": message["id"], "result": result})
+
+
+HIERARCHY_METHODS = {
+    "textDocument/prepareCallHierarchy",
+    "textDocument/prepareTypeHierarchy",
+    "callHierarchy/incomingCalls",
+    "callHierarchy/outgoingCalls",
+    "typeHierarchy/supertypes",
+    "typeHierarchy/subtypes",
+}
+
+
 while True:
     message = read_message()
     if message is None:
@@ -657,6 +712,9 @@ while True:
         capabilities = {"documentFormattingProvider": True} if formats else {}
         if quick_fixes:
             capabilities["codeActionProvider"] = {"provided": True, "resolveProvider": True}
+        if hierarchy:
+            capabilities["callHierarchyProvider"] = True
+            capabilities["typeHierarchyProvider"] = True
         send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": capabilities}})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": message["id"], "result": None})
@@ -917,6 +975,8 @@ while True:
                 },
             ],
         })
+    elif method in HIERARCHY_METHODS:
+        hierarchy_reply(message)
 """
 
 
@@ -925,6 +985,8 @@ def _fixed_session(
     switch_error: bool = False,
     formatting: bool = False,
     quick_fixes: bool = False,
+    hierarchy: bool = False,
+    hierarchy_error: bool = False,
 ):
     script = project / "fixed_server.py"
     script.write_text(FIXED_SERVER)
@@ -935,6 +997,10 @@ def _fixed_session(
         args.append("--formatting")
     if quick_fixes:
         args.append("--quick-fixes")
+    if hierarchy:
+        args.append("--hierarchy")
+    if hierarchy_error:
+        args.append("--hierarchy-error")
     server = LspSession(
         args,
         project,
@@ -1448,5 +1514,208 @@ def test_a_server_advertising_a_cells_only_notebook_selector_initializes(project
         server.start()
         server.open("a.py", "python", CONTENT, 0)
         assert _wait(lambda: log.exists() and log.read_text().splitlines())
+    finally:
+        server.stop()
+
+
+def _fixed_item(name, kind, path, line):
+    return HierarchyItem(
+        name,
+        kind,
+        Location(path, Range(Position(line, 4), Position(line, 5))),
+        f"detail of {name}",
+    )
+
+
+def _hierarchy_at(project, **options):
+    server = _fixed_session(project, **options)
+    server.open("a.c", "c", "int x;\n", 0)
+    assert _wait(lambda: server._client is not None)
+    return server, Location("a.c", Range(Position(2, 4), Position(2, 4)))
+
+
+@pytest.mark.timeout(30)
+def test_incoming_calls_return_the_callers_with_their_sites(project):
+    server, at = _hierarchy_at(project, hierarchy=True)
+    try:
+        assert server.incoming_calls_async(at).result(5) == [
+            Call(
+                _fixed_item("caller", "function", "b.c", 5),
+                (Range(Position(6, 1), Position(6, 2)),),
+            )
+        ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_outgoing_calls_return_the_callees_with_their_sites(project):
+    server, at = _hierarchy_at(project, hierarchy=True)
+    try:
+        assert server.outgoing_calls_async(at).result(5) == [
+            Call(
+                _fixed_item("callee", "method", "a.c", 8),
+                (
+                    Range(Position(3, 2), Position(3, 3)),
+                    Range(Position(4, 2), Position(4, 3)),
+                ),
+            )
+        ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_supertypes_and_subtypes_return_the_fixed_items(project):
+    server, at = _hierarchy_at(project, hierarchy=True)
+    try:
+        assert server.supertypes_async(at).result(5) == [
+            _fixed_item("Base", "class", "b.c", 1)
+        ]
+        assert server.subtypes_async(at).result(5) == [
+            _fixed_item("Derived", "class", "c.c", 1),
+            _fixed_item("Other", "class", "d.c", 2),
+        ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_no_item_at_the_position_gives_an_empty_list(project):
+    server, _ = _hierarchy_at(project, hierarchy=True)
+    nothing = Location("a.c", Range(Position(9, 0), Position(9, 0)))
+    try:
+        assert server.incoming_calls_async(nothing).result(5) == []
+        assert server.subtypes_async(nothing).result(5) == []
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_a_server_without_the_capability_is_unavailable(project):
+    server, at = _hierarchy_at(project)
+    try:
+        for ask in (
+            server.incoming_calls_async,
+            server.outgoing_calls_async,
+            server.subtypes_async,
+        ):
+            with pytest.raises(Unavailable):
+                ask(at).result(5)
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_an_error_reply_is_unavailable_with_the_servers_message(project):
+    server, at = _hierarchy_at(project, hierarchy=True, hierarchy_error=True)
+    try:
+        with pytest.raises(Unavailable, match="boom"):
+            server.incoming_calls_async(at).result(5)
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_a_stopped_session_is_unavailable(project):
+    server, at = _hierarchy_at(project, hierarchy=True)
+    server.stop()
+
+    with pytest.raises(Unavailable):
+        server.outgoing_calls_async(at).result(5)
+
+
+def test_the_client_says_it_takes_call_and_type_hierarchy(tmp_path):
+    session = LspSession(["no-such-server"], tmp_path, {}, lambda *a: None, lambda *a: None)
+    text_document = session._initialize_params().capabilities.text_document
+    assert text_document.call_hierarchy is not None
+    assert text_document.type_hierarchy is not None
+
+
+HIERARCHY_PY = "def a():\n    pass\n\n\ndef b():\n    a()\n\n\nclass Base:\n    pass\n\n\nclass Derived(Base):\n    pass\n"
+
+
+@pytest.mark.timeout(60)
+def test_basedpyright_incoming_calls_of_a_are_b(project):
+    (project / "a.py").write_text(HIERARCHY_PY)
+    server = LspSession(_langserver(), project, {}, lambda *a: None, lambda *a: None)
+    server.start()
+    try:
+        server.open("a.py", "python", HIERARCHY_PY, 0)
+        assert _wait(lambda: server._client is not None)
+        at = Location("a.py", Range(Position(0, 4), Position(0, 4)))
+
+        calls = _wait(lambda: server.incoming_calls_async(at).result(10))
+
+        assert [call.item.name for call in calls] == ["b"]
+        assert calls[0].sites == (Range(Position(5, 4), Position(5, 5)),)
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(60)
+def test_basedpyright_supertypes_come_from_the_class_bases(project):
+    (project / "a.py").write_text(HIERARCHY_PY)
+    server = LspSession(_langserver(), project, {}, lambda *a: None, lambda *a: None)
+    server.start()
+    try:
+        server.open("a.py", "python", HIERARCHY_PY, 0)
+        assert _wait(lambda: server._client is not None)
+        derived = Location("a.py", Range(Position(12, 6), Position(12, 6)))
+
+        bases = _wait(lambda: server.supertypes_async(derived).result(10))
+
+        assert bases == [
+            HierarchyItem(
+                "Base",
+                "class",
+                Location("a.py", Range(Position(8, 6), Position(8, 10))),
+            )
+        ]
+        with pytest.raises(Unavailable):
+            server.subtypes_async(derived).result(10)
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(60)
+def test_basedpyright_supertypes_of_a_line_without_a_class_are_none(project):
+    (project / "a.py").write_text(HIERARCHY_PY)
+    server = LspSession(_langserver(), project, {}, lambda *a: None, lambda *a: None)
+    server.start()
+    try:
+        server.open("a.py", "python", HIERARCHY_PY, 0)
+        assert _wait(lambda: server._client is not None)
+        function = Location("a.py", Range(Position(0, 4), Position(0, 4)))
+
+        assert server.supertypes_async(function).result(10) == []
+    finally:
+        server.stop()
+
+
+needs_clangd = pytest.mark.skipif(shutil.which("clangd") is None, reason="no clangd")
+
+HIERARCHY_CPP = "struct Base {};\nstruct Derived : Base {};\nint f() { return 1; }\nint g() { return f(); }\n"
+
+
+@needs_clangd
+@pytest.mark.timeout(90)
+def test_clangd_subtypes_of_the_base_and_outgoing_calls_of_g(project):
+    (project / "a.cpp").write_text(HIERARCHY_CPP)
+    server = LspSession(
+        ["clangd"], project, {}, lambda *a: None, lambda *a: None, language="cpp"
+    )
+    server.start()
+    try:
+        server.open("a.cpp", "cpp", HIERARCHY_CPP, 0)
+        assert _wait(lambda: server._client is not None)
+        base = Location("a.cpp", Range(Position(0, 7), Position(0, 7)))
+        g = Location("a.cpp", Range(Position(3, 4), Position(3, 4)))
+
+        subtypes = _wait(lambda: server.subtypes_async(base).result(10))
+        callees = _wait(lambda: server.outgoing_calls_async(g).result(10))
+
+        assert [item.name for item in subtypes] == ["Derived"]
+        assert [call.item.name for call in callees] == ["f"]
     finally:
         server.stop()
