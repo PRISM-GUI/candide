@@ -29,7 +29,7 @@ def test_observers_see_start_lines_finish_in_order():
     assert seen == [
         OutputEvent(1, "start", title="meson compile"),
         OutputEvent(1, "lines", lines=("a", "b")),
-        OutputEvent(1, "finish", summary="done"),
+        OutputEvent(1, "finish", summary="done", tone="muted"),
     ]
     assert output.start("again") == 2
 

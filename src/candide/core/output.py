@@ -16,6 +16,7 @@ class OutputEvent:
     title: str = ""
     lines: tuple[str, ...] = ()
     summary: str = ""
+    tone: str = "normal"  # a finish line's tone, decided where the command's end is known
     channel: str = "build"  # which panel shows it: "build" or "run"
 
 
@@ -39,9 +40,9 @@ class Output:
         channel = self._channels.get(run, "build")
         self._emit(OutputEvent(run, "lines", lines=tuple(lines), channel=channel))
 
-    def finish(self, run: int, summary: str) -> None:
+    def finish(self, run: int, summary: str, tone: str = "muted") -> None:
         channel = self._channels.pop(run, "build")
-        self._emit(OutputEvent(run, "finish", summary=summary, channel=channel))
+        self._emit(OutputEvent(run, "finish", summary=summary, tone=tone, channel=channel))
 
     def observe(self, callback: Callable[[OutputEvent], None]) -> Callable[[], None]:
         self._observers.append(callback)

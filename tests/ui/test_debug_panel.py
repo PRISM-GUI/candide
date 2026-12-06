@@ -209,7 +209,7 @@ def test_a_row_is_its_watch_even_when_the_list_changed_before_the_rows_were_read
 
 
 from candide.core.debugger import DebugState, ThreadInfo
-from candide.ui.debug_panel import CallStackSource
+from candide.ui.debug_panel import CallStackSource, open_thread
 
 MAIN = Frame(1, "main", "a.py", 1, 1)
 OUTER = Frame(2, "<module>", "a.py", 98, 1)
@@ -431,9 +431,7 @@ class _Clicked:
         self.probe.stack.observe_selection(self._open)
 
     def _open(self, nodes):
-        node = self.source.thread_node(self.source.row(nodes[0]).id)
-        if node is not None and self.source.has_children(node):
-            self.probe.stack.expand(node)
+        open_thread(self.probe.stack, self.source, self.source.row(nodes[0]).id)
 
     def click(self, text):
         prism._click(self.probe, text)

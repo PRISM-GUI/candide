@@ -36,7 +36,7 @@ from candide.ui.editor_lsp import (
     marks_of,
 )
 from candide.core.debugger import Frame, ThreadInfo
-from candide.ui.debug_panel import CallStackSource, VariablesSource, WatchesSource
+from candide.ui.debug_panel import CallStackSource, VariablesSource, WatchesSource, open_thread
 from candide.ui.debug_values import (
     ValueHover,
     function_start,
@@ -1347,13 +1347,8 @@ class _Window(prism.Model):
         if not thread.stopped:
             return
         self.core.debugger.thread_id = thread.id
-        self._open_thread(thread.id)
+        open_thread(self.debug_stack, self.debug_stack_source, thread.id)
         self._show_top_frame(thread.id)
-
-    def _open_thread(self, thread: int) -> None:
-        node = self.debug_stack_source.thread_node(thread)
-        if node is not None and self.debug_stack_source.has_children(node):
-            self.debug_stack.expand(node)
 
     def _thread_loaded(self, thread: int) -> None:
         if self.core.debugger.state.status == "paused" and self.core.debugger.thread_id == thread:
@@ -1699,11 +1694,11 @@ class _Window(prism.Model):
         if label == "Copy":
             index = self.build_lines.selected
             if index is not None:
-                copy_text(self.build_lines.get(index))
+                copy_text(self.build_lines.get(index)[0])
         elif label == "Copy all":
-            copy_text("\n".join(self.build_lines.to_list()))
+            copy_text(plain_text(self.build_lines.to_list()))
         elif label == "Clear":
-            self._build_log.lines = []
+            self._build_log.rows = []
             self.build_lines.replace_all([])
 
     def _ask_name(self, kind: str, folder: tuple[str, ...], current: str = "") -> None:
@@ -1864,7 +1859,7 @@ class _Window(prism.Model):
         if event.channel == RUN_CHANNEL:
             if event.kind == "start":  # a program's output in front
                 self.layout.value = shown(self.layout.value, "run")
-            _show_log(self._run_log, self.run_lines, event, toned=True)
+            _show_log(self._run_log, self.run_lines, event)
             return
         if event.kind == "start":  # a build or a test run: its output in front
             self.layout.value = shown(self.layout.value, "build")
@@ -2380,11 +2375,11 @@ _GO_MENU = [
 ]
 
 
-def _show_log(log: BuildLog, rows, event, toned: bool = False) -> None:
-    """Puts an output event into a panel's log, adding only the new lines when it can."""
-    before = len(log.lines)
+def _show_log(log: BuildLog, rows, event) -> None:
+    """Puts an output event into a panel's log, adding only the new rows when it can."""
+    before = len(log.rows)
     log.apply(event)
-    shown = log.rows() if toned else log.lines
+    shown = log.rows
     if event.kind == "start" or len(shown) >= BUILD_MAX_LINES or len(shown) < before:
         rows.replace_all(shown)
         return
@@ -2515,7 +2510,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_console_lines = prism.list_field(toned=True)
         debug_console_input = prism.text_field("", placeholder="Evaluate in the selected frame")
         debug_paused = prism.field(False)
-        build_lines = prism.list_field([])
+        build_lines = prism.list_field(toned=True)
         run_lines = prism.list_field(toned=True)
         meson_targets_menu = prism.context_menu([])
         meson_folder = prism.label("")

@@ -7,10 +7,10 @@ from candide.ui.build_log import MAX_LINES, BuildLog
 ROOT = pathlib.Path("/w")
 
 
-def _run(log, *lines, title="meson compile", summary="done in 1.0 s"):
+def _run(log, *lines, title="meson compile", summary="done in 1.0 s", tone="muted"):
     log.apply(OutputEvent(1, "start", title=title))
     log.apply(OutputEvent(1, "lines", lines=lines))
-    log.apply(OutputEvent(1, "finish", summary=summary))
+    log.apply(OutputEvent(1, "finish", summary=summary, tone=tone))
 
 
 def test_a_run_shows_its_title_lines_and_summary():
@@ -19,21 +19,23 @@ def test_a_run_shows_its_title_lines_and_summary():
     assert log.lines == ["$ meson compile", "a", "b", "failed in 2.1 s"]
 
 
-def test_the_rows_tone_candides_own_lines_and_a_failed_exit_only():
+def test_the_rows_tone_candides_own_lines_and_take_the_ends_tone():
     log = BuildLog()
-    _run(log, "out", summary="exited with code 3")
-    assert log.rows() == [
+    _run(log, "out", summary="exited with code 3", tone="error")
+    assert log.rows == [
         ("$ meson compile", "muted"),
         ("out", "normal"),
         ("exited with code 3", "error"),
     ]
 
 
-def test_a_clean_exit_or_a_stop_is_muted():
-    for summary in ("exited with code 0", "stopped"):
-        log = BuildLog()
-        _run(log, summary=summary)
-        assert log.rows()[-1] == (summary, "muted")
+def test_a_clear_then_new_lines_carry_their_own_tones():
+    log = BuildLog()
+    _run(log, "old", tone="error")
+    log.rows = []
+    log.apply(OutputEvent(2, "lines", lines=("new",)))
+    assert log.rows == [("new", "normal")]
+    assert log.lines == ["new"]
 
 
 def test_a_new_run_clears_the_last_one():

@@ -11,6 +11,8 @@ import pydantic
 import pydantic.json_schema
 import pytest
 
+from candide.core.output import OutputEvent
+
 prism = pytest.importorskip("prism")
 
 from candide.app import _LAYOUT_VERSION, _panel_names, build_window, problems_text
@@ -1749,9 +1751,9 @@ def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
         with prism.headless(window, timeout=10) as app:
             app.press_keys(["Ctrl+B"])
             app.wait_until(
-                lambda: window.build_lines.to_list()[-1:] == ["failed in 1.0 s"], 5
+                lambda: window.build_lines.to_list()[-1:] == [("failed in 1.0 s", "muted")], 5
             )
-            assert window.build_lines.to_list()[0] == "$ meson compile -C builddir"
+            assert window.build_lines.to_list()[0] == ("$ meson compile -C builddir", "muted")
             bottom = window.layout.value["parts"][1]
             assert bottom["panels"][bottom["active"]] == "build"  # its tab in front
             app.wait_until(lambda: "built" in window.status.value, 5)
@@ -2797,13 +2799,15 @@ def test_the_build_output_menu_copies_all_and_clears(tmp_path, monkeypatch):
     )
     window = build_window(open_workspace(tmp_path))
     try:
-        window._build_log.lines = ["a", "b"]
-        window.build_lines.replace_all(["a", "b"])
+        window._build_log.rows = [("a", "muted"), ("b", "error")]
+        window.build_lines.replace_all(window._build_log.rows)
         window._build_menu_choice("Copy all")
         assert copied == ["a\nb"]
         window._build_menu_choice("Clear")
         assert window.build_lines.to_list() == []
-        assert window._build_log.lines == []
+        assert window._build_log.rows == []
+        window._apply_output(OutputEvent(1, "lines", lines=("new",)))
+        assert window.build_lines.to_list() == [("new", "normal")]
     finally:
         window.close()
 
@@ -2815,7 +2819,7 @@ def test_the_build_output_menu_copies_the_selected_line(tmp_path, monkeypatch):
     )
     window = build_window(open_workspace(tmp_path))
     try:
-        window.build_lines.replace_all(["first", "second"])
+        window.build_lines.replace_all([("first", "normal"), ("second", "error")])
         window.build_lines.selected = 1
         window._build_menu_choice("Copy")
         assert copied == ["second"]

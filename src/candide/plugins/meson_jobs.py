@@ -94,6 +94,10 @@ def _summary(finished: Finished) -> str:
     return f"{verdict} in {finished.seconds:.1f} s"
 
 
+def _tone(finished: Finished) -> str:
+    return "muted" if finished.cancelled or finished.exit_code == 0 else "error"
+
+
 class _Slot:
     """A folder's command from its start: its handle once the process exists. A cancel that
     comes before then is kept, and applied as soon as the handle is there."""
@@ -160,7 +164,7 @@ class Jobs:
             batcher.add(f"cannot run {argv[0]}: {error.strerror or error}")
             batcher.close()
             finished = Finished(-1, False, time.monotonic() - start, tuple(batcher.all))
-            self._output.finish(run, self._summarize(finished))
+            self._output.finish(run, self._summarize(finished), _tone(finished))
             return finished
         with self._guard:
             slot.handle = handle
@@ -173,7 +177,7 @@ class Jobs:
             batcher.close()
         seconds = time.monotonic() - start
         finished = Finished(code, handle.cancelled, seconds, tuple(batcher.all))
-        self._output.finish(run, self._summarize(finished))
+        self._output.finish(run, self._summarize(finished), _tone(finished))
         return finished
 
     def cancel_all(self) -> bool:

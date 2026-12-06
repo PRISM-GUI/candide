@@ -269,3 +269,8 @@ class WatchesSource(VariablesSource):
     def _failed(self, node: int, expression: str, error: Exception) -> None:
         self._rows.nodes[node].label = f"{expression}: {error}"
 
+
+def open_thread(tree, source: CallStackSource, thread: int) -> None:
+    node = source.thread_node(thread)
+    if node is not None and source.has_children(node):
+        tree.expand(node)

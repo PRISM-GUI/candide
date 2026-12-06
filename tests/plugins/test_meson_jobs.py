@@ -25,6 +25,7 @@ def test_a_command_that_cannot_start_ends_cleanly_and_says_why(tmp_path):
     assert [event.kind for event in events] == ["start", "lines", "finish"]
     assert "cannot run meson" in events[1].lines[0]
     assert events[2].summary.startswith("failed")
+    assert events[2].tone == "error"
     assert threading.active_count() == before  # the batching thread is gone
 
 
@@ -114,6 +115,7 @@ def test_a_job_writes_on_its_channel_and_summarises_its_own_way(tmp_path):
     jobs.run("run", ["prog"], tmp_path, cancellable=True)
     assert [event.channel for event in events] == ["run", "run", "run"]
     assert events[-1].summary == "code 0"
+    assert events[-1].tone == "muted"
 
 
 def test_cancel_all_gives_the_handle_the_jobs_grace(tmp_path):
