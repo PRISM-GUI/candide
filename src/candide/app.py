@@ -88,7 +88,7 @@ from candide.ui.symbols import (
 
 _LOGGER = logging.getLogger(__name__)
 _MAX_LAYOUT_BYTES = 1_000_000
-_LAYOUT_VERSION = 5  # 5: the Changes panel on the right
+_LAYOUT_VERSION = 6  # 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
 
@@ -1078,21 +1078,25 @@ class _Window(prism.Model):
         )
 
     def _reveal_symbol_graph(self) -> None:
-        name = "symbol_graph"
+        self._reveal_panel("symbol_graph")
+
+    def _reveal_panel(self, name: str) -> None:
+        """Brings panel `name` to the front: reopens it if closed, opens it over the dock if it
+        sits on a side bar, else shows its tab."""
         if name in self.layout.closed:
             self.layout.closed = [n for n in self.layout.closed if n != name]
-            self._post(self._raise_symbol_graph)  # the dock places it on its next pass
+            self._post(lambda: self._raise_panel(name))  # the dock places it on its next pass
         if any(entry["name"] == name for entry in self.layout.auto_hidden):
             self.layout.auto_open = name
             return
-        self._raise_symbol_graph()
+        self._raise_panel(name)
 
-    def _raise_symbol_graph(self) -> None:
-        self.layout.value = shown(self.layout.value, "symbol_graph")
+    def _raise_panel(self, name: str) -> None:
+        self.layout.value = shown(self.layout.value, name)
 
-    def _show_symbol_list(self, shown: bool) -> None:
-        self.symbol_list_shown.value = shown
-        self.symbol_code_shown.value = not shown
+    def _show_symbol_list(self, list_shown: bool) -> None:
+        self.symbol_list_shown.value = list_shown
+        self.symbol_code_shown.value = not list_shown
 
     def _show_in_symbol_graph(self) -> None:
         if self._symbols is None:
@@ -1979,11 +1983,11 @@ class _Window(prism.Model):
     def _apply_output(self, event) -> None:
         if event.channel == RUN_CHANNEL:
             if event.kind == "start":  # a program's output in front
-                self.layout.value = shown(self.layout.value, "run")
+                self._reveal_panel("run")
             _show_log(self._run_log, self.run_lines, event)
             return
         if event.kind == "start":  # a build or a test run: its output in front
-            self.layout.value = shown(self.layout.value, "build")
+            self._reveal_panel("build")
         elif (
             event.kind == "finish"
         ):  # a compile may have reconfigured; a test run has results

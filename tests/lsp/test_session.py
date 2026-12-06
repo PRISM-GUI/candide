@@ -1814,6 +1814,15 @@ def test_clangd_background_index_progress_sets_indexing():
     assert session.indexing is False
 
 
+def test_a_server_that_exits_while_indexing_is_not_indexing_any_more():
+    from types import SimpleNamespace
+
+    session = LspSession(["x"], pathlib.Path("."), {}, lambda *a: None, lambda *a: None)
+    session._on_progress(_progress("begin"))
+    session._server_exited(SimpleNamespace(returncode=1))
+    assert session.indexing is False
+
+
 def test_other_progress_tokens_do_not_count_as_indexing():
     session = LspSession(["x"], pathlib.Path("."), {}, lambda *a: None, lambda *a: None)
     session._on_progress(types.ProgressParams(token="other", value=types.WorkDoneProgressBegin(title="x")))

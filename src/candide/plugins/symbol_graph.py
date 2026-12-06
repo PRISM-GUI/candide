@@ -10,12 +10,20 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from candide.core.changed_symbols import deleted_definitions, symbols_touched
 from candide.core.code_model import Unavailable
 from candide.core.core import Core
 from candide.core.location import Location, Position, Range
-from candide.core.symbol_graph import RELATIONS, Answer, SymbolGraph, answer_to_dict, definition_at
+from candide.core.symbol_graph import (
+    RELATIONS,
+    Answer,
+    SymbolGraph,
+    SymbolNode,
+    answer_to_dict,
+    definition_at,
+)
 from candide.plugins.git import Git, inside_repository
 from candide.core.trust import Trust
 
@@ -23,6 +31,24 @@ WAIT_SECONDS = 20.0
 MAX_LIMIT = 1000
 CALLERS_PER_CHANGE = 50
 _POSITION_NOTE = "line and character are 0-based, as in the language server protocol."
+
+
+@dataclass(frozen=True)
+class ChangedEntry:
+    name: str
+    node: SymbolNode | None  # None: the diff deleted the definition
+    path: str
+    callers: Answer
+    in_project: bool = True
+
+
+@dataclass(frozen=True)
+class Changes:
+    status: str
+    reason: str = ""
+    partial: bool = False
+    total: int = 0
+    entries: tuple[ChangedEntry, ...] = ()
 
 
 def build_dirs(core: Core) -> list[pathlib.Path]:
@@ -112,12 +138,16 @@ class SymbolGraphPlugin:
         """The functions and classes a git diff touches, each with its callers (up to `limit`).
         `ref` "" is the work tree against HEAD, otherwise that commit; a deleted definition has
         "deleted": true and no callers."""
-        left = _timer(WAIT_SECONDS)
         limit = _clamped(limit)
+        return _changes_to_dict(self.changes(ref, limit), limit)
+
+    def changes(self, ref: str = "", limit: int = MAX_LIMIT) -> Changes:
+        """`changed_symbols` as typed data, with every caller of each symbol. Blocks."""
+        left = _timer(WAIT_SECONDS)
         try:
-            return self._changed(self._repository(), ref, limit, left)
+            return self._changed(self._repository(), ref, _clamped(limit), left)
         except Exception as error:
-            return {**_failed(_reason(error), limit), "total": 0}
+            return Changes("unavailable", _reason(error))
 
     def _related(self, relation: str, path: str, line: int, character: int, limit: int) -> dict:
         left = _timer(WAIT_SECONDS)
@@ -161,7 +191,7 @@ class SymbolGraphPlugin:
             raise Unavailable("no git repository")
         return self._git
 
-    def _changed(self, git: Git, ref: str, limit: int, left) -> dict:
+    def _changed(self, git: Git, ref: str, limit: int, left) -> Changes:
         hunks = [h for h in git.changed_ranges(ref) if self._provider(h.path) is not None]
         base = f"{ref}^" if ref else "HEAD"
         symbols_of = _once(lambda path: self._symbols_of(path, left))
@@ -171,16 +201,9 @@ class SymbolGraphPlugin:
             lambda hunk: deleted_definitions(git.text_at(base, hunk.path), hunk),
             stop=lambda: left() <= 0,
         )
-        callers = min(limit, CALLERS_PER_CHANGE)
-        items = [self._changed_item(change, callers, left) for change in changes[:limit]]
+        entries = tuple(self._changed_entry(change, left) for change in changes[:limit])
         partial = left() <= 0 or any(self._indexing(change.path) for change in changes)
-        return {
-            "status": "ok",
-            "reason": "",
-            "partial": partial,
-            "total": len(changes),
-            "items": items,
-        }
+        return Changes("ok", "", partial, len(changes), entries)
 
     def _symbols_of(self, path: str, left) -> list:
         if not (self._root / path).is_file():
@@ -189,34 +212,39 @@ class SymbolGraphPlugin:
             self._use(stack, path, left)
             return self._core.code_model.document_symbols_async(path).result(left())
 
-    def _changed_item(self, change, limit: int, left) -> dict:
+    def _changed_entry(self, change, left) -> ChangedEntry:
         symbol = change.symbol
-        item = {
-            "name": change.name,
-            "kind": symbol.kind if symbol else "",
-            "path": change.path,
-            "line": symbol.location.range.start.line if symbol else None,
-            "character": symbol.location.range.start.character if symbol else None,
-            "in_project": self.graph.in_project(change.path),
-            "relation": "changed",
-            "deleted": change.deleted,
-        }
+        inside = self.graph.in_project(change.path)
         if symbol is None:
-            return {**item, "callers": _failed("the definition was deleted", limit, "callers")}
-        return {**item, "callers": self._related_to(symbol.location, limit, left)}
+            gone = Answer("unavailable", "the definition was deleted")
+            return ChangedEntry(change.name, None, change.path, gone, inside)
+        node = SymbolNode(change.name, symbol.kind, symbol.location, inside)
+        return ChangedEntry(
+            change.name, node, change.path, self._callers_of(symbol.location, left), inside
+        )
 
-    def _related_to(self, centre: Location, limit: int, left) -> dict:
+    def _callers_of(self, centre: Location, left) -> Answer:
         try:
             with contextlib.ExitStack() as stack:
                 self._use(stack, centre.path, left)
-                answer = self.graph.related_async(centre, "callers").result(left())
+                return self.graph.related_async(centre, "callers").result(left())
         except Exception as error:
-            return _failed(_reason(error), limit, "callers")
-        return answer_to_dict(answer, limit, relation="callers")
+            return Answer("unavailable", _reason(error))
 
     def key(self, path: str) -> str:
         """`path` as the graph names it: relative to the project, else absolute."""
         return self._key(path)
+
+    def definition(self, path: str, line: int, character: int) -> Location | None:
+        """Where the symbol at a position is defined, None when the server knows no symbol there.
+        Blocks until the language server is up: call it from a worker thread."""
+        left = _timer(WAIT_SECONDS)
+        key = self._key(path)
+        with contextlib.ExitStack() as stack:
+            self._use(stack, key, left)
+            at = Position(line, character)
+            found = self._core.code_model.definition_async(Location(key, Range(at, at))).result(left())
+        return found[0] if found else None
 
     def hold(self, path: str) -> None:
         """UI thread: keeps `path` open as a document (so its language server runs) until `drop`."""
@@ -248,7 +276,7 @@ class SymbolGraphPlugin:
         self._on_ui(lambda: self._acquire(path), left())
         wait = getattr(provider, "wait_ready", None)
         if wait is not None and not wait(left()):
-            raise Unavailable(f"the language server did not start in {WAIT_SECONDS:g} s")
+            raise Unavailable(f"language server not ready: it did not start in {WAIT_SECONDS:g} s")
 
     def _acquire(self, path: str) -> None:
         with self._holds_lock:
@@ -280,6 +308,35 @@ class SymbolGraphPlugin:
 
         self._core.post(run)
         finished.result(timeout)
+
+
+def _changes_to_dict(changes: Changes, limit: int) -> dict:
+    if changes.status != "ok":
+        return {**_failed(changes.reason, limit), "total": 0}
+    callers = min(limit, CALLERS_PER_CHANGE)
+    return {
+        "status": "ok",
+        "reason": "",
+        "partial": changes.partial,
+        "total": changes.total,
+        "items": [_changed_item(entry, callers) for entry in changes.entries],
+    }
+
+
+def _changed_item(entry: ChangedEntry, callers: int) -> dict:
+    node = entry.node
+    start = node.location.range.start if node else None
+    return {
+        "name": entry.name,
+        "kind": node.kind if node else "",
+        "path": entry.path,
+        "line": start.line if start else None,
+        "character": start.character if start else None,
+        "in_project": entry.in_project,
+        "relation": "changed",
+        "deleted": node is None,
+        "callers": answer_to_dict(entry.callers, callers, relation="callers"),
+    }
 
 
 def _once(function: Callable[[str], list]) -> Callable[[str], list]:

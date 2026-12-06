@@ -1,23 +1,25 @@
-"""The Symbol graph panel: the symbol under the caret as a card, its callers and supertypes to the
-left, its callees and subtypes to the right, drawn on a PRISM Diagram. Answers come from the
-language server one relation at a time, so the panel draws what it has each time one arrives."""
+"""The Symbol graph panel: the symbol under the caret as a card, its callers and subtypes to the
+left, its callees and supertypes to the right, drawn on a PRISM Diagram. Arrows read "calls" and
+"extends": a caller or a subtype points at the centre, the centre at its callees and supertypes.
+Answers come from the language server one relation at a time; the panel draws what it has when
+they arrive."""
 
 from __future__ import annotations
 
 import concurrent.futures
-import contextlib
 import pathlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.location import Location, Position, Range
-from candide.core.symbol_graph import Answer, Related, SymbolNode
+from candide.core.symbol_graph import Answer, Related, SymbolNode, definition_at
+from candide.plugins.symbol_graph import Changes
 
 CAP = 12
 CHANGED_CAP = 50
 MAX_CODE_BYTES = 2_000_000
 RELATIONS = ("callers", "callees", "supertypes", "subtypes")
-INCOMING = ("callers", "supertypes")
+INCOMING = ("callers", "subtypes")
 FAMILY_OF_KIND = {
     "method": "method",
     "constructor": "method",
@@ -25,6 +27,14 @@ FAMILY_OF_KIND = {
     "struct": "class",
     "interface": "class",
     "enum": "class",
+}
+FAMILY_COLORS = {
+    "function": "#4f8fd6",
+    "method": "#7c6fd6",
+    "class": "#d6a04f",
+    "external": "#7f8794",
+    "unavailable": "#a17f7f",
+    "more": "#5fa39a",
 }
 NO_CARET = "Open a file and put the caret on a symbol"
 
@@ -113,32 +123,23 @@ def symbol_plan(centre: SymbolNode, answers: dict[str, Answer]) -> Plan:
     return builder.plan((index,))
 
 
-def _node_of(entry: dict) -> SymbolNode:
-    at = Position(entry["line"], entry["character"])
-    return SymbolNode(
-        entry["name"], entry["kind"], Location(entry["path"], Range(at, at)), entry["in_project"]
-    )
-
-
-def _callers_of(entry: dict) -> Answer:
-    callers = entry["callers"]
-    if callers["status"] != "ok":
-        return Answer("unavailable", callers.get("reason", ""))
-    return Answer("ok", items=tuple(Related(_node_of(c)) for c in callers["items"]))
-
-
-def changes_plan(result: dict) -> tuple[Plan, list[str]]:
+def changes_plan(changes: Changes) -> tuple[Plan, list[str]]:
     """The changed symbols as pinned cards with their callers; the deleted ones only by name."""
-    entries = [e for e in result["items"] if not e["deleted"]]
-    deleted = [e["name"] for e in result["items"] if e["deleted"]]
+    deleted = [e.name for e in changes.entries if e.node is None]
     builder = _Builder()
     pinned = []
-    for entry in entries:
-        node = _node_of(entry)
-        index = builder.card(symbol_card(node), _place(node))
+    for entry in (e for e in changes.entries if e.node is not None):
+        index = builder.card(symbol_card(entry.node), _place(entry.node))
         pinned.append(index)
-        _add_relation(builder, index, "callers", _callers_of(entry))
+        _add_relation(builder, index, "callers", entry.callers)
     return builder.plan(tuple(pinned)), deleted
+
+
+def register_family_colors() -> None:
+    import prism
+
+    for family, color in FAMILY_COLORS.items():
+        prism.set_family_color(family, color)
 
 
 class MoreSource:
@@ -197,7 +198,7 @@ class SymbolGraphPanel:
         self._say, self._code, self._show_list, self._more = say, code, show_list, more
         self._reveal = reveal
         self._locating = 0
-        self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-graph")
+        self._worker = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-graph")
         self._spawn = spawn or self._worker.submit
         self.plan = Plan()
         self._ids: list[int] = []
@@ -209,6 +210,9 @@ class SymbolGraphPanel:
         self._history: list[tuple] = []
         self._at = -1
         self._held: str | None = None
+        self._redraw_pending = False
+        self._fit_next = False
+        register_family_colors()
         diagram.on_click(self.clicked)
         diagram.on_activate(self.activated)
 
@@ -273,35 +277,55 @@ class SymbolGraphPanel:
         self._locating += 1
         token = self._locating
         self._hold(here.path)
-        found = self._core.code_model.definition_async(here)
-        found.add_done_callback(
-            lambda done: self._core.post(lambda: self._located(token, here, done))
-        )
+        self._spawn(lambda: self._define(token, here))
 
-    def _located(self, token: int, here: Location, done: concurrent.futures.Future) -> None:
+    def _define(self, token: int, here: Location) -> None:
+        """Worker thread: the plugin waits for the language server, as the commands do."""
+        start = here.range.start
+        try:
+            found = self._plugin.definition(here.path, start.line, start.character)
+        except Exception as error:
+            found = error
+        self._core.post(lambda: self._located(token, here, found))
+
+    def _located(self, token: int, here: Location, found: Location | Exception | None) -> None:
         if token != self._locating:
             return
-        found = [] if done.exception() else done.result()
-        if not found:
+        if isinstance(found, Exception):
+            self._say(str(found) or type(found).__name__)
+            return
+        if found is None:
             start = here.range.start
             self._say(f"No symbol at {here.path}:{start.line + 1}:{start.character + 1}")
             return
-        symbols = self._core.code_model.document_symbols_async(found[0].path)
+        if not self._plugin.graph.in_project(found.path):
+            self._show_outside(found)
+            return
+        symbols = self._core.code_model.document_symbols_async(found.path)
         symbols.add_done_callback(
-            lambda done: self._core.post(lambda: self._named(token, found[0], done))
+            lambda done: self._core.post(lambda: self._named(token, found, done))
         )
+
+    def _show_outside(self, target: Location) -> None:
+        """A definition in a library: its file is not a document, so no server describes it; the
+        card is named from the text and not explored further."""
+        name = self._text_at(target)
+        self._centre(SymbolNode(name, "", target, False), push=True)
+        self._say(f"Symbol graph: {name} (outside the project: {target.path})")
+        self._reveal()
 
     def _named(self, token: int, target: Location, done: concurrent.futures.Future) -> None:
         if token != self._locating:
             return
         symbols = [] if done.exception() else done.result()
-        symbol = next((s for s in symbols if s.location.range.start == target.range.start), None)
+        symbol = definition_at(symbols, target)
         if symbol is None:
-            self._say(f"not a function or class: {self._text_at(target)}")
+            self._say(f"not a function, method or class: {self._text_at(target)}")
             return
         in_project = self._plugin.graph.in_project(target.path)
         self._centre(SymbolNode(symbol.name, symbol.kind, target, in_project), push=True)
-        self._say(f"Symbol graph: {symbol.name}")
+        where_is = "" if in_project else f" (outside the project: {target.path})"
+        self._say(f"Symbol graph: {symbol.name}{where_is}")
         self._reveal()
 
     def _text_at(self, target: Location) -> str:
@@ -316,11 +340,13 @@ class SymbolGraphPanel:
         if push:
             self._push(("centre", node))
         self._node, self._answers = node, {}
-        self._hold(node.location.path)
-        self._draw(symbol_plan(node, {}))
+        self._hold(node.location.path if node.in_project else None)
+        self._draw(symbol_plan(node, {}), fit=True)
         self._show_code(node)
-        for relation in RELATIONS:
-            self._ask(epoch, node, relation)
+        if node.in_project:  # an outside symbol is shown, not explored
+            self._fit_next = True
+            for relation in RELATIONS:
+                self._ask(epoch, node, relation)
 
     def _ask(self, epoch: int, node: SymbolNode, relation: str) -> None:
         asked = self._plugin.graph.related_async(node.location, relation)
@@ -334,9 +360,20 @@ class SymbolGraphPanel:
         error = done.exception()  # core settles failures as answers; a provider bug must not stop the redraw
         answer = Answer("unavailable", str(error) or type(error).__name__) if error else done.result()
         self._answers[relation] = answer
-        self._draw(symbol_plan(self._node, self._answers))
         if answer.partial:
             self._say("The language server is still indexing: the graph may be incomplete")
+        if not self._redraw_pending:
+            self._redraw_pending = True
+            self._core.post(lambda: self._redraw(epoch))
+
+    def _redraw(self, epoch: int) -> None:
+        """One draw for the answers that came in together; the first one fits the view, the later
+        ones leave it where the user put it."""
+        self._redraw_pending = False
+        if epoch != self._epoch or self._node is None:
+            return
+        self._draw(symbol_plan(self._node, self._answers), fit=self._fit_next)
+        self._fit_next = False
 
     def _changes(self, ref: str, push: bool) -> None:
         self._epoch += 1
@@ -348,19 +385,20 @@ class SymbolGraphPanel:
         self._spawn(lambda: self._read_changes(epoch, ref))
 
     def _read_changes(self, epoch: int, ref: str) -> None:
-        result = self._plugin.changed_symbols(ref, limit=CHANGED_CAP)
-        self._core.post(lambda: self._changes_read(epoch, result))
+        changes = self._plugin.changes(ref, limit=CHANGED_CAP)
+        self._core.post(lambda: self._changes_read(epoch, changes))
 
-    def _changes_read(self, epoch: int, result: dict) -> None:
+    def _changes_read(self, epoch: int, changes: Changes) -> None:
         if epoch != self._epoch:
             return
-        if result["status"] != "ok":
-            self._say(result["reason"])
+        if changes.status != "ok":
+            self._say(changes.reason)
             return
-        plan, deleted = changes_plan(result)
+        plan, deleted = changes_plan(changes)
         self._node = None
-        self._draw(plan)
-        self._say("Symbol graph: " + _changes_message(len(plan.pinned), deleted))
+        self._draw(plan, fit=True)
+        incomplete = "; still indexing, may be incomplete" if changes.partial else ""
+        self._say("Symbol graph: " + _changes_message(len(plan.pinned), deleted) + incomplete)
 
     def _push(self, entry: tuple) -> None:
         self._history = [*self._history[: self._at + 1], entry]
@@ -377,14 +415,19 @@ class SymbolGraphPanel:
         else:
             self._changes(value, push=False)
 
-    def _hold(self, path: str) -> None:
-        with contextlib.suppress(OSError):  # a file that cannot be opened is only not held
-            self._plugin.hold(path)
-        old, self._held = self._held, path
+    def _hold(self, path: str | None) -> None:
+        """Keeps `path` open for the language server, and lets go of the one held before."""
+        held = path
+        if path is not None:
+            try:
+                self._plugin.hold(path)
+            except (OSError, ValueError):  # unreadable or outside the workspace: not held
+                held = None
+        old, self._held = self._held, held
         if old is not None:
             self._plugin.drop(old)
 
-    def _draw(self, plan: Plan) -> None:
+    def _draw(self, plan: Plan, fit: bool) -> None:
         self.plan = plan
         self._diagram.clear()
         self._ids = [
@@ -395,7 +438,8 @@ class SymbolGraphPanel:
         for source, target in plan.links:
             self._diagram.link(self._ids[source], self._ids[target])
         self._diagram.tidy(pinned={self._ids[i]: 0 for i in plan.pinned})
-        self._diagram.fit()
+        if fit:
+            self._diagram.fit()
 
     def _show_code(self, node: SymbolNode) -> None:
         self._show_list(False)

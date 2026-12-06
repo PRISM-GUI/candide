@@ -15,7 +15,7 @@ from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
 from candide.plugins import symbol_graph as symbol_graph_plugin
-from candide.plugins.symbol_graph import SymbolGraphPlugin
+from candide.plugins.symbol_graph import ChangedEntry, Changes, SymbolGraphPlugin
 from candide.ui.context_menus import editor_items
 from candide.ui.symbol_graph_panel import MoreSource, SymbolGraphPanel, register_commands, symbol_plan
 
@@ -102,6 +102,19 @@ class Code:
         self.caret = (block, byte)
 
 
+class Spy:
+    """A diagram that remembers which of its methods were called."""
+
+    def __init__(self, inner):
+        self._inner, self.calls = inner, []
+
+    def __getattr__(self, name):
+        attribute = getattr(self._inner, name)
+        if not callable(attribute):
+            return attribute
+        return lambda *args, **more: (self.calls.append(name), attribute(*args, **more))[1]
+
+
 class Env:
     def __init__(self, root, provider):
         workspace = Workspace(root)
@@ -113,14 +126,16 @@ class Env:
         self.core.code_model.add_provider("python", provider)
         self.plugin = SymbolGraphPlugin(self.core, None)
         self.provider = provider
+        self.queue = None  # a list makes the worker's jobs wait until the test runs them
         self.said, self.opened, self.listed, self.revealed = [], [], [], []
         self.code, self.more = Code(), MoreSource()
         self.caret_at = at("a.py", 3, 4)
         self.diagram = prism.Diagram()
+        self.spy = Spy(self.diagram)
         self.panel = SymbolGraphPanel(
             self.core,
             self.plugin,
-            self.diagram,
+            self.spy,
             caret=lambda: self.caret_at,
             open_at=self.opened.append,
             language_of=lambda path: "python",
@@ -129,7 +144,7 @@ class Env:
             show_list=self.listed.append,
             more=self.more,
             reveal=lambda: self.revealed.append(1),
-            spawn=lambda work: work(),
+            spawn=lambda work: work() if self.queue is None else self.queue.append(work),
         )
 
     def titles(self):
@@ -179,7 +194,7 @@ def test_show_draws_the_centre_with_its_callers_and_callees_linked(project):
 def test_supertypes_link_into_the_centre_and_subtypes_out_of_it(project):
     env = make(project, supertypes=[item("Base", 0, "class")], subtypes=[item("Sub", 6, "class")])
     env.panel.show("a.py", 3, 4)
-    assert env.edges() == {("Base", "g"), ("g", "Sub")}
+    assert env.edges() == {("g", "Base"), ("Sub", "g")}
 
 
 def test_families_follow_the_kind_and_externals(project):
@@ -300,35 +315,30 @@ def test_show_symbol_without_a_caret_says_so(project):
     assert "caret" in env.said[-1]
 
 
-def changed(name, line, deleted=False, callers=()):
-    return {
-        "name": name,
-        "kind": "function",
-        "path": "a.py",
-        "line": None if deleted else line,
-        "character": None if deleted else 4,
-        "in_project": True,
-        "relation": "changed",
-        "deleted": deleted,
-        "callers": {"status": "ok", "items": [dict(c, relation="callers") for c in callers]},
-    }
+def changed(name, line, deleted=False, callers=Answer("ok")):
+    node = None if deleted else SymbolNode(name, "function", at("a.py", line, 4), True)
+    reason = Answer("unavailable", "the definition was deleted")
+    return ChangedEntry(name, node, "a.py", reason if deleted else callers)
 
 
-def caller_entry(name, line):
-    return {"name": name, "kind": "function", "path": "a.py", "line": line, "character": 4, "in_project": True}
+def callers_of(*pairs):
+    return Answer(
+        "ok",
+        items=tuple(Related(SymbolNode(n, "function", at("a.py", l, 4), True)) for n, l in pairs),
+    )
+
+
+def changes_of(*entries, **more):
+    return lambda ref="", limit=50: Changes("ok", total=len(entries), entries=tuple(entries), **more)
 
 
 def test_show_changes_pins_the_changed_symbols_with_callers_on_their_left(project):
     env = make(project)
-    result = {
-        "status": "ok",
-        "items": [
-            changed("f", 0, callers=[caller_entry("g", 3)]),
-            changed("g", 3, callers=[caller_entry("h", 6)]),
-            changed("old", 0, deleted=True),
-        ],
-    }
-    env.plugin.changed_symbols = lambda ref="", limit=50: result
+    env.plugin.changes = changes_of(
+        changed("f", 0, callers=callers_of(("g", 3))),
+        changed("g", 3, callers=callers_of(("h", 6))),
+        changed("old", 0, deleted=True),
+    )
     env.panel.show_changes("HEAD~1")
     assert env.titles() == ["f", "g", "h"]
     assert env.edges() == {("g", "f"), ("h", "g")}
@@ -338,7 +348,7 @@ def test_show_changes_pins_the_changed_symbols_with_callers_on_their_left(projec
 
 def test_show_changes_when_unavailable_says_why(project):
     env = make(project)
-    env.plugin.changed_symbols = lambda ref="", limit=50: {"status": "unavailable", "reason": "no git repository", "items": []}
+    env.plugin.changes = lambda ref="", limit=50: Changes("unavailable", "no git repository")
     env.panel.show_changes()
     assert env.said[-1] == "no git repository"
 
@@ -364,9 +374,7 @@ def test_the_commands_are_registered(project):
 
 def test_unavailable_callers_of_a_changed_symbol_are_shown_as_such(project):
     env = make(project)
-    entry = changed("f", 0)
-    entry["callers"] = {"status": "unavailable", "reason": "server down", "items": []}
-    env.plugin.changed_symbols = lambda ref="", limit=50: {"status": "ok", "items": [entry]}
+    env.plugin.changes = changes_of(changed("f", 0, callers=Answer("unavailable", "server down")))
     env.panel.show_changes()
     card = env.panel.plan.cards[env.card("callers: not available")]
     assert card.subtitle == "server down"
@@ -382,7 +390,7 @@ def test_show_says_the_symbol_and_asks_for_the_panel_to_come_forward(project):
 
 def test_show_changes_asks_for_the_panel_too(project):
     env = make(project)
-    env.plugin.changed_symbols = lambda ref="", limit=50: {"status": "ok", "items": [changed("f", 0)]}
+    env.plugin.changes = changes_of(changed("f", 0))
     env.panel.show_changes()
     assert env.revealed == [1]
     assert env.said[-1].startswith("Symbol graph: ")
@@ -390,13 +398,12 @@ def test_show_changes_asks_for_the_panel_too(project):
 
 def test_an_older_locate_answering_last_is_ignored(project):
     env = make(project)
-    slow, fast = Future(), Future()
-    answers = iter([slow, fast])
-    env.provider.definition_async = lambda loc: next(answers)
+    env.queue = []
     env.panel.show("a.py", 0, 4)
     env.panel.show("a.py", 3, 4)
-    fast.set_result([at("a.py", 3, 4)])
-    slow.set_result([at("a.py", 0, 4)])
+    newer, older = env.queue[1], env.queue[0]
+    newer()
+    older()
     assert env.titles() == ["g"]
 
 
@@ -422,7 +429,7 @@ def test_a_target_that_is_not_a_symbol_is_said_not_drawn(project):
     env = make(project)
     env.provider.symbols = []
     env.panel.show("a.py", 3, 4)
-    assert env.said[-1].startswith("not a function or class")
+    assert env.said[-1].startswith("not a function, method or class")
     assert env.titles() == []
 
 
@@ -461,11 +468,10 @@ def test_the_centre_among_its_own_callers_is_one_card_and_no_self_link():
 def test_a_card_click_while_a_locate_is_pending_drops_that_locate(project):
     env = make(project, callers=[call("h", 6)])
     env.panel.show("a.py", 3, 4)
-    pending = Future()
-    env.provider.definition_async = lambda loc: pending
+    env.queue = []
     env.panel.show("a.py", 0, 4)
     env.click("h")
-    pending.set_result([at("a.py", 0, 4)])
+    env.queue[0]()
     assert env.panel.plan.cards[0].title == "g"
 
 
@@ -473,11 +479,10 @@ def test_back_while_a_locate_is_pending_drops_that_locate(project):
     env = make(project, per_line={("callers", 3): [call("h", 6)]})
     env.panel.show("a.py", 3, 4)
     env.activate("h")
-    pending = Future()
-    env.provider.definition_async = lambda loc: pending
+    env.queue = []
     env.panel.show("a.py", 0, 4)
     env.panel.back()
-    pending.set_result([at("a.py", 0, 4)])
+    env.queue[0]()
     assert env.panel.plan.cards[0].title == "g"
 
 
@@ -523,3 +528,117 @@ def test_an_auto_hidden_panel_is_opened_over_the_dock(project):
             app.wait_until(lambda: window.layout.auto_open == "symbol_graph", 5)
     finally:
         window.close()
+
+
+def test_a_layout_saved_before_the_panel_existed_gives_it_the_bottom_group(project):
+    import json
+
+    from candide.app import build_window
+    from candide.core.core import open_workspace
+
+    (project / ".candide").mkdir()
+    old = {
+        "panels": ["files", "start"], "active": 0, "vertical": False, "sizes": [], "parts": [],
+    }
+    (project / ".candide" / "layout.json").write_text(
+        json.dumps({"version": 5, "layout": old}), encoding="utf-8"
+    )
+    core = open_workspace(project)
+    if core.symbol_graph is None:
+        symbol_graph_plugin.activate(core)
+    window = build_window(core)
+    try:
+        bottom = window.layout.value["parts"][-1]
+        assert "symbol_graph" in bottom["panels"]
+    finally:
+        window.close()
+
+
+def test_run_output_opens_an_auto_hidden_panel_over_the_dock(project):
+    from candide.core.output import OutputEvent
+
+    window = _window(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.layout.value = _without(window.layout.value, "build")
+            window.layout.auto_hidden = [{"name": "build", "side": "bottom"}]
+            app.wait_until(lambda: window.layout.auto_hidden, 5)
+            window._post(lambda: window._apply_output(OutputEvent(1, "start", title="b")))
+            app.wait_until(lambda: window.layout.auto_open == "build", 5)
+    finally:
+        window.close()
+
+
+def test_a_symbol_outside_the_project_is_one_external_card_and_nothing_is_held(project, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("lib") / "lib.py"
+    outside.write_text("def join(): pass\n")
+    path = str(outside)
+    env = make(project, callers=[call("h", 6)])
+    env.provider.definitions = [Location(path, Range(Position(0, 4), Position(0, 8)))]
+    env.panel.show("a.py", 3, 4)
+    assert env.titles() == ["join"]
+    assert env.panel.plan.cards[0].family == "external"
+    assert "outside the project" in env.said[-1]
+    assert set(env.plugin._holds) <= {"a.py"}
+
+
+def test_the_card_families_get_their_colours_when_the_panel_is_made(project, monkeypatch):
+    import re
+
+    calls = []
+    monkeypatch.setattr(prism, "set_family_color", lambda name, dark, light=None: calls.append((name, dark, light)))
+    make(project)
+    assert {name for name, _, _ in calls} == {"function", "method", "class", "external", "unavailable", "more"}
+    assert all(re.fullmatch("#[0-9a-f]{6}", dark) for _, dark, _ in calls)
+
+
+def test_fit_runs_for_a_new_centre_and_not_for_every_arriving_relation(project):
+    env = make(
+        project,
+        callers=[call("h", 6)],
+        callees=[call("f", 0)],
+        supertypes=[item("B", 1, "class")],
+        subtypes=[item("S", 7, "class")],
+    )
+    env.panel.show("a.py", 3, 4)
+    assert len(env.titles()) == 5
+    assert env.spy.calls.count("fit") <= 2
+
+
+def test_relations_arriving_together_are_drawn_once(project):
+    env = make(project, callers=[call("h", 6)], callees=[call("f", 0)], supertypes=[item("B", 1, "class")])
+    queue = []
+    env.core.set_poster(queue.append)
+    env.panel._centre(SymbolNode("g", "function", at("a.py", 3, 4), True), push=True)
+    while queue:
+        queue.pop(0)()
+    assert env.spy.calls.count("clear") == 2
+    assert sorted(env.titles()) == ["B", "f", "g", "h"]
+
+
+def test_the_changes_view_keeps_the_callers_total_and_partial(project):
+    many = callers_of(*[(f"c{i}", 10 + i) for i in range(200)])
+    env = make(project)
+    env.plugin.changes = changes_of(changed("f", 0, callers=many), partial=True)
+    env.panel.show_changes()
+    assert "+188 more" in env.titles()
+    assert "indexing" in env.said[-1]
+
+
+def test_a_definition_request_that_raises_is_said_not_taken_for_no_symbol(project):
+    env = make(project)
+
+    def broken(loc):
+        raise RuntimeError("server blew up")
+
+    env.provider.definition_async = broken
+    env.panel.show("a.py", 3, 4)
+    assert env.said[-1] == "server blew up"
+
+
+def test_a_server_that_is_not_ready_is_said(project, monkeypatch):
+    monkeypatch.setattr(symbol_graph_plugin, "WAIT_SECONDS", 0.05)
+    env = make(project)
+    env.provider.wait_ready = lambda timeout: False
+    env.panel.show("a.py", 3, 4)
+    assert "not ready" in env.said[-1]

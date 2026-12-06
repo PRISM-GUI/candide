@@ -840,6 +840,7 @@ class LspSession:
     def _server_exited(self, server: asyncio.subprocess.Process) -> None:
         self._client = None
         self._capabilities = None
+        self._indexing = False
         if not self._stopping:
             self._report_unavailable(f"server exited with code {server.returncode}")
 
