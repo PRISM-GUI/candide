@@ -1,5 +1,6 @@
 import concurrent.futures
 import pathlib
+import threading
 from dataclasses import dataclass
 from typing import Callable
 
@@ -8,6 +9,13 @@ from candide.core.location import Location, Range
 
 RELATIONS = ("callers", "callees", "supertypes", "subtypes", "members")
 _CALL_RELATIONS = ("callers", "callees")
+_REQUEST = {
+    "callers": lambda code, loc: code.incoming_calls_async(loc),
+    "callees": lambda code, loc: code.outgoing_calls_async(loc),
+    "supertypes": lambda code, loc: code.supertypes_async(loc),
+    "subtypes": lambda code, loc: code.subtypes_async(loc),
+    "members": lambda code, loc: code.document_symbols_async(loc.path),
+}
 
 
 @dataclass(frozen=True)
@@ -88,6 +96,11 @@ class SymbolGraph:
         self._root = root.resolve()
         self._build_dirs = build_dirs
         self._stamp = stamp
+        self._lock = threading.Lock()
+        self._clock = 0
+        self._changed_at: dict[str, int] = {}
+        # simplify: no eviction, the cache grows with the symbols explored;
+        # upgrade to an LRU (or drop entries on forget) if sessions get long.
         self._cache: dict[tuple, tuple[Answer, dict[str, object]]] = {}
 
     def in_project(self, path: str) -> bool:
@@ -98,49 +111,75 @@ class SymbolGraph:
         )
 
     def forget(self, path: str) -> None:
-        self._cache = {
-            key: entry
-            for key, entry in self._cache.items()
-            if key[0] != path and path not in entry[1]
-        }
+        with self._lock:
+            self._clock += 1
+            self._changed_at[path] = self._clock
+            self._cache = {
+                key: entry
+                for key, entry in self._cache.items()
+                if key[0] != path and path not in entry[1]
+            }
 
     def related_async(
         self, loc: Location, relation: str
     ) -> concurrent.futures.Future[Answer]:
+        if relation not in RELATIONS:
+            raise ValueError(f"unknown relation {relation!r}")
+        result: concurrent.futures.Future = concurrent.futures.Future()
+        self._ask(loc, relation, result, retry=True)
+        return result
+
+    def _ask(self, loc, relation, result, retry: bool) -> None:
+        try:
+            self._ask_unchecked(loc, relation, result, retry)
+        except Exception as error:
+            _settle(result, _failed(error))
+
+    def _ask_unchecked(self, loc, relation, result, retry: bool) -> None:
         key = (loc.path, loc.range.start, relation)
         cached = self._cached(key)
         if cached is not None:
-            return _resolved(cached)
-        before = self._stamp(loc.path)
-        result: concurrent.futures.Future = concurrent.futures.Future()
-        self._request(loc, relation).add_done_callback(
-            lambda done: result.set_result(self._finish(key, loc, relation, before, done))
+            return _settle(result, cached)
+        with self._lock:
+            started = self._clock
+        request = _REQUEST[relation](self._code, loc)
+        request.add_done_callback(
+            lambda done: self._completed(key, loc, relation, started, retry, result, done)
         )
-        return result
+
+    def _completed(self, key, loc, relation, started, retry, result, done) -> None:
+        try:
+            raw = done.result()
+            answer = self._answer(loc, relation, raw)
+            stamps = {p: self._stamp(p) for p in _paths(loc, answer)}
+            outcome = self._store(key, loc, answer, stamps, started)
+        except Exception as error:
+            return _settle(result, _failed(error))
+        if outcome is _CENTRE_CHANGED and retry:
+            return self._ask(loc, relation, result, retry=False)
+        if outcome is _CENTRE_CHANGED:
+            return _settle(
+                result, _unavailable("the file changed while the server was answering")
+            )
+        _settle(result, answer)
+
+    def _store(self, key, loc, answer, stamps, started):
+        with self._lock:
+            changed = {p for p in stamps if self._changed_at.get(p, 0) > started}
+            if loc.path in changed:
+                return _CENTRE_CHANGED
+            if not changed:
+                self._cache[key] = (answer, stamps)
+            return None
 
     def _cached(self, key: tuple) -> Answer | None:
-        entry = self._cache.get(key)
+        with self._lock:
+            entry = self._cache.get(key)
         if entry is None:
             return None
         answer, stamps = entry
         fresh = all(self._stamp(path) == stamp for path, stamp in stamps.items())
         return answer if fresh else None
-
-    def _request(self, loc: Location, relation: str) -> concurrent.futures.Future:
-        if relation == "members":
-            return self._code.document_symbols_async(loc.path)
-        return getattr(self._code, _REQUEST[relation])(loc)
-
-    def _finish(self, key, loc, relation, before, done) -> Answer:
-        error = done.exception()
-        if error is not None:
-            return _failed(error)
-        if self._stamp(loc.path) != before:
-            return _unavailable("the file changed while the answer was computed")
-        answer = self._answer(loc, relation, done.result())
-        stamps = {p: self._stamp(p) for p in _paths(loc, answer)}
-        self._cache[key] = (answer, stamps)
-        return answer
 
     def _answer(self, loc: Location, relation: str, raw: list) -> Answer:
         if relation == "members":
@@ -148,7 +187,7 @@ class SymbolGraph:
         pairs = [_as_pair(entry) for entry in raw]
         others = [p for p in pairs if not _is_self(loc, p[0].location)]
         recursive = relation in _CALL_RELATIONS and len(others) != len(pairs)
-        shown = pairs if relation not in _CALL_RELATIONS else others
+        shown = others if relation in _CALL_RELATIONS else pairs
         return Answer("ok", items=tuple(self._related(*p) for p in shown), recursive=recursive)
 
     def _related(self, item: HierarchyItem | Symbol, sites: tuple = ()) -> Related:
@@ -162,18 +201,12 @@ class SymbolGraph:
         return Related(node, sites)
 
 
-_REQUEST = {
-    "callers": "incoming_calls_async",
-    "callees": "outgoing_calls_async",
-    "supertypes": "supertypes_async",
-    "subtypes": "subtypes_async",
-}
+_CENTRE_CHANGED = object()
 
 
-def _resolved(value) -> concurrent.futures.Future:
-    future: concurrent.futures.Future = concurrent.futures.Future()
-    future.set_result(value)
-    return future
+def _settle(future: concurrent.futures.Future, answer: Answer) -> None:
+    if not future.done():
+        future.set_result(answer)
 
 
 def _as_pair(entry: Call | HierarchyItem) -> tuple[HierarchyItem, tuple]:

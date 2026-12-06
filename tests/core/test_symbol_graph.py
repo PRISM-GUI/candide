@@ -1,5 +1,8 @@
 import concurrent.futures
 import pathlib
+import threading
+
+import pytest
 
 from candide.core.code_model import Call, HierarchyItem, Symbol, Unavailable
 from candide.core.location import Location, Position, Range
@@ -138,17 +141,97 @@ def test_answer_to_dict_limits_and_totals(tmp_path):
     assert result["items"][0]["call_sites"]
 
 
-def test_stamp_changing_in_flight_is_not_cached(tmp_path):
+def test_item_file_forgotten_in_flight_returns_uncached(tmp_path):
     code = FakeCode([Call(item("a", "a.py"), ())])
-    graph, stamps = make(tmp_path, code)
+    graph, _ = make(tmp_path, code)
     code.pending = concurrent.futures.Future()
     future = graph.related_async(loc("t.py"), "callers")
-    stamps["t.py"] = 9
+    graph.forget("a.py")
     code.pending.set_result(code.calls)
-    assert future.result().status == "unavailable"
+    assert future.result().status == "ok"
     code.pending = None
     graph.related_async(loc("t.py"), "callers").result()
     assert code.asked == 2
+
+
+def test_centre_changed_once_in_flight_is_asked_again(tmp_path):
+    code = FakeCode([Call(item("a", "a.py"), ())])
+    graph, _ = make(tmp_path, code)
+    code.pending = concurrent.futures.Future()
+    future = graph.related_async(loc("t.py"), "callers")
+    graph.forget("t.py")
+    first, code.pending = code.pending, None
+    first.set_result(code.calls)
+    assert future.result().status == "ok"
+    assert code.asked == 2
+
+
+def test_centre_changing_again_is_unavailable(tmp_path):
+    code = FakeCode([Call(item("a", "a.py"), ())])
+    graph, _ = make(tmp_path, code)
+    futures = [concurrent.futures.Future(), concurrent.futures.Future()]
+    code.pending = futures[0]
+    result = graph.related_async(loc("t.py"), "callers")
+    graph.forget("t.py")
+    code.pending = futures[1]
+    futures[0].set_result(code.calls)
+    graph.forget("t.py")
+    futures[1].set_result(code.calls)
+    answer = result.result()
+    assert answer.status == "unavailable"
+    assert "changed" in answer.reason
+
+
+def test_forget_and_answers_from_two_threads(tmp_path):
+    code = FakeCode([Call(item(f"a{i}", f"a{i}.py"), ()) for i in range(20)])
+    graph, _ = make(tmp_path, code)
+    stop = threading.Event()
+    errors = []
+
+    def forgetting():
+        try:
+            for i in range(1000):
+                graph.forget(f"a{i % 20}.py")
+        except Exception as error:
+            errors.append(error)
+        stop.set()
+
+    thread = threading.Thread(target=forgetting)
+    thread.start()
+    n = 0
+    while not stop.is_set() or n < 1000:
+        graph.related_async(loc("t.py", n % 50), "callers").result()
+        n += 1
+    thread.join()
+    assert errors == []
+
+
+def test_stamp_raising_is_unavailable(tmp_path):
+    def boom(path):
+        raise OSError("gone")
+
+    graph = SymbolGraph(
+        FakeCode([Call(item("a", "a.py"), ())]), tmp_path, lambda: [], boom
+    )
+    answer = graph.related_async(loc("t.py"), "callers").result(timeout=2)
+    assert (answer.status, answer.reason) == ("unavailable", "gone")
+
+
+def test_cancelled_source_future_is_unavailable(tmp_path):
+    code = FakeCode()
+    graph, _ = make(tmp_path, code)
+    code.pending = concurrent.futures.Future()
+    future = graph.related_async(loc("t.py"), "callers")
+    code.pending.cancel()
+    assert future.result(timeout=2).status == "unavailable"
+
+
+def test_unknown_relation_raises_before_any_request(tmp_path):
+    code = FakeCode()
+    graph, _ = make(tmp_path, code)
+    with pytest.raises(ValueError):
+        graph.related_async(loc("t.py"), "cousins")
+    assert code.asked == 0
 
 
 def test_members_are_symbols_with_the_class_as_container(tmp_path):
