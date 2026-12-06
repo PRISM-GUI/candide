@@ -10,13 +10,14 @@ from candide.core.core import Core
 from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
+from candide.core.symbol_graph import Answer, Related, SymbolNode
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
 from candide.plugins import symbol_graph as symbol_graph_plugin
 from candide.plugins.symbol_graph import SymbolGraphPlugin
 from candide.ui.context_menus import editor_items
-from candide.ui.symbol_graph_panel import MoreSource, SymbolGraphPanel, raise_panel, register_commands
+from candide.ui.symbol_graph_panel import MoreSource, SymbolGraphPanel, register_commands, symbol_plan
 
 SOURCE = "def f():\n    pass\n\ndef g():\n    f()\n\ndef h():\n    g()\n"
 
@@ -387,19 +388,6 @@ def test_show_changes_asks_for_the_panel_too(project):
     assert env.said[-1].startswith("Symbol graph: ")
 
 
-def test_raise_panel_selects_the_tab_in_its_group():
-    layout = {
-        "parts": [
-            {"panels": ["files"], "active": 0},
-            {"parts": [{"panels": ["problems", "symbol_graph", "run"], "active": 0}]},
-        ]
-    }
-    raised = raise_panel(layout, "symbol_graph")
-    assert raised["parts"][1]["parts"][0]["active"] == 1
-    assert raised["parts"][0]["active"] == 0
-    assert raise_panel(layout, "nowhere") == layout
-
-
 def test_an_older_locate_answering_last_is_ignored(project):
     env = make(project)
     slow, fast = Future(), Future()
@@ -441,8 +429,6 @@ def test_a_target_that_is_not_a_symbol_is_said_not_drawn(project):
 def test_the_window_has_the_panel_draws_a_card_and_raises_it(project):
     from candide.app import build_window
     from candide.core.core import open_workspace
-    from candide.core.symbol_graph import SymbolNode
-
     core = open_workspace(project)
     if core.symbol_graph is None:  # an environment installed before the plugin existed
         symbol_graph_plugin.activate(core)
@@ -463,3 +449,77 @@ def _active(node, name):
     if name in node.get("panels", []):
         return node["panels"][node["active"]] == name
     return any(_active(part, name) for part in node.get("parts", []))
+
+
+def test_the_centre_among_its_own_callers_is_one_card_and_no_self_link():
+    centre = SymbolNode("g", "function", at("a.py", 3, 4), True)
+    plan = symbol_plan(centre, {"callers": Answer("ok", items=(Related(centre),))})
+    assert [card.title for card in plan.cards] == ["g"]
+    assert plan.links == ()
+
+
+def test_a_card_click_while_a_locate_is_pending_drops_that_locate(project):
+    env = make(project, callers=[call("h", 6)])
+    env.panel.show("a.py", 3, 4)
+    pending = Future()
+    env.provider.definition_async = lambda loc: pending
+    env.panel.show("a.py", 0, 4)
+    env.click("h")
+    pending.set_result([at("a.py", 0, 4)])
+    assert env.panel.plan.cards[0].title == "g"
+
+
+def test_back_while_a_locate_is_pending_drops_that_locate(project):
+    env = make(project, per_line={("callers", 3): [call("h", 6)]})
+    env.panel.show("a.py", 3, 4)
+    env.activate("h")
+    pending = Future()
+    env.provider.definition_async = lambda loc: pending
+    env.panel.show("a.py", 0, 4)
+    env.panel.back()
+    pending.set_result([at("a.py", 0, 4)])
+    assert env.panel.plan.cards[0].title == "g"
+
+
+def _window(project):
+    from candide.app import build_window
+    from candide.core.core import open_workspace
+
+    core = open_workspace(project)
+    if core.symbol_graph is None:  # an environment installed before the plugin existed
+        symbol_graph_plugin.activate(core)
+    return build_window(core)
+
+
+def _without(node, name):
+    if "panels" in node:
+        panels = [p for p in node["panels"] if p != name]
+        return {**node, "panels": panels, "active": min(node["active"], max(len(panels) - 1, 0))}
+    return {**node, "parts": [_without(part, name) for part in node["parts"]]}
+
+
+def test_a_closed_panel_is_reopened_and_raised(project):
+    window = _window(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.layout.value = _without(window.layout.value, "symbol_graph")
+            window.layout.closed = ["symbol_graph"]
+            app.wait_until(lambda: window.layout.closed == ["symbol_graph"], 5)
+            window._post(window._reveal_symbol_graph)
+            app.wait_until(lambda: _active(window.layout.value, "symbol_graph"), 5)
+            assert "symbol_graph" not in window.layout.closed
+    finally:
+        window.close()
+
+
+def test_an_auto_hidden_panel_is_opened_over_the_dock(project):
+    window = _window(project)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.layout.value = _without(window.layout.value, "symbol_graph")
+            window.layout.auto_hidden = [{"name": "symbol_graph", "side": "bottom"}]
+            app.wait_until(lambda: window.layout.auto_hidden, 5)
+            window._post(window._reveal_symbol_graph)
+            app.wait_until(lambda: window.layout.auto_open == "symbol_graph", 5)
+    finally:
+        window.close()

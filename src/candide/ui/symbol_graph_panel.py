@@ -103,15 +103,6 @@ def _add_relation(builder: _Builder, centre: int, relation: str, answer: Answer)
         attach(builder.card(Card(f"+{len(hidden)} more", relation, "more", More(hidden))))
 
 
-def raise_panel(node: dict, name: str) -> dict:
-    """The dock layout with `name` the shown tab of its group."""
-    if name in node.get("panels", []):
-        return {**node, "active": node["panels"].index(name)}
-    if "parts" in node:
-        return {**node, "parts": [raise_panel(part, name) for part in node["parts"]]}
-    return node
-
-
 def symbol_plan(centre: SymbolNode, answers: dict[str, Answer]) -> Plan:
     builder = _Builder()
     recursive = any(answer.recursive for answer in answers.values())
@@ -253,6 +244,7 @@ class SymbolGraphPanel:
     def clicked(self, card_id: int) -> None:
         target = self._targets.get(card_id)
         if isinstance(target, SymbolNode):
+            self._locating += 1
             self._show_code(target)
         elif isinstance(target, More):
             self._more_items = target.items
@@ -378,6 +370,7 @@ class SymbolGraphPanel:
         if not 0 <= index < len(self._history):
             return
         self._at = index
+        self._locating += 1
         kind, value = self._history[index]
         if kind == "centre":
             self._centre(value, push=False)

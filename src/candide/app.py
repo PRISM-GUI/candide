@@ -75,7 +75,6 @@ from candide.ui.search import PREFIX, Hit, find, hit_label, text_query, workspac
 from candide.ui.symbol_graph_panel import (
     MoreSource,
     SymbolGraphPanel,
-    raise_panel,
     register_commands,
 )
 from candide.ui.symbols import (
@@ -1082,9 +1081,14 @@ class _Window(prism.Model):
         name = "symbol_graph"
         if name in self.layout.closed:
             self.layout.closed = [n for n in self.layout.closed if n != name]
+            self._post(self._raise_symbol_graph)  # the dock places it on its next pass
         if any(entry["name"] == name for entry in self.layout.auto_hidden):
             self.layout.auto_open = name
-        self.layout.value = raise_panel(self.layout.value, name)
+            return
+        self._raise_symbol_graph()
+
+    def _raise_symbol_graph(self) -> None:
+        self.layout.value = shown(self.layout.value, "symbol_graph")
 
     def _show_symbol_list(self, shown: bool) -> None:
         self.symbol_list_shown.value = shown
