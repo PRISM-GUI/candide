@@ -393,3 +393,37 @@ def test_a_repository_config_cannot_run_programs_through_status_or_diff(tmp_path
     assert [change.path for change in git.status().files] == ["f.txt"]
     assert "+two" in git.diff("f.txt")
     assert not ran.exists()
+
+
+def _hunks(root, ref=""):
+    return Git(root).changed_ranges(ref)
+
+
+def test_changed_ranges_of_the_working_tree_and_an_untracked_file(tmp_path):
+    root = tmp_path / "r"
+    _repo(root, ("a.py", "one\ntwo\nthree\n"))
+    (root / "a.py").write_text("one\nTWO\nthree\n")
+    (root / "new.py").write_text("x\ny\n")
+    hunks = _hunks(root)
+    assert [(h.path, h.new_start, h.new_count, h.old_count) for h in hunks] == [
+        ("a.py", 1, 1, 1),
+        ("new.py", 0, 2, 0),
+    ]
+
+
+def test_changed_ranges_of_a_commit(tmp_path):
+    root = tmp_path / "r"
+    _repo(root, ("a.py", "one\ntwo\n"))
+    (root / "a.py").write_text("one\ntwo\nthree\n")
+    _git(root, "commit", "-am", "second")
+    (root / "a.py").write_text("changed later\n")
+    hunks = _hunks(root, "HEAD")
+    assert [(h.path, h.new_start, h.new_count, h.old_count) for h in hunks] == [
+        ("a.py", 2, 1, 0)
+    ]
+
+
+def test_changed_ranges_of_the_first_commit(tmp_path):
+    root = tmp_path / "r"
+    _repo(root, ("a.py", "one\ntwo\n"))
+    assert [(h.path, h.new_count) for h in _hunks(root, "HEAD")] == [("a.py", 2)]

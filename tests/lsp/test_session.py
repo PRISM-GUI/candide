@@ -1378,12 +1378,14 @@ def test_document_symbols_flatten_the_tree_parents_before_children(project):
                 "A",
                 "class",
                 Location("a.py", Range(Position(0, 6), Position(0, 7))),
+                extent=Range(Position(0, 0), Position(2, 0)),
             ),
             Symbol(
                 "run",
                 "method",
                 Location("a.py", Range(Position(1, 13), Position(1, 16))),
                 "A",
+                Range(Position(1, 4), Position(2, 0)),
             ),
         ]
     finally:

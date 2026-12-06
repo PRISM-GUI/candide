@@ -22,6 +22,7 @@ class Symbol:
         Location  # where to jump: the name itself (DocumentSymbol.selection_range)
     )
     container: str = ""  # the enclosing symbol's name, "" at top level
+    extent: Range | None = None  # the whole definition (DocumentSymbol.range); None when unknown
 
 
 @dataclass(frozen=True)

@@ -5,6 +5,7 @@ import pathlib
 import shutil
 import subprocess
 
+from candide.core.changed_symbols import Hunk, parse_hunks
 from candide.core.trust import Trust
 from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
 
@@ -16,6 +17,7 @@ _LOG_FORMAT = "%H%x1f%an%x1f%at%x1f%s"
 # (.gitattributes + filter.*.clean) still run; a workspace-trust prompt is the complete answer.
 _SAFE = ("-c", "core.fsmonitor=false")
 _NO_PROGRAMS = ("--no-ext-diff", "--no-textconv")
+_DIFF_ARGS = (*_NO_PROGRAMS, "-U0", "--no-color", "--relative")
 
 
 def _environment() -> dict[str, str]:
@@ -79,6 +81,15 @@ class Git:
             return out if code in (0, 1) else ""
         _, out, _ = self._run(["git", "diff", *_NO_PROGRAMS, "--", path])
         return out
+
+    def changed_ranges(self, ref: str = "") -> list[Hunk]:
+        """The changed blocks of the work tree against HEAD, new files whole, or of the commit `ref`."""
+        if ref:
+            return self._hunks(["git", "show", *_DIFF_ARGS, "--format=", ref])
+        tracked = self._hunks(["git", "diff", *_DIFF_ARGS, "HEAD"])
+        return tracked + [
+            hunk for path in self._untracked() if (hunk := self._whole_file(path))
+        ]
 
     def show(self, sha: str) -> str:
         """The diff of the commit `sha`."""
@@ -146,6 +157,23 @@ class Git:
         """Where the workspace sits in the repository: "" at its top, else "sub/"."""
         code, out, _ = self._run(["git", "rev-parse", "--show-prefix"])
         return out.strip() if code == 0 else ""
+
+    def _hunks(self, argv: list[str]) -> list[Hunk]:
+        code, out, _ = self._run(argv)
+        return parse_hunks(out) if code == 0 else []
+
+    def _untracked(self) -> list[str]:
+        _, out, _ = self._run(
+            ["git", "ls-files", "-z", "--others", "--exclude-standard"]
+        )
+        return [path for path in out.split("\0") if path]
+
+    def _whole_file(self, path: str) -> Hunk | None:
+        try:
+            lines = len((self.root / path).read_text(encoding="utf-8").splitlines())
+        except (OSError, UnicodeDecodeError):
+            return None
+        return Hunk(path, 0, lines, 0, 0) if lines else None
 
     def _in_index(self, path: str) -> bool:
         code, out, _ = self._run(["git", "ls-files", "--", path])

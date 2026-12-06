@@ -1064,6 +1064,7 @@ def _document_symbol(item, container: str, path: str) -> Symbol:
             ),
         ),
         container=container,
+        extent=Range(_position(item.range.start), _position(item.range.end)),
     )
 
 

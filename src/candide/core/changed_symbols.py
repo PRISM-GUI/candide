@@ -1,0 +1,141 @@
+"""Which functions and classes a git diff touches."""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from candide.core.code_model import Symbol
+
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+_DEFINITIONS = frozenset({"function", "method", "constructor", "class", "interface", "struct", "enum"})
+
+
+@dataclass(frozen=True)
+class Hunk:
+    """A changed block, 0-based lines. A count of 0 puts the start on the line after the gap."""
+
+    path: str
+    new_start: int
+    new_count: int
+    old_start: int
+    old_count: int
+
+
+@dataclass(frozen=True)
+class Changed:
+    symbol: Symbol | None  # None for a definition the diff deleted
+    path: str
+    deleted: bool
+    name: str
+
+
+def parse_hunks(diff_text: str) -> list[Hunk]:
+    """The hunks of `git diff -U0` output."""
+    hunks: list[Hunk] = []
+    path = ""
+    for line in diff_text.splitlines():
+        if line.startswith("--- "):
+            path = _strip(line[4:])
+        elif line.startswith("+++ ") and line[4:] != "/dev/null":
+            path = _strip(line[4:])
+        elif match := _HUNK.match(line):
+            hunks.append(_hunk(path, match))
+    return hunks
+
+
+def symbols_touched(
+    hunks: list[Hunk],
+    symbols_of: Callable[[str], list[Symbol]],
+    old_names: Callable[[Hunk], list[str]],
+) -> list[Changed]:
+    """The definitions each hunk changes or deletes, each once."""
+    found: dict[Changed, None] = {}
+    for hunk in hunks:
+        for change in _touched_by(hunk, symbols_of(hunk.path), old_names):
+            found[change] = None
+    return list(found)
+
+
+def _strip(name: str) -> str:
+    name = name.strip('"')
+    return name[2:] if name[:2] in ("a/", "b/") else name
+
+
+def _hunk(path: str, match: re.Match) -> Hunk:
+    old_start, old_count, new_start, new_count = (
+        int(value) if value is not None else 1 for value in match.groups()
+    )
+    return Hunk(
+        path,
+        new_start - 1 if new_count else new_start,
+        new_count,
+        old_start - 1 if old_count else old_start,
+        old_count,
+    )
+
+
+def _touched_by(
+    hunk: Hunk, symbols: list[Symbol], old_names: Callable[[Hunk], list[str]]
+) -> list[Changed]:
+    if hunk.new_count == 0:
+        deleted = [Changed(None, hunk.path, True, name) for name in old_names(hunk)]
+        return deleted or _around_a_gap(hunk, symbols)
+    lines = range(hunk.new_start, hunk.new_start + hunk.new_count)
+    return _changed(hunk.path, _outermost_whole(_innermost_per_line(symbols, lines), symbols, lines))
+
+
+def _around_a_gap(hunk: Hunk, symbols: list[Symbol]) -> list[Changed]:
+    """A deletion inside one body: only a symbol holding the lines on both sides is touched."""
+    both = [s for s in _definitions(symbols) if _holds(s, hunk.new_start - 1) and _holds(s, hunk.new_start)]
+    return _changed(hunk.path, [min(both, key=_height)] if both else [])
+
+
+def _changed(path: str, symbols: list[Symbol]) -> list[Changed]:
+    return [Changed(s, path, False, s.name) for s in symbols]
+
+
+def _definitions(symbols: list[Symbol]) -> list[Symbol]:
+    return [s for s in symbols if s.kind in _DEFINITIONS]
+
+
+def _span(symbol: Symbol) -> tuple[int, int]:
+    extent = symbol.extent or symbol.location.range
+    return extent.start.line, extent.end.line
+
+
+def _height(symbol: Symbol) -> int:
+    start, end = _span(symbol)
+    return end - start
+
+
+def _holds(symbol: Symbol, line: int) -> bool:
+    start, end = _span(symbol)
+    return start <= line <= end
+
+
+def _innermost_per_line(symbols: list[Symbol], lines: range) -> list[Symbol]:
+    definitions = _definitions(symbols)
+    innermost = (
+        min(holders, key=_height)
+        for line in lines
+        if (holders := [s for s in definitions if _holds(s, line)])
+    )
+    return list(dict.fromkeys(innermost))
+
+
+def _outermost_whole(
+    candidates: list[Symbol], symbols: list[Symbol], lines: range
+) -> list[Symbol]:
+    """A definition added whole stands for what is inside it."""
+    whole = [s for s in _definitions(symbols) if _is_covered(s, lines)]
+    return [c for c in candidates if not any(_inside(c, w) for w in whole)]
+
+
+def _is_covered(symbol: Symbol, lines: range) -> bool:
+    start, end = _span(symbol)
+    return start >= lines.start and end < lines.stop
+
+
+def _inside(inner: Symbol, outer: Symbol) -> bool:
+    (a, b), (c, d) = _span(inner), _span(outer)
+    return inner != outer and c <= a and b <= d and (c, d) != (a, b)
