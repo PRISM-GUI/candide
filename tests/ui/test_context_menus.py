@@ -30,6 +30,7 @@ def test_the_editor_offers_its_navigation_and_edit_commands():
     assert editor_items() == [
         "Go to Definition",
         "Find References",
+        "Show in symbol graph",
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",

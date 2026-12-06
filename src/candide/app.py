@@ -72,6 +72,7 @@ from candide.ui.problems import problems_text
 from candide.ui.quick_open import moved, rank
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
 from candide.ui.search import PREFIX, Hit, find, hit_label, text_query, workspace_texts
+from candide.ui.symbol_graph_panel import MoreSource, SymbolGraphPanel, register_commands
 from candide.ui.symbols import (
     FILE_PREFIX,
     WORKSPACE_PREFIX,
@@ -296,6 +297,8 @@ class _Window(prism.Model):
         core.panels.add(
             "debug_console", "Debug Console", self._build_debug_console, area="bottom"
         )
+        self._symbols: SymbolGraphPanel | None = None
+        self._setup_symbol_graph()
         if "meson.model" in {
             info.name for info in core.commands.list()
         }:  # a Meson project
@@ -818,6 +821,7 @@ class _Window(prism.Model):
             ),
             "Back": self._go_back,
             "Forward": self._go_forward,
+            "Show in symbol graph": self._show_in_symbol_graph,
         }.get(label)
         if action is not None:
             action()
@@ -1040,6 +1044,55 @@ class _Window(prism.Model):
                             lambda: vb.tree(self.debug_exceptions, detail=False),
                         ),
                     )
+                ),
+            )
+        )
+
+    def _setup_symbol_graph(self) -> None:
+        plugin = self.core.symbol_graph
+        if plugin is None:
+            return
+        self.symbol_more_source.changed = self.symbol_more.refresh
+        self._symbols = SymbolGraphPanel(
+            self.core,
+            plugin,
+            self.symbol_diagram,
+            caret=self._caret_location,
+            open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
+            language_of=lambda path: highlight_of(self.core, path),
+            say=lambda message: setattr(self.status, "value", message),
+            code=self.symbol_code,
+            show_list=self._show_symbol_list,
+            more=self.symbol_more_source,
+        )
+        self.symbol_more.observe_activate(self._symbols.more_chosen)
+        register_commands(self.core, self._symbols)
+        self.core.add_teardown(self._symbols.close)
+        self.core.panels.add(
+            "symbol_graph", "Symbol graph", self._build_symbol_graph, area="bottom"
+        )
+
+    def _show_symbol_list(self, shown: bool) -> None:
+        self.symbol_list_shown.value = shown
+        self.symbol_code_shown.value = not shown
+
+    def _show_in_symbol_graph(self) -> None:
+        if self._symbols is None:
+            self.status.value = "The symbol graph plugin is not loaded"
+        else:
+            self._symbols.show_symbol()
+
+    def _build_symbol_graph(self, vb):
+        vb.vstack(
+            lambda: (
+                vb.diagram(self.symbol_diagram),
+                vb.visible_if(
+                    self.symbol_list_shown,
+                    lambda: vb.tree(self.symbol_more, detail=False, filter=True),
+                ),
+                vb.visible_if(
+                    self.symbol_code_shown,
+                    lambda: vb.code_editor(self.symbol_code, read_only=True),
                 ),
             )
         )
@@ -2521,6 +2574,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     variables = VariablesSource(core.debugger, core.post, lambda: None)
     watches = WatchesSource(core.debugger, core.post, lambda: None)
     exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
+    more_source = MoreSource()
     options, targets, tests, changes, wraps = (
         OptionsTable(),
         Items(),
@@ -2538,6 +2592,12 @@ def build_window(core: Core, initial=None) -> prism.Model:
             "Ctrl+Shift+F: find in files \u00b7 Ctrl+Shift+O: symbols"
         )
         files = prism.tree_field(source)
+        symbol_more_source = more_source
+        symbol_more = prism.tree_field(more_source)
+        symbol_diagram = prism.Diagram()
+        symbol_code = prism.document("")
+        symbol_list_shown = prism.field(False)
+        symbol_code_shown = prism.field(True)
         file_menu = prism.menu(
             "&File",
             [

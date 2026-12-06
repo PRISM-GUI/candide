@@ -194,6 +194,17 @@ class SymbolGraphPlugin:
             return _failed(_reason(error), limit, "callers")
         return answer_to_dict(answer, limit, relation="callers")
 
+    def key(self, path: str) -> str:
+        """`path` as the graph names it: relative to the project, else absolute."""
+        return self._key(path)
+
+    def hold(self, path: str) -> None:
+        """UI thread: keeps `path` open as a document (so its language server runs) until `drop`."""
+        self._acquire(path)
+
+    def drop(self, path: str) -> None:
+        self._release(path)
+
     def _key(self, path: str) -> str:
         resolved = (self._root / path).resolve()
         if resolved.is_relative_to(self._root):
@@ -265,4 +276,6 @@ def activate(core: Core):
     root = core.workspace.root
     git = Git(root) if inside_repository(root) and Trust().trusts(root) else None
     git = git if git is not None and git.available() else None
-    return SymbolGraphPlugin(core, git).stop
+    plugin = SymbolGraphPlugin(core, git)
+    core.symbol_graph = plugin
+    return plugin.stop

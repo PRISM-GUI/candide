@@ -32,6 +32,7 @@ def editor_items() -> list[str]:
     return [
         "Go to Definition",
         "Find References",
+        "Show in symbol graph",
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",

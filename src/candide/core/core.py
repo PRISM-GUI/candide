@@ -47,6 +47,8 @@ class Core:
         self.commands = commands
         self.languages = languages
         self.plugin_failures: list[tuple[str, str]] = []
+        # The symbol graph plugin, once loaded: the window's Symbol graph panel draws on it.
+        self.symbol_graph = None
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False
         self._status = ""
