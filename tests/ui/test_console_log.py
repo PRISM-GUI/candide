@@ -1,0 +1,92 @@
+import pathlib
+
+from candide.core.output import OutputEvent
+from candide.ui.console_log import MAX_LINES, ConsoleLog
+
+
+class FakeDocument:
+    def __init__(self):
+        self.calls = []
+
+    def append(self, lines, max_lines=0):
+        self.calls.append(("append", list(lines), max_lines))
+
+    def clear(self):
+        self.calls.append(("clear",))
+
+    @property
+    def appended(self):
+        return [line for call in self.calls if call[0] == "append" for line in call[1]]
+
+
+def make(tmp_path: pathlib.Path):
+    (tmp_path / "a.c").write_text("x")
+    doc = FakeDocument()
+    return doc, ConsoleLog(doc, lambda: [tmp_path], tmp_path)
+
+
+def event(kind, **fields):
+    return OutputEvent(1, kind, **fields)
+
+
+def test_start_clears_and_writes_the_command_dim(tmp_path):
+    doc, log = make(tmp_path)
+    log.apply(event("start", title="ninja"))
+    assert doc.calls == [("clear",), ("append", [("$ ninja", [(0, 7, "dim")])], MAX_LINES)]
+
+
+def test_a_batch_is_one_append(tmp_path):
+    doc, log = make(tmp_path)
+    log.apply(event("lines", lines=("a", "b", "c")))
+    assert [c[0] for c in doc.calls] == ["append"]
+    assert [text for text, _ in doc.appended] == ["a", "b", "c"]
+    assert doc.calls[0][2] == MAX_LINES
+
+
+def test_colour_carries_across_batches_of_one_run(tmp_path):
+    doc, log = make(tmp_path)
+    log.apply(event("start", title="t"))
+    log.apply(event("lines", lines=("\x1b[31mred",)))
+    log.apply(event("lines", lines=("still",)))
+    assert doc.appended[-1][1] == [(0, 5, "ansi_red")]
+
+
+def test_a_new_run_resets_colour(tmp_path):
+    doc, log = make(tmp_path)
+    log.apply(event("start", title="t"))
+    log.apply(event("lines", lines=("\x1b[31mred",)))
+    log.apply(event("start", title="t"))
+    log.apply(event("lines", lines=("plain",)))
+    assert doc.appended[-1][1] == []
+
+
+def test_link_offsets_are_utf8_bytes(tmp_path):
+    doc, log = make(tmp_path)
+    log.write(["é a.c:1:1: error: x"])
+    links = [s for s in doc.appended[0][1] if s[2] == "link"]
+    assert links and links[0][0] == 3 and links[0][3].endswith("a.c:0:0")
+
+
+def test_finish_tone_styles_the_summary(tmp_path):
+    doc, log = make(tmp_path)
+    log.apply(event("finish", summary="failed", tone="error"))
+    assert doc.appended == [("failed", [(0, 6, "ansi_bright_red")])]
+
+
+def test_error_tone_does_not_override_own_colours(tmp_path):
+    doc, log = make(tmp_path)
+    log.write(["\x1b[32mok"], tone="error")
+    assert doc.appended == [("ok", [(0, 2, "ansi_green")])]
+
+
+def test_a_decoder_link_wins_over_a_found_one(tmp_path):
+    doc, log = make(tmp_path)
+    log.write(["\x1b]8;;http://x\x1b\\a.c:1:1\x1b]8;;\x1b\\"])
+    links = [s for s in doc.appended[0][1] if s[2] == "link"]
+    assert [s[3] for s in links] == ["http://x"]
+
+
+def test_clear_clears(tmp_path):
+    doc, log = make(tmp_path)
+    log.clear()
+    assert doc.calls == [("clear",)]
