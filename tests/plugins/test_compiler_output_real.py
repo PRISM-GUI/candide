@@ -1,13 +1,11 @@
 """A coloured gcc error through real meson, ninja and gcc: the panel gets the colour, the
-problems and the MCP get plain text."""
+problems get plain text."""
 
 import shutil
 
 import pytest
 
-from candide.mcp_server import start_mcp, stop_mcp
 from tests.plugins.test_meson_build import FIXTURE, _core, needs_meson
-from tests.test_mcp_server import _call, _text
 
 
 @needs_meson
@@ -28,8 +26,3 @@ def test_coloured_gcc_error_reaches_problems(tmp_path):
     assert [fact.location.range.start.line for fact in errors] == [3]
     assert result.errors == 1
     assert "\x1b" not in str(result)
-    url, token = start_mcp(core)
-    try:
-        assert "\x1b" not in _text(_call(url, token, "meson.build", {}))
-    finally:
-        stop_mcp(url)

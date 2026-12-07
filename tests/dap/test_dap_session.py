@@ -1063,12 +1063,23 @@ def test_dap_output_chunks_join_into_lines(rig):
     assert r.output == ["abc", "d"]
 
 
-def test_a_partial_line_is_flushed_when_the_session_ends(rig):
-    r = rig()
-    r.session._event("output", {"category": "stdout", "output": "no newline"})
-    assert r.output == []
-    r.session._flush_output()
-    assert r.output == ["no newline"]
+def test_a_partial_line_is_written_when_the_program_ends(tmp_path):
+    written = []
+    session = None
+
+    def on_output(lines):
+        if not session.ended:
+            written.extend(lines)
+
+    session = DebugSession(
+        FAKE, tmp_path, {"FAKE_DAP_LOG": str(tmp_path / "dap.log")},
+        {"request": "launch", "type": "python", "program": "a.py"},
+        Breakpoints(), tmp_path, lambda state: None, on_output,
+    )
+    session._event("output", {"category": "stdout", "output": "prompt> "})
+    session._event("terminated", {})
+    wait_for(lambda: session.ended)
+    assert written == ["prompt> "]
 
 
 def test_launch_env_has_colour():
@@ -1077,3 +1088,10 @@ def test_launch_env_has_colour():
     _, arguments = _launch_request({"request": "launch", "env": {"A": "1", "PY_COLORS": "0"}})
     assert arguments["env"] == {**COLOUR_ENV, "A": "1", "PY_COLORS": "0"}
     assert _launch_request({"request": "launch"})[1]["env"] == COLOUR_ENV
+
+
+def test_a_list_env_of_a_launch_file_is_left_alone():
+    from candide.dap.session import _launch_request
+
+    assert _launch_request({"env": ["K=V"]})[1]["env"] == ["K=V"]
+    assert _launch_request({"env": [{"name": "K", "value": "V"}]})[1]["env"] == [{"name": "K", "value": "V"}]

@@ -485,9 +485,11 @@ class DebugSession:
             return path
 
     def _finish(self) -> None:
+        if self._ended.is_set():
+            return
+        self._flush_output()  # before the end: the owner drops what comes after it
         if not self._begin_end():
             return
-        self._flush_output()
         if self._client is not None:
             try:
                 self._client.request("disconnect", {}).result(_STOP_GRACE)
@@ -564,8 +566,9 @@ def _launch_request(launch: dict) -> tuple[str, dict]:
     launch file's, not the protocol's."""
     arguments = {key: value for key, value in launch.items() if key not in ("request", "type")}
     request = launch.get("request", "launch")
-    if request == "launch":
-        arguments["env"] = {**COLOUR_ENV, **launch.get("env", {})}
+    env = launch.get("env", {})
+    if request == "launch" and isinstance(env, dict):  # a list is an adapter's own format: left alone
+        arguments["env"] = {**COLOUR_ENV, **env}
     return request, arguments
 
 
