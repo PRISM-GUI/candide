@@ -79,11 +79,41 @@ def test_error_tone_does_not_override_own_colours(tmp_path):
     assert doc.appended == [("ok", [(0, 2, "ansi_green")])]
 
 
-def test_a_decoder_link_wins_over_a_found_one(tmp_path):
+def osc8(url, text):
+    return f"\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\"
+
+
+def test_a_file_url_link_becomes_a_path_link(tmp_path):
     doc, log = make(tmp_path)
-    log.write(["\x1b]8;;http://x\x1b\\a.c:1:1\x1b]8;;\x1b\\"])
-    links = [s for s in doc.appended[0][1] if s[2] == "link"]
-    assert [s[3] for s in links] == ["http://x"]
+    log.write([osc8((tmp_path / "a.c").as_uri(), "a.c")])
+    assert doc.appended == [("a.c", [(0, 3, "link", "a.c:0:0")])]
+
+
+def test_a_file_url_outside_the_workspace_keeps_its_absolute_path(tmp_path):
+    doc, log = make(tmp_path)
+    log.write([osc8("file:///etc/hostname", "host")])
+    assert doc.appended == [("host", [(0, 4, "link", "/etc/hostname:0:0")])]
+
+
+def test_a_file_url_to_a_missing_file_is_no_link(tmp_path):
+    doc, log = make(tmp_path)
+    log.write([osc8("file:///nope/missing.c", "x")])
+    assert doc.appended == [("x", [])]
+
+
+def test_another_url_is_dropped_and_the_found_link_stays(tmp_path):
+    doc, log = make(tmp_path)
+    log.write([osc8("http://x", "a.c:1:1")])
+    assert doc.appended == [("a.c:1:1", [(0, 7, "link", "a.c:0:0")])]
+
+
+def test_rows_past_the_cap_are_never_styled(tmp_path, monkeypatch):
+    doc, log = make(tmp_path)
+    styled = []
+    monkeypatch.setattr("candide.ui.console_log.find_links", lambda text, *args: styled.append(text) or [])
+    log.write_rows([(str(i), "normal") for i in range(MAX_LINES * 4)])
+    assert len(styled) == MAX_LINES
+    assert doc.appended[-1][0] == str(MAX_LINES * 4 - 1)
 
 
 def test_clear_clears(tmp_path):

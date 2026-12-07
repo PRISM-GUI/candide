@@ -43,6 +43,8 @@ def strip_ansi(line: str) -> str:
 
 
 def _after_esc(char: str) -> str:
+    if char == "\x1b":
+        return "esc"
     if char == "[":
         return "csi"
     if char == "]":

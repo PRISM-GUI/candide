@@ -23,6 +23,7 @@ from candide.plugins.meson_wraps import (
     restore_keys,
 )
 
+WRAPS_CHANNEL = "wraps"  # in no panel: a wrap command must not clear the output of a running build
 _LOGGER = logging.getLogger(__name__)
 TEST_SOURCE = "meson.test"
 _FAILED = {"FAIL", "TIMEOUT", "ERROR", "UNEXPECTEDPASS"}
@@ -224,7 +225,7 @@ class MesonPlugin:
         for wrap in wraps:
             before = self._core.runner.read_text(wrap.path)
             argv = [*meson_program(), "wrap" if wrap.wrapdb else "subprojects", "update", wrap.name]
-            self._jobs.run("wraps", argv, root, cancellable=True)
+            self._wrap_run(argv)
             after = self._core.runner.read_text(wrap.path)
             if before is None or after is None:
                 continue
@@ -260,13 +261,15 @@ class MesonPlugin:
 
     def wrap_redownload(self, name: str) -> tuple[bool, str]:
         """Re-download a subproject's copy (purged first: this Meson has no `--redownload`)."""
-        root = self._core.workspace.root
-        purge = self._jobs.run("wraps", [*meson_program(), "subprojects", "purge", "--confirm", name], root, cancellable=True)
-        download = self._jobs.run("wraps", [*meson_program(), "subprojects", "download", name], root, cancellable=True)
+        purge = self._wrap_run([*meson_program(), "subprojects", "purge", "--confirm", name])
+        download = self._wrap_run([*meson_program(), "subprojects", "download", name])
         return download.exit_code == 0, "\n".join(purge.lines) + "\n" + "\n".join(download.lines)
 
     def _wrap_command(self, parts: list[str]) -> Finished:
-        return self._jobs.run("wraps", [*meson_program(), *parts], self._core.workspace.root, cancellable=True)
+        return self._wrap_run([*meson_program(), *parts])
+
+    def _wrap_run(self, argv: list[str]) -> Finished:
+        return self._jobs.run("wraps", argv, self._core.workspace.root, cancellable=True, channel=WRAPS_CHANNEL)
 
     def _wrap_result(self, parts: list[str]) -> tuple[bool, str]:
         finished = self._wrap_command(parts)

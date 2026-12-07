@@ -7,6 +7,7 @@ import logging
 import os
 import pathlib
 import queue
+import re
 import shutil
 import threading
 
@@ -57,6 +58,7 @@ from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.debug import NoDebugger
+from candide.plugins.meson import WRAPS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 from candide.ui.meson_panel import (
     RUN_ITEM,
@@ -87,6 +89,7 @@ from candide.ui.symbols import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
 _MAX_LAYOUT_BYTES = 1_000_000
 _LAYOUT_VERSION = 6  # 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
@@ -1976,6 +1979,8 @@ class _Window(prism.Model):
         self.quick_open.open = True
 
     def _output_arrived(self, event) -> None:
+        if event.channel == WRAPS_CHANNEL:
+            return
         if event.channel == RUN_CHANNEL and event.kind == "start":
             self._run_cwd = event.cwd
         log = self._run_log if event.channel == RUN_CHANNEL else self._build_log
@@ -2005,7 +2010,11 @@ class _Window(prism.Model):
         return [pathlib.Path(os.getcwd()), self.core.workspace.root]
 
     def _open_link(self, target: str) -> None:
-        path, line, column = target.rsplit(":", 2)
+        place = _PLACE.match(target)
+        if place is None:
+            self.status.value = f"cannot open {target}"
+            return
+        path, line, column = place.groups()
         if pathlib.PurePosixPath(path).is_absolute():
             # simplify: not opened; open such files read-only when the editor has a read-only mode.
             self.status.value = f"{path} is outside the workspace"

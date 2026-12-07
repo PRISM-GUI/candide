@@ -3179,6 +3179,54 @@ def test_run_traceback_link_opens_the_file(tmp_path):
         window.close()
 
 
+def test_a_target_that_is_not_a_place_is_ignored_with_a_message(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._post(lambda: window._open_link("http://x"))
+            app.wait_until(lambda: "http://x" in window.status.value, 5)
+            assert window.current_path is None
+    finally:
+        window.close()
+
+
+def test_clicking_a_console_link_opens_the_file_at_the_line(tmp_path):
+    from candide.ui.console_log import ConsoleLog
+
+    class Probe(prism.Model):
+        lines = prism.document()
+
+        def view(self, vb):
+            vb.log_view(self.lines, rows=5)
+
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        probe = Probe()
+        probe.lines.set_link_click(window._open_link)
+        ConsoleLog(probe.lines, lambda: [tmp_path], tmp_path).write([GCC_LINE])
+        prism._click(probe, "hello.c:1:3")
+        assert window.current_path == "hello.c"
+        assert window._documents["hello.c"].caret == (0, 2)
+    finally:
+        window.close()
+
+
+def test_a_wrap_command_does_not_hide_the_rest_of_a_build(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            build = window.core.output.start("meson compile")
+            window.core.output.write(build, ["compiling"])
+            wrap = window.core.output.start("meson wrap status", channel="wraps")
+            window.core.output.write(wrap, ["wrap noise"])
+            window.core.output.write(build, ["linking"])
+            window.core.output.finish(build, "done", "muted")
+            app.wait_until(lambda: "done" in window.build_lines.text, 5)
+            assert window.build_lines.text.splitlines() == ["$ meson compile", "compiling", "linking", "done"]
+    finally:
+        window.close()
+
+
 def test_a_link_outside_the_workspace_says_so(tmp_path):
     window = _window_with_files(tmp_path, ["hello.c"])
     try:

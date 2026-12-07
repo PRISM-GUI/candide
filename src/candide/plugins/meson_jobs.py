@@ -140,6 +140,7 @@ class Jobs:
         *,
         cancellable: bool,
         env: dict[str, str] | None = None,
+        channel: str | None = None,
     ) -> Finished:
         slot = _Slot(cancellable)  # before the lock: a newer command can cancel this one while it waits
         for handle in self._enter(folder, slot):
@@ -148,15 +149,15 @@ class Jobs:
             with self._lock_of(folder):
                 if slot.cancel_requested:
                     return Finished(-1, True, 0.0, ())  # replaced while it waited: never starts
-                return self._run_here(slot, argv, cwd, env)
+                return self._run_here(slot, argv, cwd, env, channel or self._channel)
         finally:
             self._leave(folder, slot)
 
     def _run_here(
-        self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None
+        self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str
     ) -> Finished:
         title = " ".join(argv)
-        run = self._output.start(title, self._channel, cwd)
+        run = self._output.start(title, channel, cwd)
         batcher = _Batcher(self._output, run)
         start = time.monotonic()
         try:

@@ -8,7 +8,7 @@ from collections.abc import Callable
 import prism
 
 from candide.core.output import OutputEvent
-from candide.ui.console_links import find_links
+from candide.ui.console_links import file_url_target, find_links
 
 # simplify: the panel keeps its last lines only; a log file would hold more.
 MAX_LINES = 5000
@@ -23,6 +23,19 @@ def _byte_offset(text: str, index: int) -> int:
 
 def _overlaps_link(start: int, end: int, spans: list[Span]) -> bool:
     return any(s[2] == "link" and start < s[1] and s[0] < end for s in spans)
+
+
+def _file_links(spans: list[Span], root: pathlib.Path) -> list[Span]:
+    """A tool's own (OSC 8) links as path links; a link to anything but a file is dropped, so that
+    the finders can still link its text."""
+    kept = []
+    for span in spans:
+        target = file_url_target(span[3], root) if span[2] == "link" else None
+        if span[2] != "link":
+            kept.append(span)
+        elif target is not None:
+            kept.append((*span[:3], target))
+    return kept
 
 
 def _link_spans(text: str, spans: list[Span], links) -> list[Span]:
@@ -85,11 +98,12 @@ class ConsoleLog:
 
     def _write(self, raw_lines: list[str], tone: str) -> None:
         bases = self._bases()
-        self._append([self._styled(raw, tone, bases) for raw in raw_lines])
+        # simplify: lines past the cap are never styled, so a colour opened in one is lost.
+        self._append([self._styled(raw, tone, bases) for raw in raw_lines[-MAX_LINES:]])
 
     def _styled(self, raw: str, tone: str, bases: list[pathlib.Path]) -> tuple[str, list[Span]]:
         text, decoded = self._decoder.line(raw)
-        decoded = list(decoded)
+        decoded = _file_links(list(decoded), self._root)
         links = find_links(text, bases, self._root)
         spans = decoded + _link_spans(text, decoded, links)
         return text, spans + _tone_spans(text, decoded, tone)

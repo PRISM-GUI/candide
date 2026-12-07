@@ -37,3 +37,13 @@ def test_a_lone_escape_is_dropped():
 
 def test_a_csi_cut_by_a_new_escape_is_dropped():
     assert strip_ansi("\x1b[31\x1b[1mX") == "X"
+
+
+def test_an_esc_inside_an_escape_starts_a_new_one():
+    assert strip_ansi("\x1b\x1b[1mX") == "X"
+    assert strip_ansi("\x1b]8;;u\x1b\x1b[1mX") == "X"
+
+
+def test_an_esc_before_a_multibyte_character_drops_the_whole_character():
+    assert strip_ansi("\x1b\u00e9x") == "x"
+    assert strip_ansi("a\x1b(\ufffdb") == "ab"

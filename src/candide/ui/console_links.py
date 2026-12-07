@@ -2,6 +2,7 @@
 
 import pathlib
 import re
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -74,3 +75,16 @@ def find_links(
             if path is not None:
                 links.append((*span, _target(finder, match, path)))
     return sorted(links)
+
+
+def file_url_target(
+    url: str,
+    root: pathlib.Path,
+    exists: Callable[[pathlib.Path], bool] = pathlib.Path.is_file,
+) -> str | None:
+    """The link target for a `file://` URL that names an existing file, else None."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+        return None
+    path = _existing_path(urllib.parse.unquote(parsed.path), [root], root, exists)
+    return None if path is None else f"{path}:0:0"

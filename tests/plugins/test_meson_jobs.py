@@ -118,6 +118,14 @@ def test_a_job_writes_on_its_channel_and_summarises_its_own_way(tmp_path):
     assert events[-1].tone == "muted"
 
 
+def test_a_command_can_choose_its_own_channel(tmp_path):
+    output = Output()
+    events = []
+    output.observe(events.append)
+    Jobs(_Echo(), output).run("wraps", ["meson", "wrap", "status"], tmp_path, cancellable=True, channel="wraps")
+    assert [event.channel for event in events] == ["wraps"] * 3
+
+
 def test_cancel_all_gives_the_handle_the_jobs_grace(tmp_path):
     handle = _Waiting()
     runner = _Starts(handle)
