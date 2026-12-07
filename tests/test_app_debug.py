@@ -252,7 +252,7 @@ def test_the_program_output_shows_in_the_run_panel(long_project):
             window._debug_file()
             _paused(window, app)
 
-            app.wait_until(lambda: ("hello", "normal") in window.run_lines.to_list(), 5)
+            app.wait_until(lambda: "hello" in window.run_lines.text.splitlines(), 5)
     finally:
         window.close()
 
@@ -892,12 +892,12 @@ def test_the_console_evaluates_in_the_selected_frame_and_shows_the_result(prog_p
             _paused_prog(window, app)
 
             window._debug_console_submit("x + 1")
-            app.wait_until(lambda: window.debug_console_lines.to_list() == [("> x + 1", "muted"), ("2", "normal")], 10)
+            app.wait_until(lambda: window.debug_console_lines.text == "> x + 1\n2", 10)
 
             _pick(window, 2)
             app.wait_until(lambda: window.core.debugger.frame_id == 1001, 5)
             window._debug_console_submit("x")
-            app.wait_until(lambda: window.debug_console_lines.to_list()[-1] == ("100", "normal"), 10)
+            app.wait_until(lambda: window.debug_console_lines.text.endswith("\n100"), 10)
             assert {"expression": "x", "frameId": 1001, "context": "repl"} in _evaluations(log, "repl")
     finally:
         window.close()
@@ -912,8 +912,8 @@ def test_the_console_shows_an_error_as_a_marked_line(prog_project):
             window._debug_console_submit("boom")
 
             app.wait_until(
-                lambda: window.debug_console_lines.to_list()
-                == [("> boom", "muted"), ("NameError: name 'boom' is not defined", "error")],
+                lambda: window.debug_console_lines.text
+                == "> boom\nNameError: name 'boom' is not defined",
                 10,
             )
     finally:
@@ -926,7 +926,7 @@ def test_the_console_refuses_while_nothing_is_paused_and_is_enabled_only_when_pa
         with prism.headless(window, timeout=20) as app:
             assert window.debug_paused.value is False
             window._debug_console_submit("x")
-            assert window.debug_console_lines.to_list() == [("> x", "muted"), ("Not paused", "warning")]
+            assert window.debug_console_lines.text == "> x\nNot paused"
 
             _paused_prog(window, app)
             app.wait_until(lambda: window.debug_paused.value is True, 5)
@@ -944,7 +944,7 @@ def test_up_and_down_recall_the_console_history(prog_project):
             _paused_prog(window, app)
             window._debug_console_submit("x")
             window._debug_console_submit("point")
-            app.wait_until(lambda: len(window.debug_console_lines.to_list()) == 4, 10)
+            app.wait_until(lambda: len(window.debug_console_lines.text.splitlines()) == 4, 10)
 
             window._debug_console_key("Up")
             assert window.debug_console_input.value == "point"
@@ -1511,7 +1511,7 @@ def test_the_log_point_output_shows_in_the_run_panel(long_project, monkeypatch):
             window._debug_file()
             _paused(window, app)
 
-            app.wait_until(lambda: ("x1 is 1", "normal") in window.run_lines.to_list(), 5)
+            app.wait_until(lambda: "x1 is 1" in window.run_lines.text.splitlines(), 5)
     finally:
         window.close()
 

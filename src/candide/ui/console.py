@@ -7,15 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # the kernel imports IPython, which the window loads on first use only
     from candide.kernel import CellResult
 
-# simplify: the transcript keeps its last lines only; a cell printing more loses its start.
-MAX_LINES = 5000
-
-
 Row = tuple[str, str]
-
-
-def plain_text(rows: list[Row]) -> str:
-    return "\n".join(text for text, _tone in rows)
 
 
 def code_lines(code: str) -> list[Row]:

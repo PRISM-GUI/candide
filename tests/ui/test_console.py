@@ -1,5 +1,5 @@
 from candide.kernel import CellResult
-from candide.ui.console import History, code_lines, output_lines, plain_text
+from candide.ui.console import History, code_lines, output_lines
 
 
 def test_code_shows_with_prompts():
@@ -57,6 +57,3 @@ def test_history_skips_a_repeat_and_restarts_after_an_entry():
     assert history.older("z") == "y"
     assert history.older("y") == "x"
 
-
-def test_copied_text_is_the_rows_text_without_the_tones():
-    assert plain_text([(">>> x", "muted"), ("boom", "error")]) == ">>> x\nboom"

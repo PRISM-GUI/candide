@@ -1,5 +1,6 @@
 """Raw tool output to coloured lines with links, appended to a PRISM document."""
 
+import itertools
 import pathlib
 import threading
 from collections.abc import Callable
@@ -64,6 +65,12 @@ class ConsoleLog:
     def write(self, raw_lines: list[str], tone: str = "normal") -> None:
         with self._lock:
             self._write(raw_lines, tone)
+
+    def write_rows(self, rows: list[tuple[str, str]]) -> None:
+        """Writes (text, tone) rows, a run of equal tones at a time."""
+        with self._lock:
+            for tone, run in itertools.groupby(rows, key=lambda row: row[1]):
+                self._write([text for text, _tone in run], tone)
 
     def clear(self) -> None:
         with self._lock:

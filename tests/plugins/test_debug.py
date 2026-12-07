@@ -14,7 +14,6 @@ from candide.core.languages import Debugger
 from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.meson_model import MesonModel, Target
-from candide.ui.build_log import BuildLog
 
 FAKE = str(pathlib.Path(__file__).parent.parent / "dap" / "fake_adapter.py")
 _opened = []
@@ -86,6 +85,18 @@ def test_debug_file_launches_the_file_and_stops_at_its_breakpoint(tmp_path, log)
     assert launch == {"program": str(core.workspace.root / "a.py"), "cwd": str(core.workspace.root), "python": sys.executable, "env": COLOUR_ENV}
 
 
+def _shown(events):
+    return [
+        line
+        for event in events
+        for line in (
+            [f"$ {event.title}"] if event.kind == "start"
+            else event.lines if event.kind == "lines"
+            else [event.summary]
+        )
+    ]
+
+
 def test_the_program_output_shows_in_the_run_panel_from_start_to_end(tmp_path, log):
     core = _core(tmp_path)
     events = []
@@ -95,11 +106,9 @@ def test_the_program_output_shows_in_the_run_panel_from_start_to_end(tmp_path, l
     core.commands.run("debug.continue")
     _wait(lambda: _status(core) == "ended")
 
-    shown = BuildLog()
-    for event in events:
-        shown.apply(event)
+    shown = _shown(events)
     assert {event.channel for event in events} == {"run"}
-    assert shown.lines == [f"$ Debugging a.py with {sys.executable}", "hello", "Debug ended (code 0)"]
+    assert shown == [f"$ Debugging a.py with {sys.executable}", "hello", "Debug ended (code 0)"]
 
 
 def test_stepping_commands_move_to_the_next_stop(tmp_path, log):

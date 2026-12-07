@@ -9,7 +9,6 @@ from candide.core.core import open_workspace
 from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.meson_model import MesonModel, Target
-from candide.ui.build_log import BuildLog
 
 
 _opened = []
@@ -34,10 +33,15 @@ def _capture(core):
 
 
 def _shown(events):
-    log = BuildLog()
-    for event in events:
-        log.apply(event)
-    return log.lines
+    return [
+        line
+        for event in events
+        for line in (
+            [f"$ {event.title}"] if event.kind == "start"
+            else event.lines if event.kind == "lines"
+            else [event.summary]
+        )
+    ]
 
 
 def _script(root, name, body):

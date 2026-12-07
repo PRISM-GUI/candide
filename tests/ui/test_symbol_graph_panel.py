@@ -537,15 +537,13 @@ def test_a_layout_saved_before_the_panel_existed_gives_it_the_bottom_group(proje
 
 
 def test_run_output_opens_an_auto_hidden_panel_over_the_dock(project):
-    from candide.core.output import OutputEvent
-
     window = _window(project)
     try:
         with prism.headless(window, timeout=10) as app:
             window.layout.value = _without(window.layout.value, "build")
             window.layout.auto_hidden = [{"name": "build", "side": "bottom"}]
             app.wait_until(lambda: window.layout.auto_hidden, 5)
-            window._post(lambda: window._apply_output(OutputEvent(1, "start", title="b")))
+            window.core.output.start("b")
             app.wait_until(lambda: window.layout.auto_open == "build", 5)
     finally:
         window.close()

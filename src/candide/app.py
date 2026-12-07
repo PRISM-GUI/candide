@@ -4,6 +4,7 @@ import concurrent.futures
 import functools
 import json
 import logging
+import os
 import pathlib
 import queue
 import shutil
@@ -22,10 +23,9 @@ from candide.core.panels import shown
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library
 from candide.ui import breakpoint_marks
-from candide.ui.build_log import MAX_LINES as BUILD_MAX_LINES
-from candide.ui.build_log import BuildLog
 from candide.ui.clipboard import copy_text
-from candide.ui.console import MAX_LINES, History, code_lines, output_lines, plain_text
+from candide.ui.console import History, code_lines, output_lines
+from candide.ui.console_log import ConsoleLog
 from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
 from candide.ui.editor_lsp import (
     EditorLsp,
@@ -309,8 +309,10 @@ class _Window(prism.Model):
             core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
         self._git = GitSide(self, core.workspace.root)
         self._wraps = WrapsSide(self)
-        self._build_log = BuildLog()
-        self._run_log = BuildLog()
+        self._build_log = self._console_log_for(self.build_lines, self._build_bases)
+        self._run_log = self._console_log_for(self.run_lines, self._build_bases)
+        self._console_log = self._console_log_for(self.console_lines, self._kernel_bases)
+        self._debug_console_log = self._console_log_for(self.debug_console_lines, self._build_bases)
         # The Meson target rows as shown, for their right-click menu (row index -> target).
         self._shown_targets: tuple = ()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
@@ -346,11 +348,7 @@ class _Window(prism.Model):
         )
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
         self._unsubscribers.append(core.observe_status(self._server_status))
-        self._unsubscribers.append(
-            core.output.observe(
-                lambda event: self._post(lambda: self._apply_output(event))
-            )
-        )
+        self._unsubscribers.append(core.output.observe(self._output_arrived))
         self._unsubscribers.append(
             core.workspace.observe_build(lambda _folder: self._refresh_meson())
         )
@@ -390,7 +388,8 @@ class _Window(prism.Model):
         self.debug_menu.on_choice(self._debug_chosen)
         self.meson_targets_menu.on_open(self._targets_menu_items)
         self.meson_targets_menu.on_choice(self._targets_menu_choice)
-        self.build_lines.observe_selected(self._build_line_chosen)
+        for document in (self.build_lines, self.run_lines, self.console_lines, self.debug_console_lines):
+            document.set_link_click(self._open_link)
         self._setup_buildtype = _BUILDTYPES[0]
         self.setup_buildtype.observe(self._setup_buildtype_changed)
         self.setup_add_native.observe(
@@ -417,8 +416,13 @@ class _Window(prism.Model):
         self.files_menu.on_choice(self._files_menu_choice)
         self.editor_menu.on_choice(self._editor_menu_choice)
         self.problems_menu.on_choice(self._problems_menu_choice)
-        self.console_menu.on_choice(self._console_menu_choice)
-        self.build_output_menu.on_choice(self._build_menu_choice)
+        for menu, document, log in (
+            (self.build_output_menu, self.build_lines, self._build_log),
+            (self.run_output_menu, self.run_lines, self._run_log),
+            (self.console_menu, self.console_lines, self._console_log),
+            (self.debug_console_menu, self.debug_console_lines, self._debug_console_log),
+        ):
+            menu.on_choice(functools.partial(self._output_menu_choice, document, log))
         self.file_name.on_submit(self._file_name_submitted)
         self.delete_yes.observe(lambda _clicks: self._delete_confirmed())
         self.delete_no.observe(
@@ -1025,13 +1029,18 @@ class _Window(prism.Model):
     def _build_build_panel(self, vb):
         vb.vstack(
             lambda: (
-                vb.list(self.build_lines, selectable=True, follow_tail=True),
+                vb.log_view(self.build_lines),
                 vb.context_menu(self.build_output_menu),
             )
         )
 
     def _build_run_panel(self, vb):
-        vb.list(self.run_lines, selectable=True, follow_tail=True)
+        vb.vstack(
+            lambda: (
+                vb.log_view(self.run_lines),
+                vb.context_menu(self.run_output_menu),
+            )
+        )
 
     def _build_debug_panel(self, vb):
         vb.hstack(
@@ -1115,8 +1124,9 @@ class _Window(prism.Model):
     def _build_debug_console(self, vb):
         vb.vstack(
             lambda: (
-                vb.list(self.debug_console_lines, follow_tail=True),
+                vb.log_view(self.debug_console_lines),
                 vb.widget(self.debug_console_input, enabled=self.debug_paused),
+                vb.context_menu(self.debug_console_menu),
             )
         )
 
@@ -1802,22 +1812,13 @@ class _Window(prism.Model):
         elif label == "Copy all":
             copy_text(self.problems.text)
 
-    def _console_menu_choice(self, label: str) -> None:
-        if label == "Copy all":
-            copy_text(plain_text(self.console_lines.to_list()))
-        elif label == "Clear":
-            self.console_lines.replace_all([])
-
-    def _build_menu_choice(self, label: str) -> None:
+    def _output_menu_choice(self, document, log: ConsoleLog, label: str) -> None:
         if label == "Copy":
-            index = self.build_lines.selected
-            if index is not None:
-                copy_text(self.build_lines.get(index)[0])
+            copy_text(selected_text(document.text, document.selection))
         elif label == "Copy all":
-            copy_text(plain_text(self.build_lines.to_list()))
+            copy_text(document.text)
         elif label == "Clear":
-            self._build_log.rows = []
-            self.build_lines.replace_all([])
+            log.clear()
 
     def _ask_name(self, kind: str, folder: tuple[str, ...], current: str = "") -> None:
         self._name_kind = kind
@@ -1973,28 +1974,30 @@ class _Window(prism.Model):
         self._refresh_quick_open()
         self.quick_open.open = True
 
-    def _apply_output(self, event) -> None:
-        if event.channel == RUN_CHANNEL:
-            if event.kind == "start":  # a program's output in front
-                self._reveal_panel("run")
-            _show_log(self._run_log, self.run_lines, event)
-            return
-        if event.kind == "start":  # a build or a test run: its output in front
-            self._reveal_panel("build")
-        elif (
-            event.kind == "finish"
-        ):  # a compile may have reconfigured; a test run has results
-            self._refresh_meson()
-        _show_log(self._build_log, self.build_lines, event)
+    def _output_arrived(self, event) -> None:
+        log = self._run_log if event.channel == RUN_CHANNEL else self._build_log
+        log.apply(event)
+        self._post(lambda: self._reveal_output(event))
 
-    def _build_line_chosen(self, index) -> None:
+    def _reveal_output(self, event) -> None:
+        if event.kind == "start":
+            self._reveal_panel("run" if event.channel == RUN_CHANNEL else "build")
+        elif event.kind == "finish" and event.channel != RUN_CHANNEL:
+            self._refresh_meson()  # a compile may have reconfigured; a test run has results
+
+    def _console_log_for(self, document, bases) -> ConsoleLog:
+        return ConsoleLog(document, bases, self.core.workspace.root)
+
+    def _build_bases(self) -> list[pathlib.Path]:
         folder = self.core.workspace.active_build
-        if index is None or folder is None:
-            return
-        target = self._build_log.target(index, folder.path, self.core.workspace.root)
-        if target is None:
-            return
-        path, line, column = target
+        root = self.core.workspace.root
+        return [root] if folder is None else [folder.path, root]
+
+    def _kernel_bases(self) -> list[pathlib.Path]:
+        return [pathlib.Path(os.getcwd()), self.core.workspace.root]
+
+    def _open_link(self, target: str) -> None:
+        path, line, column = target.rsplit(":", 2)
         if pathlib.PurePosixPath(path).is_absolute():
             # simplify: not opened; open such files read-only when the editor has a read-only mode.
             self.status.value = f"{path} is outside the workspace"
@@ -2003,7 +2006,7 @@ class _Window(prism.Model):
         document = self._documents.get(path)
         if document is not None:
             text = self.core.documents.get(path).text
-            document.set_caret(line, utf16_to_byte(line_of(text, line), column))
+            document.set_caret(int(line), utf16_to_byte(line_of(text, int(line)), int(column)))
 
     def _close_console(self) -> None:
         if self._kernel is not None:
@@ -2062,7 +2065,7 @@ class _Window(prism.Model):
     def _build_console(self, vb):
         vb.vstack(
             lambda: (
-                vb.list(self.console_lines, follow_tail=True),
+                vb.log_view(self.console_lines),
                 vb.widget(self.console_input),
                 vb.context_menu(self.console_menu),
             )
@@ -2073,7 +2076,7 @@ class _Window(prism.Model):
             return
         self._history.add(code)
         self.console_input.value = ""
-        self._console_append(code_lines(code))
+        self._console_log.write_rows(code_lines(code))
         self._console_runner.submit(self._console_execute, code).add_done_callback(
             lambda future: self._post(lambda: self._console_done(future))
         )
@@ -2088,13 +2091,10 @@ class _Window(prism.Model):
 
     def _console_done(self, future) -> None:
         try:
-            self._console_append(output_lines(future.result()))
+            self._console_log.write_rows(output_lines(future.result()))
         except Exception as error:
             _LOGGER.exception("the console failed")
-            self._console_append([(f"console error: {error}", "error")])
-
-    def _console_append(self, lines: list[tuple[str, str]]) -> None:
-        _append_lines(self.console_lines, lines)
+            self._console_log.write([f"console error: {error}"], tone="error")
 
     def _debug_console_submit(self, text: str) -> None:
         expression = text.strip()
@@ -2102,9 +2102,9 @@ class _Window(prism.Model):
             return
         self._debug_history.add(expression)
         self.debug_console_input.value = ""
-        _append_lines(self.debug_console_lines, [(f"> {expression}", "muted")])
+        self._debug_console_log.write([f"> {expression}"], tone="muted")
         if self.core.debugger.state.status != "paused":
-            _append_lines(self.debug_console_lines, [("Not paused", "warning")])
+            self._debug_console_log.write(["Not paused"], tone="warning")
             return
         self.core.debugger.evaluate(expression, context="repl").add_done_callback(
             lambda done: self._post(lambda: self._debug_console_answered(done))
@@ -2112,8 +2112,8 @@ class _Window(prism.Model):
 
     def _debug_console_answered(self, done) -> None:
         error = done.exception()
-        lines = [(str(error), "error")] if error else _value_rows(done.result().value)
-        _append_lines(self.debug_console_lines, lines)
+        rows = [(str(error), "error")] if error else _value_rows(done.result().value)
+        self._debug_console_log.write_rows(rows)
         if error is None and self._shown_frame is not None:
             self._refresh_frame_values(self._shown_frame)
 
@@ -2493,18 +2493,6 @@ _GO_MENU = [
 ]
 
 
-def _show_log(log: BuildLog, rows, event) -> None:
-    """Puts an output event into a panel's log, adding only the new rows when it can."""
-    before = len(log.rows)
-    log.apply(event)
-    shown = log.rows
-    if event.kind == "start" or len(shown) >= BUILD_MAX_LINES or len(shown) < before:
-        rows.replace_all(shown)
-        return
-    for row in shown[before:]:
-        rows.push(row)
-
-
 def _is_markdown(path: str) -> bool:
     return path.lower().endswith((".md", ".markdown"))
 
@@ -2575,14 +2563,6 @@ def _value_rows(value: str) -> list[tuple[str, str]]:
     return [(line, "normal") for line in value.splitlines() or [""]]
 
 
-def _append_lines(handle, lines: list) -> None:
-    if handle.size() + len(lines) > MAX_LINES:
-        handle.replace_all((handle.to_list() + lines)[-MAX_LINES:])
-        return
-    for line in lines:
-        handle.push(line)
-
-
 def build_window(core: Core, initial=None) -> prism.Model:
     source = FileTree(core.workspace.root, core.workspace.files())
     stack = CallStackSource(core.debugger, core.post, lambda: None)
@@ -2636,11 +2616,11 @@ def build_window(core: Core, initial=None) -> prism.Model:
         has_exception_filters = prism.field(False)
         watch_input = prism.text_field("", placeholder="Add watch")
         watches_menu = prism.context_menu(["Add watch", "Remove watch", "Remove all watches"])
-        debug_console_lines = prism.list_field(toned=True)
+        debug_console_lines = prism.document()
         debug_console_input = prism.text_field("", placeholder="Evaluate in the selected frame")
         debug_paused = prism.field(False)
-        build_lines = prism.list_field(toned=True)
-        run_lines = prism.list_field(toned=True)
+        build_lines = prism.document()
+        run_lines = prism.document()
         meson_targets_menu = prism.context_menu([])
         meson_folder = prism.label("")
         meson_tabs = prism.tabs()
@@ -2721,8 +2701,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         files_menu = prism.context_menu([])
         editor_menu = prism.context_menu(editor_items())
         problems_menu = prism.context_menu(output_items(copy_selection=True, clear=False))
-        console_menu = prism.context_menu(output_items(copy_selection=False, clear=True))
+        console_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
         build_output_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
+        run_output_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
+        debug_console_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
         file_name_popup = prism.popup(modal=True)
         file_name_title = prism.label("")
         file_name = prism.text_field("", placeholder="Name")
@@ -2731,7 +2713,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         delete_yes = prism.button("Delete")
         delete_no = prism.button("Cancel")
         problems = prism.document("")
-        console_lines = prism.list_field(toned=True)
+        console_lines = prism.document()
         console_input = prism.text_field("", placeholder='Python: core, run("command")')
         tree_events = prism.channel(0)
         facts_events = prism.channel("")

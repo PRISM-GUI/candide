@@ -153,3 +153,10 @@ def test_tone_on_empty_text_adds_no_span(tmp_path):
     doc, log = make(tmp_path)
     log.write([""], tone="error")
     assert doc.appended == [("", [])]
+
+
+def test_write_rows_groups_equal_tones_into_one_append(tmp_path):
+    doc, log = make(tmp_path)
+    log.write_rows([("a", "normal"), ("b", "normal"), ("c", "error")])
+    assert [len(call[1]) for call in doc.calls] == [2, 1]
+    assert doc.appended[2][1] == [(0, 1, "ansi_bright_red")]

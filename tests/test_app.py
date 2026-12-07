@@ -11,7 +11,6 @@ import pydantic
 import pydantic.json_schema
 import pytest
 
-from candide.core.output import OutputEvent
 
 prism = pytest.importorskip("prism")
 
@@ -1609,15 +1608,15 @@ def test_the_console_runs_a_line_and_shows_its_value_and_output(tmp_path):
     try:
         with prism.headless(window, timeout=30) as app:
             _console_run(app, window, "print('hi'); 6 * 7")
-            app.wait_until(lambda: ("42", "normal") in window.console_lines.to_list(), 20)
-            assert window.console_lines.to_list()[-3:] == [
-                (">>> print('hi'); 6 * 7", "muted"),
-                ("hi", "normal"),
-                ("42", "normal"),
+            app.wait_until(lambda: window.console_lines.text.endswith("\n42"), 20)
+            assert window.console_lines.text.splitlines()[-3:] == [
+                ">>> print('hi'); 6 * 7",
+                "hi",
+                "42",
             ]
             assert window.console_input.value == ""
             _console_run(app, window, "len(core.workspace.files())")
-            app.wait_until(lambda: window.console_lines.to_list()[-1] == ("1", "normal"), 20)
+            app.wait_until(lambda: window.console_lines.text.endswith("\n1"), 20)
     finally:
         window.close()
 
@@ -1628,10 +1627,7 @@ def test_the_console_shows_an_error_and_up_recalls_the_line(tmp_path):
         with prism.headless(window, timeout=30) as app:
             _console_run(app, window, "1 / 0")
             app.wait_until(
-                lambda: any(
-                    "ZeroDivisionError" in text and tone == "error"
-                    for text, tone in window.console_lines.to_list()
-                ),
+                lambda: "ZeroDivisionError" in window.console_lines.text,
                 20,
             )
             _console_key(app, window, "Up")
@@ -1750,31 +1746,11 @@ def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
     try:
         with prism.headless(window, timeout=10) as app:
             app.press_keys(["Ctrl+B"])
-            app.wait_until(
-                lambda: window.build_lines.to_list()[-1:] == [("failed in 1.0 s", "muted")], 5
-            )
-            assert window.build_lines.to_list()[0] == ("$ meson compile -C builddir", "muted")
+            app.wait_until(lambda: window.build_lines.text.endswith("failed in 1.0 s"), 5)
+            assert window.build_lines.text.splitlines()[0] == "$ meson compile -C builddir"
             bottom = window.layout.value["parts"][1]
             assert bottom["panels"][bottom["active"]] == "build"  # its tab in front
             app.wait_until(lambda: "built" in window.status.value, 5)
-    finally:
-        window.close()
-
-
-def test_choosing_an_error_line_opens_the_file_at_it(tmp_path):
-    from candide.core.workspace import BuildFolder
-
-    window = _window_with_files(tmp_path, ["hello.c"])
-    _fake_build(window, ["[1/1] Compiling", "../hello.c:1:3: error: x"])
-    try:
-        with prism.headless(window, timeout=10) as app:
-            window.core.workspace.set_active_build(
-                BuildFolder(tmp_path / "builddir", "builddir", None, [])
-            )
-            window._build_chosen("Build")
-            app.wait_until(lambda: len(window.build_lines.to_list()) == 4, 5)
-            window.build_lines.selected = 2
-            app.wait_until(lambda: window.current_path == "hello.c", 5)
     finally:
         window.close()
 
@@ -1935,25 +1911,6 @@ def test_closing_the_window_ends_a_program_that_never_exits(tmp_path):
     time.sleep(0.3)
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
-
-
-def test_choosing_an_error_outside_the_workspace_says_so(tmp_path):
-    from candide.core.workspace import BuildFolder
-
-    window = _window_with_files(tmp_path, ["hello.c"])
-    _fake_build(window, ["/usr/include/stdio.h:1:1: error: x"])
-    try:
-        with prism.headless(window, timeout=10) as app:
-            window.core.workspace.set_active_build(
-                BuildFolder(tmp_path / "builddir", "builddir", None, [])
-            )
-            window._build_chosen("Build")
-            app.wait_until(lambda: len(window.build_lines.to_list()) == 3, 5)
-            window.build_lines.selected = 1
-            app.wait_until(lambda: "outside the workspace" in window.status.value, 5)
-            assert window.current_path is None
-    finally:
-        window.close()
 
 
 def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
@@ -2785,44 +2742,9 @@ def test_the_tab_menu_close_saved_keeps_a_modified_file_open(tmp_path, monkeypat
 def test_the_console_menu_clear_empties_the_console(tmp_path):
     window = build_window(open_workspace(tmp_path))
     try:
-        window._console_append([("1", "normal"), ("2", "error")])
-        window._console_menu_choice("Clear")
-        assert window.console_lines.to_list() == []
-    finally:
-        window.close()
-
-
-def test_the_build_output_menu_copies_all_and_clears(tmp_path, monkeypatch):
-    copied = []
-    monkeypatch.setattr(
-        "candide.app.copy_text", lambda text: copied.append(text) or True
-    )
-    window = build_window(open_workspace(tmp_path))
-    try:
-        window._build_log.rows = [("a", "muted"), ("b", "error")]
-        window.build_lines.replace_all(window._build_log.rows)
-        window._build_menu_choice("Copy all")
-        assert copied == ["a\nb"]
-        window._build_menu_choice("Clear")
-        assert window.build_lines.to_list() == []
-        assert window._build_log.rows == []
-        window._apply_output(OutputEvent(1, "lines", lines=("new",)))
-        assert window.build_lines.to_list() == [("new", "normal")]
-    finally:
-        window.close()
-
-
-def test_the_build_output_menu_copies_the_selected_line(tmp_path, monkeypatch):
-    copied = []
-    monkeypatch.setattr(
-        "candide.app.copy_text", lambda text: copied.append(text) or True
-    )
-    window = build_window(open_workspace(tmp_path))
-    try:
-        window.build_lines.replace_all([("first", "normal"), ("second", "error")])
-        window.build_lines.selected = 1
-        window._build_menu_choice("Copy")
-        assert copied == ["second"]
+        window._console_log.write(["1", "2"])
+        window._output_menu_choice(window.console_lines, window._console_log, "Clear")
+        assert window.console_lines.text == ""
     finally:
         window.close()
 
@@ -3171,10 +3093,8 @@ def test_the_run_menu_runs_the_shown_file_into_the_run_panel(tmp_path):
         window._activated(window.tree_source.id_of("hello.py"))
         with prism.headless(window, timeout=10) as app:
             window._run_chosen("Run File")
-            app.wait_until(
-                lambda: window.run_lines.to_list()[-1:] == [("exited with code 0", "muted")], 10
-            )
-            assert window.run_lines.to_list()[0] == (f"$ {sys.executable} -u hello.py", "muted")
+            app.wait_until(lambda: window.run_lines.text.endswith("exited with code 0"), 10)
+            assert window.run_lines.text.splitlines()[0] == f"$ {sys.executable} -u hello.py"
             bottom = window.layout.value["parts"][1]
             assert bottom["panels"][bottom["active"]] == "run"  # its tab in front
     finally:
@@ -3210,8 +3130,135 @@ def test_the_console_copy_all_gives_the_text_without_the_tones(tmp_path, monkeyp
     monkeypatch.setattr("candide.app.copy_text", copied.append)
     window = build_window(open_workspace(tmp_path))
     try:
-        window._console_append([(">>> 1 / 0", "muted"), ("ZeroDivisionError", "error")])
-        window._console_menu_choice("Copy all")
+        window._console_log.write_rows([(">>> 1 / 0", "muted"), ("ZeroDivisionError", "error")])
+        window._output_menu_choice(window.console_lines, window._console_log, "Copy all")
         assert copied == [">>> 1 / 0\nZeroDivisionError"]
+    finally:
+        window.close()
+
+
+def _spans(document):
+    return [span for block in range(len(document.text.splitlines())) for span in document.spans(block)]
+
+
+def _link_targets(document):
+    return [span[3] for span in _spans(document) if span[2] == "link"]
+
+
+GCC_LINE = "\x1b[01m\x1b[Khello.c:1:3:\x1b[m\x1b[K \x1b[01;31m\x1b[Kerror: \x1b[m\x1b[Kx"
+
+
+def _spans(document):
+    return [span for block in range(len(document.text.splitlines())) for span in document.spans(block)]
+
+
+def _link_targets(document):
+    return [span[3] for span in _spans(document) if span[2] == "link"]
+
+
+def test_build_output_link_opens_the_file_at_the_line(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            run = window.core.output.start("meson compile")
+            window.core.output.write(run, [GCC_LINE])
+            app.wait_until(lambda: _link_targets(window.build_lines), 5)
+            target = _link_targets(window.build_lines)[0]
+            assert target == "hello.c:0:2"
+            window._post(lambda: window._open_link(target))
+            app.wait_until(lambda: window.current_path == "hello.c", 5)
+            app.wait_until(lambda: window._documents["hello.c"].caret == (0, 2), 5)
+    finally:
+        window.close()
+
+
+def test_run_traceback_link_opens_the_file(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.py"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            run = window.core.output.start("python hello.py", channel="run")
+            window.core.output.write(run, ['  File "hello.py", line 1, in <module>'])
+            app.wait_until(lambda: _link_targets(window.run_lines), 5)
+            target = _link_targets(window.run_lines)[0]
+            window._post(lambda: window._open_link(target))
+            app.wait_until(lambda: window.current_path == "hello.py", 5)
+    finally:
+        window.close()
+
+
+def test_a_link_outside_the_workspace_says_so(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._post(lambda: window._open_link("/usr/include/stdio.h:0:0"))
+            app.wait_until(lambda: "outside the workspace" in window.status.value, 5)
+            assert window.current_path is None
+    finally:
+        window.close()
+
+
+def test_output_is_decoded_off_the_ui_thread(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    threads = []
+
+    class Recorder:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def append(self, *args, **kwargs):
+            threads.append(threading.get_ident())
+            return self._inner.append(*args, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+    window._build_log._document = Recorder(window._build_log._document)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            writer = threading.Thread(
+                target=lambda: window.core.output.write(window.core.output.start("t"), ["x"])
+            )
+            writer.start()
+            writer.join()
+            app.wait_until(lambda: threads, 5)
+            assert threads[-1] == writer.ident
+    finally:
+        window.close()
+
+
+def test_copy_all_is_plain_text(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr("candide.app.copy_text", copied.append)
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.output.write(window.core.output.start("t"), [GCC_LINE])
+            app.wait_until(lambda: "error" in window.build_lines.text, 5)
+            window._output_menu_choice(window.build_lines, window._build_log, "Copy all")
+            assert copied == ["$ t\nhello.c:1:3: error: x"]
+    finally:
+        window.close()
+
+
+def test_the_output_menu_clears_and_the_next_output_shows(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.output.write(window.core.output.start("t"), ["a"])
+            app.wait_until(lambda: window.build_lines.text == "$ t\na", 5)
+            window._output_menu_choice(window.build_lines, window._build_log, "Clear")
+            app.wait_until(lambda: window.build_lines.text == "", 5)
+    finally:
+        window.close()
+
+
+def test_console_traceback_is_coloured_and_linked(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        with prism.headless(window, timeout=30) as app:
+            _console_run(app, window, "1 / 0")
+            app.wait_until(lambda: "ZeroDivisionError" in window.console_lines.text, 20)
+            assert any(span[2] not in ("dim", "link") for span in _spans(window.console_lines))
+            assert not any("<ipython-" in target for target in _link_targets(window.console_lines))
     finally:
         window.close()
