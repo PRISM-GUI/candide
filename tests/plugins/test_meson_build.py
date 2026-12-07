@@ -204,7 +204,7 @@ class _BlockingRunner:
         self.started = threading.Event()
         self.calls = 0
 
-    def run(self, argv, cwd, on_line):
+    def run(self, argv, cwd, on_line, env=None):
         self.calls += 1
         if self.calls > 1:
             return _Done(0)

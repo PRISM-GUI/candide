@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from candide.core.ansi import COLOUR_ENV
 from candide.core.breakpoints import Breakpoints
 from candide.core.exception_filters import ExceptionFilters
 from candide.core.debugger import EvalResult, Frame, Scope, ThreadInfo, Variable
@@ -108,7 +109,7 @@ def test_starting_sends_the_launch_then_every_breakpoint_then_configuration_done
     assert first == {"source": {"path": str(r.root / "a.py")}, "breakpoints": [{"line": 2}]}
     assert second["source"] == {"path": str(r.root / "b.py")} and second["breakpoints"] == [{"line": 5}]
     launch = next(q["arguments"] for q in r.requests if q["command"] == "launch")
-    assert launch == {"program": str(r.root / "a.py"), "justMyCode": True}
+    assert launch == {"program": str(r.root / "a.py"), "justMyCode": True, "env": COLOUR_ENV}
 
 
 def test_a_stop_shows_the_frames_with_workspace_paths_and_zero_based_lines(rig):
@@ -1051,3 +1052,28 @@ def test_a_filter_id_too_long_to_be_saved_is_not_offered(rig):
     r.wait_status("paused")
 
     assert [each.id for each in r.filters.offered()] == ["raised"]
+
+
+def test_dap_output_chunks_join_into_lines(rig):
+    r = rig()
+    r.session._event("output", {"category": "stdout", "output": "ab"})
+    r.session._event("output", {"category": "stdout", "output": "c\nd"})
+    assert r.output == ["abc"]
+    r.session._event("output", {"category": "stdout", "output": "\n"})
+    assert r.output == ["abc", "d"]
+
+
+def test_a_partial_line_is_flushed_when_the_session_ends(rig):
+    r = rig()
+    r.session._event("output", {"category": "stdout", "output": "no newline"})
+    assert r.output == []
+    r.session._flush_output()
+    assert r.output == ["no newline"]
+
+
+def test_launch_env_has_colour():
+    from candide.dap.session import _launch_request
+
+    _, arguments = _launch_request({"request": "launch", "env": {"A": "1", "PY_COLORS": "0"}})
+    assert arguments["env"] == {**COLOUR_ENV, "A": "1", "PY_COLORS": "0"}
+    assert _launch_request({"request": "launch"})[1]["env"] == COLOUR_ENV

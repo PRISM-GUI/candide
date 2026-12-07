@@ -7,7 +7,7 @@ from candide.plugins.meson_jobs import Jobs
 
 
 class _Missing:
-    def run(self, argv, cwd, on_line):
+    def run(self, argv, cwd, on_line, env=None):
         raise FileNotFoundError(2, "No such file or directory", argv[0])
 
     def read_text(self, path):
@@ -60,7 +60,7 @@ def test_without_ninja_on_the_path_meson_is_told_the_bundled_one(monkeypatch):
 class _Echo:
     """A runner whose command prints one line and exits 0."""
 
-    def run(self, argv, cwd, on_line):
+    def run(self, argv, cwd, on_line, env=None):
         on_line("hi")
         return _Done()
 
@@ -99,7 +99,7 @@ class _Starts:
         self._handle = handle
         self.started = threading.Event()
 
-    def run(self, argv, cwd, on_line):
+    def run(self, argv, cwd, on_line, env=None):
         self.started.set()
         return self._handle
 
@@ -138,7 +138,7 @@ class _Gated:
         self.entered = threading.Event()
         self.release = threading.Event()
 
-    def run(self, argv, cwd, on_line):
+    def run(self, argv, cwd, on_line, env=None):
         self.entered.set()
         self.release.wait(10)
         return self.handle
@@ -159,3 +159,38 @@ def test_a_cancel_that_comes_while_the_command_starts_still_cancels_it(tmp_path)
     runner.release.set()
     worker.join(10)
     assert runner.handle.cancelled
+
+
+def test_batcher_keeps_raw_for_output_and_plain_for_finished():
+    from candide.plugins.meson_jobs import _Batcher
+
+    output = Output()
+    events = []
+    output.observe(events.append)
+    batcher = _Batcher(output, output.start("t", "build"))
+    batcher.add("\x1b[31mred\x1b[0m")
+    batcher.close()
+    assert [event.lines for event in events if event.kind == "lines"] == [("\x1b[31mred\x1b[0m",)]
+    assert batcher.all == ["red"]
+
+
+class _RecordsEnv:
+    def __init__(self):
+        self.env = "unset"
+
+    def run(self, argv, cwd, on_line, env=None):
+        self.env = env
+        return _Done()
+
+    def read_text(self, path):
+        return None
+
+
+def test_jobs_pass_colour_env_under_the_callers_own(tmp_path):
+    from candide.plugins.meson_jobs import COLOUR_ENV
+
+    runner = _RecordsEnv()
+    Jobs(runner, Output()).run("f", ["prog"], tmp_path, cancellable=True)
+    assert runner.env == COLOUR_ENV
+    Jobs(runner, Output()).run("f", ["prog"], tmp_path, cancellable=True, env={"FORCE_COLOR": "0", "X": "1"})
+    assert runner.env == {**COLOUR_ENV, "FORCE_COLOR": "0", "X": "1"}

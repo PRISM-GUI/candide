@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from candide.core.ansi import COLOUR_ENV, strip_ansi
 from candide.core.output import Output
 from candide.core.runner import RunHandle, Runner
 
@@ -66,7 +67,7 @@ class _Batcher:
     def add(self, line: str) -> None:
         with self._lock:
             self._pending.append(line)
-            self.all.append(line)
+            self.all.append(strip_ansi(line))
             full = len(self._pending) >= _FLUSH_LINES
         if full:
             self.flush()
@@ -159,7 +160,7 @@ class Jobs:
         batcher = _Batcher(self._output, run)
         start = time.monotonic()
         try:
-            handle = self._runner.run(argv, cwd, batcher.add, **({"env": env} if env else {}))
+            handle = self._runner.run(argv, cwd, batcher.add, env={**COLOUR_ENV, **(env or {})})
         except OSError as error:  # not installed, not executable: said in the output
             batcher.add(f"cannot run {argv[0]}: {error.strerror or error}")
             batcher.close()

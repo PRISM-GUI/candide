@@ -141,3 +141,7 @@ def test_input_ends_at_once_since_the_console_has_no_stdin(kernel):
 def test_a_question_mark_shows_the_object_help_in_the_cell(kernel):
     cell = kernel.execute("len?", timeout=10)
     assert "Return the number of items" in cell.stdout
+
+
+def test_the_shell_uses_the_dark_terminal_colour_scheme(kernel):
+    assert kernel._shell.colors.lower() == "linux"

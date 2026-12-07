@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from candide.core.ansi import COLOUR_ENV
 from candide.core.core import open_workspace
 from candide.core.languages import Debugger
 from candide.core.workspace import BuildFolder
@@ -82,7 +83,7 @@ def test_debug_file_launches_the_file_and_stops_at_its_breakpoint(tmp_path, log)
 
     assert core.debugger.state.text == "Paused at a.py:2 (breakpoint)"
     launch = next(each["arguments"] for each in log() if each["command"] == "launch")
-    assert launch == {"program": str(core.workspace.root / "a.py"), "cwd": str(core.workspace.root), "python": sys.executable}
+    assert launch == {"program": str(core.workspace.root / "a.py"), "cwd": str(core.workspace.root), "python": sys.executable, "env": COLOUR_ENV}
 
 
 def test_the_program_output_shows_in_the_run_panel_from_start_to_end(tmp_path, log):
@@ -181,7 +182,7 @@ def test_the_build_folders_python_paths_reach_the_program_as_its_environment(tmp
     _debug(core, tmp_path)
 
     launch = next(each["arguments"] for each in log() if each["command"] == "launch")
-    assert launch["env"] == {"PYTHONPATH": str(paths[0])}
+    assert launch["env"] == {**COLOUR_ENV, "PYTHONPATH": str(paths[0])}
 
 
 def test_a_file_of_a_language_with_no_debugger_says_so(tmp_path, log):
@@ -233,7 +234,7 @@ def test_debug_target_builds_it_then_debugs_its_executable_in_the_build_folder(t
 
     assert calls == ["hello"]
     launch = next(each["arguments"] for each in log() if each["command"] == "launch")
-    assert launch == {"program": str(build / "hello"), "cwd": str(build)}
+    assert launch == {"program": str(build / "hello"), "cwd": str(build), "env": COLOUR_ENV}
 
 
 def test_a_failed_build_does_not_start_the_debugger(tmp_path, log):

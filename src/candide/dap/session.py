@@ -8,6 +8,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
+from candide.core.ansi import COLOUR_ENV
 from candide.core.breakpoints import Breakpoint, Breakpoints
 from candide.core.debugger import DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.core.exception_filters import MAX_ID, ExceptionFilter, ExceptionFilters
@@ -66,6 +67,8 @@ class DebugSession:
         self._stops = 0
         self._program_ended = False  # the adapter said the program is over: its exit is no crash
         self._status_lock = threading.RLock()
+        self._output_lock = threading.Lock()
+        self._partial = ""  # the end of the output so far that has no newline yet
         self._capabilities: dict = {}
         self._unsupported_said: set[str] = set()
         self._held_notes: list[str] = []  # said once the status stops saying "Starting"
@@ -391,14 +394,25 @@ class DebugSession:
         elif name == "breakpoint":
             self._submit(self._job, "Breakpoint", self._breakpoint_event, body)
         elif name == "output" and body.get("category") in ("stdout", "stderr", "console"):
-            # simplify: each event's text is split into lines; a line cut across events shows as two
-            self._on_output(body.get("output", "").splitlines())
+            self._output_chunk(body.get("output", ""))
         elif name == "exited":
             self._program_ended = True
             self._exit_code = body.get("exitCode")
         elif name == "terminated" and not body.get("restart"):
             self._program_ended = True
             self._submit(self._finish)
+
+    def _output_chunk(self, text: str) -> None:
+        with self._output_lock:
+            *whole, self._partial = (self._partial + text).split("\n")
+        if whole:
+            self._on_output([line.removesuffix("\r") for line in whole])
+
+    def _flush_output(self) -> None:
+        with self._output_lock:
+            tail, self._partial = self._partial, ""
+        if tail:
+            self._on_output([tail])
 
     def _adapter_closed(self) -> None:
         if self._ended.is_set():
@@ -473,6 +487,7 @@ class DebugSession:
     def _finish(self) -> None:
         if not self._begin_end():
             return
+        self._flush_output()
         if self._client is not None:
             try:
                 self._client.request("disconnect", {}).result(_STOP_GRACE)
@@ -494,6 +509,7 @@ class DebugSession:
         except Exception:
             _LOGGER.debug("the adapter's exit code is unknown", exc_info=True)
         self._client.close()
+        self._flush_output()
         tail = self._client.stderr_tail()
         self._on_output([f"debug adapter: {line}" for line in tail])  # the owner drops it once ended
         if not self._begin_end():
@@ -547,7 +563,10 @@ def _launch_request(launch: dict) -> tuple[str, dict]:
     """The request ("launch" or "attach") and its arguments: `request` and `type` are the
     launch file's, not the protocol's."""
     arguments = {key: value for key, value in launch.items() if key not in ("request", "type")}
-    return launch.get("request", "launch"), arguments
+    request = launch.get("request", "launch")
+    if request == "launch":
+        arguments["env"] = {**COLOUR_ENV, **launch.get("env", {})}
+    return request, arguments
 
 
 def _one_line(text: str, limit: int) -> str:

@@ -123,7 +123,7 @@ def _install_streams() -> None:
 
 def _create_shell(core: Core) -> InteractiveShell:
     _Shell.clear_instance()
-    shell = _Shell.instance(colors="neutral", autocall=0)
+    shell = _Shell.instance(colors="linux", autocall=0)
     shell.user_ns["core"] = core
     shell.user_ns["run"] = core.commands.run
     return shell
