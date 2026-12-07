@@ -150,7 +150,8 @@ def test_facts_query_refuses_writes_over_mcp(server):
 
 
 def test_the_graph_commands_are_tools_and_answer(tmp_path):
-    from candide.core.code_model import Call, HierarchyItem
+    from candide.core.code_model import Call, HierarchyItem, Symbol
+    from candide.core.location import Location, Position, Range
     from candide.plugins.symbol_graph import SymbolGraphPlugin
 
     (tmp_path / "a.py").write_text("def f():\n    pass\n")
@@ -161,6 +162,10 @@ def test_the_graph_commands_are_tools_and_answer(tmp_path):
 
         def definition_async(self, loc):
             return _done([loc])
+
+        def document_symbols_async(self, path):
+            at = Location("a.py", Range(Position(0, 4), Position(0, 5)))
+            return _done([Symbol("f", "function", at)])
 
         def incoming_calls_async(self, loc):
             item = HierarchyItem("g", "function", loc)

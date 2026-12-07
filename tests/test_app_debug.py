@@ -636,13 +636,13 @@ def test_a_breakpoint_set_in_a_library_file_is_sent_and_shown(long_project, libr
         window.close()
 
 
-def test_a_version_5_layout_is_kept_and_the_debug_panel_still_shows(tmp_path):
+def test_a_current_version_layout_is_kept_and_the_debug_panel_still_shows(tmp_path):
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     candide_dir = tmp_path / ".candide"
     candide_dir.mkdir()
     saved = {"panels": ["files", "problems", "run"], "active": 0, "vertical": False, "sizes": [], "parts": []}
     (candide_dir / "layout.json").write_text(
-        json.dumps({"version": 5, "layout": saved}), encoding="utf-8"
+        json.dumps({"version": 6, "layout": saved}), encoding="utf-8"
     )
     window = build_window(open_workspace(tmp_path))
     try:
