@@ -216,3 +216,11 @@ def test_a_failing_wrap_search_says_why(project):
     project.fake.outputs.write_text(json.dumps({"wrap search": {"out": "ERROR: cannot reach WrapDB", "code": 1}}))
     with pytest.raises(RuntimeError, match="cannot reach WrapDB"):
         project.core.commands.run("meson.wrap_search", query="fmt")
+
+
+def test_a_failing_wrap_update_says_why_instead_of_done(project):
+    (project.root / "subprojects" / "zlib.wrap").write_text("[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.0\n")
+    _activate(project)
+    project.fake.outputs.write_text(json.dumps({"wrap update": {"out": "ERROR: cannot reach WrapDB", "code": 1}}))
+    with pytest.raises(RuntimeError, match="cannot reach WrapDB"):
+        project.core.commands.run("meson.wrap_update", name="zlib")

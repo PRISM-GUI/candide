@@ -225,7 +225,9 @@ class MesonPlugin:
         for wrap in wraps:
             before = self._core.runner.read_text(wrap.path)
             argv = [*meson_program(), "wrap" if wrap.wrapdb else "subprojects", "update", wrap.name]
-            self._wrap_run(argv)
+            finished = self._wrap_run(argv)
+            if finished.exit_code != 0:  # its output shows in no panel: the error must reach the caller
+                raise RuntimeError(finished.lines[-1] if finished.lines else f"updating {wrap.name} failed")
             after = self._core.runner.read_text(wrap.path)
             if before is None or after is None:
                 continue
