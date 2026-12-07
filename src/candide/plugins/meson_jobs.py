@@ -156,7 +156,7 @@ class Jobs:
         self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None
     ) -> Finished:
         title = " ".join(argv)
-        run = self._output.start(title, self._channel)
+        run = self._output.start(title, self._channel, cwd)
         batcher = _Batcher(self._output, run)
         start = time.monotonic()
         try:

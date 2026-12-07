@@ -1,6 +1,7 @@
 """What tools print while they run (a build, the tests), for whoever shows it."""
 
 import itertools
+import pathlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ class OutputEvent:
     summary: str = ""
     tone: str = "normal"  # a finish line's tone, decided where the command's end is known
     channel: str = "build"  # which panel shows it: "build" or "run"
+    cwd: pathlib.Path | None = None  # a start event: where the command runs
 
 
 class Output:
@@ -30,10 +32,10 @@ class Output:
         self._observers: list[Callable[[OutputEvent], None]] = []
         self._channels: dict[int, str] = {}  # run -> channel, until it finishes
 
-    def start(self, title: str, channel: str = "build") -> int:
+    def start(self, title: str, channel: str = "build", cwd: pathlib.Path | None = None) -> int:
         run = next(self._ids)
         self._channels[run] = channel
-        self._emit(OutputEvent(run, "start", title=title, channel=channel))
+        self._emit(OutputEvent(run, "start", title=title, channel=channel, cwd=cwd))
         return run
 
     def write(self, run: int, lines: list[str]) -> None:

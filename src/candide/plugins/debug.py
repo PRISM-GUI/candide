@@ -279,7 +279,7 @@ class DebugPlugin:
         if self._session is not None:
             self._session.stop()
         self._stop_run()
-        run = self._core.output.start(title, channel=RUN_CHANNEL)
+        run = self._core.output.start(title, channel=RUN_CHANNEL, cwd=pathlib.Path(cwd))
         session = DebugSession(
             argv,
             cwd,

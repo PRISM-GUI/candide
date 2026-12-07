@@ -10,6 +10,7 @@ from dataclasses import replace
 import pydantic
 import pydantic.json_schema
 import pytest
+from candide.core.output import OutputEvent
 
 
 prism = pytest.importorskip("prism")
@@ -3137,14 +3138,6 @@ def test_the_console_copy_all_gives_the_text_without_the_tones(tmp_path, monkeyp
         window.close()
 
 
-def _spans(document):
-    return [span for block in range(len(document.text.splitlines())) for span in document.spans(block)]
-
-
-def _link_targets(document):
-    return [span[3] for span in _spans(document) if span[2] == "link"]
-
-
 GCC_LINE = "\x1b[01m\x1b[Khello.c:1:3:\x1b[m\x1b[K \x1b[01;31m\x1b[Kerror: \x1b[m\x1b[Kx"
 
 
@@ -3260,5 +3253,55 @@ def test_console_traceback_is_coloured_and_linked(tmp_path):
             app.wait_until(lambda: "ZeroDivisionError" in window.console_lines.text, 20)
             assert any(span[2] not in ("dim", "link") for span in _spans(window.console_lines))
             assert not any("<ipython-" in target for target in _link_targets(window.console_lines))
+    finally:
+        window.close()
+
+
+def test_run_links_try_the_run_working_directory_before_the_root(tmp_path):
+    window = _window_with_files(tmp_path, ["x.py", "sub/x.py"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            run = window.core.output.start("python x.py", channel="run", cwd=tmp_path / "sub")
+            window.core.output.write(run, ['  File "x.py", line 3, in <module>'])
+            app.wait_until(lambda: _link_targets(window.run_lines), 5)
+            assert _link_targets(window.run_lines) == ["sub/x.py:2:0"]
+    finally:
+        window.close()
+
+
+def test_run_links_use_the_root_before_any_run(tmp_path):
+    window = _window_with_files(tmp_path, ["x.py", "sub/x.py"])
+    try:
+        assert window._run_bases() == [window.core.workspace.root]
+    finally:
+        window.close()
+
+
+def test_only_start_and_finish_post_a_reveal(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    posted = []
+    window._post = posted.append
+    try:
+        window._output_arrived(OutputEvent(1, "lines", lines=("a",)))
+        assert posted == []
+        window._output_arrived(OutputEvent(1, "finish", summary="done"))
+        assert len(posted) == 1
+    finally:
+        window.close()
+
+
+def test_the_output_menu_copies_the_selection(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr("candide.app.copy_text", copied.append)
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.output.write(window.core.output.start("t"), ["hello world"])
+            app.wait_until(lambda: "hello world" in window.build_lines.text, 5)
+            window.build_lines.set_caret(1, 0)
+            window.build_lines.set_caret(1, 5, extend=True)
+            app.wait_until(lambda: window.build_lines.selection == ((1, 0), (1, 5)), 5)
+            window._output_menu_choice(window.build_lines, window._build_log, "Copy")
+            assert copied == ["hello"]
     finally:
         window.close()

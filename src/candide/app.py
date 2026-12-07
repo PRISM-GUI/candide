@@ -310,9 +310,10 @@ class _Window(prism.Model):
         self._git = GitSide(self, core.workspace.root)
         self._wraps = WrapsSide(self)
         self._build_log = self._console_log_for(self.build_lines, self._build_bases)
-        self._run_log = self._console_log_for(self.run_lines, self._build_bases)
+        self._run_cwd: pathlib.Path | None = None
+        self._run_log = self._console_log_for(self.run_lines, self._run_bases)
         self._console_log = self._console_log_for(self.console_lines, self._kernel_bases)
-        self._debug_console_log = self._console_log_for(self.debug_console_lines, self._build_bases)
+        self._debug_console_log = self._console_log_for(self.debug_console_lines, self._run_bases)
         # The Meson target rows as shown, for their right-click menu (row index -> target).
         self._shown_targets: tuple = ()
         # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
@@ -1975,9 +1976,12 @@ class _Window(prism.Model):
         self.quick_open.open = True
 
     def _output_arrived(self, event) -> None:
+        if event.channel == RUN_CHANNEL and event.kind == "start":
+            self._run_cwd = event.cwd
         log = self._run_log if event.channel == RUN_CHANNEL else self._build_log
         log.apply(event)
-        self._post(lambda: self._reveal_output(event))
+        if event.kind != "lines":
+            self._post(lambda: self._reveal_output(event))
 
     def _reveal_output(self, event) -> None:
         if event.kind == "start":
@@ -1992,6 +1996,10 @@ class _Window(prism.Model):
         folder = self.core.workspace.active_build
         root = self.core.workspace.root
         return [root] if folder is None else [folder.path, root]
+
+    def _run_bases(self) -> list[pathlib.Path]:
+        root = self.core.workspace.root
+        return [root] if self._run_cwd is None else [self._run_cwd, root]
 
     def _kernel_bases(self) -> list[pathlib.Path]:
         return [pathlib.Path(os.getcwd()), self.core.workspace.root]
