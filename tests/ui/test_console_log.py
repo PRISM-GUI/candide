@@ -90,3 +90,66 @@ def test_clear_clears(tmp_path):
     doc, log = make(tmp_path)
     log.clear()
     assert doc.calls == [("clear",)]
+
+
+def test_late_lines_of_an_old_run_are_dropped(tmp_path):
+    doc, log = make(tmp_path)
+    log.apply(OutputEvent(1, "start", title="a"))
+    log.apply(OutputEvent(2, "start", title="b"))
+    before = len(doc.calls)
+    log.apply(OutputEvent(1, "lines", lines=("late",)))
+    log.apply(OutputEvent(1, "finish", summary="late", tone="error"))
+    assert len(doc.calls) == before
+
+
+def test_concurrent_writes_and_starts_append_whole_batches(tmp_path):
+    import threading
+
+    doc, log = make(tmp_path)
+    batch = ["\x1b[31ma.c:1:1: x"] * 20
+    errors = []
+
+    def hammer(action):
+        try:
+            for i in range(200):
+                action(i)
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=hammer, args=(lambda i: log.write(batch),)),
+        threading.Thread(target=hammer, args=(lambda i: log.write(batch),)),
+        threading.Thread(target=hammer, args=(lambda i: log.apply(OutputEvent(i, "start", title="t")),)),
+    ]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors
+    writes = [c[1] for c in doc.calls if c[0] == "append" and len(c[1]) == 20]
+    assert len(writes) == 400
+    assert all(len(spans) == 2 for b in writes for _, spans in b)
+
+
+def test_bases_is_called_once_per_batch(tmp_path):
+    doc = FakeDocument()
+    calls = []
+    log = ConsoleLog(doc, lambda: calls.append(1) or [tmp_path], tmp_path)
+    log.write(["a", "b", "c"])
+    assert len(calls) == 1
+
+
+def test_link_offsets_after_an_astral_character(tmp_path):
+    doc, log = make(tmp_path)
+    log.write(["😀 a.c:1:1: error: x"])
+    assert [s[0] for s in doc.appended[0][1] if s[2] == "link"] == [5]
+
+
+def test_link_offsets_after_a_combining_character(tmp_path):
+    doc, log = make(tmp_path)
+    log.write(["é a.c:1:1: error: x"])
+    assert [s[0] for s in doc.appended[0][1] if s[2] == "link"] == [4]
+
+
+def test_tone_on_empty_text_adds_no_span(tmp_path):
+    doc, log = make(tmp_path)
+    log.write([""], tone="error")
+    assert doc.appended == [("", [])]

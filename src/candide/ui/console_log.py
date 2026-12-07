@@ -1,6 +1,7 @@
 """Raw tool output to coloured lines with links, appended to a PRISM document."""
 
 import pathlib
+import threading
 from collections.abc import Callable
 
 import prism
@@ -34,11 +35,13 @@ def _link_spans(text: str, spans: list[Span], links) -> list[Span]:
 def _tone_spans(text: str, spans: list[Span], tone: str) -> list[Span]:
     style = TONE_STYLE.get(tone)
     has_colour = any(s[2].startswith("ansi_") for s in spans)
-    return [(0, len(text.encode()), style)] if style and not has_colour else []
+    return [(0, len(text.encode()), style)] if style and text and not has_colour else []
 
 
 class ConsoleLog:
-    """Writes one console's lines into `document`; one decoder per run keeps colour across batches."""
+    """Writes one console's lines into `document`; one decoder per run keeps colour across batches.
+
+    Any thread: one lock orders decoding and appending, and events of a superseded run are dropped."""
 
     def __init__(
         self, document, bases: Callable[[], list[pathlib.Path]], root: pathlib.Path
@@ -47,28 +50,40 @@ class ConsoleLog:
         self._bases = bases
         self._root = root
         self._decoder = prism.AnsiDecoder()
+        self._run: int | None = None
+        self._lock = threading.Lock()
 
     def apply(self, event: OutputEvent) -> None:
-        if event.kind == "start":
-            self._decoder = prism.AnsiDecoder()
-            self._document.clear()
-            command = f"$ {event.title}"
-            self._append([(command, [(0, len(command.encode()), "dim")])])
-        elif event.kind == "lines":
-            self.write(list(event.lines))
-        else:
-            self.write([event.summary], event.tone)
+        with self._lock:
+            if event.kind == "start":
+                self._start(event)
+            elif self._run in (None, event.run):
+                lines, tone = (list(event.lines), "normal") if event.kind == "lines" else ([event.summary], event.tone)
+                self._write(lines, tone)
 
     def write(self, raw_lines: list[str], tone: str = "normal") -> None:
-        self._append([self._styled(raw, tone) for raw in raw_lines])
+        with self._lock:
+            self._write(raw_lines, tone)
 
     def clear(self) -> None:
-        self._document.clear()
+        with self._lock:
+            self._document.clear()
 
-    def _styled(self, raw: str, tone: str) -> tuple[str, list[Span]]:
+    def _start(self, event: OutputEvent) -> None:
+        self._run = event.run
+        self._decoder = prism.AnsiDecoder()
+        self._document.clear()
+        command = f"$ {event.title}"
+        self._append([(command, [(0, len(command.encode()), "dim")])])
+
+    def _write(self, raw_lines: list[str], tone: str) -> None:
+        bases = self._bases()
+        self._append([self._styled(raw, tone, bases) for raw in raw_lines])
+
+    def _styled(self, raw: str, tone: str, bases: list[pathlib.Path]) -> tuple[str, list[Span]]:
         text, decoded = self._decoder.line(raw)
         decoded = list(decoded)
-        links = find_links(text, self._bases(), self._root)
+        links = find_links(text, bases, self._root)
         spans = decoded + _link_spans(text, decoded, links)
         return text, spans + _tone_spans(text, decoded, tone)
 
