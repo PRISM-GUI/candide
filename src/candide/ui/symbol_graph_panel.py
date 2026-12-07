@@ -175,7 +175,7 @@ class MoreSource:
 class SymbolGraphPanel:
     """UI thread only. `spawn(work)` runs `work` on a worker thread; `caret()` is the editor's
     caret as a Location, `open_at(location)` shows a location in the editor, `show_list(flag)`
-    swaps the code view for the "+K more" list (or back)."""
+    shows the "+K more" list under the graph (or hides it)."""
 
     def __init__(
         self,
@@ -185,17 +185,15 @@ class SymbolGraphPanel:
         *,
         caret: Callable[[], Location | None],
         open_at: Callable[[Location], None],
-        language_of: Callable[[str], str],
         say: Callable[[str], None],
-        code,
         show_list: Callable[[bool], None],
         more: MoreSource,
         reveal: Callable[[], None] = lambda: None,
         spawn: Callable[[Callable[[], None]], object] | None = None,
     ):
         self._core, self._plugin, self._diagram = core, plugin, diagram
-        self._caret, self._open_at, self._language_of = caret, open_at, language_of
-        self._say, self._code, self._show_list, self._more = say, code, show_list, more
+        self._caret, self._open_at = caret, open_at
+        self._say, self._show_list, self._more = say, show_list, more
         self._reveal = reveal
         self._locating = 0
         self._worker = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-graph")
@@ -249,7 +247,7 @@ class SymbolGraphPanel:
         target = self._targets.get(card_id)
         if isinstance(target, SymbolNode):
             self._locating += 1
-            self._show_code(target)
+            self._show_list(False)
         elif isinstance(target, More):
             self._more_items = target.items
             self._more.show([f"{r.node.name}  {where(r.node.location)}" for r in target.items])
@@ -342,7 +340,7 @@ class SymbolGraphPanel:
         self._node, self._answers = node, {}
         self._hold(node.location.path if node.in_project else None)
         self._draw(symbol_plan(node, {}), fit=True)
-        self._show_code(node)
+        self._show_list(False)
         if node.in_project:  # an outside symbol is shown, not explored
             self._fit_next = True
             for relation in RELATIONS:
@@ -440,17 +438,6 @@ class SymbolGraphPanel:
         self._diagram.tidy(pinned={self._ids[i]: 0 for i in plan.pinned})
         if fit:
             self._diagram.fit()
-
-    def _show_code(self, node: SymbolNode) -> None:
-        self._show_list(False)
-        path = node.location.path
-        text = self._text_of(path)
-        if text is None:
-            self._say(f"Cannot read {path}")
-            return
-        self._code.set_text(text)
-        self._code.set_language(self._language_of(path))
-        self._code.set_caret(node.location.range.start.line, 0)
 
     def _text_of(self, path: str) -> str | None:
         document = self._core.documents.get(path)

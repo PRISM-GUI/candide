@@ -86,21 +86,6 @@ class Provider:
         return done([loc] if self.definitions is None else self.definitions)
 
 
-class Code:
-    def __init__(self):
-        self.text = None
-        self.language = None
-        self.caret = None
-
-    def set_text(self, text, markdown=False):
-        self.text = text
-
-    def set_language(self, language):
-        self.language = language
-
-    def set_caret(self, block, byte, extend=False):
-        self.caret = (block, byte)
-
 
 class Spy:
     """A diagram that remembers which of its methods were called."""
@@ -128,7 +113,7 @@ class Env:
         self.provider = provider
         self.queue = None  # a list makes the worker's jobs wait until the test runs them
         self.said, self.opened, self.listed, self.revealed = [], [], [], []
-        self.code, self.more = Code(), MoreSource()
+        self.more = MoreSource()
         self.caret_at = at("a.py", 3, 4)
         self.diagram = prism.Diagram()
         self.spy = Spy(self.diagram)
@@ -138,9 +123,7 @@ class Env:
             self.spy,
             caret=lambda: self.caret_at,
             open_at=self.opened.append,
-            language_of=lambda path: "python",
             say=self.said.append,
-            code=self.code,
             show_list=self.listed.append,
             more=self.more,
             reveal=lambda: self.revealed.append(1),
@@ -282,13 +265,12 @@ def test_a_late_answer_for_an_old_centre_is_ignored(project):
     assert env.titles() == ["f"]
 
 
-def test_clicking_a_card_shows_its_code_at_its_line(project):
+def test_clicking_a_card_closes_the_more_list(project):
     env = make(project, callers=[call("h", 6)])
     env.panel.show("a.py", 3, 4)
     env.click("h")
-    assert env.code.text == SOURCE
-    assert env.code.caret == (6, 0)
     assert env.listed[-1] is False
+    assert env.opened == []
 
 
 def test_activating_an_external_card_opens_it_in_the_editor(project):

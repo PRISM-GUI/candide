@@ -1063,9 +1063,7 @@ class _Window(prism.Model):
             self.symbol_diagram,
             caret=self._caret_location,
             open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
-            language_of=lambda path: highlight_of(self.core, path),
             say=lambda message: setattr(self.status, "value", message),
-            code=self.symbol_code,
             show_list=self._show_symbol_list,
             more=self.symbol_more_source,
             reveal=self._reveal_symbol_graph,
@@ -1096,7 +1094,6 @@ class _Window(prism.Model):
 
     def _show_symbol_list(self, list_shown: bool) -> None:
         self.symbol_list_shown.value = list_shown
-        self.symbol_code_shown.value = not list_shown
 
     def _show_in_symbol_graph(self) -> None:
         if self._symbols is None:
@@ -1111,10 +1108,6 @@ class _Window(prism.Model):
                 vb.visible_if(
                     self.symbol_list_shown,
                     lambda: vb.tree(self.symbol_more, detail=False, filter=True),
-                ),
-                vb.visible_if(
-                    self.symbol_code_shown,
-                    lambda: vb.code_editor(self.symbol_code, read_only=True),
                 ),
             )
         )
@@ -2617,9 +2610,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         symbol_more_source = more_source
         symbol_more = prism.tree_field(more_source)
         symbol_diagram = prism.Diagram()
-        symbol_code = prism.document("")
         symbol_list_shown = prism.field(False)
-        symbol_code_shown = prism.field(True)
         file_menu = prism.menu(
             "&File",
             [
