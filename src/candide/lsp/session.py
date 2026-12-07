@@ -942,7 +942,8 @@ class LspSession:
                 return
             error = done.exception()
             if error is not None:
-                _LOGGER.error("language server request failed", exc_info=error)
+                if not isinstance(error, Unavailable):  # an answer ("not supported"), not a fault
+                    _LOGGER.error("language server request failed", exc_info=error)
                 if errors:
                     self._settle(future, None, errors(str(error)))
                 else:

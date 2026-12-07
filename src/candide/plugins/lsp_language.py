@@ -12,7 +12,15 @@ from dataclasses import dataclass
 from functools import partial
 
 from candide.core import server_choice, tools
-from candide.core.code_model import CodeAction, Completion, Symbol, TextEdit
+from candide.core.code_model import (
+    Call,
+    CodeAction,
+    Completion,
+    HierarchyItem,
+    Symbol,
+    TextEdit,
+    Unavailable,
+)
 from candide.core.core import Core
 from candide.core.documents import Document
 from candide.core.facts import Fact
@@ -257,6 +265,26 @@ class LspLanguage:
         if self._session is None:
             return _answered(None)
         return self._session.switch_source_header_async(path)
+
+    def incoming_calls_async(self, loc: Location) -> concurrent.futures.Future[list[Call]]:
+        return self._hierarchy("incoming_calls_async", loc)
+
+    def outgoing_calls_async(self, loc: Location) -> concurrent.futures.Future[list[Call]]:
+        return self._hierarchy("outgoing_calls_async", loc)
+
+    def supertypes_async(self, loc: Location) -> concurrent.futures.Future[list[HierarchyItem]]:
+        return self._hierarchy("supertypes_async", loc)
+
+    def subtypes_async(self, loc: Location) -> concurrent.futures.Future[list[HierarchyItem]]:
+        return self._hierarchy("subtypes_async", loc)
+
+    def _hierarchy(self, request: str, loc: Location) -> concurrent.futures.Future:
+        """No server is an answer the graph must not read as "none"."""
+        if self._session is None:
+            failed = concurrent.futures.Future()
+            failed.set_exception(Unavailable("no language server"))
+            return failed
+        return getattr(self._session, request)(loc)
 
     def _format_with(self, path: str) -> list[TextEdit]:
         relative = self._relative(path)

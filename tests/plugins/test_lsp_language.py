@@ -439,3 +439,11 @@ def test_a_missing_default_says_how_to_install(tmp_path):
         assert statuses[-1] == "missing not found \u2014 run Install Language Server"
     finally:
         plugin.stop()
+
+
+def test_the_language_forwards_every_code_provider_request():
+    from candide.core.code_model import CodeProvider
+
+    wanted = {n for n in vars(CodeProvider) if not n.startswith("_")}
+
+    assert sorted(n for n in wanted if not hasattr(LspLanguage, n)) == []

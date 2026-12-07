@@ -52,6 +52,9 @@ def definition_at(symbols: list[Symbol], target: Location) -> Symbol | None:
     )
 
 
+TYPE_KINDS = frozenset({"class", "interface", "struct", "enum"})
+
+
 def _unavailable(reason: str) -> Answer:
     return Answer("unavailable", reason)
 
@@ -111,8 +114,6 @@ class SymbolGraph:
         self._lock = threading.Lock()
         self._clock = 0
         self._changed_at: dict[str, int] = {}
-        # simplify: no eviction, the cache grows with the symbols explored;
-        # upgrade to an LRU (or drop entries on forget) if sessions get long.
         self._cache: dict[tuple, tuple[Answer, dict[str, object]]] = {}
 
     def in_project(self, path: str, excluded: list[pathlib.Path] | None = None) -> bool:
@@ -130,11 +131,9 @@ class SymbolGraph:
         with self._lock:
             self._clock += 1
             self._changed_at[path] = self._clock
-            self._cache = {
-                key: entry
-                for key, entry in self._cache.items()
-                if key[0] != path and path not in entry[1]
-            }
+            # simplify: any edit may add a call anywhere, so every answer goes; upgrade to
+            # per-file dependencies once answers come from an index that records them
+            self._cache.clear()
 
     def related_async(
         self, loc: Location, relation: str
@@ -190,8 +189,9 @@ class SymbolGraph:
             changed = {p for p in stamps if self._changed_at.get(p, 0) > started}
             if loc.path in changed:
                 return _CENTRE_CHANGED
-            # a partial answer (the server was still indexing) is returned but never cached
-            if not changed and not answer.partial:
+            # a partial answer (the server was still indexing) is returned but never cached, nor
+            # an empty one: a server still reading the project answers "none"
+            if not changed and not answer.partial and answer.items:
                 self._cache[key] = (answer, stamps)
             return None
 
@@ -249,8 +249,9 @@ def _paths(loc: Location, answer: Answer) -> set[str]:
 
 
 def _members(loc: Location, symbols: list[Symbol]) -> list[Symbol]:
+    """A type's members; a function's locals are not members."""
     centre = next((s for s in symbols if _is_self(loc, s.location)), None)
-    if centre is None:
+    if centre is None or centre.kind not in TYPE_KINDS:
         return []
     start = centre.location.range.start
     next_twin = min(

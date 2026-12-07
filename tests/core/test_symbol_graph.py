@@ -96,6 +96,26 @@ def test_second_ask_is_cached(tmp_path):
     assert code.asked == 1
 
 
+def test_an_empty_answer_is_asked_again(tmp_path):
+    """A server still reading the project answers "none": that must not stick."""
+    code = FakeCode([])
+    graph, _ = make(tmp_path, code)
+    graph.related_async(loc("t.py"), "callers").result()
+    code.calls = [Call(item("a", "a.py"), ())]
+    answer = graph.related_async(loc("t.py"), "callers").result()
+    assert [r.node.name for r in answer.items] == ["a"]
+
+
+def test_a_change_in_any_file_drops_the_answers(tmp_path):
+    """The edited file may hold a new call: no answer can say it is unaffected."""
+    code = FakeCode([Call(item("a", "a.py"), ())])
+    graph, _ = make(tmp_path, code)
+    graph.related_async(loc("t.py"), "callers").result()
+    graph.forget("elsewhere.py")
+    graph.related_async(loc("t.py"), "callers").result()
+    assert code.asked == 2
+
+
 def test_changed_stamp_is_a_miss(tmp_path):
     code = FakeCode([Call(item("a", "a.py"), ())])
     graph, stamps = make(tmp_path, code)
