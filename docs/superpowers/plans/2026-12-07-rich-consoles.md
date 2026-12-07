@@ -449,18 +449,18 @@ plain text. It finds links with a list of patterns, and shows all four consoles 
 **Files:** none, unless what you see shows a bug. A bug found here gets a failing test in the task
 that owns the code, then the fix.
 
-- [ ] **Step 1:** Build the web gallery (`scripts/build_web_site.sh`), and serve it with COOP/COEP
+- [x] **Step 1:** Build the web gallery (`scripts/build_web_site.sh`), and serve it with COOP/COEP
   headers. Screenshot the log_view entry in dark and light with headless Chromium through
   playwright-core in real time (see memory "Web testing"). Check:
   - the colours are readable;
   - the links are underlined;
   - the text is monospace.
-- [ ] **Step 2:** Write down, for the user, the three things to try on their machine:
+- [x] **Step 2:** Write down, for the user, the three things to try on their machine:
   1. a failing C++ build in Build;
   2. a failing pytest in Build;
   3. a traceback in Run.
 
   For each, check that the colours show and that a click on the link opens the right line. The
   user is the one looking at the native app.
-- [ ] **Step 3:** Update the memory files (`candide.md`, and a new `rich-consoles.md` with its
+- [x] **Step 3:** Update the memory files (`candide.md`, and a new `rich-consoles.md` with its
   `MEMORY.md` line). Commit the plan ticks.
