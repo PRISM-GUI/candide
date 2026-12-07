@@ -1,4 +1,5 @@
 import pathlib
+import time
 
 from candide.ui.console_links import find_links
 
@@ -64,3 +65,22 @@ def test_missing_file_gives_no_link_for_any_finder():
 def test_default_exists_reads_the_disk(tmp_path):
     (tmp_path / "real.py").write_text("")
     assert find_links("real.py:2 gone.py:3", [tmp_path], tmp_path) == [(0, 9, "real.py:1:0")]
+
+
+def _fast(line):
+    started = time.perf_counter()
+    result = links(line, bases=[ROOT], exists=lambda p: False)
+    assert time.perf_counter() - started < 0.5
+    return result
+
+
+def test_long_lines_do_not_backtrack_quadratically():
+    for unit in ("a.", 'File "', "x:", "a.c:", "a.b:1 ", "./", "a/"):
+        assert _fast(unit * 50_000) == []
+
+
+def test_exists_raising_oserror_means_no_link():
+    def too_long(path):
+        raise OSError(36, "File name too long")
+
+    assert links("see util.py:4", bases=[ROOT], exists=too_long) == []

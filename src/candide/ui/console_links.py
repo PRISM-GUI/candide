@@ -3,28 +3,46 @@
 import pathlib
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from candide.plugins.compiler_output import COMPILER_LINE, resolve, shown
 
 Link = tuple[int, int, str]  # start, end (str indexes into the line), "path:line:col" 0-based
 
-_TRACEBACK = re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)')
-_PYTEST = re.compile(r"^(?P<file>[^\s:]+\.py):(?P<line>\d+): ")
-_GENERIC = re.compile(r"(?P<file>[\w./-]+\.\w+):(?P<line>\d+)(?::(?P<col>\d+))?")
 
-# Tried in this order; a later match overlapping an earlier link is dropped.
-_FINDERS = [COMPILER_LINE, _TRACEBACK, _PYTEST, _GENERIC]
+@dataclass(frozen=True)
+class Finder:
+    pattern: re.Pattern
+    include_quote: bool = False  # the link starts at the quote opening the file name
+    has_column: bool = True
 
 
-def _span(pattern: re.Pattern, match: re.Match) -> tuple[int, int]:
-    start = match.start("file") - (1 if pattern is _TRACEBACK else 0)
-    last = "col" if match.groupdict().get("col") else "line"
+# The lookbehind keeps a match to token starts: without it, a long line of path characters is
+# retried from every position and the scan goes quadratic.
+_FINDERS = [
+    Finder(COMPILER_LINE),
+    Finder(re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)'), include_quote=True, has_column=False),
+    Finder(re.compile(r"^(?P<file>[^\s:]+\.py):(?P<line>\d+): "), has_column=False),
+    Finder(re.compile(r"(?<![\w./-])(?P<file>[\w./-]+\.\w+):(?P<line>\d+)(?::(?P<col>\d+))?")),
+]
+
+
+def _span(finder: Finder, match: re.Match) -> tuple[int, int]:
+    start = match.start("file") - finder.include_quote
+    last = "col" if finder.has_column and match["col"] else "line"
     return start, match.end(last)
 
 
-def _target(match: re.Match, path: str) -> str:
-    column = max(int(match.groupdict().get("col") or 1) - 1, 0) if match.re is not _TRACEBACK else 0
+def _target(finder: Finder, match: re.Match, path: str) -> str:
+    column = max(int(match["col"] or 1) - 1, 0) if finder.has_column else 0
     return f"{path}:{int(match['line']) - 1}:{column}"
+
+
+def _is_file(exists: Callable[[pathlib.Path], bool], path: pathlib.Path) -> bool:
+    try:
+        return exists(path)
+    except OSError:  # e.g. ENAMETOOLONG on a name that is not a path at all
+        return False
 
 
 def _existing_path(
@@ -34,7 +52,7 @@ def _existing_path(
     exists: Callable[[pathlib.Path], bool],
 ) -> str | None:
     candidates = (resolve(file, base) for base in bases)
-    found = next((c for c in candidates if exists(pathlib.Path(c))), None)
+    found = next((c for c in candidates if _is_file(exists, pathlib.Path(c))), None)
     return None if found is None else shown(found, root)
 
 
@@ -49,10 +67,10 @@ def find_links(
     exists: Callable[[pathlib.Path], bool] = pathlib.Path.is_file,
 ) -> list[Link]:
     links: list[Link] = []
-    for pattern in _FINDERS:
-        for match in pattern.finditer(text):
-            span = _span(pattern, match)
+    for finder in _FINDERS:
+        for match in finder.pattern.finditer(text):
+            span = _span(finder, match)
             path = None if _overlaps(span, links) else _existing_path(match["file"], bases, root, exists)
             if path is not None:
-                links.append((*span, _target(match, path)))
+                links.append((*span, _target(finder, match, path)))
     return sorted(links)
