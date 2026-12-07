@@ -1832,3 +1832,41 @@ def test_other_progress_tokens_do_not_count_as_indexing():
 def test_wait_connected_times_out_without_a_connection():
     session = LspSession(["x"], pathlib.Path("."), {}, lambda *a: None, lambda *a: None)
     assert session.wait_connected(0.01) is False
+
+
+SYMBOLS_PY = "class A:\n    def method(self):\n        return 1\n"
+SYMBOLS_CPP = "struct A {\n  int method() { return 1; }\n};\n"
+_BASEDPYRIGHT = pathlib.Path(sys.executable).with_name("basedpyright-langserver")
+
+
+def _method_symbol(project, command, name, language, text):
+    (project / name).write_text(text)
+    server = LspSession(command, project, {}, lambda *a: None, lambda *a: None, language=language)
+    server.start()
+    try:
+        server.open(name, language, text, 0)
+        assert _wait(lambda: server._client is not None)
+        symbols = _wait(lambda: server.document_symbols_async(name).result(20))
+        return next(s for s in symbols if s.name.startswith("method"))
+    finally:
+        server.stop()
+
+
+@pytest.mark.skipif(not _BASEDPYRIGHT.exists(), reason="no basedpyright")
+@pytest.mark.timeout(90)
+def test_basedpyright_names_a_method_at_its_name_with_its_whole_extent(project):
+    method = _method_symbol(project, [str(_BASEDPYRIGHT), "--stdio"], "a.py", "python", SYMBOLS_PY)
+
+    assert method.kind == "method"
+    assert method.location.range.start == Position(1, 8)
+    assert method.extent is not None and method.extent.start == Position(1, 4)
+
+
+@needs_clangd
+@pytest.mark.timeout(90)
+def test_clangd_names_a_method_at_its_name_with_its_whole_extent(project):
+    method = _method_symbol(project, ["clangd"], "a.cpp", "cpp", SYMBOLS_CPP)
+
+    assert method.kind == "method"
+    assert method.location.range.start == Position(1, 6)
+    assert method.extent is not None and method.extent.start == Position(1, 2)

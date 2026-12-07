@@ -773,6 +773,11 @@ class LspSession:
                             snippet_support=False
                         )
                     ),
+                    # without it servers answer a flat list whose ranges start at `def`, not
+                    # at the name, and carry no extent
+                    document_symbol=types.DocumentSymbolClientCapabilities(
+                        hierarchical_document_symbol_support=True
+                    ),
                     call_hierarchy=types.CallHierarchyClientCapabilities(
                         dynamic_registration=False
                     ),
