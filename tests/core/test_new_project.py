@@ -210,3 +210,67 @@ def test_unknown_user_and_nul_byte_are_errors():
 def test_relative_destination_is_under_home(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert destination("proj") == Path.home() / "proj"
+
+
+def _bare_repo(tmp_path, files):
+    work = tmp_path / "work"
+    work.mkdir()
+    for name, text in files.items():
+        (work / name).write_text(text)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(work)]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "x"], check=True)
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(work), str(bare)], check=True)
+    return f"file://{bare}"
+
+
+def test_fetch_questions_clones_and_cleans_up(tmp_path):
+    from candide.core.new_project import fetch_questions
+
+    url = _bare_repo(tmp_path, {"copier.yml": "project_name:\n  type: str\n  default: demo\n"})
+    seen = []
+    questions = fetch_questions(url, {}, run=lambda cmd, **kw: seen.append(cmd[-1]) or subprocess.run(cmd, **kw))
+    assert [q.name for q in questions] == ["project_name"]
+    assert not Path(seen[0]).exists()
+
+
+def test_fetch_questions_without_a_readable_copier_yml_is_none(tmp_path):
+    from candide.core.new_project import fetch_questions
+
+    assert fetch_questions(_bare_repo(tmp_path, {"README": "x"}), {}) is None
+
+
+def test_fetch_questions_clone_failure_is_a_plain_error(tmp_path):
+    from candide.core.new_project import fetch_questions
+
+    with pytest.raises(NewProjectError, match="Could not read"):
+        fetch_questions(f"file://{tmp_path}/nothing.git", {})
+
+
+def test_gh_and_gl_expand_like_copier():
+    from candide.core.new_project import clone_url
+
+    assert clone_url("gh:a/b") == "https://github.com/a/b.git"
+    assert clone_url("gl:a/b.git") == "https://gitlab.com/a/b.git"
+    assert clone_url("https://x/y.git") == "https://x/y.git"
+
+
+def test_the_template_repos_own_fsmonitor_does_not_run(tmp_path):
+    marker = tmp_path / "ran"
+    script = tmp_path / "hook.sh"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    script.chmod(0o755)
+    tpl = tmp_path / "tpl"
+    tpl.mkdir()
+    (tpl / "copier.yml").write_text("x:\n  default: y\n")
+    (tpl / "a.txt").write_text("hi")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(tpl)]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "x"], check=True)
+    subprocess.run([*git, "config", "core.fsmonitor", str(script)], check=True)
+    (tpl / "dirty.txt").write_text("dirty")  # an untracked file makes git status consult fsmonitor
+    generate(Template("T", str(tpl), {}, False, False), tmp_path / "out", {})
+    assert not marker.exists()

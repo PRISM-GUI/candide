@@ -7,15 +7,26 @@ import functools
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import copier
 import copier.errors
+from plumbum import local
 
+from candide.core.copier_form import Question, load_questions
 from candide.core.templates import Template
 
 _PRISM_SOURCE = "gh:PRISM-GUI/PRISM"
 _GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+_GIT_ENV = {
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "core.fsmonitor",
+    "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "core.hooksPath",
+    "GIT_CONFIG_VALUE_1": "/dev/null",
+}  # env config beats the config of the template's own repository, which could name programs to run
 _IDENTITY = ["-c", "user.name=Candide", "-c", "user.email=candide@localhost"]
 
 
@@ -57,8 +68,9 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
         raise NewProjectError(f"{dest} already exists and is not empty.")
     existed = dest.exists()
     try:
-        copy(template.source, str(dest), data=answers | template.preset | _pin(template, version),
-             defaults=True, unsafe=unsafe, quiet=True)
+        with local.env(**_GIT_ENV):  # Copier starts its git through plumbum's `local`, not os.environ
+            copy(template.source, str(dest), data=answers | template.preset | _pin(template, version),
+                 defaults=True, unsafe=unsafe, quiet=True)
         _refuse_dot_git(dest)
         if template.shipped and version:
             rewrite_answers(dest, version)
@@ -114,3 +126,30 @@ def _first_commit(dest: Path, title: str, run) -> str:
 def _has_identity(dest: Path, run) -> bool:
     result = run(["git", *_GIT_SAFE, "-C", str(dest), "config", "user.email"], capture_output=True, text=True)
     return bool(result.stdout.strip())
+
+
+_ALIASES = {"gh:": "https://github.com/{}.git", "gl:": "https://gitlab.com/{}.git"}
+
+
+def clone_url(source: str) -> str:
+    """The URL git clones for a Copier source: gh:owner/repo and gl:owner/repo expand as in Copier."""
+    for prefix, pattern in _ALIASES.items():
+        if source.startswith(prefix):
+            return pattern.format(source.removeprefix(prefix).removesuffix(".git"))
+    return source
+
+
+def fetch_questions(source: str, preset: dict, run=subprocess.run) -> list[Question] | None:
+    """The questions of an online template: a shallow clone into a temporary folder that is
+    removed afterwards. None when its copier.yml cannot be shown; NewProjectError when the clone fails."""
+    git = ["git", *_GIT_SAFE, "clone", "--depth", "1", "--quiet"]
+    env = {**os.environ, **_GIT_ENV, "GIT_TERMINAL_PROMPT": "0"}
+    with tempfile.TemporaryDirectory(prefix="candide-template-") as folder:
+        try:
+            run([*git, "--", clone_url(source), folder], check=True, capture_output=True, text=True, env=env)
+        except FileNotFoundError as error:
+            raise NewProjectError("git is not installed: cannot read the template") from error
+        except subprocess.CalledProcessError as error:
+            last = (error.stderr or "").strip().splitlines()[-1:] or ["git clone failed"]
+            raise NewProjectError(f"Could not read {source}: {last[0]}") from error
+        return load_questions(Path(folder) / "copier.yml", preset)

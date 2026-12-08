@@ -1,13 +1,15 @@
 """File > New Project…: the template list, the form, generation on a worker, the trust question
 and the new window; Copier and the new process are real only where a test says so."""
 
+import threading
+
 import prism
 import pytest
 
 from candide.app import build_window
-from candide.core.copier_form import Question
+from candide.core.copier_form import load_questions
 from candide.core.core import open_workspace
-from candide.core.new_project import Generated, NeedsTrust
+from candide.core.new_project import Generated, NeedsTrust, NewProjectError
 from candide.core.templates import Template, TemplateStore, shipped_templates
 from candide.ui import new_project as module
 from candide.ui.new_project import trust_question
@@ -21,7 +23,13 @@ def window(tmp_path):
     root.mkdir()
     w = build_window(open_workspace(root))
     w._new_project.launched = []
-    w._new_project.launch = w._new_project.launched.append
+    w._new_project.trusts = []
+
+    def launch(folder, *, trust=False):
+        w._new_project.launched.append(folder)
+        w._new_project.trusts.append(trust)
+
+    w._new_project.launch = launch
     yield w
     w.close()
 
@@ -33,7 +41,7 @@ def _create(app, window):
 
 def _fake_template(tmp_path, name="fake"):
     folder = tmp_path / name
-    folder.mkdir()
+    folder.mkdir(exist_ok=True)
     (folder / "copier.yml").write_text("project_name:\n  type: str\n  default: demo\n")
     return Template("Fake", str(folder), {}, False, False)
 
@@ -148,8 +156,10 @@ def test_a_trusted_template_is_generated_unsafe_at_once(window, tmp_path, monkey
 
 def test_an_online_source_is_remembered_and_listed_first_next_time(window, tmp_path, monkeypatch):
     monkeypatch.setattr(module, "generate", lambda t, d, a, **kw: Generated(d))
+    _online(window, monkeypatch, None)
     with prism.headless(window, timeout=10) as app:
         window._new_project.choose(Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
+        app.wait_until(lambda: window.np_form_popup.open, 5)
         window.np_dest.value = str(tmp_path / "out")
         window.np_create.value += 1
         app.wait_until(lambda: window._new_project.launched, 10)
@@ -171,9 +181,150 @@ def test_an_error_stays_in_the_form_and_nothing_launches(window, tmp_path):
     assert window._new_project.launched == []
 
 
-def test_templates_without_readable_questions_say_so(window, tmp_path):
-    window._new_project.choose(Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
+def _online(window, monkeypatch, result):
+    def fetch(source, preset):
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(module, "fetch_questions", fetch)
+
+
+def _questions(tmp_path, yml):
+    folder = tmp_path / "q"
+    folder.mkdir(exist_ok=True)
+    (folder / "copier.yml").write_text(yml)
+    return load_questions(folder / "copier.yml", {})
+
+
+def test_templates_without_readable_questions_say_so(window, tmp_path, monkeypatch):
+    _online(window, monkeypatch, None)
+    with prism.headless(window, timeout=10) as app:
+        window._new_project.choose(Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
+        app.wait_until(lambda: window.np_form_popup.open, 5)
     assert window.np_notice.value == module.CANNOT_SHOW
+
+
+def test_an_online_template_gets_its_form_from_the_fetched_questions(window, tmp_path, monkeypatch):
+    _online(window, monkeypatch, _questions(tmp_path, "project_name:\n  type: str\n  default: Net\n"))
+    with prism.headless(window, timeout=10) as app:
+        window._new_project.choose(Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
+        app.wait_until(lambda: window.np_form_popup.open, 5)
+        assert [f.q.name for f in window._new_project._fields] == ["project_name"]
+        assert window.np_notice.value == ""
+        assert window.np_dest.value.endswith("/Net")
+
+
+def test_a_failed_fetch_is_an_error_in_the_list_and_opens_no_form(window, monkeypatch):
+    _online(window, monkeypatch, NewProjectError("Could not read gh:me/tpl: offline"))
+    with prism.headless(window, timeout=10) as app:
+        window._menu_chosen("New Project…")
+        app.wait_until(lambda: window.np_list_popup.open, 5)
+        window.np_source.value = "gh:me/tpl"
+        window.np_next.value += 1
+        app.wait_until(lambda: "offline" in window.np_list_message.value, 5)
+        assert window.np_list_popup.open and not window.np_form_popup.open
+
+
+def test_a_typed_tilde_folder_is_expanded(window, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _fake_template(tmp_path, "tpl")
+    with prism.headless(window, timeout=10) as app:
+        window._menu_chosen("New Project…")
+        window.np_source.value = "~/tpl"
+        window.np_next.value += 1
+        app.wait_until(lambda: window.np_form_popup.open, 5)
+    assert [f.q.name for f in window._new_project._fields] == ["project_name"]
+
+
+def test_a_multi_select_question_has_a_checkbox_per_choice_and_passes_the_chosen(window, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(module, "generate", lambda t, d, a, **kw: seen.append(a) or Generated(d))
+    folder = tmp_path / "m"
+    folder.mkdir()
+    (folder / "copier.yml").write_text(
+        "tags:\n  type: str\n  multiselect: true\n  choices: [a, b, c]\n  default: [a]\n"
+    )
+    with prism.headless(window, timeout=10) as app:
+        window._new_project.choose(Template("M", str(folder), {}, False, False))
+        field = window._new_project._fields[0]
+        assert [box.value for box in field.boxes] == [True, False, False]
+        field.boxes[2].value = True
+        window.np_dest.value = str(tmp_path / "out")
+        window.np_create.value += 1
+        app.wait_until(lambda: window._new_project.launched, 10)
+    assert seen == [{"tags": ["a", "c"]}]
+
+
+def test_a_second_create_while_generating_does_nothing_and_editing_does_not_reenable_it(window, tmp_path, monkeypatch):
+    gate, calls = threading.Event(), []
+
+    def slow(template, dest, answers, **kw):
+        calls.append(dest)
+        gate.wait(10)
+        return Generated(dest)
+
+    monkeypatch.setattr(module, "generate", slow)
+    with prism.headless(window, timeout=10) as app:
+        window._new_project.choose(_fake_template(tmp_path))
+        window.np_dest.value = str(tmp_path / "out")
+        window.np_create.value += 1
+        app.wait_until(lambda: calls, 5)
+        window._new_project._fields[0].handle.value = "edited"
+        assert not window.np_ok.value and not window.np_idle.value
+        window._new_project.create()
+        gate.set()
+        app.wait_until(lambda: window._new_project.launched, 10)
+    assert len(calls) == 1
+
+
+def test_a_result_for_an_older_form_leaves_the_newer_form_alone(window, tmp_path, monkeypatch):
+    gate = threading.Event()
+
+    def slow(template, dest, answers, **kw):
+        gate.wait(10)
+        return Generated(dest)
+
+    monkeypatch.setattr(module, "generate", slow)
+    with prism.headless(window, timeout=10) as app:
+        window._new_project.choose(_fake_template(tmp_path))
+        window.np_dest.value = str(tmp_path / "out")
+        window.np_create.value += 1
+        app.wait_until(lambda: not window.np_idle.value, 5)
+        window._menu_chosen("New Project…")
+        window._new_project.choose(_fake_template(tmp_path, "other"))
+        gate.set()
+        app.wait_until(lambda: window.status.value.startswith("Created"), 10)
+        assert window.np_form_popup.open and window._new_project.launched == []
+
+
+def test_a_launch_failure_is_a_status_not_an_exception(window, tmp_path, monkeypatch):
+    monkeypatch.setattr(module, "generate", lambda t, d, a, **kw: Generated(d))
+
+    def broken(folder, *, trust=False):
+        raise OSError("no such python")
+
+    window._new_project.launch = broken
+    with prism.headless(window, timeout=10) as app:
+        window._new_project.choose(_fake_template(tmp_path))
+        window.np_dest.value = str(tmp_path / "out")
+        window.np_create.value += 1
+        app.wait_until(lambda: "could not open a window" in window.status.value, 10)
+
+
+def test_the_new_folder_is_trusted_only_for_a_trusted_template(window, tmp_path, monkeypatch):
+    monkeypatch.setattr(module, "generate", lambda t, d, a, **kw: Generated(d))
+    with prism.headless(window, timeout=10) as app:
+        window._new_project.choose(_fake_template(tmp_path))
+        window.np_dest.value = str(tmp_path / "out1")
+        window.np_create.value += 1
+        app.wait_until(lambda: len(window._new_project.trusts) == 1, 10)
+        window._new_project.store.trust(str(tmp_path / "fake"))
+        window._new_project.choose(_fake_template(tmp_path))
+        window.np_dest.value = str(tmp_path / "out2")
+        window.np_create.value += 1
+        app.wait_until(lambda: len(window._new_project.trusts) == 2, 10)
+    assert window._new_project.trusts == [False, True]
 
 
 def test_a_validator_message_blocks_create(window, tmp_path):

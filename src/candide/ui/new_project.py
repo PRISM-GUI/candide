@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import importlib.metadata
+import os
 import pathlib
 import subprocess
 import sys
@@ -20,7 +21,13 @@ from candide.core.copier_form import (
     load_questions,
     visible,
 )
-from candide.core.new_project import NeedsTrust, NewProjectError, destination as destination_of, generate
+from candide.core.new_project import (
+    NeedsTrust,
+    NewProjectError,
+    destination as destination_of,
+    fetch_questions,
+    generate,
+)
 from candide.core.templates import Template, TemplateStore, all_templates
 from candide.core.trust import Trust
 
@@ -52,9 +59,9 @@ def _start_folder(store: TemplateStore) -> pathlib.Path:
     return parent if parent is not None and parent.is_absolute() and parent.is_dir() else pathlib.Path.home()
 
 
-def _template_questions(template: Template) -> list[Question] | None:
-    source = pathlib.Path(template.source)
-    return load_questions(source / "copier.yml", template.preset) if source.is_dir() else None
+def _local_folder(source: str) -> pathlib.Path | None:
+    folder = pathlib.Path(source).expanduser()
+    return folder if folder.is_dir() else None
 
 
 def _truthy(value: object) -> bool:
@@ -129,6 +136,8 @@ class NewProjectSide:
         self._seen: dict[str, object] = {}
         self._dest_seen = ""
         self._cache: dict[tuple, list[Field]] = {}
+        self._busy = False
+        self._token = 0  # which form a result belongs to: a newer form makes older results stale
         self._refreshing = False
         self._listing = False
         self._pending: tuple | None = None  # what the trust question is about
@@ -143,8 +152,11 @@ class NewProjectSide:
     def stop(self) -> None:
         self._worker.shutdown(wait=True, cancel_futures=True)
 
-    def launch(self, folder: pathlib.Path) -> None:
-        Trust().trust(folder)
+    def launch(self, folder: pathlib.Path, *, trust: bool = False) -> None:
+        """Trusted only when the template was: a template the user never trusted could have put
+        files there that Candide runs once the folder is trusted; the new window asks instead."""
+        if trust:
+            Trust().trust(folder)
         subprocess.Popen([sys.executable, "-m", "candide", str(folder)])
 
     def command(self, template: str, destination: str, answers: dict | None = None) -> str:
@@ -170,6 +182,7 @@ class NewProjectSide:
         w = self.w
         vb.vstack(lambda: (
             vb.widget(w.np_list_title),
+            vb.visible_if(w.np_list_has_message, lambda: vb.widget(w.np_list_message)),
             vb.list(w.np_list, selectable=True),
             vb.hstack(lambda: (vb.widget(w.np_source), vb.widget(w.np_next))),
         ))
@@ -186,7 +199,7 @@ class NewProjectSide:
             vb.widget(w.np_message),
             vb.hstack(lambda: (
                 vb.spacer(),
-                vb.widget(w.np_cancel),
+                vb.enabled_if(w.np_idle, lambda: vb.widget(w.np_cancel)),
                 vb.enabled_if(w.np_ok, lambda: vb.widget(w.np_create)),
             )),
         ))
@@ -216,7 +229,13 @@ class NewProjectSide:
         self.w.np_list.selected = None
         self._listing = False
         self.w.np_source.value = ""
+        self._list_message("")
+        self._token += 1
         self.w.np_list_popup.open = True
+
+    def _list_message(self, text: str) -> None:
+        self.w.np_list_message.value = text
+        self.w.np_list_has_message.value = bool(text)
 
     def _row_selected(self, index) -> None:
         if not self._listing and index is not None and index < len(self._templates):
@@ -225,16 +244,40 @@ class NewProjectSide:
     def _other(self) -> None:
         source = self.w.np_source.value.strip()
         if source:
-            self.choose(self._find(source))
+            self.choose(self._find(os.path.expanduser(source) if source.startswith("~") else source))
 
     def choose(self, template: Template) -> None:
+        self._token += 1
+        folder = _local_folder(template.source)
+        if folder is not None:
+            self._open_form(template, load_questions(folder / "copier.yml", template.preset))
+            return
+        token = self._token
+        self._list_message("Reading the template…")
+        future = self._worker.submit(fetch_questions, template.source, template.preset)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._fetched(done, template, token)))
+
+    def _fetched(self, done, template: Template, token: int) -> None:
+        if token != self._token:
+            return
+        try:
+            questions = done.result()
+        except NewProjectError as error:
+            self._list_message(str(error))
+        except Exception as error:
+            self._list_message(f"Could not read {template.source}: {error}")
+        else:
+            self._open_form(template, questions)
+
+    def _open_form(self, template: Template, questions: list[Question] | None) -> None:
         self.w.np_list_popup.open = False
         self._template = template
-        questions = _template_questions(template)
         self._fields = self._fields_of(template, questions or [])
         self.w.np_notice.value = "" if questions is not None else CANNOT_SHOW
         self.w.np_form_title.value = template.title
         self.w.np_message.value = ""
+        self._busy = False
+        self.w.np_idle.value = True
         self._reset()
         self.w.np_form_popup.open = True
 
@@ -275,7 +318,7 @@ class NewProjectSide:
             self._refresh_field(field)
         self._followdestination_of()
         self._refreshing = False
-        self.w.np_ok.value = not any(f.error.value for f in self._fields if f.flag.value)
+        self.w.np_ok.value = not self._busy and not any(f.error.value for f in self._fields if f.flag.value)
 
     def _refresh_field(self, field: Field) -> None:
         q, answers = field.q, self._answers()
@@ -295,7 +338,7 @@ class NewProjectSide:
 
     def create(self) -> None:
         template, w = self._template, self.w
-        if template is None or not w.np_ok.value:
+        if template is None or self._busy or not w.np_ok.value:
             return
         try:
             dest = destination_of(w.np_dest.value)
@@ -308,16 +351,24 @@ class NewProjectSide:
         self._generate(template, dest, answers, unsafe=self._trusts(template))
 
     def _generate(self, template: Template, dest: pathlib.Path, answers: dict, *, unsafe: bool) -> None:
+        self._busy = True
         self.w.np_ok.value = False
+        self.w.np_idle.value = False
         self.w.np_message.value = "Generating…"
         self.w.status.value = "Generating…"
+        token = self._token
         future = self._worker.submit(generate, template, dest, answers, unsafe=unsafe, version=_version())
         future.add_done_callback(
-            lambda done: self.w._post(lambda: self._generated(done, template, dest, answers))
+            lambda done: self.w._post(lambda: self._generated(done, template, dest, answers, token))
         )
 
-    def _generated(self, done, template: Template, dest: pathlib.Path, answers: dict) -> None:
+    def _generated(self, done, template: Template, dest: pathlib.Path, answers: dict, token: int) -> None:
         w = self.w
+        if token != self._token:
+            self._finished_elsewhere(done, template)
+            return
+        self._busy = False
+        w.np_idle.value = True
         try:
             made = done.result()
         except NeedsTrust:
@@ -326,23 +377,28 @@ class NewProjectSide:
             w.np_form_popup.open = False
             w.np_trust_popup.open = True
             w.status.value = ""
-        except NewProjectError as error:
-            w.np_message.value = str(error)
-            w.np_ok.value = True
-            w.status.value = ""
         except Exception as error:
-            w.np_message.value = f"Could not generate: {error}"
-            w.np_ok.value = True
+            w.np_message.value = str(error) if isinstance(error, NewProjectError) else f"Could not generate: {error}"
+            self.refresh()
             w.status.value = ""
         else:
             self._opened(template, made)
+
+    def _finished_elsewhere(self, done, template: Template) -> None:
+        """The user moved on to another form: a result for the old one touches none of it."""
+        if done.exception() is None:
+            self.w.status.value = f"Created {done.result().folder}"
 
     def _opened(self, template: Template, made) -> None:
         self.store.set_last_parent(made.folder.parent)
         if not template.shipped:
             self.store.remember(template.source)
-        self.launch(made.folder)
         self.w.np_form_popup.open = False
+        try:
+            self.launch(made.folder, trust=self._trusts(template))
+        except OSError as error:
+            self.w.status.value = f"Created {made.folder}, but could not open a window: {error}"
+            return
         self.w.status.value = " ".join(
             part for part in (f"Opened {made.folder} in a new window", made.note) if part
         )
