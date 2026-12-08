@@ -94,11 +94,18 @@ letters and the same case score more. It also returns **which characters matched
 bold them. The current tests of `fuzzy_score` and completion keep passing (completion ranks the same
 or better). Lives in `text/` (a new `fuzzy.hpp`, moved out of `complete.hpp`) and stays pure.
 
-**In a document** (the find bar's `~`): a match is a **word** (a run of letters, digits and `_`)
-whose letters contain the query in order, ignoring case. The whole word is highlighted. Next and
-previous follow document order (no ranking). Words whose score falls below a threshold are left out,
-so "ab" does not match every word holding an a then a b far apart: the builder picks the threshold
-from tests on real code (rule of thumb: the letters must be close or on word starts).
+**In a document** (the find bar's `Fuzzy` toggle): approximate string matching with Levenshtein
+distance, the standard text fuzzy search of agrep and fuse.js: the **Bitap algorithm** in Wu and
+Manber's form (bit-parallel, k errors: substitution, insertion, deletion). Links:
+https://en.wikipedia.org/wiki/Bitap_algorithm and Wu & Manber, "Fast text searching allowing
+errors", CACM 1992. Errors allowed by query length in characters: 1-3 letters 0, 4-7 letters 1,
+8 or more 2. Case-insensitive; a match stays inside one line; where matches overlap the one with the
+fewest errors is kept, then the longest. A query over 63 bytes is searched exactly. Next and
+previous follow document order (no ranking). Letters-in-order matching (above) stays for lists.
+
+*Note, 2026-12-08: the user ruled this after the first rule (whole words whose fzf-style score passed
+a per-letter threshold) proved useless: it found almost nothing in ordinary text. "Just implement
+some standard known algorithms."*
 
 **In filter boxes** (tables and trees): a `~` toggle in the box. Off: today's rule (every typed
 word in some shown column). On: a row is kept when every typed word fuzzy-matches some shown column.
@@ -122,7 +129,7 @@ function (like `sorted`) for objects. An empty query returns them in the given o
 ## Tests (TDD, both repos)
 
 - PRISM C++: the matcher (alignment beats greedy on "ab"/"xa_ab"; positions; word starts; case),
-  word-fuzzy in a document, the bar's keys (open, type, next/previous wrap, Escape restores focus and
+  typo-tolerant (Bitap) search in a document, the bar's keys (open, type, next/previous wrap, Escape restores focus and
   selection, Ctrl+H only when editable, replace one, replace all one undo step, disabled when fuzzy),
   the count text, matches refreshed after an edit and after an append, table/tree filter fuzzy on/off.
 - A pixel test: the current match and the other matches are drawn, the bar does not cover the caret's
