@@ -3190,21 +3190,21 @@ def test_a_target_that_is_not_a_place_is_ignored_with_a_message(tmp_path):
         window.close()
 
 
-def test_clicking_a_console_link_opens_the_file_at_the_line(tmp_path):
-    from candide.ui.console_log import ConsoleLog
+def _show_build_panel(window) -> None:
+    """The Build tab active, and the bottom area tall enough for a line in the test snapshot."""
+    layout = window.layout.value
+    bottom = layout["parts"][1]
+    bottom["active"] = bottom["panels"].index("build")
+    layout["sizes"] = [300.0, 560.0]
+    window.layout.value = layout
 
-    class Probe(prism.Model):
-        lines = prism.document()
 
-        def view(self, vb):
-            vb.log_view(self.lines, rows=5)
-
+def test_clicking_a_link_in_the_build_panel_opens_the_file_at_the_line(tmp_path):
     window = _window_with_files(tmp_path, ["hello.c"])
     try:
-        probe = Probe()
-        probe.lines.set_link_click(window._open_link)
-        ConsoleLog(probe.lines, lambda: [tmp_path], tmp_path).write([GCC_LINE])
-        prism._click(probe, "hello.c:1:3")
+        window._build_log.write([GCC_LINE])
+        _show_build_panel(window)
+        prism._click(window, "hello.c:1:3")
         assert window.current_path == "hello.c"
         assert window._documents["hello.c"].caret == (0, 2)
     finally:
