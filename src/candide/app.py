@@ -630,7 +630,7 @@ class _Window(prism.Model):
 
     def _show_rows(self, labels: list[str], actions: list) -> None:
         self._quick_actions = actions
-        self.quick_results.replace_all(labels)
+        self.quick_results.replace_all([_displayable(text) for text in labels])
 
     def _show_commands(self, search: str) -> None:
         commands = {info.name: info for info in runnable(self.core.commands.list())}
@@ -2593,6 +2593,11 @@ _BUILD_COMMANDS = {
 
 def _value_rows(value: str) -> list[tuple[str, str]]:
     return [(line, "normal") for line in value.splitlines() or [""]]
+
+
+def _displayable(text: str) -> str:
+    """A file name from os.walk may hold lone surrogates (a non-UTF-8 name): show them as U+FFFD."""
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def build_window(core: Core, initial=None) -> prism.Model:

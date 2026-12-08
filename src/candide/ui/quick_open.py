@@ -9,8 +9,8 @@ def _name(path: str) -> str:
     return path.rpartition("/")[2]
 
 
-def _ranked(files: list[str], needle: str, key=None) -> list[str]:
-    return [path for path, _ in prism.fuzzy_rank(files, needle, key=key)]
+def _ranked(files: list[str], needle: str, limit: int, key=None) -> list[str]:
+    return [path for path, _ in prism.fuzzy_rank(files, needle, limit=limit, key=key)]
 
 
 def rank(
@@ -24,9 +24,11 @@ def rank(
         rest = sorted(known.difference(opened))
         return (opened + rest)[:limit]
     by_length = sorted(files, key=lambda path: (len(path), path))
-    named = _ranked(by_length, needle, key=_name)
-    rest = _ranked(sorted(set(files).difference(named)), needle)
-    return (named + rest)[:limit]
+    named = _ranked(by_length, needle, limit, key=_name)
+    if len(named) >= limit:
+        return named
+    rest = _ranked(sorted(set(files).difference(named)), needle, limit - len(named))
+    return named + rest
 
 
 _STEPS = {"Up": -1, "Down": 1, "PageUp": -10, "PageDown": 10}

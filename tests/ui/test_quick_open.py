@@ -76,3 +76,23 @@ def test_characters_with_a_meaning_in_patterns_match_themselves():
 
 def test_a_name_match_beats_one_scattered_over_folders():
     assert rank(["src/vi/e/w.cpp", "src/text/view.cpp"], "view")[0] == "src/text/view.cpp"
+
+
+
+def test_name_matches_beyond_the_limit_are_cut_to_the_limit():
+    files = [f"d{n}/item.py" for n in range(6)] + ["item/other.py"]
+    ranked = rank(files, "item", limit=3)
+    assert len(ranked) == 3
+    assert "item/other.py" not in ranked
+
+
+def test_path_matches_fill_what_the_name_matches_leave_without_repeats():
+    files = ["src/widget.py", "widget/x.py", "widget/y.py", "other.py"]
+    assert rank(files, "widget", limit=3) == ["src/widget.py", "widget/x.py", "widget/y.py"]
+    assert rank(files, "widget", limit=2) == ["src/widget.py", "widget/x.py"]
+    assert rank(files, "widget") == ["src/widget.py", "widget/x.py", "widget/y.py"]
+
+
+def test_a_file_name_with_a_lone_surrogate_still_ranks():
+    name = "caf\udce9.txt"
+    assert rank([name, "b.py"], "caf") == [name]

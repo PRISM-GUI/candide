@@ -2330,6 +2330,29 @@ def test_the_edit_menu_find_next_steps_the_current_editor(tmp_path, monkeypatch)
         window.close()
 
 
+def test_the_edit_menu_find_items_do_nothing_without_a_file(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        with prism.headless(window, timeout=10):
+            for label in ("Find", "Replace", "Find Next", "Find Previous"):
+                window._edit_chosen(label)
+            assert window.current_path is None
+    finally:
+        window.close()
+
+
+def test_quick_open_lists_a_file_with_a_non_utf8_name(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        window.core.workspace.files = lambda: ["a.py", "caf\udce9.txt"]
+        with prism.headless(window, timeout=10) as app:
+            window._menu_chosen("Go to File…")
+            window.quick_query.value = "caf"
+            app.wait_until(lambda: window.quick_results.to_list() == ["caf\ufffd.txt"], 5)
+    finally:
+        window.close()
+
+
 def test_the_edit_menu_undoes_and_redoes_the_current_file(tmp_path, monkeypatch):
     window = _window_with_server(tmp_path, monkeypatch, _FakeServer(), _TWO_FILES)
     try:
