@@ -1,0 +1,75 @@
+"""The project templates New Project offers: the ones PRISM ships, and the online ones the user
+used before. The list and the trust live in the user's settings, never in a project."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import pathlib
+
+import prism
+
+from candide.core.files import read_json, write_atomic
+from candide.core.trust import user_settings
+
+_MAX_BYTES = 1_000_000
+_SHIPPED = (("PRISM C++ app", "cpp_app"), ("PRISM Python app", "python_app"))
+
+
+@dataclasses.dataclass(frozen=True)
+class Template:
+    title: str
+    source: str
+    preset: dict[str, object]
+    shipped: bool
+    trusted: bool
+
+
+def shipped_templates() -> list[Template]:
+    """Empty when this prism-gui is too old to ship templates."""
+    project_template_dir = getattr(prism, "project_template_dir", None)
+    if project_template_dir is None:
+        return []
+    source = str(project_template_dir())
+    return [Template(title, source, {"kind": kind}, True, True) for title, kind in _SHIPPED]
+
+
+class TemplateStore:
+    def __init__(self, path: pathlib.Path | None = None):
+        self.path = path or user_settings() / "templates.json"
+
+    def recent(self) -> list[Template]:
+        trusted = self._strings("trusted")
+        return [Template(source, source, {}, False, source in trusted) for source in self._strings("recent")]
+
+    def remember(self, source: str) -> None:
+        self._update(recent=[source, *(s for s in self._strings("recent") if s != source)])
+
+    def trust(self, source: str) -> None:
+        self._update(trusted=[*(s for s in self._strings("trusted") if s != source), source])
+
+    def is_trusted(self, source: str) -> bool:
+        return source in self._strings("trusted")
+
+    def last_parent(self) -> pathlib.Path | None:
+        parent = self._data().get("last_parent")
+        return pathlib.Path(parent) if isinstance(parent, str) else None
+
+    def set_last_parent(self, path: pathlib.Path) -> None:
+        self._update(last_parent=str(path))
+
+    def _data(self) -> dict[str, object]:
+        data = read_json(self.path, _MAX_BYTES)
+        return data if isinstance(data, dict) else {}
+
+    def _strings(self, key: str) -> list[str]:
+        values = self._data().get(key)
+        return [v for v in values if isinstance(v, str)] if isinstance(values, list) else []
+
+    def _update(self, **changes: object) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(self.path, json.dumps({**self._data(), **changes}))
+
+
+def all_templates(store: TemplateStore) -> list[Template]:
+    return [*shipped_templates(), *store.recent()]

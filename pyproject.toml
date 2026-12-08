@@ -25,6 +25,7 @@ dependencies = [
   "watchfiles>=1",
   "meson>=1.5",  # used when no meson is on PATH (a macOS app from the Dock)
   "ninja",
+  "copier>=9",
 ]
 
 [project.optional-dependencies]
