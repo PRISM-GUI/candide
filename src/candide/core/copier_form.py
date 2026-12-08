@@ -20,6 +20,14 @@ _TEXT_TYPES = {"str", "int", "float", "path"}
 _FALSE_WORDS = {"", "false", "0", "no", "none"}
 _MAX_BYTES = 256 * 1024
 _MAX_SIZE = 10_000
+_MAX_RANGE = 1000
+
+
+def _bounded_range(*args):
+    numbers = range(*args)
+    if len(numbers) > _MAX_RANGE:
+        raise OverflowError("range too large")
+    return numbers
 
 
 class _BoundedEnvironment(SandboxedEnvironment):
@@ -27,8 +35,11 @@ class _BoundedEnvironment(SandboxedEnvironment):
 
     simplify: nested loops can still be slow. Upgrade: render in a worker with a deadline."""
 
-    MAX_RANGE = 1000
     intercepted_binops = frozenset({"*", "**"})
+
+    def __init__(self, **options):
+        super().__init__(**options)
+        self.globals["range"] = _bounded_range   # Jinja's own cap is a module constant (100000)
 
     def call_binop(self, context, operator, left, right):
         if operator == "**" and isinstance(right, int) and abs(right) > 100:

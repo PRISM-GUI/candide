@@ -163,4 +163,10 @@ def test_huge_string_multiplication_is_none():
 
 def test_huge_range_is_none():
     assert render("{{ range(10**6) | list | length }}", {}) is None
+    assert render("{{ range(5000) | list | length }}", {}) is None   # over our cap, under Jinja's own
     assert render("{{ range(10) | list | length }}", {}) == "10"
+
+
+def test_chained_powers_stay_bounded():
+    assert render("{{ ((10 ** 100) ** 100) ** 100 }}", {}) is None
+    assert render("{{ (2 ** 10) ** 2 }}", {}) == "1048576"
