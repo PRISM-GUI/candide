@@ -17,16 +17,13 @@ languages) instead of the few built-in highlighters.
 
 ## Project templates with Copier
 
-PRISM already generates projects with Copier (`prism new` / `prism update`).
+Done 2026-12-08: "File > New Project…" with PRISM's C++ and Python app templates, online templates,
+the Copier questions as a form, and the command `project.new`.
 
-- "File > New Project…" lists templates: a PRISM C++ app (PRISM's own templates), a PRISM Python
-  app, a Meson C/C++ library or program, a Python package.
-- Copier's questions shown as a form (`vb.form`), with the defaults from the template's
-  `copier.yml`.
-- After generating: open the folder, trust it, set up the build folder.
+Left:
 - "Update from Template" runs `copier update` and shows conflicts like any other change in the
-  Changes panel.
-- The same steps as commands (`project.new`, `project.update`), so agents can use them over MCP.
+  Changes panel. The command `project.update` does the same for agents.
+- Templates for a plain Meson C/C++ library or program, and for a Python package.
 
 ## More real uses of the facts, and analyses on them
 

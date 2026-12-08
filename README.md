@@ -43,6 +43,24 @@ puts it in its own tools environment (`$XDG_DATA_HOME/candide/tools`, by default
 project. A server found on the PATH is used when the tools environment does not have it.
 "Update Language Servers" upgrades the installed ones and restarts the running ones that changed.
 
+## New Project
+
+"File > New Project…" and the "New Project…" button on the Start panel make a project from a template.
+Candide uses Copier for this.
+
+The list holds two PRISM templates: a C++ app and a Python app. They come with the `prism-gui` package.
+It also lists the online templates you used before. Another template goes in the field below:
+a git URL, `gh:owner/repo`, `gl:owner/repo` or a local folder.
+
+Candide then shows the template's questions as a form, with the destination folder first.
+The destination must not exist or be empty. The new project opens in a new window.
+
+A template can run commands on your computer. Candide asks before it runs one.
+Only a shipped template, or one you trusted, makes the new folder a trusted folder.
+
+The command `project.new(template, destination, answers)` does the same without the window.
+It never trusts anything.
+
 ## Run it
 
 ```sh
