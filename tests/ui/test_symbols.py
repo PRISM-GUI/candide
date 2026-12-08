@@ -28,8 +28,13 @@ def test_a_project_symbol_label_also_names_its_place():
     assert symbol_label(found, place=True) == "run  method in A  src/a.py:12"
 
 
-def test_matching_keeps_the_file_order_and_ignores_case_and_spaces():
+def test_matching_ranks_by_fuzzy_score_and_ignores_spaces():
     symbols = [_symbol("Alpha"), _symbol("beta"), _symbol("all_items")]
-    assert [s.name for s in matching(symbols, "al")] == ["Alpha", "all_items"]
+    assert [s.name for s in matching(symbols, "al")] == ["all_items", "Alpha"]
     assert [s.name for s in matching(symbols, " A i ")] == ["all_items"]
     assert matching(symbols, "") == symbols
+
+
+def test_a_word_start_match_ranks_before_a_scattered_one():
+    symbols = [_symbol("xaxbxc"), _symbol("a_b_c")]
+    assert [s.name for s in matching(symbols, "abc")] == ["a_b_c", "xaxbxc"]

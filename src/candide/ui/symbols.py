@@ -1,6 +1,6 @@
 """Go to Symbol: the quick-open popup with "@" (this file) or "#" (the whole project)."""
 
-from candide.ui.quick_open import is_subsequence
+import prism
 
 FILE_PREFIX = "@"
 WORKSPACE_PREFIX = "#"
@@ -23,6 +23,6 @@ def symbol_label(symbol, place: bool = False) -> str:
 
 
 def matching(symbols: list, query: str) -> list:
-    """The symbols whose name holds the query's letters in order, in their file order."""
-    needle = query.replace(" ", "").lower()
-    return [symbol for symbol in symbols if is_subsequence(needle, symbol.name.lower())]
+    """The symbols whose name fuzzy-matches the query, best first; all, in order, for none."""
+    needle = query.replace(" ", "")
+    return [s for s, _ in prism.fuzzy_rank(symbols, needle, key=lambda s: s.name)]

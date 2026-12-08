@@ -1574,11 +1574,20 @@ class _Window(prism.Model):
         action = {
             "Undo": lambda: self._step_history("undo"),
             "Redo": lambda: self._step_history("redo"),
+            "Find": lambda: self._find("open_find"),
+            "Replace": lambda: self._find("open_find", True),
+            "Find Next": lambda: self._find("find_step", 1),
+            "Find Previous": lambda: self._find("find_step", -1),
             "Format Document": self._format_document,
             "Quick Fix\u2026": self._quick_fix,
         }.get(label)
         if action is not None:
             action()
+
+    def _find(self, method: str, *args) -> None:
+        document = self._documents.get(self._path) if self._path else None
+        if document is not None:
+            getattr(document, method)(*args)
 
     def _step_history(self, step: str) -> None:
         document = self._documents.get(self._path) if self._path else None
@@ -2491,10 +2500,14 @@ class _Window(prism.Model):
         self.problems.set_text(problems_text(rows))
 
 
-# The editor keeps Ctrl+Z and Ctrl+Shift+Z while it has the focus; these act from elsewhere.
+# The editor keeps Ctrl+Z, Ctrl+Shift+Z and the find keys while it has the focus; these act from elsewhere.
 _EDIT_MENU = [
     {"text": "Undo", "shortcut": "Ctrl+Z"},
     {"text": "Redo", "shortcut": "Ctrl+Shift+Z"},
+    {"text": "Find", "shortcut": "Ctrl+F"},
+    {"text": "Replace", "shortcut": "Ctrl+H"},
+    {"text": "Find Next", "shortcut": "F3"},
+    {"text": "Find Previous", "shortcut": "Shift+F3"},
     {"text": "Format Document", "shortcut": "Shift+Alt+F"},
     {"text": "Quick Fix\u2026", "shortcut": "Ctrl+."},
 ]

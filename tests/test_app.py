@@ -6,6 +6,7 @@ import sys
 import threading
 import warnings
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pydantic
 import pydantic.json_schema
@@ -2290,6 +2291,25 @@ def test_a_file_no_server_formats_says_so(tmp_path, monkeypatch):
             assert window._documents["a.py"].text == _TWO_FILES["a.py"]
     finally:
         window.close()
+
+
+def test_the_edit_menu_find_entries_drive_the_current_editor(tmp_path, monkeypatch):
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(), _TWO_FILES)
+    calls = []
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            spy = SimpleNamespace(
+                open_find=lambda replace=False: calls.append(("find", replace)),
+                find_step=lambda direction: calls.append(("step", direction)),
+            )
+            window._documents["a.py"] = spy
+            for label in ("Find", "Replace", "Find Next", "Find Previous"):
+                window._edit_chosen(label)
+    finally:
+        window.close()
+    assert calls == [("find", False), ("find", True), ("step", 1), ("step", -1)]
 
 
 def test_the_edit_menu_undoes_and_redoes_the_current_file(tmp_path, monkeypatch):
