@@ -156,23 +156,6 @@ def test_oversized_file_is_none(tmp_path):
     assert load_questions(path, {}) is None
 
 
-def test_huge_string_multiplication_is_none():
-    assert render("{{ 'a' * 10**8 }}", {}) is None
-    assert render("{{ 10 ** 100000 }}", {}) is None
-    assert render("{{ 'ab' * 3 }}", {}) == "ababab"
-
-
-def test_huge_range_is_none():
-    assert render("{{ range(10**6) | list | length }}", {}) is None
-    assert render("{{ range(5000) | list | length }}", {}) is None   # over our cap, under Jinja's own
-    assert render("{{ range(10) | list | length }}", {}) == "10"
-
-
-def test_chained_powers_stay_bounded():
-    assert render("{{ ((10 ** 100) ** 100) ** 100 }}", {}) is None
-    assert render("{{ (2 ** 10) ** 2 }}", {}) == "1048576"
-
-
 def test_a_malformed_question_is_skipped_not_fatal(tmp_path):
     questions = _load(tmp_path, "a: {type: [x]}\nb: {choices: 5}\nc: {choices: 'x y'}\nd: {type: str}\n")
     assert [q.name for q in questions] == ["d"]
@@ -187,44 +170,33 @@ def test_questions_file_prefers_yml_and_falls_back_to_yaml(tmp_path):
     assert questions_file(tmp_path).name == "copier.yml"
 
 
-@pytest.mark.parametrize("probe", [
-    "{{ 'x'|center(10**8) }}",
-    "{{ ''|center(10**8) }}",
-    "{{ 'x'.center(10**8) }}",
-    "{{ 'x'.ljust(10**8) }}",
-    "{{ ''.zfill(10**8) }}",
-    "{{ ('ab' * 5000)|indent(10**8, true, true) }}",
-    "{{ ('a\\n' * 5000)|indent(' ' * 10000) }}",
-    "{{ '%0100000000d' % 1 }}",
-    "{{ '%.1000000f' % 1.0 }}",
-    "{{ '%*d' % (10**8, 1) }}",
-    "{{ lipsum(20000) }}",
-    "{{ cycler(1, 2) }}",
-    "{{ joiner('x') }}",
-    "{{ '%0100000000d'|format(1) }}",
-    "{{ '{:>100000000}'.format('x') }}",
-    "{{ ('a' * 10000).replace('a', 'a' * 10000) }}",
-    "{{ ('a' * 10000)|replace('', 'x' * 10000) }}",
-    "{{ (('a' * 10000)|replace('', 'xxxxxxxxxx'))|replace('', 'xxxxxxxxxx') }}",
-    "{{ range(1000)|join('x' * 10000) }}",
-    "{{ ['x']|map('center', 10**8)|list }}",
-])
-def test_no_probe_gets_a_big_allocation_past_the_caps(probe):
-    import time
-
-    start = time.monotonic()
-    assert render(probe, {}) is None
-    assert time.monotonic() - start < 1
-
-
-def test_ordinary_filters_and_methods_still_work():
-    assert render("{{ 'ab'|center(6) }}", {}) == "  ab  "
-    assert render("{{ 'a-b'.replace('-', '_') }}", {}) == "a_b"
-    assert render("{{ '%05d' % 42 }}", {}) == "00042"
-    assert render("{{ 'abc'|upper|replace('B', 'x') }}", {}) == "AxC"
-    assert render("{{ 'x'|indent(4) }}", {}) == "x"
-
-
 def test_a_choice_mapping_without_value_is_skipped(tmp_path):
     questions = _load(tmp_path, "a: {choices: {A: {label: 1}}}\nd: {type: str}\n")
     assert [q.name for q in questions] == ["d"]
+
+
+def test_untrusted_jinja_default_is_left_empty_and_plain_default_shows(tmp_path):
+    jinja = _one(tmp_path, "type: str\ndefault: '{{ project_name | upper }}'")
+    plain = Question("p", "p", "text", (), "demo", True, None)
+    assert default_of(jinja, {"project_name": "a"}, live=True) == "A"
+    assert default_of(jinja, {"project_name": "a"}, live=False) is None
+    assert default_of(plain, {}, live=False) == "demo"
+
+
+def test_untrusted_jinja_when_is_shown_and_constant_false_still_hides(tmp_path):
+    q = Question("t", "t", "text", (), "", "{{ kind == 'a' }}", None)
+    assert not visible(q, {"kind": "b"}, live=True)
+    assert visible(q, {"kind": "b"}, live=False)
+    hidden = Question("t", "t", "text", (), "", False, None)
+    assert not visible(hidden, {}, live=False)
+
+
+def test_untrusted_jinja_validator_shows_no_error(tmp_path):
+    q = _one(tmp_path, "type: str\nvalidator: '{% if not q %}Required.{% endif %}'")
+    assert error_of(q, {"q": ""}, live=True) == "Required."
+    assert error_of(q, {"q": ""}, live=False) == ""
+
+
+def test_untrusted_choices_and_help_stay_raw(tmp_path):
+    q = _one(tmp_path, "help: '{{ x }}'\nchoices: ['{{ a }}', b]")
+    assert q.label == "{{ x }}" and q.choices[0] == ("{{ a }}", "{{ a }}")

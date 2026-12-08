@@ -7,6 +7,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core import copier_form
 from candide.core.copier_form import load_questions
 from candide.core.core import open_workspace
 from candide.core.new_project import Generated, NeedsTrust, NewProjectError
@@ -390,6 +391,7 @@ def test_a_validator_message_blocks_create(window, tmp_path):
     (folder / "copier.yml").write_text(
         "project_name:\n  type: str\n  default: ''\n  validator: \"{% if not project_name %}Name needed{% endif %}\"\n"
     )
+    window._new_project.store.trust(str(folder))
     window._new_project.choose(Template("V", str(folder), {}, False, False))
     field = window._new_project._fields[0]
     assert field.error.value == "Name needed" and not window.np_ok.value
@@ -401,6 +403,7 @@ def test_the_destination_follows_the_name_until_edited(window, tmp_path):
     folder = tmp_path / "s"
     folder.mkdir()
     (folder / "copier.yml").write_text("project_name:\n  type: str\n  default: Demo\nproject_slug:\n  type: str\n  default: \"{{ project_name | lower }}\"\n")
+    window._new_project.store.trust(str(folder))
     window._new_project.choose(Template("S", str(folder), {}, False, False))
     name, slug = window._new_project._fields
     assert window.np_dest.value.endswith("/demo")
@@ -434,3 +437,33 @@ def test_project_new_generates_without_ui_and_never_grants_trust(window, tmp_pat
 def test_project_new_makes_a_shipped_template_by_title(window, tmp_path):
     folder = window.core.commands.run("project.new", template="PRISM Python app", destination=str(tmp_path / "p"))
     assert (tmp_path / "p" / "pyproject.toml").exists() and folder == str(tmp_path / "p")
+
+
+def _jinja_template(tmp_path):
+    folder = tmp_path / "jinja"
+    folder.mkdir()
+    (folder / "copier.yml").write_text(
+        "project_name:\n  type: str\n  default: demo\n"
+        "slug:\n  type: str\n  default: '{{ project_name | upper }}'\n"
+    )
+    return Template("Jinja", str(folder), {}, False, False)
+
+
+def _slug(window):
+    return window._new_project._fields[1].value()
+
+
+def test_an_untrusted_form_never_calls_jinja(window, tmp_path, monkeypatch):
+    def boom(*_a, **_k):
+        raise AssertionError("Jinja was called")
+
+    monkeypatch.setattr(copier_form._ENV, "from_string", boom)
+    window._new_project.choose(_jinja_template(tmp_path))
+    assert _slug(window) == "" and window._new_project._fields[0].value() == "demo"
+
+
+def test_a_trusted_form_renders_and_follows(window, tmp_path):
+    template = _jinja_template(tmp_path)
+    window._new_project.store.trust(template.source)
+    window._new_project.choose(template)
+    assert _slug(window) == "DEMO"

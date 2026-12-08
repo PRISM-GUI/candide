@@ -65,9 +65,9 @@ def _truthy(value: object) -> bool:
     return str(value).strip().lower() not in ("", "false", "0", "no", "none")
 
 
-def _initial(q: Question, answers: dict) -> object:
+def _initial(q: Question, answers: dict, live: bool) -> object:
     """What the form shows for `q` before the user touches it."""
-    default = default_of(q, answers)
+    default = default_of(q, answers, live)
     if q.kind == "bool":
         return _truthy(default)
     if q.kind == "multi":
@@ -174,6 +174,9 @@ class NewProjectSide:
 
     def _trusts(self, template: Template) -> bool:
         return template.shipped or self.store.is_trusted(template.source)
+
+    def _live(self) -> bool:
+        return self._template is not None and self._trusts(self._template)
 
     def build_list(self, vb) -> None:
         w = self.w
@@ -290,7 +293,7 @@ class NewProjectSide:
         self._seen = {}
         self._dest_seen = ""
         for field in self._fields:
-            field.show(_initial(field.q, self._answers()))
+            field.show(_initial(field.q, self._answers(), self._live()))
             self._seen[field.q.name] = field.value()
         self._refreshing = False
         self.w.np_dest.value = self._defaultdestination_of()
@@ -319,12 +322,13 @@ class NewProjectSide:
 
     def _refresh_field(self, field: Field) -> None:
         q, answers = field.q, self._answers()
-        field.flag.value = visible(q, answers)
-        new = _initial(q, answers)
+        live = self._live()
+        field.flag.value = visible(q, answers, live)
+        new = _initial(q, answers, live)
         if field.value() == self._seen.get(q.name):
             field.show(new)
         self._seen[q.name] = new
-        field.error.value = error_of(q, self._answers())
+        field.error.value = error_of(q, self._answers(), live)
         field.has_error.value = bool(field.error.value)
 
     def _followdestination_of(self) -> None:
@@ -343,7 +347,8 @@ class NewProjectSide:
             w.np_message.value = str(error)
             return
         answers = changed_answers(
-            [f.q for f in self._fields if f.flag.value], self._answers(), self._seen, template.preset
+            [f.q for f in self._fields if f.flag.value], self._answers(), self._seen, template.preset,
+            live=self._live(),
         )
         self._generate(template, dest, answers, unsafe=self._trusts(template))
 

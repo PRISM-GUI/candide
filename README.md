@@ -54,6 +54,7 @@ a git URL, `gh:owner/repo`, `gl:owner/repo` or a local folder.
 
 Candide then shows the template's questions as a form, with the destination folder first.
 The destination must not exist or be empty. The new project opens in a new window.
+Until you trust a template, its form shows plain values; Copier fills in the rest.
 
 A template can run commands on your computer. Candide asks before it runs one.
 Only a shipped template, or one you trusted, makes the new folder a trusted folder.
