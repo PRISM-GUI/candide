@@ -15,6 +15,7 @@ from pathlib import Path
 
 import copier
 import copier.errors
+import yaml
 from plumbum import local
 
 from candide.core.copier_form import Question, load_questions, questions_file
@@ -30,6 +31,7 @@ _GIT_ENV = {
     "GIT_CONFIG_KEY_1": "core.hooksPath",
     "GIT_CONFIG_VALUE_1": "/dev/null",
 }  # env config beats the config of the template's own repository, which could name programs to run
+_ANSWERS = ".copier-answers.yml"
 _COPY_LOCK = threading.Lock()  # `local.env` changes one environment for the whole process
 _IDENTITY = ["-c", "user.name=Candide", "-c", "user.email=candide@localhost"]
 
@@ -63,11 +65,11 @@ def _release_tag(version: str | None) -> str | None:
 
 
 def _set_answers(dest: Path, replacements: dict[str, str]) -> None:
-    path = dest / ".copier-answers.yml"
+    path = dest / _ANSWERS
     kept = [line for line in path.read_text().splitlines() if line.split(":")[0] not in ("_src_path", "_commit")]
     header = [line for line in kept if line.startswith("#")]
     body = [line for line in kept if not line.startswith("#")]
-    path.write_text("\n".join([*header, *(f"{k}: {v}" for k, v in replacements.items()), *body]) + "\n")
+    path.write_text("\n".join([*header, *(yaml.safe_dump({k: v}, width=2**20).rstrip("\n") for k, v in replacements.items()), *body]) + "\n")
 
 
 def rewrite_answers(dest: Path, version: str | None) -> None:
@@ -107,7 +109,7 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
                 copy(source, str(dest), data=answers | template.preset | _pin(template, version),
                      defaults=True, unsafe=unsafe, quiet=True)
         _refuse_dot_git(dest)
-        _record_source(dest, template, version)
+        note = _record_source(dest, template, version)
     except copier.errors.UnsafeTemplateError as error:
         _clean(dest, existed)
         raise NeedsTrust(template.source) from error
@@ -117,17 +119,22 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
     except Exception as error:
         _clean(dest, existed)
         raise NewProjectError(f"Could not generate from {template.source}: {error}") from error
-    return Generated(dest, _first_commit(dest, template.title, run))
+    return Generated(dest, " ".join(filter(None, [note, _first_commit(dest, template.title, run)])))
 
 
-def _record_source(dest: Path, template: Template, version: str | None) -> None:
-    """The answers file names the template the user chose, not a wheel's site-packages or a temporary copy."""
-    if not (dest / ".copier-answers.yml").is_file():
-        return
+def _record_source(dest: Path, template: Template, version: str | None) -> str:
+    """The answers file names the template the user chose, not a wheel's site-packages or a temporary copy.
+    Returns a note for the user when the file is left alone."""
+    answers = dest / _ANSWERS
+    if answers.is_symlink():  # an untrusted template could point it at any file the user can write
+        return f"{_ANSWERS} is a symlink: left as the template made it."
+    if not answers.is_file():
+        return ""
     if template.shipped:
         rewrite_answers(dest, version)
     elif folder := local_folder(template.source):
         _set_answers(dest, {"_src_path": str(folder)})
+    return ""
 
 
 def _refuse_dot_git(dest: Path) -> None:

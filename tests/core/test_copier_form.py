@@ -223,3 +223,8 @@ def test_ordinary_filters_and_methods_still_work():
     assert render("{{ '%05d' % 42 }}", {}) == "00042"
     assert render("{{ 'abc'|upper|replace('B', 'x') }}", {}) == "AxC"
     assert render("{{ 'x'|indent(4) }}", {}) == "x"
+
+
+def test_a_choice_mapping_without_value_is_skipped(tmp_path):
+    questions = _load(tmp_path, "a: {choices: {A: {label: 1}}}\nd: {type: str}\n")
+    assert [q.name for q in questions] == ["d"]

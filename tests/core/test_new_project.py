@@ -405,3 +405,33 @@ def test_fetch_questions_reads_copier_yaml_too(tmp_path):
 
     questions = fetch_questions(_bare_repo(tmp_path, {"copier.yaml": "n:\n  type: str\n"}), {})
     assert [q.name for q in questions] == ["n"]
+
+
+def _template_with_answers_symlink(tmp_path, target):
+    tpl = tmp_path / "tpl"
+    tpl.mkdir()
+    (tpl / "copier.yml").write_text("_preserve_symlinks: true\n")
+    (tpl / ".copier-answers.yml").symlink_to(target)
+    (tpl / "a.txt").write_text("hi")
+    return tpl
+
+
+def test_an_answers_file_symlink_is_never_written_through(tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("line1\n# comment\nline3\n")
+    tpl = _template_with_answers_symlink(tmp_path, "../victim.txt")
+    result = generate(Template("T", str(tpl), {}, False, False), tmp_path / "out", {})
+    assert victim.read_text() == "line1\n# comment\nline3\n"
+    assert "answers" in result.note
+
+
+def test_answers_values_are_quoted(tmp_path):
+    import yaml
+
+    tpl = tmp_path / "a: b # c"
+    tpl.mkdir()
+    (tpl / "copier.yml").write_text("")
+    (tpl / "{{ _copier_conf.answers_file }}.jinja").write_text("# Changes here will be overwritten by Copier\n{{ _copier_answers|to_nice_yaml }}")
+    generate(Template("T", str(tpl), {}, False, False), tmp_path / "out", {})
+    answers = yaml.safe_load((tmp_path / "out" / ".copier-answers.yml").read_text())
+    assert answers["_src_path"] == str(tpl)

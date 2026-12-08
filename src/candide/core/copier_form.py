@@ -183,7 +183,7 @@ def questions_file(folder: pathlib.Path) -> pathlib.Path:
 def _safely(question, name: str, spec: dict) -> Question | None:
     try:
         return question(name, spec)
-    except (TypeError, AttributeError):
+    except (TypeError, AttributeError, KeyError):
         return None
 
 
