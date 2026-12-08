@@ -56,6 +56,7 @@ from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
+from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.debug import NoDebugger
 from candide.plugins.meson import WRAPS_CHANNEL
@@ -312,6 +313,8 @@ class _Window(prism.Model):
             core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
         self._git = GitSide(self, core.workspace.root)
         self._wraps = WrapsSide(self)
+        self._new_project = NewProjectSide(self)
+        self.core.commands.command("project.new", mutating=True)(self._new_project.command)
         self._build_log = self._console_log_for(self.build_lines, self._build_bases)
         self._wraps_log = self._console_log_for(self.wraps_lines, self._build_bases)
         self._run_cwd: pathlib.Path | None = None
@@ -482,6 +485,9 @@ class _Window(prism.Model):
                 vb.popup(self.delete_confirm, self._build_delete),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
                 vb.popup(self.wraps_confirm, self._wraps.build_confirm),
+                vb.popup(self.np_list_popup, self._new_project.build_list),
+                vb.popup(self.np_form_popup, self._new_project.build_form),
+                vb.popup(self.np_trust_popup, self._new_project.build_trust),
                 vb.dock(
                     self.layout,
                     self.core.panels.entries(),
@@ -526,6 +532,8 @@ class _Window(prism.Model):
     def _menu_chosen(self, label: str) -> None:
         if label == "Save":
             self._save()
+        elif label == "New Project\u2026":
+            self._new_project.show_list()
         elif label == "Go to File\u2026":
             self._show_quick_open()
         elif label == "Command Palette\u2026":
@@ -1029,6 +1037,7 @@ class _Window(prism.Model):
             self._searcher.shutdown(wait=True, cancel_futures=True)
             self._close_console()
             self._git.stop()
+            self._new_project.stop()
             self.core.close()
 
     def _build_build_panel(self, vb):
@@ -2079,7 +2088,12 @@ class _Window(prism.Model):
             )
 
     def _build_start(self, vb) -> None:
-        vb.widget(self.start_hint)
+        vb.vstack(
+            lambda: (
+                vb.widget(self.start_hint),
+                vb.hstack(lambda: (vb.widget(self.np_start_button), vb.spacer())),
+            )
+        )
 
     def _build_problems(self, vb):
         vb.vstack(
@@ -2625,6 +2639,24 @@ def build_window(core: Core, initial=None) -> prism.Model:
             "Ctrl+P: open a file \u00b7 Ctrl+Shift+P: commands \u00b7 "
             "Ctrl+Shift+F: find in files \u00b7 Ctrl+Shift+O: symbols"
         )
+        np_start_button = prism.button("New Project\u2026", primary=False)
+        np_list_popup = prism.popup(modal=True)
+        np_list_title = prism.label("New Project", heading=True)
+        np_list = prism.list_field([])
+        np_source = prism.text_field("", placeholder=OTHER_PLACEHOLDER)
+        np_next = prism.button("Next")
+        np_form_popup = prism.popup(modal=True)
+        np_form_title = prism.label("", heading=True)
+        np_notice = prism.label("")
+        np_dest = prism.text_field("", placeholder="Destination folder")
+        np_message = prism.label("")
+        np_ok = prism.field(True)
+        np_create = prism.button("Create")
+        np_cancel = prism.button("Cancel", primary=False)
+        np_trust_popup = prism.popup(modal=True)
+        np_trust_text = prism.label(trust_question("this template"))
+        np_trust_yes = prism.button("Trust")
+        np_trust_no = prism.button("Cancel", primary=False)
         files = prism.tree_field(source)
         symbol_more_source = more_source
         symbol_more = prism.tree_field(more_source)
@@ -2633,6 +2665,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         file_menu = prism.menu(
             "&File",
             [
+                {"text": "New Project\u2026"},
                 {"text": "&Save", "shortcut": "Ctrl+S"},
                 {"text": "Go to File\u2026", "shortcut": "Ctrl+P"},
                 {"text": "Command Palette\u2026", "shortcut": "Ctrl+Shift+P"},

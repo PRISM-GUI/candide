@@ -1,0 +1,357 @@
+"""File > New Project…: choose a template, answer its questions, generate on a worker, open the new
+folder in another Candide window. The window, `w`, owns the fixed widgets (np_*); the question
+fields are made here, per template, because their number and kinds depend on the template."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import importlib.metadata
+import pathlib
+import subprocess
+import sys
+
+import prism
+
+from candide.core.copier_form import (
+    Question,
+    changed_answers,
+    default_of,
+    error_of,
+    load_questions,
+    visible,
+)
+from candide.core.new_project import NeedsTrust, NewProjectError, destination as destination_of, generate
+from candide.core.templates import Template, TemplateStore, all_templates
+from candide.core.trust import Trust
+
+CANNOT_SHOW = "Candide cannot show this template's questions: it will use their defaults"
+OTHER_PLACEHOLDER = "Other: URL, gh:owner/repo, folder"
+_NAME_QUESTIONS = ("project_slug", "project_name", "name")
+
+
+def trust_question(source: str) -> str:
+    return f"This template runs commands on your computer when it generates a project. Trust {source} and continue?"
+
+
+def _field(model, descriptor, name: str):
+    """A field made after the model exists; the cache on the model returns the same handle
+    when the name comes again."""
+    descriptor.__set_name__(type(model), name)
+    return descriptor.__get__(model)
+
+
+def _version() -> str | None:
+    try:
+        return importlib.metadata.version("prism-gui")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def _start_folder(store: TemplateStore) -> pathlib.Path:
+    parent = store.last_parent()
+    return parent if parent is not None and parent.is_absolute() and parent.is_dir() else pathlib.Path.home()
+
+
+def _template_questions(template: Template) -> list[Question] | None:
+    source = pathlib.Path(template.source)
+    return load_questions(source / "copier.yml", template.preset) if source.is_dir() else None
+
+
+def _truthy(value: object) -> bool:
+    return str(value).strip().lower() not in ("", "false", "0", "no", "none")
+
+
+def _initial(q: Question, answers: dict) -> object:
+    """What the form shows for `q` before the user touches it."""
+    default = default_of(q, answers)
+    if q.kind == "bool":
+        return _truthy(default)
+    if q.kind == "multi":
+        return list(default) if isinstance(default, list) else []
+    if q.kind == "choice":
+        values = [value for _label, value in q.choices]
+        return next((v for v in values if str(v) == str(default)), values[0] if values else "")
+    return "" if default is None else str(default)
+
+
+class Field:
+    """One question's handles: a value for most kinds, a checkbox per choice for a multi."""
+
+    def __init__(self, side, q: Question, prefix: str):
+        w = side.w
+        name = f"np_{prefix}_{q.name}"
+        self.flag = _field(w, prism.checkbox(True), f"{name}_shown")
+        self.error = _field(w, prism.label(""), f"{name}_error")
+        self.has_error = _field(w, prism.checkbox(False), f"{name}_has_error")
+        if q.kind == "multi":
+            self.boxes = [_field(w, prism.checkbox(False), f"{name}_{i}") for i, _ in enumerate(q.choices)]
+            self.handle = None
+        elif q.kind == "bool":
+            self.handle = _field(w, prism.checkbox(False), name)
+        elif q.kind == "choice":
+            labels = [label for label, _value in q.choices]
+            self.handle = _field(w, prism.choice(labels, labels[0] if labels else None), name)
+        else:
+            self.handle = _field(w, prism.text_field("", password=q.kind == "secret"), name)
+        for handle in [*getattr(self, "boxes", []), *([self.handle] if self.handle is not None else [])]:
+            handle.observe(lambda _value: side.refresh())
+        self.q = q
+
+    def value(self) -> object:
+        q = self.q
+        if q.kind == "multi":
+            return [value for box, (_label, value) in zip(self.boxes, q.choices) if box.value]
+        if q.kind == "choice":
+            return dict(q.choices).get(self.handle.value, "")
+        return self.handle.value
+
+    def show(self, value: object) -> None:
+        q = self.q
+        if q.kind == "multi":
+            for box, (_label, v) in zip(self.boxes, q.choices):
+                box.value = v in value
+        elif q.kind == "choice":
+            self.handle.value = next((label for label, v in q.choices if v == value), None)
+        else:
+            self.handle.value = value
+
+
+class NewProjectSide:
+    """Held by the window, `w`: its np_* fields, the template store and a worker."""
+
+    def __init__(self, window, store: TemplateStore | None = None):
+        self.w = window
+        self.store = store or TemplateStore()
+        self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-new-project")
+        self._templates: list[Template] = []
+        self._template: Template | None = None
+        self._fields: list[Field] = []
+        self._seen: dict[str, object] = {}
+        self._dest_seen = ""
+        self._cache: dict[tuple, list[Field]] = {}
+        self._refreshing = False
+        self._listing = False
+        self._pending: tuple | None = None  # what the trust question is about
+        window.np_start_button.observe(lambda _clicks: self.show_list())
+        window.np_list.observe_selected(self._row_selected)
+        window.np_next.observe(lambda _clicks: self._other())
+        window.np_create.observe(lambda _clicks: self.create())
+        window.np_cancel.observe(lambda _clicks: setattr(window.np_form_popup, "open", False))
+        window.np_trust_yes.observe(lambda _clicks: self._trusted())
+        window.np_trust_no.observe(lambda _clicks: setattr(window.np_trust_popup, "open", False))
+
+    def stop(self) -> None:
+        self._worker.shutdown(wait=True, cancel_futures=True)
+
+    def launch(self, folder: pathlib.Path) -> None:
+        Trust().trust(folder)
+        subprocess.Popen([sys.executable, "-m", "candide", str(folder)])
+
+    def command(self, template: str, destination: str, answers: dict | None = None) -> str:
+        """Makes a project from a template (its title or source) in a folder, with these answers
+        (the questions' names); returns the folder. A template not trusted yet is refused: only
+        the user grants trust, in File > New Project…."""
+        chosen = self._find(template)
+        try:
+            made = generate(chosen, destination_of(destination), answers or {}, unsafe=self._trusts(chosen),
+                            version=_version())
+        except NeedsTrust as error:
+            raise NewProjectError(f"{error} is not trusted: make a project from it in File > New Project… once") from error
+        return str(made.folder)
+
+    def _find(self, text: str) -> Template:
+        known = {t.title: t for t in all_templates(self.store)} | {t.source: t for t in all_templates(self.store)}
+        return known.get(text) or Template(text, text, {}, False, self.store.is_trusted(text))
+
+    def _trusts(self, template: Template) -> bool:
+        return template.shipped or self.store.is_trusted(template.source)
+
+    def build_list(self, vb) -> None:
+        w = self.w
+        vb.vstack(lambda: (
+            vb.widget(w.np_list_title),
+            vb.list(w.np_list, selectable=True),
+            vb.hstack(lambda: (vb.widget(w.np_source), vb.widget(w.np_next))),
+        ))
+
+    def build_form(self, vb) -> None:
+        w = self.w
+        vb.vstack(lambda: (
+            vb.widget(w.np_form_title),
+            vb.widget(w.np_notice),
+            vb.form(lambda: (
+                vb.form_row("Destination folder", w.np_dest),
+                *(self._row(vb, field) for field in self._fields),
+            )),
+            vb.widget(w.np_message),
+            vb.hstack(lambda: (
+                vb.spacer(),
+                vb.widget(w.np_cancel),
+                vb.enabled_if(w.np_ok, lambda: vb.widget(w.np_create)),
+            )),
+        ))
+
+    def _row(self, vb, field: Field):
+        q = field.q
+        labelled = (lambda handle, label: vb.form_row(label, handle))
+        shown = (
+            (lambda: [labelled(box, f"{q.label}: {label}") for box, (label, _v) in zip(field.boxes, q.choices)])
+            if q.kind == "multi" else (lambda: [labelled(field.handle, q.label)])
+        )
+        return vb.visible_if(field.flag, lambda: (
+            *shown(), vb.visible_if(field.has_error, lambda: vb.form_row("", field.error)),
+        ))
+
+    def build_trust(self, vb) -> None:
+        w = self.w
+        vb.vstack(lambda: (
+            vb.widget(w.np_trust_text),
+            vb.hstack(lambda: (vb.spacer(), vb.widget(w.np_trust_no), vb.widget(w.np_trust_yes))),
+        ))
+
+    def show_list(self) -> None:
+        self._templates = all_templates(self.store)
+        self._listing = True
+        self.w.np_list.replace_all([t.title for t in self._templates])
+        self.w.np_list.selected = None
+        self._listing = False
+        self.w.np_source.value = ""
+        self.w.np_list_popup.open = True
+
+    def _row_selected(self, index) -> None:
+        if not self._listing and index is not None and index < len(self._templates):
+            self.choose(self._templates[index])
+
+    def _other(self) -> None:
+        source = self.w.np_source.value.strip()
+        if source:
+            self.choose(self._find(source))
+
+    def choose(self, template: Template) -> None:
+        self.w.np_list_popup.open = False
+        self._template = template
+        questions = _template_questions(template)
+        self._fields = self._fields_of(template, questions or [])
+        self.w.np_notice.value = "" if questions is not None else CANNOT_SHOW
+        self.w.np_form_title.value = template.title
+        self.w.np_message.value = ""
+        self._reset()
+        self.w.np_form_popup.open = True
+
+    def _fields_of(self, template: Template, questions: list[Question]) -> list[Field]:
+        key = (template.source, tuple(sorted(template.preset.items())))
+        if key not in self._cache:
+            prefix = f"t{len(self._cache)}"
+            self._cache[key] = [Field(self, q, prefix) for q in questions]
+        return self._cache[key]
+
+    def _reset(self) -> None:
+        self._refreshing = True
+        self._seen = {}
+        self._dest_seen = ""
+        for field in self._fields:
+            field.show(_initial(field.q, self._answers()))
+            self._seen[field.q.name] = field.value()
+        self._refreshing = False
+        self.w.np_dest.value = self._defaultdestination_of()
+        self.refresh()
+
+    def _answers(self) -> dict:
+        shown = {field.q.name: field.value() for field in self._fields}
+        return {**shown, **(self._template.preset if self._template else {})}
+
+    def _defaultdestination_of(self) -> str:
+        answers = self._answers()
+        name = next((str(answers[n]) for n in _NAME_QUESTIONS if answers.get(n)), "project")
+        return str(_start_folder(self.store) / name)
+
+    def refresh(self) -> None:
+        """After any answer changes: show or hide questions, move the defaults the user has not
+        overridden, show each validator's message."""
+        if self._refreshing:
+            return
+        self._refreshing = True
+        for field in self._fields:
+            self._refresh_field(field)
+        self._followdestination_of()
+        self._refreshing = False
+        self.w.np_ok.value = not any(f.error.value for f in self._fields if f.flag.value)
+
+    def _refresh_field(self, field: Field) -> None:
+        q, answers = field.q, self._answers()
+        field.flag.value = visible(q, answers)
+        new = _initial(q, answers)
+        if field.value() == self._seen.get(q.name):
+            field.show(new)
+        self._seen[q.name] = new
+        field.error.value = error_of(q, self._answers())
+        field.has_error.value = bool(field.error.value)
+
+    def _followdestination_of(self) -> None:
+        fresh = self._defaultdestination_of()
+        if self.w.np_dest.value in ("", self._dest_seen):
+            self.w.np_dest.value = fresh
+        self._dest_seen = fresh
+
+    def create(self) -> None:
+        template, w = self._template, self.w
+        if template is None or not w.np_ok.value:
+            return
+        try:
+            dest = destination_of(w.np_dest.value)
+        except NewProjectError as error:
+            w.np_message.value = str(error)
+            return
+        answers = changed_answers(
+            [f.q for f in self._fields if f.flag.value], self._answers(), self._seen, template.preset
+        )
+        self._generate(template, dest, answers, unsafe=self._trusts(template))
+
+    def _generate(self, template: Template, dest: pathlib.Path, answers: dict, *, unsafe: bool) -> None:
+        self.w.np_ok.value = False
+        self.w.np_message.value = "Generating…"
+        self.w.status.value = "Generating…"
+        future = self._worker.submit(generate, template, dest, answers, unsafe=unsafe, version=_version())
+        future.add_done_callback(
+            lambda done: self.w._post(lambda: self._generated(done, template, dest, answers))
+        )
+
+    def _generated(self, done, template: Template, dest: pathlib.Path, answers: dict) -> None:
+        w = self.w
+        try:
+            made = done.result()
+        except NeedsTrust:
+            self._pending = (template, dest, answers)
+            w.np_trust_text.value = trust_question(template.source)
+            w.np_form_popup.open = False
+            w.np_trust_popup.open = True
+            w.status.value = ""
+        except NewProjectError as error:
+            w.np_message.value = str(error)
+            w.np_ok.value = True
+            w.status.value = ""
+        except Exception as error:
+            w.np_message.value = f"Could not generate: {error}"
+            w.np_ok.value = True
+            w.status.value = ""
+        else:
+            self._opened(template, made)
+
+    def _opened(self, template: Template, made) -> None:
+        self.store.set_last_parent(made.folder.parent)
+        if not template.shipped:
+            self.store.remember(template.source)
+        self.launch(made.folder)
+        self.w.np_form_popup.open = False
+        self.w.status.value = " ".join(
+            part for part in (f"Opened {made.folder} in a new window", made.note) if part
+        )
+
+    def _trusted(self) -> None:
+        self.w.np_trust_popup.open = False
+        if self._pending is None:
+            return
+        template, dest, answers = self._pending
+        self._pending = None
+        self.store.trust(template.source)
+        self._generate(template, dest, answers, unsafe=True)
