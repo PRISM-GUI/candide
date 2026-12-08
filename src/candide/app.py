@@ -1575,7 +1575,7 @@ class _Window(prism.Model):
             "Undo": lambda: self._step_history("undo"),
             "Redo": lambda: self._step_history("redo"),
             "Find": lambda: self._find("open_find"),
-            "Replace": lambda: self._find("open_find", True),
+            "Replace": lambda: self._find("open_find", replace=True),
             "Find Next": lambda: self._find("find_step", 1),
             "Find Previous": lambda: self._find("find_step", -1),
             "Format Document": self._format_document,
@@ -1584,10 +1584,10 @@ class _Window(prism.Model):
         if action is not None:
             action()
 
-    def _find(self, method: str, *args) -> None:
+    def _find(self, method: str, *args, **keywords) -> None:
         document = self._documents.get(self._path) if self._path else None
         if document is not None:
-            getattr(document, method)(*args)
+            getattr(document, method)(*args, **keywords)
 
     def _step_history(self, step: str) -> None:
         document = self._documents.get(self._path) if self._path else None
