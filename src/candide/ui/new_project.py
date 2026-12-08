@@ -19,6 +19,7 @@ from candide.core.copier_form import (
     default_of,
     error_of,
     load_questions,
+    questions_file,
     visible,
 )
 from candide.core.new_project import (
@@ -27,6 +28,7 @@ from candide.core.new_project import (
     destination as destination_of,
     fetch_questions,
     generate,
+    local_folder,
 )
 from candide.core.templates import Template, TemplateStore, all_templates
 from candide.core.trust import Trust
@@ -57,11 +59,6 @@ def _version() -> str | None:
 def _start_folder(store: TemplateStore) -> pathlib.Path:
     parent = store.last_parent()
     return parent if parent is not None and parent.is_absolute() and parent.is_dir() else pathlib.Path.home()
-
-
-def _local_folder(source: str) -> pathlib.Path | None:
-    folder = pathlib.Path(source).expanduser()
-    return folder if folder.is_dir() else None
 
 
 def _truthy(value: object) -> bool:
@@ -248,9 +245,9 @@ class NewProjectSide:
 
     def choose(self, template: Template) -> None:
         self._token += 1
-        folder = _local_folder(template.source)
+        folder = local_folder(template.source)
         if folder is not None:
-            self._open_form(template, load_questions(folder / "copier.yml", template.preset))
+            self._open_form(template, load_questions(questions_file(folder), template.preset))
             return
         token = self._token
         self._list_message("Reading the template…")
@@ -380,20 +377,31 @@ class NewProjectSide:
         except Exception as error:
             w.np_message.value = str(error) if isinstance(error, NewProjectError) else f"Could not generate: {error}"
             self.refresh()
+            w.np_form_popup.open = True  # closed by the trust question: the message lives in the form
             w.status.value = ""
         else:
             self._opened(template, made)
 
     def _finished_elsewhere(self, done, template: Template) -> None:
-        """The user moved on to another form: a result for the old one touches none of it."""
-        if done.exception() is None:
-            self.w.status.value = f"Created {done.result().folder}"
+        """The user moved on to another form: the project is still made and opened, as asked, but
+        a result for the old form touches none of the new one."""
+        try:
+            made = done.result()
+        except NeedsTrust:
+            self.w.status.value = f"{template.source} is not trusted: make a project from it in File > New Project… once"
+        except Exception as error:
+            self.w.status.value = str(error) if isinstance(error, NewProjectError) else f"Could not generate: {error}"
+        else:
+            self._launch(template, made)
 
     def _opened(self, template: Template, made) -> None:
+        self.w.np_form_popup.open = False
+        self._launch(template, made)
+
+    def _launch(self, template: Template, made) -> None:
         self.store.set_last_parent(made.folder.parent)
         if not template.shipped:
             self.store.remember(template.source)
-        self.w.np_form_popup.open = False
         try:
             self.launch(made.folder, trust=self._trusts(template))
         except OSError as error:

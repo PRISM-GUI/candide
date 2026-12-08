@@ -278,24 +278,81 @@ def test_a_second_create_while_generating_does_nothing_and_editing_does_not_reen
     assert len(calls) == 1
 
 
-def test_a_result_for_an_older_form_leaves_the_newer_form_alone(window, tmp_path, monkeypatch):
+def _stale_result(window, tmp_path, monkeypatch, outcome):
     gate = threading.Event()
 
     def slow(template, dest, answers, **kw):
         gate.wait(10)
-        return Generated(dest)
+        return outcome(template, dest)
 
     monkeypatch.setattr(module, "generate", slow)
+    return gate
+
+
+def _start_then_open_another_form(app, window, tmp_path, gate):
+    window._new_project.choose(_fake_template(tmp_path))
+    window.np_dest.value = str(tmp_path / "out")
+    window.np_create.value += 1
+    app.wait_until(lambda: not window.np_idle.value, 5)
+    window._menu_chosen("New Project…")
+    window._new_project.choose(_fake_template(tmp_path, "other"))
+    gate.set()
+
+
+def test_a_result_for_an_older_form_leaves_the_newer_form_alone_but_still_launches(window, tmp_path, monkeypatch):
+    gate = _stale_result(window, tmp_path, monkeypatch, lambda t, d: Generated(d))
+    with prism.headless(window, timeout=10) as app:
+        _start_then_open_another_form(app, window, tmp_path, gate)
+        app.wait_until(lambda: window.status.value.startswith("Opened"), 10)
+        assert window.np_form_popup.open and window._new_project.launched == [tmp_path / "out"]
+    assert window._new_project.store.recent()[0].source == str(tmp_path / "fake")
+
+
+def test_a_stale_error_is_said_in_the_status_line(window, tmp_path, monkeypatch):
+    def fail(template, dest):
+        raise NewProjectError("disk full")
+
+    gate = _stale_result(window, tmp_path, monkeypatch, fail)
+    with prism.headless(window, timeout=10) as app:
+        _start_then_open_another_form(app, window, tmp_path, gate)
+        app.wait_until(lambda: "disk full" in window.status.value, 10)
+        assert window._new_project.launched == []
+
+
+def test_a_stale_needs_trust_is_said_in_the_status_line(window, tmp_path, monkeypatch):
+    def refuse(template, dest):
+        raise NeedsTrust(template.source)
+
+    gate = _stale_result(window, tmp_path, monkeypatch, refuse)
+    with prism.headless(window, timeout=10) as app:
+        _start_then_open_another_form(app, window, tmp_path, gate)
+        app.wait_until(lambda: "not trusted" in window.status.value, 10)
+        assert window._new_project.launched == []
+
+
+def test_a_failure_after_trust_reopens_the_form_with_the_error(window, tmp_path, monkeypatch):
+    def generate(template, dest, answers, *, unsafe=False, version=None):
+        if not unsafe:
+            raise NeedsTrust(template.source)
+        raise NewProjectError("task failed")
+
+    monkeypatch.setattr(module, "generate", generate)
     with prism.headless(window, timeout=10) as app:
         window._new_project.choose(_fake_template(tmp_path))
         window.np_dest.value = str(tmp_path / "out")
         window.np_create.value += 1
-        app.wait_until(lambda: not window.np_idle.value, 5)
-        window._menu_chosen("New Project…")
-        window._new_project.choose(_fake_template(tmp_path, "other"))
-        gate.set()
-        app.wait_until(lambda: window.status.value.startswith("Created"), 10)
-        assert window.np_form_popup.open and window._new_project.launched == []
+        app.wait_until(lambda: window.np_trust_popup.open, 10)
+        window.np_trust_yes.value += 1
+        app.wait_until(lambda: window.np_message.value == "task failed", 10)
+        assert window.np_form_popup.open
+
+
+def test_a_template_with_copier_yaml_gets_its_form(window, tmp_path):
+    folder = tmp_path / "yamlt"
+    folder.mkdir()
+    (folder / "copier.yaml").write_text("project_name:\n  type: str\n  default: demo\n")
+    window._new_project.choose(Template("Y", str(folder), {}, False, False))
+    assert window.np_notice.value == "" and len(window._new_project._fields) == 1
 
 
 def test_a_launch_failure_is_a_status_not_an_exception(window, tmp_path, monkeypatch):

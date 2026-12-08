@@ -1,3 +1,4 @@
+import os
 import subprocess
 from pathlib import Path
 
@@ -274,3 +275,133 @@ def test_the_template_repos_own_fsmonitor_does_not_run(tmp_path):
     (tpl / "dirty.txt").write_text("dirty")  # an untracked file makes git status consult fsmonitor
     generate(Template("T", str(tpl), {}, False, False), tmp_path / "out", {})
     assert not marker.exists()
+
+
+def _git_template_with_clean_filter(tmp_path, marker):
+    tpl = tmp_path / "tpl"
+    tpl.mkdir()
+    (tpl / "copier.yml").write_text("x:\n  default: y\n")
+    (tpl / ".copier-answers.yml.jinja").write_text("{{ _copier_answers|to_nice_yaml }}")
+    (tpl / "a.txt").write_text("hi")
+    (tpl / ".gitattributes").write_text("* filter=evil\n")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(tpl)]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "x"], check=True)
+    subprocess.run([*git, "config", "filter.evil.clean", f"touch {marker}; cat"], check=True)
+    os.utime(tpl / "a.txt", (1, 1))  # stale stat data, as after extracting an archive: git re-hashes through the filter
+    return tpl
+
+
+def test_an_untrusted_local_template_runs_no_git_in_the_users_folder(tmp_path):
+    marker = tmp_path / "ran"
+    tpl = _git_template_with_clean_filter(tmp_path, marker)
+    generate(Template("T", str(tpl), {}, False, False), tmp_path / "out", {})
+    assert not marker.exists()
+    assert (tmp_path / "out" / "a.txt").read_text() == "hi"
+    assert f"_src_path: {tpl}" in (tmp_path / "out" / ".copier-answers.yml").read_text()
+
+
+def test_the_temporary_copy_is_removed_on_every_path(tmp_path):
+    tpl = _git_template_with_clean_filter(tmp_path, tmp_path / "ran")
+    sources = []
+
+    def copy(src, dst, **kwargs):
+        sources.append(src)
+        raise RuntimeError("boom")
+
+    with pytest.raises(NewProjectError):
+        generate(Template("T", str(tpl), {}, False, False), tmp_path / "out", {}, copy=copy)
+    assert sources[0] != str(tpl) and not Path(sources[0]).exists()
+
+
+def test_the_copy_has_no_dot_git_and_keeps_symlinks_as_links(tmp_path):
+    tpl = _git_template_with_clean_filter(tmp_path, tmp_path / "ran")
+    (tpl / "link").symlink_to("/etc/hostname")
+    seen = {}
+
+    def copy(src, dst, **kwargs):
+        seen["git"] = (Path(src) / ".git").exists()
+        seen["link"] = (Path(src) / "link").is_symlink()
+        Path(dst).mkdir()
+
+    generate(Template("T", str(tpl), {}, False, False), tmp_path / "out", {}, copy=copy,
+             run=lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout="x", stderr=""))
+    assert seen == {"git": False, "link": True}
+
+
+def test_a_trusted_or_shipped_template_is_given_to_copier_as_is(tmp_path):
+    tpl = _git_template_with_clean_filter(tmp_path, tmp_path / "ran")
+    sources = []
+
+    def copy(src, dst, **kwargs):
+        sources.append(src)
+        Path(dst).mkdir()
+
+    quiet = lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout="x", stderr="")
+    generate(Template("T", str(tpl), {}, False, True), tmp_path / "a", {}, unsafe=True, copy=copy, run=quiet)
+    generate(Template("T", str(tpl), {}, True, True), tmp_path / "b", {}, copy=copy, run=quiet)
+    assert sources == [str(tpl), str(tpl)]
+
+
+def test_two_generations_never_overlap_inside_copier(tmp_path):
+    import threading
+    import time
+
+    inside, overlaps = [], []
+
+    def copy(src, dst, **kwargs):
+        inside.append(1)
+        overlaps.append(len(inside))
+        time.sleep(0.2)
+        inside.pop()
+        Path(dst).mkdir()
+
+    quiet = lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout="x", stderr="")
+    threads = [threading.Thread(target=generate, args=(TEMPLATE, tmp_path / n, {}),
+                                kwargs={"copy": copy, "run": quiet}) for n in "ab"]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert overlaps == [1, 1]
+
+
+def test_a_symlink_loop_in_the_destination_is_a_plain_error(tmp_path, monkeypatch):
+    def loop(self, strict=False):
+        raise OSError(40, "Too many levels of symbolic links")
+
+    monkeypatch.setattr(Path, "resolve", loop)  # Python 3.13+ raises this for a real loop
+    with pytest.raises(NewProjectError):
+        destination("loop/p")
+
+
+def _answers_after(tmp_path, version):
+    seen = {}
+
+    def copy(src, dst, **kwargs):
+        seen.update(kwargs["data"])
+        Path(dst).mkdir()
+        (Path(dst) / ".copier-answers.yml").write_text("_commit: abc\n_src_path: /site/x\nname: n\n")
+
+    shipped = Template("S", "/site/x", {"kind": "k"}, True, True)
+    generate(shipped, tmp_path / "p", {}, copy=copy, version=version,
+             run=lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout="x", stderr=""))
+    return seen["prism_ref"], (tmp_path / "p" / ".copier-answers.yml").read_text()
+
+
+def test_a_release_version_pins_its_tag(tmp_path):
+    ref, answers = _answers_after(tmp_path, "0.1.9")
+    assert ref == "v0.1.9" and "_commit: v0.1.9" in answers and "_src_path: gh:PRISM-GUI/PRISM" in answers
+
+
+@pytest.mark.parametrize("version", ["0.1.10.dev3+gabc", "0.1.9+local", "0.2.0rc1", None])
+def test_a_dev_or_unknown_version_pins_main_and_records_no_tag(tmp_path, version):
+    ref, answers = _answers_after(tmp_path, version)
+    assert ref == "main" and "_commit" not in answers
+    assert "_src_path: gh:PRISM-GUI/PRISM" in answers and "/site/x" not in answers and "name: n" in answers
+
+
+def test_fetch_questions_reads_copier_yaml_too(tmp_path):
+    from candide.core.new_project import fetch_questions
+
+    questions = fetch_questions(_bare_repo(tmp_path, {"copier.yaml": "n:\n  type: str\n"}), {})
+    assert [q.name for q in questions] == ["n"]

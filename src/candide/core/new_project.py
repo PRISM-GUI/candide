@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import dataclasses
+import contextlib
 import functools
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 import copier
 import copier.errors
 from plumbum import local
 
-from candide.core.copier_form import Question, load_questions
+from candide.core.copier_form import Question, load_questions, questions_file
 from candide.core.templates import Template
 
 _PRISM_SOURCE = "gh:PRISM-GUI/PRISM"
@@ -27,6 +30,7 @@ _GIT_ENV = {
     "GIT_CONFIG_KEY_1": "core.hooksPath",
     "GIT_CONFIG_VALUE_1": "/dev/null",
 }  # env config beats the config of the template's own repository, which could name programs to run
+_COPY_LOCK = threading.Lock()  # `local.env` changes one environment for the whole process
 _IDENTITY = ["-c", "user.name=Candide", "-c", "user.email=candide@localhost"]
 
 
@@ -49,17 +53,46 @@ def destination(text: str) -> Path:
         raise NewProjectError("Choose a destination folder")
     try:
         return (Path.home() / Path(text.strip()).expanduser()).resolve()
-    except (RuntimeError, ValueError) as error:
+    except (RuntimeError, ValueError, OSError) as error:
         raise NewProjectError(f"Not a usable folder: {text.strip()}") from error
 
 
-def rewrite_answers(dest: Path, version: str) -> None:
+def _release_tag(version: str | None) -> str | None:
+    """`v<version>` for a plain release; None for a dev, local or pre-release version: no such tag."""
+    return f"v{version}" if version and re.fullmatch(r"\d+(\.\d+)*", version) else None
+
+
+def _set_answers(dest: Path, replacements: dict[str, str]) -> None:
     path = dest / ".copier-answers.yml"
-    replacements = {"_src_path": _PRISM_SOURCE, "_commit": f"v{version}"}
-    kept = [line for line in path.read_text().splitlines() if line.split(":")[0] not in replacements]
+    kept = [line for line in path.read_text().splitlines() if line.split(":")[0] not in ("_src_path", "_commit")]
     header = [line for line in kept if line.startswith("#")]
     body = [line for line in kept if not line.startswith("#")]
     path.write_text("\n".join([*header, *(f"{k}: {v}" for k, v in replacements.items()), *body]) + "\n")
+
+
+def rewrite_answers(dest: Path, version: str | None) -> None:
+    tag = _release_tag(version)
+    _set_answers(dest, {"_src_path": _PRISM_SOURCE, **({"_commit": tag} if tag else {})})
+
+
+def local_folder(source: str) -> Path | None:
+    folder = Path(source).expanduser()
+    return folder if folder.is_dir() else None
+
+
+@contextlib.contextmanager
+def _without_dot_git(folder: Path):
+    """Copier runs git inside a template that is a repository, and git runs what that repository's
+    config says (clean filters...): an untrusted template is given to Copier as a plain copy."""
+    with tempfile.TemporaryDirectory(prefix="candide-template-") as parent:
+        copy = Path(parent) / "template"
+        shutil.copytree(folder, copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        yield copy
+
+
+def _source_for(template: Template, unsafe: bool, stack: contextlib.ExitStack) -> str:
+    folder = None if template.shipped or unsafe else local_folder(template.source)
+    return template.source if folder is None else str(stack.enter_context(_without_dot_git(folder)))
 
 
 def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = False,
@@ -68,12 +101,13 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
         raise NewProjectError(f"{dest} already exists and is not empty.")
     existed = dest.exists()
     try:
-        with local.env(**_GIT_ENV):  # Copier starts its git through plumbum's `local`, not os.environ
-            copy(template.source, str(dest), data=answers | template.preset | _pin(template, version),
-                 defaults=True, unsafe=unsafe, quiet=True)
+        with contextlib.ExitStack() as stack:
+            source = _source_for(template, unsafe, stack)
+            with _COPY_LOCK, local.env(**_GIT_ENV):  # Copier starts its git through plumbum's `local`, not os.environ
+                copy(source, str(dest), data=answers | template.preset | _pin(template, version),
+                     defaults=True, unsafe=unsafe, quiet=True)
         _refuse_dot_git(dest)
-        if template.shipped and version:
-            rewrite_answers(dest, version)
+        _record_source(dest, template, version)
     except copier.errors.UnsafeTemplateError as error:
         _clean(dest, existed)
         raise NeedsTrust(template.source) from error
@@ -86,6 +120,16 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
     return Generated(dest, _first_commit(dest, template.title, run))
 
 
+def _record_source(dest: Path, template: Template, version: str | None) -> None:
+    """The answers file names the template the user chose, not a wheel's site-packages or a temporary copy."""
+    if not (dest / ".copier-answers.yml").is_file():
+        return
+    if template.shipped:
+        rewrite_answers(dest, version)
+    elif folder := local_folder(template.source):
+        _set_answers(dest, {"_src_path": str(folder)})
+
+
 def _refuse_dot_git(dest: Path) -> None:
     """A .git made by a template could carry hooks or config that our git calls would run untrusted."""
     if os.path.lexists(dest / ".git"):
@@ -93,7 +137,7 @@ def _refuse_dot_git(dest: Path) -> None:
 
 
 def _pin(template: Template, version: str | None) -> dict:
-    return {"prism_ref": f"v{version}"} if template.shipped and version else {}
+    return {"prism_ref": _release_tag(version) or "main"} if template.shipped else {}
 
 
 def _clean(dest: Path, existed: bool) -> None:
@@ -152,4 +196,4 @@ def fetch_questions(source: str, preset: dict, run=subprocess.run) -> list[Quest
         except subprocess.CalledProcessError as error:
             last = (error.stderr or "").strip().splitlines()[-1:] or ["git clone failed"]
             raise NewProjectError(f"Could not read {source}: {last[0]}") from error
-        return load_questions(Path(folder) / "copier.yml", preset)
+        return load_questions(questions_file(Path(folder)), preset)

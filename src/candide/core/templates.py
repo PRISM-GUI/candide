@@ -26,11 +26,14 @@ class Template:
 
 
 def shipped_templates() -> list[Template]:
-    """Empty when this prism-gui is too old to ship templates."""
+    """Empty when this prism-gui is too old to ship templates, or its install lacks them."""
     project_template_dir = getattr(prism, "project_template_dir", None)
     if project_template_dir is None:
         return []
-    source = str(project_template_dir())
+    try:
+        source = str(project_template_dir())
+    except OSError:
+        return []
     return [Template(title, source, {"kind": kind}, True, True) for title, kind in _SHIPPED]
 
 

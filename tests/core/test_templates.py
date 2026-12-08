@@ -81,3 +81,11 @@ def test_all_templates_lists_shipped_first(monkeypatch, tmp_path):
     store.remember("gh:a/b")
     titles = [t.title for t in all_templates(store)]
     assert titles == ["PRISM C++ app", "PRISM Python app", "gh:a/b"]
+
+
+def test_a_broken_install_without_the_template_folder_ships_none(monkeypatch):
+    def missing():
+        raise FileNotFoundError("templates")
+
+    monkeypatch.setattr(prism, "project_template_dir", missing, raising=False)
+    assert shipped_templates() == []
