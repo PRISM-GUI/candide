@@ -1,0 +1,121 @@
+import prism
+
+from candide.core.copier_form import (
+    Question, changed_answers, default_of, error_of, load_questions, render, visible,
+)
+
+
+def _load(tmp_path, text, preset=None):
+    path = tmp_path / "copier.yml"
+    path.write_text(text)
+    return load_questions(path, preset or {})
+
+
+def _one(tmp_path, body):
+    (q,) = _load(tmp_path, "q:\n" + "".join(f"  {line}\n" for line in body.splitlines()))
+    return q
+
+
+def test_str_int_float_path_are_text(tmp_path):
+    for t in ("str", "int", "float", "path"):
+        assert _one(tmp_path, f"type: {t}").kind == "text"
+
+
+def test_bool_is_a_checkbox(tmp_path):
+    assert _one(tmp_path, "type: bool\ndefault: true").kind == "bool"
+
+
+def test_choices_dict_and_list(tmp_path):
+    q = _one(tmp_path, "type: str\nchoices:\n  A app: a\n  B app: b")
+    assert (q.kind, q.choices) == ("choice", (("A app", "a"), ("B app", "b")))
+    q = _one(tmp_path, "type: str\nchoices: [x, y]")
+    assert q.choices == (("x", "x"), ("y", "y"))
+
+
+def test_multiselect_is_multi_and_keeps_its_list_default(tmp_path):
+    q = _one(tmp_path, "type: str\nmultiselect: true\nchoices: [x, y]\ndefault: [x]")
+    assert (q.kind, q.default) == ("multi", ["x"])
+
+
+def test_secret(tmp_path):
+    assert _one(tmp_path, "type: str\nsecret: true").kind == "secret"
+
+
+def test_label_is_help_else_name(tmp_path):
+    assert _one(tmp_path, "type: str\nhelp: Pick one").label == "Pick one"
+    assert _one(tmp_path, "type: str").label == "q"
+
+
+def test_skipped_questions(tmp_path):
+    qs = _load(tmp_path, """
+_subdirectory: x
+a: {type: str, when: false}
+b: {type: yaml}
+c: {type: str, default: {k: v}}
+d: {type: str}
+e: {type: str}
+""", preset={"e": "v"})
+    assert [q.name for q in qs] == ["d"]
+
+
+def test_include_file_does_not_load(tmp_path):
+    assert _load(tmp_path, "!include other.yml\n") is None
+
+
+def test_when_and_visible(tmp_path):
+    qs = _load(tmp_path, """
+kind: {type: str, default: a}
+t: {type: str, when: "{{ kind == 'a' }}"}
+""")
+    t = qs[1]
+    assert visible(t, {"kind": "a"}) and not visible(t, {"kind": "b"})
+
+
+def test_prism_template_with_preset_hides_targets():
+    path = prism.project_template_dir() / "copier.yml"
+    qs = load_questions(path, {"kind": "python_app"})
+    names = [q.name for q in qs]
+    assert "kind" not in names and "prism_ref" not in names
+    targets = next(q for q in qs if q.name == "targets")
+    assert not visible(targets, {"kind": "python_app"})
+    assert visible(targets, {"kind": "cpp_app"})
+
+
+def test_slug_follows_name():
+    path = prism.project_template_dir() / "copier.yml"
+    slug = next(q for q in load_questions(path, {}) if q.name == "project_slug")
+    assert default_of(slug, {"project_name": "My App"}) == "my_app"
+
+
+def test_unknown_filter_gives_none(tmp_path):
+    q = _one(tmp_path, "type: str\ndefault: '{{ x | nosuchfilter }}'")
+    assert default_of(q, {"x": 1}) is None
+
+
+def test_default_may_reference_a_later_question(tmp_path):
+    q = _one(tmp_path, "type: str\ndefault: '{{ later }}'")
+    assert default_of(q, {}) is None
+
+
+def test_sandbox_escape_is_none():
+    assert render("{{ ''.__class__.__mro__ }}", {}) is None
+    assert render("{{ x.__class__ }}", {"x": 1}) is None
+
+
+def test_render_passes_non_strings_through():
+    assert render(True, {}) is True
+    assert render("{{ a }}-b", {"a": "x"}) == "x-b"
+
+
+def test_error_of(tmp_path):
+    q = _one(tmp_path, "type: str\nvalidator: '{% if not q %}Required.{% endif %} '")
+    assert error_of(q, {"q": ""}) == "Required."
+    assert error_of(q, {"q": "x"}) == ""
+    bad = Question("q", "q", "text", (), "", True, "{{ 1 | nosuch }}")
+    assert error_of(bad, {}) == ""
+
+
+def test_changed_answers_drops_untouched_and_keeps_preset(tmp_path):
+    qs = _load(tmp_path, "a: {type: str, default: x}\nb: {type: str, default: y}\n")
+    got = changed_answers(qs, {"a": "x", "b": "z"}, {"a": "x", "b": "y"}, {"kind": "k"})
+    assert got == {"b": "z", "kind": "k"}
