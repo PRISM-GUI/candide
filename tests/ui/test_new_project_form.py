@@ -40,17 +40,27 @@ class QuestionForm(prism.Model):
         self.popup.open = True
 
 
-def test_the_popup_form_is_rebuilt_with_the_questions_of_each_opening():
+def _typed_into_nth_field(app, number):
+    """The open popup focuses its first field; each Tab moves on, and wraps after the last.
+    So the running app's own focus order decides which field gets the text: with only two
+    rows built, the second Tab would wrap back to the first."""
+    app.press_keys(["Tab"] * (number - 1))
+    app.type_text("x")
+
+
+def test_the_reopened_popup_lays_out_the_new_row():
     form = QuestionForm()
     with prism.headless(form) as app:
         form.ask(["name", "author"])
         app.wait_until(lambda: form.builds >= 1, 5)
         form.popup.open = False
+        app.wait_until(lambda: not form.popup.open, 5)
         built = form.builds
         form.ask(["name", "author", "license"])
         app.wait_until(lambda: form.builds > built, 5)
-        assert _text_field(form, "answer_license").value == ""
-    assert form.questions == ["name", "author", "license"]
+        _typed_into_nth_field(app, 3)
+        app.wait_until(lambda: _text_field(form, "answer_license").value == "x", 5)
+    assert _text_field(form, "answer_name").value == ""
 
 
 def test_the_labels_shown_are_those_of_the_current_questions():
