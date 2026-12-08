@@ -2371,6 +2371,8 @@ class _Window(prism.Model):
             del self._documents[key]
         gone = self._open_paths - names
         self._open_paths = names
+        for path in gone & self._documents.keys():
+            self._documents[path].close_find()
         kept = gone & self._modified
         for path in gone - kept:
             self.core.documents.close(path)

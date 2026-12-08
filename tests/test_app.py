@@ -774,6 +774,27 @@ def test_reopening_a_closed_file_reloads_it_from_disk(tmp_path):
         window.close()
 
 
+def test_a_closed_file_reopens_without_its_find_bar(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            document = window._documents["a.py"]
+            document.open_find("x")
+            app.wait_until(lambda: document.selection == ((0, 0), (0, 1)), 5)
+            window.open_files.erase(0)
+            app.wait_until(lambda: window.current_path is None, 5)
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            prism._inject_input([], "z")  # an open bar would take the letter as its query
+            app.wait_until(lambda: document.text == "z = 1\n", 5)
+    finally:
+        window.close()
+
+
 def test_save_writes_only_the_selected_file(tmp_path):
     a = tmp_path / "a.py"
     b = tmp_path / "b.py"
