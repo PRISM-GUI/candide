@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,6 +14,7 @@ import copier.errors
 from candide.core.templates import Template
 
 _PRISM_SOURCE = "gh:PRISM-GUI/PRISM"
+_GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 _IDENTITY = ["-c", "user.name=Candide", "-c", "user.email=candide@localhost"]
 
 
@@ -44,16 +47,26 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
     try:
         copy(template.source, str(dest), data=answers | template.preset | _pin(template, version),
              defaults=True, unsafe=unsafe, quiet=True)
+        _refuse_dot_git(dest)
         if template.shipped and version:
             rewrite_answers(dest, version)
     except copier.errors.UnsafeTemplateError as error:
         _clean(dest, existed)
         raise NeedsTrust(template.source) from error
+    except NewProjectError:
+        _clean(dest, existed)
+        raise
     except Exception as error:
         _clean(dest, existed)
         raise NewProjectError(f"Could not generate from {template.source}: {error}") from error
     _first_commit(dest, template.title, run)
     return dest
+
+
+def _refuse_dot_git(dest: Path) -> None:
+    """A .git made by a template could carry hooks or config that our git calls would run untrusted."""
+    if os.path.lexists(dest / ".git"):
+        raise NewProjectError("The template created a .git folder; refused.")
 
 
 def _pin(template: Template, version: str | None) -> dict:
@@ -69,7 +82,8 @@ def _clean(dest: Path, existed: bool) -> None:
 
 
 def _first_commit(dest: Path, title: str, run) -> None:
-    git = ["git", "-C", str(dest)]
+    git = ["git", *_GIT_SAFE, "-C", str(dest)]
+    run = functools.partial(run, env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"})
     try:
         run([*git, "init", "-b", "main"], check=True, capture_output=True)
         run([*git, "add", "--", "."], check=True, capture_output=True)
@@ -80,5 +94,5 @@ def _first_commit(dest: Path, title: str, run) -> None:
 
 
 def _has_identity(dest: Path, run) -> bool:
-    result = run(["git", "-C", str(dest), "config", "user.email"], capture_output=True, text=True)
+    result = run(["git", *_GIT_SAFE, "-C", str(dest), "config", "user.email"], capture_output=True, text=True)
     return bool(result.stdout.strip())

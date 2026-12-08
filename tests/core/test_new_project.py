@@ -115,3 +115,38 @@ def test_first_commit_passes_identity_only_when_none_configured(tmp_path):
     generate(TEMPLATE, tmp_path / "b", {}, copy=copy, run=run)
     commit = next(c for c in cmds if "commit" in c)
     assert not any("user.email" in part for part in commit)
+
+
+def test_template_creating_dot_git_is_refused(tmp_path):
+    marker = tmp_path / "marker"
+    def copy(src, dst, **kwargs):
+        hook = Path(dst) / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(parents=True)
+        hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        hook.chmod(0o755)
+    dest = tmp_path / "p"
+    with pytest.raises(NewProjectError, match=r"\.git"):
+        generate(TEMPLATE, dest, {}, copy=copy)
+    assert not marker.exists() and not dest.exists()
+
+
+def test_template_creating_dot_git_symlink_is_refused(tmp_path):
+    def copy(src, dst, **kwargs):
+        Path(dst).mkdir()
+        (Path(dst) / ".git").symlink_to(tmp_path / "nowhere")
+    with pytest.raises(NewProjectError):
+        generate(TEMPLATE, tmp_path / "p", {}, copy=copy)
+
+
+def test_every_git_call_disables_hooks_fsmonitor_and_system_config(tmp_path):
+    def copy(src, dst, **kwargs):
+        Path(dst).mkdir()
+    calls = []
+    def run(cmd, **k):
+        calls.append((cmd, k))
+        return subprocess.CompletedProcess(cmd, 0, stdout="me@x.org", stderr="")
+    generate(TEMPLATE, tmp_path / "p", {}, copy=copy, run=run)
+    assert len(calls) >= 4
+    for cmd, kwargs in calls:
+        assert "core.hooksPath=/dev/null" in cmd and "core.fsmonitor=false" in cmd
+        assert kwargs["env"]["GIT_CONFIG_NOSYSTEM"] == "1"
