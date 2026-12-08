@@ -320,7 +320,7 @@ class DebugSession:
     def _announce(self, text: str) -> None:
         """In the output, where a later status cannot cover it, and in the status line (after
         "Running" when the session is still starting)."""
-        self._on_output([f"debug adapter: {text}"])
+        self._deliver([f"debug adapter: {text}"])
         if self._state.status == "starting":
             self._held_notes.append(text)
         else:
@@ -402,17 +402,23 @@ class DebugSession:
             self._program_ended = True
             self._submit(self._finish)
 
+    def _deliver(self, lines: list[str]) -> None:
+        """One delivery at a time, so that lines reach the owner in the order they were made.
+        The owner's callback only writes them out: it never calls back into the session."""
+        with self._output_lock:
+            self._on_output(lines)
+
     def _output_chunk(self, text: str) -> None:
         with self._output_lock:
             *whole, self._partial = (self._partial + text).split("\n")
-        if whole:
-            self._on_output([line.removesuffix("\r") for line in whole])
+            if whole:
+                self._on_output([line.removesuffix("\r") for line in whole])
 
     def _flush_output(self) -> None:
         with self._output_lock:
             tail, self._partial = self._partial, ""
-        if tail:
-            self._on_output([tail])
+            if tail:
+                self._on_output([tail])
 
     def _adapter_closed(self) -> None:
         if self._ended.is_set():
@@ -513,7 +519,7 @@ class DebugSession:
         self._client.close()
         self._flush_output()
         tail = self._client.stderr_tail()
-        self._on_output([f"debug adapter: {line}" for line in tail])  # the owner drops it once ended
+        self._deliver([f"debug adapter: {line}" for line in tail])  # the owner drops it once ended
         if not self._begin_end():
             return
         detail = ("" if code is None else f" (code {code})") + (f": {tail[-1]}" if tail else "")

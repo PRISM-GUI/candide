@@ -17,6 +17,9 @@ REDOWNLOAD_QUESTION = (
 )
 
 
+OUTPUT_ROWS = 6
+
+
 def _nothing() -> None:
     pass
 
@@ -56,6 +59,7 @@ class WrapsSide:
                 vb.hstack(w.wraps_restore, w.wraps_redownload),
                 vb.hstack(w.wraps_query, w.wraps_add),
                 vb.tree(w.wraps_rows, detail=False, filter=True),
+                vb.log_view(w.wraps_lines, rows=OUTPUT_ROWS),
             )
         )
 

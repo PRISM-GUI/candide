@@ -3211,6 +3211,35 @@ def test_clicking_a_console_link_opens_the_file_at_the_line(tmp_path):
         window.close()
 
 
+def test_a_wrap_command_shows_in_the_wraps_log_and_not_in_the_build_log(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            build = window.core.output.start("meson compile")
+            wrap = window.core.output.start("meson wrap status", channel="wraps")
+            window.core.output.write(wrap, ["wrap noise"])
+            window.core.output.write(build, ["compiling"])
+            window.core.output.finish(wrap, "wrap done", "muted")
+            app.wait_until(lambda: "wrap done" in window.wraps_lines.text, 5)
+            assert window.wraps_lines.text.splitlines() == ["$ meson wrap status", "wrap noise", "wrap done"]
+            assert window.build_lines.text.splitlines() == ["$ meson compile", "compiling"]
+    finally:
+        window.close()
+
+
+def test_a_colour_left_open_by_a_cell_does_not_colour_the_next_cell_echo(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._console_log.write(["\x1b[31mred left open"])
+            _console_run(app, window, "1")
+            app.wait_until(lambda: len(window.console_lines.text.splitlines()) >= 3, 20)
+            assert window.console_lines.text.splitlines()[1] == ">>> 1"
+            assert [s for s in window.console_lines.spans(1) if s[2].startswith("ansi_")] == []
+    finally:
+        window.close()
+
+
 def test_a_wrap_command_does_not_hide_the_rest_of_a_build(tmp_path):
     window = _window_with_files(tmp_path, ["hello.c"])
     try:

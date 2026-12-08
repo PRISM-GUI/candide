@@ -89,6 +89,11 @@ class ConsoleLog:
         with self._lock:
             self._document.clear()
 
+    def reset_colour(self) -> None:
+        """Forgets a colour a line left open: what is written next starts uncoloured."""
+        with self._lock:
+            self._decoder = prism.AnsiDecoder()
+
     def _start(self, event: OutputEvent) -> None:
         self._run = event.run
         self._decoder = prism.AnsiDecoder()

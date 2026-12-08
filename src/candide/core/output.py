@@ -1,8 +1,8 @@
 """What tools print while they run (a build, the tests), for whoever shows it."""
 
 import itertools
-import pathlib
 import logging
+import pathlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal

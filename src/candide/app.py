@@ -313,6 +313,7 @@ class _Window(prism.Model):
         self._git = GitSide(self, core.workspace.root)
         self._wraps = WrapsSide(self)
         self._build_log = self._console_log_for(self.build_lines, self._build_bases)
+        self._wraps_log = self._console_log_for(self.wraps_lines, self._build_bases)
         self._run_cwd: pathlib.Path | None = None
         self._run_log = self._console_log_for(self.run_lines, self._run_bases)
         self._console_log = self._console_log_for(self.console_lines, self._kernel_bases)
@@ -392,7 +393,7 @@ class _Window(prism.Model):
         self.debug_menu.on_choice(self._debug_chosen)
         self.meson_targets_menu.on_open(self._targets_menu_items)
         self.meson_targets_menu.on_choice(self._targets_menu_choice)
-        for document in (self.build_lines, self.run_lines, self.console_lines, self.debug_console_lines):
+        for document in (self.build_lines, self.wraps_lines, self.run_lines, self.console_lines, self.debug_console_lines):
             document.set_link_click(self._open_link)
         self._setup_buildtype = _BUILDTYPES[0]
         self.setup_buildtype.observe(self._setup_buildtype_changed)
@@ -1979,14 +1980,14 @@ class _Window(prism.Model):
         self.quick_open.open = True
 
     def _output_arrived(self, event) -> None:
-        if event.channel == WRAPS_CHANNEL:
-            return
         if event.channel == RUN_CHANNEL and event.kind == "start":
             self._run_cwd = event.cwd
-        log = self._run_log if event.channel == RUN_CHANNEL else self._build_log
-        log.apply(event)
-        if event.kind != "lines":
+        self._log_of_channel(event.channel).apply(event)
+        if event.kind != "lines" and event.channel != WRAPS_CHANNEL:
             self._post(lambda: self._reveal_output(event))
+
+    def _log_of_channel(self, channel: str) -> ConsoleLog:
+        return {RUN_CHANNEL: self._run_log, WRAPS_CHANNEL: self._wraps_log}.get(channel, self._build_log)
 
     def _reveal_output(self, event) -> None:
         if event.kind == "start":
@@ -2093,6 +2094,7 @@ class _Window(prism.Model):
             return
         self._history.add(code)
         self.console_input.value = ""
+        self._console_log.reset_colour()
         self._console_log.write_rows(code_lines(code))
         self._console_runner.submit(self._console_execute, code).add_done_callback(
             lambda future: self._post(lambda: self._console_done(future))
@@ -2637,6 +2639,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_console_input = prism.text_field("", placeholder="Evaluate in the selected frame")
         debug_paused = prism.field(False)
         build_lines = prism.document()
+        wraps_lines = prism.document()
         run_lines = prism.document()
         meson_targets_menu = prism.context_menu([])
         meson_folder = prism.label("")

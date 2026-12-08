@@ -2,6 +2,7 @@ import json
 import os
 import pathlib
 import sys
+import threading
 import time
 
 import pytest
@@ -1095,3 +1096,29 @@ def test_a_list_env_of_a_launch_file_is_left_alone():
 
     assert _launch_request({"env": ["K=V"]})[1]["env"] == ["K=V"]
     assert _launch_request({"env": [{"name": "K", "value": "V"}]})[1]["env"] == [{"name": "K", "value": "V"}]
+
+
+def test_output_is_delivered_in_order_across_threads(tmp_path):
+    delivered, gate, first_in = [], threading.Event(), threading.Event()
+
+    def on_output(lines):
+        if not first_in.is_set():
+            first_in.set()
+            gate.wait(5)
+        delivered.extend(lines)
+
+    session = DebugSession(
+        FAKE, tmp_path, None, {"request": "launch", "type": "python", "program": "a.py"},
+        Breakpoints(), tmp_path, lambda state: None, on_output,
+    )
+    reader = threading.Thread(target=session._event, args=("output", {"category": "stdout", "output": "a\n"}))
+    reader.start()
+    first_in.wait(5)
+    flusher = threading.Thread(target=session._announce, args=("b",))
+    flusher.start()
+    flusher.join(0.3)
+    assert delivered == []  # the second line waits for the first one's delivery to end
+    gate.set()
+    reader.join(5)
+    flusher.join(5)
+    assert delivered == ["a", "debug adapter: b"]
