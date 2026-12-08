@@ -5,6 +5,14 @@ import prism
 LIMIT = 50
 
 
+def _name(path: str) -> str:
+    return path.rpartition("/")[2]
+
+
+def _ranked(files: list[str], needle: str, key=None) -> list[str]:
+    return [path for path, _ in prism.fuzzy_rank(files, needle, key=key)]
+
+
 def rank(
     files: list[str], query: str, recent: list[str] = (), limit: int = LIMIT
 ) -> list[str]:
@@ -15,7 +23,10 @@ def rank(
         opened = [path for path in recent if path in known]
         rest = sorted(known.difference(opened))
         return (opened + rest)[:limit]
-    return [path for path, _ in prism.fuzzy_rank(files, needle, limit)]
+    by_length = sorted(files, key=lambda path: (len(path), path))
+    named = _ranked(by_length, needle, key=_name)
+    rest = _ranked(sorted(set(files).difference(named)), needle)
+    return (named + rest)[:limit]
 
 
 _STEPS = {"Up": -1, "Down": 1, "PageUp": -10, "PageDown": 10}

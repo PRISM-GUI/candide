@@ -9,9 +9,9 @@ def test_characters_must_appear_in_order_ignoring_case():
 
 
 def test_a_match_in_the_file_name_beats_one_only_in_folders():
-    files = ["c/o/r/e/other.py", "x/core.py"]
+    files = ["core/other.py", "x/core.py"]
 
-    assert rank(files, "core") == ["x/core.py", "c/o/r/e/other.py"]
+    assert rank(files, "core") == ["x/core.py", "core/other.py"]
 
 
 def test_shorter_paths_win_ties():
