@@ -2,7 +2,9 @@
 
 Defaults, conditions and validators are Jinja over the other answers, rendered in a sandbox.
 Whatever fails to render is None: the form leaves the field empty and does not pass it on, Copier
-computes it."""
+computes it.
+
+Callers put the preset (e.g. `kind`) into the answers they pass: rendering sees only those."""
 
 from __future__ import annotations
 
@@ -16,7 +18,32 @@ from jinja2.sandbox import SandboxedEnvironment
 
 _TEXT_TYPES = {"str", "int", "float", "path"}
 _FALSE_WORDS = {"", "false", "0", "no", "none"}
-_ENV = SandboxedEnvironment(undefined=StrictUndefined)
+_MAX_BYTES = 256 * 1024
+_MAX_SIZE = 10_000
+
+
+class _BoundedEnvironment(SandboxedEnvironment):
+    """Rendering runs on the UI thread as the user types, so one huge result must not freeze it.
+
+    simplify: nested loops can still be slow. Upgrade: render in a worker with a deadline."""
+
+    MAX_RANGE = 1000
+    intercepted_binops = frozenset({"*", "**"})
+
+    def call_binop(self, context, operator, left, right):
+        if operator == "**" and isinstance(right, int) and abs(right) > 100:
+            raise OverflowError("exponent too large")
+        sized = [v for v in (left, right) if hasattr(v, "__len__")]
+        counts = [v for v in (left, right) if isinstance(v, int)]
+        if sized and counts and len(sized[0]) * abs(counts[0]) > _MAX_SIZE:
+            raise OverflowError("result too large")
+        result = super().call_binop(context, operator, left, right)
+        if hasattr(result, "__len__") and len(result) > _MAX_SIZE:
+            raise OverflowError("result too large")
+        return result
+
+
+_ENV = _BoundedEnvironment(undefined=StrictUndefined)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -78,10 +105,18 @@ def _question(name: str, spec: dict) -> Question | None:
     )
 
 
+def _read_bounded(path: pathlib.Path) -> str:
+    with path.open("rb") as f:
+        raw = f.read(_MAX_BYTES + 1)
+    if len(raw) > _MAX_BYTES:
+        raise ValueError("copier.yml too large")
+    return raw.decode("utf-8")
+
+
 def load_questions(copier_yml: pathlib.Path, preset: dict) -> list[Question] | None:
     try:
-        data = yaml.safe_load(copier_yml.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
+        data = yaml.safe_load(_read_bounded(copier_yml))
+    except (OSError, ValueError, yaml.YAMLError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -112,12 +147,20 @@ def error_of(q: Question, answers: dict) -> str:
     return message.strip() if isinstance(message, str) else ""
 
 
+def _shown(value: object) -> object:
+    if value is None:
+        return ""
+    return value if isinstance(value, list) else str(value)
+
+
 def changed_answers(
     questions: list[Question], answers: dict, defaults_seen: dict, preset: dict | None = None
 ) -> dict:
     changed = {
         q.name: answers[q.name]
         for q in questions
-        if q.name in answers and answers[q.name] != defaults_seen.get(q.name)
+        if q.name in answers
+        and visible(q, answers)
+        and _shown(answers[q.name]) != _shown(defaults_seen.get(q.name))
     }
     return {**changed, **(preset or {})}

@@ -119,3 +119,48 @@ def test_changed_answers_drops_untouched_and_keeps_preset(tmp_path):
     qs = _load(tmp_path, "a: {type: str, default: x}\nb: {type: str, default: y}\n")
     got = changed_answers(qs, {"a": "x", "b": "z"}, {"a": "x", "b": "y"}, {"kind": "k"})
     assert got == {"b": "z", "kind": "k"}
+
+
+def test_unrenderable_default_with_untouched_field_is_not_passed(tmp_path):
+    qs = _load(tmp_path, "s: {type: str, default: '{{ x | nosuchfilter }}'}\n")
+    assert changed_answers(qs, {"s": ""}, {"s": default_of(qs[0], {})}) == {}
+
+
+def test_changed_answers_drops_hidden_questions(tmp_path):
+    qs = _load(tmp_path, "t: {type: str, when: false_ish, default: a}\n".replace("false_ish", "'{{ 1 == 2 }}'"))
+    assert changed_answers(qs, {"t": "z"}, {"t": "a"}) == {}
+
+
+def test_int_default_equals_its_text(tmp_path):
+    qs = _load(tmp_path, "port: {type: int, default: 8080}\n")
+    assert changed_answers(qs, {"port": "8080"}, {"port": 8080}) == {}
+    assert changed_answers(qs, {"port": "81"}, {"port": 8080}) == {"port": "81"}
+
+
+def test_non_utf8_file_is_none(tmp_path):
+    path = tmp_path / "copier.yml"
+    path.write_bytes(b"q: \xff\xfe\n")
+    assert load_questions(path, {}) is None
+
+
+def test_deep_nesting_is_none(tmp_path):
+    path = tmp_path / "copier.yml"
+    path.write_text("[" * 5000)
+    assert load_questions(path, {}) is None
+
+
+def test_oversized_file_is_none(tmp_path):
+    path = tmp_path / "copier.yml"
+    path.write_text("q: {type: str}\n" + "# pad\n" * 60_000)
+    assert load_questions(path, {}) is None
+
+
+def test_huge_string_multiplication_is_none():
+    assert render("{{ 'a' * 10**8 }}", {}) is None
+    assert render("{{ 10 ** 100000 }}", {}) is None
+    assert render("{{ 'ab' * 3 }}", {}) == "ababab"
+
+
+def test_huge_range_is_none():
+    assert render("{{ range(10**6) | list | length }}", {}) is None
+    assert render("{{ range(10) | list | length }}", {}) == "10"
