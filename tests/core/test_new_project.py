@@ -4,7 +4,7 @@ from pathlib import Path
 import copier.errors
 import pytest
 
-from candide.core.new_project import NeedsTrust, NewProjectError, destination, generate, rewrite_answers
+from candide.core.new_project import Generated, NeedsTrust, NewProjectError, destination, generate, rewrite_answers
 from candide.core.templates import Template
 
 TEMPLATE = Template("Fake", "gh:x/y", {"kind": "k"}, False, False)
@@ -94,8 +94,8 @@ def test_git_missing_is_not_an_error(tmp_path):
         raise FileNotFoundError("git")
     def copy(src, dst, **kwargs):
         Path(dst).mkdir()
-    generate(TEMPLATE, tmp_path / "p", {}, copy=copy, run=no_git)
-    assert (tmp_path / "p").exists()
+    result = generate(TEMPLATE, tmp_path / "p", {}, copy=copy, run=no_git)
+    assert result.folder == tmp_path / "p" and "git is not installed" in result.note
 
 
 def test_first_commit_passes_identity_only_when_none_configured(tmp_path):
@@ -150,3 +150,63 @@ def test_every_git_call_disables_hooks_fsmonitor_and_system_config(tmp_path):
     for cmd, kwargs in calls:
         assert "core.hooksPath=/dev/null" in cmd and "core.fsmonitor=false" in cmd
         assert kwargs["env"]["GIT_CONFIG_NOSYSTEM"] == "1"
+
+
+def test_failing_git_step_is_reported_in_the_note(tmp_path):
+    def copy(src, dst, **kwargs):
+        Path(dst).mkdir()
+    def run(cmd, **k):
+        raise subprocess.CalledProcessError(1, cmd)
+    result = generate(TEMPLATE, tmp_path / "p", {}, copy=copy, run=run)
+    assert result == Generated(tmp_path / "p", "git failed: no first commit")
+
+
+def test_successful_generation_has_an_empty_note(tmp_path):
+    def copy(src, dst, **kwargs):
+        Path(dst).mkdir()
+    ok = lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout="x", stderr="")
+    assert generate(TEMPLATE, tmp_path / "p", {}, copy=copy, run=ok).note == ""
+
+
+def test_cleanup_never_follows_symlinks_and_keeps_the_original_error(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("x")
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    def copy(src, dst, **kwargs):
+        (Path(dst) / "link").symlink_to(outside, target_is_directory=True)
+        raise RuntimeError("boom")
+    with pytest.raises(NewProjectError, match="boom"):
+        generate(TEMPLATE, dest, {}, copy=copy)
+    assert (outside / "keep.txt").exists() and list(dest.iterdir()) == []
+
+
+def test_cleanup_error_does_not_mask_the_original(tmp_path, monkeypatch):
+    import candide.core.new_project as np
+    monkeypatch.setattr(np.shutil, "rmtree", lambda *a, **k: (_ for _ in ()).throw(OSError("denied")))
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    def copy(src, dst, **kwargs):
+        (Path(dst) / "sub").mkdir()
+        raise RuntimeError("boom")
+    with pytest.raises(NewProjectError, match="boom"):
+        generate(TEMPLATE, dest, {}, copy=copy)
+
+
+@pytest.mark.parametrize("text", ["", "   "])
+def test_empty_destination_is_refused(text):
+    with pytest.raises(NewProjectError, match="Choose a destination folder"):
+        destination(text)
+
+
+def test_unknown_user_and_nul_byte_are_errors():
+    with pytest.raises(NewProjectError):
+        destination("~no_such_user_xyz/p")
+    with pytest.raises(NewProjectError):
+        destination("a\0b")
+
+
+def test_relative_destination_is_under_home(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert destination("proj") == Path.home() / "proj"

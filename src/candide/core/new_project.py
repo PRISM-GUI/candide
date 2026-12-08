@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import os
 import shutil
@@ -26,8 +27,19 @@ class NewProjectError(Exception):
     """The message is shown to the user."""
 
 
+@dataclasses.dataclass(frozen=True)
+class Generated:
+    folder: Path
+    note: str = ""
+
+
 def destination(text: str) -> Path:
-    return Path(text.strip()).expanduser().absolute().resolve()
+    if not text.strip():
+        raise NewProjectError("Choose a destination folder")
+    try:
+        return (Path.home() / Path(text.strip()).expanduser()).resolve()
+    except (RuntimeError, ValueError) as error:
+        raise NewProjectError(f"Not a usable folder: {text.strip()}") from error
 
 
 def rewrite_answers(dest: Path, version: str) -> None:
@@ -40,7 +52,7 @@ def rewrite_answers(dest: Path, version: str) -> None:
 
 
 def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = False,
-             copy=copier.run_copy, run=subprocess.run, version: str | None = None) -> Path:
+             copy=copier.run_copy, run=subprocess.run, version: str | None = None) -> Generated:
     if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
         raise NewProjectError(f"{dest} already exists and is not empty.")
     existed = dest.exists()
@@ -59,8 +71,7 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
     except Exception as error:
         _clean(dest, existed)
         raise NewProjectError(f"Could not generate from {template.source}: {error}") from error
-    _first_commit(dest, template.title, run)
-    return dest
+    return Generated(dest, _first_commit(dest, template.title, run))
 
 
 def _refuse_dot_git(dest: Path) -> None:
@@ -74,14 +85,18 @@ def _pin(template: Template, version: str | None) -> dict:
 
 
 def _clean(dest: Path, existed: bool) -> None:
-    if not existed:
-        shutil.rmtree(dest, ignore_errors=True)
+    """Best effort: an error here must not hide the failure that led to it."""
+    try:
+        if not existed:
+            shutil.rmtree(dest, ignore_errors=True)
+            return
+        for child in dest.iterdir():
+            shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
+    except OSError:
         return
-    for child in dest.iterdir():
-        shutil.rmtree(child) if child.is_dir() else child.unlink()
 
 
-def _first_commit(dest: Path, title: str, run) -> None:
+def _first_commit(dest: Path, title: str, run) -> str:
     git = ["git", *_GIT_SAFE, "-C", str(dest)]
     run = functools.partial(run, env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"})
     try:
@@ -89,8 +104,11 @@ def _first_commit(dest: Path, title: str, run) -> None:
         run([*git, "add", "--", "."], check=True, capture_output=True)
         identity = [] if _has_identity(dest, run) else _IDENTITY
         run([*git, *identity, "commit", "-m", f"Start from the {title} template"], check=True, capture_output=True)
-    except (FileNotFoundError, subprocess.CalledProcessError):
-        return
+    except FileNotFoundError:
+        return "git is not installed: no first commit"
+    except subprocess.CalledProcessError:
+        return "git failed: no first commit"
+    return ""
 
 
 def _has_identity(dest: Path, run) -> bool:
