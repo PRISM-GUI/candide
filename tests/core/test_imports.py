@@ -160,6 +160,30 @@ def test_from_import_mixed_adds_package_init():
     ]
 
 
+def test_from_module_file_falls_back_to_module():
+    exists = exists_for(["pkg/mod.py"])
+    assert python_uses("pkg/a.py", "from pkg.mod import f\n", [""], exists) == [
+        (0, "pkg/mod.py")
+    ]
+
+
+def test_relative_from_module_file():
+    exists = exists_for(["src/mod.py"])
+    assert python_uses("src/a.py", "from .mod import f\n", [""], exists) == [
+        (0, "src/mod.py")
+    ]
+
+
+def test_star_import_counts_module():
+    exists = exists_for(["pkg/mod.py", "pkg/__init__.py"])
+    assert python_uses("pkg/a.py", "from pkg.mod import *\n", [""], exists) == [
+        (0, "pkg/mod.py")
+    ]
+    assert python_uses("pkg/a.py", "from pkg import *\n", [""], exists) == [
+        (0, "pkg/__init__.py")
+    ]
+
+
 def test_relative_import_above_workspace():
     exists = exists_for(["x.py"])
     assert python_uses("src/a.py", "from .... import x\n", ["", "src"], exists) == []

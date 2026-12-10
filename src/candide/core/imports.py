@@ -31,15 +31,6 @@ def _try_module(parts: list[str], bases: list[str], exists: Callable[[str], bool
     return None
 
 
-def _init_file(parts: list[str], bases: list[str], exists: Callable[[str], bool]) -> str | None:
-    for base in bases:
-        stem = "/".join([base, *parts]) if base else "/".join(parts)
-        init = f"{stem}/__init__.py" if stem else "__init__.py"
-        if exists(init):
-            return init
-    return None
-
-
 def python_uses(
     path: str, text: str, roots: list[str], exists: Callable[[str], bool]
 ) -> list[tuple[int, str]]:
@@ -78,17 +69,17 @@ def python_uses(
                 parts += node.module.split(".")
             names = [a.name for a in node.names if a.name != "*"]
             bases = [""] if node.level else roots
-            unresolved = False
+            unresolved = not names
             for name in names:
                 target = _try_module(parts + [name], bases, exists)
                 if target:
                     note(node.lineno - 1, target)
                 else:
                     unresolved = True
-            if unresolved:
-                init = _init_file(parts, bases, exists)
-                if init:
-                    note(node.lineno - 1, init)
+            if unresolved and parts:
+                module = _try_module(parts, bases, exists)
+                if module:
+                    note(node.lineno - 1, module)
     return [pair for pair in sorted(found)]
 
 
