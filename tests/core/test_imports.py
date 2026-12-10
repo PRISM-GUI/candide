@@ -114,7 +114,58 @@ def test_include_in_comment_ignored():
 
 
 def test_suffix_sets():
-    assert isinstance(PYTHON_SUFFIXES, frozenset)
-    assert ".py" in PYTHON_SUFFIXES
-    assert isinstance(CPP_SUFFIXES, frozenset)
-    assert {".c", ".cpp", ".h", ".hpp"} <= CPP_SUFFIXES
+    assert PYTHON_SUFFIXES == frozenset({".py", ".pyi"})
+    assert CPP_SUFFIXES == frozenset(
+        {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".inl"}
+    )
+
+
+def test_root_folder_quoted_include():
+    exists = exists_for(["util.h"])
+    assert include_uses("main.c", '#include "util.h"\n', [], exists) == [(0, "util.h")]
+
+
+def test_include_normalised():
+    exists = exists_for(["src/util.h"])
+    assert include_uses("src/a/x.cpp", '#include "../util.h"\n', [], exists) == [
+        (0, "src/util.h")
+    ]
+
+
+def test_include_backslash_normalised():
+    exists = exists_for(["src/a/sub/z.h"])
+    assert include_uses("src/a/x.cpp", '#include "sub\\z.h"\n', [], exists) == [
+        (0, "src/a/sub/z.h")
+    ]
+
+
+def test_include_escaping_workspace_dropped():
+    text = '#include "../../../x.h"\n#include "/abs/x.h"\n'
+    assert include_uses("src/a/x.cpp", text, ["include"], exists_for(["x.h"])) == []
+
+
+def test_from_import_multiple_modules():
+    exists = exists_for(["src/pkg/mod.py", "src/pkg/other.py", "src/pkg/__init__.py"])
+    assert python_uses("src/pkg/a.py", "from pkg import mod, other\n", ["", "src"], exists) == [
+        (0, "src/pkg/mod.py"),
+        (0, "src/pkg/other.py"),
+    ]
+
+
+def test_from_import_mixed_adds_package_init():
+    exists = exists_for(["src/pkg/mod.py", "src/pkg/__init__.py"])
+    assert python_uses("src/pkg/a.py", "from pkg import mod, func\n", ["", "src"], exists) == [
+        (0, "src/pkg/__init__.py"),
+        (0, "src/pkg/mod.py"),
+    ]
+
+
+def test_relative_import_above_workspace():
+    exists = exists_for(["x.py"])
+    assert python_uses("src/a.py", "from .... import x\n", ["", "src"], exists) == []
+
+
+def test_include_line_number_ignores_form_feed():
+    exists = exists_for(["u.h"])
+    text = 'a = 1\n\f#include "u.h"\n'
+    assert include_uses("u.cpp", text, [], exists) == [(1, "u.h")]
