@@ -494,6 +494,7 @@ class _Window(prism.Model):
                     documents=self.open_files,
                     document=self._build_document,
                     title=lambda key: _tab_title(key, self._library),
+                    tooltip=lambda key: str(self.core.workspace.root / key),
                     tab_menu=self._tab_menu,
                     on_tab_menu=self._tab_menu_chosen,
                     start=(_START, "Start", self._build_start),

@@ -50,6 +50,7 @@ class Card:
     subtitle: str
     family: str
     target: SymbolNode | More | None = None
+    tooltip: str = ""  # where the symbol is (path:line), shown on hover
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,7 @@ def where(location: Location) -> str:
 
 
 def symbol_card(node: SymbolNode, subtitle: str = "") -> Card:
-    return Card(node.name, subtitle or where(node.location), family_of(node), node)
+    return Card(node.name, subtitle, family_of(node), node, where(node.location))
 
 
 class _Builder:
@@ -429,7 +430,7 @@ class SymbolGraphPanel:
         self.plan = plan
         self._diagram.clear()
         self._ids = [
-            self._diagram.add(title=c.title, subtitle=c.subtitle, family=c.family)
+            self._diagram.add(title=c.title, subtitle=c.subtitle, family=c.family, tooltip=c.tooltip)
             for c in plan.cards
         ]
         self._targets = {i: c.target for i, c in zip(self._ids, plan.cards)}

@@ -247,6 +247,13 @@ def test_a_recursive_centre_says_so(project):
     assert env.panel.plan.cards[0].subtitle == "recursive"
 
 
+def test_a_symbol_card_shows_its_location_on_hover_not_in_its_body(project):
+    env = make(project)
+    env.panel.show("a.py", 3, 4)
+    card = env.panel.plan.cards[0]
+    assert (card.subtitle, card.tooltip) == ("", "a.py:4")
+
+
 def test_the_centre_appears_before_any_relation_arrives(project):
     pending = Future()
     env = make(project, callers=pending)
