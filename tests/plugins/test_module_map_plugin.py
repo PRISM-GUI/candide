@@ -354,6 +354,30 @@ def test_stop_waits_for_an_in_flight_write_to_end(tmp_path, monkeypatch):
 
 
 @pytest.mark.timeout(60)
+def test_a_job_queued_after_stop_is_ignored(tmp_path, monkeypatch):
+    _write(tmp_path, "a.py", "x = 1\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    plugin = core.module_map
+    _wait(plugin, 1)
+    plugin.stop()
+    reads: list[str] = []
+    real_read = pathlib.Path.read_text
+
+    def counting(self, *args, **kwargs):
+        reads.append(self.name)
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", counting)
+    ran: list = []
+    plugin._put(ran.append)  # queued after stop
+    plugin._changed({"a.py"})  # a watcher batch arriving after stop
+    time.sleep(0.2)  # had the worker anything to do, it would have done it by now
+    assert ran == []
+    assert reads == []
+
+
+@pytest.mark.timeout(60)
 def test_a_broken_compile_commands_entry_is_skipped(tmp_path):
     _write(tmp_path, "x.c", "#include <y/z.hpp>\n")
     _write(tmp_path, "inc/y/z.hpp", "")
