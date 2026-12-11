@@ -13,7 +13,13 @@ from collections.abc import Callable
 
 from candide.core.core import Core
 from candide.core.facts import Fact
-from candide.core.imports import CPP_SUFFIXES, PYTHON_SUFFIXES, include_uses, python_uses
+from candide.core.imports import (
+    CPP_SUFFIXES,
+    PYTHON_SUFFIXES,
+    include_uses,
+    python_name,
+    python_uses,
+)
 from candide.core.location import Location, Position, Range
 from candide.core.module_map import FolderView, folder_view, normalize_folder
 
@@ -46,6 +52,7 @@ class ModuleMapPlugin:
         self._include_dirs_cache: tuple[dict[str, list[str]], list[str]] | None = None
         self._scannable_set: frozenset[str] | None = None
         self._known: frozenset[str] = frozenset()
+        self._unresolved: dict[str, frozenset[str]] = {}
         self._observers: list[Callable[[], None]] = []
         self._unsubscribers = [
             core.workspace.observe(self._changed),
@@ -152,7 +159,8 @@ class ModuleMapPlugin:
                     text = full.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 text = None  # deleted in the meantime: its facts go away
-            facts = self._facts_for(path, text or "")
+            facts, unresolved = self._facts_for(path, text or "")
+            self._unresolved[path] = unresolved
             if self._unchanged(path, facts):
                 return False  # no new information: do not fire the facts observers
             self._core.facts.replace("imports", path, facts)
@@ -165,15 +173,16 @@ class ModuleMapPlugin:
         current = [key(f) for f in self._core.facts.of(path, "uses") if f.source == "imports"]
         return sorted(current) == sorted(key(f) for f in facts)
 
-    def _facts_for(self, path: str, text: str) -> list[Fact]:
+    def _facts_for(self, path: str, text: str) -> tuple[list[Fact], frozenset[str]]:
         suffix = self._suffix(path)
+        unresolved: set[str] = set()
         if suffix in PYTHON_SUFFIXES:
-            uses = python_uses(path, text, self._python_roots(), self._exists)
+            uses = python_uses(path, text, self._python_roots(), self._exists, unresolved)
         elif suffix in CPP_SUFFIXES:
-            uses = include_uses(path, text, self._include_dirs_for(path), self._exists)
+            uses = include_uses(path, text, self._include_dirs_for(path), self._exists, unresolved)
         else:
             uses = []
-        return [
+        facts = [
             Fact(
                 "uses",
                 Location(path, Range(Position(line, 0), Position(line, 0))),
@@ -183,6 +192,7 @@ class ModuleMapPlugin:
             )
             for line, target in uses
         ]
+        return facts, frozenset(unresolved)
 
     def _changed(self, paths: set[str]) -> None:
         self._put(functools.partial(self._reconcile, frozenset(paths)))
@@ -190,11 +200,11 @@ class ModuleMapPlugin:
     def _reconcile(self, paths: frozenset[str]) -> None:
         previous = self._known
         current = frozenset(self._scannable())
-        new_code = bool(current - previous)
+        new_code = current - previous
         self._known = current
         self._scannable_set = current
         try:
-            dropped = self._drop_gone(current)  # runs even when the set already said "changed"
+            dropped = self._drop_gone(previous, current)  # runs even when the set said "unchanged"
             # the map is drawn from the file set and the facts: a change to either is news
             changed = current != previous or dropped
             wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
@@ -207,32 +217,38 @@ class ModuleMapPlugin:
                 else:
                     changed = self._scan_file(path) or changed
             if new_code:
-                changed = self._rescan_unresolved() or changed
+                changed = self._rescan_unresolved(new_code) or changed
         finally:
             self._scannable_set = None
             if changed:  # an unchanged save must not redraw the map
                 self._notify()
 
-    def _drop_gone(self, current: frozenset[str]) -> bool:
+    def _drop_gone(self, previous: frozenset[str], current: frozenset[str]) -> bool:
         dropped = False
-        for path in {path for path, _ in self.uses()}:
-            if path not in current:
+        for path in previous - current:
+            self._unresolved.pop(path, None)
+            if any(f.source == "imports" for f in self._core.facts.of(path, "uses")):
                 self._core.facts.replace("imports", path, [])
                 dropped = True
         return dropped
 
-    def _rescan_unresolved(self) -> bool:
-        # simplify: when a new code file appears, only Python files with no recorded uses are
-        # re-checked; ceiling: C++ includes and files with existing uses keep stale misses;
-        # upgrade path: record unresolved targets per file and re-check exactly those.
+    def _rescan_unresolved(self, new_paths: frozenset[str]) -> bool:
+        """Rescan the files whose recorded misses could name one of `new_paths`."""
         changed = False
-        for path in sorted(self._known):
-            if self._suffix(path) not in PYTHON_SUFFIXES:
+        for path in sorted(self._unresolved):
+            names = self._unresolved[path]
+            if path not in self._known or not names:
                 continue
-            facts = [f for f in self._core.facts.of(path, "uses") if f.source == "imports"]
-            if not facts:
+            if any(self._could_name(path, name, new) for name in names for new in new_paths):
                 changed = self._scan_file(path) or changed
         return changed
+
+    def _could_name(self, path: str, name: str, new_path: str) -> bool:
+        """Whether the file that once failed to find `name` might find it in `new_path`."""
+        if self._suffix(path) in PYTHON_SUFFIXES:
+            target = python_name(new_path)
+            return target is not None and name.rsplit(".", 1)[-1] == target
+        return name.rsplit("/", 1)[-1] == new_path.rsplit("/", 1)[-1]
 
     def _build_changed(self, build) -> None:
         self._put(self._rescan_cpp)  # the cache is the worker's: clearing it here would wait for a scan

@@ -58,6 +58,15 @@ def _folder(path: str) -> str:
     return "" if parent == PurePosixPath(".") else parent.as_posix()
 
 
+def python_name(path: str) -> str | None:
+    """The name a dotted import could match in `path`: its stem, or the package folder's name
+    for an __init__.py; None for a non-module file."""
+    if PurePosixPath(path).suffix.lower() not in PYTHON_SUFFIXES:
+        return None
+    stem = PurePosixPath(path).stem
+    return PurePosixPath(path).parent.name if stem == "__init__" else stem
+
+
 def _try_module(parts: list[str], bases: list[str], exists: Callable[[str], bool]) -> str | None:
     for base in bases:
         stem = "/".join([base, *parts]) if base else "/".join(parts)
@@ -69,7 +78,11 @@ def _try_module(parts: list[str], bases: list[str], exists: Callable[[str], bool
 
 
 def python_uses(
-    path: str, text: str, roots: list[str], exists: Callable[[str], bool]
+    path: str,
+    text: str,
+    roots: list[str],
+    exists: Callable[[str], bool],
+    unresolved: set[str] | None = None,
 ) -> list[tuple[int, str]]:
     # simplify: catch_warnings mutates a global filter stack and is not thread-safe before
     # 3.14; ceiling: two parses racing swap each other's filters; upgrade path: a 3.14-only
@@ -92,10 +105,13 @@ def python_uses(
         if isinstance(node, ast.Import):
             for alias in node.names:
                 parts = alias.name.split(".")
+                target = None
                 for k in range(len(parts), 0, -1):
                     target = _try_module(parts[:k], roots, exists)
                     if target:
                         break
+                    if unresolved is not None:
+                        unresolved.add(".".join(parts[:k]))
                 if target:
                     note(node.lineno - 1, target)
         elif isinstance(node, ast.ImportFrom):
@@ -112,22 +128,31 @@ def python_uses(
                 parts += node.module.split(".")
             names = [a.name for a in node.names if a.name != "*"]
             bases = [""] if node.level else roots
-            unresolved = not names
+            missing_module = not names
             for name in names:
-                target = _try_module(parts + [name], bases, exists)
+                tried = parts + [name]
+                target = _try_module(tried, bases, exists)
                 if target:
                     note(node.lineno - 1, target)
                 else:
-                    unresolved = True
-            if unresolved and parts:
+                    missing_module = True
+                    if unresolved is not None:
+                        unresolved.add(".".join(tried))
+            if missing_module and parts:
                 module = _try_module(parts, bases, exists)
                 if module:
                     note(node.lineno - 1, module)
+                elif unresolved is not None:
+                    unresolved.add(".".join(parts))
     return [pair for pair in sorted(found)]
 
 
 def include_uses(
-    path: str, text: str, include_dirs: list[str], exists: Callable[[str], bool]
+    path: str,
+    text: str,
+    include_dirs: list[str],
+    exists: Callable[[str], bool],
+    unresolved: set[str] | None = None,
 ) -> list[tuple[int, str]]:
     folder = _folder(path)
     found: dict[tuple[int, str], None] = {}
@@ -149,11 +174,15 @@ def include_uses(
         if posixpath.isabs(name):
             continue
         bases = ([folder] if quote == '"' else []) + include_dirs
+        resolved = False
         for base in bases:
             target = posixpath.normpath(f"{base}/{name}" if base else name)
             if target.startswith(".."):
                 continue
             if exists(target) and target != path:
                 found.setdefault((i, target), None)
+                resolved = True
                 break
+        if not resolved and unresolved is not None:
+            unresolved.add(name)
     return [pair for pair in sorted(found)]

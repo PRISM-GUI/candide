@@ -186,6 +186,49 @@ def test_include_dirs_keep_the_per_entry_order(tmp_path):
 
 
 @pytest.mark.timeout(60)
+def test_a_new_module_rescans_only_the_file_that_named_it(tmp_path, monkeypatch):
+    _write(tmp_path, "a.py", "import b\n")
+    _write(tmp_path, "c.py", "import os\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    reads: list[str] = []
+    real_read = pathlib.Path.read_text
+
+    def counting(self, *args, **kwargs):
+        if self.name in ("a.py", "c.py"):
+            reads.append(self.name)
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", counting)
+    told = []
+    core.module_map.observe(lambda: told.append(None))
+    _write(tmp_path, "b.py", "x = 1\n")
+    for observer in list(core.workspace._observers):
+        observer({"b.py"})
+    _told(told, 1)  # the reconcile (rescan included) is done
+    assert ("a.py", "b.py") in core.module_map.uses()
+    assert "a.py" in reads
+    assert "c.py" not in reads  # it only names stdlib modules
+
+
+@pytest.mark.timeout(60)
+def test_a_new_header_rescans_the_file_that_includes_it(tmp_path):
+    _write(tmp_path, "main.cpp", '#include "util.hpp"\nint main() {}\n')
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    assert core.module_map.uses() == []
+    _write(tmp_path, "util.hpp", "#pragma once\n")
+    for observer in list(core.workspace._observers):
+        observer({"util.hpp"})
+    deadline = time.monotonic() + 10
+    while ("main.cpp", "util.hpp") not in core.module_map.uses():
+        assert time.monotonic() < deadline, "the new header was never linked"
+        time.sleep(0.01)
+
+
+@pytest.mark.timeout(60)
 def test_graph_modules_reports_the_view(tmp_path):
     _write(tmp_path, "src/p/a.py", "import p.b\n")
     _write(tmp_path, "src/p/b.py", "y = 2\n")
@@ -331,10 +374,10 @@ def test_a_bad_file_does_not_kill_the_scan(tmp_path, monkeypatch):
     _write(tmp_path, "bad.py", "import p.b\n")
     real_uses = module_map.python_uses
 
-    def broken(path, text, roots, exists):
+    def broken(path, text, roots, exists, unresolved=None):
         if path == "bad.py":
             raise ValueError("boom")
-        return real_uses(path, text, roots, exists)
+        return real_uses(path, text, roots, exists, unresolved)
 
     monkeypatch.setattr(module_map, "python_uses", broken)
     core = _core(tmp_path)
