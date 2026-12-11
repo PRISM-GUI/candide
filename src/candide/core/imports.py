@@ -13,7 +13,7 @@ CPP_SUFFIXES = frozenset(
     {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".inl"}
 )
 
-_INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
+_INCLUDE_RE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]')
 _IF0_RE = re.compile(r"^\s*#\s*if\s+0(?:\s|$)")
 _IF_OPEN_RE = re.compile(r"^\s*#\s*if(def|nf)?\b")
 _ENDIF_RE = re.compile(r"^\s*#\s*endif\b")

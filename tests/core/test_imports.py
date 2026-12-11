@@ -87,6 +87,14 @@ def test_quoted_include():
     ]
 
 
+def test_import_directive_resolves():
+    exists = exists_for(["src/a/b.h"])
+    assert include_uses("src/a/x.m", '#import "b.h"\n', [], exists) == [(0, "src/a/b.h")]
+    assert include_uses("src/a/x.m", "#import <b.h>\n", ["src/a"], exists) == [
+        (0, "src/a/b.h")
+    ]
+
+
 def test_angle_include():
     exists = exists_for(["include/prism/core/field.hpp"])
     assert include_uses(
