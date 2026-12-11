@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import pathlib
+import queue
 import shlex
 import threading
 from collections.abc import Callable
@@ -16,6 +18,7 @@ from candide.core.location import Location, Position, Range
 from candide.core.module_map import FolderView, folder_view
 
 MAX_BYTES = 2 * 1024 * 1024
+_STOP = object()
 
 
 _log = logging.getLogger(__name__)
@@ -41,22 +44,40 @@ class ModuleMapPlugin:
         self._stopping = threading.Event()
         self._lock = threading.Lock()
         self._include_dirs_cache: list[str] | None = None
+        self._scannable_set: frozenset[str] | None = None
         self._observers: list[Callable[[], None]] = []
         self._unsubscribers = [
             core.workspace.observe(self._changed),
             core.workspace.observe_build(self._build_changed),
         ]
         core.commands.command("graph.modules")(self.modules)
-        self._thread = threading.Thread(target=self._scan, daemon=True)
+        self._jobs: queue.Queue = queue.Queue()
+        self._thread = threading.Thread(target=self._run_jobs, daemon=True)
         self._thread.start()
+        self._put(self._scan)  # the first scan is the worker's first job
 
     def stop(self) -> None:
         self._stopping.set()
-        with self._lock:  # wait for an in-flight scan to finish its write
-            pass
+        self._jobs.put(_STOP)  # the sentinel is drained after the current job
+        self._thread.join()
         for unsubscribe in self._unsubscribers:
             unsubscribe()
-        self._thread.join()
+
+    def _run_jobs(self) -> None:
+        while True:
+            job = self._jobs.get()
+            if job is _STOP:
+                return
+            if self._stopping.is_set():
+                continue
+            try:
+                job()
+            except Exception:
+                _log.exception("a module map job failed")
+
+    def _put(self, job) -> None:
+        if not self._stopping.is_set():
+            self._jobs.put(job)
 
     def uses(self) -> list[tuple[str, str]]:
         return [
@@ -96,8 +117,10 @@ class ModuleMapPlugin:
     def _scan(self) -> None:
         # simplify: the first scan reads every file serially; ceiling: very large workspaces;
         # upgrade path: a pool or an mtime cache.
+        paths = self._scannable()
+        self._scannable_set = frozenset(paths)
         try:
-            for path in self._scannable():
+            for path in paths:
                 if self._stopping.is_set():
                     break
                 try:
@@ -105,6 +128,7 @@ class ModuleMapPlugin:
                 except Exception:
                     _log.exception("scanning %s failed", path)
         finally:
+            self._scannable_set = None
             self.partial = False
             self._notify()
 
@@ -156,8 +180,11 @@ class ModuleMapPlugin:
         ]
 
     def _changed(self, paths: set[str]) -> None:
+        self._put(functools.partial(self._scan_changed, sorted(paths)))
+
+    def _scan_changed(self, paths: list[str]) -> None:
         wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
-        for path in sorted(paths):
+        for path in paths:
             if self._suffix(path) in wanted:
                 try:
                     self._scan_file(path)
@@ -168,13 +195,22 @@ class ModuleMapPlugin:
     def _build_changed(self, build) -> None:
         with self._lock:  # the scan thread computes the dirs under the same lock
             self._include_dirs_cache = None
-        for path in self._scannable():
-            if self._suffix(path) in CPP_SUFFIXES:
+        self._put(self._rescan_cpp)
+
+    def _rescan_cpp(self) -> None:
+        paths = [path for path in self._scannable() if self._suffix(path) in CPP_SUFFIXES]
+        self._scannable_set = frozenset(paths)
+        try:
+            for path in paths:
+                if self._stopping.is_set():
+                    break
                 try:
                     self._scan_file(path)
                 except Exception:
                     _log.exception("scanning %s failed", path)
-        self._notify()
+        finally:
+            self._scannable_set = None
+            self._notify()
 
     def _notify(self) -> None:
         for callback in list(self._observers):
@@ -184,6 +220,8 @@ class ModuleMapPlugin:
         return pathlib.PurePosixPath(path).suffix.lower()
 
     def _exists(self, path: str) -> bool:
+        if self._scannable_set is not None:  # built once per pass: no per-lookup stat
+            return path in self._scannable_set
         return (self._root / path).is_file()
 
     def _python_roots(self) -> list[str]:

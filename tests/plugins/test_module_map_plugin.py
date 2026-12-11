@@ -43,6 +43,14 @@ def _wait(plugin, count: int) -> None:
         time.sleep(0.01)
 
 
+def _told(told: list, count: int) -> None:
+    """Bounded wait until an already-subscribed observer was told `count` times."""
+    deadline = time.monotonic() + 10
+    while len(told) < count:
+        assert time.monotonic() < deadline, f"expected {count} notifications, got {len(told)}"
+        time.sleep(0.01)
+
+
 @pytest.mark.timeout(60)
 def test_a_scan_records_python_uses(tmp_path):
     _write(tmp_path, "src/p/a.py", "import p.b\n")
@@ -107,12 +115,13 @@ def test_edits_and_deletes_keep_the_uses_current(tmp_path):
     (tmp_path / "src/p/a.py").write_text("x = 1\n", encoding="utf-8")
     for observer in list(core.workspace._observers):
         observer({"src/p/a.py"})
+    _told(told, 1)  # the rescan runs on the plugin's worker thread
     assert core.module_map.uses() == []
-    assert len(told) == 1
 
     (tmp_path / "src/p/a.py").unlink()
     for observer in list(core.workspace._observers):
         observer({"src/p/a.py"})
+    _told(told, 2)
     assert core.module_map.uses() == []
     assert len(told) == 2
 
@@ -142,8 +151,7 @@ def test_include_dirs_come_from_the_active_build(tmp_path):
             [],
         )
     )
-    # the rescan runs on the observer's thread: done before set_active_build returned
-    assert told == [None]
+    _told(told, 1)  # the rescan runs on the plugin's worker thread
     assert ("main.cpp", "include/x/y.hpp") in core.module_map.uses()
 
 
@@ -268,7 +276,10 @@ def test_a_broken_compile_commands_entry_is_skipped(tmp_path):
     module_map.activate(core)
     plugin = core.module_map
     _wait(plugin, 1)
+    told = []
+    plugin.observe(lambda: told.append(None))
     core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", commands, []))
+    _told(told, 1)  # the rescan runs on the plugin's worker thread
     assert ("x.c", "inc/y/z.hpp") in plugin.uses()
 
 
@@ -317,7 +328,7 @@ def test_include_dirs_are_read_once_per_build_change(tmp_path, monkeypatch):
     told = []
     core.module_map.observe(lambda: told.append(None))
     core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", commands, []))
-    assert told == [None]
+    _told(told, 1)  # the rescan runs on the plugin's worker thread
     assert len(reads) == 1
     assert ("a.cpp", "include/x/y.hpp") in core.module_map.uses()
 
@@ -338,5 +349,74 @@ def test_compile_commands_arguments_are_supported(tmp_path):
     told = []
     core.module_map.observe(lambda: told.append(None))
     core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", commands, []))
-    assert told == [None]
+    _told(told, 1)  # the rescan runs on the plugin's worker thread
     assert ("x.c", "inc/y/z.hpp") in core.module_map.uses()
+
+
+@pytest.mark.timeout(60)
+def test_set_active_build_returns_at_once_and_rescans_on_the_worker(tmp_path, monkeypatch):
+    _write(tmp_path, "main.cpp", "#include <x/y.hpp>\nint main() {}\n")
+    _write(tmp_path, "include/x/y.hpp", "#pragma once\n")
+    (tmp_path / "builddir").mkdir()
+    (tmp_path / "builddir" / "compile_commands.json").write_text(
+        json.dumps([{"directory": str(tmp_path), "command": "cc -Iinclude main.cpp"}]),
+        encoding="utf-8",
+    )
+    core = _core(tmp_path)
+    module_map.activate(core)
+    plugin = core.module_map
+    _wait(plugin, 1)
+    gate = threading.Event()
+    real_read = pathlib.Path.read_text
+
+    def gated(self, *args, **kwargs):
+        if self.name == "main.cpp":
+            gate.wait(2)
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", gated)
+    told = []
+    plugin.observe(lambda: told.append(None))
+    started = time.monotonic()
+    core.workspace.set_active_build(
+        BuildFolder(tmp_path / "builddir", "builddir", tmp_path / "builddir" / "compile_commands.json", [])
+    )
+    assert time.monotonic() - started < 0.5  # the rescan must not run on this thread
+    assert told == []  # the worker is still inside the gated read
+    gate.set()
+    _told(told, 1)
+    assert ("main.cpp", "include/x/y.hpp") in plugin.uses()
+
+
+@pytest.mark.timeout(60)
+def test_unresolved_includes_do_not_stat_per_include_folder(tmp_path, monkeypatch):
+    _write(tmp_path, "main.cpp", "#include <nope/missing.hpp>\n")
+    for name in ("incA", "incB", "incC"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "builddir").mkdir()
+    (tmp_path / "builddir" / "compile_commands.json").write_text(
+        json.dumps(
+            [{"directory": str(tmp_path), "command": "cc -IincA -IincB -IincC main.cpp"}]
+        ),
+        encoding="utf-8",
+    )
+    core = _core(tmp_path)
+    module_map.activate(core)
+    plugin = core.module_map
+    _wait(plugin, 1)
+    stats: list[str] = []
+    real_is_file = pathlib.Path.is_file
+
+    def counting(self):
+        if self.name == "missing.hpp":
+            stats.append(str(self))
+        return real_is_file(self)
+
+    monkeypatch.setattr(pathlib.Path, "is_file", counting)
+    told = []
+    plugin.observe(lambda: told.append(None))
+    core.workspace.set_active_build(
+        BuildFolder(tmp_path / "builddir", "builddir", tmp_path / "builddir" / "compile_commands.json", [])
+    )
+    _told(told, 1)
+    assert stats == []  # the pass resolves includes by set lookup, not per-folder stats
