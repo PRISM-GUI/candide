@@ -7,7 +7,7 @@ def _tree():
     return tree
 
 
-def test_a_folder_offers_the_base_items():
+def test_a_folder_offers_the_base_items_and_the_module_map():
     assert menu_items(is_file=False) == [
         "New file",
         "New folder",
@@ -16,6 +16,7 @@ def test_a_folder_offers_the_base_items():
         "-",
         "Copy path",
         "Copy relative path",
+        "Show in module map",
     ]
 
 

@@ -10,6 +10,7 @@ from candide.core.core import Core
 from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
+from candide.core.module_map import FolderView, Node
 from candide.core.symbol_graph import Answer, Related, SymbolNode
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
@@ -17,7 +18,13 @@ from candide.core.workspace import Workspace
 from candide.plugins import symbol_graph as symbol_graph_plugin
 from candide.plugins.symbol_graph import ChangedEntry, Changes, SymbolGraphPlugin
 from candide.ui.context_menus import editor_items
-from candide.ui.symbol_graph_panel import MoreSource, SymbolGraphPanel, register_commands, symbol_plan
+from candide.ui.symbol_graph_panel import (
+    MoreSource,
+    SymbolGraphPanel,
+    module_plan,
+    register_commands,
+    symbol_plan,
+)
 
 SOURCE = "def f():\n    pass\n\ndef g():\n    f()\n\ndef h():\n    g()\n"
 
@@ -356,7 +363,14 @@ def test_the_commands_are_registered(project):
     env = make(project)
     register_commands(env.core, env.panel)
     names = {info.name for info in env.core.commands.list()}
-    assert {"graph.show_symbol", "graph.show", "graph.show_changes", "graph.back", "graph.forward"} <= names
+    assert {
+        "graph.show_symbol",
+        "graph.show",
+        "graph.show_changes",
+        "graph.show_modules",
+        "graph.back",
+        "graph.forward",
+    } <= names
     env.core.commands.run("graph.show", path="a.py", line=3, character=4)
     assert env.titles() == ["g"]
 
@@ -575,7 +589,9 @@ def test_the_card_families_get_their_colours_when_the_panel_is_made(project, mon
     calls = []
     monkeypatch.setattr(prism, "set_family_color", lambda name, dark, light=None: calls.append((name, dark, light)))
     make(project)
-    assert {name for name, _, _ in calls} == {"function", "method", "class", "external", "unavailable", "more"}
+    assert {name for name, _, _ in calls} == {
+        "function", "method", "class", "external", "unavailable", "more", "folder", "file", "outside",
+    }
     assert all(re.fullmatch("#[0-9a-f]{6}", dark) for _, dark, _ in calls)
 
 
@@ -629,3 +645,120 @@ def test_a_server_that_is_not_ready_is_said(project, monkeypatch):
     env.provider.wait_ready = lambda timeout: False
     env.panel.show("a.py", 3, 4)
     assert "not ready" in env.said[-1]
+
+
+class FakeModules:
+    """A module map plugin: a view per folder, a partial flag, and observers."""
+
+    def __init__(self, views, partial=False):
+        self._views = views
+        self.partial = partial
+        self.observers = []
+
+    def view(self, folder):
+        return self._views[folder]
+
+    def observe(self, callback):
+        self.observers.append(callback)
+        return self.observers.remove
+
+
+def test_module_plan_makes_a_card_per_node_with_their_weights():
+    view = FolderView(
+        "src",
+        (
+            Node("src/a.py", "file", 1),
+            Node("src/b", "folder", 3),
+            Node("/usr/lib/x.py", "outside", 1),
+            Node("src", "more", 5),
+        ),
+        ((0, 1, 2), (1, 2, 1)),
+    )
+    plan = module_plan(view)
+    assert [c.title for c in plan.cards] == ["a.py", "b/", "/usr/lib/x.py", "+5 more"]
+    assert [c.family for c in plan.cards] == ["file", "folder", "outside", "more"]
+    assert [c.target for c in plan.cards] == list(view.nodes)
+    assert [c.tooltip for c in plan.cards] == [
+        "src/a.py",
+        "src/b · 3 files",
+        "/usr/lib/x.py · 1 files",
+        "src · 5 files",
+    ]
+    assert plan.links == ((0, 1), (1, 2))
+    assert plan.weights == (2, 1)
+    assert plan.pinned == ()
+
+
+def test_show_modules_draws_the_folder_view_and_says_its_status(project):
+    env = make(project)
+    view = FolderView("", (Node("a.py", "file", 1), Node("b.py", "file", 1)), ((0, 1, 1),))
+    env.core.module_map = FakeModules({"": view})
+    env.panel.show_modules()
+    assert env.titles() == ["a.py", "b.py"]
+    assert env.edges() == {("a.py", "b.py")}
+    assert env.said[-1] == "Module map: workspace — 2 modules"
+    assert env.revealed == [1]
+
+
+def test_show_modules_while_partial_says_so(project):
+    env = make(project)
+    env.core.module_map = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())}, partial=True)
+    env.panel.show_modules()
+    assert "Reading imports… the map is partial" in env.said
+    assert env.said[-1] == "Module map: workspace — 1 modules; reading imports… the map is partial"
+
+
+def test_activating_a_folder_card_shows_that_folder_and_back_returns(project):
+    env = make(project)
+    outer = FolderView("", (Node("src", "folder", 1),), ())
+    inner = FolderView("src", (Node("src/a.py", "file", 1),), ())
+    env.core.module_map = FakeModules({"": outer, "src": inner})
+    env.panel.show_modules()
+    assert env.titles() == ["src/"]
+    env.activate("src/")
+    assert env.titles() == ["a.py"]
+    assert env.said[-1] == "Module map: src — 1 modules"
+    env.panel.back()
+    assert env.titles() == ["src/"]
+    assert env.said[-1] == "Module map: workspace — 1 modules"
+
+
+def test_activating_a_file_card_opens_it_at_the_top(project):
+    env = make(project)
+    env.core.module_map = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    env.panel.show_modules()
+    env.activate("a.py")
+    assert env.opened == [Location("a.py", Range(Position(0, 0), Position(0, 0)))]
+    assert env.titles() == ["a.py"]  # the folder view stays
+
+
+def test_activating_the_more_card_does_nothing(project):
+    env = make(project)
+    view = FolderView("", (Node("a.py", "file", 1), Node("", "more", 3)), ())
+    env.core.module_map = FakeModules({"": view})
+    env.panel.show_modules()
+    env.activate("+3 more")
+    assert env.opened == []
+    assert env.titles() == ["a.py", "+3 more"]
+    assert env.said[-1].startswith("Module map:")
+
+
+def test_show_modules_without_the_plugin_says_it_is_unavailable(project):
+    env = make(project)
+    env.panel.show_modules()
+    assert env.said[-1] == "The module map is not available"
+    assert env.titles() == []
+
+
+def test_a_map_update_redraws_the_shown_folder_without_fitting(project):
+    env = make(project)
+    fake = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    env.core.module_map = fake
+    env.panel.show_modules()
+    env.spy.calls.clear()
+    fake._views[""] = FolderView("", (Node("a.py", "file", 1), Node("b.py", "file", 1)), ((0, 1, 1),))
+    for callback in list(fake.observers):
+        callback()
+    assert env.titles() == ["a.py", "b.py"]
+    assert "clear" in env.spy.calls
+    assert "fit" not in env.spy.calls

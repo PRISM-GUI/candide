@@ -844,6 +844,7 @@ class _Window(prism.Model):
             "Back": self._go_back,
             "Forward": self._go_forward,
             "Show in symbol graph": self._show_in_symbol_graph,
+            "Module map": self._show_module_map,
         }.get(label)
         if action is not None:
             action()
@@ -1124,6 +1125,12 @@ class _Window(prism.Model):
             self.status.value = "The symbol graph plugin is not loaded"
         else:
             self._symbols.show_symbol()
+
+    def _show_module_map(self, folder: str = "") -> None:
+        if self._symbols is None:
+            self.status.value = "The symbol graph plugin is not loaded"
+        else:
+            self._symbols.show_modules(folder)
 
     def _build_symbol_graph(self, vb):
         vb.vstack(
@@ -1784,6 +1791,8 @@ class _Window(prism.Model):
             copy_text(str(self.core.workspace.root / path))
         elif label == "Copy relative path":
             copy_text(path)
+        elif label == "Show in module map":
+            self._show_module_map(path)
         elif label == "Open diff":
             self._git._open_diff(("file", path, False))
         elif label == "Stage":

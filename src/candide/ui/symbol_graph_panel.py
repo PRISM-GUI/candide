@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.location import Location, Position, Range
+from candide.core.module_map import FolderView, Node
 from candide.core.symbol_graph import Answer, Related, SymbolNode, definition_at
 from candide.plugins.symbol_graph import Changes
 
@@ -35,6 +36,9 @@ FAMILY_COLORS = {
     "external": "#7f8794",
     "unavailable": "#a17f7f",
     "more": "#5fa39a",
+    "folder": "#4fd67f",
+    "file": "#d67f9f",
+    "outside": "#7fd6d6",
 }
 NO_CARET = "Open a file and put the caret on a symbol"
 
@@ -49,7 +53,7 @@ class Card:
     title: str
     subtitle: str
     family: str
-    target: SymbolNode | More | None = None
+    target: SymbolNode | More | Node | None = None
     tooltip: str = ""  # where the symbol is (path:line), shown on hover
 
 
@@ -58,6 +62,7 @@ class Plan:
     cards: tuple[Card, ...] = ()
     links: tuple[tuple[int, int], ...] = ()
     pinned: tuple[int, ...] = ()
+    weights: tuple[int, ...] = ()  # one per link; empty means all 1
 
 
 def family_of(node: SymbolNode) -> str:
@@ -136,6 +141,34 @@ def changes_plan(changes: Changes) -> tuple[Plan, list[str]]:
     return builder.plan(tuple(pinned)), deleted
 
 
+def _module_title(node: Node) -> str:
+    if node.kind == "more":
+        return f"+{node.files} more"
+    if node.kind == "outside":
+        return node.path
+    last = node.path.rsplit("/", 1)[-1]
+    return last + "/" if node.kind == "folder" else last
+
+
+def _module_tooltip(node: Node) -> str:
+    if node.kind == "file":
+        return node.path
+    return f"{node.path} · {node.files} files"
+
+
+def module_plan(view: FolderView) -> Plan:
+    """One card per node of a folder view; the links keep their weights."""
+    cards = tuple(
+        Card(_module_title(node), "", node.kind, node, _module_tooltip(node)) for node in view.nodes
+    )
+    return Plan(
+        cards,
+        tuple((source, target) for source, target, _ in view.links),
+        (),
+        tuple(weight for _, _, weight in view.links),
+    )
+
+
 def register_family_colors() -> None:
     import prism
 
@@ -209,13 +242,22 @@ class SymbolGraphPanel:
         self._history: list[tuple] = []
         self._at = -1
         self._held: str | None = None
+        self._module_unsubscribe: Callable[[], None] | None = None
         self._redraw_pending = False
         self._fit_next = False
         register_family_colors()
         diagram.on_click(self.clicked)
         diagram.on_activate(self.activated)
 
+    @property
+    def _module_map(self):
+        """The module map plugin, or None where the entry point is not installed."""
+        return getattr(self._core, "module_map", None)
+
     def close(self) -> None:
+        if self._module_unsubscribe is not None:
+            self._module_unsubscribe()
+            self._module_unsubscribe = None
         self._worker.shutdown(wait=False, cancel_futures=True)
         if self._held is not None:
             self._plugin.drop(self._held)
@@ -238,6 +280,12 @@ class SymbolGraphPanel:
     def show_changes(self, ref: str = "") -> None:
         self._changes(ref, push=True)
 
+    def show_modules(self, folder: str = "") -> None:
+        if self._module_map is None:
+            self._say("The module map is not available")
+            return
+        self._modules(folder, push=True)
+
     def back(self) -> None:
         self._walk(self._at - 1)
 
@@ -258,8 +306,17 @@ class SymbolGraphPanel:
         target = self._targets.get(card_id)
         if isinstance(target, SymbolNode):
             self._open(target)
+        elif isinstance(target, Node):
+            self._module_activated(target)
         else:
             self.clicked(card_id)
+
+    def _module_activated(self, node: Node) -> None:
+        if node.kind == "file":
+            at = Position(0, 0)
+            self._open_at(Location(node.path, Range(at, at)))
+        elif node.kind in ("folder", "outside"):  # a "more" card stays put
+            self.show_modules(node.path)
 
     def more_chosen(self, row: int) -> None:
         if 0 <= row < len(self._more_items):
@@ -399,6 +456,51 @@ class SymbolGraphPanel:
         incomplete = "; still indexing, may be incomplete" if changes.partial else ""
         self._say("Symbol graph: " + _changes_message(len(plan.pinned), deleted) + incomplete)
 
+    def _modules(self, folder: str, push: bool) -> None:
+        self._epoch += 1
+        epoch = self._epoch
+        if push:
+            self._push(("folder", folder))
+        self._observe_modules()
+        self._reveal()
+        if self._module_map.partial:
+            self._say("Reading imports… the map is partial")
+        self._spawn(lambda: self._read_modules(epoch, folder))
+
+    def _read_modules(self, epoch: int, folder: str) -> None:
+        view = self._module_map.view(folder)
+        self._core.post(lambda: self._modules_read(epoch, folder, view))
+
+    def _modules_read(self, epoch: int, folder: str, view: FolderView) -> None:
+        if epoch != self._epoch:
+            return
+        self._node = None
+        self._draw(module_plan(view), fit=True)
+        partial = "; reading imports… the map is partial" if self._module_map.partial else ""
+        self._say(f"Module map: {folder or 'workspace'} — {len(view.nodes)} modules{partial}")
+
+    def _observe_modules(self) -> None:
+        if self._module_unsubscribe is None and self._module_map is not None:
+            self._module_unsubscribe = self._module_map.observe(self._modules_updated)
+
+    def _modules_updated(self) -> None:  # worker thread
+        self._core.post(self._modules_redraw)
+
+    def _modules_redraw(self) -> None:
+        if not self._history or self._history[self._at][0] != "folder":
+            return
+        if self._redraw_pending:
+            return
+        self._redraw_pending = True
+        self._core.post(self._modules_drawn)
+
+    def _modules_drawn(self) -> None:
+        self._redraw_pending = False
+        if not self._history or self._history[self._at][0] != "folder" or self._module_map is None:
+            return
+        folder = self._history[self._at][1]
+        self._draw(module_plan(self._module_map.view(folder)), fit=False)
+
     def _push(self, entry: tuple) -> None:
         self._history = [*self._history[: self._at + 1], entry]
         self._at = len(self._history) - 1
@@ -411,6 +513,8 @@ class SymbolGraphPanel:
         kind, value = self._history[index]
         if kind == "centre":
             self._centre(value, push=False)
+        elif kind == "folder":
+            self._modules(value, push=False)
         else:
             self._changes(value, push=False)
 
@@ -434,8 +538,8 @@ class SymbolGraphPanel:
             for c in plan.cards
         ]
         self._targets = {i: c.target for i, c in zip(self._ids, plan.cards)}
-        for source, target in plan.links:
-            self._diagram.link(self._ids[source], self._ids[target])
+        for (source, target), weight in zip(plan.links, plan.weights or (1,) * len(plan.links)):
+            self._diagram.link(self._ids[source], self._ids[target], weight=weight)
         self._diagram.tidy(pinned={self._ids[i]: 0 for i in plan.pinned})
         if fit:
             self._diagram.fit()
@@ -480,6 +584,11 @@ def register_commands(core, panel: SymbolGraphPanel) -> None:
         """Shows the symbols a git diff touches, with their callers, in the Symbol graph panel.
         `ref` "" is the work tree against HEAD, otherwise that commit."""
         return on_ui(lambda: panel.show_changes(ref))
+
+    @core.commands.command("graph.show_modules")
+    def show_modules(folder: str = "") -> dict:
+        """Shows the module map of `folder` ("" is the workspace) in the Symbol graph panel."""
+        return on_ui(lambda: panel.show_modules(folder))
 
     @core.commands.command("graph.back")
     def back() -> dict:
