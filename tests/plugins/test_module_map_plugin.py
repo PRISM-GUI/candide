@@ -365,6 +365,24 @@ def test_compile_commands_arguments_are_supported(tmp_path):
 
 
 @pytest.mark.timeout(60)
+def test_saving_a_non_code_file_fires_no_observer(tmp_path):
+    _write(tmp_path, "src/p/a.py", "import p.b\n")
+    _write(tmp_path, "src/p/b.py", "y = 2\n")
+    _write(tmp_path, "README.md", "# a\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    told = []
+    core.module_map.observe(lambda: told.append(None))
+    (tmp_path / "README.md").write_text("# b\n", encoding="utf-8")
+    for observer in list(core.workspace._observers):
+        observer({"README.md"})
+    time.sleep(0.2)  # had the worker anything to say, it would have said it by now
+    assert told == []
+    assert ("src/p/a.py", "src/p/b.py") in core.module_map.uses()
+
+
+@pytest.mark.timeout(60)
 def test_renaming_a_folder_keeps_the_uses_current(tmp_path):
     _write(tmp_path, "core/a.py", "from . import b\n")
     _write(tmp_path, "core/b.py", "y = 2\n")

@@ -139,10 +139,11 @@ class ModuleMapPlugin:
         wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
         return [path for path in self._core.workspace.files() if self._suffix(path) in wanted]
 
-    def _scan_file(self, path: str) -> None:
+    def _scan_file(self, path: str) -> bool:
+        """Scans one file; True when its facts were replaced."""
         with self._lock:
             if self._stopping.is_set():
-                return
+                return False
             full = self._root / path
             try:
                 if full.stat().st_size > MAX_BYTES:
@@ -153,8 +154,9 @@ class ModuleMapPlugin:
                 text = None  # deleted in the meantime: its facts go away
             facts = self._facts_for(path, text or "")
             if self._unchanged(path, facts):
-                return  # no new information: do not fire the facts observers
+                return False  # no new information: do not fire the facts observers
             self._core.facts.replace("imports", path, facts)
+            return True
 
     def _unchanged(self, path: str, facts: list[Fact]) -> bool:
         def key(fact: Fact) -> tuple[int, str | None]:
@@ -186,42 +188,51 @@ class ModuleMapPlugin:
         self._put(functools.partial(self._reconcile, frozenset(paths)))
 
     def _reconcile(self, paths: frozenset[str]) -> None:
+        previous = self._known
         current = frozenset(self._scannable())
-        new_code = bool(current - self._known)
+        new_code = bool(current - previous)
         self._known = current
         self._scannable_set = current
         try:
-            self._drop_gone(current)
+            dropped = self._drop_gone(current)  # runs even when the set already said "changed"
+            # the map is drawn from the file set and the facts: a change to either is news
+            changed = current != previous or dropped
             wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
             for path in sorted(paths):
                 full = self._root / path
                 if full.is_dir() or self._suffix(path) not in wanted:
                     for candidate in sorted(current):
                         if candidate.startswith(path + "/"):
-                            self._scan_file(candidate)
+                            changed = self._scan_file(candidate) or changed
                 else:
-                    self._scan_file(path)
+                    changed = self._scan_file(path) or changed
             if new_code:
-                self._rescan_unresolved()
+                changed = self._rescan_unresolved() or changed
         finally:
             self._scannable_set = None
-            self._notify()
+            if changed:  # an unchanged save must not redraw the map
+                self._notify()
 
-    def _drop_gone(self, current: frozenset[str]) -> None:
+    def _drop_gone(self, current: frozenset[str]) -> bool:
+        dropped = False
         for path in {path for path, _ in self.uses()}:
             if path not in current:
                 self._core.facts.replace("imports", path, [])
+                dropped = True
+        return dropped
 
-    def _rescan_unresolved(self) -> None:
+    def _rescan_unresolved(self) -> bool:
         # simplify: when a new code file appears, only Python files with no recorded uses are
         # re-checked; ceiling: C++ includes and files with existing uses keep stale misses;
         # upgrade path: record unresolved targets per file and re-check exactly those.
+        changed = False
         for path in sorted(self._known):
             if self._suffix(path) not in PYTHON_SUFFIXES:
                 continue
             facts = [f for f in self._core.facts.of(path, "uses") if f.source == "imports"]
             if not facts:
-                self._scan_file(path)
+                changed = self._scan_file(path) or changed
+        return changed
 
     def _build_changed(self, build) -> None:
         with self._lock:  # the scan thread computes the dirs under the same lock
