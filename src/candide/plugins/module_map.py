@@ -15,7 +15,7 @@ from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.core.imports import CPP_SUFFIXES, PYTHON_SUFFIXES, include_uses, python_uses
 from candide.core.location import Location, Position, Range
-from candide.core.module_map import FolderView, folder_view
+from candide.core.module_map import FolderView, folder_view, normalize_folder
 
 MAX_BYTES = 2 * 1024 * 1024
 _STOP = object()
@@ -102,6 +102,7 @@ class ModuleMapPlugin:
 
     def modules(self, folder: str = "") -> dict:
         """One folder's view of what uses what: nodes (path, kind, files) and weighted links."""
+        folder = normalize_folder(folder)
         view = self.view(folder)
         return {
             "folder": folder,

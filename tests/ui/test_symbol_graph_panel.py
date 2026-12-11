@@ -711,6 +711,17 @@ def test_show_modules_draws_the_folder_view_and_says_its_status(project):
     assert env.revealed == [1]
 
 
+def test_show_modules_normalises_the_folder(project):
+    env = make(project)
+    fake = FakeModules({"src": FolderView("src", (Node("src/a.py", "file", 1),), ())})
+    env.core.module_map = fake
+    env.panel.show_modules("./src")
+    assert fake.calls == ["src"]
+    assert env.titles() == ["a.py"]
+    env.panel.show_modules("src/")
+    assert fake.calls == ["src", "src"]
+
+
 def test_show_modules_while_partial_says_so(project):
     env = make(project)
     env.core.module_map = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())}, partial=True)

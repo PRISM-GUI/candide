@@ -2,7 +2,16 @@
 
 import time
 
-from candide.core.module_map import Node, folder_view
+from candide.core.module_map import Node, folder_view, normalize_folder
+
+
+def test_normalize_folder_strips_slashes_and_dots():
+    assert normalize_folder("src/") == "src"
+    assert normalize_folder("./src") == "src"
+    assert normalize_folder("/src/") == "src"
+    assert normalize_folder("src\\a") == "src/a"
+    assert normalize_folder("") == ""
+    assert normalize_folder("src") == "src"
 
 FILES = [
     "src/c/ui/a.py",

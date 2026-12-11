@@ -21,6 +21,14 @@ class FolderView:
     links: tuple[tuple[int, int, int], ...]  # (from node, to node, weight)
 
 
+def normalize_folder(folder: str) -> str:
+    """The same folder no matter how it was typed: `./src`, `src/` and `src\\a` all normalise."""
+    folder = folder.replace("\\", "/")
+    if folder.startswith("./"):
+        folder = folder[2:]
+    return folder.strip("/")
+
+
 def _parent(path: str) -> str:
     return path.rsplit("/", 1)[0] if "/" in path else ""
 

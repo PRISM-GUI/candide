@@ -175,6 +175,17 @@ def test_graph_modules_reports_the_view(tmp_path):
 
 
 @pytest.mark.timeout(60)
+def test_graph_modules_normalises_the_folder(tmp_path):
+    _write(tmp_path, "src/p/a.py", "import p.b\n")
+    _write(tmp_path, "src/p/b.py", "y = 2\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    result = core.commands.run("graph.modules", folder="src/p/")
+    assert result["folder"] == "src/p"
+
+
+@pytest.mark.timeout(60)
 def test_the_view_lists_only_code_files(tmp_path):
     _write(tmp_path, "src/p/a.py", "import p.b\n")
     _write(tmp_path, "src/p/b.py", "y = 2\n")

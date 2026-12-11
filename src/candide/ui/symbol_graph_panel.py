@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.location import Location, Position, Range
-from candide.core.module_map import FolderView, Node
+from candide.core.module_map import FolderView, Node, normalize_folder
 from candide.core.symbol_graph import Answer, Related, SymbolNode, definition_at
 from candide.plugins.symbol_graph import Changes
 
@@ -295,7 +295,7 @@ class SymbolGraphPanel:
         if self._module_map is None:
             self._say("The module map is not available")
             return
-        self._modules(folder, push=True)
+        self._modules(normalize_folder(folder), push=True)
 
     def back(self) -> None:
         self._walk(self._at - 1)
