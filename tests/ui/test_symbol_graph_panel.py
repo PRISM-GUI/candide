@@ -822,6 +822,31 @@ def test_an_observer_update_reads_the_view_on_the_worker(project):
     assert "fit" not in env.spy.calls
 
 
+def test_an_update_during_a_reread_reads_again_once_it_ends(project):
+    env = make(project)
+    fake = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    env.core.module_map = fake
+    env.queue = []
+    env.panel.show_modules()
+    env.queue[0]()
+    fake.observers[0]()
+    fake.observers[0]()  # arrives while the first reread is still out
+    assert len(env.queue) == 2
+    env.queue[1]()
+    assert len(env.queue) == 3  # the second update is not lost
+
+
+def test_the_status_drops_partial_when_the_scan_ends(project):
+    env = make(project)
+    fake = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())}, partial=True)
+    env.core.module_map = fake
+    env.panel.show_modules()
+    assert "partial" in env.said[-1]
+    fake.partial = False
+    fake.observers[0]()
+    assert env.said[-1] == "Module map: workspace — 1 modules"
+
+
 def test_an_observer_fired_after_close_draws_nothing(project):
     env = make(project)
     fake = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})

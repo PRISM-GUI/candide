@@ -244,6 +244,7 @@ class SymbolGraphPanel:
         self._held: str | None = None
         self._module_unsubscribe: Callable[[], None] | None = None
         self._modules_pending = False
+        self._modules_stale = False
         self._closed = False
         self._redraw_pending = False
         self._fit_next = False
@@ -479,10 +480,13 @@ class SymbolGraphPanel:
         self._core.post(lambda: self._modules_read(epoch, folder, view))
 
     def _modules_read(self, epoch: int, folder: str, view: FolderView) -> None:
-        if epoch != self._epoch:
+        if self._closed or epoch != self._epoch:
             return
         self._node = None
         self._draw(module_plan(view), fit=True)
+        self._say_modules(folder, view)
+
+    def _say_modules(self, folder: str, view: FolderView) -> None:
         partial = "; reading imports… the map is partial" if self._module_map.partial else ""
         self._say(f"Module map: {folder or 'workspace'} — {len(view.nodes)} modules{partial}")
 
@@ -496,8 +500,12 @@ class SymbolGraphPanel:
         self._core.post(self._modules_redraw)
 
     def _modules_redraw(self) -> None:
-        if self._closed or self._modules_pending:
+        if self._closed:
             return
+        if self._modules_pending:
+            self._modules_stale = True  # read again once the running read ends
+            return
+        self._modules_stale = False
         if not self._history or self._history[self._at][0] != "folder":
             return
         self._modules_pending = True
@@ -511,9 +519,12 @@ class SymbolGraphPanel:
 
     def _modules_redrawn(self, epoch: int, folder: str, view: FolderView) -> None:
         self._modules_pending = False
+        if self._modules_stale:
+            self._modules_redraw()
         if self._closed or epoch != self._epoch:
             return
         self._draw(module_plan(view), fit=False)
+        self._say_modules(folder, view)
 
     def _push(self, entry: tuple) -> None:
         self._history = [*self._history[: self._at + 1], entry]
