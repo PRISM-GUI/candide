@@ -25,23 +25,33 @@ The book ends with "we must tend our garden": your code is your garden.
   (the text buffer, layout, drawing, merging). Language servers, git, tree-sitter and AI SDKs come
   from Python packages instead of being rewritten.
 
-## Status
+## What it does today
 
-Early, usable on its own code and PRISM's: `candide [FOLDER|FILE]` opens a folder with its file
-tree, files in movable tabs, Go to File, a command palette, find in files and a Python console.
-Meson projects build and test from the Build menu, with errors listed in Problems.
+Candide is early, but it is used every day on its own code and on PRISM's.
 
-Languages: Python through basedpyright (a dependency), C and C++ through clangd with the active
-build folder's `compile_commands.json`. Python also has ty, pyright and pylsp: run "Choose Language
-Server…" from the command palette on a Python file to switch.
+- **Editing.** Files open in tabs you can move and split. Go to File (Ctrl+P), the command palette
+  (Ctrl+Shift+P), find in files (Ctrl+Shift+F), syntax colouring for 280 languages (KDE's
+  definitions), Markdown preview.
+- **Languages.** Python through basedpyright (or ty, pyright, pylsp: "Choose Language Server…"),
+  C and C++ through clangd with the active build folder's `compile_commands.json`. Hover, go to
+  definition and declaration, references, symbols, rename, problems as you type.
+- **Exploring code.** The symbol graph shows who calls what, around the symbol under the caret.
+  The module map shows which folders and files use which, at the scale of the whole project;
+  click a folder to go inside it.
+- **Building and running.** Meson projects configure, build and test from the Build menu, with
+  errors listed in Problems. Build options, targets, tests and wraps have their own panel. Run a
+  file or a target from the Run menu.
+- **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
+  Python and gdb or lldb-dap for C and C++.
+- **Git and GitHub.** The Changes panel stages, commits, pulls and pushes, with diffs in tabs and
+  change bars in the editor. Pull requests are listed, checked out and created through `gh`.
+- **A Python console** (IPython) in the bottom panel.
 
-A server that is missing is installed on request. "Install Language Server" installs the file's
-chosen server, and picking a missing one in "Choose Language Server…" installs it first. Candide
-puts it in its own tools environment (`$XDG_DATA_HOME/candide/tools`, by default
-`~/.local/share/candide/tools`; `~/Library/Application Support/candide/tools` on macOS,
-`%LOCALAPPDATA%\candide\tools` on Windows), so nothing is installed into your system or your
-project. A server found on the PATH is used when the tools environment does not have it.
-"Update Language Servers" upgrades the installed ones and restarts the running ones that changed.
+A missing language server is installed on request, into Candide's own tools environment
+(`~/.local/share/candide/tools` on Linux, `~/Library/Application Support/candide/tools` on macOS,
+`%LOCALAPPDATA%\candide\tools` on Windows). Nothing goes into your system or your project.
+"Update Language Servers" upgrades them. A server found on the PATH is used when the tools
+environment does not have it.
 
 ## New Project
 
@@ -62,16 +72,35 @@ Only a shipped template, or one you trusted, makes the new folder a trusted fold
 The command `project.new(template, destination, answers)` does the same without the window.
 It never trusts anything.
 
-## Run it
+## Install
+
+**Download the app.** Each release has a Linux AppImage and a macOS disk image on the
+[releases page](https://github.com/PRISM-GUI/candide/releases). Both carry their own Python and
+everything Candide needs; nothing else is installed.
+
+- Linux (x86_64): `chmod +x Candide-x86_64.AppImage`, then run it, with a folder to open if you
+  like: `./Candide-x86_64.AppImage ~/my/project`.
+- macOS (Apple Silicon, macOS 26 and later): open the disk image and drag Candide to Applications.
+  The app is not signed yet, so the first time, right-click it and choose Open.
+
+A Windows installer is planned.
+
+**Or install the Python package**, on Linux or macOS:
 
 ```sh
-pip install candide      # or: uv tool install candide
-candide hello.py
+uv tool install candide      # or: pip install candide
+candide ~/my/project
 ```
 
-PRISM comes as a dependency (`prism-gui` on PyPI, wheels for Linux and macOS). To work on Candide
-against a local PRISM build instead: `pip install -e . --no-deps`, then run with
+PRISM comes as a dependency (`prism-gui` on PyPI).
+
+## Work on Candide
+
+Against a local PRISM build: `pip install -e . --no-deps`, then run with
 `PYTHONPATH=/path/to/PRISM/builddir/python`. Tests: `python -m pytest`.
+
+The app bundles are built by `packaging/appimage/build.sh` and `packaging/macos/make_dmg.sh`
+(the `bundles` workflow runs them on every version tag).
 
 ## License
 

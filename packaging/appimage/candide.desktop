@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Candide
+Comment=A code editor where AI agents edit alongside you
+Icon=candide
+Exec=candide %F
+Categories=Development;IDE;TextEditor;
+Terminal=false

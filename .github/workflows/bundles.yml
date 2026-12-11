@@ -1,0 +1,56 @@
+# Builds the Linux AppImage and the macOS DMG: Candide with its own python and every dependency,
+# prism-gui from PyPI. A version tag (v0.0.11) also attaches them to that tag's GitHub release.
+# Not on every push: main often needs a prism-gui that PyPI does not have yet.
+name: bundles
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: bash packaging/appimage/build.sh
+      - name: Smoke test
+        run: APPIMAGE_EXTRACT_AND_RUN=1 dist/Candide-x86_64.AppImage python -c "import candide, prism; print(candide.__version__)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Candide-x86_64.AppImage
+          path: dist/Candide-x86_64.AppImage
+
+  dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: bash packaging/macos/make_dmg.sh
+      - name: Smoke test
+        run: build-macos/Candide.app/Contents/Resources/python/bin/python3 -I -c "import candide, prism; print(candide.__version__)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Candide-arm64.dmg
+          path: dist/Candide-arm64.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [appimage, dmg]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Candide $TAG" --notes ""
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber

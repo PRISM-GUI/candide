@@ -1,0 +1,19 @@
+#!/bin/sh
+# Starts Candide with the python bundled in this AppImage.
+set -e
+HERE=$(dirname "$(readlink -f "$0")")
+PYTHON_DIR=$(find "$HERE/opt" -maxdepth 1 -type d -name 'cpython-*' | head -1)
+PYTHON="$PYTHON_DIR/bin/python3"
+
+# Last on PATH: the user's own tools (python, meson, clangd...) win; the bundled ones are a fallback.
+export PATH="${PATH}:$PYTHON_DIR/bin:$HERE/opt/uv"
+export CANDIDE_UV="$HERE/opt/uv/uv"
+if [ -z "${SSL_CERT_FILE:-}" ]; then
+    SSL_CERT_FILE=$("$PYTHON" -I -m certifi 2>/dev/null || true)
+    [ -n "$SSL_CERT_FILE" ] && export SSL_CERT_FILE
+fi
+
+case "${1:-}" in
+    python) shift; exec "$PYTHON" "$@" ;;
+esac
+exec "$PYTHON" -I -m candide "$@"
