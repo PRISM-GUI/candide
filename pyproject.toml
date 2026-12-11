@@ -51,6 +51,8 @@ Repository = "https://github.com/PRISM-GUI/candide"
 path = "src/candide/__init__.py"
 
 [tool.pytest.ini_options]
+# Tests import helpers from tests/conftest.py; this keeps that working in every import mode.
+pythonpath = ["tests"]
 markers = [
   "syntax: keeps PRISM's own has_syntax answer, so the test can download and color with KDE definitions",
 ]
