@@ -174,6 +174,23 @@ def test_a_build_target_and_a_reconfigure_run(project):
 
 
 @needs_meson
+@pytest.mark.timeout(180)
+def test_wipe_rebuild_empties_the_folder_keeps_its_options_and_builds(project):
+    core = _built(project)
+    assert core.commands.run("meson.configure", name="b_ndebug", value="true").exit_code == 0
+    stray = project / "builddir" / "stray.o"
+    stray.write_text("left over")
+
+    result = core.commands.run("meson.wipe_rebuild")
+
+    assert result.exit_code == 0 and not result.cancelled
+    assert not stray.exists()
+    (option,) = [o for o in core.commands.run("meson.model").options if o.name == "b_ndebug"]
+    assert option.value == "true"
+    assert " compile " in result.command   # the build ran after the wipe
+
+
+@needs_meson
 @pytest.mark.timeout(120)
 def test_configure_changes_an_option(project):
     core = _core(project)

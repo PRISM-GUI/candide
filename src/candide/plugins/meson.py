@@ -106,6 +106,7 @@ class MesonPlugin:
             ("meson.test", self.test, True),
             ("meson.test_one", self.test_one, True),
             ("meson.reconfigure", self.reconfigure, True),
+            ("meson.wipe_rebuild", self.wipe_rebuild, True),
             ("meson.configure", self.configure, True),
             ("meson.cancel", self.cancel, False),
             ("meson.wraps", self.wraps, False),
@@ -198,6 +199,13 @@ class MesonPlugin:
     def reconfigure(self) -> RunResult:
         """Run Meson again on the active folder (after a meson.build change)."""
         return self._on_active(lambda folder: [*meson_program(), "setup", "--reconfigure", str(folder)], False)
+
+    def wipe_rebuild(self) -> RunResult:
+        """Empty the active folder and set it up again with the same options, then build it."""
+        wiped = self._on_active(lambda folder: [*meson_program(), "setup", "--wipe", str(folder)], True)
+        if wiped.exit_code != 0 or wiped.cancelled:
+            return wiped
+        return self.build()
 
     def configure(self, name: str, value: str) -> RunResult:
         """Set option `name` of the active folder to `value` (as `meson configure -D` takes it)."""

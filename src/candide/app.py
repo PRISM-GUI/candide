@@ -2584,6 +2584,7 @@ _BUILD_MENU = [
     {"text": "Test", "shortcut": "Ctrl+T"},
     {"text": "Run Test\u2026"},
     {"text": "Reconfigure"},
+    {"text": "Wipe and Rebuild"},
     {"text": "Cancel"},
     "-",
     {"text": "New Build Folder\u2026"},
@@ -2627,6 +2628,7 @@ _BUILD_COMMANDS = {
     "Build": "meson.build",
     "Test": "meson.test",
     "Reconfigure": "meson.reconfigure",
+    "Wipe and Rebuild": "meson.wipe_rebuild",
 }
 
 

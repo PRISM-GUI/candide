@@ -1777,6 +1777,18 @@ def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
         window.close()
 
 
+def test_wipe_and_rebuild_in_the_build_menu_runs_the_wipe_rebuild(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    ran = []
+    window.core.commands.command("meson.wipe_rebuild")(lambda: ran.append("wipe") or "rebuilt")
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._build_chosen("Wipe and Rebuild")
+            app.wait_until(lambda: ran == ["wipe"], 5)
+    finally:
+        window.close()
+
+
 def test_run_test_lists_the_tests_and_runs_the_chosen_one(tmp_path):
     from candide.plugins.meson_model import MesonModel, Test
 
