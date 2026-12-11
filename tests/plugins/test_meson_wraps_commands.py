@@ -14,7 +14,7 @@ from candide.core.languages import Languages
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
 from candide.plugins import meson as meson_module
-from conftest import write_fake_meson
+from tests.conftest import write_fake_meson
 
 
 def _core(root):

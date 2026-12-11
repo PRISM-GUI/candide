@@ -8,7 +8,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
-from conftest import write_fake_meson
+from tests.conftest import write_fake_meson
 
 _ZLIB = "[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.0\ndiff_files = zlib.patch\n"
 _STATUS = "Subproject status\n zlib not up to date. Have 1.0, but 1.3.1 is available.\n"
