@@ -677,7 +677,7 @@ def test_module_plan_makes_a_card_per_node_with_their_weights():
             Node("src/a.py", "file", 1),
             Node("src/b", "folder", 3),
             Node("/usr/lib/x.py", "outside", 1),
-            Node("src", "more", 5),
+            Node("src", "more", 5, ("src/c", "src/d", "src/e", "src/f", "src/g")),
         ),
         ((0, 1, 2), (1, 2, 1)),
     )
@@ -689,7 +689,7 @@ def test_module_plan_makes_a_card_per_node_with_their_weights():
         "src/a.py",
         "src/b · 3 files",
         "/usr/lib/x.py · 1 files",
-        "src · 5 files",
+        "5 files",
     ]
     assert plan.links == ((0, 1), (1, 2))
     assert plan.weights == (2, 1)
@@ -739,15 +739,21 @@ def test_activating_a_file_card_opens_it_at_the_top(project):
     assert env.titles() == ["a.py"]  # the folder view stays
 
 
-def test_activating_the_more_card_does_nothing(project):
+def test_the_more_card_lists_its_folded_paths_and_rows_navigate(project):
     env = make(project)
-    view = FolderView("", (Node("a.py", "file", 1), Node("", "more", 3)), ())
-    env.core.module_map = FakeModules({"": view})
+    (project / "c.py").write_text("y = 1\n", encoding="utf-8")
+    view = FolderView("", (Node("a.py", "file", 1), Node("", "more", 3, ("b", "c.py"))), ())
+    inner = FolderView("b", (Node("b/1.py", "file", 1),), ())
+    env.core.module_map = FakeModules({"": view, "b": inner})
     env.panel.show_modules()
-    env.activate("+3 more")
-    assert env.opened == []
-    assert env.titles() == ["a.py", "+3 more"]
-    assert env.said[-1].startswith("Module map:")
+    env.activate("+2 more")
+    assert env.listed[-1] is True
+    assert [env.more.label(env.more.root_at(i)) for i in range(env.more.root_count())] == ["b", "c.py"]
+    env.panel.more_chosen(env.more.root_at(1))  # a file row opens the file
+    assert env.opened == [Location("c.py", Range(Position(0, 0), Position(0, 0)))]
+    env.panel.more_chosen(env.more.root_at(0))  # a folder row navigates into it
+    assert env.titles() == ["1.py"]
+    assert env.said[-1] == "Module map: b — 1 modules"
 
 
 def test_show_modules_without_the_plugin_says_it_is_unavailable(project):

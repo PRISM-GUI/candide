@@ -127,7 +127,7 @@ def test_cap_folds_least_linked_children_into_more():
     assert v.nodes == (
         Node("s/a", "folder", 1),
         Node("s/b", "folder", 1),
-        Node("s", "more", 1),
+        Node("s", "more", 1, ("s/c",)),
     )
     assert v.links == ((0, 1, 2), (2, 1, 1))
 
@@ -142,7 +142,7 @@ def test_cap_tie_breaks_by_name_and_drops_folded_internal_links():
     assert v.nodes == (
         Node("t/a", "folder", 1),
         Node("t/b", "folder", 1),
-        Node("t", "more", 2),
+        Node("t", "more", 2, ("t/c", "t/d")),
     )
     assert v.links == ((0, 1, 1),)
 
@@ -158,7 +158,7 @@ def test_cap_sums_folded_links_per_other_end():
     assert v.nodes == (
         Node("u/a", "folder", 1),
         Node("u/b", "folder", 1),
-        Node("u", "more", 2),
+        Node("u", "more", 2, ("u/c", "u/d")),
     )
     assert v.links == ((1, 0, 1), (2, 0, 2))
 
@@ -176,7 +176,7 @@ def test_order_children_outside_more():
         Node("w/a", "folder", 1),
         Node("w/b", "folder", 1),
         Node("out", "outside", 1),
-        Node("w", "more", 2),
+        Node("w", "more", 2, ("w/c", "w/z.py")),
     )
     assert v.links == ((0, 2, 1), (1, 3, 1), (3, 0, 1), (3, 1, 1))
 

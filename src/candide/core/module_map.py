@@ -11,6 +11,7 @@ class Node:
     path: str  # workspace-relative; "" for the root
     kind: str  # "folder" | "file" | "outside" | "more"
     files: int  # files under it (1 for a file)
+    folded: tuple[str, ...] = ()  # for a "more" node: the child paths it folds
 
 
 @dataclass(frozen=True)
@@ -95,7 +96,7 @@ def folder_view(
 
     def node(path: str) -> Node:
         if path == more:
-            return Node(path, "more", sum(counts.get(c, 0) for c in folded))
+            return Node(path, "more", sum(counts.get(c, 0) for c in folded), tuple(sorted(folded)))
         kind = "outside" if path not in kept else ("file" if path in file_set else "folder")
         return Node(path, kind, counts.get(path, 0))
 

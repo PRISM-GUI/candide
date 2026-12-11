@@ -143,7 +143,7 @@ def changes_plan(changes: Changes) -> tuple[Plan, list[str]]:
 
 def _module_title(node: Node) -> str:
     if node.kind == "more":
-        return f"+{node.files} more"
+        return f"+{len(node.folded)} more"
     if node.kind == "outside":
         return node.path
     last = node.path.rsplit("/", 1)[-1]
@@ -153,6 +153,8 @@ def _module_title(node: Node) -> str:
 def _module_tooltip(node: Node) -> str:
     if node.kind == "file":
         return node.path
+    if node.kind == "more":
+        return f"{node.files} files"
     return f"{node.path} · {node.files} files"
 
 
@@ -236,6 +238,7 @@ class SymbolGraphPanel:
         self._ids: list[int] = []
         self._targets: dict[int, object] = {}
         self._more_items: tuple[Related, ...] = ()
+        self._module_more: list[str] = []
         self._epoch = 0
         self._node: SymbolNode | None = None
         self._answers: dict[str, Answer] = {}
@@ -302,15 +305,21 @@ class SymbolGraphPanel:
             self._locating += 1
             self._show_list(False)
         elif isinstance(target, More):
+            self._module_more = []
             self._more_items = target.items
             self._more.show([f"{r.node.name}  {where(r.node.location)}" for r in target.items])
+            self._show_list(True)
+        elif isinstance(target, Node) and target.kind == "more":
+            self._more_items = ()
+            self._module_more = list(target.folded)
+            self._more.show(list(target.folded))
             self._show_list(True)
 
     def activated(self, card_id: int) -> None:
         target = self._targets.get(card_id)
         if isinstance(target, SymbolNode):
             self._open(target)
-        elif isinstance(target, Node):
+        elif isinstance(target, Node) and target.kind != "more":
             self._module_activated(target)
         else:
             self.clicked(card_id)
@@ -321,10 +330,18 @@ class SymbolGraphPanel:
         ):
             at = Position(0, 0)
             self._open_at(Location(node.path, Range(at, at)))
-        elif node.kind in ("folder", "outside"):  # a "more" card stays put
+        elif node.kind in ("folder", "outside"):
             self.show_modules(node.path)
 
     def more_chosen(self, row: int) -> None:
+        if row < len(self._module_more):
+            path = self._module_more[row]
+            if (self._core.workspace.root / path).is_file():
+                at = Position(0, 0)
+                self._open_at(Location(path, Range(at, at)))
+            else:
+                self.show_modules(path)
+            return
         if 0 <= row < len(self._more_items):
             self._open(self._more_items[row].node)
 
@@ -468,6 +485,7 @@ class SymbolGraphPanel:
         if push:
             self._push(("folder", folder))
         self._locating += 1
+        self._module_more = []
         self._observe_modules()
         self._show_list(False)
         self._reveal()
