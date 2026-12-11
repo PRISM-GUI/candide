@@ -1202,7 +1202,8 @@ def test_the_end_of_the_session_clears_the_inline_values(prog_project):
             window._run_chosen("Stop")
 
             app.wait_until(lambda: window.core.debugger.state.status == "ended", 10)
-            assert not window.inline_notes.get("prog.py")
+            # The window clears its notes on its own thread, a moment after the debugger ends.
+            app.wait_until(lambda: not window.inline_notes.get("prog.py"), 10)
     finally:
         window.close()
 
