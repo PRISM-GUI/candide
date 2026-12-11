@@ -33,8 +33,16 @@ def _gdb_has_dap() -> bool:
     return bool(versions) and int(versions[-1]) >= 14  # "GNU gdb (GDB for Arm 2.0) 14.1": the last
 
 
+def _can_trace() -> bool:
+    """False in a container that forbids ptrace (no debugger can stop a program there)."""
+    run = subprocess.run(
+        ["gdb", "-batch", "-ex", "run", "/bin/true"], capture_output=True, text=True, check=False
+    )
+    return "ptrace: Operation not permitted" not in run.stdout + run.stderr
+
+
 _AVAILABLE = {
-    "gdb": _gdb_has_dap() and shutil.which("cc") is not None,
+    "gdb": _gdb_has_dap() and shutil.which("cc") is not None and _can_trace(),
     "lldb-dap": shutil.which("lldb-dap") is not None and shutil.which("cc") is not None,
 }
 
@@ -67,7 +75,7 @@ def _locals(session: DebugSession, frame_id: int) -> dict[str, str]:
 @pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
 def test_the_adapter_stops_at_a_breakpoint_shows_a_local_and_runs_to_the_end(tmp_path, name):
     if not _AVAILABLE[name]:
-        pytest.skip(f"{name} (with DAP) or cc is not installed")
+        pytest.skip(f"{name} (with DAP) or cc is not installed, or ptrace is not permitted")
     executable = _built(tmp_path)
     debugger = next(each for each in Languages.load_builtin().get("cpp").debuggers if each.name == name)
     launch = debug_adapters.fill(debugger.launch, {"exe": str(executable), "build": str(tmp_path)})
