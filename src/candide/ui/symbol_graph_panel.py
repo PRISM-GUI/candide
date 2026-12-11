@@ -488,6 +488,7 @@ class SymbolGraphPanel:
         epoch = self._epoch
         if push:
             self._push(("folder", folder))
+        self._hold(None)  # the folder view needs no file kept open for the language server
         self._locating += 1
         self._module_more = []
         self._observe_modules()

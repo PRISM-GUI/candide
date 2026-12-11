@@ -722,6 +722,15 @@ def test_show_modules_normalises_the_folder(project):
     assert fake.calls == ["src", "src"]
 
 
+def test_showing_the_module_map_lets_go_of_the_held_file(project):
+    env = make(project)
+    env.panel.show("a.py", 3, 4)
+    assert "a.py" in env.plugin._holds
+    env.core.module_map = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    env.panel.show_modules()
+    assert "a.py" not in env.plugin._holds
+
+
 def test_show_modules_while_partial_says_so(project):
     env = make(project)
     env.core.module_map = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())}, partial=True)
