@@ -14,6 +14,42 @@ CPP_SUFFIXES = frozenset(
 )
 
 _INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
+_IF0_RE = re.compile(r"^\s*#\s*if\s+0(?:\s|$)")
+_IF_OPEN_RE = re.compile(r"^\s*#\s*if(def|nf)?\b")
+_ENDIF_RE = re.compile(r"^\s*#\s*endif\b")
+_ELSE_RE = re.compile(r"^\s*#\s*el(if|se)\b")
+
+
+def _strip_block_comment(line: str, in_comment: bool) -> tuple[str, bool]:
+    """The line with its /* ... */ spans blanked, and the comment state after it."""
+    out: list[str] = []
+    i = 0
+    while True:
+        if in_comment:
+            end = line.find("*/", i)
+            if end == -1:
+                return "".join(out), True
+            in_comment = False
+            i = end + 2
+        else:
+            start = line.find("/*", i)
+            if start == -1:
+                out.append(line[i:])
+                return "".join(out), False
+            out.append(line[i:start])
+            in_comment = True
+            i = start + 2
+
+
+def _dead_depth(code: str, depth: int) -> int:
+    """The dead-region depth after one directive line inside it."""
+    if depth == 1 and _ELSE_RE.match(code):
+        return 0  # the #else/#elif branch is live
+    if _IF_OPEN_RE.match(code):
+        return depth + 1
+    if _ENDIF_RE.match(code):
+        return max(0, depth - 1)
+    return depth
 
 
 def _folder(path: str) -> str:
@@ -88,8 +124,17 @@ def include_uses(
 ) -> list[tuple[int, str]]:
     folder = _folder(path)
     found: dict[tuple[int, str], None] = {}
+    in_comment = False
+    dead = 0
     for i, line in enumerate(text.split("\n")):
-        m = _INCLUDE_RE.match(line)
+        code, in_comment = _strip_block_comment(line, in_comment)
+        if dead:
+            dead = _dead_depth(code, dead)
+            continue
+        if _IF0_RE.match(code):
+            dead = 1
+            continue
+        m = _INCLUDE_RE.match(code)
         if not m:
             continue
         quote, name = m.groups()

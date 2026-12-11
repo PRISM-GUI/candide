@@ -193,3 +193,47 @@ def test_include_line_number_ignores_form_feed():
     exists = exists_for(["u.h"])
     text = 'a = 1\n\f#include "u.h"\n'
     assert include_uses("u.cpp", text, [], exists) == [(1, "u.h")]
+
+
+def test_include_in_block_comment_ignored():
+    exists = exists_for(["src/a/y.hpp"])
+    text = "/*\n#include \"y.hpp\"\n*/\n"
+    assert include_uses("src/a/x.cpp", text, [], exists) == []
+
+
+def test_include_after_block_comment_on_one_line_counts():
+    exists = exists_for(["src/a/y.hpp"])
+    text = '/* dead */ #include "y.hpp"\n'
+    assert include_uses("src/a/x.cpp", text, [], exists) == [(0, "src/a/y.hpp")]
+
+
+def test_if0_in_block_comment_is_not_dead():
+    exists = exists_for(["src/a/y.hpp"])
+    text = "/* #if 0 */\n#include \"y.hpp\"\n"
+    assert include_uses("src/a/x.cpp", text, [], exists) == [(1, "src/a/y.hpp")]
+
+
+def test_include_in_if0_with_nested_ifdef_ignored():
+    exists = exists_for(["src/a/y.hpp", "src/a/z.hpp"])
+    text = (
+        "#if 0\n"
+        '#include "y.hpp"\n'
+        "#ifdef X\n"
+        '#include "z.hpp"\n'
+        "#endif\n"
+        "#endif\n"
+        '#include "z.hpp"\n'
+    )
+    assert include_uses("src/a/x.cpp", text, [], exists) == [(6, "src/a/z.hpp")]
+
+
+def test_include_after_if0_else_counts():
+    exists = exists_for(["src/a/y.hpp"])
+    text = (
+        "#if 0\n"
+        "int dead = 1;\n"
+        "#else\n"
+        '#include "y.hpp"\n'
+        "#endif\n"
+    )
+    assert include_uses("src/a/x.cpp", text, [], exists) == [(3, "src/a/y.hpp")]
