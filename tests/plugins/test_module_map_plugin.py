@@ -354,6 +354,26 @@ def test_compile_commands_arguments_are_supported(tmp_path):
 
 
 @pytest.mark.timeout(60)
+def test_renaming_a_folder_keeps_the_uses_current(tmp_path):
+    _write(tmp_path, "core/a.py", "from . import b\n")
+    _write(tmp_path, "core/b.py", "y = 2\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    plugin = core.module_map
+    _wait(plugin, 1)
+    assert ("core/a.py", "core/b.py") in plugin.uses()
+    (tmp_path / "core").rename(tmp_path / "engine")
+    told = []
+    plugin.observe(lambda: told.append(None))
+    for observer in list(core.workspace._observers):
+        observer({"engine"})  # the watcher only knows the new folder path
+    _told(told, 1)
+    uses = plugin.uses()
+    assert ("engine/a.py", "engine/b.py") in uses
+    assert not any(path.startswith("core/") for path, _ in uses)
+
+
+@pytest.mark.timeout(60)
 def test_set_active_build_returns_at_once_and_rescans_on_the_worker(tmp_path, monkeypatch):
     _write(tmp_path, "main.cpp", "#include <x/y.hpp>\nint main() {}\n")
     _write(tmp_path, "include/x/y.hpp", "#pragma once\n")

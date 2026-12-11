@@ -45,6 +45,7 @@ class ModuleMapPlugin:
         self._lock = threading.Lock()
         self._include_dirs_cache: list[str] | None = None
         self._scannable_set: frozenset[str] | None = None
+        self._known: frozenset[str] = frozenset()
         self._observers: list[Callable[[], None]] = []
         self._unsubscribers = [
             core.workspace.observe(self._changed),
@@ -118,6 +119,7 @@ class ModuleMapPlugin:
         # simplify: the first scan reads every file serially; ceiling: very large workspaces;
         # upgrade path: a pool or an mtime cache.
         paths = self._scannable()
+        self._known = frozenset(paths)
         self._scannable_set = frozenset(paths)
         try:
             for path in paths:
@@ -180,17 +182,45 @@ class ModuleMapPlugin:
         ]
 
     def _changed(self, paths: set[str]) -> None:
-        self._put(functools.partial(self._scan_changed, sorted(paths)))
+        self._put(functools.partial(self._reconcile, frozenset(paths)))
 
-    def _scan_changed(self, paths: list[str]) -> None:
-        wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
-        for path in paths:
-            if self._suffix(path) in wanted:
-                try:
+    def _reconcile(self, paths: frozenset[str]) -> None:
+        current = frozenset(self._scannable())
+        new_code = bool(current - self._known)
+        self._known = current
+        self._scannable_set = current
+        try:
+            self._drop_gone(current)
+            wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
+            for path in sorted(paths):
+                full = self._root / path
+                if full.is_dir() or self._suffix(path) not in wanted:
+                    for candidate in sorted(current):
+                        if candidate.startswith(path + "/"):
+                            self._scan_file(candidate)
+                else:
                     self._scan_file(path)
-                except Exception:
-                    _log.exception("scanning %s failed", path)
-        self._notify()
+            if new_code:
+                self._rescan_unresolved()
+        finally:
+            self._scannable_set = None
+            self._notify()
+
+    def _drop_gone(self, current: frozenset[str]) -> None:
+        for path in {path for path, _ in self.uses()}:
+            if path not in current:
+                self._core.facts.replace("imports", path, [])
+
+    def _rescan_unresolved(self) -> None:
+        # simplify: when a new code file appears, only Python files with no recorded uses are
+        # re-checked; ceiling: C++ includes and files with existing uses keep stale misses;
+        # upgrade path: record unresolved targets per file and re-check exactly those.
+        for path in sorted(self._known):
+            if self._suffix(path) not in PYTHON_SUFFIXES:
+                continue
+            facts = [f for f in self._core.facts.of(path, "uses") if f.source == "imports"]
+            if not facts:
+                self._scan_file(path)
 
     def _build_changed(self, build) -> None:
         with self._lock:  # the scan thread computes the dirs under the same lock
@@ -198,7 +228,9 @@ class ModuleMapPlugin:
         self._put(self._rescan_cpp)
 
     def _rescan_cpp(self) -> None:
-        paths = [path for path in self._scannable() if self._suffix(path) in CPP_SUFFIXES]
+        known = self._scannable()
+        self._known = frozenset(known)
+        paths = [path for path in known if self._suffix(path) in CPP_SUFFIXES]
         self._scannable_set = frozenset(paths)
         try:
             for path in paths:
