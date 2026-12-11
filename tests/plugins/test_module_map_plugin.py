@@ -156,6 +156,36 @@ def test_include_dirs_come_from_the_active_build(tmp_path):
 
 
 @pytest.mark.timeout(60)
+def test_include_dirs_keep_the_per_entry_order(tmp_path):
+    _write(tmp_path, "a/config.h", "")
+    _write(tmp_path, "a/x.cpp", "#include <config.h>\n")
+    _write(tmp_path, "b/config.h", "")
+    _write(tmp_path, "b/y.cpp", "#include <config.h>\n")
+    _write(tmp_path, "c/z.hpp", "#include <config.h>\n")
+    commands = tmp_path / "builddir" / "compile_commands.json"
+    commands.parent.mkdir()
+    commands.write_text(
+        json.dumps(
+            [
+                {"directory": str(tmp_path), "file": "b/y.cpp", "arguments": ["cc", "-Ib", "-c", "b/y.cpp"]},
+                {"directory": str(tmp_path), "file": "a/x.cpp", "arguments": ["cc", "-Ia", "-c", "a/x.cpp"]},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    told = []
+    core.module_map.observe(lambda: told.append(None))
+    core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", commands, []))
+    _told(told, 1)  # the rescan runs on the plugin's worker thread
+    assert ("a/x.cpp", "a/config.h") in core.module_map.uses()
+    assert ("b/y.cpp", "b/config.h") in core.module_map.uses()
+    assert ("c/z.hpp", "b/config.h") in core.module_map.uses()  # header: first-seen union
+
+
+@pytest.mark.timeout(60)
 def test_graph_modules_reports_the_view(tmp_path):
     _write(tmp_path, "src/p/a.py", "import p.b\n")
     _write(tmp_path, "src/p/b.py", "y = 2\n")

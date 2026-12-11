@@ -43,7 +43,7 @@ class ModuleMapPlugin:
         self.partial = True
         self._stopping = threading.Event()
         self._lock = threading.Lock()
-        self._include_dirs_cache: list[str] | None = None
+        self._include_dirs_cache: tuple[dict[str, list[str]], list[str]] | None = None
         self._scannable_set: frozenset[str] | None = None
         self._known: frozenset[str] = frozenset()
         self._observers: list[Callable[[], None]] = []
@@ -170,7 +170,7 @@ class ModuleMapPlugin:
         if suffix in PYTHON_SUFFIXES:
             uses = python_uses(path, text, self._python_roots(), self._exists)
         elif suffix in CPP_SUFFIXES:
-            uses = include_uses(path, text, self._include_dirs(), self._exists)
+            uses = include_uses(path, text, self._include_dirs_for(path), self._exists)
         else:
             uses = []
         return [
@@ -273,20 +273,23 @@ class ModuleMapPlugin:
             roots.append("src")
         return roots
 
-    def _include_dirs(self) -> list[str]:
+    def _include_dirs_for(self, path: str) -> list[str]:
+        """The -I dirs that resolve `path`'s includes: its own entry's, or the first-seen union."""
         if self._include_dirs_cache is None:
             self._include_dirs_cache = self._compute_include_dirs()
-        return self._include_dirs_cache
+        per_entry, union = self._include_dirs_cache
+        return per_entry.get(path, union)
 
-    def _compute_include_dirs(self) -> list[str]:
+    def _compute_include_dirs(self) -> tuple[dict[str, list[str]], list[str]]:
         build = self._core.workspace.active_build
         if build is None or build.compile_commands is None:
-            return []
+            return {}, []
         try:
             entries = json.loads(build.compile_commands.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return []
-        dirs: list[str] = []
+            return {}, []
+        per_entry: dict[str, list[str]] = {}
+        union: list[str] = []
         for entry in entries:
             try:
                 directory = pathlib.Path(entry.get("directory") or self._root)
@@ -296,13 +299,36 @@ class ModuleMapPlugin:
                     tokens = shlex.split(entry.get("command", ""))
             except (ValueError, TypeError):
                 continue  # a broken entry: skip it, keep the rest
-            for name in _include_flags(tokens):
-                try:
-                    relative = (directory / name).resolve().relative_to(self._root)
-                except (ValueError, OSError):
-                    continue  # outside the workspace
+            dirs = self._entry_dirs(directory, tokens)
+            for name in dirs:
+                if name not in union:
+                    union.append(name)
+            file = entry.get("file")
+            if file:
+                key = self._entry_file(directory, file)
+                if key is not None:
+                    known = per_entry.setdefault(key, [])
+                    for name in dirs:
+                        if name not in known:
+                            known.append(name)
+        return per_entry, union
+
+    def _entry_dirs(self, directory: pathlib.Path, tokens: list[str]) -> list[str]:
+        dirs: list[str] = []
+        for name in _include_flags(tokens):
+            try:
+                relative = (directory / name).resolve().relative_to(self._root)
+            except (ValueError, OSError):
+                continue  # outside the workspace
+            if relative.as_posix() not in dirs:
                 dirs.append(relative.as_posix())
-        return sorted(set(dirs))
+        return dirs
+
+    def _entry_file(self, directory: pathlib.Path, file: str) -> str | None:
+        try:
+            return (directory / file).resolve().relative_to(self._root).as_posix()
+        except (ValueError, OSError):
+            return None  # outside the workspace
 
 
 def activate(core: Core):
