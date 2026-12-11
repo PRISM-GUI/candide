@@ -756,6 +756,28 @@ def test_the_more_card_lists_its_folded_paths_and_rows_navigate(project):
     assert env.said[-1] == "Module map: b — 1 modules"
 
 
+def test_a_failing_module_read_says_so_and_reads_again(project):
+    env = make(project)
+    view = FolderView("", (Node("a.py", "file", 1),), ())
+    fake = FakeModules({"": view})
+    env.core.module_map = fake
+    env.panel.show_modules()
+    assert env.titles() == ["a.py"]
+
+    def broken(folder):
+        raise ValueError("boom")
+
+    fake.view = broken
+    for callback in list(fake.observers):
+        callback()
+    assert env.said[-1] == "Module map: could not read the map (boom)"
+    fake.view = lambda folder: view  # the read must not stay pending forever
+    for callback in list(fake.observers):
+        callback()
+    assert env.titles() == ["a.py"]
+    assert env.said[-1] == "Module map: workspace — 1 modules"
+
+
 def test_show_modules_without_the_plugin_says_it_is_unavailable(project):
     env = make(project)
     env.panel.show_modules()

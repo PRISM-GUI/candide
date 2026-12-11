@@ -494,8 +494,18 @@ class SymbolGraphPanel:
         self._spawn(lambda: self._read_modules(epoch, folder))
 
     def _read_modules(self, epoch: int, folder: str) -> None:
-        view = self._module_map.view(folder)
+        try:
+            view = self._module_map.view(folder)
+        except Exception as error:
+            self._core.post(lambda: self._modules_failed(epoch, folder, error))
+            return
         self._core.post(lambda: self._modules_read(epoch, folder, view))
+
+    def _modules_failed(self, epoch: int, folder: str, error: Exception) -> None:
+        if self._closed or epoch != self._epoch:
+            return
+        self._modules_pending = False
+        self._say(f"Module map: could not read the map ({error})")
 
     def _modules_read(self, epoch: int, folder: str, view: FolderView) -> None:
         if self._closed or epoch != self._epoch:
@@ -532,7 +542,11 @@ class SymbolGraphPanel:
         self._spawn(lambda: self._modules_reread(epoch, folder))
 
     def _modules_reread(self, epoch: int, folder: str) -> None:
-        view = self._module_map.view(folder)
+        try:
+            view = self._module_map.view(folder)
+        except Exception as error:
+            self._core.post(lambda: self._modules_failed(epoch, folder, error))
+            return
         self._core.post(lambda: self._modules_redrawn(epoch, folder, view))
 
     def _modules_redrawn(self, epoch: int, folder: str, view: FolderView) -> None:
