@@ -108,6 +108,24 @@ def test_an_outside_path_linked_twice_is_one_node():
     assert v.links == ((0, 2, 1), (1, 2, 1))
 
 
+def test_a_folder_and_a_file_with_the_same_name_are_separate_nodes():
+    files = ["src/a.py", "src/a/1.py", "src/a/2.py", "tests.py", "tests/t.py"]
+    uses = [
+        ("src/a/1.py", "src/a.py"),
+        ("src/a.py", "src/a/1.py"),
+        ("src/a/1.py", "tests/t.py"),
+        ("src/a.py", "tests.py"),
+    ]
+    v = folder_view(uses, files, "src")
+    assert v.nodes == (
+        Node("src/a", "folder", 2),
+        Node("src/a.py", "file", 1),
+        Node("tests", "outside", 1),
+        Node("tests.py", "outside", 1),
+    )
+    assert v.links == ((0, 1, 1), (0, 2, 1), (1, 0, 1), (1, 3, 1))
+
+
 def test_outside_end_may_be_a_file():
     v = folder_view([("src/c/ui/a.py", "README.md")], FILES, "src/c/ui")
     assert v.nodes == (
