@@ -52,6 +52,8 @@ class ModuleMapPlugin:
 
     def stop(self) -> None:
         self._stopping.set()
+        with self._lock:  # wait for an in-flight scan to finish its write
+            pass
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._thread.join()
@@ -157,14 +159,21 @@ class ModuleMapPlugin:
         wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
         for path in sorted(paths):
             if self._suffix(path) in wanted:
-                self._scan_file(path)
+                try:
+                    self._scan_file(path)
+                except Exception:
+                    _log.exception("scanning %s failed", path)
         self._notify()
 
     def _build_changed(self, build) -> None:
-        self._include_dirs_cache = None
+        with self._lock:  # the scan thread computes the dirs under the same lock
+            self._include_dirs_cache = None
         for path in self._scannable():
             if self._suffix(path) in CPP_SUFFIXES:
-                self._scan_file(path)
+                try:
+                    self._scan_file(path)
+                except Exception:
+                    _log.exception("scanning %s failed", path)
         self._notify()
 
     def _notify(self) -> None:
@@ -198,11 +207,14 @@ class ModuleMapPlugin:
             return []
         dirs: list[str] = []
         for entry in entries:
-            directory = pathlib.Path(entry.get("directory") or self._root)
-            if "arguments" in entry:
-                tokens = list(entry["arguments"])
-            else:
-                tokens = shlex.split(entry.get("command", ""))
+            try:
+                directory = pathlib.Path(entry.get("directory") or self._root)
+                if "arguments" in entry:
+                    tokens = list(entry["arguments"])
+                else:
+                    tokens = shlex.split(entry.get("command", ""))
+            except (ValueError, TypeError):
+                continue  # a broken entry: skip it, keep the rest
             for name in _include_flags(tokens):
                 try:
                     relative = (directory / name).resolve().relative_to(self._root)

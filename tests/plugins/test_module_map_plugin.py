@@ -199,6 +199,66 @@ def test_stop_returns_quickly_and_writes_nothing_after(tmp_path, monkeypatch):
 
 
 @pytest.mark.timeout(60)
+def test_stop_waits_for_an_in_flight_write_to_end(tmp_path, monkeypatch):
+    _write(tmp_path, "a.py", "import b\n")
+    _write(tmp_path, "b.py", "x = 1\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    plugin = core.module_map
+    _wait(plugin, 1)
+    gate = threading.Event()
+    entered = threading.Event()
+    real_read = pathlib.Path.read_text
+
+    def gated(self, *args, **kwargs):
+        if self.name == "a.py":
+            entered.set()
+            gate.wait(10)
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", gated)
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    threading.Thread(
+        target=lambda: [observer({"a.py"}) for observer in list(core.workspace._observers)]
+    ).start()
+    assert entered.wait(10)  # _changed is blocked inside _scan_file, holding the lock
+    stopped = threading.Event()
+    thread = threading.Thread(target=lambda: (plugin.stop(), stopped.set()))
+    thread.start()
+    time.sleep(0.2)
+    assert not stopped.is_set()  # the in-flight write must end before stop returns
+    gate.set()
+    assert stopped.wait(10)
+    thread.join(10)
+    count = len(plugin.uses())
+    time.sleep(0.3)
+    assert len(plugin.uses()) == count
+
+
+@pytest.mark.timeout(60)
+def test_a_broken_compile_commands_entry_is_skipped(tmp_path):
+    _write(tmp_path, "x.c", "#include <y/z.hpp>\n")
+    _write(tmp_path, "inc/y/z.hpp", "")
+    commands = tmp_path / "builddir" / "compile_commands.json"
+    commands.parent.mkdir()
+    commands.write_text(
+        json.dumps(
+            [
+                {"directory": str(tmp_path), "command": "cc -Iinc -c 'unbalanced x.c"},
+                {"directory": str(tmp_path), "arguments": ["cc", "-Iinc", "-c", "x.c"]},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    core = _core(tmp_path)
+    module_map.activate(core)
+    plugin = core.module_map
+    _wait(plugin, 1)
+    core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", commands, []))
+    assert ("x.c", "inc/y/z.hpp") in plugin.uses()
+
+
+@pytest.mark.timeout(60)
 def test_a_bad_file_does_not_kill_the_scan(tmp_path, monkeypatch):
     _write(tmp_path, "src/p/a.py", "import p.b\n")
     _write(tmp_path, "src/p/b.py", "y = 2\n")
