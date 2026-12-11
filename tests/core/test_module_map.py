@@ -1,0 +1,164 @@
+"""A folder's view of what uses what: nodes and weighted links."""
+
+from candide.core.module_map import Node, folder_view
+
+FILES = [
+    "src/c/ui/a.py",
+    "src/c/ui/b.py",
+    "src/c/core/x.py",
+    "src/c/core/y.py",
+    "tests/t.py",
+    "README.md",
+]
+
+
+def test_root_view_lists_children_without_links():
+    v = folder_view([], FILES, "")
+    assert v.folder == ""
+    assert v.nodes == (
+        Node("src", "folder", 4),
+        Node("tests", "folder", 1),
+        Node("README.md", "file", 1),
+    )
+    assert v.links == ()
+
+
+def test_view_from_a_folder_maps_inside_and_outside_ends():
+    uses = [
+        ("src/c/ui/a.py", "src/c/core/x.py"),
+        ("tests/t.py", "src/c/ui/b.py"),
+    ]
+    v = folder_view(uses, FILES, "src/c/ui")
+    assert v.nodes == (
+        Node("src/c/ui/a.py", "file", 1),
+        Node("src/c/ui/b.py", "file", 1),
+        Node("src/c/core", "outside", 2),
+        Node("tests", "outside", 1),
+    )
+    assert v.links == ((0, 2, 1), (3, 1, 1))
+
+
+def test_links_sum_per_node_pair():
+    uses = [
+        ("src/c/ui/a.py", "src/c/core/x.py"),
+        ("src/c/ui/a.py", "src/c/core/x.py"),
+        ("src/c/ui/a.py", "src/c/core/y.py"),
+    ]
+    v = folder_view(uses, FILES, "src/c")
+    assert v.nodes == (
+        Node("src/c/core", "folder", 2),
+        Node("src/c/ui", "folder", 2),
+    )
+    assert v.links == ((1, 0, 3),)
+
+
+def test_both_directions_are_kept():
+    uses = [
+        ("src/c/ui/a.py", "src/c/core/x.py"),
+        ("src/c/core/x.py", "src/c/ui/a.py"),
+    ]
+    v = folder_view(uses, FILES, "src/c")
+    assert v.links == ((0, 1, 1), (1, 0, 1))
+
+
+def test_uses_inside_one_child_give_no_link():
+    v = folder_view([("src/c/ui/a.py", "src/c/ui/b.py")], FILES, "src/c")
+    assert v.nodes == (
+        Node("src/c/core", "folder", 2),
+        Node("src/c/ui", "folder", 2),
+    )
+    assert v.links == ()
+
+
+def test_outside_node_appears_only_if_linked():
+    v = folder_view([("src/c/ui/a.py", "src/c/core/x.py")], FILES, "src/c/ui")
+    assert v.nodes == (
+        Node("src/c/ui/a.py", "file", 1),
+        Node("src/c/ui/b.py", "file", 1),
+        Node("src/c/core", "outside", 2),
+    )
+    assert v.links == ((0, 2, 1),)
+
+
+def test_outside_end_may_be_a_file():
+    v = folder_view([("src/c/ui/a.py", "README.md")], FILES, "src/c/ui")
+    assert v.nodes == (
+        Node("src/c/ui/a.py", "file", 1),
+        Node("src/c/ui/b.py", "file", 1),
+        Node("README.md", "outside", 1),
+    )
+    assert v.links == ((0, 2, 1),)
+
+
+def test_uses_between_two_outside_ends_are_ignored():
+    v = folder_view([("tests/t.py", "README.md")], FILES, "src/c/ui")
+    assert v.nodes == (
+        Node("src/c/ui/a.py", "file", 1),
+        Node("src/c/ui/b.py", "file", 1),
+    )
+    assert v.links == ()
+
+
+def test_cap_folds_least_linked_children_into_more():
+    files = ["s/a/1.py", "s/b/2.py", "s/c/3.py"]
+    uses = [
+        ("s/a/1.py", "s/b/2.py"),
+        ("s/a/1.py", "s/b/2.py"),
+        ("s/c/3.py", "s/b/2.py"),
+    ]
+    v = folder_view(uses, files, "s", cap=2)
+    assert v.nodes == (
+        Node("s/a", "folder", 1),
+        Node("s/b", "folder", 1),
+        Node("s", "more", 1),
+    )
+    assert v.links == ((0, 1, 2), (2, 1, 1))
+
+
+def test_cap_tie_breaks_by_name_and_drops_folded_internal_links():
+    files = ["t/a/1.py", "t/b/2.py", "t/c/3.py", "t/d/4.py"]
+    uses = [
+        ("t/a/1.py", "t/b/2.py"),
+        ("t/c/3.py", "t/d/4.py"),
+    ]
+    v = folder_view(uses, files, "t", cap=2)
+    assert v.nodes == (
+        Node("t/a", "folder", 1),
+        Node("t/b", "folder", 1),
+        Node("t", "more", 2),
+    )
+    assert v.links == ((0, 1, 1),)
+
+
+def test_cap_sums_folded_links_per_other_end():
+    files = ["u/a/1.py", "u/b/2.py", "u/c/3.py", "u/d/4.py"]
+    uses = [
+        ("u/b/2.py", "u/a/1.py"),
+        ("u/c/3.py", "u/a/1.py"),
+        ("u/d/4.py", "u/a/1.py"),
+    ]
+    v = folder_view(uses, files, "u", cap=2)
+    assert v.nodes == (
+        Node("u/a", "folder", 1),
+        Node("u/b", "folder", 1),
+        Node("u", "more", 2),
+    )
+    assert v.links == ((1, 0, 1), (2, 0, 2))
+
+
+def test_order_children_outside_more():
+    files = ["w/a/1.py", "w/b/2.py", "w/c/3.py", "w/z.py", "out/1.py"]
+    uses = [
+        ("w/a/1.py", "out/1.py"),
+        ("w/b/2.py", "w/c/3.py"),
+        ("w/z.py", "w/a/1.py"),
+        ("w/c/3.py", "w/b/2.py"),
+    ]
+    v = folder_view(uses, files, "w", cap=2)
+    assert v.nodes == (
+        Node("w/a", "folder", 1),
+        Node("w/b", "folder", 1),
+        Node("out", "outside", 1),
+        Node("w", "more", 2),
+    )
+    assert v.links == ((0, 2, 1), (1, 3, 1), (3, 0, 1), (3, 1, 1))
