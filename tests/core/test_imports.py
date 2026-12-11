@@ -136,8 +136,19 @@ def test_include_in_comment_ignored():
 def test_suffix_sets():
     assert PYTHON_SUFFIXES == frozenset({".py", ".pyi"})
     assert CPP_SUFFIXES == frozenset(
-        {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".inl"}
+        {
+            ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx",
+            ".ipp", ".inl", ".tcc", ".tpp", ".txx", ".inc", ".ixx", ".cppm",
+        }
     )
+    assert ".def" not in CPP_SUFFIXES
+
+
+def test_tcc_include_resolves():
+    exists = exists_for(["src/a/impl.tcc"])
+    assert include_uses("src/a/x.cpp", '#include "impl.tcc"\n', [], exists) == [
+        (0, "src/a/impl.tcc")
+    ]
 
 
 def test_root_folder_quoted_include():

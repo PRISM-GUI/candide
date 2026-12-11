@@ -213,6 +213,18 @@ def test_a_new_module_rescans_only_the_file_that_named_it(tmp_path, monkeypatch)
 
 
 @pytest.mark.timeout(60)
+def test_a_tcc_file_is_scanned_and_linked(tmp_path):
+    _write(tmp_path, "main.cpp", '#include "impl.tcc"\nint main() {}\n')
+    _write(tmp_path, "impl.tcc", "template void f() {}\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    assert ("main.cpp", "impl.tcc") in core.module_map.uses()
+    view = core.module_map.view("")
+    assert [node.path for node in view.nodes if node.kind == "file"] == ["impl.tcc", "main.cpp"]
+
+
+@pytest.mark.timeout(60)
 def test_a_new_header_rescans_the_file_that_includes_it(tmp_path):
     _write(tmp_path, "main.cpp", '#include "util.hpp"\nint main() {}\n')
     core = _core(tmp_path)

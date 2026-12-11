@@ -11,7 +11,10 @@ from pathlib import PurePosixPath
 
 PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
 CPP_SUFFIXES = frozenset(
-    {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".inl"}
+    {
+        ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx",
+        ".ipp", ".inl", ".tcc", ".tpp", ".txx", ".inc", ".ixx", ".cppm",
+    }
 )
 
 _INCLUDE_RE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]')
