@@ -235,11 +235,10 @@ class ModuleMapPlugin:
         return changed
 
     def _build_changed(self, build) -> None:
-        with self._lock:  # the scan thread computes the dirs under the same lock
-            self._include_dirs_cache = None
-        self._put(self._rescan_cpp)
+        self._put(self._rescan_cpp)  # the cache is the worker's: clearing it here would wait for a scan
 
     def _rescan_cpp(self) -> None:
+        self._include_dirs_cache = None
         known = self._scannable()
         self._known = frozenset(known)
         paths = [path for path in known if self._suffix(path) in CPP_SUFFIXES]

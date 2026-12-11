@@ -338,7 +338,7 @@ class SymbolGraphPanel:
             self.show_modules(node.path)
 
     def more_chosen(self, row: int) -> None:
-        if row < len(self._module_more):
+        if 0 <= row < len(self._module_more):
             path = self._module_more[row]
             if (self._core.workspace.root / path).is_file():
                 at = Position(0, 0)
@@ -506,9 +506,11 @@ class SymbolGraphPanel:
         self._core.post(lambda: self._modules_read(epoch, folder, view))
 
     def _modules_failed(self, epoch: int, folder: str, error: Exception) -> None:
+        self._modules_pending = False
+        if self._modules_stale:
+            self._modules_redraw()
         if self._closed or epoch != self._epoch:
             return
-        self._modules_pending = False
         self._say(f"Module map: could not read the map ({error})")
 
     def _modules_read(self, epoch: int, folder: str, view: FolderView) -> None:

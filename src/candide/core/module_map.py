@@ -26,7 +26,8 @@ def normalize_folder(folder: str) -> str:
     folder = folder.replace("\\", "/")
     if folder.startswith("./"):
         folder = folder[2:]
-    return folder.strip("/")
+    folder = folder.strip("/")
+    return "" if folder == "." else folder
 
 
 def _parent(path: str) -> str:

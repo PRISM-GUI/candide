@@ -437,6 +437,41 @@ def test_set_active_build_returns_at_once_and_rescans_on_the_worker(tmp_path, mo
     assert ("main.cpp", "include/x/y.hpp") in plugin.uses()
 
 
+def test_a_build_switch_during_a_scan_does_not_wait_for_the_scan(tmp_path, monkeypatch):
+    _write(tmp_path, "main.cpp", "#include <x/y.hpp>\nint main() {}\n")
+    _write(tmp_path, "include/x/y.hpp", "#pragma once\n")
+    (tmp_path / "builddir").mkdir()
+    (tmp_path / "builddir" / "compile_commands.json").write_text(
+        json.dumps([{"directory": str(tmp_path), "command": "cc -Iinclude main.cpp"}]),
+        encoding="utf-8",
+    )
+    build = BuildFolder(tmp_path / "builddir", "builddir", tmp_path / "builddir" / "compile_commands.json", [])
+    core = _core(tmp_path)
+    module_map.activate(core)
+    plugin = core.module_map
+    _wait(plugin, 1)
+    gate = threading.Event()
+    entered = threading.Event()
+    real_read = pathlib.Path.read_text
+
+    def gated(self, *args, **kwargs):
+        if self.name == "main.cpp":
+            entered.set()
+            gate.wait(2)
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", gated)
+    told = []
+    plugin.observe(lambda: told.append(None))
+    core.workspace.set_active_build(build)
+    assert entered.wait(2)  # the worker is inside a scan
+    started = time.monotonic()
+    core.workspace.set_active_build(None)
+    assert time.monotonic() - started < 0.5  # the UI thread must not wait for that scan
+    gate.set()
+    _told(told, 2)
+
+
 @pytest.mark.timeout(60)
 def test_unresolved_includes_do_not_stat_per_include_folder(tmp_path, monkeypatch):
     _write(tmp_path, "main.cpp", "#include <nope/missing.hpp>\n")

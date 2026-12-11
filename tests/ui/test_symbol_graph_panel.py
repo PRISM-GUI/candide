@@ -879,6 +879,36 @@ def test_an_update_during_a_reread_reads_again_once_it_ends(project):
     assert len(env.queue) == 3  # the second update is not lost
 
 
+def test_an_update_during_a_failing_reread_reads_again_once_it_ends(project):
+    env = make(project)
+    view = FolderView("", (Node("a.py", "file", 1),), ())
+    fake = FakeModules({"": view})
+    env.core.module_map = fake
+    env.queue = []
+    env.panel.show_modules()
+    env.queue[0]()
+
+    def broken(folder):
+        raise ValueError("boom")
+
+    fake.view = broken
+    fake.observers[0]()
+    fake.observers[0]()  # arrives while the failing reread is still out
+    env.queue[1]()  # the reread fails
+    assert len(env.queue) == 3  # the second update is not lost
+
+
+def test_a_negative_more_row_does_nothing(project):
+    env = make(project)
+    (project / "c.py").write_text("y = 1\n", encoding="utf-8")
+    view = FolderView("", (Node("a.py", "file", 1), Node("", "more", 3, ("b", "c.py"))), ())
+    env.core.module_map = FakeModules({"": view})
+    env.panel.show_modules()
+    env.activate("+2 more")
+    env.panel.more_chosen(-1)
+    assert env.opened == []
+
+
 def test_the_status_drops_partial_when_the_scan_ends(project):
     env = make(project)
     fake = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())}, partial=True)
