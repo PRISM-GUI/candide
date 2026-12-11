@@ -1264,6 +1264,9 @@ def test_a_state_published_again_for_a_frame_without_a_source_does_not_redo_the_
             window._debug_file()
             app.wait_until(lambda: window.core.debugger.state.status == "paused", 10)
             app.wait_until(lambda: window._shown_frame is not None, 10)
+            # The frame is set before its values refresh: a watch added in between would be
+            # evaluated by that refresh and again by its own.
+            _on_logic_thread(app, window, lambda: None)
             window.core.commands.run("debug.add_watch", expression="x")
             app.wait_until(lambda: len(_evaluations(log, "watch")) == 1, 10)
 
