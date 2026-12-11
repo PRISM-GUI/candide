@@ -154,7 +154,7 @@ class NewProjectSide:
         files there that Candide runs once the folder is trusted; the new window asks instead."""
         if trust:
             Trust().trust(folder)
-        subprocess.Popen([sys.executable, "-m", "candide", str(folder)])
+        subprocess.Popen(candide_command(folder))
 
     def command(self, template: str, destination: str, answers: dict | None = None) -> str:
         """Makes a project from a template (its title or source) in a folder, with these answers
@@ -424,3 +424,12 @@ class NewProjectSide:
         self._pending = None
         self.store.trust(template.source)
         self._generate(template, dest, answers, unsafe=True)
+
+
+def candide_command(folder: pathlib.Path) -> list[str]:
+    """How to open `folder` in a new Candide process. Inside an AppImage, the AppImage itself:
+    the python running now lives in its mount, which goes away when this window closes."""
+    appimage = os.environ.get("APPIMAGE")
+    if appimage:
+        return [appimage, str(folder)]
+    return [sys.executable, "-m", "candide", str(folder)]

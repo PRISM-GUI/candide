@@ -51,8 +51,21 @@ def _marker() -> pathlib.Path:
 
 def _create_venv(run: Run) -> None:
     # --clear: a venv left behind by an interrupted creation has no marker, so it is made again
-    _checked(run, [sys.executable, "-m", "venv", "--clear", str(tools_dir())])
+    _checked(run, _venv_command())
     _marker().touch()  # last: only a venv that came out whole is ready
+
+
+def _venv_command() -> list[str]:
+    """A bundled app (CANDIDE_UV: its uv) builds the venv on a uv-managed python: its own python
+    lives in a folder that moves (an AppImage's mount, a moved .app), which would break the venv."""
+    uv = os.environ.get("CANDIDE_UV")
+    if not uv:
+        return [sys.executable, "-m", "venv", "--clear", str(tools_dir())]
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    return [
+        uv, "venv", "--clear", "--seed", "--python", version,
+        "--python-preference", "only-managed", str(tools_dir()),
+    ]
 
 
 def upgrade(requirements: list[str], run: Run = subprocess.run) -> list[str]:

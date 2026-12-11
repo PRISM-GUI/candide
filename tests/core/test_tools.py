@@ -22,7 +22,7 @@ class _Pip:
 
     def __call__(self, argv, **kwargs):
         self.calls.append(list(argv))
-        if argv[1:3] == ["-m", "venv"]:
+        if argv[1:3] == ["-m", "venv"] or argv[1:2] == ["venv"]:
             tools.executable("python").parent.mkdir(parents=True, exist_ok=True)
             tools.executable("python").touch()
             return _result()
@@ -56,6 +56,21 @@ def test_a_half_made_venv_is_rebuilt_on_the_next_install():
     tools.install("ty", run=pip)
 
     assert pip.calls[0] == [sys.executable, "-m", "venv", "--clear", str(tools.tools_dir())]
+    assert pip.calls[1][1:4] == ["-m", "pip", "install"]
+
+
+def test_a_bundled_app_builds_the_venv_with_its_uv_on_a_python_that_stays_put(monkeypatch):
+    # an AppImage's own python moves on every launch (a new mount): a venv made from it breaks
+    monkeypatch.setenv("CANDIDE_UV", "/app/uv")
+    pip = _Pip()
+
+    tools.install("ty", run=pip)
+
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    assert pip.calls[0] == [
+        "/app/uv", "venv", "--clear", "--seed", "--python", version,
+        "--python-preference", "only-managed", str(tools.tools_dir()),
+    ]
     assert pip.calls[1][1:4] == ["-m", "pip", "install"]
 
 
