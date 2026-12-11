@@ -2536,6 +2536,53 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
         window.close()
 
 
+class _RecordingSymbolPanel:
+    """Records what the app asks the symbol graph panel to show."""
+
+    def __init__(self):
+        self.module_folders = []
+
+    def show_modules(self, folder=""):
+        self.module_folders.append(folder)
+
+
+def test_the_editor_menu_module_map_opens_the_current_files_folder(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "b.py").write_text("y = 2\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._symbols = _RecordingSymbolPanel()
+            window._go_chosen("Module map")
+            assert window._symbols.module_folders == [""]
+            window.open_file("src/b.py")
+            app.wait_until(lambda: window.current_path == "src/b.py", 5)
+            window._go_chosen("Module map")
+            assert window._symbols.module_folders == ["", "src"]
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._go_chosen("Module map")
+            assert window._symbols.module_folders == ["", "src", ""]
+    finally:
+        window.close()
+
+
+def test_the_editor_menu_module_map_opens_the_root_for_an_outside_file(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path.parent / "outside.py").write_text("z = 0\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._symbols = _RecordingSymbolPanel()
+            window.open_file("../outside.py")
+            app.wait_until(lambda: window.current_path == "../outside.py", 5)
+            window._go_chosen("Module map")
+            assert window._symbols.module_folders == [""]
+    finally:
+        window.close()
+
+
 def test_new_file_creates_a_file_inside_the_selected_folder(tmp_path):
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "b.py").write_text("y = 2\n", encoding="utf-8")

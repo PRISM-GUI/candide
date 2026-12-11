@@ -844,7 +844,7 @@ class _Window(prism.Model):
             "Back": self._go_back,
             "Forward": self._go_forward,
             "Show in symbol graph": self._show_in_symbol_graph,
-            "Module map": self._show_module_map,
+            "Module map": self._show_module_map_here,
         }.get(label)
         if action is not None:
             action()
@@ -1131,6 +1131,17 @@ class _Window(prism.Model):
             self.status.value = "The symbol graph plugin is not loaded"
         else:
             self._symbols.show_modules(folder)
+
+    def _module_map_folder(self) -> str:
+        # The root when there is no file, or the file is outside the workspace.
+        path = self.current_path
+        if path is None or is_outside(path):
+            return ""
+        parent = pathlib.PurePosixPath(path).parent
+        return "" if parent == pathlib.PurePosixPath(".") else parent.as_posix()
+
+    def _show_module_map_here(self) -> None:
+        self._show_module_map(self._module_map_folder())
 
     def _build_symbol_graph(self, vb):
         vb.vstack(
