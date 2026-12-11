@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import pathlib
+import shlex
 import threading
 from collections.abc import Callable
 
@@ -16,10 +18,12 @@ from candide.core.module_map import FolderView, folder_view
 MAX_BYTES = 2 * 1024 * 1024
 
 
-def _include_flags(command: str) -> list[str]:
+_log = logging.getLogger(__name__)
+
+
+def _include_flags(tokens: list[str]) -> list[str]:
     """The -I/-isystem/-iquote dirs of a compile line, joined or separate."""
     names: list[str] = []
-    tokens = command.split()
     for i, token in enumerate(tokens):
         for prefix in ("-I", "-isystem", "-iquote"):
             if token == prefix and i + 1 < len(tokens):
@@ -34,6 +38,9 @@ class ModuleMapPlugin:
         self._core = core
         self._root = core.workspace.root
         self.partial = True
+        self._stopping = threading.Event()
+        self._lock = threading.Lock()
+        self._include_dirs_cache: list[str] | None = None
         self._observers: list[Callable[[], None]] = []
         self._unsubscribers = [
             core.workspace.observe(self._changed),
@@ -44,6 +51,7 @@ class ModuleMapPlugin:
         self._thread.start()
 
     def stop(self) -> None:
+        self._stopping.set()
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._thread.join()
@@ -86,28 +94,38 @@ class ModuleMapPlugin:
     def _scan(self) -> None:
         # simplify: the first scan reads every file serially; ceiling: very large workspaces;
         # upgrade path: a pool or an mtime cache.
-        for path in self._scannable():
-            self._scan_file(path)
-        self.partial = False
-        self._notify()
+        try:
+            for path in self._scannable():
+                if self._stopping.is_set():
+                    break
+                try:
+                    self._scan_file(path)
+                except Exception:
+                    _log.exception("scanning %s failed", path)
+        finally:
+            self.partial = False
+            self._notify()
 
     def _scannable(self) -> list[str]:
         wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
         return [path for path in self._core.workspace.files() if self._suffix(path) in wanted]
 
     def _scan_file(self, path: str) -> None:
-        full = self._root / path
-        try:
-            if full.stat().st_size > MAX_BYTES:
-                text = None
-            else:
-                text = full.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            text = None  # deleted in the meantime: its facts go away
-        facts = self._facts_for(path, text or "")
-        if self._unchanged(path, facts):
-            return  # no new information: do not fire the facts observers
-        self._core.facts.replace("imports", path, facts)
+        with self._lock:
+            if self._stopping.is_set():
+                return
+            full = self._root / path
+            try:
+                if full.stat().st_size > MAX_BYTES:
+                    text = None
+                else:
+                    text = full.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                text = None  # deleted in the meantime: its facts go away
+            facts = self._facts_for(path, text or "")
+            if self._unchanged(path, facts):
+                return  # no new information: do not fire the facts observers
+            self._core.facts.replace("imports", path, facts)
 
     def _unchanged(self, path: str, facts: list[Fact]) -> bool:
         def key(fact: Fact) -> tuple[int, str | None]:
@@ -143,6 +161,7 @@ class ModuleMapPlugin:
         self._notify()
 
     def _build_changed(self, build) -> None:
+        self._include_dirs_cache = None
         for path in self._scannable():
             if self._suffix(path) in CPP_SUFFIXES:
                 self._scan_file(path)
@@ -165,6 +184,11 @@ class ModuleMapPlugin:
         return roots
 
     def _include_dirs(self) -> list[str]:
+        if self._include_dirs_cache is None:
+            self._include_dirs_cache = self._compute_include_dirs()
+        return self._include_dirs_cache
+
+    def _compute_include_dirs(self) -> list[str]:
         build = self._core.workspace.active_build
         if build is None or build.compile_commands is None:
             return []
@@ -175,7 +199,11 @@ class ModuleMapPlugin:
         dirs: list[str] = []
         for entry in entries:
             directory = pathlib.Path(entry.get("directory") or self._root)
-            for name in _include_flags(entry.get("command", "")):
+            if "arguments" in entry:
+                tokens = list(entry["arguments"])
+            else:
+                tokens = shlex.split(entry.get("command", ""))
+            for name in _include_flags(tokens):
                 try:
                     relative = (directory / name).resolve().relative_to(self._root)
                 except (ValueError, OSError):

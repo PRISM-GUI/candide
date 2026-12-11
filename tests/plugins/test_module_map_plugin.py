@@ -175,3 +175,94 @@ def test_scanning_a_file_without_uses_changes_nothing(tmp_path):
     module_map.activate(core)
     _wait(core.module_map, 1)
     assert fired == []
+
+
+@pytest.mark.timeout(60)
+def test_stop_returns_quickly_and_writes_nothing_after(tmp_path, monkeypatch):
+    for i in range(200):
+        _write(tmp_path, f"m{i:03d}.py", "x = 1\n")
+    real_read = pathlib.Path.read_text
+
+    def slow_read(self, *args, **kwargs):
+        time.sleep(0.02)
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", slow_read)
+    core = _core(tmp_path)
+    module_map.activate(core)
+    started = time.monotonic()
+    core.module_map.stop()
+    assert time.monotonic() - started < 1.0
+    count = len(core.module_map.uses())
+    time.sleep(0.3)
+    assert len(core.module_map.uses()) == count
+
+
+@pytest.mark.timeout(60)
+def test_a_bad_file_does_not_kill_the_scan(tmp_path, monkeypatch):
+    _write(tmp_path, "src/p/a.py", "import p.b\n")
+    _write(tmp_path, "src/p/b.py", "y = 2\n")
+    _write(tmp_path, "bad.py", "import p.b\n")
+    real_uses = module_map.python_uses
+
+    def broken(path, text, roots, exists):
+        if path == "bad.py":
+            raise ValueError("boom")
+        return real_uses(path, text, roots, exists)
+
+    monkeypatch.setattr(module_map, "python_uses", broken)
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    assert not core.module_map.partial
+    assert ("src/p/a.py", "src/p/b.py") in core.module_map.uses()
+
+
+@pytest.mark.timeout(60)
+def test_include_dirs_are_read_once_per_build_change(tmp_path, monkeypatch):
+    _write(tmp_path, "a.cpp", "#include <x/y.hpp>\n")
+    _write(tmp_path, "b.cpp", "#include <x/y.hpp>\n")
+    _write(tmp_path, "include/x/y.hpp", "")
+    commands = tmp_path / "builddir" / "compile_commands.json"
+    commands.parent.mkdir()
+    commands.write_text(
+        json.dumps([{"directory": str(tmp_path), "command": "cc -Iinclude a.cpp b.cpp"}])
+    )
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    reads: list[str] = []
+    real_read = pathlib.Path.read_text
+
+    def counting(self, *args, **kwargs):
+        if self.name == "compile_commands.json":
+            reads.append(str(self))
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", counting)
+    told = []
+    core.module_map.observe(lambda: told.append(None))
+    core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", commands, []))
+    assert told == [None]
+    assert len(reads) == 1
+    assert ("a.cpp", "include/x/y.hpp") in core.module_map.uses()
+
+
+@pytest.mark.timeout(60)
+def test_compile_commands_arguments_are_supported(tmp_path):
+    _write(tmp_path, "x.c", "#include <y/z.hpp>\n")
+    _write(tmp_path, "inc/y/z.hpp", "")
+    commands = tmp_path / "builddir" / "compile_commands.json"
+    commands.parent.mkdir()
+    commands.write_text(
+        json.dumps([{"directory": str(tmp_path), "arguments": ["cc", "-Iinc", "-c", "x.c"]}])
+    )
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    assert ("x.c", "inc/y/z.hpp") not in core.module_map.uses()
+    told = []
+    core.module_map.observe(lambda: told.append(None))
+    core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", commands, []))
+    assert told == [None]
+    assert ("x.c", "inc/y/z.hpp") in core.module_map.uses()
