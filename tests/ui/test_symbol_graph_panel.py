@@ -1,3 +1,5 @@
+import threading
+import time
 from concurrent.futures import Future
 
 import pytest
@@ -906,3 +908,30 @@ def test_activating_an_outside_folder_card_navigates(project):
     env.panel.show_modules()
     env.activate("lib")
     assert env.titles() == ["x.py"]
+
+
+def test_module_reads_run_on_their_own_thread_not_the_symbol_pool(project):
+    env = make(project)
+    env.core.module_map = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    panel = SymbolGraphPanel(
+        env.core,
+        env.plugin,
+        env.spy,
+        caret=lambda: env.caret_at,
+        open_at=env.opened.append,
+        say=env.said.append,
+        show_list=env.listed.append,
+        more=env.more,
+    )  # no injected spawn: the panel's own executors
+    gate = threading.Event()
+    panel._spawn(lambda: gate.wait())
+    panel._spawn(lambda: gate.wait())  # both symbol-pool threads are busy
+    panel.show_modules()
+    try:
+        deadline = time.monotonic() + 5
+        while [c.title for c in panel.plan.cards] != ["a.py"] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert [c.title for c in panel.plan.cards] == ["a.py"]
+    finally:
+        gate.set()
+        panel.close()

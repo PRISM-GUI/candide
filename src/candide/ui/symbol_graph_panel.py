@@ -234,6 +234,9 @@ class SymbolGraphPanel:
         self._locating = 0
         self._worker = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-graph")
         self._spawn = spawn or self._worker.submit
+        # module reads have their own thread: a busy symbol pool must not hold the map back
+        self._module_worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-modules")
+        self._spawn_module = spawn or self._module_worker.submit
         self.plan = Plan()
         self._ids: list[int] = []
         self._targets: dict[int, object] = {}
@@ -266,6 +269,7 @@ class SymbolGraphPanel:
             self._module_unsubscribe()
             self._module_unsubscribe = None
         self._worker.shutdown(wait=False, cancel_futures=True)
+        self._module_worker.shutdown(wait=False, cancel_futures=True)
         if self._held is not None:
             self._plugin.drop(self._held)
             self._held = None
@@ -491,7 +495,7 @@ class SymbolGraphPanel:
         self._reveal()
         if self._module_map.partial:
             self._say("Reading imports… the map is partial")
-        self._spawn(lambda: self._read_modules(epoch, folder))
+        self._spawn_module(lambda: self._read_modules(epoch, folder))
 
     def _read_modules(self, epoch: int, folder: str) -> None:
         try:
@@ -539,7 +543,7 @@ class SymbolGraphPanel:
         self._modules_pending = True
         epoch = self._epoch
         folder = self._history[self._at][1]
-        self._spawn(lambda: self._modules_reread(epoch, folder))
+        self._spawn_module(lambda: self._modules_reread(epoch, folder))
 
     def _modules_reread(self, epoch: int, folder: str) -> None:
         try:
