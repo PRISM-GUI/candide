@@ -82,6 +82,21 @@ def test_outside_node_appears_only_if_linked():
     assert v.links == ((0, 2, 1),)
 
 
+def test_an_outside_path_linked_twice_is_one_node():
+    files = ["src/a.py", "src/b.py", "lib/x/y.py", "lib/z/w.py"]
+    uses = [
+        ("src/a.py", "lib/x/y.py"),
+        ("src/b.py", "lib/z/w.py"),
+    ]
+    v = folder_view(uses, files, "src")
+    assert v.nodes == (
+        Node("src/a.py", "file", 1),
+        Node("src/b.py", "file", 1),
+        Node("lib", "outside", 2),
+    )
+    assert v.links == ((0, 2, 1), (1, 2, 1))
+
+
 def test_outside_end_may_be_a_file():
     v = folder_view([("src/c/ui/a.py", "README.md")], FILES, "src/c/ui")
     assert v.nodes == (

@@ -1761,7 +1761,7 @@ class _Window(prism.Model):
             return None
         path = self.tree_source.path_of(node)
         if path is None:
-            return ["New file", "New folder"]
+            return ["New file", "New folder", "Show in module map"]
         return menu_items(
             self.tree_source.is_file(node), self.tree_source.letter_of(node)
         )
@@ -1778,6 +1778,8 @@ class _Window(prism.Model):
         if path is None:
             if label in ("New file", "New folder"):
                 self._ask_name(label, ())
+            elif label == "Show in module map":
+                self._show_module_map()
             return
         if label in ("New file", "New folder", "Rename"):
             current = "" if label != "Rename" else path.split("/")[-1]

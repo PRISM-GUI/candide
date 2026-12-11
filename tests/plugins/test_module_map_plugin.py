@@ -167,6 +167,20 @@ def test_graph_modules_reports_the_view(tmp_path):
 
 
 @pytest.mark.timeout(60)
+def test_the_view_lists_only_code_files(tmp_path):
+    _write(tmp_path, "src/p/a.py", "import p.b\n")
+    _write(tmp_path, "src/p/b.py", "y = 2\n")
+    _write(tmp_path, "README.md", "# a\n")
+    _write(tmp_path, "LICENSE", "MIT\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    view = core.module_map.view("")
+    assert [node.path for node in view.nodes] == ["src"]
+    assert view.nodes[0].files == 2
+
+
+@pytest.mark.timeout(60)
 def test_scanning_a_file_without_uses_changes_nothing(tmp_path):
     _write(tmp_path, "a.py", "x = 1\n")
     core = _core(tmp_path)

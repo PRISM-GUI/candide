@@ -654,13 +654,20 @@ class FakeModules:
         self._views = views
         self.partial = partial
         self.observers = []
+        self.calls = []
 
     def view(self, folder):
+        self.calls.append(folder)
         return self._views[folder]
 
     def observe(self, callback):
         self.observers.append(callback)
-        return self.observers.remove
+
+        def unsubscribe():
+            if callback in self.observers:
+                self.observers.remove(callback)
+
+        return unsubscribe
 
 
 def test_module_plan_makes_a_card_per_node_with_their_weights():
@@ -762,3 +769,87 @@ def test_a_map_update_redraws_the_shown_folder_without_fitting(project):
     assert env.titles() == ["a.py", "b.py"]
     assert "clear" in env.spy.calls
     assert "fit" not in env.spy.calls
+
+
+def test_show_modules_hides_the_more_list(project):
+    env = make(project)
+    env.core.module_map = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    env.panel.show_modules()
+    assert env.listed[-1] is False
+
+
+def test_a_slow_symbol_lookup_cannot_replace_the_map(project):
+    env = make(project, callers=[call("h", 6)])
+    env.core.module_map = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    env.queue = []
+    env.panel.show("a.py", 3, 4)  # its locate job is queued
+    env.panel.show_modules()
+    for job in list(env.queue):
+        job()
+    assert env.titles() == ["a.py"]
+
+
+def test_a_pending_module_redraw_does_not_hold_back_symbol_answers(project):
+    env = make(project, callers=[call("h", 6)])
+    fake = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    env.core.module_map = fake
+    env.queue = []
+    env.panel.show_modules()
+    env.queue[0]()  # the map is drawn
+    for callback in list(fake.observers):
+        callback()  # the map redraw goes pending, its read stays queued
+    env.panel._centre(SymbolNode("g", "function", at("a.py", 3, 4), True), push=True)
+    assert "h" in env.titles()  # the symbol answers are not held by the map's redraw
+    env.queue[0]()  # the stale map read lands late and must not redraw
+    assert env.titles()[0] == "g"
+
+
+def test_an_observer_update_reads_the_view_on_the_worker(project):
+    env = make(project)
+    fake = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    env.core.module_map = fake
+    env.queue = []  # spawn records the job instead of running it
+    env.panel.show_modules()
+    env.queue[0]()
+    assert fake.calls == [""]
+    for callback in list(fake.observers):
+        callback()
+    assert fake.calls == [""]  # the observer did not read the view on this thread
+    env.spy.calls.clear()
+    env.queue[-1]()  # the queued reread, not the first read again
+    assert fake.calls == ["", ""]
+    assert "clear" in env.spy.calls
+    assert "fit" not in env.spy.calls
+
+
+def test_an_observer_fired_after_close_draws_nothing(project):
+    env = make(project)
+    fake = FakeModules({"": FolderView("", (Node("a.py", "file", 1),), ())})
+    env.core.module_map = fake
+    env.panel.show_modules()
+    callback = fake.observers[0]
+    env.panel.close()
+    env.spy.calls.clear()
+    callback()
+    assert "clear" not in env.spy.calls
+
+
+def test_activating_an_outside_file_card_opens_it(project):
+    (project / "setup.py").write_text("x = 1\n", encoding="utf-8")
+    env = make(project)
+    view = FolderView("src", (Node("src/a.py", "file", 1), Node("setup.py", "outside", 1)), ((0, 1, 1),))
+    env.core.module_map = FakeModules({"src": view})
+    env.panel.show_modules("src")
+    env.activate("setup.py")
+    assert env.opened == [Location("setup.py", Range(Position(0, 0), Position(0, 0)))]
+    assert env.titles() == ["a.py", "setup.py"]  # the folder view stays
+
+
+def test_activating_an_outside_folder_card_navigates(project):
+    env = make(project)
+    outer = FolderView("", (Node("src", "folder", 1), Node("lib", "outside", 2)), ((0, 1, 1),))
+    inner = FolderView("lib", (Node("lib/x.py", "file", 1),), ())
+    env.core.module_map = FakeModules({"": outer, "lib": inner})
+    env.panel.show_modules()
+    env.activate("lib")
+    assert env.titles() == ["x.py"]

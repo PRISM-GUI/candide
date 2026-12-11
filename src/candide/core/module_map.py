@@ -88,7 +88,7 @@ def folder_view(
         weights = summed
 
     kept = children - folded
-    outside = sorted(p for pair in weights for p in pair if p not in kept and p != more)
+    outside = sorted({p for pair in weights for p in pair if p not in kept and p != more})
     ordered = sorted(kept, key=lambda p: (p in file_set, p)) + outside
     if more is not None:
         ordered.append(more)

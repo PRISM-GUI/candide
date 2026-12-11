@@ -243,6 +243,8 @@ class SymbolGraphPanel:
         self._at = -1
         self._held: str | None = None
         self._module_unsubscribe: Callable[[], None] | None = None
+        self._modules_pending = False
+        self._closed = False
         self._redraw_pending = False
         self._fit_next = False
         register_family_colors()
@@ -255,6 +257,7 @@ class SymbolGraphPanel:
         return getattr(self._core, "module_map", None)
 
     def close(self) -> None:
+        self._closed = True
         if self._module_unsubscribe is not None:
             self._module_unsubscribe()
             self._module_unsubscribe = None
@@ -312,7 +315,9 @@ class SymbolGraphPanel:
             self.clicked(card_id)
 
     def _module_activated(self, node: Node) -> None:
-        if node.kind == "file":
+        if node.kind == "file" or (
+            node.kind == "outside" and node.path in self._core.workspace.files()
+        ):
             at = Position(0, 0)
             self._open_at(Location(node.path, Range(at, at)))
         elif node.kind in ("folder", "outside"):  # a "more" card stays put
@@ -461,7 +466,9 @@ class SymbolGraphPanel:
         epoch = self._epoch
         if push:
             self._push(("folder", folder))
+        self._locating += 1
         self._observe_modules()
+        self._show_list(False)
         self._reveal()
         if self._module_map.partial:
             self._say("Reading imports… the map is partial")
@@ -484,22 +491,29 @@ class SymbolGraphPanel:
             self._module_unsubscribe = self._module_map.observe(self._modules_updated)
 
     def _modules_updated(self) -> None:  # worker thread
+        if self._closed:
+            return
         self._core.post(self._modules_redraw)
 
     def _modules_redraw(self) -> None:
+        if self._closed or self._modules_pending:
+            return
         if not self._history or self._history[self._at][0] != "folder":
             return
-        if self._redraw_pending:
-            return
-        self._redraw_pending = True
-        self._core.post(self._modules_drawn)
-
-    def _modules_drawn(self) -> None:
-        self._redraw_pending = False
-        if not self._history or self._history[self._at][0] != "folder" or self._module_map is None:
-            return
+        self._modules_pending = True
+        epoch = self._epoch
         folder = self._history[self._at][1]
-        self._draw(module_plan(self._module_map.view(folder)), fit=False)
+        self._spawn(lambda: self._modules_reread(epoch, folder))
+
+    def _modules_reread(self, epoch: int, folder: str) -> None:
+        view = self._module_map.view(folder)
+        self._core.post(lambda: self._modules_redrawn(epoch, folder, view))
+
+    def _modules_redrawn(self, epoch: int, folder: str, view: FolderView) -> None:
+        self._modules_pending = False
+        if self._closed or epoch != self._epoch:
+            return
+        self._draw(module_plan(view), fit=False)
 
     def _push(self, entry: tuple) -> None:
         self._history = [*self._history[: self._at + 1], entry]

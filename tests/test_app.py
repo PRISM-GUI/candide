@@ -2505,7 +2505,7 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window.files.selected = 0
             app.wait_until(lambda: window.files.selected == 0, 5)
-            assert window._files_menu_items() == ["New file", "New folder"]
+            assert window._files_menu_items() == ["New file", "New folder", "Show in module map"]
             window.files.selected = window.tree_source.id_of("a.py")
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5

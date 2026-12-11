@@ -67,7 +67,7 @@ class ModuleMapPlugin:
         ]
 
     def view(self, folder: str) -> FolderView:
-        return folder_view(self.uses(), self._core.workspace.files(), folder)
+        return folder_view(self.uses(), self._scannable(), folder)
 
     def observe(self, callback: Callable[[], None]) -> Callable[[], None]:
         self._observers.append(callback)
