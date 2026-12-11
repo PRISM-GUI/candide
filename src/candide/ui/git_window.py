@@ -437,7 +437,8 @@ class GitSide:
     def _show_in_files(self, path: str) -> None:
         node = self.w.tree_source.id_of(path)
         if node is not None:
-            self.w.files.selected = node
+            self.w._reveal_panel("files")
+            self.w.files.reveal(node)
 
     def _ask_discard(self, path: str) -> None:
         self._discard_path = path

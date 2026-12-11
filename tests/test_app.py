@@ -3511,3 +3511,21 @@ def test_the_output_menu_copies_the_selection(tmp_path, monkeypatch):
             assert copied == ["hello"]
     finally:
         window.close()
+
+
+def test_show_in_files_opens_the_folders_above_a_file_and_brings_the_files_panel_back(tmp_path):
+    (tmp_path / "src" / "pkg").mkdir(parents=True)
+    (tmp_path / "src" / "pkg" / "deep.py").write_text("x = 1\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.layout.closed = [*window.layout.closed, "files"]
+            node = window.tree_source.id_of("src/pkg/deep.py")
+            window._tab_menu_chosen("src/pkg/deep.py", "Show in Files")
+            app.wait_until(lambda: window.files.selected == node, 5)
+            assert window.files.is_expanded(window.tree_source.id_of("src"))
+            assert window.files.is_expanded(window.tree_source.id_of("src/pkg"))
+            assert [r.label for r in window.files.rows() if r.selected] == ["deep.py"]
+            app.wait_until(lambda: "files" not in window.layout.closed, 5)
+    finally:
+        window.close()
