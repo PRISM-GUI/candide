@@ -599,7 +599,7 @@ class SymbolGraphPanel:
             for c in plan.cards
         ]
         self._targets = {i: c.target for i, c in zip(self._ids, plan.cards)}
-        for (source, target), weight in zip(plan.links, plan.weights or (1,) * len(plan.links)):
+        for (source, target), weight in zip(plan.links, plan.weights or (1,) * len(plan.links), strict=True):
             self._diagram.link(self._ids[source], self._ids[target], weight=weight)
         self._diagram.tidy(pinned={self._ids[i]: 0 for i in plan.pinned})
         if fit:

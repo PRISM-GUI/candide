@@ -21,7 +21,9 @@ from candide.plugins import symbol_graph as symbol_graph_plugin
 from candide.plugins.symbol_graph import ChangedEntry, Changes, SymbolGraphPlugin
 from candide.ui.context_menus import editor_items
 from candide.ui.symbol_graph_panel import (
+    Card,
     MoreSource,
+    Plan,
     SymbolGraphPanel,
     module_plan,
     register_commands,
@@ -921,6 +923,18 @@ def test_activating_an_outside_folder_card_navigates(project):
     env.panel.show_modules()
     env.activate("lib")
     assert env.titles() == ["x.py"]
+
+
+def test_a_plan_whose_weights_do_not_match_its_links_fails(project):
+    env = make(project)
+    plan = Plan(
+        (Card("a", "", "file"), Card("b", "", "file"), Card("c", "", "file")),
+        ((0, 1), (1, 2)),
+        (),
+        (1,),  # one weight for two links
+    )
+    with pytest.raises(ValueError):
+        env.panel._draw(plan, fit=False)
 
 
 def test_module_reads_run_on_their_own_thread_not_the_symbol_pool(project):
