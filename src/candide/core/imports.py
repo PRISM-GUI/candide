@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import posixpath
 import re
+import warnings
 from collections.abc import Callable
 from pathlib import PurePosixPath
 
@@ -70,10 +71,16 @@ def _try_module(parts: list[str], bases: list[str], exists: Callable[[str], bool
 def python_uses(
     path: str, text: str, roots: list[str], exists: Callable[[str], bool]
 ) -> list[tuple[int, str]]:
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError, MemoryError, RecursionError):
-        return []
+    # simplify: catch_warnings mutates a global filter stack and is not thread-safe before
+    # 3.14; ceiling: two parses racing swap each other's filters; upgrade path: a 3.14-only
+    # per-parse flag (or warnings._filters_mutated) once the floor is 3.14.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        warnings.simplefilter("ignore", DeprecationWarning)
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, MemoryError, RecursionError):
+            return []
     folder = _folder(path)
     found: dict[tuple[int, str], None] = {}
 

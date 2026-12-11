@@ -1,3 +1,5 @@
+import warnings
+
 from candide.core.imports import (
     CPP_SUFFIXES,
     PYTHON_SUFFIXES,
@@ -58,6 +60,16 @@ def test_import_with_no_file():
 
 def test_syntax_error_gives_no_uses():
     assert python_uses("src/pkg/a.py", "import (unclosed\n", ["", "src"], exists_for([])) == []
+
+
+def test_invalid_escape_emits_no_warning_and_still_finds_imports():
+    exists = exists_for(["src/pkg/mod.py"])
+    text = 'import pkg.mod\npattern = "\\d"\n'
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        uses = python_uses("src/pkg/a.py", text, ["", "src"], exists)
+    assert uses == [(0, "src/pkg/mod.py")]
+    assert not [w for w in caught if issubclass(w.category, (SyntaxWarning, DeprecationWarning))]
 
 
 def test_import_inside_function_counts():
