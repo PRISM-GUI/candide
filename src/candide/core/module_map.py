@@ -20,8 +20,19 @@ class FolderView:
     links: tuple[tuple[int, int, int], ...]  # (from node, to node, weight)
 
 
-def _file_count(files: list[str], path: str) -> int:
-    return sum(1 for f in files if f == path or f.startswith(path + "/"))
+def _parent(path: str) -> str:
+    return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+def _ancestor_counts(files: Iterable[str]) -> dict[str, int]:
+    """In one pass: for every path, how many files are it or under it."""
+    counts: dict[str, int] = {}
+    for f in files:
+        path = f
+        while path:
+            counts[path] = counts.get(path, 0) + 1
+            path = _parent(path)
+    return counts
 
 
 def _map_end(end: str, folder: str, prefix: str) -> str:
@@ -40,6 +51,7 @@ def folder_view(
     files = list(files)
     file_set = set(files)
     prefix = folder + "/" if folder else ""
+    counts = _ancestor_counts(files)
 
     children = {prefix + f[len(prefix) :].split("/")[0] for f in files if f.startswith(prefix)}
 
@@ -50,6 +62,8 @@ def folder_view(
         s, d = _map_end(src, folder, prefix), _map_end(dst, folder, prefix)
         if s == d:
             continue
+        if any(p.startswith(prefix) and not counts.get(p) for p in (s, d)):
+            continue  # one end is a file that no longer exists
         weights[(s, d)] = weights.get((s, d), 0) + 1
 
     children |= {p for pair in weights for p in pair if p.startswith(prefix)}
@@ -81,9 +95,9 @@ def folder_view(
 
     def node(path: str) -> Node:
         if path == more:
-            return Node(path, "more", sum(_file_count(files, c) for c in folded))
+            return Node(path, "more", sum(counts.get(c, 0) for c in folded))
         kind = "outside" if path not in kept else ("file" if path in file_set else "folder")
-        return Node(path, kind, _file_count(files, path))
+        return Node(path, kind, counts.get(path, 0))
 
     nodes = tuple(node(p) for p in ordered)
     index = {p: i for i, p in enumerate(ordered)}

@@ -1,5 +1,7 @@
 """A folder's view of what uses what: nodes and weighted links."""
 
+import time
+
 from candide.core.module_map import Node, folder_view
 
 FILES = [
@@ -162,3 +164,28 @@ def test_order_children_outside_more():
         Node("w", "more", 2),
     )
     assert v.links == ((0, 2, 1), (1, 3, 1), (3, 0, 1), (3, 1, 1))
+
+
+def test_a_use_to_a_file_that_is_gone_is_skipped():
+    v = folder_view([("a/kept.py", "a/gone.py")], ["a/kept.py"], "a")
+    assert v.nodes == (Node("a/kept.py", "file", 1),)
+    assert v.links == ()
+
+
+def test_a_use_from_a_file_that_is_gone_is_skipped():
+    v = folder_view([("a/gone.py", "a/kept.py")], ["a/kept.py"], "a")
+    assert v.nodes == (Node("a/kept.py", "file", 1),)
+    assert v.links == ()
+
+
+def test_a_gone_child_with_no_files_left_under_it_is_skipped():
+    v = folder_view([("a/kept.py", "a/sub/gone.py")], ["a/kept.py"], "a")
+    assert v.nodes == (Node("a/kept.py", "file", 1),)
+    assert v.links == ()
+
+
+def test_the_view_stays_fast_on_a_wide_root():
+    files = [f"d{i}/f{j}.py" for i in range(2000) for j in range(5)]
+    started = time.monotonic()
+    folder_view([], files, "")
+    assert time.monotonic() - started < 0.2
