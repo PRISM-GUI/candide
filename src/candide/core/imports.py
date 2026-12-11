@@ -18,14 +18,16 @@ CPP_SUFFIXES = frozenset(
 )
 
 _INCLUDE_RE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]')
-_IF0_RE = re.compile(r"^\s*#\s*if\s+0(?:\s|$)")
-_IF_OPEN_RE = re.compile(r"^\s*#\s*if(def|nf)?\b")
+_IF0_RE = re.compile(r"^\s*#\s*if\s+0\s*$")  # comments are already blanked
+_IF_OPEN_RE = re.compile(r"^\s*#\s*if(?:n?def)?\b")
 _ENDIF_RE = re.compile(r"^\s*#\s*endif\b")
 _ELSE_RE = re.compile(r"^\s*#\s*el(if|se)\b")
 
 
 def _strip_block_comment(line: str, in_comment: bool) -> tuple[str, bool]:
-    """The line with its /* ... */ spans blanked, and the comment state after it."""
+    """The line with its /* ... */ spans and its // tail blanked, and the comment state after it.
+    simplify: string literals are not tokenised, so "/*" inside a string opens a comment;
+    ceiling: such a string on a line before an include hides it; upgrade path: a lexer."""
     out: list[str] = []
     i = 0
     while True:
@@ -37,6 +39,10 @@ def _strip_block_comment(line: str, in_comment: bool) -> tuple[str, bool]:
             i = end + 2
         else:
             start = line.find("/*", i)
+            line_comment = line.find("//", i)
+            if line_comment != -1 and (start == -1 or line_comment < start):
+                out.append(line[i:line_comment])
+                return "".join(out), False
             if start == -1:
                 out.append(line[i:])
                 return "".join(out), False

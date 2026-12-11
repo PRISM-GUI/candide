@@ -268,3 +268,28 @@ def test_include_after_if0_else_counts():
         "#endif\n"
     )
     assert include_uses("src/a/x.cpp", text, [], exists) == [(3, "src/a/y.hpp")]
+
+
+def test_include_in_if0_with_nested_ifndef_ignored():
+    exists = exists_for(["src/a/y.hpp", "src/a/z.hpp"])
+    text = (
+        "#if 0\n"
+        "#ifndef X\n"
+        "#endif\n"
+        '#include "y.hpp"\n'
+        "#endif\n"
+        '#include "z.hpp"\n'
+    )
+    assert include_uses("src/a/x.cpp", text, [], exists) == [(5, "src/a/z.hpp")]
+
+
+def test_a_line_comment_holding_a_block_opener_hides_nothing():
+    exists = exists_for(["src/a/y.hpp"])
+    text = '// matches src/*.cpp\n#include "y.hpp"\n'
+    assert include_uses("src/a/x.cpp", text, [], exists) == [(1, "src/a/y.hpp")]
+
+
+def test_if0_joined_to_a_condition_is_live():
+    exists = exists_for(["src/a/y.hpp"])
+    text = '#if 0 || defined(X)\n#include "y.hpp"\n#endif\n'
+    assert include_uses("src/a/x.cpp", text, [], exists) == [(1, "src/a/y.hpp")]

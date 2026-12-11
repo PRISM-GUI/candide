@@ -375,6 +375,7 @@ def test_a_job_queued_after_stop_is_ignored(tmp_path, monkeypatch):
     time.sleep(0.2)  # had the worker anything to do, it would have done it by now
     assert ran == []
     assert reads == []
+    assert plugin._jobs.empty()  # refused at the door, not merely skipped by a dead worker
 
 
 @pytest.mark.timeout(60)
@@ -613,3 +614,34 @@ def test_unresolved_includes_do_not_stat_per_include_folder(tmp_path, monkeypatc
     )
     _told(told, 1)
     assert stats == []  # the pass resolves includes by set lookup, not per-folder stats
+
+
+@pytest.mark.timeout(60)
+def test_a_new_package_rescans_the_file_that_imports_it(tmp_path):
+    _write(tmp_path, "a.py", "import pkg\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    told = []
+    core.module_map.observe(lambda: told.append(None))
+    _write(tmp_path, "pkg/__init__.py", "x = 1\n")
+    for observer in list(core.workspace._observers):
+        observer({"pkg"})
+    _told(told, 1)
+    assert ("a.py", "pkg/__init__.py") in core.module_map.uses()
+
+
+@pytest.mark.timeout(60)
+def test_a_file_deleted_before_a_build_change_loses_its_uses(tmp_path):
+    _write(tmp_path, "a.cpp", '#include "b.hpp"\n')
+    _write(tmp_path, "b.hpp", "#pragma once\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    assert ("a.cpp", "b.hpp") in core.module_map.uses()
+    told = []
+    core.module_map.observe(lambda: told.append(None))
+    (tmp_path / "a.cpp").unlink()  # the watcher has not told the plugin yet
+    core.workspace.set_active_build(None)
+    _told(told, 1)
+    assert ("a.cpp", "b.hpp") not in core.module_map.uses()

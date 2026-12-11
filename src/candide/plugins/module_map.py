@@ -256,7 +256,8 @@ class ModuleMapPlugin:
     def _rescan_cpp(self) -> None:
         self._include_dirs_cache = None
         known = self._scannable()
-        self._known = frozenset(known)
+        previous, self._known = self._known, frozenset(known)
+        self._drop_gone(previous, self._known)
         paths = [path for path in known if self._suffix(path) in CPP_SUFFIXES]
         self._scannable_set = frozenset(paths)
         try:
