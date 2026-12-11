@@ -330,7 +330,7 @@ class SymbolGraphPanel:
 
     def _module_activated(self, node: Node) -> None:
         if node.kind == "file" or (
-            node.kind == "outside" and node.path in self._core.workspace.files()
+            node.kind == "outside" and (self._core.workspace.root / node.path).is_file()
         ):
             at = Position(0, 0)
             self._open_at(Location(node.path, Range(at, at)))

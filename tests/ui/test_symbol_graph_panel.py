@@ -900,6 +900,19 @@ def test_activating_an_outside_file_card_opens_it(project):
     assert env.titles() == ["a.py", "setup.py"]  # the folder view stays
 
 
+def test_activating_an_outside_file_uses_the_disk_not_the_file_list(project, monkeypatch):
+    (project / "setup.py").write_text("x = 1\n", encoding="utf-8")
+    env = make(project)
+    view = FolderView("src", (Node("src/a.py", "file", 1), Node("setup.py", "outside", 1)), ())
+    env.core.module_map = FakeModules(
+        {"src": view, "setup.py": FolderView("setup.py", (), ())}
+    )
+    monkeypatch.setattr(env.core.workspace, "files", lambda: [])  # a stale file list
+    env.panel.show_modules("src")
+    env.activate("setup.py")
+    assert env.opened == [Location("setup.py", Range(Position(0, 0), Position(0, 0)))]
+
+
 def test_activating_an_outside_folder_card_navigates(project):
     env = make(project)
     outer = FolderView("", (Node("src", "folder", 1), Node("lib", "outside", 2)), ((0, 1, 1),))
