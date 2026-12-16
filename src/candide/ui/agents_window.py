@@ -248,7 +248,7 @@ class AgentsSide:
                     )
                 ),
                 vb.widget(w.ag_header),
-                vb.text_view(w.ag_transcript),
+                vb.text_view(w.ag_transcript, follow_tail=True),
                 vb.tree(w.ag_cards, detail=False),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
                 vb.hstack(

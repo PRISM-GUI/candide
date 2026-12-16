@@ -104,4 +104,3 @@ Modal editing (normal, insert, visual), for people whose hands know Vim.
 - Fallback: a Vim keymap written in PRISM's editor (motions, operators, counts, visual mode,
   `:w`). Works without Neovim but is never complete.
 - A status bar item shows the mode; the mode is per editor; toggled by a setting and a command.
-- Agent sessions: the transcript follows new text once prism-gui ships `text_view(follow_tail=True)` (PRISM main, after 0.1.10): pass it in ui/agents_window.py and raise the floor.
