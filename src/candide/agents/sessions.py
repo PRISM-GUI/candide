@@ -1,6 +1,7 @@
 import concurrent.futures
 import contextlib
 import itertools
+import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from candide.core.core import Core, open_workspace
 from candide.core.trust import Trust
 from candide.mcp_server import start_mcp, stop_mcp
 from candide.plugins.git import inside_repository
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -248,13 +251,35 @@ class Sessions:
         return worktree.discard(self._core.workspace.root, running.worktree)
 
     def merge_leftover(self, wt: AgentWorktree) -> tuple[bool, str]:
+        self._refuse_owned(wt)
         return worktree.merge(self._core.workspace.root, wt, wt.name)
 
     def discard_leftover(self, wt: AgentWorktree) -> tuple[bool, str]:
+        self._refuse_owned(wt)
         return worktree.discard(self._core.workspace.root, wt)
 
     def leftovers(self) -> list[AgentWorktree]:
-        return worktree.leftovers(self._core.workspace.root)
+        with self._lock:
+            owned = {
+                running.worktree.path.resolve()
+                for running in self._running.values()
+                if running.worktree is not None
+            }
+        return [
+            wt
+            for wt in worktree.leftovers(self._core.workspace.root)
+            if wt.path.resolve() not in owned
+        ]
+
+    def _refuse_owned(self, wt: AgentWorktree) -> None:
+        with self._lock:
+            owned = any(
+                running.worktree is not None
+                and running.worktree.path.resolve() == wt.path.resolve()
+                for running in self._running.values()
+            )
+        if owned:
+            raise ValueError("this worktree belongs to a session")
 
     def close(self) -> None:
         with self._lock:
@@ -267,6 +292,8 @@ class Sessions:
         self._resolve_approvals(pending, "the session ended")
         for id in ids:
             self.stop(id)
+        with self._lock:
+            self._running.clear()
 
     def _wait_cleanup(self, id: int) -> None:
         with self._lock:
@@ -297,6 +324,9 @@ class Sessions:
         thread.start()
 
     def _cleanup_running(self, running: Running) -> None:
+        if running.session is not None:
+            with contextlib.suppress(Exception):
+                running.session.stop()
         with contextlib.suppress(Exception):
             stop_mcp(running.mcp_url)
         if running.worktree is not None:
@@ -306,7 +336,10 @@ class Sessions:
         # Read under the lock: connect() may replace the listener from another thread.
         with self._lock:
             callback = self._on_event
-        callback(session_id, event)
+        try:
+            callback(session_id, event)
+        except Exception:
+            _LOGGER.exception("agent session event listener failed")
 
     def _approve(self, session_id: int, info, arguments: dict) -> bool | str:
         notice_auto = False

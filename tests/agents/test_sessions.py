@@ -661,6 +661,60 @@ def test_agents_plugin_skips_worktree_cores(tmp_path):
     assert activate(core) is None
 
 
+def test_leftovers_skips_a_registered_worktree_until_close(window):
+    rig = window["make"]()
+    session_id = rig.sessions.open("fake", "worktree", False)
+    wt = rig.sessions.get(session_id).worktree
+    assert wt is not None
+
+    assert rig.sessions.leftovers() == []
+    with pytest.raises(ValueError):
+        rig.sessions.discard_leftover(wt)
+    with pytest.raises(ValueError):
+        rig.sessions.merge_leftover(wt)
+
+    rig.sessions.close()
+
+    assert rig.sessions.leftovers() == [wt]
+
+
+def test_agent_ending_by_itself_stops_its_loop_thread(window):
+    rig = window["make"]()
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+    running.session.prompt("hello")
+    rig.wait_event(session_id, TurnEnded)
+    thread = running.session._thread
+    assert thread is not None and thread.is_alive()
+
+    running.session.prompt("die")
+    rig.wait_event(session_id, SessionEnded)
+
+    wait_for(lambda: not thread.is_alive())
+
+
+def test_a_failing_listener_does_not_fail_an_approved_call(window):
+    rig = window["make"]()
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+
+    def broken_listener(session_id, event):
+        raise RuntimeError("listener broken")
+
+    rig.sessions.connect(
+        broken_listener, lambda sid, command, arguments, answer: answer(True)
+    )
+    result = _call(
+        running.mcp_url,
+        rig.sessions._tokens[session_id],
+        "demo.delete",
+        {"path": "a.py"},
+    )
+
+    assert not result.is_error
+    assert window["called"] == ["a.py"]
+
+
 def test_agents_plugin_list_command_and_teardown(tmp_path, monkeypatch):
     import candide.agents.sessions as sessions_module
 
