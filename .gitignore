@@ -6,3 +6,4 @@ build/
 .pytest_cache/
 build-appimage/
 build-macos/
+build-windows/

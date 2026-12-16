@@ -74,18 +74,19 @@ It never trusts anything.
 
 ## Install
 
-**Download the app.** Each release has a Linux AppImage and a macOS disk image on the
-[releases page](https://github.com/PRISM-GUI/candide/releases). Both carry their own Python and
+**Download the app.** Each release has a Linux AppImage, a macOS disk image and a Windows installer
+on the [releases page](https://github.com/PRISM-GUI/candide/releases). Each carries their own Python and
 everything Candide needs; nothing else is installed.
 
 - Linux (x86_64): `chmod +x Candide-x86_64.AppImage`, then run it, with a folder to open if you
   like: `./Candide-x86_64.AppImage ~/my/project`.
 - macOS (Apple Silicon, macOS 26 and later): open the disk image and drag Candide to Applications.
   The app is not signed yet, so the first time, right-click it and choose Open.
+- Windows (x64): run `Candide-x86_64-setup.exe`. It installs for you alone, with no admin
+  prompt, and adds Candide to the Start menu. The installer is not signed yet, so Windows
+  SmartScreen warns the first time: choose More info, then Run anyway.
 
-A Windows installer is planned.
-
-**Or install the Python package**, on Linux or macOS:
+**Or install the Python package**, on Linux, macOS or Windows:
 
 ```sh
 uv tool install candide      # or: pip install candide
@@ -99,8 +100,8 @@ PRISM comes as a dependency (`prism-gui` on PyPI).
 Against a local PRISM build: `pip install -e . --no-deps`, then run with
 `PYTHONPATH=/path/to/PRISM/builddir/python`. Tests: `python -m pytest`.
 
-The app bundles are built by `packaging/appimage/build.sh` and `packaging/macos/make_dmg.sh`
-(the `bundles` workflow runs them on every version tag).
+The app bundles are built by `packaging/appimage/build.sh`, `packaging/macos/make_dmg.sh` and
+`packaging/windows/make_installer.sh` (the `bundles` workflow runs them on every version tag).
 
 ## License
 

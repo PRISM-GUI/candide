@@ -35,9 +35,34 @@ jobs:
           name: Candide-arm64.dmg
           path: dist/Candide-arm64.dmg
 
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inno Setup
+        run: command -v iscc || [ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y --no-progress
+      - name: Build
+        run: bash packaging/windows/make_installer.sh
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          Start-Process dist\Candide-x86_64-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/NORESTART' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\Candide"
+          & "$app\python\python.exe" -I -c "import candide, prism; print(candide.__version__)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$app\python\python.exe" -I "$app\launch.pyw" --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Candide-x86_64-setup.exe
+          path: dist/Candide-x86_64-setup.exe
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [appimage, dmg]
+    needs: [appimage, dmg, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
