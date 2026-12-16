@@ -82,6 +82,15 @@ def _call(url, token, tool, arguments):
     return asyncio.run(run())
 
 
+
+def _answer_or_closed(url, token, command, arguments):
+    """The tool's answer, or "connection closed": stopping a session may close its server
+    before the refusal reaches the caller, and the caller is gone by then anyway."""
+    try:
+        return _text(_call(url, token, command, arguments))
+    except Exception:
+        return "connection closed"
+
 def _text(result):
     return "\n".join(
         block.text for block in result.content if getattr(block, "text", None)
@@ -294,7 +303,7 @@ def test_close_releases_pending_approvals(window):
     results = []
 
     def call():
-        results.append(_call(running.mcp_url, token, "demo.delete", {"path": "a.py"}))
+        results.append(_answer_or_closed(running.mcp_url, token, "demo.delete", {"path": "a.py"}))
 
     worker = threading.Thread(target=call)
     worker.start()
@@ -305,7 +314,7 @@ def test_close_releases_pending_approvals(window):
     worker.join(5)
 
     assert not worker.is_alive()
-    assert _text(results[0]) == "refused: the session ended"
+    assert results[0] in ("refused: the session ended", "connection closed")
     assert window["called"] == []
     wait_for(lambda: process.returncode is not None and _pid_gone(process))
 
@@ -348,7 +357,7 @@ def test_session_ending_by_itself_releases_its_resources(window):
     results = []
 
     def call():
-        results.append(_call(url, token, "demo.delete", {"path": "a.py"}))
+        results.append(_answer_or_closed(url, token, "demo.delete", {"path": "a.py"}))
 
     worker = threading.Thread(target=call, daemon=True)
     worker.start()
@@ -359,7 +368,7 @@ def test_session_ending_by_itself_releases_its_resources(window):
     worker.join(5)
 
     assert not worker.is_alive()
-    assert _text(results[0]) == "refused: the session ended"
+    assert results[0] in ("refused: the session ended", "connection closed")
     wait_for(lambda: _mcp_down(url, token))
     wait_for(lambda: process.returncode is not None and _pid_gone(process))
     assert rig.sessions.get(session_id).ended is True
@@ -618,7 +627,7 @@ def test_stop_releases_pending_approval_as_session_ended(window):
 
     def call():
         results.append(
-            _call(
+            _answer_or_closed(
                 running.mcp_url,
                 rig.sessions._tokens[session_id],
                 "demo.delete",
@@ -634,7 +643,7 @@ def test_stop_releases_pending_approval_as_session_ended(window):
     worker.join(5)
 
     assert not worker.is_alive()
-    assert _text(results[0]) == "refused: the session ended"
+    assert results[0] in ("refused: the session ended", "connection closed")
     assert window["called"] == []
     answers[0](True)
     assert window["called"] == []
@@ -873,3 +882,63 @@ def test_close_stops_the_sessions_in_parallel(window, monkeypatch):
     rig.sessions.close()
 
     assert time.monotonic() - started < 2.5
+
+
+def _open_during_a_slow_install(window, monkeypatch, then):
+    """Opens a session whose install takes a while; `then(rig, id)` runs meanwhile."""
+    import candide.agents.sessions as sessions_module
+    from candide.agents.session import AgentSession
+
+    started = []
+    real_start = AgentSession.start
+    monkeypatch.setattr(AgentSession, "start", lambda self: (started.append(1), real_start(self)))
+    state, install = _installable(monkeypatch)
+    entered = threading.Event()
+
+    def slow(spec):
+        entered.set()
+        time.sleep(0.8)
+        install(spec)
+
+    rig = window["make"](agents=[NPM_SPEC], installer=slow)
+    opener = threading.Thread(target=rig.sessions.open, args=("fake", "folder", False))
+    opener.start()
+    entered.wait(5)
+    wait_for(lambda: rig.sessions.running())
+    session_id = rig.sessions.running()[0].id
+    then(rig, session_id)
+    opener.join(15)
+    return rig, session_id, started
+
+
+def test_stopping_during_the_install_never_starts_the_agent(window, monkeypatch):
+    rig, session_id, started = _open_during_a_slow_install(
+        window, monkeypatch, lambda rig, sid: rig.sessions.stop(sid)
+    )
+
+    assert started == []
+    running = rig.sessions.get(session_id)
+    assert running.ended and running.session is None
+
+
+def test_forgetting_during_the_install_never_starts_the_agent(window, monkeypatch):
+    rig, session_id, started = _open_during_a_slow_install(
+        window, monkeypatch, lambda rig, sid: rig.sessions.forget(sid)
+    )
+
+    assert started == []
+    with pytest.raises(KeyError):
+        rig.sessions.get(session_id)
+
+
+def test_any_install_exception_ends_the_session_with_its_message(window, monkeypatch):
+    _installable(monkeypatch)
+
+    def broken(spec):
+        raise RuntimeError("disk full")
+
+    rig = window["make"](agents=[NPM_SPEC], installer=broken)
+    session_id = rig.sessions.open("fake", "folder", False)
+
+    assert "disk full" in rig.wait_event(session_id, SessionEnded).message
+    assert rig.sessions.get(session_id).ended

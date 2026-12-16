@@ -47,6 +47,18 @@ from candide.agents.events import (
 from candide.core.agents import AgentMissing, AgentSpec, resolve_command
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class _UnknownNotificationNoise(logging.Filter):
+    """claude-agent-acp sends notifications the SDK has no handler for (auth/status_update,
+    quota/status_update); the SDK logs each "Method not found" with a traceback."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if record.exc_info else None
+        return not (isinstance(error, acp.RequestError) and error.code == -32601)
+
+
+logging.getLogger("acp.connection").addFilter(_UnknownNotificationNoise())
 _MAX_STDERR_LINE = 500
 
 

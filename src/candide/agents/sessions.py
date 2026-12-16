@@ -20,7 +20,6 @@ from candide.core.agents import (
     resolve_command,
 )
 from candide.core.core import Core, open_workspace
-from candide.core.tools import InstallError
 from candide.core.trust import Trust
 from candide.mcp_server import start_mcp, stop_mcp
 from candide.plugins.git import inside_repository
@@ -38,6 +37,10 @@ class Running:
     core: Core
     mcp_url: str
     ended: bool = False
+
+
+class _Stopped(Exception):
+    """The session was stopped before its agent started."""
 
 
 class Sessions:
@@ -102,7 +105,9 @@ class Sessions:
         self._check_root(root, place)
         spec = self._spec(agent)
         session_id = next(self._ids)
-        command = self._command(session_id, spec, place)
+        command, placeholder = self._command(session_id, spec, place)
+        if self._superseded(session_id, placeholder):
+            return session_id
         if isinstance(command, AgentMissing):
             self._register_missing(session_id, spec, place, command)
             return session_id
@@ -125,10 +130,15 @@ class Sessions:
             with self._lock:
                 if self._closed:
                     raise RuntimeError("the sessions are closed")
+                if self._superseded(session_id, placeholder):
+                    raise _Stopped
                 self._running[session_id] = running
                 self._tokens[session_id] = token
                 registered = True
             session.start()
+            return session_id
+        except _Stopped:
+            self._discard_built(root, wt, opened_core, url)
             return session_id
         except Exception:
             if registered:
@@ -136,6 +146,13 @@ class Sessions:
             else:
                 self._discard_built(root, wt, opened_core, url)
             raise
+
+    def _superseded(self, session_id: int, placeholder: Running | None) -> bool:
+        """The install placeholder was stopped, closed or forgotten while the adapter installed."""
+        if placeholder is None:
+            return False
+        with self._lock:
+            return self._running.get(session_id) is not placeholder or placeholder.ended
 
     def _check_root(self, root: Path, place: str) -> None:
         if not Trust().trusts(root):
@@ -152,26 +169,28 @@ class Sessions:
         return spec
 
     def _command(self, session_id: int, spec: AgentSpec, place: str):
+        """The agent's command and, when it had to be installed first, the placeholder
+        session that stood in meanwhile."""
         command = resolve_command(spec)
         if not isinstance(command, AgentMissing) or not spec.npm:
-            return command
-        self._register_installing(session_id, spec, place)
+            return command, None
+        placeholder = self._register_installing(session_id, spec, place)
         self._emit(session_id, Notice(f"Installing {spec.title}'s adapter…"))
         try:
             with self._install_lock:
                 if isinstance(resolve_command(spec), AgentMissing):
                     self._installer(spec)
-        except InstallError as error:
-            return AgentMissing(str(error))
-        return resolve_command(spec)
+        except Exception as error:
+            return AgentMissing(str(error)), placeholder
+        return resolve_command(spec), placeholder
 
-    def _register_installing(self, session_id: int, spec: AgentSpec, place: str) -> None:
+    def _register_installing(self, session_id: int, spec: AgentSpec, place: str) -> Running:
+        placeholder = Running(session_id, spec, place, None, None, self._core, "")
         with self._lock:
             if self._closed:
                 raise RuntimeError("the sessions are closed")
-            self._running[session_id] = Running(
-                session_id, spec, place, None, None, self._core, ""
-            )
+            self._running[session_id] = placeholder
+        return placeholder
 
     def _worktree_core(self, root: Path, agent: str):
         wt = worktree.create(root, agent)

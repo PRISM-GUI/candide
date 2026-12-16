@@ -370,3 +370,26 @@ def test_stop_denies_a_pending_ask_and_ends_the_process(rig):
     wait_for(lambda: process.returncode is not None)
     assert process.returncode is not None
     rig.session.answer(ask.id, None)
+
+
+def _log_unhandled(error):
+    import logging
+
+    try:
+        raise error
+    except Exception as caught:
+        logging.getLogger("acp.connection").error(
+            "Unhandled error while handling notification method=%s", "auth/status_update",
+            exc_info=caught,
+        )
+
+
+def test_the_sdks_method_not_found_notification_noise_is_dropped(caplog):
+    import acp
+
+    with caplog.at_level("ERROR", logger="acp.connection"):
+        _log_unhandled(acp.RequestError.method_not_found("auth/status_update"))
+        _log_unhandled(RuntimeError("a real problem"))
+
+    assert "a real problem" in caplog.text
+    assert "Method not found" not in caplog.text
