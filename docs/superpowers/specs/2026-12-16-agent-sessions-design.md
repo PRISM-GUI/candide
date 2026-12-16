@@ -61,7 +61,7 @@ installed. *(Claude's call: a `[[agents]]` table in a TOML file, like the langua
 ACP agent is one entry.)*
 
 - opencode: `opencode acp`.
-- Claude Code: Zed's adapter (npm package `@zed-industries/claude-code-acp`), run with Node.
+- Claude Code: Zed's adapter (npm package `@agentclientprotocol/claude-agent-acp` (formerly `@zed-industries/claude-code-acp`), bin `claude-agent-acp`), run with Node.
   basedpyright is a Candide dependency and brings Node through `nodejs-wheel`, so Node is always
   there. *(Claude's call: the adapter is installed on demand into Candide's tools folder, at a
   pinned version, the same way debugpy and language servers are; the package name and pin live in
