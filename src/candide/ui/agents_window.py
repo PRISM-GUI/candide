@@ -38,6 +38,7 @@ _ASK_BUTTONS = 4
 # (and logged): add a "More…" button that cycles when an agent sends more.
 # What the ⋯ menu runs on the Sessions object, by item; Close is the panel's own.
 _SESSION_CALLS = {"Merge": "merge", "Discard": "discard", "Stop": "stop"}
+_READ_SECONDS = 2.0
 _SETTLE_SECONDS = 0.4  # after an answer: a click meant for the old item must not hit the next
 _PLACES = ["folder", "worktree"]
 _LEFTOVER_ACTIONS = ("merge", "discard")
@@ -198,10 +199,11 @@ class AgentsSide:
         self._ask_clicks = [0] * _ASK_BUTTONS
         self._settled_at = 0.0
         self._closed: set[int] = set()
+        self._discarding: Callable[[], None] = _nothing
         if self.sessions is None:
             return
         window.core.panels.add("agents", "Agents", self.build_panel, area="right")
-        self.sessions.connect(self._event_from_thread, self._ask_from_thread)
+        self.sessions.connect(self._event_from_thread, self._ask_from_thread, self.read_unsaved)
         self._fill_new_popup()
         self._wire()
 
@@ -214,6 +216,8 @@ class AgentsSide:
         for index, (button, _show) in enumerate(self._ask):
             button.observe(lambda clicks, index=index: self._ask_clicked(index, clicks))
         for button, act in (
+            (w.ag_discard_yes, self._discard_confirmed),
+            (w.ag_discard_no, lambda: setattr(w.ag_discard_popup, "open", False)),
             (w.ag_plus, self._plus),
             (w.ag_start, self._start_clicked),
             (w.ag_cancel, self._cancel_turn),
@@ -259,6 +263,17 @@ class AgentsSide:
                 vb.visible_if(show, lambda button=button: vb.widget(button))
 
         vb.vstack(lambda: (vb.widget(w.ag_ask_text), vb.hstack(buttons)))
+
+    def build_discard(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.widget(w.ag_discard_text),
+                vb.hstack(
+                    lambda: (vb.spacer(), vb.widget(w.ag_discard_no), vb.widget(w.ag_discard_yes))
+                ),
+            )
+        )
 
     def build_new(self, vb) -> None:
         w = self.w
@@ -525,9 +540,24 @@ class AgentsSide:
             return
         if label == "Close":
             self._close(view)
+        elif label == "Discard" and view.branch:
+            self._ask_discard(view.branch, lambda: self._run_session_call(view, label))
         elif label in _SESSION_CALLS:
-            call = getattr(self.sessions, _SESSION_CALLS[label])
-            self._submit(call, view.id, then=lambda result: self._reported(view.id, result))
+            self._run_session_call(view, label)
+
+    def _ask_discard(self, branch: str, discard: Callable[[], None]) -> None:
+        self._discarding = discard
+        self.w.ag_discard_text.value = f"Discard {branch}? The work in it is deleted."
+        self.w.ag_discard_popup.open = True
+
+    def _discard_confirmed(self) -> None:
+        self.w.ag_discard_popup.open = False
+        discard, self._discarding = self._discarding, _nothing
+        discard()
+
+    def _run_session_call(self, view: SessionView, label: str) -> None:
+        call = getattr(self.sessions, _SESSION_CALLS[label])
+        self._submit(call, view.id, then=lambda result: self._reported(view.id, result))
 
     def _reported(self, session_id: int, result) -> None:
         if isinstance(result, tuple):
@@ -535,10 +565,32 @@ class AgentsSide:
         self.start()
 
     def _close(self, view: SessionView) -> None:
-        self._submit(self.sessions.stop, view.id, then=lambda _result: None)
+        self._submit(self.sessions.forget, view.id, then=lambda _result: self.start())
         self._closed.add(view.id)
         del self._views[view.id]
         self._select(next(iter(self._views), None))
+
+    def read_unsaved(self, target: pathlib.Path) -> str | None:
+        """On an agent's thread: the text of an open file with unsaved edits, else None. The
+        documents are the logic thread's, so it reads the text and this waits for it; the agent
+        reads the file from disk when that takes too long."""
+        w = self.w
+        try:
+            name = pathlib.Path(target).relative_to(w.core.workspace.root.resolve()).as_posix()
+        except ValueError:
+            return None
+        if name not in w._modified:
+            return None
+        text: concurrent.futures.Future = concurrent.futures.Future()
+        w._post(lambda: text.set_result(self._unsaved_text(name)))
+        try:
+            return text.result(_READ_SECONDS)
+        except concurrent.futures.TimeoutError:
+            return None
+
+    def _unsaved_text(self, name: str) -> str | None:
+        document = self.w._documents.get(name)
+        return document.text if document is not None and name in self.w._modified else None
 
     def _read_leftovers(self) -> list:
         try:
@@ -561,7 +613,9 @@ class AgentsSide:
         )
         calls = [
             lambda: self._leftover(self.sessions.merge_leftover, wt),
-            lambda: self._leftover(self.sessions.discard_leftover, wt),
+            lambda: self._ask_discard(
+                wt.branch, lambda: self._leftover(self.sessions.discard_leftover, wt)
+            ),
         ]
         return f"{wt.branch} (leftover worktree)   {keys}", list(zip(_LEFTOVER_GLYPHS, calls))
 

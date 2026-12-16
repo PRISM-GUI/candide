@@ -7,6 +7,9 @@ OPENING = (
     "You are working in Candide, an IDE whose tools are available as MCP tools "
     "named `candide`."
 )
+NO_TOOLS = (
+    "You are working in Candide, an IDE. Candide's tools are unavailable to this agent."
+)
 WORKTREE = (
     "You are working in a git worktree on this session's own branch; the user "
     "merges it into their branch when you are done."
@@ -29,14 +32,27 @@ HINTS = {
 }
 
 
+# Where a worktree session differs: the user's Build panel shows the folder's builds only.
+WORKTREE_HINTS = {
+    "meson": (
+        "Configure, build and test with the meson.* tools, not by running meson or ninja "
+        "yourself: their results come back in the tool's answer."
+    ),
+}
+
+
 def preamble(
-    commands: list[CommandInfo], place: Literal["folder", "worktree"]
+    commands: list[CommandInfo],
+    place: Literal["folder", "worktree"],
+    tools: bool = True,
 ) -> str:
-    intro = OPENING + ("\n" + WORKTREE if place == "worktree" else "")
+    opening = OPENING if tools else NO_TOOLS
+    intro = opening + ("\n" + WORKTREE if place == "worktree" else "")
     blocks = [intro]
-    for prefix, entries in _sections(commands).items():
+    hints = {**HINTS, **(WORKTREE_HINTS if place == "worktree" else {})}
+    for prefix, entries in _sections(commands).items() if tools else ():
         lines = [f"## {prefix}", *(_entry(info) for info in entries)]
-        if hint := HINTS.get(prefix):
+        if hint := hints.get(prefix):
             lines.append(f"Note: {hint}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)

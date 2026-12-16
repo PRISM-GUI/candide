@@ -33,6 +33,19 @@ def create(root: Path, agent: str) -> AgentWorktree:
     return AgentWorktree(name, path, branch)
 
 
+def working_path(root: Path, wt: AgentWorktree) -> Path:
+    """Where `root` is inside the worktree: the worktree holds the whole repository, and
+    `root` may be a subfolder of it."""
+    code, out, _ = Git(Path(root).resolve())._run(["git", "rev-parse", "--show-toplevel"])
+    if code != 0:
+        return wt.path
+    try:
+        relative = Path(root).resolve().relative_to(Path(out.strip()).resolve())
+    except ValueError:
+        return wt.path
+    return wt.path / relative
+
+
 def _free_name(root: Path, agent: str) -> str:
     root = Path(root).resolve()
     git = Git(root)

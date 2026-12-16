@@ -12,8 +12,15 @@ from candide.agents.events import Notice, SessionEnded
 from candide.agents.preamble import preamble
 from candide.agents.session import AgentSession
 from candide.agents.worktree import AgentWorktree
-from candide.core.agents import AgentMissing, AgentSpec, load_agents, resolve_command
+from candide.core.agents import (
+    AgentMissing,
+    AgentSpec,
+    install_agent,
+    load_agents,
+    resolve_command,
+)
 from candide.core.core import Core, open_workspace
+from candide.core.tools import InstallError
 from candide.core.trust import Trust
 from candide.mcp_server import start_mcp, stop_mcp
 from candide.plugins.git import inside_repository
@@ -41,6 +48,8 @@ class Sessions:
         ask: Callable[[int, str, dict, Callable[[bool], None]], None],
         *,
         agents: list[AgentSpec] | None = None,
+        installer: Callable[[AgentSpec], None] = install_agent,
+        read_file: Callable[[Path], str | None] | None = None,
     ):
         """`on_event(session_id, event)` may be called from any thread.
         `ask(session_id, command, arguments, answer)` returns at once; `answer(bool)`
@@ -49,6 +58,9 @@ class Sessions:
         self._on_event = on_event
         self._ask = ask
         self._agents = agents if agents is not None else load_agents()
+        self._installer = installer
+        self._install_lock = threading.Lock()
+        self._read_file = read_file
         self._ids = itertools.count(1)
         self._running: dict[int, Running] = {}
         self._tokens: dict[int, str] = {}
@@ -63,10 +75,14 @@ class Sessions:
         self,
         on_event: Callable[[int, object], None],
         ask: Callable[[int, str, dict, Callable[[bool], None]], None],
+        read_file: Callable[[Path], str | None] | None = None,
     ) -> None:
+        """`read_file(path)` gives the unsaved text of a file or None; folder sessions use
+        it for the agent's file reads, from the agent's thread."""
         with self._lock:
             self._on_event = on_event
             self._ask = ask
+            self._read_file = read_file
 
     def default_place(self) -> str:
         with self._lock:
@@ -86,7 +102,7 @@ class Sessions:
         self._check_root(root, place)
         spec = self._spec(agent)
         session_id = next(self._ids)
-        command = resolve_command(spec)
+        command = self._command(session_id, spec, place)
         if isinstance(command, AgentMissing):
             self._register_missing(session_id, spec, place, command)
             return session_id
@@ -97,8 +113,8 @@ class Sessions:
         registered = False
         try:
             if place == "worktree":
-                wt, opened_core = self._worktree_core(root, agent)
-                session_core, cwd = opened_core, wt.path
+                wt, opened_core, cwd = self._worktree_core(root, agent)
+                session_core = opened_core
             else:
                 session_core, cwd = self._core, root
             url, token = self._start_mcp(session_id, session_core)
@@ -135,12 +151,35 @@ class Sessions:
             raise ValueError(f"unknown agent: {agent!r}")
         return spec
 
+    def _command(self, session_id: int, spec: AgentSpec, place: str):
+        command = resolve_command(spec)
+        if not isinstance(command, AgentMissing) or not spec.npm:
+            return command
+        self._register_installing(session_id, spec, place)
+        self._emit(session_id, Notice(f"Installing {spec.title}'s adapter…"))
+        try:
+            with self._install_lock:
+                if isinstance(resolve_command(spec), AgentMissing):
+                    self._installer(spec)
+        except InstallError as error:
+            return AgentMissing(str(error))
+        return resolve_command(spec)
+
+    def _register_installing(self, session_id: int, spec: AgentSpec, place: str) -> None:
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("the sessions are closed")
+            self._running[session_id] = Running(
+                session_id, spec, place, None, None, self._core, ""
+            )
+
     def _worktree_core(self, root: Path, agent: str):
         wt = worktree.create(root, agent)
         core = None
         try:
-            core = open_workspace(wt.path)
-            return wt, core
+            inner = worktree.working_path(root, wt)
+            core = open_workspace(inner)
+            return wt, core, inner
         except Exception:
             if core is not None:
                 core.close()
@@ -158,14 +197,18 @@ class Sessions:
     def _make_session(
         self, session_id, spec, cwd, auto, url, token, session_core, place
     ) -> AgentSession:
-        text = preamble(session_core.commands.list(), place)
+        commands = session_core.commands.list()
+        with self._lock:
+            reader = self._read_file if place == "folder" else None
         return AgentSession(
             spec,
             cwd,
             lambda event, sid=session_id: self._handle_event(sid, event),
             auto=auto,
             mcp=(url, token),
-            preamble=text,
+            preamble=preamble(commands, place),
+            bare_preamble=preamble(commands, place, tools=False),
+            read_file=reader or (lambda path: None),
         )
 
     def _discard_built(self, root, wt, opened_core, url) -> None:
@@ -234,6 +277,14 @@ class Sessions:
             running.session.stop()
         self._cleanup_running(running)
 
+    def forget(self, id: int) -> None:
+        """Stops the session and drops it; its worktree stays, listed as a leftover."""
+        self.stop(id)
+        with self._lock:
+            self._running.pop(id, None)
+            self._tokens.pop(id, None)
+            self._cleanup.pop(id, None)
+
     def merge(self, id: int) -> tuple[bool, str]:
         running = self.get(id)
         if running.worktree is None:
@@ -290,8 +341,11 @@ class Sessions:
             ]
             self._approvals.clear()
         self._resolve_approvals(pending, "the session ended")
-        for id in ids:
-            self.stop(id)
+        stoppers = [threading.Thread(target=self.stop, args=(id,)) for id in ids]
+        for stopper in stoppers:
+            stopper.start()
+        for stopper in stoppers:
+            stopper.join()
         with self._lock:
             self._running.clear()
 

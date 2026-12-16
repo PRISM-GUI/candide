@@ -79,6 +79,7 @@ class AgentSession:
         auto: bool = False,
         mcp: tuple[str, str] | None = None,
         preamble: str = "",
+        bare_preamble: str = "",
         read_file: Callable[[Path], str | None] = lambda p: None,
     ):
         self._spec = spec
@@ -87,6 +88,7 @@ class AgentSession:
         self._auto = auto
         self._mcp = mcp
         self._preamble = preamble
+        self._bare_preamble = bare_preamble
         self._read_file = read_file
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -293,6 +295,7 @@ class AgentSession:
         )
         if not bool(getattr(capabilities, "http", False)):
             self._emit(Notice("this agent cannot reach Candide's tools (no HTTP MCP)"))
+            self._preamble = self._bare_preamble or self._preamble
             return []
         url, token = self._mcp
         return [

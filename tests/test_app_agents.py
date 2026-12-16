@@ -239,6 +239,9 @@ def test_merge_then_discard_a_worktree_session_report_in_the_transcript(window):
         app.wait_until(lambda: len(_rows(window)) >= 1, 15)
         merged = len(_rows(window))
         _choose(window, app, "Discard")
+        app.wait_until(lambda: window.ag_discard_popup.open, 10)
+        assert running.worktree.path.exists()
+        _click(window, app, window.ag_discard_yes)
         app.wait_until(lambda: not running.worktree.path.exists(), 15)
         app.wait_until(lambda: len(_rows(window)) > merged, 15)
 
@@ -252,6 +255,10 @@ def test_a_leftover_worktree_is_listed_and_discarded(window):
         app.wait_until(lambda: window.ag_has_left.value, 10)
         assert wt.branch in window.ag_left_source.label(0)
         _on_logic_thread(window, app, lambda: window.ag_left_source.run_action(0, 1))
+        app.wait_until(lambda: window.ag_discard_popup.open, 10)
+        assert wt.path.exists()
+        assert wt.branch in window.ag_discard_text.value
+        _click(window, app, window.ag_discard_yes)
         app.wait_until(lambda: not wt.path.exists(), 15)
         app.wait_until(lambda: not window.ag_has_left.value, 10)
 
@@ -334,3 +341,45 @@ def test_a_failing_leftover_read_is_logged_and_empty(window, caplog):
     with caplog.at_level(logging.ERROR):
         assert window._agents._read_leftovers() == []
     assert "git broke" in caplog.text
+
+
+def test_commands_that_run_build_debug_or_download_ask_the_user(window):
+    mutating = {info.name for info in window.core.commands.list() if info.mutating}
+
+    assert {
+        "window.save",
+        "window.run_file",
+        "window.run_target",
+        "window.debug_file",
+        "window.debug_target",
+        "window.update_syntax",
+    } <= mutating
+
+
+def test_cancelling_the_discard_question_keeps_the_worktree(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        _choose(window, app, "Discard")
+        app.wait_until(lambda: window.ag_discard_popup.open, 10)
+        _click(window, app, window.ag_discard_no)
+        app.wait_until(lambda: not window.ag_discard_popup.open, 10)
+        time.sleep(0.5)
+        assert running.worktree.path.exists()
+
+
+def test_closing_a_worktree_session_leaves_its_worktree_listed(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        _choose(window, app, "Close")
+        app.wait_until(lambda: window.ag_has_left.value, 15)
+        assert running.worktree.branch in window.ag_left_source.label(0)
+
+
+def test_a_folder_session_reads_the_unsaved_text_of_an_open_file(window):
+    with prism.headless(window, timeout=20) as app:
+        running = _start(window, app) or window.core.agents.running()[0]
+        _on_logic_thread(window, app, lambda: window._open("a.txt"))
+        _on_logic_thread(window, app, lambda: window._documents["a.txt"].set_text("unsaved text\n"))
+        _on_logic_thread(window, app, lambda: None)
+        window.core.agents.get(running.id).session.prompt("read a.txt")
+        app.wait_until(lambda: "read ok: unsaved text" in window.ag_transcript.text, 10)

@@ -98,3 +98,18 @@ def test_the_preamble_of_the_real_registry_stays_under_6000_characters(tmp_path)
         core.close()
 
     assert len(text) < 6000
+
+
+def test_a_worktree_session_is_told_meson_results_come_back_in_the_answer():
+    text = preamble([_command("meson.build")], "worktree")
+
+    assert "Build panel" not in text
+    assert "tool's answer" in text
+
+
+def test_without_tools_the_preamble_lists_none_and_says_so():
+    text = preamble([_command("git.status")], "worktree", tools=False)
+
+    assert "git.status" not in text and "## git" not in text
+    assert "unavailable" in text
+    assert "own branch" in text

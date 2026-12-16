@@ -115,6 +115,17 @@ _UPDATE_SERVERS = "language.update_servers"
 # these two set the status themselves, on the UI thread, when they switch servers
 _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
+# Posted window commands that run code, build, debug or download: an agent must ask first.
+_MUTATING_WINDOW_COMMANDS = frozenset(
+    {
+        "window.save",
+        "window.run_file",
+        "window.run_target",
+        "window.debug_file",
+        "window.debug_target",
+        "window.update_syntax",
+    }
+)
 _RUN_COMMANDS = ("run.file", "run.target", "run.again", "window.stop")
 # a debug command's answer is a problem to show; a start or a step shows through the debug state
 _DEBUG_COMMANDS = (
@@ -490,6 +501,7 @@ class _Window(prism.Model):
                 vb.popup(self.pr_popup, self._git.build_pull_request),
                 vb.popup(self.wraps_confirm, self._wraps.build_confirm),
                 vb.popup(self.ag_popup, self._agents.build_new),
+                vb.popup(self.ag_discard_popup, self._agents.build_discard),
                 vb.popup(self.np_list_popup, self._new_project.build_list),
                 vb.popup(self.np_form_popup, self._new_project.build_form),
                 vb.popup(self.np_trust_popup, self._new_project.build_trust),
@@ -596,7 +608,7 @@ class _Window(prism.Model):
             ),
         }
         for name, (action, doc) in posted.items():
-            self.core.commands.command(name, mutating=name == "window.save")(
+            self.core.commands.command(name, mutating=name in _MUTATING_WINDOW_COMMANDS)(
                 self._posting(action, doc)
             )
         self.core.commands.command("window.stop")(self._stop_everything)
@@ -2830,6 +2842,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_ask_show_1 = prism.field(False)
         ag_ask_show_2 = prism.field(False)
         ag_ask_show_3 = prism.field(False)
+        ag_discard_popup = prism.popup(modal=True)
+        ag_discard_text = prism.label("", wrap=True)
+        ag_discard_yes = prism.button("Discard")
+        ag_discard_no = prism.button("Cancel", primary=False)
         ag_popup = prism.popup(modal=True)
         ag_agent = prism.choice([], placeholder="Agent")
         ag_place = prism.choice(["folder", "worktree"], default="folder")

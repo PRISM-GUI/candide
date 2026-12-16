@@ -45,7 +45,7 @@ def _pid_gone(process):
 
 class Rig:
     def __init__(
-        self, root, *, system_prompt=False, auto=False, mcp=None, preamble="", on_event=None
+        self, root, *, system_prompt=False, auto=False, mcp=None, preamble="", bare_preamble="", on_event=None
     ):
         self.root = root
         self.events = []
@@ -68,6 +68,7 @@ class Rig:
             auto=auto,
             mcp=mcp,
             preamble=preamble,
+            bare_preamble=bare_preamble,
         )
 
     def text(self):
@@ -164,6 +165,18 @@ def test_no_http_mcp_gives_a_notice(make_rig, monkeypatch):
     rig = make_rig(mcp=("http://127.0.0.1:1234", "secret-token"))
     notice = rig.wait_for(Notice)
     assert "no HTTP MCP" in notice.text
+
+
+def test_an_agent_without_http_mcp_gets_the_bare_preamble(make_rig, monkeypatch):
+    monkeypatch.setenv("FAKE_NO_HTTP", "1")
+    rig = make_rig(
+        mcp=("http://127.0.0.1:1234", "secret-token"),
+        preamble="TOOLS git.status",
+        bare_preamble="NO TOOLS",
+    )
+    rig.session.prompt("hello")
+    rig.wait_for(TurnEnded)
+    assert "NO TOOLS" in rig.text() and "git.status" not in rig.text()
 
 
 def test_permission_waits_for_the_answer(rig):

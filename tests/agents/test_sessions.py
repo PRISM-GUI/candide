@@ -16,7 +16,8 @@ from candide.agents import worktree
 from candide.agents.events import MessageChunk, Notice, SessionEnded, TurnEnded
 from candide.agents.sessions import Running, Sessions
 from candide.agents.worktree import AgentWorktree
-from candide.core.agents import AgentSpec
+from candide.core.agents import AgentMissing, AgentSpec
+from candide.core.tools import InstallError
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.plugins.agents import activate
@@ -96,7 +97,7 @@ def _mcp_down(url, token):
 
 
 class Rig:
-    def __init__(self, core, ask=None, agents=None, on_event=None):
+    def __init__(self, core, ask=None, agents=None, on_event=None, **sessions_kwargs):
         self.core = core
         self.events = []
         self.asked = []
@@ -109,7 +110,7 @@ class Rig:
                 on_event(session_id, event)
 
         self.sessions = Sessions(
-            core, receive, self.ask, agents=agents or [FAKE_SPEC]
+            core, receive, self.ask, agents=agents or [FAKE_SPEC], **sessions_kwargs
         )
 
     def _default_ask(self, session_id, command, arguments, answer):
@@ -154,8 +155,8 @@ def window(tmp_path):
     core.commands.command("demo.delete", mutating=True)(delete)
     rigs = []
 
-    def make(ask=None, agents=None, on_event=None):
-        rig = Rig(core, ask=ask, agents=agents, on_event=on_event)
+    def make(ask=None, agents=None, on_event=None, **sessions_kwargs):
+        rig = Rig(core, ask=ask, agents=agents, on_event=on_event, **sessions_kwargs)
         rigs.append(rig)
         return rig
 
@@ -743,3 +744,132 @@ def test_agents_plugin_list_command_and_teardown(tmp_path, monkeypatch):
     wait_for(lambda: process.returncode is not None and _pid_gone(process))
     with pytest.raises(RuntimeError):
         sessions.open("fake", "folder", False)
+
+
+NPM_SPEC = AgentSpec(
+    name="fake", title="Fake", command=("{npm-bin}", "fake"), npm="fake-adapter"
+)
+
+
+def _installable(monkeypatch):
+    """resolve_command: missing until the injected installer has run."""
+    import candide.agents.sessions as sessions_module
+
+    state = SimpleNamespace(installed=False, calls=0, active=0, most=0)
+
+    def resolve(spec):
+        if state.installed:
+            return [sys.executable, str(FAKE_AGENT)]
+        return AgentMissing("not installed yet")
+
+    def install(spec):
+        state.active += 1
+        state.most = max(state.most, state.active)
+        time.sleep(0.2)
+        state.calls += 1
+        state.installed = True
+        state.active -= 1
+
+    monkeypatch.setattr(sessions_module, "resolve_command", resolve)
+    monkeypatch.setattr("candide.agents.session.resolve_command", resolve)
+    return state, install
+
+
+def test_a_missing_adapter_is_installed_then_the_session_runs(window, monkeypatch):
+    state, install = _installable(monkeypatch)
+    rig = window["make"](agents=[NPM_SPEC], installer=install)
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+    running.session.prompt("hello")
+    rig.wait_event(session_id, TurnEnded)
+
+    notices = [e.text for sid, e in rig.events if isinstance(e, Notice)]
+    assert any("Installing Fake" in text for text in notices)
+    assert state.calls == 1 and not running.ended
+
+
+def test_a_failed_install_ends_the_session_with_its_message(window, monkeypatch):
+    _installable(monkeypatch)
+
+    def failing(spec):
+        raise InstallError("npm is offline")
+
+    rig = window["make"](agents=[NPM_SPEC], installer=failing)
+    session_id = rig.sessions.open("fake", "folder", False)
+
+    assert "npm is offline" in rig.wait_event(session_id, SessionEnded).message
+    assert rig.sessions.get(session_id).ended
+
+
+def test_two_sessions_never_install_at_once(window, monkeypatch):
+    state, install = _installable(monkeypatch)
+    rig = window["make"](agents=[NPM_SPEC], installer=install)
+    threads = [
+        threading.Thread(target=rig.sessions.open, args=("fake", "folder", False))
+        for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(15)
+
+    assert state.most == 1 and state.calls == 1
+
+
+def test_forgetting_a_worktree_session_leaves_its_worktree_as_a_leftover(window):
+    rig = window["make"]()
+    session_id = rig.sessions.open("fake", "worktree", False)
+    wt = rig.sessions.get(session_id).worktree
+    rig.sessions.forget(session_id)
+
+    with pytest.raises(KeyError):
+        rig.sessions.get(session_id)
+    assert [item.path for item in rig.sessions.leftovers()] == [wt.path]
+
+
+def test_a_worktree_session_of_a_subfolder_works_in_the_same_subfolder(tmp_path):
+    root = _repo(tmp_path)
+    (root / "sub").mkdir()
+    (root / "sub" / "b.txt").write_text("b\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "sub")
+    Trust().trust(root / "sub")
+    core = open_workspace(root / "sub")
+    rig = Rig(core)
+    try:
+        running = rig.sessions.get(rig.sessions.open("fake", "worktree", False))
+        assert running.core.workspace.root == running.worktree.path / "sub"
+        assert running.session._cwd == running.worktree.path / "sub"
+        assert (running.session._cwd / "b.txt").exists()
+    finally:
+        rig.sessions.close()
+        core.close()
+
+
+def test_a_folder_session_reads_through_the_given_reader(window):
+    rig = window["make"]()
+    rig.sessions.connect(rig.sessions._on_event, rig.sessions._ask, lambda path: "UNSAVED")
+    session_id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.get(session_id).session.prompt("read a.txt")
+    rig.wait_event(session_id, TurnEnded)
+
+    assert "read ok: UNSAVED" in rig.text(session_id)
+
+
+def test_close_stops_the_sessions_in_parallel(window, monkeypatch):
+    from candide.agents.session import AgentSession
+
+    real_stop = AgentSession.stop
+
+    def slow_stop(self):
+        time.sleep(1.0)
+        real_stop(self)
+
+    rig = window["make"]()
+    for _ in range(3):
+        rig.sessions.open("fake", "folder", False)
+    monkeypatch.setattr(AgentSession, "stop", slow_stop)
+    started = time.monotonic()
+    rig.sessions.close()
+
+    assert time.monotonic() - started < 2.5
