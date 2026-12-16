@@ -21,8 +21,8 @@ HINTS = {
 }
 
 
-def _command(name, doc="Does a thing."):
-    return CommandInfo(name, doc, False, {})
+def _command(name, doc="Does a thing.", mutating=False):
+    return CommandInfo(name, doc, mutating, {})
 
 
 def test_the_preamble_opens_with_candides_mcp_tools():
@@ -31,9 +31,12 @@ def test_the_preamble_opens_with_candides_mcp_tools():
     assert "Candide" in first and "MCP" in first and "candide" in first
 
 
-def test_every_command_name_appears_with_the_first_line_of_its_doc():
+def test_every_command_name_appears_with_the_first_sentence_of_its_doc():
     commands = [
-        _command("meson.build", "Build the project.\nLong explanation follows."),
+        _command(
+            "meson.build",
+            "Restart the thing: via A\nwhen possible. More.\n\nSecond paragraph.",
+        ),
         _command("git.commit", "Commit the staged changes."),
     ]
 
@@ -41,15 +44,29 @@ def test_every_command_name_appears_with_the_first_line_of_its_doc():
 
     for command in commands:
         assert command.name in text
-    assert "Build the project." in text
-    assert "Long explanation follows." not in text
+    assert "- meson.build: Restart the thing: via A when possible." in text
+    assert "More." not in text and "Second paragraph." not in text
+    assert "## meson" in text and "\n\n## git" in text
+
+
+def test_mutating_commands_are_marked_after_their_summary():
+    commands = [
+        _command("git.commit", "Commit the staged changes.", mutating=True),
+        _command("git.status", "Show the status."),
+    ]
+
+    text = preamble(commands, "folder")
+
+    assert "- git.commit: Commit the staged changes. (asks the user)" in text
+    assert "- git.status: Show the status.\n" in text
 
 
 @pytest.mark.parametrize("prefix, hint", HINTS.items())
 def test_a_prefix_hint_appears_exactly_when_that_prefix_has_commands(prefix, hint):
     text = preamble([_command(f"{prefix}.example")], "folder")
 
-    assert hint in text
+    assert f"## {prefix}" in text
+    assert f"Note: {hint}" in text
     for other_prefix, other_hint in HINTS.items():
         if other_prefix != prefix:
             assert other_hint not in text
