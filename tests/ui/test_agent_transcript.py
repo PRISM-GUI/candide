@@ -52,9 +52,9 @@ def test_tool_call_update_replaces_its_card_by_id():
 
     cards = transcript.cards()
     assert len(cards) == 2
-    assert cards[0] == Card("call-1", "▸ edit Edit a.txt completed", ("diff",))
+    assert cards[0] == Card("call-1", "Edit a.txt — completed", ("diff",))
     assert cards[1].key == "call-2"
-    assert cards[1].line == "▸ read List files completed"
+    assert cards[1].line == "List files — completed"
     assert cards[1].actions == ()
 
 

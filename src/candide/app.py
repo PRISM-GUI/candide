@@ -55,6 +55,7 @@ from candide.ui.debug_values import (
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
+from candide.ui.agents_window import MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
@@ -92,7 +93,7 @@ from candide.ui.symbols import (
 _LOGGER = logging.getLogger(__name__)
 _PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
 _MAX_LAYOUT_BYTES = 1_000_000
-_LAYOUT_VERSION = 6  # 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
+_LAYOUT_VERSION = 7  # 7: the Agents panel on the right; 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
 
@@ -312,6 +313,7 @@ class _Window(prism.Model):
         }:  # a Meson project
             core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
         self._git = GitSide(self, core.workspace.root)
+        self._agents = AgentsSide(self)
         self._wraps = WrapsSide(self)
         self._new_project = NewProjectSide(self)
         self.core.commands.command("project.new", mutating=True)(self._new_project.command)
@@ -441,6 +443,7 @@ class _Window(prism.Model):
         self.quick_results.observe_selected(self._quick_selected)
         self._refresh_status()
         self._git.start()
+        self._agents.start()
         self._start_syntax()
         self._reopen_saved_files()
         if initial is not None:
@@ -485,6 +488,7 @@ class _Window(prism.Model):
                 vb.popup(self.delete_confirm, self._build_delete),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
                 vb.popup(self.wraps_confirm, self._wraps.build_confirm),
+                vb.popup(self.ag_popup, self._agents.build_new),
                 vb.popup(self.np_list_popup, self._new_project.build_list),
                 vb.popup(self.np_form_popup, self._new_project.build_form),
                 vb.popup(self.np_trust_popup, self._new_project.build_trust),
@@ -2447,6 +2451,20 @@ class _Window(prism.Model):
 
     def _workspace_changed(self, paths) -> None:
         self.tree_events.send(1)
+        self._post(lambda: self._reload_changed(paths))
+
+    def _reload_changed(self, paths) -> None:
+        """An open file changed on disk (an agent's edit) shows its new text, unless it has
+        edits of its own."""
+        for path in paths & self._documents.keys() - self._modified - self._library:
+            try:
+                text = (self.core.workspace.root / path).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if text != self._documents[path].text:
+                self._reload(path, text)
+                if self.core.documents.get(path) is not None:
+                    self.core.documents.change(path, text)
 
     def _apply_workspace_change(self) -> None:
         self.tree_source.set_files(self.core.workspace.files())
@@ -2655,6 +2673,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ChangeRows(),
         Items(),
     )
+    agent_cards, agent_leftovers = ActionRows(), ActionRows()
 
     class Window(_Window):
         layout = prism.dock_layout(prism.dock_split())
@@ -2788,6 +2807,37 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pr_draft = prism.checkbox(False, "Draft")
         pr_create = prism.button("Create")
         pr_cancel = prism.button("Cancel", primary=False)
+        ag_session = prism.choice([], placeholder="No session")
+        ag_plus = prism.button("+", primary=False, tooltip="New agent session")
+        ag_header = prism.label(NO_SESSION)
+        ag_auto = prism.checkbox(False, "auto")
+        ag_more = prism.menu(AGENTS_MORE, ["Merge", "Discard", "Stop", "Close"])
+        ag_transcript = prism.document("")
+        ag_cards_source = agent_cards
+        ag_cards = prism.tree_field(agent_cards)
+        ag_left_source = agent_leftovers
+        ag_left = prism.tree_field(agent_leftovers)
+        ag_has_left = prism.field(False)
+        ag_busy = prism.field(False)
+        ag_idle = prism.field(True)
+        ag_prompt = prism.text_field("", placeholder="Ask the agent")
+        ag_cancel = prism.button("Cancel", primary=False)
+        ag_ask_has = prism.field(False)
+        ag_ask_text = prism.label("", wrap=True)
+        ag_ask_0 = prism.button("")
+        ag_ask_1 = prism.button("", primary=False)
+        ag_ask_2 = prism.button("", primary=False)
+        ag_ask_3 = prism.button("", primary=False)
+        ag_ask_show_0 = prism.field(False)
+        ag_ask_show_1 = prism.field(False)
+        ag_ask_show_2 = prism.field(False)
+        ag_ask_show_3 = prism.field(False)
+        ag_popup = prism.popup(modal=True)
+        ag_agent = prism.choice([], placeholder="Agent")
+        ag_place = prism.choice(["folder", "worktree"], default="folder")
+        ag_new_auto = prism.checkbox(False, "Auto-approve")
+        ag_start = prism.button("Start")
+        ag_cancel_new = prism.button("Cancel", primary=False)
         git_rows_source = changes
         git_rows = prism.tree_field(changes)
         trust_popup = prism.popup(modal=True)

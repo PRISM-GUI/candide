@@ -40,7 +40,7 @@ class Transcript:
         self._flush_thought()
         if isinstance(event, ToolCall):
             actions = ("diff",) if event.diffs else ()
-            line = f"▸ {event.kind} {event.title} {event.status}"
+            line = f"{event.title} — {event.status}"
             self._put(Card(event.id, line, actions))
         elif isinstance(event, PermissionAsk):
             self._put(self._permission_card(event))

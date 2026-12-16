@@ -1,0 +1,556 @@
+"""The window's Agents panel: a session picker, the shown session's header, transcript and cards,
+the prompt, and the popup that starts a session. Events and approval questions arrive on agent
+threads and are posted to the logic thread, where the window's ag_* fields are set. Starting,
+stopping and merging run on the window's command worker."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import difflib
+import pathlib
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import prism
+
+from candide.agents.events import (
+    Diff,
+    Notice,
+    PermissionAsk,
+    SessionEnded,
+    ToolCall,
+    TurnEnded,
+)
+from candide.core.agents import load_agents
+from candide.plugins.git import inside_repository
+from candide.ui.agent_transcript import Card, Transcript
+from candide.ui.context_menus import selected_text
+from candide.ui.meson_panel import Items
+
+MORE = "⋯"
+NO_SESSION = "No agent session: press + to start one"
+_DIFF_GLYPH = "Δ"
+_ASK_BUTTONS = 4
+_MENU = ["Merge", "Discard", "Stop", "Close"]
+_PLACES = ["folder", "worktree"]
+_LEFTOVER_ACTIONS = ("merge", "discard")
+_LEFTOVER_GLYPHS = ("M", "D")
+_AUTO_APPROVED = "auto-approved "
+
+
+def _nothing() -> None:
+    pass
+
+
+class ActionRows(Items):
+    """Rows whose one-character buttons each run a callable: the Agents panel's cards and
+    leftover worktrees."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._glyphs: list[list[str]] = []
+        self._buttons: list[list[Callable[[], None]]] = []
+
+    def show_rows(
+        self,
+        rows: list[tuple[str, list[tuple[str, Callable[[], None]]]]],
+        activate_first: bool = False,
+    ) -> None:
+        self._glyphs = [[glyph for glyph, _ in buttons] for _, buttons in rows]
+        self._buttons = [[call for _, call in buttons] for _, buttons in rows]
+        self.show(
+            [label for label, _ in rows],
+            [buttons[0][1] if buttons and activate_first else _nothing for _, buttons in rows],
+        )
+
+    def actions(self, node: int) -> list[str] | None:
+        return self._glyphs[node] or None
+
+    def run_action(self, node: int, index: int) -> None:
+        self._buttons[node][index]()
+
+
+def diff_text(diffs: tuple[Diff, ...]) -> str:
+    def one(diff: Diff) -> list[str]:
+        old = diff.old.splitlines(keepends=True) if diff.old is not None else []
+        before = f"a/{diff.path}" if diff.old is not None else "/dev/null"
+        return list(
+            difflib.unified_diff(
+                old, diff.new.splitlines(keepends=True), before, f"b/{diff.path}"
+            )
+        )
+
+    return "".join("".join(one(diff)) for diff in diffs)
+
+
+def header_text(view: SessionView | None) -> str:
+    if view is None:
+        return NO_SESSION
+    where = f"worktree {view.branch}" if view.branch else view.place
+    count = len(view.changed)
+    changes = f" · {count} file{'s' if count != 1 else ''} changed" if count else ""
+    return f"{where}{changes}"
+
+
+@dataclass
+class Pending:
+    """A question waiting for the user: its card's key, what is asked, the answers' names."""
+
+    key: str
+    text: str
+    names: tuple[str, ...]
+    command: str = ""
+
+
+@dataclass
+class SessionView:
+    id: int
+    title: str
+    place: str
+    branch: str
+    transcript: Transcript = field(default_factory=Transcript)
+    busy: bool = False
+    changed: set[str] = field(default_factory=set)
+    asks: dict[str, PermissionAsk] = field(default_factory=dict)
+    approvals: dict[str, Callable[[bool], None]] = field(default_factory=dict)
+    diffs: dict[str, tuple[Diff, ...]] = field(default_factory=dict)
+    pending: list[Pending] = field(default_factory=list)
+    approval_count: int = 0
+
+    @property
+    def label(self) -> str:
+        return f"{self.id}: {self.title}"
+
+    def apply(self, event: object) -> None:
+        self.transcript.add(event)
+        if isinstance(event, ToolCall):
+            self.changed |= {diff.path for diff in event.diffs}
+            self.diffs[event.id] = event.diffs
+        elif isinstance(event, PermissionAsk):
+            self._permission(event)
+        elif isinstance(event, Notice) and event.text.startswith(_AUTO_APPROVED):
+            self._drop_approval(event.text.removeprefix(_AUTO_APPROVED))
+        elif isinstance(event, TurnEnded):
+            self.busy = False
+        elif isinstance(event, SessionEnded):
+            self.busy = False
+            self.pending.clear()
+
+    def _permission(self, event: PermissionAsk) -> None:
+        key = f"permission-{event.id}"
+        self.asks[key] = event
+        self.answered(key)
+        if not event.auto:
+            names = tuple(name for _id, name, _kind in event.options)
+            self.pending.append(Pending(key, event.title, names))
+
+    def _drop_approval(self, command: str) -> None:
+        for item in self.pending:
+            if item.command == command:
+                self.pending.remove(item)
+                return
+
+    def answered(self, key: str) -> None:
+        self.pending = [item for item in self.pending if item.key != key]
+
+    def add_approval(self, command: str, arguments: dict, answer) -> str:
+        self.approval_count += 1
+        key = f"approval-{self.approval_count}"
+        self.approvals[key] = answer
+        card = self.transcript.add_approval(key, command, arguments)
+        self.pending.append(Pending(key, f"Run {card.line}", ("Allow", "Deny"), command))
+        return key
+
+
+class AgentsSide:
+    """Held by the window, `w`: reads and sets its ag_* fields. `sessions` is `core.agents`,
+    None for a folder that is not trusted: then there is no panel."""
+
+    def __init__(self, window):
+        self.w = window
+        self.sessions = window.core.agents
+        self._views: dict[int, SessionView] = {}
+        self._labels: dict[str, int] = {}
+        self._agent_names: dict[str, str] = {}
+        self._leftovers: list = []
+        self._current: int | None = None
+        self._showing = False
+        self._ask_clicks = [0] * _ASK_BUTTONS
+        if self.sessions is None:
+            return
+        window.core.panels.add("agents", "Agents", self.build_panel, area="right")
+        self.sessions.connect(self._event_from_thread, self._ask_from_thread)
+        self._fill_new_popup()
+        self._wire()
+
+    def _wire(self) -> None:
+        w = self.w
+        w.ag_session.observe(self._picked)
+        w.ag_auto.observe(self._auto_changed)
+        w.ag_more.on_choice(self._more_chosen)
+        w.ag_prompt.on_submit(self.submit)
+        for index in range(_ASK_BUTTONS):
+            getattr(w, f"ag_ask_{index}").observe(
+                lambda clicks, index=index: self._ask_clicked(index, clicks)
+            )
+        for button, act in (
+            (w.ag_plus, self._plus),
+            (w.ag_start, self._start_clicked),
+            (w.ag_cancel, self._cancel_turn),
+            (w.ag_cancel_new, lambda: setattr(w.ag_popup, "open", False)),
+        ):
+            button.observe(lambda _clicks, act=act: act())
+
+    def start(self) -> None:
+        if self.sessions is not None:
+            self._submit(self._read_leftovers, then=self._show_leftovers)
+
+    def build_panel(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.visible_if(w.ag_has_left, lambda: vb.tree(w.ag_left, detail=False)),
+                vb.hstack(
+                    lambda: (
+                        vb.widget(w.ag_plus),
+                        vb.widget(w.ag_more),
+                        vb.widget(w.ag_auto),
+                        vb.widget(w.ag_session),
+                    )
+                ),
+                vb.widget(w.ag_header),
+                vb.text_view(w.ag_transcript),
+                vb.tree(w.ag_cards, detail=False),
+                vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
+                vb.hstack(
+                    lambda: (
+                        vb.enabled_if(w.ag_idle, lambda: vb.widget(w.ag_prompt)),
+                        vb.visible_if(w.ag_busy, lambda: vb.widget(w.ag_cancel)),
+                    )
+                ),
+            )
+        )
+
+    def _build_ask(self, vb) -> None:
+        w = self.w
+
+        def buttons() -> None:
+            for index in range(_ASK_BUTTONS):
+                button = getattr(w, f"ag_ask_{index}")
+                vb.visible_if(
+                    getattr(w, f"ag_ask_show_{index}"),
+                    lambda button=button: vb.widget(button),
+                )
+
+        vb.vstack(lambda: (vb.widget(w.ag_ask_text), vb.hstack(buttons)))
+
+    def build_new(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.form(
+                    lambda: (
+                        vb.form_row("Agent", w.ag_agent),
+                        vb.form_row("Place", w.ag_place),
+                        vb.form_row("", w.ag_new_auto),
+                    )
+                ),
+                vb.hstack(
+                    lambda: (vb.spacer(), vb.widget(w.ag_cancel_new), vb.widget(w.ag_start))
+                ),
+            )
+        )
+
+    def _event_from_thread(self, session_id: int, event: object) -> None:
+        self.w._post(lambda: self._event(session_id, event))
+
+    def _ask_from_thread(self, session_id: int, command: str, arguments: dict, answer) -> None:
+        self.w._post(lambda: self._approval(session_id, command, arguments, answer))
+
+    def _view(self, session_id: int) -> SessionView | None:
+        view = self._views.get(session_id)
+        if view is None:
+            try:
+                running = self.sessions.get(session_id)
+            except KeyError:
+                return None
+            branch = running.worktree.branch if running.worktree is not None else ""
+            view = SessionView(session_id, running.spec.title, running.place, branch)
+            self._views[session_id] = view
+            self._labels[view.label] = session_id
+            self._show_choices()
+        return view
+
+    def _event(self, session_id: int, event: object) -> None:
+        view = self._view(session_id)
+        if view is None:
+            return
+        view.apply(event)
+        self._select_if_none(session_id)
+        if isinstance(event, PermissionAsk) and not event.auto:
+            self.w._reveal_panel("agents")
+        self._rendered_if_current(session_id)
+
+    def _approval(self, session_id: int, command: str, arguments: dict, answer) -> None:
+        view = self._view(session_id)
+        if view is None:
+            answer(False)
+            return
+        view.add_approval(command, arguments, answer)
+        self._select_if_none(session_id)
+        self.w._reveal_panel("agents")
+        self._rendered_if_current(session_id)
+
+    def _select_if_none(self, session_id: int) -> None:
+        if self._current is None:
+            self._select(session_id)
+
+    def _rendered_if_current(self, session_id: int) -> None:
+        if session_id == self._current:
+            self._render()
+
+    def _current_view(self) -> SessionView | None:
+        return self._views.get(self._current) if self._current is not None else None
+
+    def _show_choices(self) -> None:
+        self._showing = True
+        try:
+            self.w.ag_session.options = list(self._labels)
+            view = self._current_view()
+            if view is not None:
+                self.w.ag_session.value = view.label
+        finally:
+            self._showing = False
+
+    def _select(self, session_id: int | None) -> None:
+        self._current = session_id
+        self._show_choices()
+        self._render()
+
+    def _picked(self, label: str | None) -> None:
+        if self._showing or label is None or label not in self._labels:
+            return
+        self._current = self._labels[label]
+        self._render()
+
+    def _render(self) -> None:
+        w = self.w
+        view = self._current_view()
+        w.ag_header.value = header_text(view)
+        w.ag_transcript.set_text(
+            view.transcript.markdown() if view else "", markdown=prism.has_markdown
+        )
+        self._show_cards(view)
+        self._show_pending(view.pending[0] if view and view.pending else None)
+        busy = view is not None and view.busy
+        w.ag_busy.value = busy
+        w.ag_idle.value = not busy
+        self._show_auto(view)
+
+    def _show_pending(self, pending: Pending | None) -> None:
+        w = self.w
+        w.ag_ask_has.value = pending is not None
+        w.ag_ask_text.value = pending.text if pending is not None else ""
+        names = pending.names[:_ASK_BUTTONS] if pending is not None else ()
+        for index in range(_ASK_BUTTONS):
+            name = names[index] if index < len(names) else None
+            getattr(w, f"ag_ask_{index}").text = name or ""
+            getattr(w, f"ag_ask_show_{index}").value = name is not None
+
+    def _ask_clicked(self, index: int, clicks: int) -> None:
+        """Changing a button's text notifies its observers too: only a new click counts."""
+        if clicks == self._ask_clicks[index]:
+            return
+        self._ask_clicks[index] = clicks
+        self._answer_pending(index)
+
+    def _answer_pending(self, index: int) -> None:
+        view = self._current_view()
+        if view is None or not view.pending:
+            return
+        key = view.pending[0].key
+        if key in view.asks:
+            self._choose_option(view, key, index)
+        else:
+            self._decide(view, key, index == 0)
+
+    def _show_auto(self, view: SessionView | None) -> None:
+        running = self.sessions.get(view.id) if view is not None else None
+        on = running is not None and running.session is not None and running.session.auto
+        self._showing = True
+        try:
+            self.w.ag_auto.value = on
+        finally:
+            self._showing = False
+
+    def _show_cards(self, view: SessionView | None) -> None:
+        cards = view.transcript.cards() if view is not None else []
+        self.w.ag_cards_source.show_rows(
+            [(card.line, self._buttons(view, card)) for card in cards], activate_first=True
+        )
+        self.w.ag_cards.refresh()
+
+    def _buttons(self, view: SessionView, card: Card) -> list[tuple[str, Callable[[], None]]]:
+        if "diff" not in card.actions or card.key not in view.diffs:
+            return []
+        return [(_DIFF_GLYPH, lambda: self._open_diff(card.key, view.diffs[card.key]))]
+
+    def _choose_option(self, view: SessionView, key: str, index: int) -> None:
+        ask = view.asks[key]
+        option_id, name, _kind = ask.options[index]
+        running = self.sessions.get(view.id)
+        if running.session is not None:
+            running.session.answer(ask.id, option_id)
+        view.transcript.resolve(key, f"chose {name}")
+        view.answered(key)
+        self._rendered_if_current(view.id)
+
+    def _decide(self, view: SessionView, key: str, allowed: bool) -> None:
+        view.approvals[key](allowed)
+        view.transcript.resolve(key, "allowed" if allowed else "denied")
+        view.answered(key)
+        self._rendered_if_current(view.id)
+
+    def _open_diff(self, call_id: str, diffs: tuple[Diff, ...]) -> None:
+        if not diffs:
+            return
+        done: concurrent.futures.Future = concurrent.futures.Future()
+        done.set_result(diff_text(diffs))
+        self.w._git._show_diff(f"diff:agent:{diffs[0].path}", done)
+
+    def _plus(self) -> None:
+        self._fill_new_popup()
+        self.w.ag_popup.open = True
+
+    def _fill_new_popup(self) -> None:
+        w = self.w
+        specs = load_agents()
+        self._agent_names = {spec.title: spec.name for spec in specs}
+        w.ag_agent.options = list(self._agent_names)
+        in_repository = inside_repository(w.core.workspace.root)
+        w.ag_place.options = _PLACES if in_repository else _PLACES[:1]
+        w.ag_place.value = self.sessions.default_place()
+
+    def _start_clicked(self) -> None:
+        w = self.w
+        agent = self._agent_names.get(w.ag_agent.value)
+        w.ag_popup.open = False
+        if agent is None:
+            w.status.value = "Choose an agent first"
+            return
+        self._submit(
+            self.sessions.open, agent, w.ag_place.value, w.ag_new_auto.value, then=self._opened
+        )
+
+    def _opened(self, session_id: int) -> None:
+        self._view(session_id)
+        self._select(session_id)
+
+    def submit(self, text: str) -> None:
+        view = self._current_view()
+        text = text.strip()
+        if view is None or not text or view.busy:
+            return
+        session = self.sessions.get(view.id).session
+        try:
+            if session is None:
+                raise RuntimeError("the agent session is not running")
+            session.prompt(text, self._active_file())
+        except RuntimeError as error:
+            view.transcript.add(Notice(str(error)))
+        else:
+            view.transcript.add_user(text)
+            view.busy = True
+            self.w.ag_prompt.value = ""
+        self._render()
+
+    def _active_file(self) -> list[tuple[pathlib.Path, str]]:
+        w = self.w
+        path = w.current_path
+        document = w._documents.get(path) if path is not None else None
+        if document is None or path in w._library:
+            return []
+        return [(pathlib.Path(path), selected_text(document.text, document.selection))]
+
+    def _cancel_turn(self) -> None:
+        view = self._current_view()
+        session = self.sessions.get(view.id).session if view is not None else None
+        if session is not None:
+            session.cancel()
+
+    def _auto_changed(self, on: bool) -> None:
+        view = self._current_view()
+        if self._showing or view is None:
+            return
+        self.sessions.set_auto(view.id, bool(on))
+
+    def _more_chosen(self, label: str) -> None:
+        view = self._current_view()
+        if view is None:
+            return
+        if label == "Close":
+            self._close(view)
+        else:
+            call = {"Merge": self.sessions.merge, "Discard": self.sessions.discard, "Stop": self.sessions.stop}[label]
+            self._submit(call, view.id, then=lambda result: self._reported(view.id, result))
+
+    def _reported(self, session_id: int, result) -> None:
+        if isinstance(result, tuple):
+            self._event(session_id, Notice(result[1]))
+        self.start()
+
+    def _close(self, view: SessionView) -> None:
+        self._submit(self.sessions.stop, view.id, then=lambda _result: None)
+        del self._views[view.id]
+        del self._labels[view.label]
+        self._select(next(iter(self._views), None))
+
+    def _read_leftovers(self) -> list:
+        try:
+            return self.sessions.leftovers()
+        except Exception:
+            return []
+
+    def _show_leftovers(self, worktrees: list) -> None:
+        w = self.w
+        self._leftovers = worktrees
+        w.ag_has_left.value = bool(worktrees)
+        w.ag_left_source.show_rows([self._leftover_row(wt) for wt in worktrees])
+        w.ag_left.refresh()
+
+    def _leftover_row(self, wt) -> tuple[str, list[tuple[str, Callable[[], None]]]]:
+        keys = " ".join(
+            f"[{glyph} {name}]"
+            for glyph, name in zip(_LEFTOVER_GLYPHS, _LEFTOVER_ACTIONS)
+        )
+        calls = [
+            lambda: self._leftover(self.sessions.merge_leftover, wt),
+            lambda: self._leftover(self.sessions.discard_leftover, wt),
+        ]
+        return f"{wt.branch} (leftover worktree)   {keys}", list(zip(_LEFTOVER_GLYPHS, calls))
+
+    def _leftover(self, act, wt) -> None:
+        def run():
+            try:
+                return act(wt)
+            except ValueError as error:
+                return False, str(error)
+
+        self._submit(run, then=self._leftover_done)
+
+    def _leftover_done(self, result: tuple[bool, str]) -> None:
+        self.w.status.value = result[1]
+        self.start()
+
+    def _submit(self, call, *args, then) -> None:
+        w = self.w
+        future = w._runner.submit(call, *args)
+        future.add_done_callback(lambda done: w._post(lambda: self._done(done, then)))
+
+    def _done(self, future, then) -> None:
+        try:
+            result = future.result()
+        except Exception as error:
+            self.w.status.value = f"agents: {error}"
+            return
+        then(result)
