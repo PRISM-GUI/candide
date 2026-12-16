@@ -28,8 +28,6 @@ def test_missing_agent_names_what_to_install():
 
 
 def test_npm_agent_resolves_to_node_and_the_installed_bin(tmp_path, monkeypatch):
-    # after install_agent with a fake npm run that creates the bin script, resolve_command
-    # returns [<node executable>, <tools_dir>/npm/node_modules/.bin/claude-agent-acp or its JS entry]
     claude = next(a for a in load_agents() if a.name == "claude")
     calls = []
 
@@ -40,6 +38,9 @@ def test_npm_agent_resolves_to_node_and_the_installed_bin(tmp_path, monkeypatch)
         bin_path.write_text(f"#!{sys.executable}\n")
         if os.name != "nt":
             bin_path.chmod(0o755)
+        package = tools_dir() / "npm" / "node_modules" / "@agentclientprotocol" / "claude-agent-acp"
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "package.json").write_text('{"bin": {"claude-agent-acp": "dist/index.js"}}')
         return _result()
 
     install_agent(claude, run=fake_run)
@@ -50,7 +51,7 @@ def test_npm_agent_resolves_to_node_and_the_installed_bin(tmp_path, monkeypatch)
     assert len(resolved) == 2
     if os.name == "nt":
         assert resolved[0].lower().endswith("node.exe")
-        assert "claude-agent-acp" in resolved[1]
+        assert resolved[1].endswith(pathlib.Path("claude-agent-acp") / "dist" / "index.js")
     else:
         assert pathlib.Path(resolved[0]).name.startswith("node")
         assert resolved[1] == str(tools_dir() / "npm" / "node_modules" / ".bin" / "claude-agent-acp")
@@ -71,6 +72,16 @@ def test_install_agent_failure_raises_install_error():
         )
 
 
+def test_install_agent_os_error_becomes_install_error():
+    claude = next(a for a in load_agents() if a.name == "claude")
+
+    def broken_run(argv, **kwargs):
+        raise FileNotFoundError("node")
+
+    with pytest.raises(InstallError):
+        install_agent(claude, run=broken_run)
+
+
 def test_unknown_key_in_an_agent_file_is_an_error(tmp_path, monkeypatch):
     (tmp_path / "bad.toml").write_text(
         'name = "bad"\ntitle = "Bad"\ncommand = ["bad"]\nbogus = true\n'
@@ -78,4 +89,12 @@ def test_unknown_key_in_an_agent_file_is_an_error(tmp_path, monkeypatch):
     monkeypatch.setattr(agents, "_BUNDLED", tmp_path)
 
     with pytest.raises(ValueError, match="bad.toml"):
+        load_agents()
+
+
+def test_missing_field_in_an_agent_file_is_an_error(tmp_path, monkeypatch):
+    (tmp_path / "partial.toml").write_text('name = "partial"\ntitle = "Partial"\n')
+    monkeypatch.setattr(agents, "_BUNDLED", tmp_path)
+
+    with pytest.raises(ValueError, match="partial.toml"):
         load_agents()

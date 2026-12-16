@@ -33,9 +33,13 @@ def load_agents() -> list[AgentSpec]:
 
 def _load(path: pathlib.Path) -> AgentSpec:
     data = tomllib.loads(path.read_text())
-    unknown = set(data) - {field.name for field in fields(AgentSpec)}
+    allowed = {field.name for field in fields(AgentSpec)}
+    unknown = set(data) - allowed
     if unknown:
         raise ValueError(f"{path.name}: unknown keys: {', '.join(sorted(unknown))}")
+    missing = {"name", "title", "command"} - set(data)
+    if missing:
+        raise ValueError(f"{path.name}: missing keys: {', '.join(sorted(missing))}")
     data["command"] = tuple(data["command"])
     return AgentSpec(**data)
 
@@ -64,8 +68,8 @@ def _resolve_npm_bin(spec: AgentSpec) -> list[str] | AgentMissing:
         if entry.exists():
             return [_node(), str(entry), *extra]
     return AgentMissing(
-        f"{spec.title} is not installed: install it with `npm install --prefix "
-        f"{_npm_prefix()} {spec.npm}`"
+        f"{spec.title} is not installed yet: Candide installs it on first use "
+        f"(npm package {spec.npm})"
     )
 
 
@@ -83,15 +87,19 @@ def _node() -> str:
 
 
 def _npm_command() -> list[str]:
+    # this is the same node + npm-cli.js command nodejs_wheel's own npm() runs on every OS
     cli = pathlib.Path(_nodejs.ROOT_DIR) / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js"
     return [_node(), str(cli)]
 
 
-def install_agent(spec: AgentSpec, run=subprocess.run) -> None:
+def install_agent(spec: AgentSpec, run: tools.Run = subprocess.run) -> None:
     if not spec.npm:
         return
     argv = [*_npm_command(), "install", "--prefix", str(_npm_prefix()), spec.npm]
-    tools._checked(run, argv)
+    try:
+        tools._checked(run, argv)
+    except OSError as error:
+        raise tools.InstallError(str(error)) from error
 
 
 def _package_name(npm_spec: str) -> str:
@@ -108,7 +116,7 @@ def _windows_entry(spec: AgentSpec, bin_name: str) -> pathlib.Path | None:
         return None
     bin_field = json.loads(manifest.read_text()).get("bin")
     if isinstance(bin_field, dict):
-        relative = bin_field.get(bin_name) or next(iter(bin_field.values()), None)
+        relative = bin_field.get(bin_name)
     else:
         relative = bin_field
     return package / relative if relative else None
