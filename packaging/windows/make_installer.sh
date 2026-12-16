@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds dist/Candide-x86_64-setup.exe: python-build-standalone, uv, and Candide with its
 # dependencies from PyPI (prism-gui included), wrapped by Inno Setup. Runs in Git Bash on Windows
-# (curl, unzip, cygpath) with Inno Setup 6 installed. Unsigned: SmartScreen warns on first run.
+# (curl, cygpath) with Inno Setup 6 installed. Unsigned: SmartScreen warns on first run.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -20,8 +20,9 @@ if [ ! -f "$WORK/uv.zip" ]; then
     curl -fLsS -o "$WORK/uv.zip" \
         "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-pc-windows-msvc.zip"
 fi
-rm -rf "$WORK/uv-unzipped"
-unzip -q "$WORK/uv.zip" -d "$WORK/uv-unzipped"
+rm -rf "$WORK/uv-unzipped" && mkdir -p "$WORK/uv-unzipped"
+# Git Bash has no unzip; Windows' own tar (bsdtar) reads zip files.
+/c/Windows/System32/tar.exe -xf "$(cygpath -w "$WORK/uv.zip")" -C "$(cygpath -w "$WORK/uv-unzipped")"
 cp "$(find "$WORK/uv-unzipped" -name uv.exe | head -1)" "$STAGE/uv/uv.exe"
 UV="$STAGE/uv/uv.exe"
 
