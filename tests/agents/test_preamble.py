@@ -1,0 +1,83 @@
+import pytest
+
+from candide.agents.preamble import preamble
+from candide.core.commands import CommandInfo
+from candide.core.core import open_workspace
+
+HINTS = {
+    "meson": (
+        "Configure, build and test with the meson.* tools, not by running meson or ninja "
+        "yourself: their results show in the user's Build panel."
+    ),
+    "diagram": (
+        'To show a design, draw it with diagram.show (Mermaid flowchart or classDiagram); '
+        'link boxes to code with click Id "path#symbol".'
+    ),
+    "graph": (
+        "To find callers, callees or a module's dependencies, ask the graph.* tools before "
+        "searching text."
+    ),
+    "git": "Leave commits to the user unless asked.",
+}
+
+
+def _command(name, doc="Does a thing."):
+    return CommandInfo(name, doc, False, {})
+
+
+def test_the_preamble_opens_with_candides_mcp_tools():
+    first = preamble([_command("git.status")], "folder").splitlines()[0]
+
+    assert "Candide" in first and "MCP" in first and "candide" in first
+
+
+def test_every_command_name_appears_with_the_first_line_of_its_doc():
+    commands = [
+        _command("meson.build", "Build the project.\nLong explanation follows."),
+        _command("git.commit", "Commit the staged changes."),
+    ]
+
+    text = preamble(commands, "folder")
+
+    for command in commands:
+        assert command.name in text
+    assert "Build the project." in text
+    assert "Long explanation follows." not in text
+
+
+@pytest.mark.parametrize("prefix, hint", HINTS.items())
+def test_a_prefix_hint_appears_exactly_when_that_prefix_has_commands(prefix, hint):
+    text = preamble([_command(f"{prefix}.example")], "folder")
+
+    assert hint in text
+    for other_prefix, other_hint in HINTS.items():
+        if other_prefix != prefix:
+            assert other_hint not in text
+
+
+def test_hints_are_absent_when_their_prefix_has_no_commands():
+    text = preamble([_command("language.list")], "folder")
+
+    for hint in HINTS.values():
+        assert hint not in text
+
+
+def test_the_worktree_sentence_appears_only_for_worktree():
+    commands = [_command("git.status")]
+
+    folder = preamble(commands, "folder")
+    worktree = preamble(commands, "worktree")
+
+    assert "own branch" not in folder.lower()
+    assert "own branch" in worktree.lower()
+    assert "merge" in worktree.lower()
+
+
+def test_the_preamble_of_the_real_registry_stays_under_6000_characters(tmp_path):
+    core = open_workspace(tmp_path)
+    try:
+        text = preamble(core.commands.list(), "folder")
+    finally:
+        core.close()
+
+    assert len(text) < 6000
