@@ -45,7 +45,7 @@ def _pid_gone(process):
 
 class Rig:
     def __init__(
-        self, root, *, system_prompt=False, auto=False, mcp=None, preamble="", bare_preamble="", on_event=None
+        self, root, *, system_prompt=False, auto=False, mcp=None, preamble="", bare_preamble="", on_event=None, **session_kwargs
     ):
         self.root = root
         self.events = []
@@ -69,6 +69,7 @@ class Rig:
             mcp=mcp,
             preamble=preamble,
             bare_preamble=bare_preamble,
+            **session_kwargs,
         )
 
     def text(self):
@@ -393,3 +394,36 @@ def test_the_sdks_method_not_found_notification_noise_is_dropped(caplog):
 
     assert "a real problem" in caplog.text
     assert "Method not found" not in caplog.text
+
+
+def test_windows_kills_the_whole_tree_of_an_agent_that_ignores_stdin_close(make_rig, monkeypatch):
+    monkeypatch.setenv("FAKE_IGNORE_EOF", "1")
+    killed = []
+    rig = make_rig(is_windows=lambda: True, kill_tree=killed.append)
+    rig.session.prompt("edit")
+    rig.wait_for(PermissionAsk)
+    pid = rig.session._process.pid
+    rig.session.stop()
+
+    assert killed == [pid]
+
+
+def test_windows_leaves_an_agent_that_exits_on_stdin_close_alone(make_rig):
+    killed = []
+    rig = make_rig(is_windows=lambda: True, kill_tree=killed.append)
+    rig.session.prompt("hello")
+    rig.wait_for(TurnEnded)
+    rig.session.stop()
+
+    assert killed == []
+
+
+def test_other_platforms_never_kill_a_tree(make_rig, monkeypatch):
+    monkeypatch.setenv("FAKE_IGNORE_EOF", "1")
+    killed = []
+    rig = make_rig(is_windows=lambda: False, kill_tree=killed.append)
+    rig.session.prompt("edit")
+    rig.wait_for(PermissionAsk)
+    rig.session.stop()
+
+    assert killed == []

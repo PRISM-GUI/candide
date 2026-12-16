@@ -5,6 +5,7 @@ import codecs
 import contextlib
 import logging
 import os
+import subprocess
 import threading
 from collections import deque
 from collections.abc import Callable
@@ -47,6 +48,23 @@ from candide.agents.events import (
 from candide.core.agents import AgentMissing, AgentSpec, resolve_command
 
 _LOGGER = logging.getLogger(__name__)
+
+
+_CLOSE_WAIT_SECONDS = 2.0
+
+
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
+def _taskkill_tree(pid: int) -> None:
+    """Windows ends only the process it is asked to: the adapter's own children need /T."""
+    subprocess.run(
+        ["taskkill", "/T", "/F", "/PID", str(pid)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
 
 
 class _UnknownNotificationNoise(logging.Filter):
@@ -93,6 +111,8 @@ class AgentSession:
         preamble: str = "",
         bare_preamble: str = "",
         read_file: Callable[[Path], str | None] = lambda p: None,
+        is_windows: Callable[[], bool] = _is_windows,
+        kill_tree: Callable[[int], None] = _taskkill_tree,
     ):
         self._spec = spec
         self._cwd = Path(cwd)
@@ -102,6 +122,8 @@ class AgentSession:
         self._preamble = preamble
         self._bare_preamble = bare_preamble
         self._read_file = read_file
+        self._is_windows = is_windows
+        self._kill_tree = kill_tree
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._started = threading.Event()
@@ -207,7 +229,10 @@ class AgentSession:
                 )
                 self._session_id = new.session_id
                 self._set_ready()
-                await self._serve(process)
+                try:
+                    await self._serve(process)
+                finally:
+                    await self._reap_tree(process)
         except asyncio.CancelledError:
             return
         except Exception as error:
@@ -225,6 +250,16 @@ class AgentSession:
             self._resolve_pending(None)
             self._set_ready()
             self._end_session("Session ended")
+
+    async def _reap_tree(self, process) -> None:
+        if not self._is_windows():
+            return
+        with contextlib.suppress(Exception):
+            process.stdin.close()
+        try:
+            await asyncio.wait_for(process.wait(), _CLOSE_WAIT_SECONDS)
+        except asyncio.TimeoutError:
+            await asyncio.to_thread(self._kill_tree, process.pid)
 
     async def _drain_stderr(self, process) -> None:
         stream = getattr(process, "stderr", None)

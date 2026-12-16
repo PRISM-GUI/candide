@@ -200,6 +200,11 @@ class AgentsSide:
         self._settled_at = 0.0
         self._closed: set[int] = set()
         self._discarding: Callable[[], None] = _nothing
+        # Their own worker: a first install of an adapter takes minutes, and the command
+        # worker is shared with the palette.
+        self._opener = concurrent.futures.ThreadPoolExecutor(
+            max_workers=2, thread_name_prefix="candide-agents"
+        )
         if self.sessions is None:
             return
         window.core.panels.add("agents", "Agents", self.build_panel, area="right")
@@ -489,7 +494,12 @@ class AgentsSide:
             w.status.value = "Choose an agent first"
             return
         self._submit(
-            self.sessions.open, agent, w.ag_place.value, w.ag_new_auto.value, then=self._opened
+            self.sessions.open,
+            agent,
+            w.ag_place.value,
+            w.ag_new_auto.value,
+            then=self._opened,
+            worker=self._opener,
         )
 
     def _opened(self, session_id: int) -> None:
@@ -632,9 +642,12 @@ class AgentsSide:
         self.w.status.value = result[1]
         self.start()
 
-    def _submit(self, call, *args, then) -> None:
+    def stop(self) -> None:
+        self._opener.shutdown(wait=False, cancel_futures=True)
+
+    def _submit(self, call, *args, then, worker=None) -> None:
         w = self.w
-        future = w._runner.submit(call, *args)
+        future = (worker or w._runner).submit(call, *args)
         future.add_done_callback(lambda done: w._post(lambda: self._done(done, then)))
 
     def _done(self, future, then) -> None:

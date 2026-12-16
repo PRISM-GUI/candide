@@ -383,3 +383,23 @@ def test_a_folder_session_reads_the_unsaved_text_of_an_open_file(window):
         _on_logic_thread(window, app, lambda: None)
         window.core.agents.get(running.id).session.prompt("read a.txt")
         app.wait_until(lambda: "read ok: unsaved text" in window.ag_transcript.text, 10)
+
+
+def test_a_session_opening_slowly_does_not_hold_up_palette_commands(window):
+    release = threading.Event()
+    entered = threading.Event()
+
+    def slow_open(agent, place, auto):
+        entered.set()
+        release.wait(20)
+        raise RuntimeError("never opened")
+
+    window.core.agents.open = slow_open
+    with prism.headless(window, timeout=30) as app:
+        window.ag_agent.value = "Fake"
+        _click(window, app, window.ag_start)
+        try:
+            assert entered.wait(10)
+            assert window._runner.submit(lambda: "done").result(5) == "done"
+        finally:
+            release.set()

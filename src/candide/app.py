@@ -1056,6 +1056,7 @@ class _Window(prism.Model):
             self._searcher.shutdown(wait=True, cancel_futures=True)
             self._close_console()
             self._git.stop()
+            self._agents.stop()
             self._new_project.stop()
             self.core.close()
 
