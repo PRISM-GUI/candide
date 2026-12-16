@@ -56,6 +56,7 @@ from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
+from candide.ui.disk_changes import changed_texts
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
@@ -2456,15 +2457,12 @@ class _Window(prism.Model):
     def _reload_changed(self, paths) -> None:
         """An open file changed on disk (an agent's edit) shows its new text, unless it has
         edits of its own."""
-        for path in paths & self._documents.keys() - self._modified - self._library:
-            try:
-                text = (self.core.workspace.root / path).read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-            if text != self._documents[path].text:
-                self._reload(path, text)
-                if self.core.documents.get(path) is not None:
-                    self.core.documents.change(path, text)
+        shown = {path: document.text for path, document in self._documents.items()}
+        keep = self._modified | self._library
+        for path, text in changed_texts(self.core.workspace.root, paths, shown, keep).items():
+            self._reload(path, text)
+            if self.core.documents.get(path) is not None:
+                self.core.documents.change(path, text)
 
     def _apply_workspace_change(self) -> None:
         self.tree_source.set_files(self.core.workspace.files())

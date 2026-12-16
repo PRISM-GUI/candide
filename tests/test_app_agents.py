@@ -1,7 +1,9 @@
 """The Agents panel: sessions with the fake ACP agent, in a headless window on a trusted git repo."""
 
 import json
+import logging
 import os
+import time
 import pathlib
 import subprocess
 import sys
@@ -10,6 +12,7 @@ import threading
 import prism
 import pytest
 
+from candide.agents.events import TurnEnded
 from candide.app import build_window
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
@@ -114,7 +117,7 @@ def test_allow_button_answers_a_permission_ask_and_the_box_hides(window):
         assert not window.ag_ask_has.value
 
 
-def test_tool_call_rows_are_plain_text_with_an_icon(window):
+def test_tool_call_rows_are_plain_text(window):
     with prism.headless(window, timeout=20) as app:
         _start(window, app)
         _send(window, app, "edit")
@@ -170,3 +173,164 @@ def test_closing_the_window_leaves_no_fake_agent_process(window, tmp_path):
         assert _fake_processes(tmp_path)
     window.close()
     assert _fake_processes(tmp_path) == []
+
+
+def _start_session(window, app, place="folder"):
+    window.ag_agent.value = "Fake"
+    window.ag_place.value = place
+    before = len(window.core.agents.running())
+    _on_logic_thread(window, app, lambda: setattr(window.ag_start, "value", window.ag_start.value + 1))
+    app.wait_until(lambda: len(window.core.agents.running()) > before, 10)
+    app.wait_until(lambda: window._agents._current == window.core.agents.running()[-1].id, 10)
+    return window.core.agents.running()[-1]
+
+
+def _choose(window, app, label):
+    _on_logic_thread(window, app, lambda: window._agents._more_chosen(label))
+
+
+def _call_in_thread(window, results, path="a.txt"):
+    from agents.test_sessions import _call, _text
+
+    running = window.core.agents.running()[0]
+    token = window.core.agents._tokens[running.id]
+    thread = threading.Thread(
+        target=lambda: results.append(_text(_call(running.mcp_url, token, "demo.delete", {"path": path}))),
+        daemon=True,
+    )
+    thread.start()
+    return thread
+
+
+def test_close_forgets_the_session_even_when_its_end_event_arrives_after(window):
+    with prism.headless(window, timeout=20) as app:
+        running = _start_session(window, app)
+        _choose(window, app, "Close")
+        app.wait_until(lambda: running.ended, 10)
+        _on_logic_thread(window, app, lambda: None)
+        _on_logic_thread(window, app, lambda: None)
+        assert window._agents._views == {}
+        assert list(window.ag_session.options) == []
+
+
+def test_cancelling_a_turn_clears_the_permission_box(window):
+    with prism.headless(window, timeout=20) as app:
+        running = _start_session(window, app)
+        _send(window, app, "edit")
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        _on_logic_thread(window, app, lambda: window._agents._event(running.id, TurnEnded("cancelled")))
+        assert not window.ag_ask_has.value
+        assert any(row.endswith("cancelled") for row in _rows(window))
+
+
+def test_stop_ends_the_session_and_its_agent_process(window, tmp_path):
+    with prism.headless(window, timeout=20) as app:
+        running = _start_session(window, app)
+        _choose(window, app, "Stop")
+        app.wait_until(lambda: running.ended, 10)
+        app.wait_until(lambda: _fake_processes(tmp_path) == [], 10)
+
+
+def test_merge_then_discard_a_worktree_session_report_in_the_transcript(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        assert running.worktree is not None and running.worktree.path.exists()
+        _choose(window, app, "Merge")
+        app.wait_until(lambda: len(_rows(window)) >= 1, 15)
+        merged = len(_rows(window))
+        _choose(window, app, "Discard")
+        app.wait_until(lambda: not running.worktree.path.exists(), 15)
+        app.wait_until(lambda: len(_rows(window)) > merged, 15)
+
+
+def test_a_leftover_worktree_is_listed_and_discarded(window):
+    from candide.agents import worktree
+
+    wt = worktree.create(window.core.workspace.root, "fake")
+    with prism.headless(window, timeout=30) as app:
+        _on_logic_thread(window, app, window._agents.start)
+        app.wait_until(lambda: window.ag_has_left.value, 10)
+        assert wt.branch in window.ag_left_source.label(0)
+        _on_logic_thread(window, app, lambda: window.ag_left_source.run_action(0, 1))
+        app.wait_until(lambda: not wt.path.exists(), 15)
+        app.wait_until(lambda: not window.ag_has_left.value, 10)
+
+
+def test_a_leftover_owned_by_a_session_is_refused_with_a_message(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        _on_logic_thread(
+            window,
+            app,
+            lambda: window._agents._leftover(window.core.agents.merge_leftover, running.worktree),
+        )
+        app.wait_until(lambda: "belongs to a session" in window.status.value, 10)
+
+
+def test_switching_sessions_keeps_a_pending_ask_and_marks_the_other_one(window):
+    with prism.headless(window, timeout=30) as app:
+        first = _start_session(window, app)
+        _send(window, app, "edit")
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        second = _start_session(window, app)
+        assert not window.ag_ask_has.value
+        marked = [label for label in window.ag_session.options if label.startswith(f"{first.id}:")]
+        assert marked and marked[0].endswith(" \u25cf")
+        window.ag_session.value = marked[0]
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        assert window.ag_ask_text.value == "Edit a.txt"
+        assert second.id != first.id
+
+
+def test_switching_auto_on_answers_the_waiting_approval(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        results = []
+        caller = _call_in_thread(window, results)
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        _on_logic_thread(window, app, lambda: setattr(window.ag_auto, "value", True))
+        caller.join(10)
+        assert results and "refused" not in results[0]
+        app.wait_until(lambda: not window.ag_ask_has.value, 10)
+
+
+def test_a_second_quick_click_never_answers_the_next_item(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        results = []
+        _call_in_thread(window, results, "a.txt")
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        _call_in_thread(window, results, "b.txt")
+        app.wait_until(lambda: len(window._agents._current_view().pending) == 2, 10)
+        _click(window, app, window.ag_ask_0)
+        _click(window, app, window.ag_ask_0)
+        app.wait_until(lambda: len(results) == 1, 10)
+        time.sleep(0.8)
+        assert len(results) == 1
+        assert window.ag_ask_has.value
+        time.sleep(0.5)
+        _click(window, app, window.ag_ask_0)
+        app.wait_until(lambda: len(results) == 2, 10)
+
+
+def test_a_changed_file_reloads_when_clean_and_stays_when_modified(window):
+    root = window.core.workspace.root
+    (root / "b.txt").write_text("b\n")
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: (window._open("a.txt"), window._open("b.txt")))
+        (root / "a.txt").write_text("changed a\n")
+        (root / "b.txt").write_text("changed b\n")
+        _on_logic_thread(window, app, lambda: window._modified.add("b.txt"))
+        _on_logic_thread(window, app, lambda: window._workspace_changed({"a.txt", "b.txt"}))
+        app.wait_until(lambda: window._documents["a.txt"].text == "changed a\n", 10)
+        assert window._documents["b.txt"].text == "b\n"
+
+
+def test_a_failing_leftover_read_is_logged_and_empty(window, caplog):
+    def boom():
+        raise RuntimeError("git broke")
+
+    window.core.agents.leftovers = boom
+    with caplog.at_level(logging.ERROR):
+        assert window._agents._read_leftovers() == []
+    assert "git broke" in caplog.text

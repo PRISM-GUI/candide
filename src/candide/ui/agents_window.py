@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import concurrent.futures
 import difflib
+import logging
 import pathlib
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -27,11 +29,16 @@ from candide.ui.agent_transcript import Card, Transcript
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
 
+_LOGGER = logging.getLogger(__name__)
 MORE = "⋯"
 NO_SESSION = "No agent session: press + to start one"
 _DIFF_GLYPH = "Δ"
 _ASK_BUTTONS = 4
-_MENU = ["Merge", "Discard", "Stop", "Close"]
+# simplify: four answer buttons; ACP agents offer two to four options today. More are cut
+# (and logged): add a "More…" button that cycles when an agent sends more.
+# What the ⋯ menu runs on the Sessions object, by item; Close is the panel's own.
+_SESSION_CALLS = {"Merge": "merge", "Discard": "discard", "Stop": "stop"}
+_SETTLE_SECONDS = 0.4  # after an answer: a click meant for the old item must not hit the next
 _PLACES = ["folder", "worktree"]
 _LEFTOVER_ACTIONS = ("merge", "discard")
 _LEFTOVER_GLYPHS = ("M", "D")
@@ -99,6 +106,7 @@ class Pending:
     key: str
     text: str
     names: tuple[str, ...]
+    kind: str  # "permission" or "approval"
     command: str = ""
 
 
@@ -132,9 +140,16 @@ class SessionView:
             self._drop_approval(event.text.removeprefix(_AUTO_APPROVED))
         elif isinstance(event, TurnEnded):
             self.busy = False
+            self._abandon("permission", "cancelled")
         elif isinstance(event, SessionEnded):
             self.busy = False
-            self.pending.clear()
+            self._abandon(None, "session ended")
+
+    def _abandon(self, kind: str | None, reason: str) -> None:
+        """The agent no longer waits for these answers: say so on their cards."""
+        for item in [item for item in self.pending if kind in (None, item.kind)]:
+            self.transcript.resolve(item.key, reason)
+            self.answered(item.key)
 
     def _permission(self, event: PermissionAsk) -> None:
         key = f"permission-{event.id}"
@@ -142,7 +157,9 @@ class SessionView:
         self.answered(key)
         if not event.auto:
             names = tuple(name for _id, name, _kind in event.options)
-            self.pending.append(Pending(key, event.title, names))
+            if len(names) > _ASK_BUTTONS:
+                _LOGGER.warning("%d options offered, only %d shown", len(names), _ASK_BUTTONS)
+            self.pending.append(Pending(key, event.title, names, "permission"))
 
     def _drop_approval(self, command: str) -> None:
         for item in self.pending:
@@ -158,7 +175,7 @@ class SessionView:
         key = f"approval-{self.approval_count}"
         self.approvals[key] = answer
         card = self.transcript.add_approval(key, command, arguments)
-        self.pending.append(Pending(key, f"Run {card.line}", ("Allow", "Deny"), command))
+        self.pending.append(Pending(key, f"Run {card.line}", ("Allow", "Deny"), "approval", command))
         return key
 
 
@@ -170,12 +187,17 @@ class AgentsSide:
         self.w = window
         self.sessions = window.core.agents
         self._views: dict[int, SessionView] = {}
-        self._labels: dict[str, int] = {}
         self._agent_names: dict[str, str] = {}
         self._leftovers: list = []
         self._current: int | None = None
         self._showing = False
+        self._ask = tuple(
+            (getattr(window, f"ag_ask_{i}"), getattr(window, f"ag_ask_show_{i}"))
+            for i in range(_ASK_BUTTONS)
+        )
         self._ask_clicks = [0] * _ASK_BUTTONS
+        self._settled_at = 0.0
+        self._closed: set[int] = set()
         if self.sessions is None:
             return
         window.core.panels.add("agents", "Agents", self.build_panel, area="right")
@@ -189,10 +211,8 @@ class AgentsSide:
         w.ag_auto.observe(self._auto_changed)
         w.ag_more.on_choice(self._more_chosen)
         w.ag_prompt.on_submit(self.submit)
-        for index in range(_ASK_BUTTONS):
-            getattr(w, f"ag_ask_{index}").observe(
-                lambda clicks, index=index: self._ask_clicked(index, clicks)
-            )
+        for index, (button, _show) in enumerate(self._ask):
+            button.observe(lambda clicks, index=index: self._ask_clicked(index, clicks))
         for button, act in (
             (w.ag_plus, self._plus),
             (w.ag_start, self._start_clicked),
@@ -235,12 +255,8 @@ class AgentsSide:
         w = self.w
 
         def buttons() -> None:
-            for index in range(_ASK_BUTTONS):
-                button = getattr(w, f"ag_ask_{index}")
-                vb.visible_if(
-                    getattr(w, f"ag_ask_show_{index}"),
-                    lambda button=button: vb.widget(button),
-                )
+            for button, show in self._ask:
+                vb.visible_if(show, lambda button=button: vb.widget(button))
 
         vb.vstack(lambda: (vb.widget(w.ag_ask_text), vb.hstack(buttons)))
 
@@ -269,7 +285,7 @@ class AgentsSide:
 
     def _view(self, session_id: int) -> SessionView | None:
         view = self._views.get(session_id)
-        if view is None:
+        if view is None and session_id not in self._closed:
             try:
                 running = self.sessions.get(session_id)
             except KeyError:
@@ -277,7 +293,6 @@ class AgentsSide:
             branch = running.worktree.branch if running.worktree is not None else ""
             view = SessionView(session_id, running.spec.title, running.place, branch)
             self._views[session_id] = view
-            self._labels[view.label] = session_id
             self._show_choices()
         return view
 
@@ -308,17 +323,31 @@ class AgentsSide:
     def _rendered_if_current(self, session_id: int) -> None:
         if session_id == self._current:
             self._render()
+        else:
+            self._show_choices()
 
     def _current_view(self) -> SessionView | None:
         return self._views.get(self._current) if self._current is not None else None
 
+    def _choice_labels(self) -> dict[str, int]:
+        """The combo's entries; a session that is not shown and waits for an answer gets a dot."""
+
+        def label(view: SessionView) -> str:
+            waiting = view.pending and view.id != self._current
+            return f"{view.label} \u25cf" if waiting else view.label
+
+        return {label(view): view.id for view in self._views.values()}
+
     def _show_choices(self) -> None:
+        labels = self._choice_labels()
         self._showing = True
         try:
-            self.w.ag_session.options = list(self._labels)
+            self.w.ag_session.options = list(labels)
             view = self._current_view()
             if view is not None:
-                self.w.ag_session.value = view.label
+                self.w.ag_session.value = next(
+                    label for label, session_id in labels.items() if session_id == view.id
+                )
         finally:
             self._showing = False
 
@@ -328,9 +357,11 @@ class AgentsSide:
         self._render()
 
     def _picked(self, label: str | None) -> None:
-        if self._showing or label is None or label not in self._labels:
+        labels = self._choice_labels()
+        if self._showing or label is None or label not in labels:
             return
-        self._current = self._labels[label]
+        self._current = labels[label]
+        self._show_choices()
         self._render()
 
     def _render(self) -> None:
@@ -352,10 +383,10 @@ class AgentsSide:
         w.ag_ask_has.value = pending is not None
         w.ag_ask_text.value = pending.text if pending is not None else ""
         names = pending.names[:_ASK_BUTTONS] if pending is not None else ()
-        for index in range(_ASK_BUTTONS):
+        for index, (button, show) in enumerate(self._ask):
             name = names[index] if index < len(names) else None
-            getattr(w, f"ag_ask_{index}").text = name or ""
-            getattr(w, f"ag_ask_show_{index}").value = name is not None
+            button.text = name or ""
+            show.value = name is not None
 
     def _ask_clicked(self, index: int, clicks: int) -> None:
         """Changing a button's text notifies its observers too: only a new click counts."""
@@ -366,7 +397,7 @@ class AgentsSide:
 
     def _answer_pending(self, index: int) -> None:
         view = self._current_view()
-        if view is None or not view.pending:
+        if view is None or not view.pending or time.monotonic() < self._settled_at:
             return
         key = view.pending[0].key
         if key in view.asks:
@@ -402,13 +433,17 @@ class AgentsSide:
         if running.session is not None:
             running.session.answer(ask.id, option_id)
         view.transcript.resolve(key, f"chose {name}")
-        view.answered(key)
-        self._rendered_if_current(view.id)
+        self._answered(view, key)
 
     def _decide(self, view: SessionView, key: str, allowed: bool) -> None:
         view.approvals[key](allowed)
         view.transcript.resolve(key, "allowed" if allowed else "denied")
+        self._answered(view, key)
+
+    def _answered(self, view: SessionView, key: str) -> None:
         view.answered(key)
+        if view.pending:
+            self._settled_at = time.monotonic() + _SETTLE_SECONDS
         self._rendered_if_current(view.id)
 
     def _open_diff(self, call_id: str, diffs: tuple[Diff, ...]) -> None:
@@ -490,8 +525,8 @@ class AgentsSide:
             return
         if label == "Close":
             self._close(view)
-        else:
-            call = {"Merge": self.sessions.merge, "Discard": self.sessions.discard, "Stop": self.sessions.stop}[label]
+        elif label in _SESSION_CALLS:
+            call = getattr(self.sessions, _SESSION_CALLS[label])
             self._submit(call, view.id, then=lambda result: self._reported(view.id, result))
 
     def _reported(self, session_id: int, result) -> None:
@@ -501,14 +536,15 @@ class AgentsSide:
 
     def _close(self, view: SessionView) -> None:
         self._submit(self.sessions.stop, view.id, then=lambda _result: None)
+        self._closed.add(view.id)
         del self._views[view.id]
-        del self._labels[view.label]
         self._select(next(iter(self._views), None))
 
     def _read_leftovers(self) -> list:
         try:
             return self.sessions.leftovers()
         except Exception:
+            _LOGGER.exception("cannot list the leftover worktrees")
             return []
 
     def _show_leftovers(self, worktrees: list) -> None:
