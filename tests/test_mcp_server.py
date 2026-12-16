@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 import httpx2
 import pytest
@@ -136,6 +137,91 @@ def test_a_mutating_tool_is_refused(server):
     assert called == []
 
 
+def test_mutating_command_runs_when_approved(tmp_path):
+    core = _core(tmp_path)
+    called = []
+
+    def delete(path: str) -> None:
+        called.append(path)
+
+    core.commands.command("demo.delete", mutating=True)(delete)
+    seen = []
+
+    def approve(info, arguments):
+        seen.append((info.name, arguments))
+        return True
+
+    url, token = start_mcp(core, approve=approve)
+    try:
+        result = _call(url, token, "demo.delete", {"path": "a.py"})
+        assert not result.is_error
+        assert called == ["a.py"]
+        assert seen == [("demo.delete", {"path": "a.py"})]
+    finally:
+        stop_mcp(url)
+        core.facts.close()
+
+
+def test_mutating_command_refused_when_denied(tmp_path):
+    core = _core(tmp_path)
+    called = []
+
+    def delete(path: str) -> None:
+        called.append(path)
+
+    core.commands.command("demo.delete", mutating=True)(delete)
+    url, token = start_mcp(core, approve=lambda info, arguments: False)
+    try:
+        result = _call(url, token, "demo.delete", {"path": "a.py"})
+        assert _text(result) == "refused by the user"
+        assert called == []
+    finally:
+        stop_mcp(url)
+        core.facts.close()
+
+
+def test_mutating_still_refused_without_approve(server):
+    _, url, token, called = server
+
+    result = _call(url, token, "demo.delete", {"path": "a.py"})
+    assert _text(result) == "refused: needs the user's approval"
+    assert called == []
+
+
+def test_a_waiting_approval_does_not_block_other_calls(tmp_path):
+    core = _core(tmp_path)
+    release = threading.Event()
+    asked = threading.Event()
+    called = []
+    core.commands.command("demo.add")(lambda a: a + 1)
+    core.commands.command("demo.delete", mutating=True)(
+        lambda path: called.append(path)
+    )
+
+    def approve(info, arguments):
+        asked.set()
+        return release.wait(10)
+
+    url, token = start_mcp(core, approve=approve)
+    results = []
+
+    def ask():
+        results.append(_call(url, token, "demo.delete", {"path": "a.py"}))
+
+    worker = threading.Thread(target=ask)
+    worker.start()
+    try:
+        assert asked.wait(5)
+        assert _text(_call(url, token, "demo.add", {"a": 1})) == "2"
+    finally:
+        release.set()
+        worker.join(10)
+        stop_mcp(url)
+        core.facts.close()
+    assert not results[0].is_error
+    assert called == ["a.py"]
+
+
 def test_facts_query_refuses_writes_over_mcp(server):
     _, url, token, _ = server
 
@@ -203,8 +289,6 @@ def _done(value):
 
 
 def test_a_slow_command_does_not_block_another_call(tmp_path):
-    import threading
-
     core = _core(tmp_path)
     release = threading.Event()
     core.commands.command("demo.slow")(lambda: release.wait(10) and "slow")

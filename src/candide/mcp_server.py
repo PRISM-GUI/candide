@@ -4,6 +4,7 @@ import inspect
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 import uvicorn
@@ -11,6 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.responses import Response
 
+from candide.core.commands import CommandInfo
 from candide.core.core import Core
 
 _TYPES = {
@@ -25,11 +27,15 @@ _TYPES = {
 _RUNNING: dict[str, tuple[uvicorn.Server, threading.Thread]] = {}
 
 
-def start_mcp(core: Core, port: int = 0) -> tuple[str, str]:
+def start_mcp(
+    core: Core,
+    port: int = 0,
+    approve: Callable[[CommandInfo, dict], bool] | None = None,
+) -> tuple[str, str]:
     server = MCPServer("candide")
     for info in core.commands.list():
         server.add_tool(
-            _tool(core, info),
+            _tool(core, info, approve),
             name=info.name,
             description=info.doc,
             structured_output=False,
@@ -82,10 +88,13 @@ def _wait_until_started(server: uvicorn.Server, thread: threading.Thread) -> Non
         time.sleep(0.01)
 
 
-def _tool(core: Core, info):
+def _tool(core: Core, info: CommandInfo, approve):
     def call(**arguments: Any):
         if info.mutating:
-            return "refused: needs the user's approval"
+            if approve is None:
+                return "refused: needs the user's approval"
+            if not approve(info, arguments):
+                return "refused by the user"
         try:
             return core.commands.run(info.name, **arguments)
         except PermissionError as error:
