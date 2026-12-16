@@ -10,10 +10,10 @@ prompt containing "die" exits the process."""
 import asyncio
 import os
 import sys
+import time
 
 if os.environ.get("FAKE_IGNORE_EOF") == "1":
     import threading
-    import time
 
     threading.Thread(target=time.sleep, args=(60,)).start()
 
@@ -111,6 +111,14 @@ class FakeAgent:
     async def prompt(self, session_id, prompt, **kwargs):
         text = _prompt_text(prompt)
         if "die" in text:
+            os._exit(1)
+        if "unicode" in text:
+            data = ("é" * 5000 + "\n").encode("utf-8")
+            sys.stderr.buffer.write(data[:1])
+            sys.stderr.buffer.flush()
+            time.sleep(0.02)
+            sys.stderr.buffer.write(data[1:])
+            sys.stderr.buffer.flush()
             os._exit(1)
         if "warn" in text:
             sys.stderr.write("agent warning\n")

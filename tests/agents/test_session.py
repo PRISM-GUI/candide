@@ -135,6 +135,13 @@ def test_stderr_lines_are_capped(rig):
     assert all(len(line) <= 500 for line in rig.session._stderr)
 
 
+def test_stderr_keeps_multibyte_characters_whole(rig):
+    rig.session.prompt("unicode")
+    ended = rig.wait_for(SessionEnded)
+    assert "éé" in ended.message
+    assert "\ufffd" not in ended.message
+
+
 def test_mcp_and_preamble_reach_the_agent(rig_with_mcp):
     rig_with_mcp.session.prompt("hello")
     rig_with_mcp.wait_for(TurnEnded)

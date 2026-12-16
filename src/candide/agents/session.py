@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import logging
 import os
@@ -173,8 +174,6 @@ class AgentSession:
                 self._conn = conn
                 self._process = process
                 self._stderr_task = asyncio.create_task(self._drain_stderr(process))
-                if self._stopping:
-                    return
                 response = await conn.initialize(
                     protocol_version=acp.PROTOCOL_VERSION,
                     client_capabilities=ClientCapabilities(
@@ -185,8 +184,6 @@ class AgentSession:
                     ),
                     client_info=Implementation(name="candide", version=__version__),
                 )
-                if self._stopping:
-                    return
                 mcp_servers = self._mcp_servers(response)
                 system_prompt = self._system_prompt()
                 new = await conn.new_session(
@@ -219,22 +216,28 @@ class AgentSession:
         stream = getattr(process, "stderr", None)
         if stream is None:
             return
+        decoder = codecs.getincrementaldecoder("utf-8")("replace")
         pending = ""
+
+        def feed(text: str) -> None:
+            nonlocal pending
+            while text:
+                if "\n" in text:
+                    line, text = text.split("\n", 1)
+                    self._remember_stderr(pending + line)
+                    pending = ""
+                else:
+                    if len(pending) < _MAX_STDERR_LINE:
+                        pending = (pending + text)[:_MAX_STDERR_LINE]
+                    text = ""
+
         try:
             while True:
                 chunk = await stream.read(4096)
                 if not chunk:
+                    feed(decoder.decode(b"", final=True))
                     break
-                text = chunk.decode("utf-8", "replace")
-                while text:
-                    if "\n" in text:
-                        line, text = text.split("\n", 1)
-                        self._remember_stderr(pending + line)
-                        pending = ""
-                    else:
-                        if len(pending) < _MAX_STDERR_LINE:
-                            pending = (pending + text)[:_MAX_STDERR_LINE]
-                        text = ""
+                feed(decoder.decode(chunk))
             if pending:
                 self._remember_stderr(pending)
         except asyncio.CancelledError:
