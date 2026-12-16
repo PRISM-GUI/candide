@@ -29,11 +29,13 @@ def _inside_worktrees(root: Path) -> bool:
 
 
 def _list(sessions: Sessions) -> str:
-    lines = [
-        f"{running.id}: {running.spec.name} ({running.place})"
-        + (f" [{running.worktree.branch}]" if running.worktree else "")
-        for running in sessions.running()
-    ]
+    lines = []
+    for running in sessions.running():
+        ended = " (ended)" if running.ended else ""
+        branch = f" [{running.worktree.branch}]" if running.worktree else ""
+        lines.append(
+            f"{running.id}: {running.spec.name} ({running.place}){ended}{branch}"
+        )
     for wt in sessions.leftovers():
         lines.append(f"leftover: {wt.name} [{wt.branch}]")
     return "\n".join(lines) if lines else "no agent sessions"

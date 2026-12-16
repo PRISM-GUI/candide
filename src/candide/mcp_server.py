@@ -30,7 +30,7 @@ _RUNNING: dict[str, tuple[uvicorn.Server, threading.Thread]] = {}
 def start_mcp(
     core: Core,
     port: int = 0,
-    approve: Callable[[CommandInfo, dict], bool] | None = None,
+    approve: Callable[[CommandInfo, dict], bool | str] | None = None,
 ) -> tuple[str, str]:
     server = MCPServer("candide")
     for info in core.commands.list():
@@ -93,7 +93,10 @@ def _tool(core: Core, info: CommandInfo, approve):
         if info.mutating:
             if approve is None:
                 return "refused: needs the user's approval"
-            if not approve(info, arguments):
+            verdict = approve(info, arguments)
+            if isinstance(verdict, str):
+                return f"refused: {verdict}"
+            if not verdict:
                 return "refused by the user"
         try:
             return core.commands.run(info.name, **arguments)

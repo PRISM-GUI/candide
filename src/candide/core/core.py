@@ -53,6 +53,7 @@ class Core:
         self.plugin_failures: list[tuple[str, str]] = []
         # The symbol graph plugin, once loaded: the window's Symbol graph panel draws on it.
         self.symbol_graph: "SymbolGraphPlugin | None" = None
+        self.agents = None
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False
         self._status = ""

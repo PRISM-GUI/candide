@@ -5,18 +5,21 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import httpx2
 import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from candide.agents import worktree
 from candide.agents.events import MessageChunk, Notice, SessionEnded, TurnEnded
 from candide.agents.sessions import Running, Sessions
 from candide.agents.worktree import AgentWorktree
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
+from candide.plugins.agents import activate
 
 pytestmark = pytest.mark.timeout(30)
 
@@ -44,7 +47,7 @@ def _pid_gone(process):
 
 
 def _git(root, *args):
-    subprocess.run(
+    return subprocess.run(
         ["git", *args],
         cwd=root,
         check=True,
@@ -82,6 +85,14 @@ def _text(result):
     return "\n".join(
         block.text for block in result.content if getattr(block, "text", None)
     )
+
+
+def _mcp_down(url, token):
+    try:
+        _call(url, token, "demo.hello", {})
+    except Exception:
+        return True
+    return False
 
 
 class Rig:
@@ -226,11 +237,20 @@ def test_missing_agent_ends_with_a_message(window):
     missing = AgentSpec(
         name="missing", title="Missing", command=("candide-no-such-agent",)
     )
-    rig = window["make"](agents=[missing])
+    seen = []
+
+    def register_first(session_id, event):
+        if isinstance(event, SessionEnded):
+            seen.append(rig.sessions.get(session_id).ended)
+
+    rig = window["make"](agents=[missing], on_event=register_first)
     session_id = rig.sessions.open("missing", "folder", False)
 
     ended = rig.wait_event(session_id, SessionEnded)
     assert "missing" in ended.message or "not installed" in ended.message
+    assert seen == [True]
+    assert rig.sessions.get(session_id).ended is True
+    assert rig.sessions.get(session_id).session is None
 
 
 def test_mutating_tool_asks_unless_auto(window):
@@ -247,8 +267,14 @@ def test_mutating_tool_asks_unless_auto(window):
     _call(running.mcp_url, token, "demo.delete", {"path": "b.txt"})
     assert len(rig.asked) == 1
     assert window["called"] == ["a.py", "b.txt"]
-    notice = rig.wait_event(session_id, Notice)
-    assert "auto-approved demo.delete" in notice.text
+    wait_for(
+        lambda: any(
+            session == session_id
+            and isinstance(event, Notice)
+            and "auto-approved demo.delete" in event.text
+            for session, event in rig.events
+        )
+    )
 
 
 def test_close_releases_pending_approvals(window):
@@ -278,7 +304,7 @@ def test_close_releases_pending_approvals(window):
     worker.join(5)
 
     assert not worker.is_alive()
-    assert _text(results[0]) == "refused by the user"
+    assert _text(results[0]) == "refused: the session ended"
     assert window["called"] == []
     wait_for(lambda: process.returncode is not None and _pid_gone(process))
 
@@ -296,7 +322,370 @@ def test_leftovers_survive_close(window):
     assert wt.path.exists()
     assert rig.sessions.leftovers() == [wt]
     fresh = Sessions(
-        window["core"], lambda *_: None, lambda *_: True, agents=[FAKE_SPEC]
+        window["core"],
+        lambda *_: None,
+        lambda session_id, command, arguments, answer: answer(False),
+        agents=[FAKE_SPEC],
     )
     assert fresh.leftovers() == [wt]
     fresh.close()
+
+
+def test_session_ending_by_itself_releases_its_resources(window):
+    answers = []
+
+    def ask(session_id, command, arguments, answer):
+        answers.append(answer)
+
+    rig = window["make"](ask=ask)
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+    running.session.prompt("hello")
+    rig.wait_event(session_id, TurnEnded)
+    url, token = running.mcp_url, rig.sessions._tokens[session_id]
+    process = running.session._process
+    results = []
+
+    def call():
+        results.append(_call(url, token, "demo.delete", {"path": "a.py"}))
+
+    worker = threading.Thread(target=call, daemon=True)
+    worker.start()
+    wait_for(lambda: answers)
+    running.session.prompt("die")
+    ended = rig.wait_event(session_id, SessionEnded)
+    assert "exit" in ended.message.lower()
+    worker.join(5)
+
+    assert not worker.is_alive()
+    assert _text(results[0]) == "refused: the session ended"
+    wait_for(lambda: _mcp_down(url, token))
+    wait_for(lambda: process.returncode is not None and _pid_gone(process))
+    assert rig.sessions.get(session_id).ended is True
+    assert rig.sessions.default_place() == "folder"
+    assert window["called"] == []
+
+
+def test_close_during_a_slow_open_leaves_nothing_running(window, monkeypatch):
+    import candide.agents.sessions as sessions_module
+
+    started = threading.Event()
+    release = threading.Event()
+    real_open = sessions_module.open_workspace
+    real_start = sessions_module.start_mcp
+    real_session = sessions_module.AgentSession
+    servers = []
+    created_sessions = []
+
+    def slow_open(path):
+        started.set()
+        release.wait(10)
+        return real_open(path)
+
+    def recording_start(core, approve=None):
+        url, token = real_start(core, approve=approve)
+        servers.append((url, token))
+        return url, token
+
+    class RecordingSession(real_session):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.started_flag = False
+            created_sessions.append(self)
+
+        def start(self):
+            self.started_flag = True
+            super().start()
+
+    monkeypatch.setattr(sessions_module, "open_workspace", slow_open)
+    monkeypatch.setattr(sessions_module, "start_mcp", recording_start)
+    monkeypatch.setattr(sessions_module, "AgentSession", RecordingSession)
+    rig = window["make"]()
+    errors = []
+
+    def opening():
+        try:
+            rig.sessions.open("fake", "worktree", False)
+        except Exception as error:
+            errors.append(error)
+
+    worker = threading.Thread(target=opening, daemon=True)
+    worker.start()
+    assert started.wait(5)
+    rig.sessions.close()
+    release.set()
+    worker.join(10)
+
+    assert not worker.is_alive()
+    assert len(errors) == 1 and isinstance(errors[0], RuntimeError)
+    assert all(not session.started_flag for session in created_sessions)
+    assert all(_mcp_down(url, token) for url, token in servers)
+    assert rig.sessions.leftovers() == []
+    with pytest.raises(RuntimeError):
+        rig.sessions.open("fake", "folder", False)
+
+
+def test_worktree_core_failure_leaves_the_window_core_open(window, monkeypatch):
+    import candide.agents.sessions as sessions_module
+
+    def failing(path):
+        raise RuntimeError("worktree core failed")
+
+    monkeypatch.setattr(sessions_module, "open_workspace", failing)
+    rig = window["make"]()
+    with pytest.raises(RuntimeError):
+        rig.sessions.open("fake", "worktree", False)
+
+    assert window["core"].facts.query("select 1 as n") == [{"n": 1}]
+    assert rig.sessions.leftovers() == []
+    root = window["core"].workspace.root
+    assert _git(root, "branch", "--list", "agent/*").stdout.strip() == ""
+
+
+def test_stop_marks_the_session_ended_and_releases_resources(window):
+    rig = window["make"]()
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+    running.session.prompt("hello")
+    rig.wait_event(session_id, TurnEnded)
+    process = running.session._process
+    url, token = running.mcp_url, rig.sessions._tokens[session_id]
+
+    rig.sessions.stop(session_id)
+
+    assert rig.sessions.get(session_id).ended is True
+    wait_for(lambda: process.returncode is not None and _pid_gone(process))
+    wait_for(lambda: _mcp_down(url, token))
+    rig.sessions.stop(session_id)
+
+
+def test_discard_stops_and_removes_the_worktree(window):
+    rig = window["make"]()
+    session_id = rig.sessions.open("fake", "worktree", False)
+    running = rig.sessions.get(session_id)
+    wt = running.worktree
+    assert wt is not None
+    wait_for(lambda: running.session._process is not None)
+    process = running.session._process
+
+    ok, message = rig.sessions.discard(session_id)
+
+    assert ok, message
+    assert not wt.path.exists()
+    wait_for(lambda: process.returncode is not None and _pid_gone(process))
+    assert rig.sessions.get(session_id).ended is True
+    assert rig.sessions.leftovers() == []
+    root = window["core"].workspace.root
+    assert _git(root, "branch", "--list", wt.branch).stdout.strip() == ""
+
+
+def test_discard_leftover_removes_folder_and_branch(window):
+    root = window["core"].workspace.root
+    wt = worktree.create(root, "claude")
+    (wt.path / "x.txt").write_text("x\n")
+    rig = window["make"]()
+
+    ok, message = rig.sessions.discard_leftover(wt)
+
+    assert ok, message
+    assert not wt.path.exists()
+    assert _git(root, "branch", "--list", wt.branch).stdout.strip() == ""
+    assert rig.sessions.leftovers() == []
+
+
+def test_connect_replaces_listener_and_ask(window):
+    rig = window["make"]()
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+    seen = []
+    asked = []
+
+    def on_event(sid, event):
+        seen.append((sid, event))
+
+    def ask(sid, command, arguments, answer):
+        asked.append((sid, command, arguments))
+        answer(True)
+
+    rig.sessions.connect(on_event, ask)
+    running.session.prompt("hello")
+    wait_for(lambda: any(isinstance(event, TurnEnded) for _, event in seen))
+    assert any(
+        isinstance(event, MessageChunk) and event.text.endswith("\n\nhello\n")
+        for _, event in seen
+    )
+    assert rig.events == []
+    _call(running.mcp_url, rig.sessions._tokens[session_id], "demo.delete", {"path": "a.py"})
+    assert asked == [(session_id, "demo.delete", {"path": "a.py"})]
+    assert rig.asked == []
+    assert window["called"] == ["a.py"]
+
+
+def test_worktree_session_does_not_add_a_trust_entry(window):
+    before = Trust().file.read_text()
+    rig = window["make"]()
+
+    session_id = rig.sessions.open("fake", "worktree", False)
+
+    assert rig.sessions.get(session_id).worktree is not None
+    assert Trust().file.read_text() == before
+
+
+def test_user_allow_and_deny_emit_notices(window):
+    allow_rig = window["make"](
+        ask=lambda sid, command, arguments, answer: answer(True)
+    )
+    allow_id = allow_rig.sessions.open("fake", "folder", False)
+    allow_running = allow_rig.sessions.get(allow_id)
+    _call(
+        allow_running.mcp_url,
+        allow_rig.sessions._tokens[allow_id],
+        "demo.delete",
+        {"path": "a.py"},
+    )
+    notice = allow_rig.wait_event(allow_id, Notice)
+    assert "allowed demo.delete" in notice.text
+    assert window["called"] == ["a.py"]
+
+    deny_rig = window["make"](
+        ask=lambda sid, command, arguments, answer: answer(False)
+    )
+    deny_id = deny_rig.sessions.open("fake", "folder", False)
+    deny_running = deny_rig.sessions.get(deny_id)
+    result = _call(
+        deny_running.mcp_url,
+        deny_rig.sessions._tokens[deny_id],
+        "demo.delete",
+        {"path": "b.txt"},
+    )
+    notice = deny_rig.wait_event(deny_id, Notice)
+    assert "denied demo.delete" in notice.text
+    assert _text(result) == "refused by the user"
+    assert "b.txt" not in window["called"]
+
+
+def test_set_auto_answers_waiting_approvals(window):
+    answers = []
+
+    def ask(session_id, command, arguments, answer):
+        answers.append(answer)
+
+    rig = window["make"](ask=ask)
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+    results = []
+
+    def call():
+        results.append(
+            _call(
+                running.mcp_url,
+                rig.sessions._tokens[session_id],
+                "demo.delete",
+                {"path": "a.py"},
+            )
+        )
+
+    worker = threading.Thread(target=call, daemon=True)
+    worker.start()
+    wait_for(lambda: answers)
+
+    rig.sessions.set_auto(session_id, True)
+    worker.join(5)
+
+    assert not worker.is_alive()
+    assert window["called"] == ["a.py"]
+    wait_for(
+        lambda: any(
+            isinstance(event, Notice)
+            and "auto-approved demo.delete" in event.text
+            for session, event in rig.events
+            if session == session_id
+        )
+    )
+
+
+def test_stop_releases_pending_approval_as_session_ended(window):
+    answers = []
+
+    def ask(session_id, command, arguments, answer):
+        answers.append(answer)
+
+    rig = window["make"](ask=ask)
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+    results = []
+
+    def call():
+        results.append(
+            _call(
+                running.mcp_url,
+                rig.sessions._tokens[session_id],
+                "demo.delete",
+                {"path": "a.py"},
+            )
+        )
+
+    worker = threading.Thread(target=call, daemon=True)
+    worker.start()
+    wait_for(lambda: answers)
+
+    rig.sessions.stop(session_id)
+    worker.join(5)
+
+    assert not worker.is_alive()
+    assert _text(results[0]) == "refused: the session ended"
+    assert window["called"] == []
+    answers[0](True)
+    assert window["called"] == []
+
+
+def test_core_agents_is_none_in_an_untrusted_folder(tmp_path):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    core = open_workspace(plain)
+    try:
+        assert core.agents is None
+        assert activate(core) is None
+        assert core.agents is None
+    finally:
+        core.close()
+
+
+def test_agents_plugin_skips_worktree_cores(tmp_path):
+    repo = _repo(tmp_path)
+    Trust().trust(repo)
+    wt = repo / ".candide" / "worktrees" / "fake-1"
+    wt.mkdir(parents=True)
+    core = SimpleNamespace(workspace=SimpleNamespace(root=wt))
+
+    assert activate(core) is None
+
+
+def test_agents_plugin_list_command_and_teardown(tmp_path, monkeypatch):
+    import candide.agents.sessions as sessions_module
+
+    repo = _repo(tmp_path)
+    Trust().trust(repo)
+    monkeypatch.setattr(sessions_module, "load_agents", lambda: [FAKE_SPEC])
+    core = open_workspace(repo)
+    sessions = core.agents
+    assert isinstance(sessions, Sessions)
+    assert core.commands.run("agents.list") == "no agent sessions"
+
+    session_id = sessions.open("fake", "folder", False)
+    running = sessions.get(session_id)
+    running.session.prompt("die")
+    wait_for(lambda: sessions.get(session_id).ended)
+    listing = core.commands.run("agents.list")
+    assert "fake" in listing and "ended" in listing
+
+    wt_id = sessions.open("fake", "worktree", False)
+    wt_running = sessions.get(wt_id)
+    wait_for(lambda: wt_running.session._process is not None)
+    process = wt_running.session._process
+    core.close()
+
+    assert core.agents is None
+    wait_for(lambda: process.returncode is not None and _pid_gone(process))
+    with pytest.raises(RuntimeError):
+        sessions.open("fake", "folder", False)
