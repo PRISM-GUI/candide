@@ -1,0 +1,543 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import acp
+from acp.schema import (
+    AgentMessageChunk,
+    AgentThoughtChunk,
+    AllowedOutcome,
+    ClientCapabilities,
+    DeniedOutcome,
+    FileSystemCapabilities,
+    HttpHeader,
+    HttpMcpServer,
+    Implementation,
+    PermissionOption,
+    ReadTextFileResponse,
+    RequestPermissionResponse,
+    ResourceContentBlock,
+    SystemPrompt,
+    TextContentBlock,
+    ToolCallProgress,
+    ToolCallStart,
+    ToolCallUpdate,
+)
+
+from candide import __version__
+from candide.agents.events import (
+    Diff,
+    MessageChunk,
+    Notice,
+    PermissionAsk,
+    SessionEnded,
+    ThoughtChunk,
+    ToolCall,
+    TurnEnded,
+)
+from candide.core.agents import AgentMissing, AgentSpec, resolve_command
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class _Client:
+    def __init__(self, session: AgentSession):
+        self._session = session
+
+    async def session_update(self, session_id, update, **kwargs):
+        self._session._on_update(update)
+
+    async def request_permission(self, session_id, tool_call, options, **kwargs):
+        return await self._session._permission(tool_call, options)
+
+    async def read_text_file(self, session_id, path, line=None, limit=None, **kwargs):
+        return self._session._read_text(path, line, limit)
+
+
+class AgentSession:
+    """One ACP agent process and its client connection.
+
+    Events are delivered on the session's loop thread; callers post to the UI.
+    """
+
+    def __init__(
+        self,
+        spec: AgentSpec,
+        cwd: Path,
+        on_event: Callable[[object], None],
+        *,
+        auto: bool = False,
+        mcp: tuple[str, str] | None = None,
+        preamble: str = "",
+        read_file: Callable[[Path], str | None] = lambda p: None,
+    ):
+        self._spec = spec
+        self._cwd = Path(cwd)
+        self._on_event = on_event
+        self._auto = auto
+        self._mcp = mcp
+        self._preamble = preamble
+        self._read_file = read_file
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._started = threading.Event()
+        self._ready: asyncio.Event | None = None
+        self._conn = None
+        self._process = None
+        self._session_id: str | None = None
+        self._pending: dict[int, asyncio.Future] = {}
+        self._asks = 0
+        self._tool_calls: dict[str, dict[str, Any]] = {}
+        self._preamble_sent = False
+        self._turn_lock = threading.Lock()
+        self._turn_running = False
+        self._turn_task: asyncio.Task | None = None
+        self._main_task: asyncio.Task | None = None
+        self._stop_future: asyncio.Future | None = None
+        self._stopping = False
+        self._ended = False
+
+    @property
+    def auto(self) -> bool:
+        return self._auto
+
+    @auto.setter
+    def auto(self, value: bool) -> None:
+        self._auto = value
+
+    def start(self) -> None:
+        if self._stopping or self._thread is not None:
+            return
+        self._started.clear()
+        self._thread = threading.Thread(
+            target=self._run, name="candide-agent", daemon=True
+        )
+        self._thread.start()
+        self._started.wait(5)
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(self._schedule_main)
+
+    def _run(self) -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        self._ready = asyncio.Event()
+        self._loop = loop
+        self._started.set()
+        try:
+            loop.run_forever()
+        finally:
+            loop.close()
+
+    def _schedule_main(self) -> None:
+        if self._stopping:
+            self._end_session("Session stopped")
+            return
+        self._main_task = asyncio.get_running_loop().create_task(self._main())
+
+    async def _main(self) -> None:
+        try:
+            command = resolve_command(self._spec)
+            if isinstance(command, AgentMissing):
+                self._end_session(str(command))
+                return
+            async with acp.spawn_agent_process(
+                _Client(self),
+                command[0],
+                *command[1:],
+                env=dict(os.environ),
+                cwd=str(self._cwd),
+            ) as (conn, process):
+                self._conn = conn
+                self._process = process
+                if self._stopping:
+                    return
+                response = await conn.initialize(
+                    protocol_version=acp.PROTOCOL_VERSION,
+                    client_capabilities=ClientCapabilities(
+                        fs=FileSystemCapabilities(
+                            read_text_file=True, write_text_file=False
+                        ),
+                        terminal=False,
+                    ),
+                    client_info=Implementation(name="candide", version=__version__),
+                )
+                if self._stopping:
+                    return
+                mcp_servers = self._mcp_servers(response)
+                system_prompt = self._system_prompt()
+                new = await conn.new_session(
+                    cwd=str(self._cwd.resolve()),
+                    mcp_servers=mcp_servers,
+                    system_prompt=system_prompt,
+                )
+                self._session_id = new.session_id
+                self._set_ready()
+                await self._serve(process)
+        except asyncio.CancelledError:
+            return
+        except Exception as error:
+            self._end_session(_error_message(error))
+        finally:
+            self._conn = None
+            self._resolve_pending(None)
+            self._set_ready()
+            self._end_session("Session ended")
+
+    def _mcp_servers(self, response) -> list[HttpMcpServer]:
+        if not self._mcp:
+            return []
+        capabilities = getattr(
+            getattr(response, "agent_capabilities", None), "mcp_capabilities", None
+        )
+        if not bool(getattr(capabilities, "http", False)):
+            self._emit(Notice("this agent cannot reach Candide's tools (no HTTP MCP)"))
+            return []
+        url, token = self._mcp
+        return [
+            HttpMcpServer(
+                type="http",
+                name="candide",
+                url=url,
+                headers=[HttpHeader(name="Authorization", value=f"Bearer {token}")],
+            )
+        ]
+
+    def _system_prompt(self) -> SystemPrompt | None:
+        if not (self._preamble and self._spec.system_prompt):
+            return None
+        return SystemPrompt(
+            mode="append",
+            content=[TextContentBlock(type="text", text=self._preamble)],
+        )
+
+    async def _serve(self, process) -> None:
+        loop = asyncio.get_running_loop()
+        stop_future = loop.create_future()
+        self._stop_future = stop_future
+        if self._stopping:
+            stop_future.set_result(None)
+        exit_task = loop.create_task(process.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {exit_task, stop_future}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if exit_task in done and not self._stopping:
+                self._end_session(f"Agent exited (code {process.returncode})")
+        finally:
+            exit_task.cancel()
+            if not stop_future.done():
+                stop_future.cancel()
+            self._stop_future = None
+
+    def _set_ready(self) -> None:
+        if self._ready is not None:
+            self._ready.set()
+
+    def _emit(self, event: object) -> None:
+        try:
+            self._on_event(event)
+        except Exception:
+            _LOGGER.exception("agent session event callback failed")
+
+    def _end_session(self, message: str) -> None:
+        if self._ended:
+            return
+        self._ended = True
+        self._resolve_pending(None)
+        self._emit(SessionEnded(message))
+
+    def _resolve_pending(self, option_id: str | None) -> None:
+        pending, self._pending = self._pending, {}
+        for future in pending.values():
+            if not future.done():
+                future.set_result(option_id)
+
+    def _start_turn(self, text: str, files: list[tuple[Path, str]]) -> None:
+        if self._ended or self._stopping:
+            with self._turn_lock:
+                self._turn_running = False
+            return
+        self._turn_task = asyncio.get_running_loop().create_task(
+            self._run_turn(text, files)
+        )
+
+    async def _run_turn(self, text: str, files: list[tuple[Path, str]]) -> None:
+        try:
+            if self._ready is not None:
+                await self._ready.wait()
+            if self._ended or self._session_id is None or self._conn is None:
+                return
+            blocks = [TextContentBlock(type="text", text=self._prompt_text(text))]
+            blocks.extend(self._file_blocks(files))
+            response = await self._conn.prompt(
+                session_id=self._session_id, prompt=blocks
+            )
+            if not self._ended:
+                self._emit(TurnEnded(response.stop_reason))
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            if not self._ended:
+                self._end_session(_error_message(error))
+        finally:
+            with self._turn_lock:
+                self._turn_running = False
+            self._turn_task = None
+
+    def _prompt_text(self, text: str) -> str:
+        if (
+            self._preamble
+            and not self._spec.system_prompt
+            and not self._preamble_sent
+        ):
+            self._preamble_sent = True
+            return f"{self._preamble}\n\n{text}"
+        return text
+
+    def _file_blocks(self, files: list[tuple[Path, str]]) -> list[ResourceContentBlock]:
+        blocks = []
+        for path, selection in files:
+            target = Path(path)
+            if not target.is_absolute():
+                target = self._cwd / target
+            blocks.append(
+                ResourceContentBlock(
+                    type="resource_link",
+                    name=target.name,
+                    uri=target.resolve().as_uri(),
+                    description=selection or None,
+                )
+            )
+        return blocks
+
+    def prompt(self, text: str, files: list[tuple[Path, str]] = []) -> None:
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            raise RuntimeError("the agent session is not running")
+        with self._turn_lock:
+            if self._turn_running:
+                raise RuntimeError("a turn is already running")
+            self._turn_running = True
+        try:
+            loop.call_soon_threadsafe(self._start_turn, text, list(files))
+        except RuntimeError:
+            with self._turn_lock:
+                self._turn_running = False
+            raise RuntimeError("the agent session is not running") from None
+
+    def answer(self, ask_id: int, option_id: str | None) -> None:
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        try:
+            loop.call_soon_threadsafe(self._answer_on_loop, ask_id, option_id)
+        except RuntimeError:
+            pass
+
+    def _answer_on_loop(self, ask_id: int, option_id: str | None) -> None:
+        future = self._pending.pop(ask_id, None)
+        if future is not None and not future.done():
+            future.set_result(option_id)
+
+    def cancel(self) -> None:
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        try:
+            loop.call_soon_threadsafe(self._start_cancel)
+        except RuntimeError:
+            pass
+
+    def _start_cancel(self) -> None:
+        asyncio.get_running_loop().create_task(self._cancel())
+
+    async def _cancel(self) -> None:
+        conn, session_id = self._conn, self._session_id
+        if conn is None or session_id is None or self._ended:
+            return
+        try:
+            await conn.cancel(session_id=session_id)
+        except Exception:
+            pass
+
+    def stop(self) -> None:
+        self._stopping = True
+        loop = self._loop
+        thread = self._thread
+        if (
+            loop is not None
+            and not loop.is_closed()
+            and threading.current_thread() is not thread
+        ):
+            try:
+                asyncio.run_coroutine_threadsafe(self._shutdown(), loop).result(10)
+            except Exception:
+                pass
+            try:
+                loop.call_soon_threadsafe(loop.stop)
+            except RuntimeError:
+                pass
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(5)
+        self._thread = None
+        self._loop = None
+        self._conn = None
+        self._process = None
+
+    async def _shutdown(self) -> None:
+        self._stopping = True
+        self._end_session("Session stopped")
+        stop_future = self._stop_future
+        if stop_future is not None and not stop_future.done():
+            stop_future.set_result(None)
+        task = self._turn_task
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(BaseException):
+                await task
+        main = self._main_task
+        if main is not None and not main.done():
+            try:
+                await asyncio.wait_for(main, 8)
+            except asyncio.TimeoutError:
+                main.cancel()
+                with contextlib.suppress(BaseException):
+                    await main
+                process = self._process
+                if process is not None and process.returncode is None:
+                    with contextlib.suppress(Exception):
+                        process.kill()
+                        await process.wait()
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                pass
+
+    def _on_update(self, update: object) -> None:
+        if self._ended:
+            return
+        if isinstance(update, AgentMessageChunk):
+            self._emit(MessageChunk(_content_text(update.content)))
+        elif isinstance(update, AgentThoughtChunk):
+            self._emit(ThoughtChunk(_content_text(update.content)))
+        elif isinstance(update, (ToolCallStart, ToolCallProgress)):
+            self._emit(_tool_call(self._tool_calls, update))
+
+    async def _permission(
+        self, tool_call: ToolCallUpdate, options: list[PermissionOption]
+    ) -> RequestPermissionResponse:
+        ask_id = self._asks + 1
+        self._asks = ask_id
+        title = getattr(tool_call, "title", None) or "permission request"
+        offered = tuple(
+            (option.option_id, option.name, option.kind) for option in options
+        )
+        if self._auto:
+            chosen = next(
+                (option.option_id for option in options if option.kind == "allow_once"),
+                None,
+            )
+            self._emit(PermissionAsk(ask_id, title, offered, True))
+            if chosen is None:
+                return RequestPermissionResponse(outcome=DeniedOutcome(outcome="cancelled"))
+            return RequestPermissionResponse(
+                outcome=AllowedOutcome(outcome="selected", option_id=chosen)
+            )
+        future = asyncio.get_running_loop().create_future()
+        self._pending[ask_id] = future
+        self._emit(PermissionAsk(ask_id, title, offered, False))
+        try:
+            chosen = await future
+        finally:
+            self._pending.pop(ask_id, None)
+        if chosen is None:
+            return RequestPermissionResponse(outcome=DeniedOutcome(outcome="cancelled"))
+        return RequestPermissionResponse(
+            outcome=AllowedOutcome(outcome="selected", option_id=chosen)
+        )
+
+    def _read_text(self, path: str, line: int | None, limit: int | None):
+        target = Path(path)
+        text = self._read_file(target)
+        if text is None:
+            try:
+                text = target.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                raise acp.RequestError.resource_not_found(str(target)) from error
+        if line is not None or limit is not None:
+            lines = text.splitlines(keepends=True)
+            start = max((line or 1) - 1, 0)
+            end = start + limit if limit is not None else None
+            text = "".join(lines[start:end])
+        return ReadTextFileResponse(content=text)
+
+
+def _content_text(content: object) -> str:
+    if isinstance(content, dict):
+        return content.get("text", "") or ""
+    return getattr(content, "text", "") or ""
+
+
+def _item_field(item: object, name: str, default=None):
+    if isinstance(item, dict):
+        return item.get(name, default)
+    return getattr(item, name, default)
+
+
+def _tool_call(state: dict[str, dict[str, Any]], update: object) -> ToolCall:
+    call_id = _item_field(update, "tool_call_id", "") or ""
+    previous = state.get(call_id, {})
+    title = _item_field(update, "title", None) or previous.get("title", "")
+    kind = _item_field(update, "kind", None) or previous.get("kind", "")
+    status = _item_field(update, "status", None) or previous.get("status", "")
+    content = _item_field(update, "content", None)
+    diffs = (
+        _diffs(content) if content is not None else previous.get("diffs", ())
+    )
+    locations = _item_field(update, "locations", None)
+    location_paths = (
+        tuple(
+            path
+            for location in locations
+            if (path := _item_field(location, "path", ""))
+        )
+        if locations is not None
+        else previous.get("location_paths", ())
+    )
+    paths = tuple(dict.fromkeys((*location_paths, *(diff.path for diff in diffs))))
+    state[call_id] = {
+        "title": title,
+        "kind": kind,
+        "status": status,
+        "diffs": diffs,
+        "location_paths": location_paths,
+    }
+    return ToolCall(call_id, title, kind, status, paths, diffs)
+
+
+def _diffs(content: object) -> tuple[Diff, ...]:
+    diffs = []
+    for item in content or []:
+        if _item_field(item, "type", None) != "diff":
+            continue
+        diffs.append(
+            Diff(
+                _item_field(item, "path", ""),
+                _item_field(item, "old_text", None),
+                _item_field(item, "new_text", ""),
+            )
+        )
+    return tuple(diffs)
+
+
+def _error_message(error: BaseException) -> str:
+    message = str(error).strip()
+    return message or type(error).__name__

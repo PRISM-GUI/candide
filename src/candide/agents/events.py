@@ -1,0 +1,51 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Diff:
+    path: str
+    old: str | None
+    new: str
+
+
+@dataclass(frozen=True)
+class MessageChunk:
+    text: str
+
+
+@dataclass(frozen=True)
+class ThoughtChunk:
+    text: str
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    title: str
+    kind: str
+    status: str
+    paths: tuple[str, ...]
+    diffs: tuple[Diff, ...]
+
+
+@dataclass(frozen=True)
+class PermissionAsk:
+    id: int
+    title: str
+    options: tuple[tuple[str, str, str], ...]
+    auto: bool
+
+
+@dataclass(frozen=True)
+class TurnEnded:
+    stop_reason: str
+
+
+@dataclass(frozen=True)
+class SessionEnded:
+    message: str
+
+
+@dataclass(frozen=True)
+class Notice:
+    text: str
