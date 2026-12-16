@@ -46,12 +46,39 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Git and GitHub.** The Changes panel stages, commits, pulls and pushes, with diffs in tabs and
   change bars in the editor. Pull requests are listed, checked out and created through `gh`.
 - **A Python console** (IPython) in the bottom panel.
+- **Agents.** Claude Code and opencode side by side in the Agents panel. Each session gets Candide's
+  tools over MCP and a preamble saying what to use them for, and works in this folder or in its
+  own git worktree.
 
 A missing language server is installed on request, into Candide's own tools environment
 (`~/.local/share/candide/tools` on Linux, `~/Library/Application Support/candide/tools` on macOS,
 `%LOCALAPPDATA%\candide\tools` on Windows). Nothing goes into your system or your project.
 "Update Language Servers" upgrades them. A server found on the PATH is used when the tools
 environment does not have it.
+
+## Agents
+
+The Agents panel runs Claude Code and opencode side by side. Each session is a separate agent
+process.
+
+Candide gives each session its own tools over MCP: build, test, the symbol graph, diagrams, git,
+and every other Candide command. A preamble tells the agent what they are for and when to use
+them. A command that changes something asks you first, unless auto mode is on.
+
+A session works either in the open folder or in its own git worktree on a new branch. Merge
+commits whatever the agent left and merges its branch into yours. Discard removes the worktree and
+its branch. Leftover worktrees stay on disk when you close Candide; the panel lists them so you
+can merge or discard them later.
+
+Auto mode is off by default. Turn it on to approve tool calls without asking. Every permission
+decision still shows in the transcript.
+
+Sessions need a trusted folder.
+
+**Claude Code.** Candide installs the Claude Code ACP adapter on first use. You must be logged in
+to Claude Code: run `claude` once in a terminal and log in.
+
+**opencode.** Install opencode, then run `opencode auth login`.
 
 ## New Project
 

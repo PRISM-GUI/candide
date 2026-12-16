@@ -64,6 +64,17 @@ Where to run them: the Python console already reaches the facts (DuckDB). Next s
 queries shown as panels (a table, or a PRISM plot), and the embedded Jupyter kernel and notebooks
 discussed earlier.
 
+## Agent sessions
+
+Done 2026-12-16: Claude Code and opencode side by side in the Agents panel, with Candide's tools
+over MCP, a preamble, folder or worktree sessions, merge/discard and auto mode.
+
+Left:
+- Session resume via `session/load`, keeping transcripts across restarts.
+- File writes through the client (`fs/write_text_file`), when an agent uses them for open buffers.
+- A lighter worktree core; today each worktree opens a full core.
+- Agents starting sessions themselves.
+
 ## A settings system
 
 Today Candide keeps only small, separate files (trusted folders, the chosen language servers).
