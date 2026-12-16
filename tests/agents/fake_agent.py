@@ -110,9 +110,10 @@ class FakeAgent:
 
     async def prompt(self, session_id, prompt, **kwargs):
         text = _prompt_text(prompt)
-        if "die" in text:
+        keyword = text.splitlines()[-1] if text else ""
+        if "die" in keyword:
             os._exit(1)
-        if "unicode" in text:
+        if "unicode" in keyword:
             data = ("é" * 5000 + "\n").encode("utf-8")
             sys.stderr.buffer.write(data[:1])
             sys.stderr.buffer.flush()
@@ -120,21 +121,21 @@ class FakeAgent:
             sys.stderr.buffer.write(data[1:])
             sys.stderr.buffer.flush()
             os._exit(1)
-        if "warn" in text:
+        if "warn" in keyword:
             sys.stderr.write("agent warning\n")
             sys.stderr.flush()
-        if "noisy" in text:
+        if "noisy" in keyword:
             sys.stderr.write("x" * (4 * 1024 * 1024) + "\n")
             sys.stderr.flush()
-        if "fail" in text:
+        if "fail" in keyword:
             raise RequestError(-32000, "prompt failed")
         await self._chunk(session_id, f"echo: {text}\n")
         await self._chunk(session_id, f"mcp: {self._mcp_url()}\n")
         await self._chunk(session_id, f"system: {_system_prompt_text(self.system_prompt)}\n")
-        if text.startswith("read "):
-            await self._read_turn(session_id, text)
-        if "edit" in text:
-            await self._edit_turn(session_id, "no-allow" in text)
+        if keyword.startswith("read "):
+            await self._read_turn(session_id, keyword)
+        if "edit" in keyword:
+            await self._edit_turn(session_id, "no-allow" in keyword)
         return PromptResponse(stop_reason="end_turn")
 
     async def cancel(self, session_id, **kwargs):
