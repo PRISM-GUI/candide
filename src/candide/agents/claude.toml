@@ -1,0 +1,5 @@
+name = "claude"
+title = "Claude Code"
+command = ["{npm-bin}", "claude-agent-acp"]
+npm = "@agentclientprotocol/claude-agent-acp@0.118.1"
+system_prompt = true

@@ -26,6 +26,8 @@ dependencies = [
   "meson>=1.5",  # used when no meson is on PATH (a macOS app from the Dock)
   "ninja",
   "copier>=9.11.2",
+  "agent-client-protocol>=1.1",
+  "nodejs-wheel-binaries",
 ]
 
 [project.optional-dependencies]

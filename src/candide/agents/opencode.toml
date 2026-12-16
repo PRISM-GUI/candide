@@ -1,0 +1,3 @@
+name = "opencode"
+title = "opencode"
+command = ["opencode", "acp"]
