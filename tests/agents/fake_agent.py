@@ -11,6 +11,12 @@ import asyncio
 import os
 import sys
 
+if os.environ.get("FAKE_IGNORE_EOF") == "1":
+    import threading
+    import time
+
+    threading.Thread(target=time.sleep, args=(60,)).start()
+
 import acp
 from acp import run_agent
 from acp.exceptions import RequestError
@@ -106,6 +112,9 @@ class FakeAgent:
         text = _prompt_text(prompt)
         if "die" in text:
             os._exit(1)
+        if "warn" in text:
+            sys.stderr.write("agent warning\n")
+            sys.stderr.flush()
         if "noisy" in text:
             sys.stderr.write("x" * (4 * 1024 * 1024) + "\n")
             sys.stderr.flush()
@@ -148,9 +157,9 @@ class FakeAgent:
             response = await self.conn.read_text_file(
                 session_id=session_id, path=path, line=line, limit=limit
             )
-            await self._chunk(session_id, f"read ok: {response.content}\n")
+            await self._chunk(session_id, f"read ok: {response.content}")
         except acp.RequestError as error:
-            await self._chunk(session_id, f"read error: {error}\n")
+            await self._chunk(session_id, f"read error: {error}")
 
     async def _edit_turn(self, session_id, no_allow=False):
         await self.conn.session_update(

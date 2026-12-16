@@ -46,6 +46,7 @@ from candide.agents.events import (
 from candide.core.agents import AgentMissing, AgentSpec, resolve_command
 
 _LOGGER = logging.getLogger(__name__)
+_MAX_STDERR_LINE = 500
 
 
 class _Client:
@@ -95,6 +96,7 @@ class AgentSession:
         self._session_id: str | None = None
         self._pending: dict[int, asyncio.Future] = {}
         self._pending_allow_once: dict[int, str | None] = {}
+        self._pending_info: dict[int, tuple[str, tuple[tuple[str, str, str], ...]]] = {}
         self._asks = 0
         self._tool_calls: dict[str, dict[str, Any]] = {}
         self._preamble_sent = False
@@ -102,7 +104,6 @@ class AgentSession:
         self._turn_running = False
         self._turn_task: asyncio.Task | None = None
         self._main_task: asyncio.Task | None = None
-        self._stop_future: asyncio.Future | None = None
         self._stderr: deque[str] = deque(maxlen=20)
         self._stderr_task: asyncio.Task | None = None
         self._stopping = False
@@ -200,7 +201,7 @@ class AgentSession:
             return
         except Exception as error:
             await self._flush_stderr()
-            self._end_session(_error_message(error))
+            self._end_session(_error_message(error), stderr=True)
         finally:
             await self._flush_stderr()
             task = self._stderr_task
@@ -224,18 +225,25 @@ class AgentSession:
                 chunk = await stream.read(4096)
                 if not chunk:
                     break
-                pending += chunk.decode("utf-8", "replace")
-                while "\n" in pending:
-                    line, pending = pending.split("\n", 1)
-                    self._remember_stderr(line.rstrip("\r"))
+                text = chunk.decode("utf-8", "replace")
+                while text:
+                    if "\n" in text:
+                        line, text = text.split("\n", 1)
+                        self._remember_stderr(pending + line)
+                        pending = ""
+                    else:
+                        if len(pending) < _MAX_STDERR_LINE:
+                            pending = (pending + text)[:_MAX_STDERR_LINE]
+                        text = ""
             if pending:
-                self._remember_stderr(pending.rstrip("\r"))
+                self._remember_stderr(pending)
         except asyncio.CancelledError:
             raise
         except Exception:
             pass
 
     def _remember_stderr(self, line: str) -> None:
+        line = line.rstrip("\r")[:_MAX_STDERR_LINE]
         self._stderr.append(line)
         _LOGGER.debug("agent stderr: %s", line)
 
@@ -252,7 +260,7 @@ class AgentSession:
         if self._ended:
             return
         await self._flush_stderr()
-        self._end_session(f"Agent exited (code {process.returncode})")
+        self._end_session(f"Agent exited (code {process.returncode})", stderr=True)
 
     async def _connection_lost(self, error: BaseException) -> None:
         process = self._process
@@ -266,7 +274,7 @@ class AgentSession:
             if process.returncode is not None:
                 await self._process_exited(process)
                 return
-        self._end_session(_error_message(error))
+        self._end_session(_error_message(error), stderr=True)
 
     def _with_stderr(self, message: str) -> str:
         lines = [line for line in self._stderr if line.strip()]
@@ -302,23 +310,14 @@ class AgentSession:
         )
 
     async def _serve(self, process) -> None:
-        loop = asyncio.get_running_loop()
-        stop_future = loop.create_future()
-        self._stop_future = stop_future
-        if self._stopping:
-            stop_future.set_result(None)
-        exit_task = loop.create_task(process.wait())
+        exit_task = asyncio.get_running_loop().create_task(process.wait())
         try:
-            done, _ = await asyncio.wait(
-                {exit_task, stop_future}, return_when=asyncio.FIRST_COMPLETED
-            )
-            if exit_task in done and not self._stopping:
+            await exit_task
+            if not self._stopping:
                 await self._process_exited(process)
         finally:
-            exit_task.cancel()
-            if not stop_future.done():
-                stop_future.cancel()
-            self._stop_future = None
+            if not exit_task.done():
+                exit_task.cancel()
 
     def _set_ready(self) -> None:
         if self._ready is not None:
@@ -330,16 +329,19 @@ class AgentSession:
         except Exception:
             _LOGGER.exception("agent session event callback failed")
 
-    def _end_session(self, message: str) -> None:
+    def _end_session(self, message: str, *, stderr: bool = False) -> None:
         if self._ended:
             return
         self._ended = True
         self._resolve_pending(None)
-        self._emit(SessionEnded(self._with_stderr(message)))
+        if stderr:
+            message = self._with_stderr(message)
+        self._emit(SessionEnded(message))
 
     def _resolve_pending(self, option_id: str | None) -> None:
         pending, self._pending = self._pending, {}
         self._pending_allow_once.clear()
+        self._pending_info.clear()
         for future in pending.values():
             if not future.done():
                 future.set_result(option_id)
@@ -348,6 +350,9 @@ class AgentSession:
         for ask_id, future in list(self._pending.items()):
             allow = self._pending_allow_once.get(ask_id)
             if allow is not None and not future.done():
+                info = self._pending_info.get(ask_id)
+                if info is not None:
+                    self._emit(PermissionAsk(ask_id, info[0], info[1], True, allow))
                 future.set_result(allow)
 
     def _clear_turn(self) -> None:
@@ -450,6 +455,7 @@ class AgentSession:
     def _answer_on_loop(self, ask_id: int, option_id: str | None) -> None:
         future = self._pending.pop(ask_id, None)
         self._pending_allow_once.pop(ask_id, None)
+        self._pending_info.pop(ask_id, None)
         if future is not None and not future.done():
             future.set_result(option_id)
 
@@ -503,9 +509,6 @@ class AgentSession:
     async def _shutdown(self) -> None:
         self._stopping = True
         self._end_session("Session stopped")
-        stop_future = self._stop_future
-        if stop_future is not None and not stop_future.done():
-            stop_future.set_result(None)
         task = self._turn_task
         if task is not None and not task.done():
             task.cancel()
@@ -552,12 +555,14 @@ class AgentSession:
         future = asyncio.get_running_loop().create_future()
         self._pending[ask_id] = future
         self._pending_allow_once[ask_id] = allow_once
+        self._pending_info[ask_id] = (title, offered)
         self._emit(PermissionAsk(ask_id, title, offered, False, None))
         try:
             chosen = await future
         finally:
             self._pending.pop(ask_id, None)
             self._pending_allow_once.pop(ask_id, None)
+            self._pending_info.pop(ask_id, None)
         if chosen is None:
             return RequestPermissionResponse(
                 outcome=DeniedOutcome(outcome="cancelled")
@@ -581,10 +586,11 @@ class AgentSession:
             except (OSError, UnicodeDecodeError) as error:
                 raise acp.RequestError.resource_not_found(str(target)) from error
         if line is not None or limit is not None:
-            lines = text.split("\n")
+            split = text.split("\n")
+            lines = [part + "\n" for part in split[:-1]] + [split[-1]]
             start = max((line or 1) - 1, 0)
             end = start + limit if limit is not None else None
-            text = "\n".join(lines[start:end])
+            text = "".join(lines[start:end])
         return ReadTextFileResponse(content=text)
 
 

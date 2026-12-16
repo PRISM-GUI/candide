@@ -1,4 +1,5 @@
 import asyncio
+import os
 import pathlib
 import sys
 import time
@@ -30,6 +31,16 @@ def wait_for(condition, seconds=10.0):
             return
         time.sleep(0.01)
     raise AssertionError("timed out")
+
+
+def _pid_gone(process):
+    try:
+        os.kill(process.pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 class Rig:
@@ -117,6 +128,13 @@ def test_noisy_stderr_does_not_hang_the_turn(rig):
     assert "echo: noisy" in rig.text()
 
 
+def test_stderr_lines_are_capped(rig):
+    rig.session.prompt("noisy")
+    rig.wait_for(TurnEnded)
+    assert rig.session._stderr
+    assert all(len(line) <= 500 for line in rig.session._stderr)
+
+
 def test_mcp_and_preamble_reach_the_agent(rig_with_mcp):
     rig_with_mcp.session.prompt("hello")
     rig_with_mcp.wait_for(TurnEnded)
@@ -176,6 +194,9 @@ def test_turning_auto_on_answers_a_pending_ask(make_rig):
     ask = rig.wait_for(PermissionAsk)
     assert not ask.auto
     rig.session.auto = True
+    rig.wait_for(PermissionAsk, count=2)
+    updated = [event for event in rig.events if isinstance(event, PermissionAsk)][1]
+    assert updated.id == ask.id and updated.auto is True and updated.chosen == "allow"
     rig.wait_for(TurnEnded)
     assert "chose: allow" in rig.text()
 
@@ -282,6 +303,25 @@ def test_stop_does_not_wait_for_a_slow_start(make_rig, monkeypatch):
     rig.session.stop()
     assert time.monotonic() - started < 6
     assert process.returncode is not None
+
+
+def test_stop_kills_an_agent_that_ignores_eof(make_rig, monkeypatch):
+    monkeypatch.setenv("FAKE_IGNORE_EOF", "1")
+    rig = make_rig()
+    rig.session.prompt("edit")
+    rig.wait_for(PermissionAsk)
+    process = rig.session._process
+    rig.session.stop()
+    wait_for(lambda: process.returncode is not None and _pid_gone(process), 10)
+
+
+def test_stop_does_not_attach_stderr_tail(rig):
+    rig.session.prompt("edit warn")
+    rig.wait_for(PermissionAsk)
+    wait_for(lambda: list(rig.session._stderr))
+    rig.session.stop()
+    ended = rig.wait_for(SessionEnded)
+    assert "agent warning" not in ended.message
 
 
 def test_agent_exit_mid_turn_ends_the_session(rig):
