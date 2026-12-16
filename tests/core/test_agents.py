@@ -51,7 +51,7 @@ def test_npm_agent_resolves_to_node_and_the_installed_bin(tmp_path, monkeypatch)
     assert len(resolved) == 2
     if os.name == "nt":
         assert resolved[0].lower().endswith("node.exe")
-        assert resolved[1].endswith(pathlib.Path("claude-agent-acp") / "dist" / "index.js")
+        assert resolved[1].endswith(str(pathlib.Path("claude-agent-acp") / "dist" / "index.js"))
     else:
         assert pathlib.Path(resolved[0]).name.startswith("node")
         assert resolved[1] == str(tools_dir() / "npm" / "node_modules" / ".bin" / "claude-agent-acp")
