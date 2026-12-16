@@ -1,6 +1,9 @@
+import itertools
 from dataclasses import dataclass
 from pathlib import Path
 
+# Candide's own folder rule, so .candide never shows as a change in the user's tree.
+from candide.core.core import _ignore_in_git
 from candide.plugins.git import Git
 
 
@@ -17,21 +20,11 @@ def create(root: Path, agent: str) -> AgentWorktree:
     if not git.available():
         raise ValueError(f"{root} is not a git repository")
     base = root / ".candide" / "worktrees"
-    number = 1
-    while True:
-        name = f"{agent}-{number}"
-        branch = f"agent/{name}"
-        path = base / name
-        code, _, _ = git._run(
-            ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"]
-        )
-        if not path.exists() and code != 0:
-            break
-        number += 1
+    name = _free_name(root, agent)
+    branch = f"agent/{name}"
+    path = base / name
     base.mkdir(parents=True, exist_ok=True)
-    ignore = base.parent / ".gitignore"
-    if not ignore.exists():
-        ignore.write_text("worktrees/\n")
+    _ignore_in_git(base.parent)
     code, out, err = git._run(
         ["git", "worktree", "add", "-b", branch, str(path), "HEAD"]
     )
@@ -40,25 +33,62 @@ def create(root: Path, agent: str) -> AgentWorktree:
     return AgentWorktree(name, path, branch)
 
 
+def _free_name(root: Path, agent: str) -> str:
+    root = Path(root).resolve()
+    git = Git(root)
+    base = root / ".candide" / "worktrees"
+    for number in itertools.count(1):
+        name = f"{agent}-{number}"
+        branch = f"agent/{name}"
+        path = base / name
+        code, _, _ = git._run(
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"]
+        )
+        if not path.exists() and code != 0:
+            return name
+    raise AssertionError("unreachable")
+
+
 def leftovers(root: Path) -> list[AgentWorktree]:
     root = Path(root).resolve()
-    code, out, _ = Git(root)._run(["git", "worktree", "list", "--porcelain"])
+    code, out, _ = Git(root)._run(
+        ["git", "worktree", "list", "--porcelain", "-z"]
+    )
     if code != 0:
         return []
     base = root / ".candide" / "worktrees"
     found = []
-    for block in out.strip().split("\n\n"):
-        path = branch = None
-        for line in block.splitlines():
-            if line.startswith("worktree "):
-                path = Path(line[len("worktree ") :]).resolve()
-            elif line.startswith("branch "):
-                branch = line[len("branch ") :].removeprefix("refs/heads/")
-        if path is None or branch is None or not branch.startswith("agent/"):
+    for record in _parse_worktrees(out):
+        value = record.get("worktree")
+        branch_ref = record.get("branch")
+        if not value or not branch_ref:
             continue
+        branch = branch_ref.removeprefix("refs/heads/")
+        if not branch.startswith("agent/"):
+            continue
+        path = Path(value).resolve()
         if path.is_relative_to(base):
             found.append(AgentWorktree(path.name, path, branch))
     return found
+
+
+def _parse_worktrees(porcelain: str) -> list[dict[str, str]]:
+    records: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    for field in porcelain.split("\0"):
+        if not field:
+            if current:
+                records.append(current)
+                current = {}
+            continue
+        key, _, value = field.partition(" ")
+        if key == "worktree" and current:
+            records.append(current)
+            current = {}
+        current[key] = value
+    if current:
+        records.append(current)
+    return records
 
 
 def changed_files(root: Path, wt: AgentWorktree) -> list[str]:
@@ -68,10 +98,10 @@ def changed_files(root: Path, wt: AgentWorktree) -> list[str]:
     code, base, _ = git_root._run(["git", "merge-base", "HEAD", wt.branch])
     if code == 0 and base.strip():
         code, out, _ = git_root._run(
-            ["git", "diff", "--name-only", base.strip(), wt.branch]
+            ["git", "diff", "--name-only", "-z", "--no-renames", base.strip(), wt.branch]
         )
         if code == 0:
-            paths.update(_lines(out))
+            paths.update(_paths(out))
     if wt.path.is_dir():
         paths.update(_uncommitted(Git(wt.path)))
     return sorted(paths)
@@ -80,6 +110,11 @@ def changed_files(root: Path, wt: AgentWorktree) -> list[str]:
 def merge(root: Path, wt: AgentWorktree, session: str) -> tuple[bool, str]:
     root = Path(root).resolve()
     git_root = Git(root)
+    blocked = _in_progress(git_root)
+    if blocked:
+        return False, f"the user's {blocked} is in progress"
+    if not wt.path.is_dir():
+        return False, "the worktree folder is missing; discard it"
     git_wt = Git(wt.path)
     overlap = sorted(set(changed_files(root, wt)) & _uncommitted(git_root))
     if overlap:
@@ -95,10 +130,11 @@ def merge(root: Path, wt: AgentWorktree, session: str) -> tuple[bool, str]:
     if code == 0:
         return True, _message(out, err)
     code, conflicts, _ = git_root._run(
-        ["git", "diff", "--name-only", "--diff-filter=U"]
+        ["git", "diff", "--name-only", "-z", "--no-renames", "--diff-filter=U"]
     )
-    git_root._run(["git", "merge", "--abort"])
-    names = _lines(conflicts) if code == 0 else []
+    if _has_ref(git_root, "MERGE_HEAD"):
+        git_root._run(["git", "merge", "--abort"])
+    names = _paths(conflicts) if code == 0 else []
     if names:
         return False, "conflict in: " + ", ".join(names)
     return False, _message(out, err) or "merge failed"
@@ -107,7 +143,7 @@ def merge(root: Path, wt: AgentWorktree, session: str) -> tuple[bool, str]:
 def discard(root: Path, wt: AgentWorktree) -> tuple[bool, str]:
     git = Git(Path(root).resolve())
     code, out, err = git._run(
-        ["git", "worktree", "remove", "--force", str(wt.path)]
+        ["git", "worktree", "remove", "--force", "--force", str(wt.path)]
     )
     if code != 0:
         return False, _message(out, err) or "git worktree remove failed"
@@ -117,21 +153,46 @@ def discard(root: Path, wt: AgentWorktree) -> tuple[bool, str]:
     return True, _message(out, err)
 
 
+def _in_progress(git: Git) -> str | None:
+    for ref, label in (
+        ("MERGE_HEAD", "merge"),
+        ("CHERRY_PICK_HEAD", "cherry-pick"),
+        ("REVERT_HEAD", "revert"),
+    ):
+        if _has_ref(git, ref):
+            return label
+    for name in ("rebase-merge", "rebase-apply"):
+        code, out, _ = git._run(["git", "rev-parse", "--git-path", name])
+        if code != 0 or not out.strip():
+            continue
+        path = Path(out.strip())
+        if not path.is_absolute():
+            path = git.root / path
+        if path.exists():
+            return "rebase"
+    return None
+
+
+def _has_ref(git: Git, ref: str) -> bool:
+    code, _, _ = git._run(["git", "rev-parse", "-q", "--verify", ref])
+    return code == 0
+
+
 def _uncommitted(git: Git) -> set[str]:
     paths: set[str] = set()
     for argv in (
-        ["git", "diff", "--name-only"],
-        ["git", "diff", "--cached", "--name-only"],
-        ["git", "ls-files", "--others", "--exclude-standard"],
+        ["git", "diff", "--name-only", "-z", "--no-renames"],
+        ["git", "diff", "--cached", "--name-only", "-z", "--no-renames"],
+        ["git", "ls-files", "--others", "--exclude-standard", "-z", "--full-name"],
     ):
         code, out, _ = git._run(argv)
         if code == 0:
-            paths.update(_lines(out))
+            paths.update(_paths(out))
     return paths
 
 
-def _lines(text: str) -> list[str]:
-    return [line.strip() for line in text.splitlines() if line.strip()]
+def _paths(text: str) -> list[str]:
+    return [path for path in text.split("\0") if path]
 
 
 def _message(out: str, err: str) -> str:

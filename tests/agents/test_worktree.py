@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -130,3 +131,130 @@ def test_not_a_repository_raises(tmp_path):
     with pytest.raises(ValueError):
         create(plain, "claude")
     assert not (plain / ".candide").exists()
+
+
+def test_merge_refuses_while_the_user_has_a_merge_in_progress(repo):
+    wt = create(repo, "claude")
+    (wt.path / "b.txt").write_text("agent\n")
+    _git(repo, "checkout", "-b", "side")
+    (repo / "a.txt").write_text("side\n")
+    _git(repo, "add", "a.txt")
+    _git(repo, "commit", "-m", "side change")
+    _git(repo, "checkout", "main")
+    (repo / "a.txt").write_text("main\n")
+    _git(repo, "add", "a.txt")
+    _git(repo, "commit", "-m", "main change")
+    merge_run = subprocess.run(
+        ["git", "merge", "side"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+    )
+    assert merge_run.returncode != 0
+    assert (repo / ".git" / "MERGE_HEAD").exists()
+
+    ok, message = merge(repo, wt, "session")
+
+    assert not ok and "merge" in message.lower()
+    assert (repo / ".git" / "MERGE_HEAD").exists()
+    assert "UU a.txt" in _git(repo, "status", "--porcelain").stdout
+    assert "agent: session" not in _git(repo, "log", "--format=%s", wt.branch).stdout
+
+
+def test_merge_refuses_a_worktree_whose_folder_is_missing(repo):
+    wt = create(repo, "claude")
+    shutil.rmtree(wt.path)
+
+    assert leftovers(repo) == [wt]
+    assert merge(repo, wt, "session") == (
+        False,
+        "the worktree folder is missing; discard it",
+    )
+
+
+def test_overlap_names_files_with_spaces_unicode_and_trailing_space(repo):
+    wt = create(repo, "claude")
+    name = "sp ace é.txt"
+    padded = "sp ace é.txt "
+    for path in (wt.path, repo):
+        (path / name).write_text("changed\n")
+        (path / padded).write_text("changed\n")
+
+    ok, message = merge(repo, wt, "session")
+
+    assert not ok
+    assert name in message and padded in message
+
+
+def test_worktree_under_a_subfolder_compares_repository_top_paths(tmp_path):
+    repo = _repo(tmp_path)
+    sub = repo / "sub"
+    sub.mkdir()
+    (sub / "keep.txt").write_text("keep\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "sub")
+    wt = create(sub, "claude")
+    (wt.path / "sub" / "new.txt").write_text("agent\n")
+    (sub / "new.txt").write_text("user\n")
+
+    ok, message = merge(sub, wt, "session")
+
+    assert not ok
+    assert "uncommitted changes in: sub/new.txt" in message
+    assert (sub / "new.txt").read_text() == "user\n"
+
+
+def test_candide_folder_gitignore_is_a_star_created_exclusively(repo):
+    create(repo, "claude")
+
+    assert (repo / ".candide" / ".gitignore").read_text() == "*\n"
+    (repo / ".candide" / ".gitignore").write_text("keep\n")
+    create(repo, "claude")
+    assert (repo / ".candide" / ".gitignore").read_text() == "keep\n"
+
+
+def test_discard_removes_a_locked_worktree(repo):
+    wt = create(repo, "claude")
+    _git(repo, "worktree", "lock", str(wt.path))
+
+    ok, message = discard(repo, wt)
+
+    assert ok, message
+    assert not wt.path.exists()
+    assert _git(repo, "branch", "--list", wt.branch).stdout.strip() == ""
+
+
+def test_create_skips_used_branches_and_folders(repo):
+    _git(repo, "branch", "agent/claude-1")
+    first = create(repo, "claude")
+    assert first.name == "claude-2"
+    (repo / ".candide" / "worktrees" / "claude-3").mkdir(parents=True)
+
+    second = create(repo, "claude")
+
+    assert second.name == "claude-4"
+
+
+def test_merge_refused_when_the_user_staged_the_same_file(repo):
+    wt = create(repo, "claude")
+    (wt.path / "a.txt").write_text("agent\n")
+    (repo / "a.txt").write_text("staged\n")
+    _git(repo, "add", "a.txt")
+
+    ok, message = merge(repo, wt, "session")
+
+    assert not ok and "a.txt" in message
+    assert (repo / "a.txt").read_text() == "staged\n"
+    assert _git(repo, "diff", "--cached", "--name-only").stdout.strip() == "a.txt"
+
+
+def test_merge_refused_when_the_user_has_the_same_untracked_file(repo):
+    wt = create(repo, "claude")
+    (wt.path / "new.txt").write_text("agent\n")
+    (repo / "new.txt").write_text("user\n")
+
+    ok, message = merge(repo, wt, "session")
+
+    assert not ok and "new.txt" in message
+    assert (repo / "new.txt").read_text() == "user\n"
