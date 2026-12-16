@@ -72,7 +72,11 @@ class FakeAgent:
     async def initialize(
         self, protocol_version, client_capabilities=None, client_info=None, **kwargs
     ):
+        if os.environ.get("FAKE_SLOW_INIT"):
+            await asyncio.sleep(float(os.environ["FAKE_SLOW_INIT"]))
         if os.environ.get("FAKE_FAIL_INIT") == "1":
+            sys.stderr.write("please log in\n")
+            sys.stderr.flush()
             raise RequestError(-32000, "please log in")
         no_http = os.environ.get("FAKE_NO_HTTP") == "1"
         return InitializeResponse(
@@ -102,11 +106,18 @@ class FakeAgent:
         text = _prompt_text(prompt)
         if "die" in text:
             os._exit(1)
+        if "noisy" in text:
+            sys.stderr.write("x" * (4 * 1024 * 1024) + "\n")
+            sys.stderr.flush()
+        if "fail" in text:
+            raise RequestError(-32000, "prompt failed")
         await self._chunk(session_id, f"echo: {text}\n")
         await self._chunk(session_id, f"mcp: {self._mcp_url()}\n")
         await self._chunk(session_id, f"system: {_system_prompt_text(self.system_prompt)}\n")
+        if text.startswith("read "):
+            await self._read_turn(session_id, text)
         if "edit" in text:
-            await self._edit_turn(session_id)
+            await self._edit_turn(session_id, "no-allow" in text)
         return PromptResponse(stop_reason="end_turn")
 
     async def cancel(self, session_id, **kwargs):
@@ -126,7 +137,22 @@ class FakeAgent:
             update=AgentMessageChunk(content=TextContentBlock(text=text)),
         )
 
-    async def _edit_turn(self, session_id):
+    async def _read_turn(self, session_id, text):
+        parts = text.split()
+        path = parts[1]
+        line = limit = None
+        if len(parts) >= 5 and parts[2] == "lines":
+            line = int(parts[3])
+            limit = int(parts[4])
+        try:
+            response = await self.conn.read_text_file(
+                session_id=session_id, path=path, line=line, limit=limit
+            )
+            await self._chunk(session_id, f"read ok: {response.content}\n")
+        except acp.RequestError as error:
+            await self._chunk(session_id, f"read error: {error}\n")
+
+    async def _edit_turn(self, session_id, no_allow=False):
         await self.conn.session_update(
             session_id=session_id,
             update=ToolCallStart(
@@ -141,15 +167,20 @@ class FakeAgent:
                 ],
             ),
         )
+        options = [
+            PermissionOption(option_id="allow", name="Allow once", kind="allow_once"),
+            PermissionOption(option_id="reject", name="Reject once", kind="reject_once"),
+        ]
+        if no_allow:
+            options = [
+                PermissionOption(option_id="reject", name="Reject once", kind="reject_once")
+            ]
         response = await self.conn.request_permission(
             session_id=session_id,
             tool_call=ToolCallUpdate(
                 tool_call_id="call-1", title="Edit a.txt", kind="edit"
             ),
-            options=[
-                PermissionOption(option_id="allow", name="Allow once", kind="allow_once"),
-                PermissionOption(option_id="reject", name="Reject once", kind="reject_once"),
-            ],
+            options=options,
         )
         outcome = response.outcome
         chosen = outcome.option_id if isinstance(outcome, AllowedOutcome) else "cancelled"

@@ -5,6 +5,7 @@ import contextlib
 import logging
 import os
 import threading
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -93,6 +94,7 @@ class AgentSession:
         self._process = None
         self._session_id: str | None = None
         self._pending: dict[int, asyncio.Future] = {}
+        self._pending_allow_once: dict[int, str | None] = {}
         self._asks = 0
         self._tool_calls: dict[str, dict[str, Any]] = {}
         self._preamble_sent = False
@@ -101,6 +103,8 @@ class AgentSession:
         self._turn_task: asyncio.Task | None = None
         self._main_task: asyncio.Task | None = None
         self._stop_future: asyncio.Future | None = None
+        self._stderr: deque[str] = deque(maxlen=20)
+        self._stderr_task: asyncio.Task | None = None
         self._stopping = False
         self._ended = False
 
@@ -111,6 +115,14 @@ class AgentSession:
     @auto.setter
     def auto(self, value: bool) -> None:
         self._auto = value
+        if not value:
+            return
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(self._auto_answer_pending)
+            except RuntimeError:
+                pass
 
     def start(self) -> None:
         if self._stopping or self._thread is not None:
@@ -135,6 +147,8 @@ class AgentSession:
             loop.run_forever()
         finally:
             loop.close()
+            self._loop = None
+            self._thread = None
 
     def _schedule_main(self) -> None:
         if self._stopping:
@@ -157,6 +171,7 @@ class AgentSession:
             ) as (conn, process):
                 self._conn = conn
                 self._process = process
+                self._stderr_task = asyncio.create_task(self._drain_stderr(process))
                 if self._stopping:
                     return
                 response = await conn.initialize(
@@ -184,12 +199,80 @@ class AgentSession:
         except asyncio.CancelledError:
             return
         except Exception as error:
+            await self._flush_stderr()
             self._end_session(_error_message(error))
         finally:
+            await self._flush_stderr()
+            task = self._stderr_task
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(BaseException):
+                    await task
+            self._stderr_task = None
             self._conn = None
             self._resolve_pending(None)
             self._set_ready()
             self._end_session("Session ended")
+
+    async def _drain_stderr(self, process) -> None:
+        stream = getattr(process, "stderr", None)
+        if stream is None:
+            return
+        pending = ""
+        try:
+            while True:
+                chunk = await stream.read(4096)
+                if not chunk:
+                    break
+                pending += chunk.decode("utf-8", "replace")
+                while "\n" in pending:
+                    line, pending = pending.split("\n", 1)
+                    self._remember_stderr(line.rstrip("\r"))
+            if pending:
+                self._remember_stderr(pending.rstrip("\r"))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
+    def _remember_stderr(self, line: str) -> None:
+        self._stderr.append(line)
+        _LOGGER.debug("agent stderr: %s", line)
+
+    async def _flush_stderr(self) -> None:
+        task = self._stderr_task
+        if task is None or task.done():
+            return
+        try:
+            await asyncio.wait_for(asyncio.shield(task), 1.0)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            pass
+
+    async def _process_exited(self, process) -> None:
+        if self._ended:
+            return
+        await self._flush_stderr()
+        self._end_session(f"Agent exited (code {process.returncode})")
+
+    async def _connection_lost(self, error: BaseException) -> None:
+        process = self._process
+        if process is not None:
+            try:
+                await asyncio.wait_for(asyncio.shield(process.wait()), 2.0)
+            except asyncio.TimeoutError:
+                pass
+            if self._ended:
+                return
+            if process.returncode is not None:
+                await self._process_exited(process)
+                return
+        self._end_session(_error_message(error))
+
+    def _with_stderr(self, message: str) -> str:
+        lines = [line for line in self._stderr if line.strip()]
+        if not lines:
+            return message
+        return f"{message}\n" + "\n".join(lines)
 
     def _mcp_servers(self, response) -> list[HttpMcpServer]:
         if not self._mcp:
@@ -230,7 +313,7 @@ class AgentSession:
                 {exit_task, stop_future}, return_when=asyncio.FIRST_COMPLETED
             )
             if exit_task in done and not self._stopping:
-                self._end_session(f"Agent exited (code {process.returncode})")
+                await self._process_exited(process)
         finally:
             exit_task.cancel()
             if not stop_future.done():
@@ -252,13 +335,25 @@ class AgentSession:
             return
         self._ended = True
         self._resolve_pending(None)
-        self._emit(SessionEnded(message))
+        self._emit(SessionEnded(self._with_stderr(message)))
 
     def _resolve_pending(self, option_id: str | None) -> None:
         pending, self._pending = self._pending, {}
+        self._pending_allow_once.clear()
         for future in pending.values():
             if not future.done():
                 future.set_result(option_id)
+
+    def _auto_answer_pending(self) -> None:
+        for ask_id, future in list(self._pending.items()):
+            allow = self._pending_allow_once.get(ask_id)
+            if allow is not None and not future.done():
+                future.set_result(allow)
+
+    def _clear_turn(self) -> None:
+        self._turn_task = None
+        with self._turn_lock:
+            self._turn_running = False
 
     def _start_turn(self, text: str, files: list[tuple[Path, str]]) -> None:
         if self._ended or self._stopping:
@@ -271,26 +366,34 @@ class AgentSession:
 
     async def _run_turn(self, text: str, files: list[tuple[Path, str]]) -> None:
         try:
-            if self._ready is not None:
-                await self._ready.wait()
-            if self._ended or self._session_id is None or self._conn is None:
-                return
-            blocks = [TextContentBlock(type="text", text=self._prompt_text(text))]
-            blocks.extend(self._file_blocks(files))
-            response = await self._conn.prompt(
-                session_id=self._session_id, prompt=blocks
-            )
-            if not self._ended:
-                self._emit(TurnEnded(response.stop_reason))
+            stop_reason = await self._do_turn(text, files)
         except asyncio.CancelledError:
+            self._clear_turn()
             raise
-        except Exception as error:
+        except acp.RequestError as error:
+            self._clear_turn()
             if not self._ended:
-                self._end_session(_error_message(error))
-        finally:
-            with self._turn_lock:
-                self._turn_running = False
-            self._turn_task = None
+                self._emit(Notice(_error_message(error)))
+                self._emit(TurnEnded("error"))
+            return
+        except Exception as error:
+            self._clear_turn()
+            if not self._ended:
+                await self._connection_lost(error)
+            return
+        self._clear_turn()
+        if stop_reason is not None and not self._ended:
+            self._emit(TurnEnded(stop_reason))
+
+    async def _do_turn(self, text: str, files: list[tuple[Path, str]]) -> str | None:
+        if self._ready is not None:
+            await self._ready.wait()
+        if self._ended or self._session_id is None or self._conn is None:
+            return None
+        blocks = [TextContentBlock(type="text", text=self._prompt_text(text))]
+        blocks.extend(self._file_blocks(files))
+        response = await self._conn.prompt(session_id=self._session_id, prompt=blocks)
+        return response.stop_reason
 
     def _prompt_text(self, text: str) -> str:
         if (
@@ -323,6 +426,8 @@ class AgentSession:
         if loop is None or loop.is_closed():
             raise RuntimeError("the agent session is not running")
         with self._turn_lock:
+            if self._ended or self._stopping:
+                raise RuntimeError("the agent session has ended")
             if self._turn_running:
                 raise RuntimeError("a turn is already running")
             self._turn_running = True
@@ -344,6 +449,7 @@ class AgentSession:
 
     def _answer_on_loop(self, ask_id: int, option_id: str | None) -> None:
         future = self._pending.pop(ask_id, None)
+        self._pending_allow_once.pop(ask_id, None)
         if future is not None and not future.done():
             future.set_result(option_id)
 
@@ -360,8 +466,11 @@ class AgentSession:
         asyncio.get_running_loop().create_task(self._cancel())
 
     async def _cancel(self) -> None:
+        if self._ended:
+            return
+        self._resolve_pending(None)
         conn, session_id = self._conn, self._session_id
-        if conn is None or session_id is None or self._ended:
+        if conn is None or session_id is None:
             return
         try:
             await conn.cancel(session_id=session_id)
@@ -372,11 +481,10 @@ class AgentSession:
         self._stopping = True
         loop = self._loop
         thread = self._thread
-        if (
-            loop is not None
-            and not loop.is_closed()
-            and threading.current_thread() is not thread
-        ):
+        if loop is not None and not loop.is_closed():
+            if threading.current_thread() is thread:
+                loop.create_task(self._internal_stop())
+                return
             try:
                 asyncio.run_coroutine_threadsafe(self._shutdown(), loop).result(10)
             except Exception:
@@ -385,12 +493,12 @@ class AgentSession:
                 loop.call_soon_threadsafe(loop.stop)
             except RuntimeError:
                 pass
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(5)
-        self._thread = None
-        self._loop = None
-        self._conn = None
-        self._process = None
+            if thread is not None:
+                thread.join(5)
+
+    async def _internal_stop(self) -> None:
+        await self._shutdown()
+        asyncio.get_running_loop().stop()
 
     async def _shutdown(self) -> None:
         self._stopping = True
@@ -405,21 +513,9 @@ class AgentSession:
                 await task
         main = self._main_task
         if main is not None and not main.done():
-            try:
-                await asyncio.wait_for(main, 8)
-            except asyncio.TimeoutError:
-                main.cancel()
-                with contextlib.suppress(BaseException):
-                    await main
-                process = self._process
-                if process is not None and process.returncode is None:
-                    with contextlib.suppress(Exception):
-                        process.kill()
-                        await process.wait()
-            except asyncio.CancelledError:
-                pass
-            except Exception:
-                pass
+            main.cancel()
+            with contextlib.suppress(BaseException):
+                await main
 
     def _on_update(self, update: object) -> None:
         if self._ended:
@@ -434,61 +530,69 @@ class AgentSession:
     async def _permission(
         self, tool_call: ToolCallUpdate, options: list[PermissionOption]
     ) -> RequestPermissionResponse:
+        if self._ended or self._stopping:
+            return RequestPermissionResponse(
+                outcome=DeniedOutcome(outcome="cancelled")
+            )
         ask_id = self._asks + 1
         self._asks = ask_id
         title = getattr(tool_call, "title", None) or "permission request"
         offered = tuple(
             (option.option_id, option.name, option.kind) for option in options
         )
-        if self._auto:
-            chosen = next(
-                (option.option_id for option in options if option.kind == "allow_once"),
-                None,
-            )
-            self._emit(PermissionAsk(ask_id, title, offered, True))
-            if chosen is None:
-                return RequestPermissionResponse(outcome=DeniedOutcome(outcome="cancelled"))
+        allow_once = next(
+            (option.option_id for option in options if option.kind == "allow_once"),
+            None,
+        )
+        if self._auto and allow_once is not None:
+            self._emit(PermissionAsk(ask_id, title, offered, True, allow_once))
             return RequestPermissionResponse(
-                outcome=AllowedOutcome(outcome="selected", option_id=chosen)
+                outcome=AllowedOutcome(outcome="selected", option_id=allow_once)
             )
         future = asyncio.get_running_loop().create_future()
         self._pending[ask_id] = future
-        self._emit(PermissionAsk(ask_id, title, offered, False))
+        self._pending_allow_once[ask_id] = allow_once
+        self._emit(PermissionAsk(ask_id, title, offered, False, None))
         try:
             chosen = await future
         finally:
             self._pending.pop(ask_id, None)
+            self._pending_allow_once.pop(ask_id, None)
         if chosen is None:
-            return RequestPermissionResponse(outcome=DeniedOutcome(outcome="cancelled"))
+            return RequestPermissionResponse(
+                outcome=DeniedOutcome(outcome="cancelled")
+            )
         return RequestPermissionResponse(
             outcome=AllowedOutcome(outcome="selected", option_id=chosen)
         )
 
     def _read_text(self, path: str, line: int | None, limit: int | None):
         target = Path(path)
+        if not target.is_absolute():
+            target = self._cwd / target
+        target = target.resolve()
+        if not target.is_relative_to(self._cwd.resolve()):
+            raise acp.RequestError.resource_not_found(str(path))
         text = self._read_file(target)
         if text is None:
             try:
-                text = target.read_text(encoding="utf-8")
+                with target.open("r", encoding="utf-8", newline="") as file:
+                    text = file.read()
             except (OSError, UnicodeDecodeError) as error:
                 raise acp.RequestError.resource_not_found(str(target)) from error
         if line is not None or limit is not None:
-            lines = text.splitlines(keepends=True)
+            lines = text.split("\n")
             start = max((line or 1) - 1, 0)
             end = start + limit if limit is not None else None
-            text = "".join(lines[start:end])
+            text = "\n".join(lines[start:end])
         return ReadTextFileResponse(content=text)
 
 
 def _content_text(content: object) -> str:
-    if isinstance(content, dict):
-        return content.get("text", "") or ""
-    return getattr(content, "text", "") or ""
+    return getattr(content, "text", None) or ""
 
 
 def _item_field(item: object, name: str, default=None):
-    if isinstance(item, dict):
-        return item.get(name, default)
     return getattr(item, name, default)
 
 

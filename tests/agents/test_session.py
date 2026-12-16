@@ -1,8 +1,10 @@
+import asyncio
 import pathlib
 import sys
 import time
 
 import pytest
+from acp.schema import DeniedOutcome, PermissionOption, ToolCallUpdate
 
 from candide.agents.events import (
     Diff,
@@ -31,7 +33,9 @@ def wait_for(condition, seconds=10.0):
 
 
 class Rig:
-    def __init__(self, root, *, system_prompt=False, auto=False, mcp=None, preamble=""):
+    def __init__(
+        self, root, *, system_prompt=False, auto=False, mcp=None, preamble="", on_event=None
+    ):
         self.root = root
         self.events = []
         spec = AgentSpec(
@@ -40,10 +44,16 @@ class Rig:
             command=(sys.executable, str(FAKE_AGENT)),
             system_prompt=system_prompt,
         )
+
+        def receive(event):
+            self.events.append(event)
+            if on_event is not None:
+                on_event(self.session, event)
+
         self.session = AgentSession(
             spec,
             root,
-            self.events.append,
+            receive,
             auto=auto,
             mcp=mcp,
             preamble=preamble,
@@ -101,6 +111,12 @@ def test_prompt_streams_the_reply_and_ends_the_turn(rig):
     assert "echo: hello" in rig.text()
 
 
+def test_noisy_stderr_does_not_hang_the_turn(rig):
+    rig.session.prompt("noisy")
+    rig.wait_for(TurnEnded)
+    assert "echo: noisy" in rig.text()
+
+
 def test_mcp_and_preamble_reach_the_agent(rig_with_mcp):
     rig_with_mcp.session.prompt("hello")
     rig_with_mcp.wait_for(TurnEnded)
@@ -138,9 +154,30 @@ def test_auto_answers_allow_once_and_still_reports(rig_auto):
     rig_auto.session.prompt("edit")
     ask = rig_auto.wait_for(PermissionAsk)
     assert ask.auto is True
+    assert ask.chosen == "allow"
     assert ("allow", "Allow once", "allow_once") in ask.options
     rig_auto.wait_for(TurnEnded)
     assert "chose: allow" in rig_auto.text()
+
+
+def test_auto_without_allow_once_falls_back_to_asking(make_rig):
+    rig = make_rig(auto=True)
+    rig.session.prompt("edit no-allow")
+    ask = rig.wait_for(PermissionAsk)
+    assert not ask.auto
+    rig.session.answer(ask.id, "reject")
+    rig.wait_for(TurnEnded)
+    assert "chose: reject" in rig.text()
+
+
+def test_turning_auto_on_answers_a_pending_ask(make_rig):
+    rig = make_rig()
+    rig.session.prompt("edit")
+    ask = rig.wait_for(PermissionAsk)
+    assert not ask.auto
+    rig.session.auto = True
+    rig.wait_for(TurnEnded)
+    assert "chose: allow" in rig.text()
 
 
 def test_tool_call_carries_its_diff(rig):
@@ -149,10 +186,108 @@ def test_tool_call_carries_its_diff(rig):
     assert call.kind == "edit" and call.diffs == (Diff("a.txt", "x", "y"),)
 
 
+def test_cancel_answers_pending_asks_and_ends_the_turn(rig):
+    rig.session.prompt("edit")
+    rig.wait_for(PermissionAsk)
+    rig.session.cancel()
+    rig.wait_for(TurnEnded)
+    assert "chose: cancelled" in rig.text()
+
+
+def test_turn_ended_handler_can_start_the_next_prompt(make_rig):
+    sent = []
+
+    def next_prompt(session, event):
+        if isinstance(event, TurnEnded) and not sent:
+            sent.append(event)
+            session.prompt("second")
+
+    rig = make_rig(on_event=next_prompt)
+    rig.session.prompt("first")
+    rig.wait_for(TurnEnded, count=2)
+    assert "echo: second" in rig.text()
+
+
+def test_prompt_error_is_a_failed_turn_not_a_dead_agent(rig):
+    rig.session.prompt("fail")
+    notice = rig.wait_for(Notice)
+    ended = rig.wait_for(TurnEnded)
+    assert "prompt failed" in notice.text
+    assert ended.stop_reason == "error"
+    rig.session.prompt("hello")
+    rig.wait_for(TurnEnded, count=2)
+    assert "echo: hello" in rig.text()
+
+
+def test_prompt_on_an_ended_session_raises(make_rig, monkeypatch):
+    monkeypatch.setenv("FAKE_FAIL_INIT", "1")
+    rig = make_rig()
+    rig.wait_for(SessionEnded)
+    with pytest.raises(RuntimeError):
+        rig.session.prompt("hello")
+
+
+def test_read_text_file_only_serves_files_inside_the_cwd(make_rig, tmp_path):
+    rig = make_rig()
+    rig.session.prompt("read /etc/hostname")
+    rig.wait_for(TurnEnded)
+    assert "read ok:" not in rig.text() and "read error:" in rig.text()
+    (tmp_path / "a.txt").write_text("one\ntwo\nthree\n")
+    rig.session.prompt("read a.txt lines 2 2")
+    rig.wait_for(TurnEnded, count=2)
+    assert "read ok: two\nthree\n" in rig.text()
+
+
+def test_read_text_file_counts_lines_on_newlines_only(make_rig, tmp_path):
+    (tmp_path / "a.txt").write_text("one\rtwo\nthree\n")
+    rig = make_rig()
+    rig.session.prompt("read a.txt lines 1 1")
+    rig.wait_for(TurnEnded)
+    assert "read ok: one\rtwo\n" in rig.text()
+
+
+def test_permission_after_session_ended_is_denied_at_once(rig):
+    rig.session.prompt("die")
+    rig.wait_for(SessionEnded)
+    tool_call = ToolCallUpdate(tool_call_id="late", title="Late")
+    options = [PermissionOption(option_id="allow", name="Allow", kind="allow_once")]
+    response = asyncio.run_coroutine_threadsafe(
+        rig.session._permission(tool_call, options), rig.session._loop
+    ).result(5)
+    assert isinstance(response.outcome, DeniedOutcome)
+    assert rig.session._pending == {}
+
+
+def test_stop_from_inside_on_event_shuts_down(make_rig):
+    processes = []
+
+    def react(session, event):
+        if isinstance(event, PermissionAsk):
+            processes.append(session._process)
+            session.stop()
+
+    rig = make_rig(on_event=react)
+    rig.session.prompt("edit")
+    ended = rig.wait_for(SessionEnded)
+    assert ended.message
+    wait_for(lambda: processes and processes[0].returncode is not None)
+
+
+def test_stop_does_not_wait_for_a_slow_start(make_rig, monkeypatch):
+    monkeypatch.setenv("FAKE_SLOW_INIT", "20")
+    rig = make_rig()
+    wait_for(lambda: rig.session._process is not None)
+    process = rig.session._process
+    started = time.monotonic()
+    rig.session.stop()
+    assert time.monotonic() - started < 6
+    assert process.returncode is not None
+
+
 def test_agent_exit_mid_turn_ends_the_session(rig):
     rig.session.prompt("die")
     ended = rig.wait_for(SessionEnded)
-    assert ended.message
+    assert "exit" in ended.message.lower()
     rig.session.answer(1, None)
 
 
@@ -160,15 +295,18 @@ def test_agent_error_on_initialize_shows_its_message(make_rig, monkeypatch):
     monkeypatch.setenv("FAKE_FAIL_INIT", "1")
     rig = make_rig()
     ended = rig.wait_for(SessionEnded)
-    assert "please log in" in ended.message
+    assert ended.message.count("please log in") >= 2
 
 
 def test_stop_denies_a_pending_ask_and_ends_the_process(rig):
     rig.session.prompt("edit")
     ask = rig.wait_for(PermissionAsk)
     assert not ask.auto
+    process = rig.session._process
     rig.session.stop()
     rig.session.stop()
     ended = rig.wait_for(SessionEnded)
     assert ended.message
+    wait_for(lambda: process.returncode is not None)
+    assert process.returncode is not None
     rig.session.answer(ask.id, None)

@@ -34,6 +34,7 @@ class PermissionAsk:
     title: str
     options: tuple[tuple[str, str, str], ...]
     auto: bool
+    chosen: str | None = None
 
 
 @dataclass(frozen=True)
