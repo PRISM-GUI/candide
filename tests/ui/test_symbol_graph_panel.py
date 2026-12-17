@@ -14,10 +14,13 @@ from candide.core.facts import Facts
 from candide.core.languages import Languages
 from candide.core.module_map import FolderView, Node
 from candide.core.symbol_graph import Answer, Related, SymbolNode
+from candide.core.diagram_check import ArrowCheck, Resolution
 from candide.core.location import Location, Position, Range
+from candide.core.mermaid import parse
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
 from candide.plugins import symbol_graph as symbol_graph_plugin
+from candide.plugins.diagrams import Shown
 from candide.plugins.symbol_graph import ChangedEntry, Changes, SymbolGraphPlugin
 from candide.ui.context_menus import editor_items
 from candide.ui.symbol_graph_panel import (
@@ -25,6 +28,7 @@ from candide.ui.symbol_graph_panel import (
     MoreSource,
     Plan,
     SymbolGraphPanel,
+    diagram_plan,
     module_plan,
     register_commands,
     symbol_plan,
@@ -112,13 +116,14 @@ class Spy:
 
 
 class Env:
-    def __init__(self, root, provider):
+    def __init__(self, root, provider, diagrams=None, diagram=None):
         workspace = Workspace(root)
         languages = Languages.load_builtin()
         documents = Documents(languages, workspace)
         self.core = Core(
             workspace, documents, CodeModel(documents), Facts(None), Panels(), Commands(), languages
         )
+        self.core.diagrams = diagrams
         self.core.code_model.add_provider("python", provider)
         self.plugin = SymbolGraphPlugin(self.core, None)
         self.provider = provider
@@ -126,7 +131,7 @@ class Env:
         self.said, self.opened, self.listed, self.revealed = [], [], [], []
         self.more = MoreSource()
         self.caret_at = at("a.py", 3, 4)
-        self.diagram = prism.Diagram()
+        self.diagram = diagram or prism.Diagram()
         self.spy = Spy(self.diagram)
         self.panel = SymbolGraphPanel(
             self.core,
@@ -164,7 +169,7 @@ def project(tmp_path):
     return tmp_path
 
 
-def make(project, per_line=None, **answers):
+def make(project, per_line=None, diagrams=None, **answers):
     symbols = [
         Symbol("f", "function", at("a.py", 0, 4)),
         Symbol("g", "function", at("a.py", 3, 4)),
@@ -173,7 +178,7 @@ def make(project, per_line=None, **answers):
     provider = Provider(symbols)
     provider.answers.update(answers)
     provider.answers.update(per_line or {})
-    return Env(project, provider)
+    return Env(project, provider, diagrams=diagrams)
 
 
 def test_show_draws_the_centre_with_its_callers_and_callees_linked(project):
@@ -1012,3 +1017,298 @@ def test_module_reads_run_on_their_own_thread_not_the_symbol_pool(project):
     finally:
         gate.set()
         panel.close()
+
+
+FLOW = """flowchart LR
+subgraph outer["Outer"]
+  subgraph inner["Inner"]
+    A["Alpha"]
+  end
+  B["Beta"]
+end
+C["Gamma"]
+A --> C
+A -.-> C
+click A "a.py#f"
+"""
+
+CLASSES = """classDiagram
+class Base
+class Derived
+Base <|-- Derived
+class Engine
+class Car
+Car *-- Engine
+class Pool
+class Thing
+Pool o-- Thing
+"""
+
+
+def shown_of(source, generation=1, path=None, index=0):
+    return Shown(parse(source), source, path, index, 1, generation)
+
+
+def found(kind="function", line=2, path="a.py"):
+    return Resolution("ok", at(path, line), kind=kind, name="f")
+
+
+def plan_of(source, boxes=None, arrows=None):
+    return diagram_plan(shown_of(source), boxes or {}, arrows or {})
+
+
+def card_of(plan, box_id):
+    return next(c for c in plan.cards if c.box_id == box_id)
+
+
+def test_diagram_plan_cards():
+    source = (
+        "flowchart LR\nA[Ok]\nB[Bad]\nC[Unk]\nD[Free]\nE[Wait]\nF[Cls]\n"
+        'click A "a.py#f"\nclick B "a.py#nope"\nclick C "b.py#g"\nclick F "a.py#K"\n'
+    )
+    boxes = {
+        "A": found(),
+        "B": Resolution("broken", reason="no such symbol"),
+        "C": Resolution("unknown", reason="server down"),
+        "D": Resolution("unanchored"),
+        "F": found("class"),
+    }
+    plan = plan_of(source, boxes)
+    assert (card_of(plan, "A").subtitle, card_of(plan, "A").family, card_of(plan, "A").emphasis) == (
+        "a.py:3",
+        "function",
+        "normal",
+    )
+    assert card_of(plan, "A").location == at("a.py", 2)
+    assert card_of(plan, "F").family == "class"
+    assert (card_of(plan, "B").subtitle, card_of(plan, "B").emphasis) == ("a.py#nope", "flagged")
+    assert card_of(plan, "B").tooltip == "a.py#nope\nno such symbol"
+    assert card_of(plan, "C").emphasis == "muted"
+    assert (card_of(plan, "D").family, card_of(plan, "D").emphasis) == ("external", "normal")
+    assert card_of(plan, "D").location is None
+    assert (card_of(plan, "E").subtitle, card_of(plan, "E").emphasis) == ("", "normal")
+
+
+def test_diagram_plan_file_anchor_and_members():
+    source = 'classDiagram\nclass K {\n  +run()\n}\nclick K "a.py"\n'
+    boxes = {"K": Resolution("ok", at("a.py", 0), kind="file")}
+    card = card_of(plan_of(source, boxes), "K")
+    assert (card.family, card.subtitle, card.lines) == ("file", "a.py", ("+run()",))
+    assert card.location == at("a.py", 0)
+
+
+def test_diagram_plan_links():
+    plan = plan_of(CLASSES)
+    links = {(l.from_, l.to): (l.style, l.head) for l in plan.links}
+    assert links[("Derived", "Base")] == ("solid", "triangle")
+    assert links[("Engine", "Car")] == ("solid", "diamond")
+    assert links[("Thing", "Pool")] == ("solid", "open_diamond")
+    flow = plan_of(FLOW)
+    assert [(l.style, l.head) for l in flow.links] == [("solid", "arrow"), ("dashed", "arrow")]
+    assert flow.direction == "left_to_right"
+
+
+def test_diagram_plan_link_states():
+    arrows = {("A", "C", 0): ArrowCheck("unconfirmed"), ("A", "C", 1): ArrowCheck("unknown", "x")}
+    first, second = plan_of(FLOW, arrows=arrows).links
+    assert (first.key, first.emphasis, first.label) == (("A", "C", 0), "flagged", "?")
+    assert (second.emphasis, second.label) == ("muted", "")
+    assert plan_of(FLOW, arrows={("A", "C", 0): ArrowCheck("confirmed")}).links[0].emphasis == "normal"
+
+
+class FakeDiagrams:
+    def __init__(self, shown=None, boxes=None, arrows=None):
+        self.shown, self._boxes, self._arrows = shown, boxes or {}, arrows or {}
+        self.observers, self.selected, self.shows = [], [], []
+
+    def current(self):
+        return self.shown
+
+    def boxes(self):
+        return self._boxes
+
+    def arrows(self):
+        return self._arrows
+
+    def observe(self, callback):
+        self.observers.append(callback)
+        return lambda: self.observers.remove(callback)
+
+    def select(self, kind, key):
+        self.selected.append((kind, key))
+
+    def show(self, source):
+        self.shows.append(("show", source))
+        self.arrive(shown_of(source, self.shown.generation + 1))
+        return {"status": "ok"}
+
+    def show_file(self, path, index=0):
+        self.shows.append(("show_file", path, index))
+        self.arrive(shown_of(self.shown.source, self.shown.generation + 1, path, index))
+        return {"status": "ok"}
+
+    def arrive(self, shown):
+        self.shown = shown
+        self.fire()
+
+    def fire(self):
+        for callback in list(self.observers):
+            callback()
+
+
+class Recorder:
+    """A diagram that records the drawing calls and hands out ids."""
+
+    def __init__(self):
+        self.calls, self.callbacks, self._next = [], {}, 0
+
+    def _id(self):
+        self._next += 1
+        return self._next
+
+    def on_click(self, callback):
+        self.callbacks["click"] = callback
+
+    def on_activate(self, callback):
+        self.callbacks["activate"] = callback
+
+    def on_link_click(self, callback):
+        self.callbacks["link"] = callback
+
+    def add_group(self, title, parent=0):
+        self.calls.append(("add_group", title, parent))
+        return self._id()
+
+    def add(self, **fields):
+        self.calls.append(("add", fields))
+        return self._id()
+
+    def connect(self, from_, to, label="", style="solid", head="arrow", emphasis="normal"):
+        self.calls.append(("connect", from_, to, label, style, head, emphasis))
+        return self._id()
+
+    def __getattr__(self, name):
+        return lambda *args, **more: self.calls.append((name, args, more))
+
+    def named(self, name):
+        return [c for c in self.calls if c[0] == name]
+
+
+def diagram_env(project, source=FLOW, boxes=None, arrows=None):
+    plugin = FakeDiagrams(shown_of(source), boxes, arrows)
+    recorder = Recorder()
+    env = make_env(project, plugin, recorder)
+    return env, plugin, recorder
+
+
+def make_env(project, plugin, recorder):
+    return Env(project, Provider([]), diagrams=plugin, diagram=recorder)
+
+
+def test_show_diagram_draws_groups_cards_and_links(project):
+    env, plugin, recorder = diagram_env(project)
+    env.panel.show_diagram()
+    assert recorder.named("add_group") == [("add_group", "Outer", 0), ("add_group", "Inner", 1)]
+    assert len(recorder.named("add")) == 3
+    connects = recorder.named("connect")
+    assert len(connects) == 2 and {(c[1], c[2]) for c in connects} == {(connects[0][1], connects[0][2])}
+    names = [c[0] for c in recorder.calls]
+    assert names.index("set_direction") < names.index("tidy")
+    assert ("set_direction", ("left_to_right",), {}) in recorder.calls
+    assert names.count("fit") == 1
+
+
+def test_clicks_select_by_mermaid_id(project):
+    env, plugin, recorder = diagram_env(project)
+    env.panel.show_diagram()
+    card_id = env.panel.diagram_card_id("A")
+    env.panel.clicked(card_id)
+    assert plugin.selected == [("box", "A")]
+    first_link = env.panel.diagram_link_ids()[0]
+    recorder.callbacks["link"](first_link)
+    assert plugin.selected[-1] == ("arrow", ("A", "C", 0))
+
+
+def test_double_click_opens_the_code(project):
+    env, plugin, recorder = diagram_env(
+        project, "flowchart LR\nA[a]\nF[f]\nU[u]\nclick A \"a.py#f\"\nclick F \"a.py\"\n",
+        boxes={
+            "A": found(line=2),
+            "F": Resolution("ok", at("a.py", 0), kind="file"),
+            "U": Resolution("unanchored"),
+        },
+    )
+    env.panel.show_diagram()
+    for box in ("A", "F", "U"):
+        env.panel.activated(env.panel.diagram_card_id(box))
+    assert env.opened == [at("a.py", 2), at("a.py", 0)]
+
+
+def test_results_redraw_without_refitting(project):
+    env, plugin, recorder = diagram_env(project)
+    env.panel.show_diagram()
+    queue = []
+    env.core.set_poster(queue.append)
+    plugin.fire()
+    plugin.fire()
+    assert len(queue) == 1
+    queue.pop()()
+    assert len(recorder.named("clear")) == 2
+    assert len(recorder.named("fit")) == 1
+
+
+def test_back_returns_to_the_symbol_graph_and_forward_reshows_the_diagram(project):
+    plugin = FakeDiagrams(shown_of(FLOW))
+    env = make(project, diagrams=plugin)
+    env.panel.show("a.py", 3, 4)
+    env.panel.show_diagram()
+    assert [kind for kind, _ in env.panel._history] == ["centre", "diagram"]
+    env.panel.back()
+    assert "g" in env.titles()
+    env.panel.forward()
+    assert plugin.shows == [("show", FLOW)]
+    assert [kind for kind, _ in env.panel._history] == ["centre", "diagram"]
+    assert env.panel._history[1][1].generation == 2
+
+
+def test_forward_reshows_a_file_diagram_with_its_path_and_index(project):
+    plugin = FakeDiagrams(shown_of(FLOW, 1, "docs/x.md", 2))
+    env = make(project, diagrams=plugin)
+    env.panel.show("a.py", 3, 4)
+    env.panel.show_diagram()
+    env.panel.back()
+    env.panel.forward()
+    assert plugin.shows == [("show_file", "docs/x.md", 2)]
+
+
+def test_a_new_diagram_from_outside_pushes_and_reveals(project):
+    env, plugin, recorder = diagram_env(project)
+    env.panel.show_diagram()
+    plugin.arrive(shown_of(FLOW, 2))
+    assert len(env.panel._history) == 2 and env.revealed
+    assert len(recorder.named("fit")) == 2
+
+
+def test_results_do_not_redraw_over_the_symbol_graph(project):
+    plugin = FakeDiagrams(shown_of(FLOW))
+    env = make(project, diagrams=plugin)
+    env.panel.show("a.py", 3, 4)
+    env.panel.show_diagram()
+    env.panel.back()
+    clears = env.spy.calls.count("clear")
+    plugin.fire()
+    assert env.spy.calls.count("clear") == clears
+
+
+def test_the_symbol_view_sets_the_direction_back(project):
+    env = make(project)
+    env.panel.show("a.py", 3, 4)
+    assert env.spy.calls.count("set_direction") >= 1
+
+
+def test_a_closed_panel_ignores_diagram_notifications(project):
+    env, plugin, recorder = diagram_env(project)
+    env.panel.close()
+    assert plugin.observers == []
+    plugin.arrive(shown_of(FLOW, 2))
+    assert recorder.named("clear") == []
