@@ -240,3 +240,35 @@ def test_timeout_reason_mentions_it():
 def test_unconfirmed_while_indexing_is_unknown_and_partial():
     r = check(arrow(), SRC, DST, FakeLsp(indexing=True))
     assert (r.status, r.partial) == ("unknown", True)
+
+
+@pytest.mark.parametrize("anchor", ["a.py#", "#", "a.py#::"])
+def test_empty_symbol_in_anchor_is_broken(anchor):
+    r = resolve(box(anchor), FakeLsp(symbols={"a.py": [sym("Field")]}))
+    assert (r.status, r.reason) == ("broken", "empty symbol in anchor")
+
+
+def test_empty_anchor_is_broken():
+    r = resolve(box(""), FakeLsp())
+    assert r.status == "broken" and "empty" in r.reason
+
+
+def test_the_targets_own_declaration_is_not_a_use():
+    field = sym("Field")
+    observe = sym("observe", "method", 3, container="Field", extent=(3, 5))
+    source = ok(field.location, (Location("a.py", field.extent),), name="Field")
+    target = ok(observe.location, (Location("a.py", observe.extent),), "method", "observe")
+    assert check(arrow(), source, target, FakeLsp(references=[observe.location])).status == "unconfirmed"
+
+
+def at(path, line, character):
+    return Location(path, rng(line, character, line, character + 1))
+
+
+def test_inside_bounds_start_counts_end_does_not():
+    source = ok(loc("s.py", 1), (Location("s.py", rng(2, 4, 6, 0)),))
+    lsp = lambda ref: FakeLsp(references=[ref])
+    assert check(arrow(), source, DST, lsp(at("s.py", 2, 4))).status == "confirmed"
+    assert check(arrow(), source, DST, lsp(at("s.py", 6, 0))).status == "unconfirmed"
+    assert check(arrow(), source, DST, lsp(at("s.py", 5, 99))).status == "confirmed"
+    assert check(arrow(), source, DST, lsp(at("other.py", 3, 0))).status == "unconfirmed"

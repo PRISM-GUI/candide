@@ -71,7 +71,7 @@ def _own_range(symbol: Symbol) -> Location:
 
 
 def _contains(r: Range, p: Position) -> bool:
-    return (r.start.line, r.start.character) <= (p.line, p.character) <= (r.end.line, r.end.character)
+    return (r.start.line, r.start.character) <= (p.line, p.character) < (r.end.line, r.end.character)
 
 
 def _inside(at: Location, ranges: tuple[Location, ...]) -> bool:
@@ -133,9 +133,13 @@ def _whole_file(path: str, lsp: Lsp) -> Resolution:
 
 
 def _resolve_anchor(anchor: str, lsp: Lsp) -> Resolution:
+    if not anchor.strip():
+        return Resolution("broken", reason="empty anchor")
     path, hash_, name = anchor.partition("#")
     if not hash_:
         return _whole_file(path, lsp)
+    if not _split_name(name):
+        return Resolution("broken", reason="empty symbol in anchor")
     return _in_file(path, name, lsp) if path else _in_workspace(name, lsp)
 
 
@@ -162,7 +166,8 @@ def _imports(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
 
 
 def _references(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
-    return any(_inside(r, source.ranges) for r in lsp.references(target.location))
+    uses = (r for r in lsp.references(target.location) if not _same_start(r, target.location))
+    return any(_inside(r, source.ranges) for r in uses)
 
 
 def _relation_holds(arrow: Arrow, source: Resolution, target: Resolution, lsp: Lsp) -> bool:
