@@ -1120,6 +1120,7 @@ class FakeDiagrams:
     def __init__(self, shown=None, boxes=None, arrows=None):
         self.shown, self._boxes, self._arrows = shown, boxes or {}, arrows or {}
         self.observers, self.selected, self.shows = [], [], []
+        self.fail = None
 
     def current(self):
         return self.shown
@@ -1136,14 +1137,22 @@ class FakeDiagrams:
 
     def select(self, kind, key):
         self.selected.append((kind, key))
+        self.fire()
+
+    def failure(self):
+        return {"status": "error", "errors": [{"line": 1, "message": self.fail}]}
 
     def show(self, source):
         self.shows.append(("show", source))
+        if self.fail:
+            return self.failure()
         self.arrive(shown_of(source, self.shown.generation + 1))
         return {"status": "ok"}
 
     def show_file(self, path, index=0):
         self.shows.append(("show_file", path, index))
+        if self.fail:
+            return self.failure()
         self.arrive(shown_of(self.shown.source, self.shown.generation + 1, path, index))
         return {"status": "ok"}
 
@@ -1249,6 +1258,7 @@ def test_results_redraw_without_refitting(project):
     env.panel.show_diagram()
     queue = []
     env.core.set_poster(queue.append)
+    plugin._boxes = {"A": found()}
     plugin.fire()
     plugin.fire()
     assert len(queue) == 1
@@ -1300,10 +1310,67 @@ def test_results_do_not_redraw_over_the_symbol_graph(project):
     assert env.spy.calls.count("clear") == clears
 
 
-def test_the_symbol_view_sets_the_direction_back(project):
-    env = make(project)
+def test_the_symbol_view_sets_the_direction_back_before_tidy(project):
+    plugin = FakeDiagrams(shown_of("flowchart TD\nA[a]\n"))
+    recorder = Recorder()
+    env = make_env(project, plugin, recorder)
+    env.panel.show_diagram()
+    assert ("set_direction", ("top_to_bottom",), {}) in recorder.calls
+    recorder.calls.clear()
+    env.panel._centre(SymbolNode("g", "function", at("a.py", 3, 4), True), push=True)
+    names = [c[0] for c in recorder.calls]
+    assert recorder.calls[names.index("set_direction")] == ("set_direction", ("left_to_right",), {})
+    assert names.index("set_direction") < names.index("tidy")
+
+
+def test_a_click_does_not_redraw_the_unchanged_diagram(project):
+    env, plugin, recorder = diagram_env(project)
+    env.panel.show_diagram()
+    env.panel.clicked(env.panel.diagram_card_id("A"))
+    assert plugin.selected == [("box", "A")]
+    assert len(recorder.named("clear")) == 1 and len(recorder.named("tidy")) == 1
+
+
+def two_diagrams(project):
+    plugin = FakeDiagrams(shown_of(FLOW))
+    env = make(project, diagrams=plugin)
     env.panel.show("a.py", 3, 4)
-    assert env.spy.calls.count("set_direction") >= 1
+    env.panel.show_diagram()
+    plugin.arrive(shown_of(FLOW, 2))
+    return env, plugin
+
+
+def test_a_replacement_arriving_after_the_user_moved_on_is_ignored(project):
+    env, plugin = two_diagrams(project)
+    queue = []
+    env.core.set_poster(queue.append)
+    env.panel.back()
+    env.panel.back()
+    while queue:
+        queue.pop(0)()
+    assert [e[1].generation for e in env.panel._history[1:]] == [1, 2]
+    assert env.panel._at == 0 and env.panel._node is not None
+
+
+def test_a_failed_reshow_keeps_the_previous_position(project):
+    plugin = FakeDiagrams(shown_of(FLOW))
+    env = make(project, diagrams=plugin)
+    env.panel.show("a.py", 3, 4)
+    env.panel.show_diagram()
+    env.panel.back()
+    plugin.fail = "no such block"
+    env.panel.forward()
+    assert env.panel._at == 0
+    assert env.said[-1] == "no such block"
+    plugin.fire()
+    assert env.panel._node is not None
+
+
+def test_showing_the_same_diagram_twice_adds_one_entry(project):
+    env, plugin, recorder = diagram_env(project)
+    env.panel.show_diagram()
+    env.panel.show_diagram()
+    assert len(env.panel._history) == 1
 
 
 def test_a_closed_panel_ignores_diagram_notifications(project):

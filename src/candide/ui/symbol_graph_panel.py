@@ -358,7 +358,8 @@ class SymbolGraphPanel:
         self._diagrams = getattr(core, "diagrams", None)
         self._diagram_generation = 0
         self._diagram_pending = False
-        self._replacing = False
+        self._replacing: int | None = None  # the history index a back/forward re-show is for
+        self._drawn: DiagramPlan | None = None
         self._diagram_cards: dict[int, DiagramCard] = {}
         self._card_ids: dict[str, int] = {}
         self._link_ids: list[int] = []
@@ -730,33 +731,44 @@ class SymbolGraphPanel:
         """A diagram nobody has seen yet takes the panel over; one shown again by back/forward
         replaces its history entry instead of adding one."""
         self._diagram_generation = shown.generation
-        if self._replacing and self._history:
+        replacing, self._replacing = self._replacing, None
+        if replacing is not None and replacing != self._at:
+            return  # the user moved on while the re-show was running
+        if replacing is not None:
             self._history[self._at] = ("diagram", shown)
-        else:
+        elif not self._holds(shown):
             self._push(("diagram", shown))
-        self._replacing = False
         self._reveal()
         self._draw_diagram(shown, fit=True)
 
-    def _reshow(self, shown: Shown) -> None:
-        self._replacing = True
+    def _holds(self, shown: Shown) -> bool:
+        if not self._history:
+            return False
+        kind, value = self._history[self._at]
+        return kind == "diagram" and value.generation == shown.generation
+
+    def _reshow(self, shown: Shown, previous: int) -> None:
+        self._replacing = self._at
         report = (
             self._diagrams.show_file(shown.path, shown.index)
             if shown.path is not None
             else self._diagrams.show(shown.source)
         )
         if report.get("status") != "ok":
-            self._replacing = False
+            self._replacing = None
+            self._at = previous
             errors = report.get("errors") or [{"message": "the diagram is not available"}]
             self._say(errors[0]["message"])
 
     def _draw_diagram(self, shown: Shown, fit: bool) -> None:
+        plan = diagram_plan(shown, self._diagrams.boxes(), self._diagrams.arrows())
+        if not fit and plan == self._drawn:
+            return  # a selection changed, not the drawing: redrawing would drop PRISM's own state
         self._epoch += 1
         self._locating += 1
         self._node = None
         self._hold(None)
         self._show_list(False)
-        plan = diagram_plan(shown, self._diagrams.boxes(), self._diagrams.arrows())
         self._paint_diagram(plan)
         if fit:
             self._diagram.fit()
@@ -771,6 +783,7 @@ class SymbolGraphPanel:
         self._link_ids = [self._add_link(link) for link in plan.links]
         self._link_keys = {i: link.key for i, link in zip(self._link_ids, plan.links)}
         self._diagram.tidy(pinned={})
+        self._drawn = plan
 
     def _add_groups(self, groups: tuple[Group, ...]) -> dict[str, int]:
         ids: dict[str, int] = {}
@@ -800,6 +813,7 @@ class SymbolGraphPanel:
         )
 
     def _forget_cards(self) -> None:
+        self._drawn = None
         self.plan = Plan()
         self._ids, self._targets = [], {}
         self._diagram_cards, self._card_ids = {}, {}
@@ -812,7 +826,7 @@ class SymbolGraphPanel:
     def _walk(self, index: int) -> None:
         if not 0 <= index < len(self._history):
             return
-        self._at = index
+        previous, self._at = self._at, index
         self._locating += 1
         kind, value = self._history[index]
         if kind == "centre":
@@ -820,7 +834,7 @@ class SymbolGraphPanel:
         elif kind == "folder":
             self._modules(value, push=False)
         elif kind == "diagram":
-            self._reshow(value)
+            self._reshow(value, previous)
         else:
             self._changes(value, push=False)
 
