@@ -239,12 +239,13 @@ class DiagramsPlugin:
         self._runs = 0
         self._stopped = False
         self._diagrams: dict[str, _State] = {}
-        self._focus: str | None = None
+        self._recent: list[str] = []  # keys, the one used last at the end
         # simplify: any edit clears every cached answer, as SymbolGraph.forget does; upgrade with per-file dependencies.
         self._epoch = 0
         self._box_cache: dict[tuple[str, bool], Resolution] = {}
         self._arrow_cache: dict[tuple, ArrowCheck] = {}
         self._observers: list[Callable[[str], None]] = []
+        self._shown_observers: list[Callable[[str], None]] = []
         # simplify: a run that ends partial is retried a few times on a timer; upgrade: the servers' progress events.
         self.retry_seconds = 3.0
         self.max_retries = 5
@@ -344,17 +345,24 @@ class DiagramsPlugin:
         state = self._diagrams.get(diagram)
         return state is None or state.finished >= state.shown.run
 
+    @property
+    def _focus(self) -> str | None:
+        return self._recent[-1] if self._recent else None
+
+    def _use(self, diagram: str) -> None:
+        """Under the lock: `diagram` is the one used last, so the one `check` and `selection` answer for."""
+        self._recent = [*(k for k in self._recent if k != diagram), diagram]
+
     def focus(self, diagram: str) -> None:
         with self._cond:
             if diagram in self._diagrams:
-                self._focus = diagram
+                self._use(diagram)
 
     def forget(self, diagram: str) -> None:
         """Drops the diagram: runs still going for it change nothing."""
         with self._cond:
             self._diagrams.pop(diagram, None)
-            if self._focus == diagram:
-                self._focus = next(reversed(self._diagrams), None)
+            self._recent = [k for k in self._recent if k != diagram]
 
     def select(self, kind: str, key: str | ArrowKey | None, diagram: str | None = None) -> None:
         diagram = self._focus if diagram is None else diagram
@@ -363,6 +371,7 @@ class DiagramsPlugin:
             if state is None:
                 return
             state.selection = (kind, tuple(key) if kind == "arrow" else key)
+            self._use(diagram)
         self._notify(diagram)
 
     def current(self, diagram: str | None = None) -> Shown | None:
@@ -390,6 +399,18 @@ class DiagramsPlugin:
 
         return unsubscribe
 
+    def observe_shown(self, callback: Callable[[str], None]) -> Callable[[], None]:
+        """`callback(key)` is called when a diagram was shown (by a command, not re-shown after a file change)."""
+        self._shown_observers.append(callback)
+        return lambda: self._shown_observers.remove(callback) if callback in self._shown_observers else None
+
+    def _notify_shown(self, diagram: str) -> None:
+        for callback in list(self._shown_observers):
+            try:
+                callback(diagram)
+            except Exception:
+                _log.exception("a diagram observer failed")
+
     def _notify(self, diagram: str) -> None:
         for callback in list(self._observers):
             try:
@@ -415,26 +436,30 @@ class DiagramsPlugin:
         except (OSError, UnicodeDecodeError) as error:
             raise LookupError(f"cannot read {key}: {error}") from error
 
-    def _show(self, source: str, diagram: str, path: str | None, index: int, first_line: int, focus: bool = True) -> dict:
+    def _show(self, source: str, diagram: str, path: str | None, index: int, first_line: int, reshow: bool = False) -> dict:
         parsed = parse(source, first_line)
         if parsed.errors:
             return _report("error", _errors(parsed))
-        if not self._install(parsed, source, diagram, path, index, first_line, focus):
+        if not self._install(parsed, source, diagram, path, index, first_line, reshow):
             return _failure("the diagrams plugin is stopped")
         return _report("ok", [], len(parsed.boxes), len(parsed.arrows))
 
-    def _install(self, parsed: Parsed, source: str, diagram: str, path: str | None, index: int, first_line: int, focus: bool) -> bool:
+    def _install(self, parsed: Parsed, source: str, diagram: str, path: str | None, index: int, first_line: int, reshow: bool) -> bool:
         with self._cond:
             if self._stopped:
                 return False
+            if reshow and diagram not in self._diagrams:
+                return True  # forgotten while its file was read: a re-show must not bring it back
             self._generations += 1
             shown = Shown(parsed, source, path, index, first_line, self._generations, diagram=diagram)
             state = self._diagrams.setdefault(diagram, _State())
             state.selection = _kept_selection(state.selection, parsed)
             self._start(state, shown)
-            if focus:
-                self._focus = diagram
+            if not reshow:
+                self._use(diagram)
         self._notify(diagram)
+        if not reshow:
+            self._notify_shown(diagram)
         return True
 
     def _start(self, state: _State, shown: Shown) -> None:
@@ -610,7 +635,7 @@ class DiagramsPlugin:
             return False
         if source == shown.source:
             return False
-        self._show(source, shown.diagram, shown.path, shown.index, first_line, focus=False)
+        self._show(source, shown.diagram, shown.path, shown.index, first_line, reshow=True)
         return True
 
     def _report_checks(self, state: _State | None) -> dict:

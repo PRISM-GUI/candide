@@ -196,6 +196,77 @@ def test_forget_drops_a_diagram_and_a_run_finishing_later_changes_nothing(tmp_pa
     plugin.stop()
 
 
+def test_selecting_in_a_diagram_focuses_it(tmp_path):
+    core, plugin = _two_diagram_plugin(tmp_path)
+    assert plugin.current().diagram == "agent:second"
+    plugin.select("box", "A", "agent:first")
+    assert plugin.current().diagram == "agent:first"
+    assert plugin.selection()["id"] == "A"
+    plugin.stop()
+
+
+def test_a_show_of_another_diagram_then_a_click_in_the_first_answers_for_the_first(tmp_path):
+    core, plugin = _two_diagram_plugin(tmp_path)
+    plugin.focus("agent:first")
+    plugin.show("flowchart LR\nX --> Y\n", name="second")
+    plugin.select("box", "A", "agent:first")
+    assert plugin.selection()["id"] == "A"
+    plugin.stop()
+
+
+def test_closing_the_focused_diagram_focuses_the_one_used_most_recently(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    for name in ("a", "b", "c"):
+        plugin.show(TWO_BOXES, name=name)
+    plugin.select("box", "A", "agent:a")
+    plugin.focus("agent:c")
+    plugin.forget("agent:c")
+    assert plugin.current().diagram == "agent:a"
+    plugin.forget("agent:a")
+    assert plugin.current().diagram == "agent:b"
+    plugin.stop()
+
+
+def test_a_reshow_never_brings_back_a_forgotten_diagram(tmp_path):
+    (tmp_path / "d.mmd").write_text("flowchart LR\nA --> B\n")
+    core, plugin = plugin_with(tmp_path)
+    plugin.show_file("d.mmd")
+    plugin.checks("d.mmd", 5)
+    told = []
+    plugin.observe(told.append)
+    read = plugin._read
+
+    def read_then_close(key, index):
+        found = read(key, index)
+        plugin.forget("d.mmd")
+        return found
+
+    plugin._read = read_then_close
+    (tmp_path / "d.mmd").write_text("flowchart LR\nA --> B\nB --> C\n")
+    for callback in list(core.workspace._observers):
+        callback({"d.mmd"})
+    plugin._executor.shutdown(wait=True)
+    assert plugin.current("d.mmd") is None
+    assert plugin.current() is None
+    assert "d.mmd" not in told
+    plugin.stop()
+
+
+def test_only_a_show_is_announced_as_shown_not_a_reshow_or_a_result(tmp_path):
+    (tmp_path / "d.mmd").write_text("flowchart LR\nA --> B\n")
+    core, plugin = plugin_with(tmp_path)
+    shown = []
+    plugin.observe_shown(shown.append)
+    plugin.show_file("d.mmd")
+    plugin.show(TWO_BOXES, name="n")
+    plugin.checks("agent:n", 5)
+    (tmp_path / "d.mmd").write_text("flowchart LR\nA --> B\nB --> C\n")
+    for callback in list(core.workspace._observers):
+        callback({"d.mmd"})
+    assert shown == ["d.mmd", "agent:n"]
+    plugin.stop()
+
+
 def test_observers_are_told_which_diagram_changed(tmp_path):
     core, plugin = plugin_with(tmp_path)
     told = set()
