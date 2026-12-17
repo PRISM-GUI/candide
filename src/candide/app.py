@@ -1181,7 +1181,8 @@ class _Window(prism.Model):
     def _show_and_report(self, plugin, path: str, index: int) -> None:
         report = plugin.show_file(path, index)
         if report["status"] == "error":
-            message = report["errors"][0]["message"]
+            error = report["errors"][0]
+            message = f"line {error['line']}: {error['message']}" if error["line"] else error["message"]
             self._post(lambda: setattr(self.status, "value", message))
 
     def _show_module_map_here(self) -> None:

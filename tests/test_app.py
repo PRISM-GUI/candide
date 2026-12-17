@@ -3620,5 +3620,6 @@ def test_a_broken_diagram_puts_its_first_error_in_the_status(tmp_path):
             window.open_file("bad.mmd")
             app.wait_until(lambda: window.status.value not in ("", "bad.mmd"), 10)
             assert window.status.value != "bad.mmd"
+            assert window.status.value.startswith("line ")
     finally:
         window.close()

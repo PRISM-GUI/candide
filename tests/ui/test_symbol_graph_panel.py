@@ -1,3 +1,4 @@
+import dataclasses
 import threading
 import time
 from concurrent.futures import Future
@@ -29,6 +30,7 @@ from candide.ui.symbol_graph_panel import (
     Plan,
     SymbolGraphPanel,
     diagram_plan,
+    diagram_summary,
     module_plan,
     register_commands,
     symbol_plan,
@@ -1086,7 +1088,7 @@ def test_diagram_plan_cards():
     assert card_of(plan, "C").emphasis == "muted"
     assert (card_of(plan, "D").family, card_of(plan, "D").emphasis) == ("external", "normal")
     assert card_of(plan, "D").location is None
-    assert (card_of(plan, "E").subtitle, card_of(plan, "E").emphasis) == ("", "normal")
+    assert (card_of(plan, "E").subtitle, card_of(plan, "E").emphasis) == ("", "muted")
 
 
 def test_diagram_plan_file_anchor_and_members():
@@ -1116,6 +1118,38 @@ def test_diagram_plan_link_states():
     assert plan_of(FLOW, arrows={("A", "C", 0): ArrowCheck("confirmed")}).links[0].emphasis == "normal"
 
 
+def test_an_unchecked_or_unanswered_arrow_is_not_drawn_like_a_confirmed_one():
+    unchecked = plan_of(FLOW, arrows={("A", "C", 0): ArrowCheck("unchecked", "dotted arrows are not checked")})
+    assert unchecked.links[0].emphasis == "muted"
+    assert plan_of(FLOW).links[0].emphasis == "muted"
+
+
+def test_an_ambiguous_boxs_tooltip_lists_the_other_candidates():
+    boxes = {"A": Resolution("ambiguous", at("a.py", 2), kind="function", others=(at("b.py", 6), at("c.py", 0)))}
+    card = card_of(plan_of("flowchart LR\nA[x]\nclick A \"#f\"\n", boxes), "A")
+    assert card.tooltip == "#f\nalso: b.py:7, c.py:1"
+
+
+REPORT = {"broken": [], "ambiguous": [], "unconfirmed": [], "unknown": [], "unanchored": [], "unchecked": []}
+
+
+def test_the_summary_counts_what_is_wrong_and_what_is_not_checked():
+    report = {**REPORT, "broken": [1, 2], "unconfirmed": [1], "unchecked": [1], "unanchored": [1, 2, 3]}
+    assert diagram_summary(report, 10, 10, partial=False) == (
+        "Diagram: 2 broken, 1 unconfirmed, 1 not checked, 3 not anchored"
+    )
+
+
+def test_the_summary_says_all_checked_only_when_nothing_is_left():
+    assert diagram_summary(REPORT, 5, 5, partial=False) == "Diagram: all checked"
+    assert diagram_summary(REPORT, 5, 5, partial=True) == "Diagram: nothing wrong so far; still indexing"
+    assert diagram_summary({**REPORT, "broken": [1]}, 5, 5, partial=True) == "Diagram: 1 broken; still indexing"
+
+
+def test_the_summary_counts_the_answers_while_checks_run():
+    assert diagram_summary(REPORT, 3, 7, partial=True) == "Diagram: checking… 3/7"
+
+
 class FakeDiagrams:
     def __init__(self, shown=None, boxes=None, arrows=None):
         self.shown, self._boxes, self._arrows = shown, boxes or {}, arrows or {}
@@ -1138,6 +1172,11 @@ class FakeDiagrams:
     def select(self, kind, key):
         self.selected.append((kind, key))
         self.fire()
+
+    def check(self, wait_seconds=0):
+        return {**REPORT, "partial": self.partial}
+
+    partial = False
 
     def failure(self):
         return {"status": "error", "errors": [{"line": 1, "message": self.fail}]}
@@ -1379,3 +1418,25 @@ def test_a_closed_panel_ignores_diagram_notifications(project):
     assert plugin.observers == []
     plugin.arrive(shown_of(FLOW, 2))
     assert recorder.named("clear") == []
+
+
+def test_drawing_a_diagram_says_how_the_checks_stand(project):
+    env, plugin, recorder = diagram_env(project)
+    env.panel.show_diagram()
+    assert env.said[-1] == "Diagram: checking… 0/5"
+    plugin._boxes = {b: Resolution("unanchored") for b in "ABC"}
+    plugin._arrows = {("A", "C", 0): ArrowCheck("confirmed"), ("A", "C", 1): ArrowCheck("confirmed")}
+    plugin.fire()
+    env.panel._diagrams_changed()
+    assert env.said[-1] == "Diagram: all checked"
+    plugin.partial = True
+    plugin.fire()
+    env.panel._diagrams_changed()
+    assert env.said[-1] == "Diagram: nothing wrong so far; still indexing"
+
+
+def test_a_recheck_of_the_diagram_on_show_pushes_no_history_entry(project):
+    env, plugin, recorder = diagram_env(project)
+    env.panel.show_diagram()
+    plugin.arrive(dataclasses.replace(plugin.shown, run=plugin.shown.run + 1))
+    assert len(env.panel._history) == 1

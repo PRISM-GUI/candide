@@ -206,8 +206,8 @@ def module_plan(view: FolderView) -> Plan:
     )
 
 
-CARD_EMPHASIS = {"broken": "flagged", "unknown": "muted"}
-LINK_EMPHASIS = {"unconfirmed": "flagged", "unknown": "muted"}
+CARD_EMPHASIS = {"broken": "flagged", "unknown": "muted", "": "muted"}
+LINK_EMPHASIS = {"unconfirmed": "flagged", "unknown": "muted", "unchecked": "muted", "": "muted"}
 DIAMOND_AT_SOURCE = ("owns", "has")  # `A *-- B` draws B to A, the diamond sits at the head
 RESOLVED = ("ok", "ambiguous")
 
@@ -232,7 +232,8 @@ def _card_location(found: Resolution | None) -> Location | None:
 
 def _diagram_card(box: Box, found: Resolution | None) -> DiagramCard:
     reason = found.reason if found is not None else ""
-    tooltip = "\n".join(part for part in (box.anchor, reason) if part)
+    also = ", ".join(where(o) for o in found.others) if found is not None else ""
+    tooltip = "\n".join(part for part in (box.anchor, reason, f"also: {also}" if also else "") if part)
     return DiagramCard(
         box.id,
         box.label,
@@ -270,6 +271,25 @@ def diagram_plan(
         tuple(_diagram_card(b, boxes.get(b.id)) for b in parsed.boxes),
         tuple(_diagram_link(a, arrows.get((a.source, a.target, a.n))) for a in parsed.arrows),
     )
+
+
+SUMMARY_PARTS = (
+    ("broken", "broken"),
+    ("ambiguous", "ambiguous"),
+    ("unconfirmed", "unconfirmed"),
+    ("unknown", "unknown"),
+    ("unchecked", "not checked"),
+    ("unanchored", "not anchored"),
+)
+
+
+def diagram_summary(report: dict, answered: int, total: int, partial: bool) -> str:
+    """One status line on the checks of the diagram on show, from diagram.check's report."""
+    if answered < total:
+        return f"Diagram: checking… {answered}/{total}"
+    parts = [f"{len(report[key])} {word}" for key, word in SUMMARY_PARTS if report[key]]
+    wrong = ", ".join(parts) or ("nothing wrong so far" if partial else "all checked")
+    return f"Diagram: {wrong}" + ("; still indexing" if partial else "")
 
 
 def register_family_colors() -> None:
@@ -760,8 +780,15 @@ class SymbolGraphPanel:
             errors = report.get("errors") or [{"message": "the diagram is not available"}]
             self._say(errors[0]["message"])
 
+    def _say_diagram(self, shown: Shown, boxes: dict, arrows: dict) -> None:
+        total = len(shown.parsed.boxes) + len(shown.parsed.arrows)
+        report = self._diagrams.check()
+        self._say(diagram_summary(report, len(boxes) + len(arrows), total, report["partial"]))
+
     def _draw_diagram(self, shown: Shown, fit: bool) -> None:
-        plan = diagram_plan(shown, self._diagrams.boxes(), self._diagrams.arrows())
+        boxes, arrows = self._diagrams.boxes(), self._diagrams.arrows()
+        self._say_diagram(shown, boxes, arrows)
+        plan = diagram_plan(shown, boxes, arrows)
         if not fit and plan == self._drawn:
             return  # a selection changed, not the drawing: redrawing would drop PRISM's own state
         self._epoch += 1
