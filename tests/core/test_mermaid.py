@@ -1,0 +1,170 @@
+from candide.core.mermaid import (
+    Block,
+    ParseError,
+    is_identifier,
+    mermaid_blocks,
+    parse,
+)
+
+
+def ids(parsed):
+    return [b.id for b in parsed.boxes]
+
+
+def box(parsed, id):
+    return next(b for b in parsed.boxes if b.id == id)
+
+
+def test_flowchart_shapes_and_direction():
+    p = parse("flowchart LR\n  A[Parse input] --> B(Check)\n  C{Ask} --> D((End))\n  D --> E\n")
+    assert p.kind == "flowchart"
+    assert p.direction == "left_to_right"
+    assert ids(p) == ["A", "B", "C", "D", "E"]
+    assert box(p, "A").label == "Parse input"
+    assert box(p, "B").label == "Check"
+    assert box(p, "D").label == "End"
+    assert box(p, "E").label == "E"
+    assert p.errors == ()
+
+
+def test_graph_td_is_top_to_bottom():
+    assert parse("graph TD\nA-->B\n").direction == "top_to_bottom"
+    assert parse("graph TB\nA-->B\n").direction == "top_to_bottom"
+    assert parse("graph BT\nA-->B\n").direction == "top_to_bottom"
+    assert parse("graph RL\nA-->B\n").direction == "left_to_right"
+
+
+def test_arrow_forms():
+    p = parse(
+        "flowchart LR\n"
+        "A --> B\nA -- calls --> B\nA -->|reads| B\nA -.-> B\nA ==> B\n"
+    )
+    assert p.errors == ()
+    assert [(a.source, a.target) for a in p.arrows] == [("A", "B")] * 5
+    assert [(a.kind, a.style, a.head, a.label, a.n) for a in p.arrows] == [
+        ("uses", "solid", "arrow", "", 0),
+        ("uses", "solid", "arrow", "calls", 1),
+        ("uses", "solid", "arrow", "reads", 2),
+        ("indirect", "dashed", "arrow", "", 3),
+        ("uses", "thick", "arrow", "", 4),
+    ]
+
+
+def test_reverse_pair_is_its_own_arrow():
+    p = parse("flowchart LR\nA --> B\nB --> A\n")
+    assert [(a.source, a.target, a.n) for a in p.arrows] == [("A", "B", 0), ("B", "A", 0)]
+
+
+def test_chain_makes_one_arrow_per_hop():
+    p = parse("flowchart LR\nA --> B --> C\n")
+    assert [(a.source, a.target) for a in p.arrows] == [("A", "B"), ("B", "C")]
+
+
+def test_subgraphs_nest():
+    p = parse(
+        "flowchart LR\n"
+        "subgraph core [Core]\n"
+        "  subgraph text\n"
+        "    A\n"
+        "  end\n"
+        "end\n"
+        "B\n"
+    )
+    assert p.errors == ()
+    assert [(g.id, g.title, g.parent) for g in p.groups] == [
+        ("core", "Core", None),
+        ("text", "text", "core"),
+    ]
+    assert box(p, "A").group == "text"
+    assert box(p, "B").group is None
+
+
+def test_click_sets_the_anchor():
+    p = parse(
+        'flowchart LR\nA --> B\nclick A "src/a.py#Field.observe"\nclick B href "x.py"\n'
+    )
+    assert p.errors == ()
+    assert box(p, "A").anchor == "src/a.py#Field.observe"
+    assert box(p, "B").anchor == "x.py"
+
+
+def test_class_diagram():
+    p = parse(
+        "classDiagram\n"
+        "  class Field {\n"
+        "    +value() T\n"
+        "    -subscribers_\n"
+        "  }\n"
+        "  Base <|-- Derived\n"
+        "  A *-- B\n"
+        "  A o-- C\n"
+        "  A --> D\n"
+        "  A ..> E\n"
+        "  Field : +set(v)\n"
+    )
+    assert p.errors == ()
+    assert p.kind == "class"
+    assert p.direction == "top_to_bottom"
+    field = box(p, "Field")
+    assert field.members == ("+value() T", "-subscribers_", "+set(v)")
+    assert field.is_class
+    assert [(a.source, a.target, a.kind, a.style, a.head) for a in p.arrows] == [
+        ("Derived", "Base", "extends", "solid", "triangle"),
+        ("A", "B", "owns", "solid", "diamond"),
+        ("A", "C", "has", "solid", "open_diamond"),
+        ("A", "D", "uses", "solid", "arrow"),
+        ("A", "E", "uses", "dashed", "arrow"),
+    ]
+
+
+def test_class_diagram_direction_line():
+    assert parse("classDiagram\ndirection LR\n").direction == "left_to_right"
+
+
+def test_comments_and_styling_are_ignored():
+    p = parse(
+        "flowchart LR\n%% note\nA --> B\nstyle A fill:#f9f\nclassDef x fill:#f00\n"
+        "class A x\nlinkStyle 0 stroke:red\nA:::x --> B\n"
+    )
+    assert p.errors == ()
+    assert ids(p) == ["A", "B"]
+
+
+def test_unknown_line_is_an_error_with_its_line():
+    p = parse("flowchart LR\nA --> B\nsequenceDiagram stuff\n", first_line=10)
+    assert len(p.errors) == 1
+    assert p.errors[0].line == 12
+    assert "sequenceDiagram stuff" in p.errors[0].message
+    assert p.errors == (ParseError(12, p.errors[0].message),)
+
+
+def test_unclosed_subgraph_and_stray_end():
+    unclosed = parse("flowchart LR\nA\nsubgraph s\nB\n")
+    assert [e.line for e in unclosed.errors] == [3]
+    stray = parse("flowchart LR\nA\nend\n")
+    assert [e.line for e in stray.errors] == [3]
+
+
+def test_unknown_header():
+    p = parse("sequenceDiagram\n")
+    assert [e.line for e in p.errors] == [1]
+    assert "flowchart" in p.errors[0].message and "classDiagram" in p.errors[0].message
+
+
+def test_mermaid_blocks():
+    md = (
+        "# Title\n\n```python\nx = 1\n```\n\n"
+        "```mermaid\nflowchart LR\nA --> B\n```\n"
+        "```mermaid\nflowchart LR\nC --> D\n```\n"
+    )
+    blocks = mermaid_blocks(md)
+    assert blocks == [
+        Block(8, "flowchart LR\nA --> B\n"),
+        Block(12, "flowchart LR\nC --> D\n"),
+    ]
+
+
+def test_is_identifier():
+    assert is_identifier("Field")
+    assert not is_identifier("Parse input")
+    assert not is_identifier("a.b")
