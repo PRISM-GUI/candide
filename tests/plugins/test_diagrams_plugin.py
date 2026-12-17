@@ -541,10 +541,12 @@ class FakeProvider:
 
 class FakeGraph:
     def __init__(self, provider):
-        self.provider, self.opened_paths = provider, []
+        self.provider, self.opened_paths, self.cannot_open = provider, [], set()
 
     @contextlib.contextmanager
     def opened(self, path, seconds):
+        if path in self.cannot_open:
+            raise Unavailable(f"no server for {path}")
         self.opened_paths.append(path)
         self.provider.ready = True
         yield
@@ -583,3 +585,118 @@ def test_workspace_symbols_with_a_running_server_and_no_file_just_asks(tmp_path)
     core, lsp = _lsp_with(tmp_path, FakeProvider(ready=True), files=("notes.txt",))
     assert [s.name for s in lsp.workspace_symbols("Base")] == ["Base"]
     assert core.symbol_graph.opened_paths == []
+
+
+def _two_servers(tmp_path):
+    for name in ("a.py", "b.cpp"):
+        (tmp_path / name).write_text("class Base: ...\n")
+    core = _core(tmp_path)
+    python, cpp = FakeProvider(ready=False), FakeProvider(ready=False)
+    core.code_model.add_provider(core.languages.for_path("a.py").name, python)
+    core.code_model.add_provider(core.languages.for_path("b.cpp").name, cpp)
+    core.symbol_graph = FakeGraph(python)
+    return core, CoreLsp(core)
+
+
+def test_one_server_that_cannot_start_does_not_make_every_lookup_unknown(tmp_path):
+    core, lsp = _two_servers(tmp_path)
+    core.symbol_graph.cannot_open = {"b.cpp"}
+    assert [s.name for s in lsp.workspace_symbols("Base")] == ["Base"]
+
+
+def test_every_server_failing_to_start_is_unavailable(tmp_path):
+    core, lsp = _two_servers(tmp_path)
+    core.symbol_graph.cannot_open = {"a.py", "b.cpp"}
+    with pytest.raises(Unavailable):
+        lsp.workspace_symbols("Base")
+
+
+def test_held_files_are_opened_once_for_all_the_lookups_of_a_run(tmp_path):
+    core, lsp = _two_servers(tmp_path)
+    with lsp.held():
+        for name in ("Base", "Child", "Other"):
+            lsp.workspace_symbols(name)
+    assert sorted(core.symbol_graph.opened_paths) == ["a.py", "b.cpp"]
+
+
+def test_a_run_with_no_name_lookup_opens_nothing(tmp_path):
+    core, lsp = _two_servers(tmp_path)
+    with lsp.held():
+        pass
+    assert core.symbol_graph.opened_paths == []
+
+
+class CountingLsp(FakeLsp):
+    holds = 0
+
+    @contextlib.contextmanager
+    def held(self):
+        type(self).holds += 1
+        yield
+
+
+def test_each_run_holds_once_however_many_boxes(tmp_path):
+    CountingLsp.holds = 0
+    core, plugin = plugin_with(tmp_path, CountingLsp())
+    plugin.show("classDiagram\nclass A\nclass B\nclass C\nA <|-- B\nB <|-- C\n")
+    plugin.check(wait_seconds=5)
+    assert CountingLsp.holds == 1
+    plugin.stop()
+
+
+def test_a_change_of_a_file_without_a_language_does_not_recheck(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    plugin.show(TWO_BOXES)
+    plugin.check(wait_seconds=5)
+    run = plugin.current().run
+    for callback in list(core.workspace._observers):
+        callback({"uv.lock", "build.log"})
+    assert plugin.current().run == run
+    plugin.stop()
+
+
+def _scanning_map(core):
+    watchers = []
+    core.module_map = SimpleNamespace(
+        partial=True, uses=lambda: [], observe=lambda cb: (watchers.append(cb), lambda: None)[1]
+    )
+    return watchers
+
+
+def test_a_partial_report_settles_when_the_module_map_finishes_its_scan(tmp_path):
+    core, plugin = _file_arrow_plugin(tmp_path)
+    plugin.retry_seconds = 3600
+    watchers = _scanning_map(core)
+    plugin.show(FILE_ARROW)
+    assert plugin.check(wait_seconds=5)["partial"] is True
+    core.module_map.partial = False
+    for callback in watchers:
+        callback()
+    report = plugin.check(wait_seconds=5)
+    assert report["partial"] is False
+    assert [(u["from"], u["to"]) for u in report["unconfirmed"]] == [("A", "B")]
+    plugin.stop()
+
+
+def test_a_run_that_ends_partial_because_a_server_indexes_is_retried(tmp_path):
+    lsp = FakeLsp({"a.py": []})
+    lsp.busy = True
+    core, plugin = plugin_with(tmp_path, lsp)
+    plugin.retry_seconds = 0.05
+    plugin.show('flowchart LR\nA --> A\nclick A "a.py#f"\n')
+    assert plugin.check(wait_seconds=5)["partial"] is True
+    lsp.busy = False
+    assert _wait_for(lambda: plugin.check()["partial"] is False)
+    assert [b["id"] for b in plugin.check()["broken"]] == ["A"]
+    plugin.stop()
+
+
+def test_retries_stop_after_a_few_attempts(tmp_path):
+    lsp = FakeLsp({"a.py": []})
+    lsp.busy = True
+    core, plugin = plugin_with(tmp_path, lsp)
+    plugin.retry_seconds = 0.01
+    plugin.show('flowchart LR\nA --> A\nclick A "a.py#f"\n')
+    time.sleep(1)
+    assert lsp.symbol_calls["a.py"] <= 1 + plugin.max_retries
+    plugin.stop()

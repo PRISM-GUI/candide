@@ -12,7 +12,7 @@ from candide.core.location import Location, Position, Range
 from candide.core.mermaid import Arrow, Box, is_identifier
 
 WHOLE_FILE = Range(Position(0, 0), Position(10**9, 0))
-_FAILURES = (Unavailable, TimeoutError, FutureTimeout)
+FAILURES = (Unavailable, TimeoutError, FutureTimeout)
 _RESOLVED = ("ok", "ambiguous")
 
 
@@ -93,7 +93,7 @@ def _definition_ranges(symbol: Symbol, lsp: Lsp) -> tuple[tuple[Location, ...], 
             if _same_start(s.location, d)
         )
         return found, False
-    except _FAILURES:
+    except FAILURES:
         return (), True
 
 
@@ -154,7 +154,7 @@ def resolve(box: Box, lsp: Lsp) -> Resolution:
         if box.is_class or is_identifier(box.label):
             return _in_workspace(box.label, lsp)
         return Resolution("unanchored")
-    except _FAILURES as e:
+    except FAILURES as e:
         return Resolution("unknown", reason=_failure_reason(e))
 
 
@@ -210,5 +210,5 @@ def check(arrow: Arrow, source: Resolution, target: Resolution, lsp: Lsp) -> Arr
         if source.partial or target.partial:
             return ArrowCheck("unknown", "a box's definitions could not all be looked up", partial=True)
         return ArrowCheck("unconfirmed")
-    except _FAILURES as e:
+    except FAILURES as e:
         return ArrowCheck("unknown", _failure_reason(e))

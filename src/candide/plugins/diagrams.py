@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from candide.core.code_model import HierarchyItem, Symbol, Unavailable
 from candide.core.core import Core
-from candide.core.diagram_check import ArrowCheck, Lsp, Resolution, check, resolve
+from candide.core.diagram_check import FAILURES, ArrowCheck, Lsp, Resolution, check, resolve
 from candide.core.location import Location
 from candide.core.mermaid import Box, Parsed, mermaid_blocks, parse
 from candide.plugins.symbol_graph import WAIT_SECONDS
@@ -61,6 +61,7 @@ class CoreLsp:
     def __init__(self, core: Core):
         self._core = core
         self._root = core.workspace.root.resolve()
+        self._local = threading.local()
 
     def _key(self, path: str) -> str:
         return workspace_key(self._root, path)
@@ -97,15 +98,50 @@ class CoreLsp:
         key = self._key(path)
         return self._ask(key, lambda: self._core.code_model.document_symbols_async(key))
 
+    @contextlib.contextmanager
+    def held(self):
+        """For the `with` block, name lookups keep a file of each language open (opened at the first
+        lookup, closed at the end): clangd would re-parse them on every open."""
+        stack = contextlib.ExitStack()
+        self._local.held = [stack, False]
+        try:
+            with stack:
+                yield
+        finally:
+            self._local.held = None
+
     def workspace_symbols(self, name: str) -> list[Symbol]:
+        with self._files_open():
+            return self._core.code_model.workspace_symbols_async(name).result(WAIT_SECONDS)
+
+    @contextlib.contextmanager
+    def _files_open(self):
+        held = getattr(self._local, "held", None)
+        if held is None:
+            with contextlib.ExitStack() as stack:
+                self._open_a_file_per_server(stack)
+                yield
+        else:
+            if not held[1]:
+                held[1] = True
+                self._open_a_file_per_server(held[0])
+            yield
+
+    def _open_a_file_per_server(self, stack: contextlib.ExitStack) -> None:
         files = self._first_file_of_each_server()
+        opened = [path for path in files if self._try_open(stack, path)]
+        if files and not opened and not self._any_server_ready():
+            raise Unavailable("no language server could start")
         if not files and not self._any_server_ready():
             raise Unavailable("no language server runs and the project has no file for one")
-        with contextlib.ExitStack() as stack:
-            for path in files:
-                stack.enter_context(self._opened(path))
-                self._core.code_model.document_symbols_async(self._key(path)).result(WAIT_SECONDS)
-            return self._core.code_model.workspace_symbols_async(name).result(WAIT_SECONDS)
+
+    def _try_open(self, stack: contextlib.ExitStack, path: str) -> bool:
+        try:
+            stack.enter_context(self._opened(path))
+            self._core.code_model.document_symbols_async(self._key(path)).result(WAIT_SECONDS)
+            return True
+        except FAILURES:
+            return False
 
     def _any_server_ready(self) -> bool:
         ready = (getattr(p, "wait_ready", None) for p in self._core.code_model.providers())
@@ -177,6 +213,12 @@ class DiagramsPlugin:
         self._box_cache: dict[tuple[str, bool], Resolution] = {}
         self._arrow_cache: dict[tuple, ArrowCheck] = {}
         self._observers: list[Callable[[], None]] = []
+        # simplify: a run that ends partial is retried a few times on a timer; upgrade: the servers' progress events.
+        self.retry_seconds = 3.0
+        self.max_retries = 5
+        self._retries = (0, 0)  # (generation, attempts so far)
+        self._timers: list[threading.Timer] = []
+        self._module_map_unsubscribe: Callable[[], None] | None = None
         self._unsubscribers = [
             core.workspace.observe(self._files_changed),
             core.documents.observe(self._document_event),
@@ -192,6 +234,10 @@ class DiagramsPlugin:
             self._stopped = True
         for unsubscribe in self._unsubscribers:
             unsubscribe()
+        if self._module_map_unsubscribe is not None:
+            self._module_map_unsubscribe()
+        for timer in self._timers:
+            timer.cancel()
         self._executor.shutdown(wait=False, cancel_futures=True)
 
     def show(self, source: str) -> dict:
@@ -333,7 +379,17 @@ class DiagramsPlugin:
         self._runs += 1
         shown = dataclasses.replace(shown, run=self._runs)
         self._current, self._boxes, self._arrows = shown, {}, {}
+        self._watch_module_map()
         self._executor.submit(self._run, shown)
+
+    def _watch_module_map(self) -> None:
+        module_map = self._core.module_map
+        if self._module_map_unsubscribe is None and hasattr(module_map, "observe"):
+            self._module_map_unsubscribe = module_map.observe(self._module_map_changed)
+
+    def _module_map_changed(self) -> None:
+        if not getattr(self._core.module_map, "partial", False) and self.check()["partial"]:
+            self._recheck()
 
     def _recheck(self) -> None:
         with self._cond:
@@ -355,13 +411,35 @@ class DiagramsPlugin:
     def _run(self, shown: Shown) -> None:
         self._notify()
         try:
-            resolved = self._resolve_boxes(shown)
-            self._check_arrows(shown, resolved)
+            with getattr(self._lsp, "held", contextlib.nullcontext)():
+                resolved = self._resolve_boxes(shown)
+                self._check_arrows(shown, resolved)
         except Exception as error:
             _log.exception("checking a diagram failed")
             self._record_failure(shown, error)
         finally:
             self._finish(shown.run)
+        self._retry_if_partial(shown)
+
+    def _retry_if_partial(self, shown: Shown) -> None:
+        with self._cond:
+            generation, attempts = self._retries
+            attempts = attempts if generation == shown.generation else 0
+            if not self._is_current(shown.run) or self._stopped or attempts >= self.max_retries:
+                return
+            if not self._report_checks(shown)["partial"]:
+                return
+            self._retries = (shown.generation, attempts + 1)
+            timer = threading.Timer(self.retry_seconds, self._retry, (shown.run,))
+            timer.daemon = True
+            self._timers = [t for t in self._timers if t.is_alive()] + [timer]
+            timer.start()
+
+    def _retry(self, run: int) -> None:
+        with self._cond:
+            if not self._is_current(run):
+                return
+        self._recheck()
 
     def _record_failure(self, shown: Shown, error: Exception) -> None:
         reason = f"checking failed: {error or type(error).__name__}"
@@ -446,8 +524,11 @@ class DiagramsPlugin:
     def _files_changed(self, paths: set[str]) -> None:
         self._forget_answers()
         shown = self.current()
-        if shown is not None and not self._reshown(shown, paths):
+        if shown is not None and not self._reshown(shown, paths) and any(self._has_language(p) for p in paths):
             self._recheck()
+
+    def _has_language(self, path: str) -> bool:
+        return self._core.languages.for_path(path) is not None
 
     def _reshown(self, shown: Shown, paths: set[str]) -> bool:
         """True when the diagram's own file changed and the diagram was shown again from it."""
