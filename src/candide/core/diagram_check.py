@@ -1,0 +1,190 @@
+"""Resolve a diagram box's code anchor and check an arrow against the code, behind a blocking `Lsp` facade."""
+
+from __future__ import annotations
+
+import re
+from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import dataclass
+from typing import Protocol
+
+from candide.core.code_model import HierarchyItem, Symbol, Unavailable
+from candide.core.location import Location, Position, Range
+from candide.core.mermaid import Arrow, Box, is_identifier
+
+WHOLE_FILE = Range(Position(0, 0), Position(10**9, 0))
+_FAILURES = (Unavailable, TimeoutError, FutureTimeout)
+_RESOLVED = ("ok", "ambiguous")
+
+
+class Lsp(Protocol):
+    """Blocking; each call may raise Unavailable or TimeoutError."""
+
+    def has_server(self, path: str) -> bool: ...
+    def indexing(self, path: str) -> bool: ...
+    def exists(self, path: str) -> bool: ...
+    def symbols(self, path: str) -> list[Symbol]: ...
+    def workspace_symbols(self, name: str) -> list[Symbol]: ...
+    def references(self, at: Location) -> list[Location]: ...
+    def supertypes(self, at: Location) -> list[HierarchyItem]: ...
+    def definition(self, at: Location) -> list[Location]: ...
+    def imports(self, path: str) -> set[str]: ...
+
+
+@dataclass(frozen=True)
+class Resolution:
+    status: str  # "ok" | "broken" | "ambiguous" | "unanchored" | "unknown"
+    location: Location | None = None  # the symbol's name, or line 0 of a file anchor
+    ranges: tuple[Location, ...] = ()  # where a use counts: extent(s), or the whole file
+    kind: str = ""  # the symbol kind, "file" for a file anchor
+    others: tuple[Location, ...] = ()  # the other candidates when ambiguous
+    reason: str = ""  # why unknown/broken
+    partial: bool = False
+    name: str = ""  # the symbol's name, "" for a file anchor
+
+
+@dataclass(frozen=True)
+class ArrowCheck:
+    status: str  # "confirmed" | "unconfirmed" | "unknown" | "unchecked"
+    reason: str = ""
+    partial: bool = False
+
+
+def _failure_reason(error: Exception) -> str:
+    message = str(error)
+    if isinstance(error, Unavailable):
+        return message
+    return f"language server timed out: {message}" if message else "language server timed out"
+
+
+def _matches(symbol: Symbol, parts: list[str]) -> bool:
+    if symbol.name != parts[-1]:
+        return False
+    return len(parts) == 1 or symbol.container == parts[-2]
+
+
+def _split_name(name: str) -> list[str]:
+    return [p for p in re.split(r"::|\.", name) if p]
+
+
+def _own_range(symbol: Symbol) -> Location:
+    return Location(symbol.location.path, symbol.extent or symbol.location.range)
+
+
+def _contains(r: Range, p: Position) -> bool:
+    return (r.start.line, r.start.character) <= (p.line, p.character) <= (r.end.line, r.end.character)
+
+
+def _inside(at: Location, ranges: tuple[Location, ...]) -> bool:
+    return any(at.path == r.path and _contains(r.range, at.range.start) for r in ranges)
+
+
+def _same_start(a: Location, b: Location) -> bool:
+    return a.path == b.path and a.range.start == b.range.start
+
+
+def _definition_ranges(symbol: Symbol, lsp: Lsp) -> tuple[Location, ...]:
+    try:
+        elsewhere = [d for d in lsp.definition(symbol.location) if not _same_start(d, symbol.location)]
+        return tuple(
+            _own_range(s)
+            for d in elsewhere
+            for s in lsp.symbols(d.path)
+            if _same_start(s.location, d)
+        )
+    except _FAILURES:
+        return ()
+
+
+def _found(candidates: list[Symbol], lsp: Lsp) -> Resolution:
+    first = candidates[0]
+    ranges = (_own_range(first), *_definition_ranges(first, lsp))
+    others = tuple(s.location for s in candidates[1:])
+    status = "ambiguous" if others else "ok"
+    return Resolution(status, first.location, ranges, first.kind, others, name=first.name)
+
+
+def _not_found(parts: list[str], where: str, indexing: bool) -> Resolution:
+    if indexing:
+        return Resolution("unknown", reason=f"{where} is still being indexed", partial=True)
+    return Resolution("broken", reason=f'no symbol "{"::".join(parts)}" in {where}')
+
+
+def _in_file(path: str, name: str, lsp: Lsp) -> Resolution:
+    if not lsp.exists(path):
+        return Resolution("broken", reason=f"{path} does not exist")
+    if not lsp.has_server(path):
+        return Resolution("unknown", reason=f"no language server for {path}")
+    parts = _split_name(name)
+    candidates = [s for s in lsp.symbols(path) if _matches(s, parts)]
+    return _found(candidates, lsp) if candidates else _not_found(parts, path, lsp.indexing(path))
+
+
+def _in_workspace(name: str, lsp: Lsp) -> Resolution:
+    parts = _split_name(name)
+    candidates = [s for s in lsp.workspace_symbols(parts[-1]) if _matches(s, parts)]
+    return _found(candidates, lsp) if candidates else _not_found(parts, "the workspace", lsp.indexing(""))
+
+
+def _whole_file(path: str, lsp: Lsp) -> Resolution:
+    if not lsp.exists(path):
+        return Resolution("broken", reason=f"{path} does not exist")
+    start = Location(path, Range(Position(0, 0), Position(0, 0)))
+    return Resolution("ok", start, (Location(path, WHOLE_FILE),), "file")
+
+
+def _resolve_anchor(anchor: str, lsp: Lsp) -> Resolution:
+    path, hash_, name = anchor.partition("#")
+    if not hash_:
+        return _whole_file(path, lsp)
+    return _in_file(path, name, lsp) if path else _in_workspace(name, lsp)
+
+
+def resolve(box: Box, lsp: Lsp) -> Resolution:
+    try:
+        if box.anchor is not None:
+            return _resolve_anchor(box.anchor, lsp)
+        if box.is_class or is_identifier(box.label):
+            return _in_workspace(box.label, lsp)
+        return Resolution("unanchored")
+    except _FAILURES as e:
+        return Resolution("unknown", reason=_failure_reason(e))
+
+
+def _extends(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
+    return any(
+        _same_start(item.location, target.location) or (target.name != "" and item.name == target.name)
+        for item in lsp.supertypes(source.location)
+    )
+
+
+def _imports(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
+    return target.location.path in lsp.imports(source.location.path)
+
+
+def _references(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
+    return any(_inside(r, source.ranges) for r in lsp.references(target.location))
+
+
+def _relation_holds(arrow: Arrow, source: Resolution, target: Resolution, lsp: Lsp) -> bool:
+    if arrow.kind == "extends":
+        return _extends(source, target, lsp)
+    if target.kind == "file":
+        return _imports(source, target, lsp)
+    return _references(source, target, lsp)
+
+
+def _still_indexing(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
+    return lsp.indexing(source.location.path) or lsp.indexing(target.location.path)
+
+
+def check(arrow: Arrow, source: Resolution, target: Resolution, lsp: Lsp) -> ArrowCheck:
+    if arrow.kind == "indirect" or source.status not in _RESOLVED or target.status not in _RESOLVED:
+        return ArrowCheck("unchecked")
+    try:
+        if _relation_holds(arrow, source, target, lsp):
+            return ArrowCheck("confirmed")
+        if _still_indexing(source, target, lsp):
+            return ArrowCheck("unknown", "a language server is still indexing", partial=True)
+        return ArrowCheck("unconfirmed")
+    except _FAILURES as e:
+        return ArrowCheck("unknown", _failure_reason(e))
