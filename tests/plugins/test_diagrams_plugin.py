@@ -353,17 +353,17 @@ def test_a_stale_job_stops_before_the_next_box(tmp_path):
         }
     )
     core, plugin = plugin_with(tmp_path, lsp)
-    replaced = []
+    replaced = threading.Event()
 
     def replace_after_the_first_box():
-        if plugin.boxes() and not replaced:
-            replaced.append(plugin.show('flowchart LR\nC --> C\nclick C "c.py#h"\n'))
+        if replaced.is_set() or not plugin.boxes():
+            return
+        replaced.set()
+        plugin.show('flowchart LR\nC --> C\nclick C "c.py#h"\n')
 
     plugin.observe(replace_after_the_first_box)
     plugin.show('flowchart LR\nA --> B\nclick A "a.py#f"\nclick B "b.py#g"\n')
-    deadline = threading.Event()
-    while not replaced:
-        deadline.wait(0.01)
+    assert replaced.wait(5)
     plugin.check(wait_seconds=5)
     plugin._executor.shutdown(wait=True)
     assert "b.py" not in lsp.symbol_calls
