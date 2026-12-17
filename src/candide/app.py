@@ -1135,8 +1135,8 @@ class _Window(prism.Model):
             plugin,
             post=self._post,
             open_tab=self._open_diagram_tab,
-            say=self._diagram_said,
             open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
+            new_document=self.new_document,
         )
         self.core.add_teardown(self._diagram_tabs.close)
 
@@ -1145,10 +1145,6 @@ class _Window(prism.Model):
             self.current_file.value = key
         else:
             self.open_files.push(key)
-
-    def _diagram_said(self, key: str, text: str) -> None:
-        if self.current_file.value == key:
-            self.status.value = text
 
     def _reveal_symbol_graph(self) -> None:
         self._reveal_panel("symbol_graph")

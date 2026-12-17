@@ -259,32 +259,36 @@ class DiagramTab:
 
 class DiagramTabs:
     """UI thread only, but `plugin` calls it from worker threads. One `DiagramTab` per open diagram tab;
-    `open_tab(key)` puts a tab in the dock and brings it forward, `say(key, text)` gets a tab's status line."""
+    `open_tab(key)` puts a tab in the dock and brings it forward. A tab's status line is a one-line
+    document made by `new_document(text)`, shown above its board."""
 
-    def __init__(self, plugin, *, post, open_tab, say, open_at, new_diagram=None):
+    def __init__(self, plugin, *, post, open_tab, open_at, new_document, new_diagram=None):
         self._plugin, self._post = plugin, post
-        self._open_tab, self._say, self._open_at = open_tab, say, open_at
+        self._open_tab, self._open_at, self._new_document = open_tab, open_at, new_document
         self._new_diagram = new_diagram or _prism_diagram
         self._tabs: dict[str, DiagramTab] = {}
+        self._statuses: dict[str, object] = {}
         self._pending: set[str] = set()
         self._closed = False
-        self._unsubscribe = plugin.observe(self._changed)
+        self._unsubscribes = [plugin.observe(self._changed), plugin.observe_shown(self._announced)]
 
     def close(self) -> None:
         self._closed = True
-        self._unsubscribe()
+        for unsubscribe in self._unsubscribes:
+            unsubscribe()
 
     def keys(self) -> set[str]:
         return set(self._tabs)
 
     def tab(self, key: str) -> DiagramTab:
         if key not in self._tabs:
+            status = self._statuses[key] = self._new_document("")
             self._tabs[key] = DiagramTab(
                 self._plugin,
                 diagram_of(key),
                 self._new_diagram(),
                 open_at=self._open_at,
-                say=lambda text: self._say(key, text),
+                say=status.set_text,
             )
         return self._tabs[key]
 
@@ -294,16 +298,15 @@ class DiagramTabs:
         self._open_tab(tab_key(diagram))
 
     def build(self, vb, key: str) -> None:
-        vb.diagram(self.tab(key).diagram)
+        tab = self.tab(key)
+        vb.vstack(lambda: (vb.text_view(self._statuses[key], rows=1), vb.diagram(tab.diagram)))
 
     def focused(self, key: str) -> None:
         self._plugin.focus(diagram_of(key))
-        tab = self._tabs.get(key)
-        if tab is not None and tab.summary:
-            self._say(key, tab.summary)
 
     def closed(self, key: str) -> None:
         if self._tabs.pop(key, None) is not None:
+            del self._statuses[key]
             self._plugin.forget(diagram_of(key))
 
     def _changed(self, diagram: str) -> None:  # worker thread
@@ -311,6 +314,14 @@ class DiagramTabs:
             return
         self._pending.add(diagram)
         self._post(lambda: self._arrived(diagram))
+
+    def _announced(self, diagram: str) -> None:  # worker thread
+        if not self._closed:
+            self._post(lambda: self._shown(diagram))
+
+    def _shown(self, diagram: str) -> None:
+        if not self._closed and self._plugin.current(diagram) is not None:
+            self.show(diagram)
 
     def _arrived(self, diagram: str) -> None:
         self._pending.discard(diagram)

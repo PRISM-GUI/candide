@@ -3694,6 +3694,28 @@ def test_making_a_diagram_tab_current_focuses_it_and_closing_it_forgets_it(tmp_p
         window.close()
 
 
+def test_the_agents_reshow_brings_its_tab_forward_and_a_click_elsewhere_moves_the_focus(tmp_path):
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            run = window.core.commands.run
+            run("diagram.show", source="flowchart LR\nA --> B\n", name="a")
+            _wait_for_tab(app, window, "diagram:agent:a")
+            run("diagram.show", source="flowchart LR\nX --> Y\n", name="b")
+            _wait_for_tab(app, window, "diagram:agent:b")
+            window.current_file.value = "diagram:agent:a"
+            app.wait_until(lambda: window.core.diagrams.current().diagram == "agent:a", 10)
+            run("diagram.show", source="flowchart LR\nX --> Z\n", name="b")
+            app.wait_until(lambda: window.current_file.value == "diagram:agent:b", 10)
+            window.current_file.value = "diagram:agent:a"
+            tab = window._diagram_tabs.tab("diagram:agent:a")
+            app.wait_until(lambda: "A" in tab._card_ids, 10)
+            tab.clicked(tab.card_id("A"))
+            assert run("diagram.selection")["id"] == "A"
+    finally:
+        window.close()
+
+
 def _caret_in_markdown(window, app, line):
     window.open_file("n.md")
     app.wait_until(lambda: window.current_path == "n.md", 5)

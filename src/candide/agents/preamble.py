@@ -23,7 +23,7 @@ HINTS = {
     "diagram": (
         "To show a design, draw it with diagram.show (Mermaid flowchart or classDiagram): it opens "
         "in an editor tab, shown again under the same name it redraws that tab, a new name opens "
-        'another. Link boxes to code with click Id "path#symbol".'
+        'another, so give yours a distinct name. Link boxes to code with click Id "path#symbol".'
     ),
     "graph": (
         "To find callers, callees or a module's dependencies, ask the graph.* tools before "

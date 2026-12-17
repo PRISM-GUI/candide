@@ -179,7 +179,7 @@ class FakePlugin:
     def __init__(self, **shown):
         self.shown = shown
         self._boxes, self._arrows = {}, {}
-        self.observers, self.selected, self.focused, self.forgotten = [], [], [], []
+        self.observers, self.shown_observers, self.selected, self.focused, self.forgotten = [], [], [], [], []
 
     def current(self, diagram=None):
         return self.shown.get(diagram)
@@ -206,6 +206,14 @@ class FakePlugin:
     def observe(self, callback):
         self.observers.append(callback)
         return lambda: self.observers.remove(callback)
+
+    def observe_shown(self, callback):
+        self.shown_observers.append(callback)
+        return lambda: self.shown_observers.remove(callback)
+
+    def announce(self, diagram):
+        for callback in list(self.shown_observers):
+            callback(diagram)
 
     def arrive(self, shown):
         self.shown[shown.diagram] = shown
@@ -339,20 +347,32 @@ def test_the_tab_says_how_the_checks_stand():
     assert env.said[-1] == "Diagram: nothing wrong so far; still indexing"
 
 
+class FakeDocument:
+    def __init__(self, text=""):
+        self.text = text
+
+    def set_text(self, text):
+        self.text = text
+
+
 class Tabs:
     """The registry over a fake plugin; posted calls run when the test says so."""
 
     def __init__(self):
         self.plugin = FakePlugin()
-        self.queue, self.opened, self.said = [], [], []
+        self.queue, self.opened, self.documents = [], [], []
         self.tabs = DiagramTabs(
             self.plugin,
             post=self.queue.append,
             open_tab=self.opened.append,
-            say=lambda key, text: self.said.append((key, text)),
             open_at=lambda location: None,
             new_diagram=Recorder,
+            new_document=self._new_document,
         )
+
+    def _new_document(self, text):
+        self.documents.append(FakeDocument(text))
+        return self.documents[-1]
 
     def run_posted(self):
         while self.queue:
@@ -366,10 +386,22 @@ def test_a_diagram_shown_by_the_plugin_opens_its_tab_once_and_draws_it():
     assert len(env.queue) == 1
     env.run_posted()
     assert env.opened == ["diagram:agent:x"]
-    assert env.said[-1][0] == "diagram:agent:x"
+    assert env.documents[-1].text == "Diagram: checking… 0/5"
     env.plugin.arrive(shown_of(FLOW, 2, diagram="agent:x"))
     env.run_posted()
     assert env.opened == ["diagram:agent:x"]
+
+
+def test_a_show_of_a_diagram_that_has_a_tab_brings_it_forward_and_a_result_does_not():
+    env = Tabs()
+    env.plugin.arrive(shown_of(FLOW, diagram="agent:x"))
+    env.run_posted()
+    env.plugin.arrive(shown_of(FLOW, 2, diagram="agent:x"))
+    env.run_posted()
+    assert env.opened == ["diagram:agent:x"]
+    env.plugin.announce("agent:x")
+    env.run_posted()
+    assert env.opened == ["diagram:agent:x", "diagram:agent:x"]
 
 
 def test_two_tabs_draw_on_their_own_diagram():
@@ -395,14 +427,20 @@ def test_closing_a_tab_forgets_its_diagram_and_late_results_draw_nothing():
     assert env.opened == ["diagram:agent:x"]
 
 
-def test_focusing_a_tab_focuses_its_diagram_and_says_its_status():
+def test_each_tab_has_its_own_status_line_document():
+    env = Tabs()
+    env.plugin.arrive(shown_of(FLOW, diagram="agent:x"))
+    env.plugin.arrive(shown_of("flowchart LR\nP --> Q\n", diagram="agent:y"))
+    env.run_posted()
+    assert [d.text for d in env.documents] == ["Diagram: checking… 0/5", "Diagram: checking… 0/3"]
+
+
+def test_focusing_a_tab_focuses_its_diagram():
     env = Tabs()
     env.plugin.arrive(shown_of(FLOW, diagram="agent:x"))
     env.run_posted()
-    env.said.clear()
     env.tabs.focused("diagram:agent:x")
     assert env.plugin.focused == ["agent:x"]
-    assert env.said == [("diagram:agent:x", "Diagram: checking… 0/5")]
 
 
 def test_a_closed_registry_ignores_the_plugin():
