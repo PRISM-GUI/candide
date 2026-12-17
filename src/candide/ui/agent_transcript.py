@@ -48,8 +48,7 @@ class Transcript:
             if event.stop_reason in ("error", "cancelled"):
                 self._blocks.append(f"*turn ended: {event.stop_reason}*")
         elif isinstance(event, Notice):
-            self._notices += 1
-            self._put(Card(f"notice-{self._notices}", event.text, ()))
+            self._put(Card(self._notice_key(event), event.text, ()))
         elif isinstance(event, SessionEnded):
             self._put(Card("session-ended", event.message, ()))
 
@@ -102,6 +101,12 @@ class Transcript:
                 f"{quote}\n\n</details>"
             )
             self._thought.clear()
+
+    def _notice_key(self, notice: Notice) -> str:
+        if notice.key:
+            return f"notice-{notice.key}"
+        self._notices += 1
+        return f"notice-{self._notices}"
 
     def _put(self, card: Card) -> None:
         index = self._index.get(card.key)

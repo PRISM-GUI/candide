@@ -50,3 +50,4 @@ class SessionEnded:
 @dataclass(frozen=True)
 class Notice:
     text: str
+    key: str = ""  # a later notice with the same key replaces this one in the transcript

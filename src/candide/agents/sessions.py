@@ -175,13 +175,15 @@ class Sessions:
         if not isinstance(command, AgentMissing) or not spec.npm:
             return command, None
         placeholder = self._register_installing(session_id, spec, place)
-        self._emit(session_id, Notice(f"Installing {spec.title}'s adapter…"))
+        self._emit(session_id, Notice(f"Installing {spec.title}'s adapter…", key="install"))
         try:
             with self._install_lock:
                 if isinstance(resolve_command(spec), AgentMissing):
                     self._installer(spec)
         except Exception as error:
+            self._emit(session_id, Notice(f"{spec.title}'s adapter did not install", key="install"))
             return AgentMissing(str(error)), placeholder
+        self._emit(session_id, Notice(f"{spec.title}'s adapter installed", key="install"))
         return resolve_command(spec), placeholder
 
     def _register_installing(self, session_id: int, spec: AgentSpec, place: str) -> Running:

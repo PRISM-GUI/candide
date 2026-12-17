@@ -797,6 +797,16 @@ def test_a_missing_adapter_is_installed_then_the_session_runs(window, monkeypatc
     assert state.calls == 1 and not running.ended
 
 
+def test_the_install_notice_is_replaced_once_the_adapter_is_installed(window, monkeypatch):
+    _state, install = _installable(monkeypatch)
+    rig = window["make"](agents=[NPM_SPEC], installer=install)
+    session_id = rig.sessions.open("fake", "folder", False)
+
+    install_notices = [e.text for sid, e in rig.events if isinstance(e, Notice) and e.key == "install"]
+    assert install_notices == ["Installing Fake's adapter…", "Fake's adapter installed"]
+    rig.sessions.stop(session_id)
+
+
 def test_a_failed_install_ends_the_session_with_its_message(window, monkeypatch):
     _installable(monkeypatch)
 
@@ -808,6 +818,8 @@ def test_a_failed_install_ends_the_session_with_its_message(window, monkeypatch)
 
     assert "npm is offline" in rig.wait_event(session_id, SessionEnded).message
     assert rig.sessions.get(session_id).ended
+    install_notices = [e.text for sid, e in rig.events if isinstance(e, Notice) and e.key == "install"]
+    assert install_notices[-1] == "Fake's adapter did not install"
 
 
 def test_two_sessions_never_install_at_once(window, monkeypatch):
