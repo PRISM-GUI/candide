@@ -10,8 +10,9 @@ HINTS = {
         "yourself: their results show in the user's Build panel."
     ),
     "diagram": (
-        'To show a design, draw it with diagram.show (Mermaid flowchart or classDiagram); '
-        'link boxes to code with click Id "path#symbol".'
+        "To show a design, draw it with diagram.show (Mermaid flowchart or classDiagram): it opens "
+        "in an editor tab, shown again under the same name it redraws that tab, a new name opens "
+        'another. Link boxes to code with click Id "path#symbol".'
     ),
     "graph": (
         "To find callers, callees or a module's dependencies, ask the graph.* tools before "
