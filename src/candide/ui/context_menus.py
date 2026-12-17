@@ -4,11 +4,11 @@ from candide.ui.git_window import DIFF
 
 
 def tab_items(name: str, documents: list[str]) -> list[str]:
-    """A file tab offers the file items; a diff tab only Close saved (its name is not a path); a
+    """A file tab offers the file items; a diff or diagram tab only Close saved (its name is not a path); a
     panel tab (Problems, Console...) none."""
     if name not in documents:
         return []
-    if name.startswith(DIFF):
+    if name.startswith((DIFF, "diagram:")):
         return ["Close saved"]
     return [
         "Close saved",

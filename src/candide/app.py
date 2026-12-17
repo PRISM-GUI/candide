@@ -62,6 +62,7 @@ from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.debug import NoDebugger
+from candide.plugins.diagrams import diagram_key
 from candide.plugins.meson import WRAPS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 from candide.ui.meson_panel import (
@@ -73,6 +74,7 @@ from candide.ui.meson_panel import (
     target_labels,
     target_menu,
 )
+from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.palette import PROMPT, command_query, label, runnable, summary
 from candide.ui.problems import problems_text
 from candide.ui.quick_open import moved, rank
@@ -156,6 +158,8 @@ def highlight_of(core: Core, path: str) -> str:
 
 
 def _tab_title(key: str, library: set[str]) -> str:
+    if is_diagram_key(key):
+        return diagram_title(key)
     if key not in library:
         return tab_title(key)
     path = pathlib.PurePath(key)
@@ -321,6 +325,8 @@ class _Window(prism.Model):
         )
         self._symbols: SymbolGraphPanel | None = None
         self._setup_symbol_graph()
+        self._diagram_tabs: DiagramTabs | None = None
+        self._setup_diagram_tabs()
         if "meson.model" in {
             info.name for info in core.commands.list()
         }:  # a Meson project
@@ -513,7 +519,7 @@ class _Window(prism.Model):
                     documents=self.open_files,
                     document=self._build_document,
                     title=lambda key: _tab_title(key, self._library),
-                    tooltip=lambda key: str(self.core.workspace.root / key),
+                    tooltip=self._tab_tooltip,
                     tab_menu=self._tab_menu,
                     on_tab_menu=self._tab_menu_chosen,
                     start=(_START, "Start", self._build_start),
@@ -1121,6 +1127,29 @@ class _Window(prism.Model):
             "symbol_graph", "Symbol graph", self._build_symbol_graph, area="bottom"
         )
 
+    def _setup_diagram_tabs(self) -> None:
+        plugin = self.core.diagrams
+        if plugin is None:
+            return
+        self._diagram_tabs = DiagramTabs(
+            plugin,
+            post=self._post,
+            open_tab=self._open_diagram_tab,
+            say=self._diagram_said,
+            open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
+        )
+        self.core.add_teardown(self._diagram_tabs.close)
+
+    def _open_diagram_tab(self, key: str) -> None:
+        if key in self.open_files.to_list():
+            self.current_file.value = key
+        else:
+            self.open_files.push(key)
+
+    def _diagram_said(self, key: str, text: str) -> None:
+        if self.current_file.value == key:
+            self.status.value = text
+
     def _reveal_symbol_graph(self) -> None:
         self._reveal_panel("symbol_graph")
 
@@ -1180,6 +1209,9 @@ class _Window(prism.Model):
 
     def _show_and_report(self, plugin, path: str, index: int) -> None:
         report = plugin.show_file(path, index)
+        if report["status"] == "ok":
+            diagram = diagram_key(self.core.workspace.root.resolve(), path, index)
+            self._post(lambda: self._diagram_tabs.show(diagram))
         if report["status"] == "error":
             error = report["errors"][0]
             message = f"line {error['line']}: {error['message']}" if error["line"] else error["message"]
@@ -2131,6 +2163,9 @@ class _Window(prism.Model):
         )
 
     def _build_document(self, vb, path: str) -> None:
+        if is_diagram_key(path):
+            self._diagram_tabs.build(vb, path)
+            return
         if path in self._git.diffs:
             vb.text_view(self._git.diffs[path])
             return
@@ -2319,6 +2354,9 @@ class _Window(prism.Model):
     def _tab_title(self, key: str) -> str:
         return _tab_title(key, self._library)
 
+    def _tab_tooltip(self, key: str) -> str:
+        return key if is_diagram_key(key) else str(self.core.workspace.root / key)
+
     def _is_library(self, path: str) -> bool:
         return is_library(self.core.workspace.root, path)
 
@@ -2446,6 +2484,8 @@ class _Window(prism.Model):
         self._path = path if path in self._documents else None  # a diff tab is no file
         self._refresh_status()
         self._refresh_problems()
+        if is_diagram_key(path) and self._diagram_tabs is not None:
+            self._diagram_tabs.focused(path)
 
     def _tab_removed(self, _index: int) -> None:
         names = set(self.open_files.to_list())
@@ -2453,6 +2493,7 @@ class _Window(prism.Model):
         for key in [key for key in diffs if key not in names]:
             del diffs[key]
         names -= diffs.keys()
+        names = self._without_diagram_tabs(names)
         for key in self._library - names:
             self._library.discard(key)
             del self._documents[key]
@@ -2470,6 +2511,13 @@ class _Window(prism.Model):
                     self.status, "value", f"{path} has unsaved edits; buffer kept"
                 )
             )
+
+    def _without_diagram_tabs(self, names: set[str]) -> set[str]:
+        """Forgets the diagrams of the tabs just closed; what is left are the file tabs."""
+        if self._diagram_tabs is not None:
+            for key in self._diagram_tabs.keys() - names:
+                self._diagram_tabs.closed(key)
+        return {key for key in names if not is_diagram_key(key)}
 
     def _edited(self, path: str) -> None:
         self._lsp.forget()

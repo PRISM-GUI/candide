@@ -3607,19 +3607,89 @@ def _core_with_diagrams(root):
     return core
 
 
-def test_opening_an_mmd_file_shows_its_diagram(tmp_path):
+def _tabs(window):
+    return window.open_files.to_list()
+
+
+def _wait_for_tab(app, window, key):
+    app.wait_until(lambda: key in _tabs(window), 10)
+
+
+def test_opening_an_mmd_file_opens_its_file_tab_and_its_diagram_tab(tmp_path):
     (tmp_path / "d.mmd").write_text("flowchart LR\nA[A] --> B[B]\n", encoding="utf-8")
     window = build_window(_core_with_diagrams(tmp_path))
     try:
         with prism.headless(window, timeout=10) as app:
             window.open_file("d.mmd")
-            app.wait_until(lambda: window.core.diagrams.current() is not None, 10)
-            assert window.core.diagrams.current().path == "d.mmd"
-            app.wait_until(
-                lambda: window._symbols._history
-                and window._symbols._history[-1][0] == "diagram",
-                10,
-            )
+            _wait_for_tab(app, window, "diagram:d.mmd")
+            assert "d.mmd" in _tabs(window)
+            assert window.core.diagrams.current("d.mmd").path == "d.mmd"
+            assert window._tab_title("diagram:d.mmd") == "◇ d.mmd"
+            app.wait_until(lambda: window.current_file.value == "diagram:d.mmd", 10)
+    finally:
+        window.close()
+
+
+def test_a_second_diagram_opens_a_second_tab_and_the_first_stays(tmp_path):
+    (tmp_path / "d.mmd").write_text("flowchart LR\nA[A] --> B[B]\n", encoding="utf-8")
+    (tmp_path / "e.mmd").write_text("flowchart LR\nX[X] --> Y[Y]\n", encoding="utf-8")
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("d.mmd")
+            window.open_file("e.mmd")
+            _wait_for_tab(app, window, "diagram:e.mmd")
+            assert "diagram:d.mmd" in _tabs(window)
+            assert window.core.diagrams.current("d.mmd") is not None
+    finally:
+        window.close()
+
+
+def test_a_diagram_an_agent_shows_opens_an_agent_diagram_tab(tmp_path):
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.commands.run("diagram.show", source="flowchart LR\nA --> B\n")
+            _wait_for_tab(app, window, "diagram:agent:diagram")
+            assert window._tab_title("diagram:agent:diagram") == "◇ agent diagram"
+            window.core.commands.run("diagram.show", source="flowchart LR\nA --> B\n", name="auth")
+            _wait_for_tab(app, window, "diagram:agent:auth")
+            window.core.commands.run("diagram.show", source="flowchart LR\nA --> C\n", name="auth")
+            app.wait_until(lambda: window.core.diagrams.current("agent:auth").source.endswith("C\n"), 10)
+            assert _tabs(window).count("diagram:agent:auth") == 1
+    finally:
+        window.close()
+
+
+def test_a_click_in_a_diagram_tab_is_the_selection_the_agent_reads(tmp_path):
+    (tmp_path / "d.mmd").write_text("flowchart LR\nA[A] --> B[B]\n", encoding="utf-8")
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("d.mmd")
+            _wait_for_tab(app, window, "diagram:d.mmd")
+            tab = window._diagram_tabs.tab("diagram:d.mmd")
+            app.wait_until(lambda: "A" in tab._card_ids, 10)
+            tab.clicked(tab.card_id("A"))
+            assert window.core.commands.run("diagram.selection")["id"] == "A"
+    finally:
+        window.close()
+
+
+def test_making_a_diagram_tab_current_focuses_it_and_closing_it_forgets_it(tmp_path):
+    (tmp_path / "d.mmd").write_text("flowchart LR\nA[A] --> B[B]\n", encoding="utf-8")
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("d.mmd")
+            _wait_for_tab(app, window, "diagram:d.mmd")
+            window.core.commands.run("diagram.show", source="flowchart LR\nP --> Q\n")
+            _wait_for_tab(app, window, "diagram:agent:diagram")
+            window.current_file.value = "diagram:d.mmd"
+            app.wait_until(lambda: window.core.diagrams.current().diagram == "d.mmd", 10)
+            window.open_files.erase(_tabs(window).index("diagram:d.mmd"))
+            app.wait_until(lambda: window.core.diagrams.current("d.mmd") is None, 10)
+            assert window.core.diagrams.current("agent:diagram") is not None
     finally:
         window.close()
 

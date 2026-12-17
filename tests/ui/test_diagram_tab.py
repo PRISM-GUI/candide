@@ -1,0 +1,411 @@
+"""A diagram tab: the plan drawn from a diagram's checks, its status line, and the tabs' registry."""
+
+import dataclasses
+
+import pytest
+
+prism = pytest.importorskip("prism")
+
+from candide.core.diagram_check import ArrowCheck, Resolution
+from candide.core.location import Location, Position, Range
+from candide.core.mermaid import parse
+from candide.plugins.diagrams import Shown
+from candide.ui.diagram_tab import (
+    DiagramTab,
+    DiagramTabs,
+    diagram_plan,
+    diagram_summary,
+    diagram_title,
+    is_diagram_key,
+)
+
+FLOW = """flowchart LR
+subgraph outer["Outer"]
+  subgraph inner["Inner"]
+    A["Alpha"]
+  end
+  B["Beta"]
+end
+C["Gamma"]
+A --> C
+A -.-> C
+click A "a.py#f"
+"""
+
+CLASSES = """classDiagram
+class Base
+class Derived
+Base <|-- Derived
+class Engine
+class Car
+Car *-- Engine
+class Pool
+class Thing
+Pool o-- Thing
+"""
+
+KEY = "d.mmd"
+
+
+def at(path, line, character=0):
+    return Location(path, Range(Position(line, character), Position(line, character + 1)))
+
+
+def shown_of(source, generation=1, path=None, index=0, diagram=KEY):
+    return Shown(parse(source), source, path, index, 1, generation, diagram=diagram)
+
+
+def found(kind="function", line=2, path="a.py"):
+    return Resolution("ok", at(path, line), kind=kind, name="f")
+
+
+def plan_of(source, boxes=None, arrows=None):
+    return diagram_plan(shown_of(source), boxes or {}, arrows or {})
+
+
+def card_of(plan, box_id):
+    return next(c for c in plan.cards if c.box_id == box_id)
+
+
+def test_diagram_plan_cards():
+    source = (
+        "flowchart LR\nA[Ok]\nB[Bad]\nC[Unk]\nD[Free]\nE[Wait]\nF[Cls]\n"
+        'click A "a.py#f"\nclick B "a.py#nope"\nclick C "b.py#g"\nclick F "a.py#K"\n'
+    )
+    boxes = {
+        "A": found(),
+        "B": Resolution("broken", reason="no such symbol"),
+        "C": Resolution("unknown", reason="server down"),
+        "D": Resolution("unanchored"),
+        "F": found("class"),
+    }
+    plan = plan_of(source, boxes)
+    assert (card_of(plan, "A").subtitle, card_of(plan, "A").family, card_of(plan, "A").emphasis) == (
+        "a.py:3",
+        "function",
+        "normal",
+    )
+    assert card_of(plan, "A").location == at("a.py", 2)
+    assert card_of(plan, "F").family == "class"
+    assert (card_of(plan, "B").subtitle, card_of(plan, "B").emphasis) == ("a.py#nope", "flagged")
+    assert card_of(plan, "B").tooltip == "a.py#nope\nno such symbol"
+    assert card_of(plan, "C").emphasis == "muted"
+    assert (card_of(plan, "D").family, card_of(plan, "D").emphasis) == ("external", "normal")
+    assert card_of(plan, "D").location is None
+    assert (card_of(plan, "E").subtitle, card_of(plan, "E").emphasis) == ("", "muted")
+
+
+def test_diagram_plan_file_anchor_and_members():
+    source = 'classDiagram\nclass K {\n  +run()\n}\nclick K "a.py"\n'
+    boxes = {"K": Resolution("ok", at("a.py", 0), kind="file")}
+    card = card_of(plan_of(source, boxes), "K")
+    assert (card.family, card.subtitle, card.lines) == ("file", "a.py", ("+run()",))
+    assert card.location == at("a.py", 0)
+
+
+def test_diagram_plan_links():
+    plan = plan_of(CLASSES)
+    links = {(l.from_, l.to): (l.style, l.head) for l in plan.links}
+    assert links[("Derived", "Base")] == ("solid", "triangle")
+    assert links[("Engine", "Car")] == ("solid", "diamond")
+    assert links[("Thing", "Pool")] == ("solid", "open_diamond")
+    flow = plan_of(FLOW)
+    assert [(l.style, l.head) for l in flow.links] == [("solid", "arrow"), ("dashed", "arrow")]
+    assert flow.direction == "left_to_right"
+
+
+def test_diagram_plan_link_states():
+    arrows = {("A", "C", 0): ArrowCheck("unconfirmed"), ("A", "C", 1): ArrowCheck("unknown", "x")}
+    first, second = plan_of(FLOW, arrows=arrows).links
+    assert (first.key, first.emphasis, first.label) == (("A", "C", 0), "flagged", "?")
+    assert (second.emphasis, second.label) == ("muted", "")
+    assert plan_of(FLOW, arrows={("A", "C", 0): ArrowCheck("confirmed")}).links[0].emphasis == "normal"
+
+
+def test_an_unchecked_or_unanswered_arrow_is_not_drawn_like_a_confirmed_one():
+    unchecked = plan_of(FLOW, arrows={("A", "C", 0): ArrowCheck("unchecked", "dotted arrows are not checked")})
+    assert unchecked.links[0].emphasis == "muted"
+    assert plan_of(FLOW).links[0].emphasis == "muted"
+
+
+def test_an_ambiguous_boxs_tooltip_lists_the_other_candidates():
+    boxes = {"A": Resolution("ambiguous", at("a.py", 2), kind="function", others=(at("b.py", 6), at("c.py", 0)))}
+    card = card_of(plan_of("flowchart LR\nA[x]\nclick A \"#f\"\n", boxes), "A")
+    assert card.tooltip == "#f\nalso: b.py:7, c.py:1"
+
+
+REPORT = {"broken": [], "ambiguous": [], "unconfirmed": [], "unknown": [], "unanchored": [], "unchecked": []}
+
+
+def test_the_summary_counts_what_is_wrong_and_what_is_not_checked():
+    report = {**REPORT, "broken": [1, 2], "unconfirmed": [1], "unchecked": [1], "unanchored": [1, 2, 3]}
+    assert diagram_summary(report, 10, 10, partial=False) == (
+        "Diagram: 2 broken, 1 unconfirmed, 1 not checked, 3 not anchored"
+    )
+
+
+def test_the_summary_says_all_checked_only_when_nothing_is_left():
+    assert diagram_summary(REPORT, 5, 5, partial=False) == "Diagram: all checked"
+    assert diagram_summary(REPORT, 5, 5, partial=True) == "Diagram: nothing wrong so far; still indexing"
+    assert diagram_summary({**REPORT, "broken": [1]}, 5, 5, partial=True) == "Diagram: 1 broken; still indexing"
+
+
+def test_the_summary_counts_the_answers_while_checks_run():
+    assert diagram_summary(REPORT, 3, 7, partial=True) == "Diagram: checking… 3/7"
+
+
+@pytest.mark.parametrize(
+    "key, title",
+    [
+        ("diagram:docs/d.mmd", "◇ d.mmd"),
+        ("diagram:docs/n.md#2", "◇ n.md #2"),
+        ("diagram:agent:auth flow", "◇ auth flow"),
+        ("diagram:agent:diagram", "◇ agent diagram"),
+    ],
+)
+def test_titles(key, title):
+    assert diagram_title(key) == title
+
+
+def test_only_prefixed_keys_are_diagram_keys():
+    assert is_diagram_key("diagram:d.mmd") and not is_diagram_key("d.mmd") and not is_diagram_key("diff:d.mmd")
+
+
+class FakePlugin:
+    """The plugin's surface a tab uses, for one or more diagrams."""
+
+    partial = False
+
+    def __init__(self, **shown):
+        self.shown = shown
+        self._boxes, self._arrows = {}, {}
+        self.observers, self.selected, self.focused, self.forgotten = [], [], [], []
+
+    def current(self, diagram=None):
+        return self.shown.get(diagram)
+
+    def boxes(self, diagram=None):
+        return self._boxes
+
+    def arrows(self, diagram=None):
+        return self._arrows
+
+    def checks(self, diagram, wait_seconds=0):
+        return {**REPORT, "partial": self.partial}
+
+    def select(self, kind, key, diagram=None):
+        self.selected.append((kind, key, diagram))
+
+    def focus(self, diagram):
+        self.focused.append(diagram)
+
+    def forget(self, diagram):
+        self.forgotten.append(diagram)
+        self.shown.pop(diagram, None)
+
+    def observe(self, callback):
+        self.observers.append(callback)
+        return lambda: self.observers.remove(callback)
+
+    def arrive(self, shown):
+        self.shown[shown.diagram] = shown
+        self.fire(shown.diagram)
+
+    def fire(self, diagram):
+        for callback in list(self.observers):
+            callback(diagram)
+
+
+class Recorder:
+    """A diagram that records the drawing calls and hands out ids."""
+
+    def __init__(self):
+        self.calls, self.callbacks, self._next = [], {}, 0
+
+    def _id(self):
+        self._next += 1
+        return self._next
+
+    def on_click(self, callback):
+        self.callbacks["click"] = callback
+
+    def on_activate(self, callback):
+        self.callbacks["activate"] = callback
+
+    def on_link_click(self, callback):
+        self.callbacks["link"] = callback
+
+    def add_group(self, title, parent=0):
+        self.calls.append(("add_group", title, parent))
+        return self._id()
+
+    def add(self, **fields):
+        self.calls.append(("add", fields))
+        return self._id()
+
+    def connect(self, from_, to, label="", style="solid", head="arrow", emphasis="normal"):
+        self.calls.append(("connect", from_, to, label, style, head, emphasis))
+        return self._id()
+
+    def __getattr__(self, name):
+        return lambda *args, **more: self.calls.append((name, args, more))
+
+    def named(self, name):
+        return [c for c in self.calls if c[0] == name]
+
+
+class Env:
+    def __init__(self, source=FLOW, boxes=None, arrows=None):
+        self.plugin = FakePlugin(**{KEY: shown_of(source)})
+        self.plugin._boxes, self.plugin._arrows = boxes or {}, arrows or {}
+        self.recorder = Recorder()
+        self.said, self.opened = [], []
+        self.tab = DiagramTab(
+            self.plugin, KEY, self.recorder, open_at=self.opened.append, say=self.said.append
+        )
+
+
+def test_draw_paints_groups_cards_and_links():
+    env = Env()
+    env.tab.draw()
+    recorder = env.recorder
+    assert recorder.named("add_group") == [("add_group", "Outer", 0), ("add_group", "Inner", 1)]
+    assert len(recorder.named("add")) == 3
+    connects = recorder.named("connect")
+    assert len(connects) == 2 and {(c[1], c[2]) for c in connects} == {(connects[0][1], connects[0][2])}
+    names = [c[0] for c in recorder.calls]
+    assert names.index("set_direction") < names.index("tidy")
+    assert ("set_direction", ("left_to_right",), {}) in recorder.calls
+    assert names.count("fit") == 1
+
+
+def test_clicks_select_in_this_diagram_by_mermaid_id():
+    env = Env()
+    env.tab.draw()
+    env.tab.clicked(env.tab.card_id("A"))
+    assert env.plugin.selected == [("box", "A", KEY)]
+    env.recorder.callbacks["link"](env.tab.link_ids()[0])
+    assert env.plugin.selected[-1] == ("arrow", ("A", "C", 0), KEY)
+
+
+def test_double_click_opens_the_code():
+    env = Env(
+        "flowchart LR\nA[a]\nF[f]\nU[u]\nclick A \"a.py#f\"\nclick F \"a.py\"\n",
+        boxes={
+            "A": found(line=2),
+            "F": Resolution("ok", at("a.py", 0), kind="file"),
+            "U": Resolution("unanchored"),
+        },
+    )
+    env.tab.draw()
+    for box in ("A", "F", "U"):
+        env.tab.activated(env.tab.card_id(box))
+    assert env.opened == [at("a.py", 2), at("a.py", 0)]
+
+
+def test_results_redraw_without_refitting_and_a_selection_does_not_redraw():
+    env = Env()
+    env.tab.draw()
+    env.tab.draw()
+    assert len(env.recorder.named("clear")) == 1
+    env.plugin._boxes = {"A": found()}
+    env.tab.draw()
+    assert len(env.recorder.named("clear")) == 2
+    assert len(env.recorder.named("fit")) == 1
+
+
+def test_a_new_source_refits_and_a_recheck_does_not():
+    env = Env()
+    env.tab.draw()
+    shown = env.plugin.shown[KEY]
+    env.plugin.shown[KEY] = dataclasses.replace(shown, run=shown.run + 1)
+    env.tab.draw()
+    assert len(env.recorder.named("fit")) == 1
+    env.plugin.shown[KEY] = dataclasses.replace(shown, generation=2)
+    env.tab.draw()
+    assert len(env.recorder.named("fit")) == 2
+
+
+def test_the_tab_says_how_the_checks_stand():
+    env = Env()
+    env.tab.draw()
+    assert env.said[-1] == "Diagram: checking… 0/5"
+    env.plugin._boxes = {b: Resolution("unanchored") for b in "ABC"}
+    env.plugin._arrows = {("A", "C", 0): ArrowCheck("confirmed"), ("A", "C", 1): ArrowCheck("confirmed")}
+    env.tab.draw()
+    assert env.said[-1] == env.tab.summary == "Diagram: all checked"
+    env.plugin.partial = True
+    env.tab.draw()
+    assert env.said[-1] == "Diagram: nothing wrong so far; still indexing"
+
+
+class Tabs:
+    """The registry over a fake plugin; posted calls run when the test says so."""
+
+    def __init__(self):
+        self.plugin = FakePlugin()
+        self.queue, self.opened, self.said = [], [], []
+        self.tabs = DiagramTabs(
+            self.plugin,
+            post=self.queue.append,
+            open_tab=self.opened.append,
+            say=lambda key, text: self.said.append((key, text)),
+            open_at=lambda location: None,
+            new_diagram=Recorder,
+        )
+
+    def run_posted(self):
+        while self.queue:
+            self.queue.pop(0)()
+
+
+def test_a_diagram_shown_by_the_plugin_opens_its_tab_once_and_draws_it():
+    env = Tabs()
+    env.plugin.arrive(shown_of(FLOW, diagram="agent:x"))
+    env.plugin.fire("agent:x")
+    assert len(env.queue) == 1
+    env.run_posted()
+    assert env.opened == ["diagram:agent:x"]
+    assert env.said[-1][0] == "diagram:agent:x"
+    env.plugin.arrive(shown_of(FLOW, 2, diagram="agent:x"))
+    env.run_posted()
+    assert env.opened == ["diagram:agent:x"]
+
+
+def test_two_tabs_draw_on_their_own_diagram():
+    env = Tabs()
+    env.plugin.arrive(shown_of(FLOW, diagram="agent:x"))
+    env.plugin.arrive(shown_of("flowchart LR\nP --> Q\n", diagram="agent:y"))
+    env.run_posted()
+    first, second = env.tabs.tab("diagram:agent:x"), env.tabs.tab("diagram:agent:y")
+    assert len(first.diagram.named("add")) == 3 and len(second.diagram.named("add")) == 2
+
+
+def test_closing_a_tab_forgets_its_diagram_and_late_results_draw_nothing():
+    env = Tabs()
+    env.plugin.arrive(shown_of(FLOW, diagram="agent:x"))
+    env.run_posted()
+    drawing = env.tabs.tab("diagram:agent:x").diagram
+    env.tabs.closed("diagram:agent:x")
+    assert env.plugin.forgotten == ["agent:x"]
+    clears = len(drawing.named("clear"))
+    env.plugin.fire("agent:x")
+    env.run_posted()
+    assert len(drawing.named("clear")) == clears
+    assert env.opened == ["diagram:agent:x"]
+
+
+def test_focusing_a_tab_focuses_its_diagram_and_says_its_status():
+    env = Tabs()
+    env.plugin.arrive(shown_of(FLOW, diagram="agent:x"))
+    env.run_posted()
+    env.said.clear()
+    env.tabs.focused("diagram:agent:x")
+    assert env.plugin.focused == ["agent:x"]
+    assert env.said == [("diagram:agent:x", "Diagram: checking… 0/5")]
+
+
+def test_a_closed_registry_ignores_the_plugin():
+    env = Tabs()
+    env.tabs.close()
+    assert env.plugin.observers == []

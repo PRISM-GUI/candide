@@ -11,12 +11,9 @@ import pathlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from candide.core.diagram_check import ArrowCheck, Resolution
 from candide.core.location import Location, Position, Range
-from candide.core.mermaid import Arrow, Box, Group
 from candide.core.module_map import FolderView, Node, normalize_folder
 from candide.core.symbol_graph import Answer, Related, SymbolNode, definition_at
-from candide.plugins.diagrams import ArrowKey, Shown
 from candide.plugins.symbol_graph import Changes
 
 CAP = 12
@@ -66,38 +63,6 @@ class Plan:
     links: tuple[tuple[int, int], ...] = ()
     pinned: tuple[int, ...] = ()
     weights: tuple[int, ...] = ()  # one per link; empty means all 1
-
-
-@dataclass(frozen=True)
-class DiagramCard:
-    box_id: str
-    title: str
-    subtitle: str
-    family: str
-    tooltip: str
-    lines: tuple[str, ...]
-    group: str | None
-    emphasis: str
-    location: Location | None  # where a double click goes
-
-
-@dataclass(frozen=True)
-class DiagramLink:
-    key: ArrowKey
-    from_: str
-    to: str
-    label: str
-    style: str
-    head: str
-    emphasis: str
-
-
-@dataclass(frozen=True)
-class DiagramPlan:
-    direction: str
-    groups: tuple[Group, ...]
-    cards: tuple[DiagramCard, ...]
-    links: tuple[DiagramLink, ...]
 
 
 def family_of(node: SymbolNode) -> str:
@@ -206,92 +171,6 @@ def module_plan(view: FolderView) -> Plan:
     )
 
 
-CARD_EMPHASIS = {"broken": "flagged", "unknown": "muted", "": "muted"}
-LINK_EMPHASIS = {"unconfirmed": "flagged", "unknown": "muted", "unchecked": "muted", "": "muted"}
-DIAMOND_AT_SOURCE = ("owns", "has")  # `A *-- B` draws B to A, the diamond sits at the head
-RESOLVED = ("ok", "ambiguous")
-
-
-def _card_family(found: Resolution | None) -> str:
-    if found is None or found.status not in RESOLVED:
-        return "external"
-    return "file" if found.kind == "file" else FAMILY_OF_KIND.get(found.kind, "function")
-
-
-def _card_subtitle(box: Box, found: Resolution | None) -> str:
-    if found is None or found.status == "unanchored":
-        return ""
-    if found.status in RESOLVED:
-        return found.location.path if found.kind == "file" else where(found.location)
-    return box.anchor or ""
-
-
-def _card_location(found: Resolution | None) -> Location | None:
-    return found.location if found is not None and found.status in RESOLVED else None
-
-
-def _diagram_card(box: Box, found: Resolution | None) -> DiagramCard:
-    reason = found.reason if found is not None else ""
-    also = ", ".join(where(o) for o in found.others) if found is not None else ""
-    tooltip = "\n".join(part for part in (box.anchor, reason, f"also: {also}" if also else "") if part)
-    return DiagramCard(
-        box.id,
-        box.label,
-        _card_subtitle(box, found),
-        _card_family(found),
-        tooltip,
-        box.members,
-        box.group,
-        CARD_EMPHASIS.get(found.status if found else "", "normal"),
-        _card_location(found),
-    )
-
-
-def _diagram_link(arrow: Arrow, checked: ArrowCheck | None) -> DiagramLink:
-    status = checked.status if checked is not None else ""
-    label = f"{arrow.label} ?".strip() if status == "unconfirmed" else arrow.label
-    ends = (arrow.target, arrow.source) if arrow.kind in DIAMOND_AT_SOURCE else (arrow.source, arrow.target)
-    return DiagramLink(
-        (arrow.source, arrow.target, arrow.n),
-        *ends,
-        label,
-        arrow.style,
-        arrow.head,
-        LINK_EMPHASIS.get(status, "normal"),
-    )
-
-
-def diagram_plan(
-    shown: Shown, boxes: dict[str, Resolution], arrows: dict[ArrowKey, ArrowCheck]
-) -> DiagramPlan:
-    parsed = shown.parsed
-    return DiagramPlan(
-        parsed.direction,
-        parsed.groups,
-        tuple(_diagram_card(b, boxes.get(b.id)) for b in parsed.boxes),
-        tuple(_diagram_link(a, arrows.get((a.source, a.target, a.n))) for a in parsed.arrows),
-    )
-
-
-SUMMARY_PARTS = (
-    ("broken", "broken"),
-    ("ambiguous", "ambiguous"),
-    ("unconfirmed", "unconfirmed"),
-    ("unknown", "unknown"),
-    ("unchecked", "not checked"),
-    ("unanchored", "not anchored"),
-)
-
-
-def diagram_summary(report: dict, answered: int, total: int, partial: bool) -> str:
-    """One status line on the checks of the diagram on show, from diagram.check's report."""
-    if answered < total:
-        return f"Diagram: checking… {answered}/{total}"
-    parts = [f"{len(report[key])} {word}" for key, word in SUMMARY_PARTS if report[key]]
-    wrong = ", ".join(parts) or ("nothing wrong so far" if partial else "all checked")
-    return f"Diagram: {wrong}" + ("; still indexing" if partial else "")
-
-
 def register_family_colors() -> None:
     import prism
 
@@ -375,22 +254,9 @@ class SymbolGraphPanel:
         self._closed = False
         self._redraw_pending = False
         self._fit_next = False
-        self._diagrams = getattr(core, "diagrams", None)
-        self._diagram_generation = 0
-        self._diagram_pending = False
-        self._replacing: int | None = None  # the history index a back/forward re-show is for
-        self._drawn: DiagramPlan | None = None
-        self._diagram_cards: dict[int, DiagramCard] = {}
-        self._card_ids: dict[str, int] = {}
-        self._link_ids: list[int] = []
-        self._link_keys: dict[int, ArrowKey] = {}
-        self._diagrams_unsubscribe = (
-            self._diagrams.observe(self._diagrams_updated) if self._diagrams is not None else None
-        )
         register_family_colors()
         diagram.on_click(self.clicked)
         diagram.on_activate(self.activated)
-        diagram.on_link_click(self.link_clicked)
 
     @property
     def _module_map(self):
@@ -399,9 +265,6 @@ class SymbolGraphPanel:
 
     def close(self) -> None:
         self._closed = True
-        if self._diagrams_unsubscribe is not None:
-            self._diagrams_unsubscribe()
-            self._diagrams_unsubscribe = None
         if self._module_unsubscribe is not None:
             self._module_unsubscribe()
             self._module_unsubscribe = None
@@ -440,28 +303,7 @@ class SymbolGraphPanel:
     def forward(self) -> None:
         self._walk(self._at + 1)
 
-    def show_diagram(self) -> None:
-        shown = self._diagrams.current() if self._diagrams is not None else None
-        if shown is None:
-            self._say("No diagram to show")
-            return
-        self._arrive(shown)
-
-    def diagram_card_id(self, box_id: str) -> int:
-        return self._card_ids[box_id]
-
-    def diagram_link_ids(self) -> list[int]:
-        return list(self._link_ids)
-
-    def link_clicked(self, link_id: int) -> None:
-        key = self._link_keys.get(link_id)
-        if key is not None:
-            self._diagrams.select("arrow", key)
-
     def clicked(self, card_id: int) -> None:
-        if card_id in self._diagram_cards:
-            self._diagrams.select("box", self._diagram_cards[card_id].box_id)
-            return
         target = self._targets.get(card_id)
         if isinstance(target, SymbolNode):
             self._locating += 1
@@ -478,11 +320,6 @@ class SymbolGraphPanel:
             self._show_list(True)
 
     def activated(self, card_id: int) -> None:
-        if card_id in self._diagram_cards:
-            location = self._diagram_cards[card_id].location
-            if location is not None:
-                self._open_at(location)
-            return
         target = self._targets.get(card_id)
         if isinstance(target, SymbolNode):
             self._open(target)
@@ -728,123 +565,9 @@ class SymbolGraphPanel:
         self._draw(module_plan(view), fit=False)
         self._say_modules(folder, view)
 
-    def _diagrams_updated(self) -> None:  # worker thread
-        if self._closed or self._diagram_pending:
-            return
-        self._diagram_pending = True
-        self._core.post(self._diagrams_changed)
-
-    def _diagrams_changed(self) -> None:
-        self._diagram_pending = False
-        shown = self._diagrams.current()
-        if self._closed or shown is None:
-            return
-        if shown.generation != self._diagram_generation:
-            self._arrive(shown)
-        elif self._viewing_diagram():
-            self._draw_diagram(shown, fit=False)
-
-    def _viewing_diagram(self) -> bool:
-        return bool(self._history) and self._history[self._at][0] == "diagram"
-
-    def _arrive(self, shown: Shown) -> None:
-        """A diagram nobody has seen yet takes the panel over; one shown again by back/forward
-        replaces its history entry instead of adding one."""
-        self._diagram_generation = shown.generation
-        replacing, self._replacing = self._replacing, None
-        if replacing is not None and replacing != self._at:
-            return  # the user moved on while the re-show was running
-        if replacing is not None:
-            self._history[self._at] = ("diagram", shown)
-        elif not self._holds(shown):
-            self._push(("diagram", shown))
-        self._reveal()
-        self._draw_diagram(shown, fit=True)
-
-    def _holds(self, shown: Shown) -> bool:
-        if not self._history:
-            return False
-        kind, value = self._history[self._at]
-        return kind == "diagram" and value.generation == shown.generation
-
-    def _reshow(self, shown: Shown, previous: int) -> None:
-        self._replacing = self._at
-        report = (
-            self._diagrams.show_file(shown.path, shown.index)
-            if shown.path is not None
-            else self._diagrams.show(shown.source)
-        )
-        if report.get("status") != "ok":
-            self._replacing = None
-            self._at = previous
-            errors = report.get("errors") or [{"message": "the diagram is not available"}]
-            self._say(errors[0]["message"])
-
-    def _say_diagram(self, shown: Shown, boxes: dict, arrows: dict) -> None:
-        total = len(shown.parsed.boxes) + len(shown.parsed.arrows)
-        report = self._diagrams.check()
-        self._say(diagram_summary(report, len(boxes) + len(arrows), total, report["partial"]))
-
-    def _draw_diagram(self, shown: Shown, fit: bool) -> None:
-        boxes, arrows = self._diagrams.boxes(), self._diagrams.arrows()
-        self._say_diagram(shown, boxes, arrows)
-        plan = diagram_plan(shown, boxes, arrows)
-        if not fit and plan == self._drawn:
-            return  # a selection changed, not the drawing: redrawing would drop PRISM's own state
-        self._epoch += 1
-        self._locating += 1
-        self._node = None
-        self._hold(None)
-        self._show_list(False)
-        self._paint_diagram(plan)
-        if fit:
-            self._diagram.fit()
-
-    def _paint_diagram(self, plan: DiagramPlan) -> None:
-        self._forget_cards()
-        self._diagram.clear()
-        self._diagram.set_direction(plan.direction)
-        groups = self._add_groups(plan.groups)
-        self._card_ids = {c.box_id: self._add_card(c, groups) for c in plan.cards}
-        self._diagram_cards = {self._card_ids[c.box_id]: c for c in plan.cards}
-        self._link_ids = [self._add_link(link) for link in plan.links]
-        self._link_keys = {i: link.key for i, link in zip(self._link_ids, plan.links)}
-        self._diagram.tidy(pinned={})
-        self._drawn = plan
-
-    def _add_groups(self, groups: tuple[Group, ...]) -> dict[str, int]:
-        ids: dict[str, int] = {}
-        for group in groups:  # the parser lists a subgraph before the ones inside it
-            ids[group.id] = self._diagram.add_group(group.title, ids.get(group.parent, 0))
-        return ids
-
-    def _add_card(self, card: DiagramCard, groups: dict[str, int]) -> int:
-        return self._diagram.add(
-            title=card.title,
-            subtitle=card.subtitle,
-            family=card.family,
-            tooltip=card.tooltip,
-            lines=list(card.lines),
-            group=groups.get(card.group, 0),
-            emphasis=card.emphasis,
-        )
-
-    def _add_link(self, link: DiagramLink) -> int:
-        return self._diagram.connect(
-            self._card_ids[link.from_],
-            self._card_ids[link.to],
-            label=link.label,
-            style=link.style,
-            head=link.head,
-            emphasis=link.emphasis,
-        )
-
     def _forget_cards(self) -> None:
-        self._drawn = None
         self.plan = Plan()
         self._ids, self._targets = [], {}
-        self._diagram_cards, self._card_ids = {}, {}
-        self._link_ids, self._link_keys = [], {}
 
     def _push(self, entry: tuple) -> None:
         self._history = [*self._history[: self._at + 1], entry]
@@ -853,15 +576,13 @@ class SymbolGraphPanel:
     def _walk(self, index: int) -> None:
         if not 0 <= index < len(self._history):
             return
-        previous, self._at = self._at, index
+        self._at = index
         self._locating += 1
         kind, value = self._history[index]
         if kind == "centre":
             self._centre(value, push=False)
         elif kind == "folder":
             self._modules(value, push=False)
-        elif kind == "diagram":
-            self._reshow(value, previous)
         else:
             self._changes(value, push=False)
 

@@ -1,0 +1,328 @@
+"""A diagram in an editor tab: the Mermaid diagram the plugin holds under a key, drawn on a PRISM
+Diagram with the checks' results, plus the registry that opens, focuses and closes the tabs."""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from candide.core.diagram_check import ArrowCheck, Resolution
+from candide.core.location import Location
+from candide.core.mermaid import Arrow, Box, Group
+from candide.plugins.diagrams import AGENT_DIAGRAM, ArrowKey, Shown
+from candide.ui.symbol_graph_panel import FAMILY_OF_KIND, register_family_colors, where
+
+PREFIX = "diagram:"
+AGENT = "agent:"
+SIGN = "◇ "
+
+
+def is_diagram_key(key: str) -> bool:
+    return key.startswith(PREFIX)
+
+
+def tab_key(diagram: str) -> str:
+    return PREFIX + diagram
+
+
+def diagram_of(key: str) -> str:
+    return key.removeprefix(PREFIX)
+
+
+def diagram_title(key: str) -> str:
+    """`◇ name` for a file's diagram (`#n` after it for a Markdown block), `◇ name` for an agent's."""
+    diagram = diagram_of(key)
+    if diagram.startswith(AGENT):
+        name = diagram.removeprefix(AGENT)
+        return SIGN + ("agent diagram" if name == AGENT_DIAGRAM else name)
+    path, hash_, block = diagram.rpartition("#")
+    if hash_ and block.isdigit():
+        return f"{SIGN}{pathlib.PurePosixPath(path).name} #{block}"
+    return SIGN + pathlib.PurePosixPath(diagram).name
+
+
+@dataclass(frozen=True)
+class DiagramCard:
+    box_id: str
+    title: str
+    subtitle: str
+    family: str
+    tooltip: str
+    lines: tuple[str, ...]
+    group: str | None
+    emphasis: str
+    location: Location | None  # where a double click goes
+
+
+@dataclass(frozen=True)
+class DiagramLink:
+    key: ArrowKey
+    from_: str
+    to: str
+    label: str
+    style: str
+    head: str
+    emphasis: str
+
+
+@dataclass(frozen=True)
+class DiagramPlan:
+    direction: str
+    groups: tuple[Group, ...]
+    cards: tuple[DiagramCard, ...]
+    links: tuple[DiagramLink, ...]
+
+
+CARD_EMPHASIS = {"broken": "flagged", "unknown": "muted", "": "muted"}
+LINK_EMPHASIS = {"unconfirmed": "flagged", "unknown": "muted", "unchecked": "muted", "": "muted"}
+DIAMOND_AT_SOURCE = ("owns", "has")  # `A *-- B` draws B to A, the diamond sits at the head
+RESOLVED = ("ok", "ambiguous")
+
+
+def _card_family(found: Resolution | None) -> str:
+    if found is None or found.status not in RESOLVED:
+        return "external"
+    return "file" if found.kind == "file" else FAMILY_OF_KIND.get(found.kind, "function")
+
+
+def _card_subtitle(box: Box, found: Resolution | None) -> str:
+    if found is None or found.status == "unanchored":
+        return ""
+    if found.status in RESOLVED:
+        return found.location.path if found.kind == "file" else where(found.location)
+    return box.anchor or ""
+
+
+def _card_location(found: Resolution | None) -> Location | None:
+    return found.location if found is not None and found.status in RESOLVED else None
+
+
+def _diagram_card(box: Box, found: Resolution | None) -> DiagramCard:
+    reason = found.reason if found is not None else ""
+    also = ", ".join(where(o) for o in found.others) if found is not None else ""
+    tooltip = "\n".join(part for part in (box.anchor, reason, f"also: {also}" if also else "") if part)
+    return DiagramCard(
+        box.id,
+        box.label,
+        _card_subtitle(box, found),
+        _card_family(found),
+        tooltip,
+        box.members,
+        box.group,
+        CARD_EMPHASIS.get(found.status if found else "", "normal"),
+        _card_location(found),
+    )
+
+
+def _diagram_link(arrow: Arrow, checked: ArrowCheck | None) -> DiagramLink:
+    status = checked.status if checked is not None else ""
+    label = f"{arrow.label} ?".strip() if status == "unconfirmed" else arrow.label
+    ends = (arrow.target, arrow.source) if arrow.kind in DIAMOND_AT_SOURCE else (arrow.source, arrow.target)
+    return DiagramLink(
+        (arrow.source, arrow.target, arrow.n),
+        *ends,
+        label,
+        arrow.style,
+        arrow.head,
+        LINK_EMPHASIS.get(status, "normal"),
+    )
+
+
+def diagram_plan(
+    shown: Shown, boxes: dict[str, Resolution], arrows: dict[ArrowKey, ArrowCheck]
+) -> DiagramPlan:
+    parsed = shown.parsed
+    return DiagramPlan(
+        parsed.direction,
+        parsed.groups,
+        tuple(_diagram_card(b, boxes.get(b.id)) for b in parsed.boxes),
+        tuple(_diagram_link(a, arrows.get((a.source, a.target, a.n))) for a in parsed.arrows),
+    )
+
+
+SUMMARY_PARTS = (
+    ("broken", "broken"),
+    ("ambiguous", "ambiguous"),
+    ("unconfirmed", "unconfirmed"),
+    ("unknown", "unknown"),
+    ("unchecked", "not checked"),
+    ("unanchored", "not anchored"),
+)
+
+
+def diagram_summary(report: dict, answered: int, total: int, partial: bool) -> str:
+    """One status line on the checks of the diagram on show, from diagram.check's report."""
+    if answered < total:
+        return f"Diagram: checking… {answered}/{total}"
+    parts = [f"{len(report[key])} {word}" for key, word in SUMMARY_PARTS if report[key]]
+    wrong = ", ".join(parts) or ("nothing wrong so far" if partial else "all checked")
+    return f"Diagram: {wrong}" + ("; still indexing" if partial else "")
+
+
+class DiagramTab:
+    """UI thread only. Draws the diagram the plugin holds under `key` on `diagram`; `say(text)` gets
+    the status line each time the checks move on."""
+
+    def __init__(self, plugin, key: str, diagram, *, open_at: Callable[[Location], None], say: Callable[[str], None]):
+        self._plugin, self.key, self.diagram = plugin, key, diagram
+        self._open_at, self._say = open_at, say
+        self.summary = ""
+        self._generation = 0
+        self._drawn: DiagramPlan | None = None
+        self._card_ids: dict[str, int] = {}
+        self._cards: dict[int, DiagramCard] = {}
+        self._link_ids: list[int] = []
+        self._link_keys: dict[int, ArrowKey] = {}
+        register_family_colors()
+        diagram.on_click(self.clicked)
+        diagram.on_activate(self.activated)
+        diagram.on_link_click(self.link_clicked)
+
+    def card_id(self, box_id: str) -> int:
+        return self._card_ids[box_id]
+
+    def link_ids(self) -> list[int]:
+        return list(self._link_ids)
+
+    def clicked(self, card_id: int) -> None:
+        if card_id in self._cards:
+            self._plugin.select("box", self._cards[card_id].box_id, self.key)
+
+    def link_clicked(self, link_id: int) -> None:
+        if link_id in self._link_keys:
+            self._plugin.select("arrow", self._link_keys[link_id], self.key)
+
+    def activated(self, card_id: int) -> None:
+        card = self._cards.get(card_id)
+        if card is not None and card.location is not None:
+            self._open_at(card.location)
+
+    def draw(self) -> None:
+        shown = self._plugin.current(self.key)
+        if shown is None:
+            return
+        boxes, arrows = self._plugin.boxes(self.key), self._plugin.arrows(self.key)
+        self.summary = self._summary(shown, boxes, arrows)
+        self._say(self.summary)
+        plan = diagram_plan(shown, boxes, arrows)
+        fit = shown.generation != self._generation
+        if fit or plan != self._drawn:  # a selection is no drawing change: redrawing would drop PRISM's own state
+            self._paint(plan)
+        if fit:
+            self._generation = shown.generation
+            self.diagram.fit()
+
+    def _summary(self, shown: Shown, boxes: dict, arrows: dict) -> str:
+        total = len(shown.parsed.boxes) + len(shown.parsed.arrows)
+        report = self._plugin.checks(self.key)
+        return diagram_summary(report, len(boxes) + len(arrows), total, report["partial"])
+
+    def _paint(self, plan: DiagramPlan) -> None:
+        self.diagram.clear()
+        self.diagram.set_direction(plan.direction)
+        groups = self._add_groups(plan.groups)
+        self._card_ids = {c.box_id: self._add_card(c, groups) for c in plan.cards}
+        self._cards = {self._card_ids[c.box_id]: c for c in plan.cards}
+        self._link_ids = [self._add_link(link) for link in plan.links]
+        self._link_keys = {i: link.key for i, link in zip(self._link_ids, plan.links)}
+        self.diagram.tidy(pinned={})
+        self._drawn = plan
+
+    def _add_groups(self, groups: tuple[Group, ...]) -> dict[str, int]:
+        ids: dict[str, int] = {}
+        for group in groups:  # the parser lists a subgraph before the ones inside it
+            ids[group.id] = self.diagram.add_group(group.title, ids.get(group.parent, 0))
+        return ids
+
+    def _add_card(self, card: DiagramCard, groups: dict[str, int]) -> int:
+        return self.diagram.add(
+            title=card.title,
+            subtitle=card.subtitle,
+            family=card.family,
+            tooltip=card.tooltip,
+            lines=list(card.lines),
+            group=groups.get(card.group, 0),
+            emphasis=card.emphasis,
+        )
+
+    def _add_link(self, link: DiagramLink) -> int:
+        return self.diagram.connect(
+            self._card_ids[link.from_],
+            self._card_ids[link.to],
+            label=link.label,
+            style=link.style,
+            head=link.head,
+            emphasis=link.emphasis,
+        )
+
+
+class DiagramTabs:
+    """UI thread only, but `plugin` calls it from worker threads. One `DiagramTab` per open diagram tab;
+    `open_tab(key)` puts a tab in the dock and brings it forward, `say(key, text)` gets a tab's status line."""
+
+    def __init__(self, plugin, *, post, open_tab, say, open_at, new_diagram=None):
+        self._plugin, self._post = plugin, post
+        self._open_tab, self._say, self._open_at = open_tab, say, open_at
+        self._new_diagram = new_diagram or _prism_diagram
+        self._tabs: dict[str, DiagramTab] = {}
+        self._pending: set[str] = set()
+        self._closed = False
+        self._unsubscribe = plugin.observe(self._changed)
+
+    def close(self) -> None:
+        self._closed = True
+        self._unsubscribe()
+
+    def keys(self) -> set[str]:
+        return set(self._tabs)
+
+    def tab(self, key: str) -> DiagramTab:
+        if key not in self._tabs:
+            self._tabs[key] = DiagramTab(
+                self._plugin,
+                diagram_of(key),
+                self._new_diagram(),
+                open_at=self._open_at,
+                say=lambda text: self._say(key, text),
+            )
+        return self._tabs[key]
+
+    def show(self, diagram: str) -> None:
+        """Brings the tab of the diagram under the plugin's key `diagram` forward, opening it first."""
+        self.tab(tab_key(diagram)).draw()
+        self._open_tab(tab_key(diagram))
+
+    def build(self, vb, key: str) -> None:
+        vb.diagram(self.tab(key).diagram)
+
+    def focused(self, key: str) -> None:
+        self._plugin.focus(diagram_of(key))
+        tab = self._tabs.get(key)
+        if tab is not None and tab.summary:
+            self._say(key, tab.summary)
+
+    def closed(self, key: str) -> None:
+        if self._tabs.pop(key, None) is not None:
+            self._plugin.forget(diagram_of(key))
+
+    def _changed(self, diagram: str) -> None:  # worker thread
+        if self._closed or diagram in self._pending:
+            return
+        self._pending.add(diagram)
+        self._post(lambda: self._arrived(diagram))
+
+    def _arrived(self, diagram: str) -> None:
+        self._pending.discard(diagram)
+        if self._closed or self._plugin.current(diagram) is None:
+            return
+        if tab_key(diagram) in self._tabs:
+            self._tabs[tab_key(diagram)].draw()
+        else:
+            self.show(diagram)
+
+
+def _prism_diagram():
+    import prism
+
+    return prism.Diagram()
