@@ -700,3 +700,31 @@ def test_retries_stop_after_a_few_attempts(tmp_path):
     time.sleep(1)
     assert lsp.symbol_calls["a.py"] <= 1 + plugin.max_retries
     plugin.stop()
+
+
+def test_a_failed_start_fails_every_name_lookup_of_the_run(tmp_path):
+    core, lsp = _two_servers(tmp_path)
+    core.symbol_graph.cannot_open = {"a.py", "b.cpp"}
+    with lsp.held():
+        for name in ("Base", "Child"):
+            with pytest.raises(Unavailable):
+                lsp.workspace_symbols(name)
+
+
+def test_name_boxes_are_unknown_and_not_cached_when_no_server_starts(tmp_path):
+    core, lsp = _two_servers(tmp_path)
+    core.symbol_graph.cannot_open = {"a.py", "b.cpp"}
+    plugin = DiagramsPlugin(core)
+    plugin.show("classDiagram\nclass A\nclass B\nA <|-- B\n")
+    report = plugin.check(wait_seconds=5)
+    assert [u["id"] for u in report["unknown"] if "id" in u] == ["A", "B"]
+    assert report["broken"] == [] and plugin._box_cache == {}
+    plugin.stop()
+
+
+def test_a_stopped_plugin_does_not_subscribe_to_the_module_map(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    watchers = _scanning_map(core)
+    plugin.stop()
+    plugin._watch_module_map()
+    assert watchers == []

@@ -103,7 +103,7 @@ class CoreLsp:
         """For the `with` block, name lookups keep a file of each language open (opened at the first
         lookup, closed at the end): clangd would re-parse them on every open."""
         stack = contextlib.ExitStack()
-        self._local.held = [stack, False]
+        self._local.held = [stack, None]
         try:
             with stack:
                 yield
@@ -122,10 +122,19 @@ class CoreLsp:
                 self._open_a_file_per_server(stack)
                 yield
         else:
-            if not held[1]:
-                held[1] = True
-                self._open_a_file_per_server(held[0])
+            self._open_once(held)
             yield
+
+    def _open_once(self, held: list) -> None:
+        """Opens at the first lookup; a failure is remembered so every later lookup of the run fails too."""
+        if held[1] is None:
+            try:
+                self._open_a_file_per_server(held[0])
+                held[1] = True
+            except Unavailable as error:
+                held[1] = error
+        if held[1] is not True:
+            raise held[1]
 
     def _open_a_file_per_server(self, stack: contextlib.ExitStack) -> None:
         files = self._first_file_of_each_server()
@@ -384,7 +393,7 @@ class DiagramsPlugin:
 
     def _watch_module_map(self) -> None:
         module_map = self._core.module_map
-        if self._module_map_unsubscribe is None and hasattr(module_map, "observe"):
+        if not self._stopped and self._module_map_unsubscribe is None and hasattr(module_map, "observe"):
             self._module_map_unsubscribe = module_map.observe(self._module_map_changed)
 
     def _module_map_changed(self) -> None:
