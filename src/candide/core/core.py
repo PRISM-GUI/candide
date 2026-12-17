@@ -54,6 +54,7 @@ class Core:
         self.plugin_failures: list[tuple[str, str]] = []
         # The symbol graph plugin, once loaded: the window's Symbol graph panel draws on it.
         self.symbol_graph: "SymbolGraphPlugin | None" = None
+        self.module_map = None  # the module map plugin, once loaded
         self.diagrams: "DiagramsPlugin | None" = None
         self.agents = None
         self._teardowns: list[Callable[[], None]] = []

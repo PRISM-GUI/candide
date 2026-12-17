@@ -139,6 +139,9 @@ class CodeModel:
             raise ValueError(f"language {language!r} already has a provider")
         self._providers[language] = provider
 
+    def providers(self) -> list[CodeProvider]:
+        return list(self._providers.values())
+
     def provider_of(self, language: str) -> CodeProvider | None:
         return self._providers.get(language)
 
@@ -211,7 +214,7 @@ class CodeModel:
     def workspace_symbols_async(
         self, query: str
     ) -> concurrent.futures.Future[list[Symbol]]:
-        providers = list(self._providers.values())
+        providers = self.providers()
         if not providers:
             return _answered([])
         futures = [provider.workspace_symbols_async(query) for provider in providers]

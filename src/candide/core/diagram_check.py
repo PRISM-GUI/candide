@@ -82,25 +82,29 @@ def _same_start(a: Location, b: Location) -> bool:
     return a.path == b.path and a.range.start == b.range.start
 
 
-def _definition_ranges(symbol: Symbol, lsp: Lsp) -> tuple[Location, ...]:
+def _definition_ranges(symbol: Symbol, lsp: Lsp) -> tuple[tuple[Location, ...], bool]:
+    """The ranges of the definitions elsewhere, and whether the lookup failed (the ranges are then incomplete)."""
     try:
         elsewhere = [d for d in lsp.definition(symbol.location) if not _same_start(d, symbol.location)]
-        return tuple(
+        found = tuple(
             _own_range(s)
             for d in elsewhere
             for s in lsp.symbols(d.path)
             if _same_start(s.location, d)
         )
+        return found, False
     except _FAILURES:
-        return ()
+        return (), True
 
 
 def _found(candidates: list[Symbol], lsp: Lsp) -> Resolution:
     first = candidates[0]
-    ranges = (_own_range(first), *_definition_ranges(first, lsp))
+    elsewhere, incomplete = _definition_ranges(first, lsp)
     others = tuple(s.location for s in candidates[1:])
     status = "ambiguous" if others else "ok"
-    return Resolution(status, first.location, ranges, first.kind, others, name=first.name)
+    return Resolution(
+        status, first.location, (_own_range(first), *elsewhere), first.kind, others, name=first.name, partial=incomplete
+    )
 
 
 def _not_found(parts: list[str], where: str, indexing: bool) -> Resolution:
@@ -190,6 +194,8 @@ def check(arrow: Arrow, source: Resolution, target: Resolution, lsp: Lsp) -> Arr
             return ArrowCheck("confirmed")
         if _still_indexing(source, target, lsp):
             return ArrowCheck("unknown", "a language server is still indexing", partial=True)
+        if source.partial or target.partial:
+            return ArrowCheck("unknown", "a box's definitions could not all be looked up", partial=True)
         return ArrowCheck("unconfirmed")
     except _FAILURES as e:
         return ArrowCheck("unknown", _failure_reason(e))

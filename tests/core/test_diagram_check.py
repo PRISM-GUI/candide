@@ -177,6 +177,13 @@ def test_failing_definition_lookup_keeps_the_ranges():
     r = resolve(box("a.hpp#run"), FakeLsp(symbols={"a.hpp": [header]}, definition=Unavailable("no")))
     assert r.status == "ok"
     assert r.ranges == (Location("a.hpp", header.extent),)
+    assert r.partial is True
+
+
+def test_an_unconfirmed_arrow_with_an_incomplete_end_is_unknown_and_partial():
+    incomplete = Resolution("ok", DST.location, DST.ranges, "class", partial=True)
+    r = check(arrow(), SRC, incomplete, FakeLsp(references=[]))
+    assert (r.status, r.partial) == ("unknown", True)
 
 
 SRC = ok(loc("s.py", 1), (Location("s.py", rng(0, 0, 9, 0)),), name="Src")

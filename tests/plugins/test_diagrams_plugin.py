@@ -306,3 +306,67 @@ def test_observers_fire_on_show_and_on_results(tmp_path):
     plugin.check(wait_seconds=5)
     assert len(told) == count
     plugin.stop()
+
+
+def test_a_file_to_file_arrow_without_a_module_map_is_checked_with_the_real_lsp(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / "b.py").write_text("y = 1\n")
+    core = _core(tmp_path)
+    plugin = DiagramsPlugin(core)
+    plugin.show('flowchart LR\nA --> B\nclick A "a.py"\nclick B "b.py"\n')
+    report = plugin.check(wait_seconds=5)
+    assert report["unconfirmed"] == [{"from": "A", "to": "B", "n": 0, "line": 2, "kind": "uses"}]
+    assert report["partial"] is False
+    plugin.stop()
+
+
+def test_a_failing_check_is_reported_as_unknown_not_as_complete(tmp_path):
+    lsp = FakeLsp()
+    lsp.references = lambda at: (_ for _ in ()).throw(ValueError("boom"))
+    core, plugin = plugin_with(tmp_path, lsp)
+    plugin.show(TWO_BOXES)
+    report = plugin.check(wait_seconds=5)
+    assert [(u["from"], u["to"]) for u in report["unknown"]] == [("A", "B")]
+    assert "boom" in report["unknown"][0]["reason"]
+    plugin.stop()
+
+
+def test_show_file_refuses_a_path_outside_the_workspace(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    (tmp_path / "x.mmd").write_text("flowchart LR\nA --> B\n")
+    core, plugin = plugin_with(root)
+    for path in ("../x.mmd", str(tmp_path / "x.mmd")):
+        report = plugin.show_file(path)
+        assert report["status"] == "error"
+        assert report["errors"] == [{"line": 0, "message": "outside the workspace"}]
+    assert plugin.current() is None
+    plugin.stop()
+
+
+def test_a_stale_job_stops_before_the_next_box(tmp_path):
+    lsp = FakeLsp(
+        {
+            "a.py": [Symbol("f", "function", at("a.py", 1))],
+            "b.py": [Symbol("g", "function", at("b.py", 1))],
+            "c.py": [Symbol("h", "function", at("c.py", 1))],
+        }
+    )
+    lsp.gates["a.py"] = threading.Event()
+    core, plugin = plugin_with(tmp_path, lsp)
+    plugin.show('flowchart LR\nA --> B\nclick A "a.py#f"\nclick B "b.py#g"\n')
+    assert lsp.reached.setdefault("a.py", threading.Event()).wait(5)
+    plugin.show('flowchart LR\nC --> C\nclick C "c.py#h"\n')
+    plugin.check(wait_seconds=5)
+    lsp.gates["a.py"].set()
+    plugin._executor.shutdown(wait=True)
+    assert "b.py" not in lsp.symbol_calls
+    plugin.stop()
+
+
+def test_show_after_stop_reports_an_error_and_shows_nothing(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    plugin.stop()
+    report = plugin.show(TWO_BOXES)
+    assert report["status"] == "error"
+    assert plugin.current() is None

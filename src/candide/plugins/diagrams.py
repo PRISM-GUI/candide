@@ -38,6 +38,10 @@ def workspace_key(root: pathlib.Path, path: str) -> str:
     return resolved.relative_to(root).as_posix() if resolved.is_relative_to(root) else resolved.as_posix()
 
 
+def is_inside(root: pathlib.Path, path: str) -> bool:
+    return (root / path).resolve().is_relative_to(root)
+
+
 def _anchor_with_key(root: pathlib.Path, anchor: str) -> str:
     path, hash_, name = anchor.partition("#")
     return f"{workspace_key(root, path)}{hash_}{name}" if path else anchor
@@ -77,7 +81,7 @@ class CoreLsp:
         return self._provider(self._key(path)) is not None
 
     def indexing(self, path: str) -> bool:
-        providers = [self._provider(self._key(path))] if path else self._core.code_model._providers.values()
+        providers = [self._provider(self._key(path))] if path else self._core.code_model.providers()
         return any(bool(getattr(p, "indexing", False)) for p in providers)
 
     def exists(self, path: str) -> bool:
@@ -129,6 +133,7 @@ class DiagramsPlugin:
         self._executor = ThreadPoolExecutor(2, thread_name_prefix="candide-diagrams")
         self._cond = threading.Condition()
         self._generations = 0
+        self._stopped = False
         self._current: Shown | None = None
         self._finished = 0
         self._boxes: dict[str, Resolution] = {}
@@ -150,6 +155,8 @@ class DiagramsPlugin:
         commands.command("diagram.selection")(self.selection)
 
     def stop(self) -> None:
+        with self._cond:
+            self._stopped = True
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._executor.shutdown(wait=False, cancel_futures=True)
@@ -167,6 +174,8 @@ class DiagramsPlugin:
         Markdown file, the way diagram.show does, and re-shows it when the file changes. An open,
         unsaved editor's text wins over the disk. Returns at once:
         {status "ok" or "error", errors [{line, message}] (1-based lines of the file), boxes, arrows}."""
+        if not is_inside(self._root, path):
+            return _failure("outside the workspace")
         key = workspace_key(self._root, path)
         try:
             source, first_line = self._read(key, index)
@@ -261,16 +270,20 @@ class DiagramsPlugin:
         parsed = parse(source, first_line)
         if parsed.errors:
             return _report("error", _errors(parsed))
-        self._install(parsed, source, path, index, first_line)
+        if not self._install(parsed, source, path, index, first_line):
+            return _failure("the diagrams plugin is stopped")
         return _report("ok", [], len(parsed.boxes), len(parsed.arrows))
 
-    def _install(self, parsed: Parsed, source: str, path: str | None, index: int, first_line: int) -> None:
+    def _install(self, parsed: Parsed, source: str, path: str | None, index: int, first_line: int) -> bool:
         with self._cond:
+            if self._stopped:
+                return False
             self._generations += 1
             shown = Shown(parsed, source, path, index, first_line, self._generations)
             self._current, self._boxes, self._arrows = shown, {}, {}
             self._selection = self._kept_selection(parsed)
-        self._executor.submit(self._run, shown)
+            self._executor.submit(self._run, shown)
+        return True
 
     def _kept_selection(self, parsed: Parsed) -> tuple[str, object]:
         kind, key = self._selection
@@ -287,10 +300,21 @@ class DiagramsPlugin:
         try:
             resolved = self._resolve_boxes(shown)
             self._check_arrows(shown, resolved)
-        except Exception:
+        except Exception as error:
             _log.exception("checking a diagram failed")
+            self._record_failure(shown, error)
         finally:
             self._finish(shown.generation)
+
+    def _record_failure(self, shown: Shown, error: Exception) -> None:
+        reason = f"checking failed: {error or type(error).__name__}"
+        with self._cond:
+            if not self._is_current(shown.generation):
+                return
+            for box in shown.parsed.boxes:
+                self._boxes.setdefault(box.id, Resolution("unknown", reason=reason))
+            for a in shown.parsed.arrows:
+                self._arrows.setdefault((a.source, a.target, a.n), ArrowCheck("unknown", reason))
 
     def _finish(self, generation: int) -> None:
         with self._cond:
@@ -301,6 +325,8 @@ class DiagramsPlugin:
     def _resolve_boxes(self, shown: Shown) -> dict[str, Resolution]:
         resolved: dict[str, Resolution] = {}
         for box in shown.parsed.boxes:
+            if not self._is_current(shown.generation):
+                break
             resolved[box.id] = self._resolution(_normalised(self._root, box))
             if not self._store(shown.generation, self._boxes, box.id, resolved[box.id]):
                 break
@@ -310,6 +336,8 @@ class DiagramsPlugin:
         if len(resolved) < len(shown.parsed.boxes):
             return
         for arrow in shown.parsed.arrows:
+            if not self._is_current(shown.generation):
+                return
             result = self._arrow_check(arrow, resolved[arrow.source], resolved[arrow.target])
             if not self._store(shown.generation, self._arrows, (arrow.source, arrow.target, arrow.n), result):
                 return
