@@ -1,6 +1,9 @@
 """The diagrams plugin: diagram.show / show_file / check / selection, with checks on worker threads."""
 
+import contextlib
 import threading
+import time
+from concurrent.futures import Future
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +17,8 @@ from candide.core.languages import Languages
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
-from candide.plugins.diagrams import DiagramsPlugin
+from candide.core.code_model import Unavailable
+from candide.plugins.diagrams import CoreLsp, DiagramsPlugin
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -121,6 +125,8 @@ def test_check_without_a_diagram(tmp_path):
         "ambiguous": [],
         "unconfirmed": [],
         "unknown": [],
+        "unanchored": [],
+        "unchecked": [],
         "partial": False,
     }
     plugin.stop()
@@ -299,7 +305,8 @@ def test_observers_fire_on_show_and_on_results(tmp_path):
     plugin.show(TWO_BOXES)
     plugin.check(wait_seconds=5)
     assert len(told) >= 3
-    assert all(name.startswith("candide-diagrams") for name in told)
+    assert told.count(threading.current_thread().name) == 1
+    assert all(name.startswith("candide-diagrams") for name in told if name != threading.current_thread().name)
     unsubscribe()
     count = len(told)
     plugin.show(TWO_BOXES)
@@ -308,15 +315,46 @@ def test_observers_fire_on_show_and_on_results(tmp_path):
     plugin.stop()
 
 
-def test_a_file_to_file_arrow_without_a_module_map_is_checked_with_the_real_lsp(tmp_path):
+FILE_ARROW = 'flowchart LR\nA --> B\nclick A "a.py"\nclick B "b.py"\n'
+
+
+def _file_arrow_plugin(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n")
     (tmp_path / "b.py").write_text("y = 1\n")
     core = _core(tmp_path)
-    plugin = DiagramsPlugin(core)
-    plugin.show('flowchart LR\nA --> B\nclick A "a.py"\nclick B "b.py"\n')
+    return core, DiagramsPlugin(core)
+
+
+def test_a_file_to_file_arrow_without_a_module_map_is_unknown_not_unconfirmed(tmp_path):
+    core, plugin = _file_arrow_plugin(tmp_path)
+    plugin.show(FILE_ARROW)
     report = plugin.check(wait_seconds=5)
-    assert report["unconfirmed"] == [{"from": "A", "to": "B", "n": 0, "line": 2, "kind": "uses"}]
+    assert report["unconfirmed"] == []
+    assert [(u["from"], u["to"]) for u in report["unknown"]] == [("A", "B")]
+    assert "module map" in report["unknown"][0]["reason"]
+    plugin.stop()
+
+
+def test_a_file_to_file_arrow_while_the_module_map_scans_is_partial_and_not_cached(tmp_path):
+    core, plugin = _file_arrow_plugin(tmp_path)
+    core.module_map = SimpleNamespace(partial=True, uses=lambda: [])
+    plugin.show(FILE_ARROW)
+    report = plugin.check(wait_seconds=5)
+    assert report["unconfirmed"] == [] and report["partial"] is True
+    core.module_map.partial = False
+    plugin.show(FILE_ARROW)
+    report = plugin.check(wait_seconds=5)
+    assert [(u["from"], u["to"]) for u in report["unconfirmed"]] == [("A", "B")]
     assert report["partial"] is False
+    plugin.stop()
+
+
+def test_a_file_to_file_arrow_with_a_finished_module_map_is_confirmed(tmp_path):
+    core, plugin = _file_arrow_plugin(tmp_path)
+    core.module_map = SimpleNamespace(partial=False, uses=lambda: [("a.py", "b.py")])
+    plugin.show(FILE_ARROW)
+    report = plugin.check(wait_seconds=5)
+    assert report["unconfirmed"] == [] and report["unknown"] == []
     plugin.stop()
 
 
@@ -376,3 +414,172 @@ def test_show_after_stop_reports_an_error_and_shows_nothing(tmp_path):
     report = plugin.show(TWO_BOXES)
     assert report["status"] == "error"
     assert plugin.current() is None
+
+
+def test_check_reports_the_diagram_on_show_when_it_was_replaced_during_the_wait(tmp_path):
+    lsp = FakeLsp({"a.py": [Symbol("f", "function", at("a.py", 1))], "c.py": []})
+    lsp.gates["a.py"] = threading.Event()
+    core, plugin = plugin_with(tmp_path, lsp)
+    plugin.show('flowchart LR\nA --> A\nclick A "a.py#f"\n')
+    assert _wait_for(lambda: "a.py" in lsp.reached)
+    reports = []
+    waiter = threading.Thread(target=lambda: reports.append(plugin.check(wait_seconds=10)))
+    waiter.start()
+    plugin.show('flowchart LR\nC --> C\nclick C "c.py#nope"\n')
+    lsp.gates["a.py"].set()
+    waiter.join(15)
+    assert [b["id"] for b in reports[0]["broken"]] == ["C"]
+    assert reports[0]["partial"] is False
+    plugin.stop()
+
+
+def _wait_for(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return condition()
+
+
+def test_unanchored_boxes_and_unchecked_arrows_are_listed(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    plugin.show('flowchart LR\nA[Some text] --> B[Other text]\nA -.-> B\n')
+    report = plugin.check(wait_seconds=5)
+    assert report["unanchored"] == [{"id": "A", "line": 2}, {"id": "B", "line": 2}]
+    assert [(u["from"], u["to"], u["line"]) for u in report["unchecked"]] == [("A", "B", 2), ("A", "B", 3)]
+    assert [u["reason"] for u in report["unchecked"]] == [
+        "the source box is unanchored",
+        "dotted arrows are not checked",
+    ]
+    assert report["partial"] is False
+    plugin.stop()
+
+
+def test_a_dotted_arrow_between_resolved_boxes_says_why_it_is_unchecked(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    plugin.show('flowchart LR\nA -.-> B\nclick A "a.py#f"\nclick B "b.py#g"\n')
+    report = plugin.check(wait_seconds=5)
+    assert [u["reason"] for u in report["unchecked"]] == ["dotted arrows are not checked"]
+    plugin.stop()
+
+
+@pytest.mark.parametrize("anchor", ["../x.py#f", "../x.py", "/etc/passwd"])
+def test_an_anchor_outside_the_workspace_is_broken_without_asking_the_server(tmp_path, anchor):
+    root = tmp_path / "ws"
+    root.mkdir()
+    (tmp_path / "x.py").write_text("def f(): ...\n")
+    lsp = FakeLsp({"a.py": []})
+    lsp.exists = lambda path: pytest.fail(f"asked about {path}")
+    lsp.symbols = lambda path: pytest.fail(f"opened {path}")
+    core, plugin = plugin_with(root, lsp)
+    plugin.show(f'flowchart LR\nA --> A\nclick A "{anchor}"\n')
+    report = plugin.check(wait_seconds=5)
+    assert [(b["id"], b["reason"]) for b in report["broken"]] == [("A", "outside the workspace")]
+    plugin.stop()
+
+
+def test_a_new_diagram_reaches_the_observers_while_the_workers_are_busy(tmp_path):
+    lsp = FakeLsp({"a.py": [Symbol("f", "function", at("a.py", 1))]})
+    lsp.gates["a.py"] = threading.Event()
+    core, plugin = plugin_with(tmp_path, lsp)
+    stale = 'flowchart LR\nA --> A\nclick A "a.py#f"\n'
+    plugin.show(stale)
+    plugin.show(stale + "\n")
+    assert _wait_for(lambda: lsp.symbol_calls.get("a.py", 0) >= 2)
+    told = threading.Event()
+    plugin.observe(told.set)
+    plugin.show("flowchart LR\nX --> Y\n")
+    assert told.wait(2)
+    lsp.gates["a.py"].set()
+    plugin.stop()
+
+
+def test_a_saved_edit_rechecks_the_diagram_on_show_without_a_new_diagram(tmp_path):
+    lsp = FakeLsp()
+    lsp.uses = [at("a.py", 3)]
+    core, plugin = plugin_with(tmp_path, lsp)
+    plugin.show(TWO_BOXES)
+    plugin.check(wait_seconds=5)
+    lsp.uses = []
+    generation = plugin.current().generation
+    for callback in list(core.workspace._observers):
+        callback({"a.py"})
+    report = plugin.check(wait_seconds=5)
+    assert plugin.current().generation == generation
+    assert [(u["from"], u["to"]) for u in report["unconfirmed"]] == [("A", "B")]
+    plugin.stop()
+
+
+def test_a_keystroke_does_not_recheck(tmp_path):
+    lsp = FakeLsp()
+    core, plugin = plugin_with(tmp_path, lsp)
+    plugin.show(TWO_BOXES)
+    plugin.check(wait_seconds=5)
+    run = plugin.current().run
+    core.documents._notify("change", SimpleNamespace(path="a.py"))
+    assert plugin.current().run == run
+    plugin.stop()
+
+
+class FakeProvider:
+    def __init__(self, ready):
+        self.ready, self.asked = ready, []
+
+    def wait_ready(self, timeout):
+        return self.ready
+
+    def document_symbols_async(self, path):
+        future = Future()
+        future.set_result([])
+        return future
+
+    def workspace_symbols_async(self, name):
+        future = Future()
+        self.asked.append(name)
+        future.set_result([Symbol(name, "class", at("a.py", 0))] if self.ready else [])
+        return future
+
+
+class FakeGraph:
+    def __init__(self, provider):
+        self.provider, self.opened_paths = provider, []
+
+    @contextlib.contextmanager
+    def opened(self, path, seconds):
+        self.opened_paths.append(path)
+        self.provider.ready = True
+        yield
+
+
+def _lsp_with(tmp_path, provider, files=("a.py",)):
+    for name in files:
+        (tmp_path / name).write_text("class Base: ...\n")
+    core = _core(tmp_path)
+    if provider is not None:
+        core.code_model.add_provider("python", provider)
+    core.symbol_graph = FakeGraph(provider)
+    return core, CoreLsp(core)
+
+
+def test_workspace_symbols_without_any_provider_is_unavailable_not_empty(tmp_path):
+    core, lsp = _lsp_with(tmp_path, None)
+    with pytest.raises(Unavailable):
+        lsp.workspace_symbols("Base")
+
+
+def test_workspace_symbols_without_a_running_server_or_a_file_for_one_is_unavailable(tmp_path):
+    core, lsp = _lsp_with(tmp_path, FakeProvider(ready=False), files=("notes.txt",))
+    with pytest.raises(Unavailable):
+        lsp.workspace_symbols("Base")
+
+
+def test_workspace_symbols_holds_a_file_of_the_servers_language_open(tmp_path):
+    provider = FakeProvider(ready=False)
+    core, lsp = _lsp_with(tmp_path, provider, files=("notes.txt", "a.py"))
+    assert [s.name for s in lsp.workspace_symbols("Base")] == ["Base"]
+    assert core.symbol_graph.opened_paths == ["a.py"]
+
+
+def test_workspace_symbols_with_a_running_server_and_no_file_just_asks(tmp_path):
+    core, lsp = _lsp_with(tmp_path, FakeProvider(ready=True), files=("notes.txt",))
+    assert [s.name for s in lsp.workspace_symbols("Base")] == ["Base"]
+    assert core.symbol_graph.opened_paths == []

@@ -3,6 +3,7 @@ report what the user selected. Candide's MCP server lists every command, so agen
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
 import pathlib
@@ -29,7 +30,8 @@ class Shown:
     path: str | None  # where it came from (show_file), else None
     index: int  # the Markdown block, 0 otherwise
     first_line: int  # the file line of the source's first line
-    generation: int
+    generation: int  # which diagram: a recheck keeps it
+    run: int = 0  # which checking job: a recheck takes a new one
 
 
 def workspace_key(root: pathlib.Path, path: str) -> str:
@@ -82,7 +84,11 @@ class CoreLsp:
 
     def indexing(self, path: str) -> bool:
         providers = [self._provider(self._key(path))] if path else self._core.code_model.providers()
-        return any(bool(getattr(p, "indexing", False)) for p in providers)
+        return any(bool(getattr(p, "indexing", False)) for p in providers) or self._scanning_imports()
+
+    def _scanning_imports(self) -> bool:
+        """The first scan of the module map is imports still being read, which an answer must not hide."""
+        return bool(getattr(self._core.module_map, "partial", False))
 
     def exists(self, path: str) -> bool:
         return (self._root / self._key(path)).exists()
@@ -92,7 +98,28 @@ class CoreLsp:
         return self._ask(key, lambda: self._core.code_model.document_symbols_async(key))
 
     def workspace_symbols(self, name: str) -> list[Symbol]:
-        return self._core.code_model.workspace_symbols_async(name).result(WAIT_SECONDS)
+        files = self._first_file_of_each_server()
+        if not files and not self._any_server_ready():
+            raise Unavailable("no language server runs and the project has no file for one")
+        with contextlib.ExitStack() as stack:
+            for path in files:
+                stack.enter_context(self._opened(path))
+                self._core.code_model.document_symbols_async(self._key(path)).result(WAIT_SECONDS)
+            return self._core.code_model.workspace_symbols_async(name).result(WAIT_SECONDS)
+
+    def _any_server_ready(self) -> bool:
+        ready = (getattr(p, "wait_ready", None) for p in self._core.code_model.providers())
+        return any(wait(0) for wait in ready if wait is not None)
+
+    def _first_file_of_each_server(self) -> list[str]:
+        """Workspace symbols come from running servers, and a server runs and knows a file only while a
+        document of it is open: the answer to a lookup with nothing open would be an empty one."""
+        first: dict[str, str] = {}
+        for path in self._core.workspace.files():
+            language = self._core.languages.for_path(path)
+            if language and self._core.code_model.provider_of(language.name) is not None:
+                first.setdefault(language.name, path)
+        return list(first.values())
 
     def references(self, at: Location) -> list[Location]:
         return self._ask(at.path, lambda: self._core.code_model.references_async(at))
@@ -105,9 +132,14 @@ class CoreLsp:
 
     def imports(self, path: str) -> set[str]:
         module_map = self._core.module_map
+        if module_map is None:
+            raise Unavailable("the module map is not loaded")
         key = self._key(path)
-        return {target for source, target in module_map.uses() if source == key} if module_map else set()
+        return {target for source, target in module_map.uses() if source == key}
 
+
+def _anchor_path(box: Box) -> str:
+    return (box.anchor or "").partition("#")[0]
 
 def _errors(parsed: Parsed) -> list[dict]:
     return [{"line": e.line, "message": e.message} for e in parsed.errors]
@@ -133,6 +165,7 @@ class DiagramsPlugin:
         self._executor = ThreadPoolExecutor(2, thread_name_prefix="candide-diagrams")
         self._cond = threading.Condition()
         self._generations = 0
+        self._runs = 0
         self._stopped = False
         self._current: Shown | None = None
         self._finished = 0
@@ -162,9 +195,13 @@ class DiagramsPlugin:
         self._executor.shutdown(wait=False, cancel_futures=True)
 
     def show(self, source: str) -> dict:
-        """Shows a Mermaid diagram (flowchart or classDiagram) in Candide's Symbol graph panel and starts
-        checking it against the code: a box's `click ID "path#symbol"` must name an existing symbol, and an
-        arrow must be a real use. Returns at once, without waiting for the checks:
+        """Shows a Mermaid diagram in Candide's Symbol graph panel and starts checking it against the code:
+        a box's `click ID "path#symbol"` (workspace-relative path) must name an existing symbol, and an
+        arrow must be a real use. Supported subset: `flowchart`/`graph` with a direction (LR, TD...), node
+        shapes, `-->`, `-- label -->`, `-->|label|`, `-.->` (not checked), `==>`, `subgraph ... end`;
+        `classDiagram` with `class X { ... }` blocks (one member per line), `<|--`, `*--`, `o--`, `-->`,
+        `..>`; `click Id "path#symbol"`. Boxes without a click are looked up by name when they are a class
+        or a plain identifier; other labels are not checked. Returns at once, without waiting:
         {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows}.
         On an error nothing is shown. Read the checks with diagram.check."""
         return self._show(source, None, 0, 1)
@@ -187,15 +224,18 @@ class DiagramsPlugin:
         """The checks of the diagram on show, after waiting up to `wait_seconds` for them to finish
         (0 reports what is known now). Lines are the 1-based Mermaid lines. Returns
         {status "ok" or "none" (no diagram), partial (checks still running or a language server still
-        indexing: check again), broken [{id, line, anchor, reason}] (the anchor names nothing),
-        ambiguous [{id, line, anchor, others ["path:line"]}] (several symbols match),
-        unconfirmed [{from, to, n, line, kind}] (the code has no such use; n numbers parallel arrows),
-        unknown [{id, line, reason} or {from, to, n, line, reason}] (could not be checked)}."""
+        indexing: check again), broken [{id, line, anchor, reason}] (the anchor names nothing, or lies
+        outside the workspace), ambiguous [{id, line, anchor, others ["path:line"]}] (several symbols
+        match), unconfirmed [{from, to, n, line, kind}] (the code has no such use; n numbers parallel
+        arrows), unknown [{id, line, reason} or {from, to, n, line, reason}] (could not be checked),
+        unanchored [{id, line}] (boxes with no code anchor: not checked), unchecked [{from, to, n, line,
+        reason}] (arrows not checked: a box is broken, unanchored or unknown, a dotted arrow, or a symbol
+        to a file)}. A box or arrow in no list was confirmed. Lines are lines of the file the diagram came
+        from (of the call's source for diagram.show). When the code is saved or changes on disk the checks
+        of the diagram on show run again: check again, results never describe code older than the last save."""
         with self._cond:
-            shown = self._current
-            if shown is not None:
-                self._cond.wait_for(lambda: self._finished >= shown.generation, wait_seconds)
-            return self._report_checks(shown)
+            self._cond.wait_for(self._settled, wait_seconds)
+            return self._report_checks(self._current)
 
     def selection(self) -> dict:
         """What the user selected in the diagram: {kind: "none"}, or for a box {kind "box", id, label,
@@ -214,6 +254,9 @@ class DiagramsPlugin:
                 arrow = next((a for a in shown.parsed.arrows if (a.source, a.target, a.n) == key), None)
                 return self._arrow_selection(arrow) if arrow else {"kind": "none"}
             return {"kind": "none"}
+
+    def _settled(self) -> bool:
+        return self._current is None or self._finished >= self._current.run
 
     def select(self, kind: str, key: str | ArrowKey | None) -> None:
         with self._cond:
@@ -280,10 +323,24 @@ class DiagramsPlugin:
                 return False
             self._generations += 1
             shown = Shown(parsed, source, path, index, first_line, self._generations)
-            self._current, self._boxes, self._arrows = shown, {}, {}
+            self._start(shown)
             self._selection = self._kept_selection(parsed)
-            self._executor.submit(self._run, shown)
+        self._notify()
         return True
+
+    def _start(self, shown: Shown) -> None:
+        """Under the lock: makes `shown` the diagram on show and checks it on a new run."""
+        self._runs += 1
+        shown = dataclasses.replace(shown, run=self._runs)
+        self._current, self._boxes, self._arrows = shown, {}, {}
+        self._executor.submit(self._run, shown)
+
+    def _recheck(self) -> None:
+        with self._cond:
+            if self._current is None or self._stopped:
+                return
+            self._start(self._current)
+        self._notify()
 
     def _kept_selection(self, parsed: Parsed) -> tuple[str, object]:
         kind, key = self._selection
@@ -292,8 +349,8 @@ class DiagramsPlugin:
             return kind, key
         return "none", None
 
-    def _is_current(self, generation: int) -> bool:
-        return self._current is not None and self._current.generation == generation
+    def _is_current(self, run: int) -> bool:
+        return self._current is not None and self._current.run == run
 
     def _run(self, shown: Shown) -> None:
         self._notify()
@@ -304,31 +361,31 @@ class DiagramsPlugin:
             _log.exception("checking a diagram failed")
             self._record_failure(shown, error)
         finally:
-            self._finish(shown.generation)
+            self._finish(shown.run)
 
     def _record_failure(self, shown: Shown, error: Exception) -> None:
         reason = f"checking failed: {error or type(error).__name__}"
         with self._cond:
-            if not self._is_current(shown.generation):
+            if not self._is_current(shown.run):
                 return
             for box in shown.parsed.boxes:
                 self._boxes.setdefault(box.id, Resolution("unknown", reason=reason))
             for a in shown.parsed.arrows:
                 self._arrows.setdefault((a.source, a.target, a.n), ArrowCheck("unknown", reason))
 
-    def _finish(self, generation: int) -> None:
+    def _finish(self, run: int) -> None:
         with self._cond:
-            self._finished = max(self._finished, generation)
+            self._finished = max(self._finished, run)
             self._cond.notify_all()
         self._notify()
 
     def _resolve_boxes(self, shown: Shown) -> dict[str, Resolution]:
         resolved: dict[str, Resolution] = {}
         for box in shown.parsed.boxes:
-            if not self._is_current(shown.generation):
+            if not self._is_current(shown.run):
                 break
-            resolved[box.id] = self._resolution(_normalised(self._root, box))
-            if not self._store(shown.generation, self._boxes, box.id, resolved[box.id]):
+            resolved[box.id] = self._resolution(box)
+            if not self._store(shown.run, self._boxes, box.id, resolved[box.id]):
                 break
         return resolved
 
@@ -336,15 +393,15 @@ class DiagramsPlugin:
         if len(resolved) < len(shown.parsed.boxes):
             return
         for arrow in shown.parsed.arrows:
-            if not self._is_current(shown.generation):
+            if not self._is_current(shown.run):
                 return
             result = self._arrow_check(arrow, resolved[arrow.source], resolved[arrow.target])
-            if not self._store(shown.generation, self._arrows, (arrow.source, arrow.target, arrow.n), result):
+            if not self._store(shown.run, self._arrows, (arrow.source, arrow.target, arrow.n), result):
                 return
 
-    def _store(self, generation: int, into: dict, key, value) -> bool:
+    def _store(self, run: int, into: dict, key, value) -> bool:
         with self._cond:
-            if not self._is_current(generation):
+            if not self._is_current(run):
                 return False
             into[key] = value
         self._notify()
@@ -363,6 +420,10 @@ class DiagramsPlugin:
         return answer
 
     def _resolution(self, box: Box) -> Resolution:
+        path = _anchor_path(box)
+        if path and not is_inside(self._root, path):
+            return Resolution("broken", reason="outside the workspace")
+        box = _normalised(self._root, box)
         key = (box.anchor if box.anchor is not None else "name:" + box.label, box.is_class)
         return self._cached(self._box_cache, key, lambda: resolve(box, self._lsp))
 
@@ -385,23 +446,28 @@ class DiagramsPlugin:
     def _files_changed(self, paths: set[str]) -> None:
         self._forget_answers()
         shown = self.current()
-        if shown is not None and shown.path in {workspace_key(self._root, p) for p in paths}:
-            self._reshow(shown)
+        if shown is not None and not self._reshown(shown, paths):
+            self._recheck()
 
-    def _reshow(self, shown: Shown) -> None:
+    def _reshown(self, shown: Shown, paths: set[str]) -> bool:
+        """True when the diagram's own file changed and the diagram was shown again from it."""
+        if shown.path not in {workspace_key(self._root, p) for p in paths}:
+            return False
         try:
             source, first_line = self._read(shown.path, shown.index)
         except LookupError:
-            return
-        if source != shown.source:
-            self._show(source, shown.path, shown.index, first_line)
+            return False
+        if source == shown.source:
+            return False
+        self._show(source, shown.path, shown.index, first_line)
+        return True
 
     def _report_checks(self, shown: Shown | None) -> dict:
         if shown is None:
-            return _checks("none", [], [], [], [], False)
+            return _checks("none", [], [], [], [], [], [], False)
         boxes = [(b, self._boxes[b.id]) for b in shown.parsed.boxes if b.id in self._boxes]
         arrows = [(a, self._arrows[(a.source, a.target, a.n)]) for a in shown.parsed.arrows if (a.source, a.target, a.n) in self._arrows]
-        partial = self._finished < shown.generation or any(r.partial for _, r in (*boxes, *arrows))
+        partial = self._finished < shown.run or any(r.partial for _, r in (*boxes, *arrows))
         return _checks(
             "ok",
             [_broken(b, r) for b, r in boxes if r.status == "broken"],
@@ -409,6 +475,8 @@ class DiagramsPlugin:
             [_unconfirmed(a) for a, r in arrows if r.status == "unconfirmed"],
             [_unknown_box(b, r) for b, r in boxes if r.status == "unknown"]
             + [_unknown_arrow(a, r) for a, r in arrows if r.status == "unknown"],
+            [{"id": b.id, "line": b.line} for b, r in boxes if r.status == "unanchored"],
+            [_unchecked(a, r) for a, r in arrows if r.status == "unchecked"],
             partial,
         )
 
@@ -440,13 +508,15 @@ class DiagramsPlugin:
         }
 
 
-def _checks(status, broken, ambiguous, unconfirmed, unknown, partial) -> dict:
+def _checks(status, broken, ambiguous, unconfirmed, unknown, unanchored, unchecked, partial) -> dict:
     return {
         "status": status,
         "broken": broken,
         "ambiguous": ambiguous,
         "unconfirmed": unconfirmed,
         "unknown": unknown,
+        "unanchored": unanchored,
+        "unchecked": unchecked,
         "partial": partial,
     }
 
@@ -466,6 +536,10 @@ def _ambiguous(box: Box, r: Resolution) -> dict:
 
 def _unconfirmed(arrow) -> dict:
     return {"from": arrow.source, "to": arrow.target, "n": arrow.n, "line": arrow.line, "kind": arrow.kind}
+
+
+def _unchecked(arrow, r: ArrowCheck) -> dict:
+    return {"from": arrow.source, "to": arrow.target, "n": arrow.n, "line": arrow.line, "reason": r.reason}
 
 
 def _unknown_box(box: Box, r: Resolution) -> dict:
