@@ -68,6 +68,7 @@ def test_python_class_diagram_checks(project):
 
     assert not out["partial"], out
     assert [b["id"] for b in out["broken"]] == ["Nope"], out
+    assert out["unknown"] == [], out
     assert _pairs(out["unconfirmed"]) == {("Child", "helper")}, out
 
 
