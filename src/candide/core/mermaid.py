@@ -366,5 +366,17 @@ def mermaid_blocks(markdown: str) -> list[Block]:
     return blocks
 
 
+def block_index_at(markdown: str, line: int) -> int | None:
+    """The index of the mermaid block whose lines, fences included, hold `line` (1-based), else None."""
+    return next(
+        (
+            index
+            for index, block in enumerate(mermaid_blocks(markdown))
+            if block.first_line - 1 <= line <= block.first_line + block.text.count("\n")
+        ),
+        None,
+    )
+
+
 def is_identifier(label: str) -> bool:
     return re.fullmatch(_IDENT, label) is not None

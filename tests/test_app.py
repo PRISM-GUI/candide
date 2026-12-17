@@ -3541,3 +3541,84 @@ def test_show_in_files_opens_the_folders_above_a_file_and_brings_the_files_panel
             app.wait_until(lambda: "files" not in window.layout.closed, 5)
     finally:
         window.close()
+
+
+TWO_BLOCKS = (
+    "# Notes\n\n```mermaid\nflowchart LR\nA[A] --> B[B]\n```\n\ntext\n\n"
+    "```mermaid\nflowchart LR\nC[C] --> D[D]\n```\n"
+)
+
+
+def _core_with_diagrams(root):
+    from candide.plugins import diagrams, symbol_graph
+
+    core = open_workspace(root)
+    if core.symbol_graph is None:
+        symbol_graph.activate(core)
+    if core.diagrams is None:
+        diagrams.activate(core)
+    return core
+
+
+def test_opening_an_mmd_file_shows_its_diagram(tmp_path):
+    (tmp_path / "d.mmd").write_text("flowchart LR\nA[A] --> B[B]\n", encoding="utf-8")
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("d.mmd")
+            app.wait_until(lambda: window.core.diagrams.current() is not None, 10)
+            assert window.core.diagrams.current().path == "d.mmd"
+            app.wait_until(
+                lambda: window._symbols._history
+                and window._symbols._history[-1][0] == "diagram",
+                10,
+            )
+    finally:
+        window.close()
+
+
+def _caret_in_markdown(window, app, line):
+    window.open_file("n.md")
+    app.wait_until(lambda: window.current_path == "n.md", 5)
+    window._documents["n.md"].set_caret(line, 0)
+    app.wait_until(lambda: window._documents["n.md"].caret == (line, 0), 5)
+
+
+def test_show_diagram_uses_the_block_under_the_caret(tmp_path):
+    (tmp_path / "n.md").write_text(TWO_BLOCKS, encoding="utf-8")
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            asked = []
+            real = window.core.diagrams.show_file
+            window.core.diagrams.show_file = lambda *args: (asked.append(args), real(*args))[1]
+            _caret_in_markdown(window, app, 10)
+            window._go_chosen("Show diagram")
+            assert asked == [("n.md", 1)]
+    finally:
+        window.close()
+
+
+def test_show_diagram_outside_any_block_says_so(tmp_path):
+    (tmp_path / "n.md").write_text(TWO_BLOCKS, encoding="utf-8")
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            _caret_in_markdown(window, app, 0)
+            window._go_chosen("Show diagram")
+            assert window.status.value == "Put the caret in a mermaid block"
+            assert window.core.diagrams.current() is None
+    finally:
+        window.close()
+
+
+def test_a_broken_diagram_puts_its_first_error_in_the_status(tmp_path):
+    (tmp_path / "bad.mmd").write_text("not a diagram at all\n", encoding="utf-8")
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("bad.mmd")
+            app.wait_until(lambda: window.status.value not in ("", "bad.mmd"), 10)
+            assert window.status.value != "bad.mmd"
+    finally:
+        window.close()

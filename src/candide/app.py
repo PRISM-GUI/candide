@@ -19,6 +19,7 @@ from candide.core.core import Core
 from candide.core.documents import NotTextError
 from candide.core.files import read_json, write_atomic
 from candide.core.edits import apply_edits, changed_span
+from candide.core.mermaid import block_index_at
 from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
 from candide.core.syntax_download import DownloadError, default_folder, download
@@ -436,6 +437,7 @@ class _Window(prism.Model):
         self._delete_path: str | None = None
         self.files_menu.on_open(self._files_menu_items)
         self.files_menu.on_choice(self._files_menu_choice)
+        self.editor_menu.on_open(self._editor_menu_items)
         self.editor_menu.on_choice(self._editor_menu_choice)
         self.problems_menu.on_choice(self._problems_menu_choice)
         for menu, document, log in (
@@ -862,6 +864,7 @@ class _Window(prism.Model):
             "Forward": self._go_forward,
             "Show in symbol graph": self._show_in_symbol_graph,
             "Module map": self._show_module_map_here,
+            "Show diagram": self._show_diagram_here,
         }.get(label)
         if action is not None:
             action()
@@ -1157,6 +1160,29 @@ class _Window(prism.Model):
             return ""
         parent = pathlib.PurePosixPath(path).parent
         return "" if parent == pathlib.PurePosixPath(".") else parent.as_posix()
+
+    def _show_diagram_here(self) -> None:
+        document = self.core.documents.get(self._path) if self._path else None
+        if self.core.diagrams is None or document is None:
+            return
+        line = self._documents[document.path].caret[0] + 1
+        index = block_index_at(document.text, line)
+        if index is None:
+            self.status.value = "Put the caret in a mermaid block"
+            return
+        self._show_diagram_file(document.path, index)
+
+    def _show_diagram_file(self, path: str, index: int = 0) -> None:
+        plugin = self.core.diagrams
+        if plugin is None:
+            return
+        self._runner.submit(self._show_and_report, plugin, path, index)
+
+    def _show_and_report(self, plugin, path: str, index: int) -> None:
+        report = plugin.show_file(path, index)
+        if report["status"] == "error":
+            message = report["errors"][0]["message"]
+            self._post(lambda: setattr(self.status, "value", message))
 
     def _show_module_map_here(self) -> None:
         self._show_module_map(self._module_map_folder())
@@ -1848,6 +1874,9 @@ class _Window(prism.Model):
             if names[index] not in self._modified:
                 self.open_files.erase(index)
 
+    def _editor_menu_items(self) -> list[str]:
+        return editor_items(markdown=self._path is not None and _is_markdown(self._path))
+
     def _editor_menu_choice(self, label: str) -> None:
         self._go_chosen(label)
         self._edit_chosen(label)
@@ -2337,6 +2366,8 @@ class _Window(prism.Model):
         else:
             self.open_files.push(key)  # the dock gives it a panel and makes it current
         self._open_paths.add(key)
+        if key.lower().endswith(".mmd"):
+            self._show_diagram_file(key)
         self._recent = [key] + [path for path in self._recent if path != key]
         self._path = key
         self._refresh_status()

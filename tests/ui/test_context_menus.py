@@ -56,3 +56,10 @@ def test_an_empty_selection_copies_nothing():
 
 def test_selection_offsets_count_utf8_bytes():
     assert selected_text("é=1", ((0, 0), (0, 2))) == "é"
+
+
+def test_editor_items_offer_show_diagram_in_markdown():
+    assert "Show diagram" in editor_items(markdown=True)
+    assert "Show diagram" not in editor_items()
+    items = editor_items(markdown=True)
+    assert items[items.index("Module map") + 1] == "Show diagram"

@@ -28,12 +28,13 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
     return items
 
 
-def editor_items() -> list[str]:
+def editor_items(markdown: bool = False) -> list[str]:
     return [
         "Go to Definition",
         "Find References",
         "Show in symbol graph",
         "Module map",
+        *(["Show diagram"] if markdown else []),
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",
