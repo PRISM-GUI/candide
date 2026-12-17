@@ -106,6 +106,108 @@ def test_show_reports_counts_and_runs_the_checks(tmp_path):
     plugin.stop()
 
 
+def _two_diagram_plugin(tmp_path, lsp=None):
+    core, plugin = plugin_with(tmp_path, lsp)
+    plugin.show(TWO_BOXES, name="first")
+    plugin.show("flowchart LR\nX --> Y\nclick X \"b.py#g\"\n", name="second")
+    return core, plugin
+
+
+def test_two_diagrams_each_keep_their_own_boxes_arrows_and_selection(tmp_path):
+    core, plugin = _two_diagram_plugin(tmp_path)
+    plugin.checks("agent:first", 5)
+    plugin.checks("agent:second", 5)
+    plugin.select("box", "A", "agent:first")
+    plugin.select("box", "X", "agent:second")
+    assert set(plugin.boxes("agent:first")) == {"A", "B"}
+    assert set(plugin.boxes("agent:second")) == {"X", "Y"}
+    assert set(plugin.arrows("agent:first")) == {("A", "B", 0)}
+    assert set(plugin.arrows("agent:second")) == {("X", "Y", 0)}
+    plugin.focus("agent:first")
+    assert plugin.selection()["id"] == "A"
+    plugin.focus("agent:second")
+    assert plugin.selection()["id"] == "X"
+    plugin.stop()
+
+
+def test_focus_switches_what_check_and_current_answer_for(tmp_path):
+    core, plugin = _two_diagram_plugin(tmp_path)
+    assert plugin.current().diagram == "agent:second"
+    plugin.focus("agent:first")
+    assert plugin.current().diagram == "agent:first"
+    assert [u["from"] for u in plugin.check(wait_seconds=5)["unconfirmed"]] == ["A"]
+    plugin.focus("agent:second")
+    assert plugin.check(wait_seconds=5)["unconfirmed"] == []
+    plugin.stop()
+
+
+def test_show_under_one_name_keeps_one_diagram_and_the_default_name_is_diagram(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    plugin.show(TWO_BOXES, name="n")
+    plugin.show("flowchart LR\nP --> Q\n", name="n")
+    assert plugin.current("agent:n").source.startswith("flowchart LR\nP")
+    plugin.show(TWO_BOXES)
+    assert plugin.current("agent:diagram") is plugin.current()
+    plugin.stop()
+
+
+def test_show_file_keys_a_markdown_block_by_its_number(tmp_path):
+    (tmp_path / "d.md").write_text("```mermaid\nflowchart LR\nX --> Y\n```\n\n```mermaid\nflowchart LR\nA --> B\n```\n")
+    (tmp_path / "d.mmd").write_text("flowchart LR\nA --> B\n")
+    core, plugin = plugin_with(tmp_path)
+    plugin.show_file("d.md", 1)
+    plugin.show_file("d.md", 0)
+    plugin.show_file("d.mmd")
+    assert plugin.current("d.md#2").first_line == 7
+    assert plugin.current("d.md#1").first_line == 2
+    assert plugin.current("d.mmd").path == "d.mmd"
+    plugin.stop()
+
+
+def test_a_saved_markdown_file_reshows_every_block_shown_without_taking_the_focus(tmp_path):
+    block = "```mermaid\nflowchart LR\n%s --> %s\n```\n\n"
+    (tmp_path / "d.md").write_text(block % ("X", "Y") + block % ("A", "B"))
+    core, plugin = plugin_with(tmp_path)
+    plugin.show_file("d.md", 0)
+    plugin.show_file("d.md", 1)
+    plugin.focus("d.md#1")
+    (tmp_path / "d.md").write_text(block % ("X", "Z") + block % ("A", "C"))
+    for callback in list(core.workspace._observers):
+        callback({"d.md"})
+    assert [b.id for b in plugin.current("d.md#1").parsed.boxes] == ["X", "Z"]
+    assert [b.id for b in plugin.current("d.md#2").parsed.boxes] == ["A", "C"]
+    assert plugin.current().diagram == "d.md#1"
+    plugin.stop()
+
+
+def test_forget_drops_a_diagram_and_a_run_finishing_later_changes_nothing(tmp_path):
+    lsp = FakeLsp()
+    lsp.gates["a.py"] = threading.Event()
+    core, plugin = plugin_with(tmp_path, lsp)
+    plugin.show(TWO_BOXES, name="gone")
+    plugin.show("flowchart LR\nX --> Y\n", name="kept")
+    assert _wait_for(lambda: "a.py" in lsp.reached)
+    plugin.forget("agent:gone")
+    lsp.gates["a.py"].set()
+    plugin._executor.shutdown(wait=True)
+    assert plugin.current("agent:gone") is None
+    assert plugin.boxes("agent:gone") == {}
+    assert plugin.current().diagram == "agent:kept"
+    plugin.stop()
+
+
+def test_observers_are_told_which_diagram_changed(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    told = set()
+    plugin.observe(told.add)
+    plugin.show(TWO_BOXES, name="one")
+    plugin.checks("agent:one", 5)
+    plugin.show(TWO_BOXES, name="two")
+    plugin.checks("agent:two", 5)
+    assert told == {"agent:one", "agent:two"}
+    plugin.stop()
+
+
 def test_a_parse_error_shows_nothing(tmp_path):
     core, plugin = plugin_with(tmp_path)
     plugin.show(TWO_BOXES)
@@ -301,7 +403,7 @@ def test_commands_are_registered(tmp_path):
 def test_observers_fire_on_show_and_on_results(tmp_path):
     core, plugin = plugin_with(tmp_path)
     told = []
-    unsubscribe = plugin.observe(lambda: told.append(threading.current_thread().name))
+    unsubscribe = plugin.observe(lambda key: told.append(threading.current_thread().name))
     plugin.show(TWO_BOXES)
     plugin.check(wait_seconds=5)
     assert len(told) >= 3
@@ -393,7 +495,7 @@ def test_a_stale_job_stops_before_the_next_box(tmp_path):
     core, plugin = plugin_with(tmp_path, lsp)
     replaced = threading.Event()
 
-    def replace_after_the_first_box():
+    def replace_after_the_first_box(key):
         if replaced.is_set() or not plugin.boxes():
             return
         replaced.set()
@@ -486,7 +588,7 @@ def test_a_new_diagram_reaches_the_observers_while_the_workers_are_busy(tmp_path
     plugin.show(stale + "\n")
     assert _wait_for(lambda: lsp.symbol_calls.get("a.py", 0) >= 2)
     told = threading.Event()
-    plugin.observe(told.set)
+    plugin.observe(lambda key: told.set())
     plugin.show("flowchart LR\nX --> Y\n")
     assert told.wait(2)
     lsp.gates["a.py"].set()
