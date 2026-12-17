@@ -21,6 +21,7 @@ from candide.core.runner import LocalRunner, Runner
 from candide.core.workspace import Workspace
 
 if TYPE_CHECKING:
+    from candide.plugins.diagrams import DiagramsPlugin
     from candide.plugins.symbol_graph import SymbolGraphPlugin
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ class Core:
         self.plugin_failures: list[tuple[str, str]] = []
         # The symbol graph plugin, once loaded: the window's Symbol graph panel draws on it.
         self.symbol_graph: "SymbolGraphPlugin | None" = None
+        self.diagrams: "DiagramsPlugin | None" = None
         self.agents = None
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False

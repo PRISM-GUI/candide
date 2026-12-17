@@ -246,6 +246,15 @@ class SymbolGraphPlugin:
             found = self._core.code_model.definition_async(Location(key, Range(at, at))).result(left())
         return found[0] if found else None
 
+    @contextlib.contextmanager
+    def opened(self, path: str, seconds: float):
+        """Keeps `path` open as a document, with its language server ready, for the `with` block.
+        Blocks up to `seconds` for that: call it from a worker thread."""
+        left = _timer(seconds)
+        with contextlib.ExitStack() as stack:
+            self._use(stack, self._key(path), left)
+            yield
+
     def hold(self, path: str) -> None:
         """UI thread: keeps `path` open as a document (so its language server runs) until `drop`."""
         self._acquire(path)

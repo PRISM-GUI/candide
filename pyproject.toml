@@ -45,6 +45,7 @@ run = "candide.plugins.run:activate"
 debug = "candide.plugins.debug:activate"
 symbol_graph = "candide.plugins.symbol_graph:activate"
 module_map = "candide.plugins.module_map:activate"
+diagrams = "candide.plugins.diagrams:activate"
 agents = "candide.plugins.agents:activate"
 
 [project.urls]
