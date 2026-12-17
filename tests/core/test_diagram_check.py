@@ -3,7 +3,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 import pytest
 
 from candide.core.code_model import HierarchyItem, Symbol, Unavailable
-from candide.core.diagram_check import WHOLE_FILE, Resolution, check, resolve
+from candide.core.diagram_check import WHOLE_FILE, ArrowCheck, Resolution, check, resolve
 from candide.core.location import Location, Position, Range
 from candide.core.mermaid import Arrow, Box
 
@@ -204,22 +204,28 @@ def test_references_inside_the_source_range_confirm(kind):
 def test_extends_uses_supertypes():
     base_here = HierarchyItem("Base", "class", DST.location)
     other = HierarchyItem("Other", "class", loc("o.py", 1))
-    same_name = HierarchyItem("Dst", "class", loc("d.hpp", 7))
+    same_name = HierarchyItem("Dst", "class", loc("d.py", 7))
     a = arrow("extends")
     assert check(a, SRC, DST, FakeLsp(supertypes=[other, base_here])).status == "confirmed"
     assert check(a, SRC, DST, FakeLsp(supertypes=[other])).status == "unconfirmed"
     assert check(a, SRC, DST, FakeLsp(supertypes=[same_name])).status == "confirmed"
 
 
+def test_a_same_named_supertype_in_another_file_does_not_confirm_extends():
+    elsewhere = HierarchyItem("Dst", "class", loc("other.py", 7))
+    assert check(arrow("extends"), SRC, DST, FakeLsp(supertypes=[elsewhere])).status == "unconfirmed"
+
+
 def test_indirect_is_unchecked():
-    assert check(arrow("indirect"), SRC, DST, FakeLsp()).status == "unchecked"
+    r = check(arrow("indirect"), SRC, DST, FakeLsp())
+    assert (r.status, r.reason) == ("unchecked", "dotted arrows are not checked")
 
 
 @pytest.mark.parametrize("status", ["broken", "unanchored", "unknown"])
 def test_an_unresolved_end_is_unchecked(status):
     bad = Resolution(status)
-    assert check(arrow(), bad, DST, FakeLsp()).status == "unchecked"
-    assert check(arrow(), SRC, bad, FakeLsp()).status == "unchecked"
+    assert check(arrow(), bad, DST, FakeLsp()) == ArrowCheck("unchecked", f"the source box is {status}")
+    assert check(arrow(), SRC, bad, FakeLsp()) == ArrowCheck("unchecked", f"the target box is {status}")
 
 
 def test_an_ambiguous_end_counts_as_resolved():
@@ -227,10 +233,18 @@ def test_an_ambiguous_end_counts_as_resolved():
     assert check(arrow(), ambiguous, DST, FakeLsp(references=[loc("s.py", 1)])).status == "confirmed"
 
 
-def test_file_target_uses_imports():
-    target = Resolution("ok", loc("d.py", 0), (Location("d.py", WHOLE_FILE),), "file")
-    assert check(arrow(), SRC, target, FakeLsp(imports={"s.py": {"d.py"}})).status == "confirmed"
-    assert check(arrow(), SRC, target, FakeLsp(imports={"s.py": {"x.py"}})).status == "unconfirmed"
+FILE_SRC = Resolution("ok", loc("s.py", 0), (Location("s.py", WHOLE_FILE),), "file")
+FILE_DST = Resolution("ok", loc("d.py", 0), (Location("d.py", WHOLE_FILE),), "file")
+
+
+def test_a_file_to_file_arrow_uses_imports():
+    assert check(arrow(), FILE_SRC, FILE_DST, FakeLsp(imports={"s.py": {"d.py"}})).status == "confirmed"
+    assert check(arrow(), FILE_SRC, FILE_DST, FakeLsp(imports={"s.py": {"x.py"}})).status == "unconfirmed"
+
+
+def test_a_symbol_to_file_arrow_is_not_confirmed_by_its_files_imports():
+    r = check(arrow(), SRC, FILE_DST, FakeLsp(imports={"s.py": {"d.py"}}))
+    assert (r.status, r.reason) == ("unchecked", "a symbol to a file is not checked")
 
 
 @pytest.mark.parametrize("error", [TimeoutError(), FutureTimeout(), Unavailable("down")])

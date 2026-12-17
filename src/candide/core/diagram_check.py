@@ -160,7 +160,8 @@ def resolve(box: Box, lsp: Lsp) -> Resolution:
 
 def _extends(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
     return any(
-        _same_start(item.location, target.location) or (target.name != "" and item.name == target.name)
+        _same_start(item.location, target.location)
+        or (target.name != "" and item.name == target.name and item.location.path == target.location.path)
         for item in lsp.supertypes(source.location)
     )
 
@@ -186,9 +187,21 @@ def _still_indexing(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
     return lsp.indexing(source.location.path) or lsp.indexing(target.location.path)
 
 
+def _unchecked_reason(arrow: Arrow, source: Resolution, target: Resolution) -> str | None:
+    if arrow.kind == "indirect":
+        return "dotted arrows are not checked"
+    for end, resolution in (("source", source), ("target", target)):
+        if resolution.status not in _RESOLVED:
+            return f"the {end} box is {resolution.status}"
+    if arrow.kind != "extends" and target.kind == "file" and source.kind != "file":
+        return "a symbol to a file is not checked"
+    return None
+
+
 def check(arrow: Arrow, source: Resolution, target: Resolution, lsp: Lsp) -> ArrowCheck:
-    if arrow.kind == "indirect" or source.status not in _RESOLVED or target.status not in _RESOLVED:
-        return ArrowCheck("unchecked")
+    reason = _unchecked_reason(arrow, source, target)
+    if reason is not None:
+        return ArrowCheck("unchecked", reason)
     try:
         if _relation_holds(arrow, source, target, lsp):
             return ArrowCheck("confirmed")
