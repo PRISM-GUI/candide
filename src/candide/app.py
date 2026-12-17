@@ -2716,7 +2716,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ChangeRows(),
         Items(),
     )
-    agent_cards, agent_leftovers = ActionRows(), ActionRows()
+    agent_leftovers = ActionRows()
 
     class Window(_Window):
         layout = prism.dock_layout(prism.dock_split())
@@ -2856,8 +2856,6 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_auto = prism.checkbox(False, "auto")
         ag_more = prism.menu(AGENTS_MORE, ["Merge", "Discard", "Stop", "Close"])
         ag_transcript = prism.document("")
-        ag_cards_source = agent_cards
-        ag_cards = prism.tree_field(agent_cards)
         ag_left_source = agent_leftovers
         ag_left = prism.tree_field(agent_leftovers)
         ag_has_left = prism.field(False)

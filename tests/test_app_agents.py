@@ -75,12 +75,8 @@ def _send(window, app, text):
 
 
 def _rows(window):
-    source = window.ag_cards_source
-    return [source.label(index) for index in range(source.root_count())]
-
-
-def _press(window, app, row, action):
-    _on_logic_thread(window, app, lambda: window.ag_cards_source.run_action(row, action))
+    view = window._agents._current_view()
+    return [card.line for card in view.transcript.cards()] if view is not None else []
 
 
 def _echoed(window, word):
@@ -117,14 +113,33 @@ def test_allow_button_answers_a_permission_ask_and_the_box_hides(window):
         assert not window.ag_ask_has.value
 
 
-def test_tool_call_rows_are_plain_text(window):
+def test_tool_calls_show_in_the_chat_as_plain_text(window):
     with prism.headless(window, timeout=20) as app:
         _start(window, app)
         _send(window, app, "edit")
         app.wait_until(lambda: window.ag_ask_has.value, 10)
-        rows = _rows(window)
-        assert any(row.startswith("Edit a.txt \u2014 ") for row in rows)
-        assert not any("[" in row for row in rows)
+        app.wait_until(lambda: "Edit a.txt \u2014 " in window.ag_transcript.text, 10)
+        assert "[" not in window.ag_transcript.text.split("Edit a.txt")[1].splitlines()[0]
+
+
+def test_the_diff_link_of_a_tool_call_opens_its_diff(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        _send(window, app, "edit")
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        _on_logic_thread(window, app, lambda: window._agents.link_clicked("diff:call-1"))
+        app.wait_until(lambda: "diff:agent:a.txt" in window.open_files.to_list(), 5)
+
+
+def test_a_link_that_names_no_known_diff_opens_nothing(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        _send(window, app, "edit")
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        tabs = window.open_files.to_list()
+        _on_logic_thread(window, app, lambda: window._agents.link_clicked("diff:call-9"))
+        _on_logic_thread(window, app, lambda: window._agents.link_clicked("https://example.com"))
+        assert window.open_files.to_list() == tabs
 
 
 def test_deny_on_an_approval_refuses_the_mcp_call(window):

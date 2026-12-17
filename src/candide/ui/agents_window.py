@@ -1,4 +1,4 @@
-"""The window's Agents panel: a session picker, the shown session's header, transcript and cards,
+"""The window's Agents panel: a session picker, the shown session's header, its chat (tool lines included),
 the prompt, and the popup that starts a session. Events and approval questions arrive on agent
 threads and are posted to the logic thread, where the window's ag_* fields are set. Starting,
 stopping and merging run on the window's command worker."""
@@ -25,14 +25,14 @@ from candide.agents.events import (
 )
 from candide.core.agents import load_agents
 from candide.plugins.git import inside_repository
-from candide.ui.agent_transcript import Card, Transcript
+from candide.ui.agent_transcript import Transcript
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
 
 _LOGGER = logging.getLogger(__name__)
 MORE = "⋯"
 NO_SESSION = "No agent session: press + to start one"
-_DIFF_GLYPH = "Δ"
+_DIFF_LINK = "diff:"
 _ASK_BUTTONS = 4
 # simplify: four answer buttons; ACP agents offer two to four options today. More are cut
 # (and logged): add a "More…" button that cycles when an agent sends more.
@@ -51,8 +51,8 @@ def _nothing() -> None:
 
 
 class ActionRows(Items):
-    """Rows whose one-character buttons each run a callable: the Agents panel's cards and
-    leftover worktrees."""
+    """Rows whose one-character buttons each run a callable: the Agents panel's leftover
+    worktrees."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -62,13 +62,12 @@ class ActionRows(Items):
     def show_rows(
         self,
         rows: list[tuple[str, list[tuple[str, Callable[[], None]]]]],
-        activate_first: bool = False,
     ) -> None:
         self._glyphs = [[glyph for glyph, _ in buttons] for _, buttons in rows]
         self._buttons = [[call for _, call in buttons] for _, buttons in rows]
         self.show(
             [label for label, _ in rows],
-            [buttons[0][1] if buttons and activate_first else _nothing for _, buttons in rows],
+            [_nothing for _ in rows],
         )
 
     def actions(self, node: int) -> list[str] | None:
@@ -218,6 +217,7 @@ class AgentsSide:
         w.ag_auto.observe(self._auto_changed)
         w.ag_more.on_choice(self._more_chosen)
         w.ag_prompt.on_submit(self.submit)
+        w.ag_transcript.set_link_click(self.link_clicked)
         for index, (button, _show) in enumerate(self._ask):
             button.observe(lambda clicks, index=index: self._ask_clicked(index, clicks))
         for button, act in (
@@ -249,7 +249,6 @@ class AgentsSide:
                 ),
                 vb.widget(w.ag_header),
                 vb.text_view(w.ag_transcript, follow_tail=True),
-                vb.tree(w.ag_cards, detail=False),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
                 vb.hstack(
                     lambda: (
@@ -391,7 +390,6 @@ class AgentsSide:
         w.ag_transcript.set_text(
             view.transcript.markdown() if view else "", markdown=prism.has_markdown
         )
-        self._show_cards(view)
         self._show_pending(view.pending[0] if view and view.pending else None)
         busy = view is not None and view.busy
         w.ag_busy.value = busy
@@ -434,17 +432,13 @@ class AgentsSide:
         finally:
             self._showing = False
 
-    def _show_cards(self, view: SessionView | None) -> None:
-        cards = view.transcript.cards() if view is not None else []
-        self.w.ag_cards_source.show_rows(
-            [(card.line, self._buttons(view, card)) for card in cards], activate_first=True
-        )
-        self.w.ag_cards.refresh()
-
-    def _buttons(self, view: SessionView, card: Card) -> list[tuple[str, Callable[[], None]]]:
-        if "diff" not in card.actions or card.key not in view.diffs:
-            return []
-        return [(_DIFF_GLYPH, lambda: self._open_diff(card.key, view.diffs[card.key]))]
+    def link_clicked(self, target: str) -> None:
+        """A link in the chat: only a tool call's diff link of the shown session opens anything,
+        so a link the agent wrote itself can at most open one of that session's diffs."""
+        view = self._current_view()
+        key = target.removeprefix(_DIFF_LINK)
+        if view is not None and target.startswith(_DIFF_LINK) and key in view.diffs:
+            self._open_diff(key, view.diffs[key])
 
     def _choose_option(self, view: SessionView, key: str, index: int) -> None:
         ask = view.asks[key]

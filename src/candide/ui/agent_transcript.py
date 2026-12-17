@@ -1,3 +1,4 @@
+import string
 from dataclasses import dataclass
 
 from candide.agents.events import (
@@ -18,12 +19,42 @@ class Card:
     actions: tuple[str, ...]
 
 
+_MARKUP = str.maketrans({c: "\\" + c for c in string.punctuation})
+
+
+def _card_markdown(card: Card) -> str:
+    """A list item whose text the tool or agent named cannot turn into markup: every ASCII
+    punctuation character is escaped, so the diff link after it is the only link."""
+    line = card.line.replace("\n", " ").translate(_MARKUP)
+    link = f" [Δ diff](<diff:{card.key}>)" if "diff" in card.actions else ""
+    return f"- {line}{link}"
+
+
+def _thinking_markdown(text: str) -> str:
+    quote = "\n".join(f"> {line}" for line in text.splitlines())
+    return f"<details><summary>thinking</summary>\n\n{quote}\n\n</details>"
+
+
+def _blocks_markdown(entries: list) -> list[str]:
+    """Text entries as they are; cards in a row as one list."""
+    blocks: list[str] = []
+    for index, entry in enumerate(entries):
+        if isinstance(entry, str):
+            blocks.append(entry)
+        elif index > 0 and isinstance(entries[index - 1], Card):
+            blocks[-1] += "\n" + _card_markdown(entry)
+        else:
+            blocks.append(_card_markdown(entry))
+    return blocks
+
+
 class Transcript:
+    """The chat, in order: text blocks (str) and tool, question and notice lines (Card)."""
+
     def __init__(self):
-        self._blocks: list[str] = []
+        self._entries: list[str | Card] = []
         self._agent: list[str] = []
         self._thought: list[str] = []
-        self._cards: list[Card] = []
         self._index: dict[str, int] = {}
         self._notices = 0
 
@@ -46,7 +77,7 @@ class Transcript:
             self._put(self._permission_card(event))
         elif isinstance(event, TurnEnded):
             if event.stop_reason in ("error", "cancelled"):
-                self._blocks.append(f"*turn ended: {event.stop_reason}*")
+                self._entries.append(f"*turn ended: {event.stop_reason}*")
         elif isinstance(event, Notice):
             self._put(Card(self._notice_key(event), event.text, ()))
         elif isinstance(event, SessionEnded):
@@ -55,7 +86,7 @@ class Transcript:
     def add_user(self, text: str) -> None:
         self._flush_agent()
         self._flush_thought()
-        self._blocks.append(f"**you:** {text}")
+        self._entries.append(f"**you:** {text}")
 
     def add_approval(self, key: str, command: str, arguments: dict) -> Card:
         line = f"{command} {arguments}" if arguments else command
@@ -67,39 +98,28 @@ class Transcript:
         index = self._index.get(key)
         if index is None:
             return
-        card = self._cards[index]
-        self._cards[index] = Card(card.key, f"{card.line} — {text}", ())
+        card = self._entries[index]
+        self._entries[index] = Card(card.key, f"{card.line} — {text}", ())
 
     def markdown(self) -> str:
-        blocks = list(self._blocks)
+        blocks = _blocks_markdown(self._entries)
         if self._agent:
             blocks.append(f"**agent:** {''.join(self._agent)}")
         if self._thought:
-            quote = "\n".join(
-                f"> {line}" for line in "".join(self._thought).splitlines()
-            )
-            blocks.append(
-                "<details><summary>thinking</summary>\n\n"
-                f"{quote}\n\n</details>"
-            )
+            blocks.append(_thinking_markdown("".join(self._thought)))
         return "\n\n".join(blocks)
 
     def cards(self) -> list[Card]:
-        return list(self._cards)
+        return [entry for entry in self._entries if isinstance(entry, Card)]
 
     def _flush_agent(self) -> None:
         if self._agent:
-            self._blocks.append(f"**agent:** {''.join(self._agent)}")
+            self._entries.append(f"**agent:** {''.join(self._agent)}")
             self._agent.clear()
 
     def _flush_thought(self) -> None:
         if self._thought:
-            text = "".join(self._thought)
-            quote = "\n".join(f"> {line}" for line in text.splitlines())
-            self._blocks.append(
-                "<details><summary>thinking</summary>\n\n"
-                f"{quote}\n\n</details>"
-            )
+            self._entries.append(_thinking_markdown("".join(self._thought)))
             self._thought.clear()
 
     def _notice_key(self, notice: Notice) -> str:
@@ -111,10 +131,10 @@ class Transcript:
     def _put(self, card: Card) -> None:
         index = self._index.get(card.key)
         if index is None:
-            self._index[card.key] = len(self._cards)
-            self._cards.append(card)
+            self._index[card.key] = len(self._entries)
+            self._entries.append(card)
         else:
-            self._cards[index] = card
+            self._entries[index] = card
 
     def _permission_card(self, event: PermissionAsk) -> Card:
         key = f"permission-{event.id}"

@@ -118,6 +118,15 @@ def test_notice_and_session_ended_are_cards():
     assert cards[-1].actions == ()
 
 
+def test_a_notice_with_a_key_replaces_the_earlier_one():
+    transcript = Transcript()
+    transcript.add(Notice("Installing Fake's adapter…", key="install"))
+    transcript.add(Notice("Fake's adapter installed", key="install"))
+
+    cards = transcript.cards()
+    assert [card.line for card in cards] == ["Fake's adapter installed"]
+
+
 @pytest.mark.parametrize("reason", ["error", "cancelled"])
 def test_turn_ended_error_or_cancelled_is_shown(reason):
     transcript = Transcript()
@@ -162,3 +171,51 @@ def test_add_approval_and_resolve_by_key():
     assert cards[0].key == "approval-1"
     assert cards[0].actions == ()
     assert "Allowed" in cards[0].line
+
+
+def test_tool_calls_sit_in_the_chat_between_the_messages_around_them():
+    transcript = Transcript()
+    transcript.add(MessageChunk("before"))
+    transcript.add(ToolCall("call-1", "List files", "read", "completed", (), ()))
+    transcript.add(MessageChunk("after"))
+
+    markdown = transcript.markdown()
+    positions = [markdown.index(text) for text in ("before", "List files — completed", "after")]
+    assert positions == sorted(positions)
+
+
+def test_a_tool_call_update_changes_its_chat_line_in_place():
+    transcript = Transcript()
+    transcript.add(ToolCall("call-1", "List files", "read", "pending", (), ()))
+    transcript.add(MessageChunk("meanwhile"))
+    transcript.add(ToolCall("call-1", "List files", "read", "completed", (), ()))
+
+    markdown = transcript.markdown()
+    assert "List files — pending" not in markdown
+    assert markdown.index("List files — completed") < markdown.index("meanwhile")
+
+
+def test_tool_calls_in_a_row_form_one_list():
+    transcript = Transcript()
+    transcript.add(ToolCall("call-1", "List files", "read", "completed", (), ()))
+    transcript.add(ToolCall("call-2", "Read a.py", "read", "completed", (), ()))
+
+    assert "- List files — completed\n- Read a\\.py — completed" in transcript.markdown()
+
+
+def test_a_tool_title_cannot_add_markup_to_the_chat():
+    transcript = Transcript()
+    title = "grep -nE '^(class|def)' *.py [x](diff:call-9) <b>"
+    transcript.add(ToolCall("call-1", title, "execute", "completed", (), ()))
+
+    line = next(line for line in transcript.markdown().splitlines() if "grep" in line)
+    assert "\\[x\\]\\(diff\\:call\\-9\\)" in line
+    assert "\\*\\.py" in line and "\\<b\\>" in line and "\\|" in line
+
+
+def test_a_tool_call_with_diffs_links_to_its_diff():
+    transcript = Transcript()
+    diff = Diff("a.txt", "x", "y")
+    transcript.add(ToolCall("call-1", "Edit a.txt", "edit", "completed", ("a.txt",), (diff,)))
+
+    assert "[Δ diff](<diff:call-1>)" in transcript.markdown()
