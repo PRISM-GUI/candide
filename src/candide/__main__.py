@@ -1,7 +1,9 @@
-"""The `candide` command: `candide [DIR|FILE]` opens a folder or one file."""
+"""The `candide` command: `candide [DIR|FILE]` opens a folder or one file; with neither, a start
+window asks for the folder."""
 
 import argparse
 import logging
+import os
 import pathlib
 
 import prism
@@ -9,6 +11,9 @@ import prism
 from candide import __version__
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.recent import RecentFolders
+from candide.ui.new_project import candide_command
+from candide.ui.start_window import StartWindow
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -21,14 +26,16 @@ def main(argv=None):
         "path",
         type=pathlib.Path,
         nargs="?",
-        default=pathlib.Path.cwd(),
-        help="a folder to open, or a file to open in its folder",
+        help="a folder to open, or a file to open in its folder; none: choose one in a start window",
     )
     parser.add_argument("--version", action="version", version=f"candide {__version__}")
     args = parser.parse_args(argv)
+    if args.path is None:
+        return _start()
     target = args.path.resolve()
     workspace = target if target.is_dir() else target.parent
     initial = None if target.is_dir() else target
+    _remember(workspace)
     core = open_workspace(workspace)
     window = build_window(core, initial)
     failed = False
@@ -44,6 +51,22 @@ def main(argv=None):
             if not failed:
                 raise
             _LOGGER.exception("window close failed after the run error")
+
+
+def _start() -> None:
+    """The start window; the folder chosen there replaces this process, as a launcher expects one."""
+    start = StartWindow(RecentFolders())
+    prism.run(start, title="Candide")
+    if start.chosen is not None:
+        command = candide_command(start.chosen)
+        os.execv(command[0], command)
+
+
+def _remember(workspace: pathlib.Path) -> None:
+    try:
+        RecentFolders().add(workspace)
+    except OSError:
+        _LOGGER.exception("could not record %s as a recent folder", workspace)
 
 
 if __name__ == "__main__":

@@ -125,6 +125,53 @@ def test_problems_text_formats_diagnostics():
     assert problems_text([]) == ""
 
 
+def _run_main(monkeypatch, argv, on_run=None):
+    """Runs `candide argv` with prism.run and os.execv faked: (the models run, the execs made)."""
+    from candide import __main__
+
+    runs, execs = [], []
+
+    def fake_run(model, title=None):
+        runs.append(model)
+        if on_run:
+            on_run(model)
+
+    monkeypatch.setattr(__main__.prism, "run", fake_run)
+    monkeypatch.setattr(__main__.os, "execv", lambda path, args: execs.append(args))
+    __main__.main(argv)
+    for model in runs:
+        if hasattr(model, "close"):
+            model.close()
+    return runs, execs
+
+
+def test_no_argument_shows_the_start_window_and_opens_nothing_when_it_is_closed(monkeypatch):
+    from candide.ui.start_window import StartWindow
+
+    runs, execs = _run_main(monkeypatch, [])
+    assert [type(model) for model in runs] == [StartWindow]
+    assert execs == []
+
+
+def test_a_folder_chosen_in_the_start_window_is_opened_by_this_process(monkeypatch, tmp_path):
+    from candide.ui.new_project import candide_command
+
+    runs, execs = _run_main(monkeypatch, [], on_run=lambda start: setattr(start, "chosen", tmp_path))
+    assert execs == [candide_command(tmp_path)]
+
+
+def test_a_folder_argument_with_a_trailing_slash_opens_that_folder(monkeypatch, tmp_path):
+    runs, _ = _run_main(monkeypatch, [str(tmp_path) + "/"])
+    assert runs[0].core.workspace.root == tmp_path.resolve()
+
+
+def test_an_opened_folder_becomes_the_newest_recent_folder(monkeypatch, tmp_path):
+    from candide.core.recent import RecentFolders
+
+    _run_main(monkeypatch, [str(tmp_path)])
+    assert RecentFolders().folders()[0] == tmp_path.resolve()
+
+
 def test_a_file_argument_opens_its_folder_and_the_file(tmp_path, monkeypatch):
     from candide import __main__
 

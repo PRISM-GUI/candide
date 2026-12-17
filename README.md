@@ -120,6 +120,9 @@ uv tool install candide      # or: pip install candide
 candide ~/my/project
 ```
 
+`candide` alone opens a start window to choose the folder, with the recent ones listed;
+`candide .` opens the current folder.
+
 PRISM comes as a dependency (`prism-gui` on PyPI).
 
 ## Work on Candide
