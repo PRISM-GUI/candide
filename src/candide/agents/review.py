@@ -1,313 +1,428 @@
 """What an agent changed in its worktree, as small hunks to keep or drop one by one.
 
-The agent's version is its worktree as it is now. Keeping a hunk applies it to the user's
-files; dropping it removes it from the agent's worktree. Both go through `git apply`."""
+The agent's version is its worktree as it is now. Every changed file is read three times, as
+bytes: its base (the commit the session started from), the agent's file and the user's file.
+A hunk is decided by `three_way` against the user's own edits, then spliced in by Python:
+keeping writes the user's file, dropping writes the agent's. The worktree is written by an
+agent, so only regular files are read or written there, never through a link."""
 
-import re
-import shutil
-import tempfile
-from dataclasses import dataclass, replace
-from functools import partial
-from pathlib import Path
+import errno
+import os
+import stat
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
-from candide.agents.worktree import AgentWorktree, _message, _paths, working_path
+from candide.agents import three_way
+from candide.agents.three_way import Edit, Lines
+from candide.agents.worktree import AgentWorktree, working_path
+from candide.core.files import read_regular, write_bytes_atomic
 from candide.plugins.git import Git
 
 CONFLICT = "you changed these lines too"
-_DIFF = ("-U0", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color")
-_HUNK_LINE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*$", re.M)
+AGENT_CHANGED = "the agent changed this file since; refresh"
+MAX_BYTES = 5 * 1024 * 1024
+_ABSENT = "000000"
+_LINKS = {"120000", "160000"}
+_WHOLE = {"new", "deleted", "binary"}
+_BINARY_PROBE = 8000
 
 
 @dataclass(frozen=True)
 class Hunk:
+    """Numbered like git's `@@` line: 1-based, and for a count of 0 the line before."""
+
     path: str
     old_start: int
     old_count: int
     new_start: int
     new_count: int
-    removed: tuple[str, ...]
+    removed: tuple[str, ...]  # for display: decoded with replacement, no line ending
     added: tuple[str, ...]
-    patch: str
-    # Lines the hunks already kept before this one added to the user's file.
-    shift: int = 0
+    old_lines: Lines  # exact bytes, applied
+    new_lines: Lines
 
 
 @dataclass(frozen=True)
 class FileChanges:
+    """kind: "modified", "new", "deleted", "binary" (no hunks; conflicts {0} when the whole
+    file conflicts) or "unsupported" (no hunks; `reason` says why Keep and Drop refuse it)."""
+
     path: str
     kind: str
     hunks: tuple[Hunk, ...]
     conflicts: frozenset[int]
+    reason: str = ""
 
 
-# --- parsing (pure) ---------------------------------------------------------------
+@dataclass(frozen=True)
+class _Session:
+    root: Path
+    worktree: Path
+    where: Path  # the root's twin inside the worktree
+    base: str
 
 
-def parse_hunks(diff: str) -> list[tuple[str, str, list[Hunk]]]:
-    blocks = re.split(r"(?m)^(?=diff --git )", diff)
-    return [_parse_file(block) for block in blocks if block.startswith("diff --git ")]
+@dataclass(frozen=True)
+class _Entry:
+    path: str
+    base_mode: str
+    base_blob: str
+    agent_mode: str
 
 
-def _parse_file(block: str) -> tuple[str, str, list[Hunk]]:
-    lines = block.splitlines(keepends=True)
-    starts = [i for i, line in enumerate(lines) if line.startswith("@@ ")]
-    head = lines[: starts[0]] if starts else lines
-    path = _path_of(lines[0])
-    ends = [*starts[1:], len(lines)]
-    hunks = [
-        _parse_hunk(path, "".join(head), lines[start:end])
-        for start, end in zip(starts, ends)
-    ]
-    return path, _kind_of(head), hunks
+@dataclass(frozen=True)
+class _Sides:
+    path: str
+    kind: str
+    reason: str = ""
+    base: bytes | None = None
+    agent: bytes | None = None
+    user: bytes | None = None
+    base_permissions: int = 0o644
 
 
-def _path_of(first_line: str) -> str:
-    # Without renames both sides carry the same name, so the halves split evenly.
-    both = first_line.removeprefix("diff --git ").rstrip("\n")
-    length = (len(both) - 5) // 2
-    return both[2 : 2 + length]
-
-
-def _kind_of(head: list[str]) -> str:
-    text = "".join(head)
-    if "\nBinary files" in text or "\nGIT binary patch" in text:
-        return "binary"
-    if "\nnew file mode" in text:
-        return "new"
-    if "\ndeleted file mode" in text:
-        return "deleted"
-    return "modified"
-
-
-def _parse_hunk(path: str, head: str, lines: list[str]) -> Hunk:
-    old_start, old_count, new_start, new_count = _counts(lines[0])
-    return Hunk(
-        path=path,
-        old_start=old_start,
-        old_count=old_count,
-        new_start=new_start,
-        new_count=new_count,
-        removed=_texts(lines[1:], "-"),
-        added=_texts(lines[1:], "+"),
-        patch=head + "".join(lines),
-    )
-
-
-def _counts(header: str) -> tuple[int, int, int, int]:
-    old_start, old_count, new_start, new_count = _HUNK_LINE.match(header).groups()
-    return (
-        int(old_start),
-        1 if old_count is None else int(old_count),
-        int(new_start),
-        1 if new_count is None else int(new_count),
-    )
-
-
-def _texts(lines: list[str], marker: str) -> tuple[str, ...]:
-    return tuple(line[1:].rstrip("\n") for line in lines if line.startswith(marker))
-
-
-# --- the agent's diff -------------------------------------------------------------
+class _Unsupported(Exception):
+    pass
 
 
 def changes(root: Path, wt: AgentWorktree) -> list[FileChanges]:
-    root = Path(root).resolve()
-    base = _base(root, wt)
-    if base is None or not wt.path.is_dir():
+    session = _session(root, wt)
+    if session is None:
         return []
-    where = working_path(root, wt)
-    files = [_file_changes(root, wt, *parsed) for parsed in _agent_diff(where, base)]
+    files = [_file_changes(sides) for sides in _all_sides(session)]
     return [file for file in files if file is not None]
 
 
-def _base(root: Path, wt: AgentWorktree) -> str | None:
-    code, out, _ = Git(root)._run(["git", "merge-base", "HEAD", wt.branch])
-    return out.strip() if code == 0 and out.strip() else None
-
-
-def _agent_diff(where: Path, base: str) -> list[tuple[str, str, list[Hunk]]]:
-    git = Git(where)
-    _, tracked, _ = git._run(["git", "diff", *_DIFF, "--relative", base])
-    parsed = parse_hunks(tracked)
-    # simplify: one git call per untracked file; batch them if a session adds thousands.
-    return parsed + [_new_file(git, path) for path in _untracked(git)]
-
-
-def _untracked(git: Git) -> list[str]:
-    _, out, _ = git._run(["git", "ls-files", "--others", "--exclude-standard", "-z"])
-    return _paths(out)
-
-
-def _new_file(git: Git, path: str) -> tuple[str, str, list[Hunk]]:
-    _, out, _ = git._run(["git", "diff", "--no-index", *_DIFF, "--", "/dev/null", path])
-    [parsed] = parse_hunks(out) or [(path, "new", [])]
-    return parsed
-
-
-def _file_changes(
-    root: Path, wt: AgentWorktree, path: str, kind: str, hunks: list[Hunk]
-) -> FileChanges | None:
-    if kind == "binary":
-        pending = _binary_differs(root, working_path(root, wt), path)
-        return FileChanges(path, kind, (), frozenset()) if pending else None
-    states = _states(root, kind, hunks)
-    shown = [(h, s) for h, s in states if s != "kept"]
-    if not shown:
-        return None
-    conflicts = frozenset(i for i, (_, s) in enumerate(shown) if s == "conflict")
-    return FileChanges(path, kind, tuple(h for h, _ in shown), conflicts)
-
-
-def _states(root: Path, kind: str, hunks: list[Hunk]) -> list[tuple[Hunk, str]]:
-    result: list[tuple[Hunk, str]] = []
-    shift = 0
-    for hunk in hunks:
-        aimed = replace(hunk, shift=shift)
-        state = _state(root, kind, aimed)
-        result.append((aimed, state))
-        if state == "kept":
-            shift += hunk.new_count - hunk.old_count
-    return result
-
-
-def _state(root: Path, kind: str, hunk: Hunk) -> str:
-    applies = _git_apply(root, root, _aim_forward(hunk), "--check")[0]
-    if hunk.new_count == 0:
-        # Taking lines out cannot be told from a conflict once they are gone.
-        return "pending" if applies else "kept"
-    if _is_kept(root, kind, hunk):
-        return "kept"
-    return "pending" if applies else "conflict"
-
-
-def _is_kept(root: Path, kind: str, hunk: Hunk) -> bool:
-    if hunk.old_count > 0:
-        return _git_apply(root, root, hunk.patch, "--check", "-R")[0]
-    return _inserted_at(root, kind, hunk)
-
-
-def _inserted_at(root: Path, kind: str, hunk: Hunk) -> bool:
-    # git apply finds a pure insertion by line number only, and finds it again anywhere
-    # when undone, so a repeated line (a blank one) would look kept. Compare the lines.
-    lines = _read_lines(root / hunk.path)
-    start = hunk.old_start + hunk.shift
-    wanted = list(hunk.added)
-    if lines is None:
-        return False
-    return lines == wanted if kind == "new" else lines[start : start + len(wanted)] == wanted
-
-
-def _read_lines(path: Path) -> list[str] | None:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return None
-
-
-def _binary_differs(root: Path, where: Path, path: str) -> bool:
-    return _read_bytes(root / path) != _read_bytes(where / path)
-
-
-def _read_bytes(path: Path) -> bytes | None:
-    try:
-        return path.read_bytes()
-    except OSError:
-        return None
-
-
-# --- aiming one hunk's patch ------------------------------------------------------
-
-
-def _aim_forward(hunk: Hunk) -> str:
-    """git apply puts a pure insertion at its post-image line: point it at the user's file."""
-    if hunk.old_count > 0:
-        return hunk.patch
-    return _retarget(hunk, hunk.old_start, hunk.old_start + hunk.shift + 1)
-
-
-def _aim_reverse(hunk: Hunk) -> str:
-    """Undoing a pure deletion puts it back at its pre-image line: point it at the worktree."""
-    if hunk.new_count > 0:
-        return hunk.patch
-    return _retarget(hunk, hunk.new_start + 1, hunk.new_start)
-
-
-def _retarget(hunk: Hunk, old_start: int, new_start: int) -> str:
-    line = f"@@ -{old_start},{hunk.old_count} +{new_start},{hunk.new_count} @@"
-    return _HUNK_LINE.sub(lambda _: line, hunk.patch, count=1)
-
-
-# --- keep and drop ----------------------------------------------------------------
-
-
 def keep(root: Path, wt: AgentWorktree, hunk: Hunk) -> tuple[bool, str]:
-    root = Path(root).resolve()
-    ok, _ = _git_apply(root, root, _aim_forward(hunk))
-    return (True, "") if ok else (False, CONFLICT)
+    return _on_hunk(root, wt, hunk.path, hunk, _keep)
 
 
 def drop(root: Path, wt: AgentWorktree, hunk: Hunk) -> tuple[bool, str]:
-    root = Path(root).resolve()
-    return _git_apply(root, working_path(root, wt), _aim_reverse(hunk), "-R")
+    return _on_hunk(root, wt, hunk.path, hunk, _drop)
 
 
 def keep_binary(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
-    root = Path(root).resolve()
-    source, target = working_path(root, wt) / path, root / path
-    if not source.exists():
-        target.unlink(missing_ok=True)
-    else:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-    return True, ""
+    return _on_hunk(root, wt, path, None, _keep)
 
 
 def drop_binary(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
-    root = Path(root).resolve()
-    where = working_path(root, wt)
-    base = _base(root, wt)
-    git = Git(where)
-    code, _, _ = git._run(["git", "cat-file", "-e", f"{base}:./{path}"])
-    if code != 0:
-        (where / path).unlink(missing_ok=True)
-        return True, ""
-    code, out, err = git._run(["git", "checkout", base, "--", path])
-    return (True, "") if code == 0 else (False, _message(out, err))
+    return _on_hunk(root, wt, path, None, _drop)
 
 
 def keep_all(root: Path, wt: AgentWorktree) -> tuple[int, list[str]]:
-    # simplify: the changes are recomputed after every keep so line shifts stay right;
-    # fine for a review's few dozen hunks, batch per file if sessions grow far past that.
-    kept = 0
-    while True:
-        files = changes(root, wt)
-        next_keep = _first_keep(root, wt, files)
-        if next_keep is None or not next_keep()[0]:
-            return kept, sorted(f.path for f in files if f.conflicts)
-        kept += 1
+    """(hunks kept, paths left with a conflict, an unsupported change or a failed write)."""
+    session = _session(root, wt)
+    if session is None:
+        return 0, []
+    results = [_keep_file(session, sides) for sides in _all_sides(session)]
+    return sum(count for count, _ in results), sorted(path for _, path in results if path)
 
 
-def _first_keep(root: Path, wt: AgentWorktree, files: list[FileChanges]):
-    for file in files:
-        if file.kind == "binary":
-            return partial(keep_binary, root, wt, file.path)
-        for index, hunk in enumerate(file.hunks):
-            if index not in file.conflicts:
-                return partial(keep, root, wt, hunk)
-    return None
+def is_plain_relative(path: str) -> bool:
+    """A path git may name inside a folder: not empty, not absolute, no `..`."""
+    native, posix = Path(path), PurePosixPath(path)
+    parts = {*native.parts, *posix.parts}
+    return bool(path) and not native.anchor and not posix.is_absolute() and ".." not in parts
 
 
-# --- git apply --------------------------------------------------------------------
+def _session(root: Path, wt: AgentWorktree) -> _Session | None:
+    root = Path(root).resolve()
+    if not Path(wt.path).is_dir():
+        return None
+    code, out, _ = Git(root)._run(["git", "merge-base", "HEAD", wt.branch])
+    if code != 0 or not out.strip():
+        return None
+    return _Session(root, Path(wt.path).resolve(), working_path(root, wt), out.strip())
 
 
-def _git_apply(root: Path, where: Path, patch: str, *flags: str) -> tuple[bool, str]:
-    """Apply a repository-relative-to-`root` patch inside `where` (root or its worktree twin)."""
-    code, prefix, _ = Git(root)._run(["git", "rev-parse", "--show-prefix"])
-    directory = [f"--directory={prefix.strip()}"] if code == 0 and prefix.strip() else []
-    with tempfile.TemporaryDirectory() as folder:
-        file = Path(folder) / "hunk.diff"
-        file.write_text(patch, encoding="utf-8", newline="")
-        code, out, err = Git(where)._run(
-            ["git", "apply", "--unidiff-zero", *flags, *directory, str(file)]
-        )
-    return code == 0, _message(out, err)
+def _all_sides(session: _Session) -> list[_Sides]:
+    user_modes = _mode_changes(_raw(Git(session.root), session.base))
+    return [_sides(session, entry, entry.path in user_modes) for entry in _entries(session)]
+
+
+def _sides_of(session: _Session, path: str) -> _Sides | None:
+    entry = next((e for e in _entries(session) if e.path == path), None)
+    if entry is None:
+        return None
+    user_modes = _mode_changes(_raw(Git(session.root), session.base))
+    return _sides(session, entry, path in user_modes)
+
+
+def _entries(session: _Session) -> list[_Entry]:
+    git = Git(session.where)
+    untracked = {path: _Entry(path, _ABSENT, "", _ABSENT) for path in _untracked(git)}
+    return list({**untracked, **_raw(git, session.base)}.values())
+
+
+def _raw(git: Git, base: str) -> dict[str, _Entry]:
+    argv = ["git", "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff"]
+    code, out, _ = git._run_bytes([*argv, "--relative", base])
+    fields = out.split(b"\0") if code == 0 else []
+    entries = [_entry(head, name) for head, name in zip(fields[0::2], fields[1::2])]
+    return {entry.path: entry for entry in entries}
+
+
+def _entry(head: bytes, name: bytes) -> _Entry:
+    base_mode, agent_mode, base_blob, *_ = head.decode("ascii").lstrip(":").split()
+    return _Entry(os.fsdecode(name), base_mode, base_blob, agent_mode)
+
+
+def _untracked(git: Git) -> list[str]:
+    code, out, _ = git._run_bytes(["git", "ls-files", "--others", "--exclude-standard", "-z"])
+    return [os.fsdecode(name) for name in out.split(b"\0") if name] if code == 0 else []
+
+
+def _mode_changes(entries: dict[str, _Entry]) -> set[str]:
+    return {path for path, e in entries.items() if _mode_changed(e.base_mode, e.agent_mode)}
+
+
+def _mode_changed(before: str, after: str) -> bool:
+    return _ABSENT not in (before, after) and before != after
+
+
+def _sides(session: _Session, entry: _Entry, user_mode_changed: bool) -> _Sides:
+    reason = _type_reason(entry, user_mode_changed) or _path_reason(session, entry.path)
+    if reason:
+        return _Sides(entry.path, "unsupported", reason)
+    try:
+        base = _base_bytes(session, entry)
+        agent = _read(session.where / entry.path, "the agent's file")
+        user = _read(session.root / entry.path, "your file")
+    except _Unsupported as error:
+        return _Sides(entry.path, "unsupported", str(error))
+    permissions = 0o755 if entry.base_mode == "100755" else 0o644
+    return _Sides(entry.path, _kind(base, agent, user), "", base, agent, user, permissions)
+
+
+def _type_reason(entry: _Entry, user_mode_changed: bool) -> str:
+    if {entry.base_mode, entry.agent_mode} & _LINKS:
+        return "a symlink or submodule: only Merge brings it in"
+    if _mode_changed(entry.base_mode, entry.agent_mode):
+        return "the agent changed its mode: only Merge brings it in"
+    return "you changed its mode" if user_mode_changed else ""
+
+
+def _path_reason(session: _Session, path: str) -> str:
+    if not is_plain_relative(path):
+        return "an unsafe path"
+    in_worktree = _in_worktree(session, path)
+    safe = _parents_safe(session.worktree, in_worktree) and _parents_safe(session.root, Path(path))
+    return "" if safe else "inside a symlinked folder"
+
+
+def _in_worktree(session: _Session, path: str) -> Path:
+    return session.where.relative_to(session.worktree) / path
+
+
+def _parents_safe(top: Path, relative: Path) -> bool:
+    """No folder between `top` and the file is a link, and the file's folder stays in `top`."""
+    folders = [top.joinpath(*relative.parts[:n]) for n in range(1, len(relative.parts))]
+    inside = (top / relative).parent.resolve().is_relative_to(top.resolve())
+    return all(_folder_or_missing(folder) for folder in folders) and inside
+
+
+def _folder_or_missing(path: Path) -> bool:
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return True
+
+
+def _base_bytes(session: _Session, entry: _Entry) -> bytes | None:
+    if entry.base_mode == _ABSENT:
+        return None
+    git = Git(session.where)
+    code, size, _ = git._run_bytes(["git", "cat-file", "-s", entry.base_blob])
+    if code != 0 or int(size) > MAX_BYTES:
+        raise _Unsupported("its base version is too large or unreadable")
+    code, data, _ = git._run_bytes(["git", "cat-file", "blob", entry.base_blob])
+    if code != 0:
+        raise _Unsupported("its base version is unreadable")
+    return data
+
+
+def _read(path: Path, who: str) -> bytes | None:
+    try:
+        return read_regular(path, MAX_BYTES, allow_symlink=False)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        why = "is a symlink" if error.errno == errno.ELOOP else str(error)
+        raise _Unsupported(f"{who} {why}") from error
+
+
+def _kind(base: bytes | None, agent: bytes | None, user: bytes | None) -> str:
+    if any(data is not None and b"\0" in data[:_BINARY_PROBE] for data in (base, agent, user)):
+        return "binary"
+    if base is None:
+        return "new"
+    return "deleted" if agent is None else "modified"
+
+
+def _file_changes(sides: _Sides) -> FileChanges | None:
+    if sides.kind == "unsupported":
+        return FileChanges(sides.path, sides.kind, (), frozenset(), sides.reason)
+    shown = [(hunk, state) for hunk, state in _states(sides) if state != "kept"]
+    if not shown:
+        return None
+    conflicts = frozenset(i for i, (_, state) in enumerate(shown) if state == "conflict")
+    if sides.kind == "binary":
+        return FileChanges(sides.path, "binary", (), conflicts, CONFLICT if conflicts else "")
+    return FileChanges(sides.path, sides.kind, tuple(h for h, _ in shown), conflicts)
+
+
+def _states(sides: _Sides) -> list[tuple[Hunk, str]]:
+    """Every agent hunk of the file, with "kept", "pending" or "conflict"."""
+    if sides.agent == sides.base:
+        return []
+    if sides.kind in _WHOLE:
+        return [(_whole_hunk(sides), _whole_state(sides))]
+    base = _lines(sides.base)
+    agent_edits = three_way.edits(base, _lines(sides.agent))
+    if sides.user is None:
+        return [(_hunk(sides.path, edit), "conflict") for edit in agent_edits]
+    user_edits = three_way.edits(base, _lines(sides.user))
+    return [(_hunk(sides.path, e), three_way.state(e, user_edits)) for e in agent_edits]
+
+
+def _whole_hunk(sides: _Sides) -> Hunk:
+    base, agent = _lines(sides.base), _lines(sides.agent)
+    return _hunk(sides.path, Edit(0, len(base), 0, len(agent), base, agent))
+
+
+def _whole_state(sides: _Sides) -> str:
+    """No line diff for these: the user's file is the agent's (or both are gone), the base's,
+    or something else, which is a conflict (a new file the user also created included)."""
+    if sides.user == sides.agent:
+        return "kept"
+    return "pending" if sides.user == sides.base else "conflict"
+
+
+def _hunk(path: str, edit: Edit) -> Hunk:
+    return Hunk(
+        path,
+        *_numbered(edit.i1, edit.i2),
+        *_numbered(edit.j1, edit.j2),
+        _display(edit.old),
+        _display(edit.new),
+        edit.old,
+        edit.new,
+    )
+
+
+def _edit(hunk: Hunk) -> Edit:
+    return Edit(
+        *_span(hunk.old_start, hunk.old_count),
+        *_span(hunk.new_start, hunk.new_count),
+        hunk.old_lines,
+        hunk.new_lines,
+    )
+
+
+def _numbered(low: int, high: int) -> tuple[int, int]:
+    return (low + 1 if high > low else low), high - low
+
+
+def _span(start: int, count: int) -> tuple[int, int]:
+    low = start - 1 if count else start
+    return low, low + count
+
+
+def _display(lines: Lines) -> tuple[str, ...]:
+    return tuple(line.decode("utf-8", "replace").rstrip("\r\n") for line in lines)
+
+
+def _lines(data: bytes | None) -> Lines:
+    return tuple((data or b"").splitlines(keepends=True))
+
+
+def _on_hunk(root: Path, wt: AgentWorktree, path: str, hunk: Hunk | None, act) -> tuple[bool, str]:
+    """Reads the file again and finds `hunk` in it (None: the whole-file hunk of a binary),
+    so a decision never rests on what the files were when the list was made."""
+    session = _session(root, wt)
+    if session is None:
+        return False, "the agent's session has no common commit with yours"
+    sides = _sides_of(session, path)
+    if sides is None:
+        return False, AGENT_CHANGED
+    if sides.kind == "unsupported":
+        return False, sides.reason
+    states = _states(sides)
+    wanted = hunk if hunk is not None else next((h for h, _ in states), None)
+    state = dict(states).get(wanted)
+    return (False, AGENT_CHANGED) if state is None else act(session, sides, wanted, state)
+
+
+def _keep(session: _Session, sides: _Sides, hunk: Hunk, state: str) -> tuple[bool, str]:
+    if state == "conflict":
+        return False, CONFLICT
+    return (True, "") if state == "kept" else _write_kept(session, sides, [hunk])
+
+
+def _drop(session: _Session, sides: _Sides, hunk: Hunk, _state: str) -> tuple[bool, str]:
+    if sides.kind in _WHOLE:
+        data = sides.base
+    else:
+        data = b"".join(three_way.dropped(_lines(sides.base), _lines(sides.agent), _edit(hunk)))
+    relative = _in_worktree(session, sides.path)
+    permissions = _permissions(session.worktree / relative) or sides.base_permissions
+    return _replace(session.worktree, relative, data, permissions)
+
+
+def _keep_file(session: _Session, sides: _Sides) -> tuple[int, str | None]:
+    if sides.kind == "unsupported":
+        return 0, sides.path
+    states = _states(sides)
+    pending = [hunk for hunk, state in states if state == "pending"]
+    conflicted = any(state == "conflict" for _, state in states)
+    written = not pending or _write_kept(session, sides, pending)[0]
+    count = len(pending) if written else 0
+    return count, sides.path if conflicted or not written else None
+
+
+def _write_kept(session: _Session, sides: _Sides, hunks: list[Hunk]) -> tuple[bool, str]:
+    if sides.kind in _WHOLE:
+        data = sides.agent
+    else:
+        base, user = _lines(sides.base), _lines(sides.user)
+        edits = [_edit(hunk) for hunk in hunks]
+        data = b"".join(three_way.kept(user, edits, three_way.edits(base, user)))
+    target = session.root / sides.path
+    permissions = _permissions(target) or _permissions(session.where / sides.path) or 0o644
+    return _replace(session.root, Path(sides.path), data, permissions)
+
+
+def _permissions(path: Path) -> int | None:
+    try:
+        return os.lstat(path).st_mode & 0o777
+    except FileNotFoundError:
+        return None
+
+
+def _replace(top: Path, relative: Path, data: bytes | None, permissions: int) -> tuple[bool, str]:
+    """Writes `data` at top/relative, or removes the file for None, never through a link.
+    simplify: folders are checked, then the file is written by path, so an agent racing to
+    swap a folder for a link in between could redirect a write; walking with dir_fd (POSIX)
+    would close that."""
+    if not _parents_safe(top, relative):
+        return False, "inside a symlinked folder"
+    target = top / relative
+    try:
+        if data is None:
+            _remove_regular(target)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_bytes_atomic(target, data, permissions)
+    except OSError as error:
+        return False, str(error)
+    return True, ""
+
+
+def _remove_regular(path: Path) -> None:
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(mode):
+        raise OSError(f"{path.name} is not a regular file")
+    path.unlink()

@@ -13,14 +13,32 @@ _LOGGER = logging.getLogger(__name__)
 def write_atomic(path: pathlib.Path, text: str) -> None:
     """Writes through a fresh temporary file in the same folder (`mkstemp` makes it with
     O_EXCL, so a link planted at a guessable name is never followed), then renames it over `path`."""
+    _write_then_rename(path, lambda descriptor: _fill(descriptor, "w", text, None))
+
+
+def write_bytes_atomic(path: pathlib.Path, data: bytes, permissions: int) -> None:
+    """The same for bytes, kept exactly, with `permissions` (mkstemp's file is 0600)."""
+    _write_then_rename(path, lambda descriptor: _fill(descriptor, "wb", data, permissions))
+
+
+def _write_then_rename(path: pathlib.Path, fill) -> None:
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            file.write(text)
+        fill(descriptor)
         os.replace(temporary, path)
     except BaseException:
         pathlib.Path(temporary).unlink(missing_ok=True)
         raise
+
+
+def _fill(descriptor: int, mode: str, content, permissions: int | None) -> None:
+    encoding = "utf-8" if "b" not in mode else None
+    with os.fdopen(descriptor, mode, encoding=encoding) as file:
+        file.write(content)
+        # fchmod changes the file written, never what a name points to; Windows has no
+        # exec bit, and only gained fchmod in 3.13.
+        if permissions is not None and hasattr(os, "fchmod"):
+            os.fchmod(file.fileno(), permissions)
 
 
 def read_json(path: pathlib.Path, max_bytes: int, allow_symlink: bool = True) -> object | None:
@@ -28,7 +46,7 @@ def read_json(path: pathlib.Path, max_bytes: int, allow_symlink: bool = True) ->
     missing; one warning when it is not a regular file (a FIFO would block a read), a forbidden
     symlink, too big, unreadable, not JSON, or so deeply nested that parsing it overflows the stack."""
     try:
-        return json.loads(_read_regular(path, max_bytes, allow_symlink))
+        return json.loads(read_regular(path, max_bytes, allow_symlink))
     except FileNotFoundError:
         return None
     except (OSError, ValueError, RecursionError) as error:
@@ -36,7 +54,7 @@ def read_json(path: pathlib.Path, max_bytes: int, allow_symlink: bool = True) ->
         return None
 
 
-def _read_regular(path: pathlib.Path, max_bytes: int, allow_symlink: bool) -> bytes:
+def read_regular(path: pathlib.Path, max_bytes: int, allow_symlink: bool) -> bytes:
     """Opening without blocking and checking what was opened leaves no swap to race: a FIFO
     swapped in after a check would still block a plain open."""
     flags = os.O_RDONLY | os.O_NONBLOCK | (0 if allow_symlink else os.O_NOFOLLOW)
@@ -46,5 +64,5 @@ def _read_regular(path: pathlib.Path, max_bytes: int, allow_symlink: bool) -> by
             raise OSError("is not a regular file")
         data = file.read(max_bytes + 1)
     if len(data) > max_bytes:
-        raise OSError(f"is over {max_bytes} bytes")
+        raise OSError(f"is too large (over {max_bytes} bytes)")
     return data

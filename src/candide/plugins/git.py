@@ -210,20 +210,33 @@ class Git:
 
     def _run(self, argv: list[str], timeout: float = _SECONDS) -> tuple[int, str, str]:
         try:
-            result = subprocess.run(
-                [argv[0], *_SAFE, *argv[1:]],
-                check=False,
-                cwd=self.root,
-                env=_environment(),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
+            result = self._subprocess(
+                argv, timeout, text=True, encoding="utf-8", errors="replace"
             )
         except subprocess.TimeoutExpired:
             return -1, "", "timed out"
         return result.returncode, result.stdout, result.stderr
+
+    def _run_bytes(
+        self, argv: list[str], timeout: float = _SECONDS
+    ) -> tuple[int, bytes, bytes]:
+        """The same, with output as git wrote it: file contents and `-z` names stay exact."""
+        try:
+            result = self._subprocess(argv, timeout)
+        except subprocess.TimeoutExpired:
+            return -1, b"", b"timed out"
+        return result.returncode, result.stdout, result.stderr
+
+    def _subprocess(self, argv: list[str], timeout: float, **decoding):
+        return subprocess.run(
+            [argv[0], *_SAFE, *argv[1:]],
+            check=False,
+            cwd=self.root,
+            env=_environment(),
+            capture_output=True,
+            timeout=timeout,
+            **decoding,
+        )
 
 
 class GitPlugin:
