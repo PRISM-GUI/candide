@@ -399,3 +399,41 @@ def test_a_kept_buffer_whose_file_left_the_list_does_not_block_keep_all(window):
         app.wait_until(lambda: window.status.value.startswith("kept"), 15)
         assert (root / "b.txt").read_text() == "bee\n"
         assert window._review.documents[key].text == "one\nTWO fixed\n"
+
+
+def test_saving_a_stale_review_tab_keeps_the_agents_later_edits(window):
+    from candide.agents.events import TurnEnded
+
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        agent_file = running.worktree.path / "a.txt"
+        agent_file.write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        _set_busy(window, app, running, True)
+        agent_file.write_text("one\nTWO\nTHREE\n")
+        turn_ended = TurnEnded("end_turn")
+        _on_logic_thread(window, app, lambda: window._agents._event(running.id, turn_ended))
+        _on_logic_thread(window, app, lambda: setattr(window.status, "value", ""))
+        _on_logic_thread(window, app, window._save)
+        app.wait_until(lambda: window.status.value != "", 15)
+        assert window.status.value == "the agent changed this file since; refresh"
+        assert agent_file.read_text() == "one\nTWO\nTHREE\n"
+        assert document.text == "one\nTWO fixed\n"
+        assert window._review.is_unsaved(_key(running, "a.txt"))
+
+
+def test_merge_refused_after_a_keep_points_to_keep_all(window):
+    from test_app_agents import _choose, _rows
+
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        _review(window, app, running, "a.txt")
+        _header(window, app, running, "a.txt", 0, "Keep")
+        app.wait_until(lambda: _labels(window) == ["b.txt (1)"], 15)
+        _choose(window, app, "Merge")
+        app.wait_until(lambda: any("uncommitted changes in" in row for row in _rows(window)), 15)
+        [refusal] = [row for row in _rows(window) if "uncommitted changes in" in row]
+        assert "Keep all" in refusal

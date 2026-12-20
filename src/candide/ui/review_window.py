@@ -85,6 +85,7 @@ class ReviewSide:
         self.w = window
         self._highlight = highlight
         self.documents: dict[str, object] = {}  # review tab key -> the agent's file
+        self._loaded: dict[str, str] = {}  # review tab key -> the agent's text it was loaded from
         self._read_only: set[str] = set()
         self._unsaved: set[str] = set()
         self._shown: set[str] = set()  # the review tabs shown; a closed unsaved one keeps its document
@@ -200,9 +201,9 @@ class ReviewSide:
             return True
         root, wt, path = self.w.core.workspace.root, self._wt, path_of(key)
         text = self.documents[key].text
-        data = text.encode("utf-8")
+        data, loaded = text.encode("utf-8"), self._loaded[key].encode("utf-8")
         self._submit(
-            lambda: review.write_agent_file(root, wt, path, data),
+            lambda: review.write_agent_file(root, wt, path, data, loaded),
             then=lambda result: self._saved(key, text, result),
         )
         return True
@@ -226,6 +227,10 @@ class ReviewSide:
 
     def is_unsaved(self, key: str) -> bool:
         return key in self._unsaved
+
+    def reviewing(self, label: int | str) -> bool:
+        """Whether the session or leftover `label` is under review."""
+        return self._session == label
 
     def tabs_closed(self, names: set[str]) -> set[str]:
         """Forgets the review tabs just closed, but keeps the edits of one never saved, as the
@@ -280,8 +285,10 @@ class ReviewSide:
         """Saved: no longer unsaved, unless the user typed meanwhile; refused: still unsaved."""
         (ok, _), _ = result
         document = self.documents.get(key)
-        if ok and document is not None and document.text == text:
-            self._unsaved.discard(key)
+        if ok and document is not None:
+            self._loaded[key] = text
+            if document.text == text:
+                self._unsaved.discard(key)
         self._acted(result)
 
     def _acted(self, result: tuple[tuple[bool, str], Snapshot]) -> None:
@@ -368,8 +375,10 @@ class ReviewSide:
         path = path_of(key)
         document, text = self.documents[key], self._snapshot.texts[path]
         file = next(f for f in self._snapshot.files if f.path == path)
-        if key not in self._unsaved and document.text != text:
-            self._reload(key, text)
+        if key not in self._unsaved:
+            self._loaded[key] = text
+            if document.text != text:
+                self._reload(key, text)
         document.set_phantom_lines(phantoms(file, text.count("\n") + 1))
         document.set_line_changes(line_changes(file), tint=True)
 
@@ -409,6 +418,7 @@ class ReviewSide:
     def _forget(self, key: str) -> None:
         self._shown.discard(key)
         self.documents.pop(key, None)
+        self._loaded.pop(key, None)
         self._read_only.discard(key)
         self._unsaved.discard(key)
 

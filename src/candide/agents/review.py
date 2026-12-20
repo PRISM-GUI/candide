@@ -118,13 +118,23 @@ def keep_all(root: Path, wt: AgentWorktree) -> tuple[int, list[str]]:
     return sum(count for count, _ in results), sorted(path for _, path in results if path)
 
 
-def write_agent_file(root: Path, wt: AgentWorktree, path: str, data: bytes) -> tuple[bool, str]:
-    """A review tab's save: the agent's file, written as given, never through a link."""
+def write_agent_file(
+    root: Path, wt: AgentWorktree, path: str, data: bytes, loaded: bytes
+) -> tuple[bool, str]:
+    """A review tab's save: the agent's file, written as given, never through a link. Refused
+    when the file is no longer `loaded`, the bytes the tab was loaded from: the agent wrote it
+    since, and saving would erase that."""
     if not is_plain_relative(path):
         return False, "an unsafe path"
     worktree = Path(wt.path).resolve()
     relative = working_path(root, wt).resolve().relative_to(worktree) / path
-    return _replace(worktree, relative, data, _permissions(worktree / relative) or 0o644)
+    try:
+        if _read(worktree / relative, "the agent's file") != loaded:
+            return False, AGENT_CHANGED
+    except _Unsupported as error:
+        return False, str(error)
+    permissions = _permissions(worktree / relative) or _fresh_permissions(worktree / relative)
+    return _replace(worktree, relative, data, permissions)
 
 
 def is_plain_relative(path: str) -> bool:
@@ -401,15 +411,35 @@ def _write_kept(session: _Session, sides: _Sides, hunks: list[Hunk]) -> tuple[bo
         edits = [_edit(hunk) for hunk in hunks]
         data = b"".join(three_way.kept(user, edits, three_way.edits(base, user)))
     target = session.root / sides.path
-    permissions = _permissions(target) or _permissions(session.where / sides.path) or 0o644
+    permissions = _permissions(target) or _fresh_permissions(session.where / sides.path)
     return _replace(session.root, Path(sides.path), data, permissions)
 
 
 def _permissions(path: Path) -> int | None:
+    """A regular file's mode bits; None for anything else, a link included."""
     try:
-        return os.lstat(path).st_mode & 0o777
+        mode = os.lstat(path).st_mode
     except FileNotFoundError:
         return None
+    return mode & 0o777 if stat.S_ISREG(mode) else None
+
+
+def _fresh_permissions(agent_file: Path) -> int:
+    """A new file's mode, as git would check it out: only the agent's exec bit is taken, never
+    its other bits (world-write included), and the umask applies."""
+    executable = (_permissions(agent_file) or 0) & 0o111
+    return (0o755 if executable else 0o644) & ~_UMASK
+
+
+def _read_umask() -> int:
+    # Python cannot read the umask without setting it: done once, at import, so the brief
+    # change cannot race a file created later by another thread.
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return mask
+
+
+_UMASK = _read_umask()
 
 
 def _replace(top: Path, relative: Path, data: bytes | None, permissions: int) -> tuple[bool, str]:

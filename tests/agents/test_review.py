@@ -13,6 +13,7 @@ from candide.agents.review import (
     keep,
     keep_all,
     keep_binary,
+    write_agent_file,
 )
 from candide.agents.worktree import create, merge
 
@@ -531,3 +532,53 @@ def test_a_kept_brace_deletion_is_not_applied_twice_after_a_user_edit(repo):
     assert changes(repo, wt) == []
     assert keep_all(repo, wt) == (0, [])
     assert (repo / "run.txt").read_bytes() == mine
+
+
+def test_drop_with_no_newline_at_end_round_trips(repo):
+    _commit(repo, "n.txt", b"a\nb")
+    wt = create(repo, "claude")
+    (wt.path / "n.txt").write_bytes(b"a\nc")
+    [file] = changes(repo, wt)
+
+    assert drop(repo, wt, file.hunks[0]) == (True, "")
+
+    assert (wt.path / "n.txt").read_bytes() == b"a\nb"
+    assert changes(repo, wt) == []
+
+
+def test_saving_the_agent_file_refuses_when_the_agent_changed_it_since(repo, agent):
+    loaded = (agent.path / "a.txt").read_bytes()
+    _edit(agent.path, "a.txt", "two\n", "TWO\n")
+    after_agent = (agent.path / "a.txt").read_bytes()
+
+    result = write_agent_file(repo, agent, "a.txt", b"mine\n", loaded)
+
+    assert result == (False, "the agent changed this file since; refresh")
+    assert (agent.path / "a.txt").read_bytes() == after_agent
+
+
+def test_saving_the_agent_file_writes_when_unchanged(repo, agent):
+    loaded = (agent.path / "a.txt").read_bytes()
+
+    assert write_agent_file(repo, agent, "a.txt", b"mine\n", loaded) == (True, "")
+    assert (agent.path / "a.txt").read_bytes() == b"mine\n"
+
+
+def _umask():
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return mask
+
+
+@posix_only
+def test_a_kept_new_file_never_takes_the_agents_raw_mode(repo):
+    wt = create(repo, "claude")
+    (wt.path / "tool.py").write_text("run\n")
+    (wt.path / "notes.txt").write_text("note\n")
+    os.chmod(wt.path / "tool.py", 0o777)
+    os.chmod(wt.path / "notes.txt", 0o666)
+
+    assert keep_all(repo, wt) == (2, [])
+
+    assert os.stat(repo / "tool.py").st_mode & 0o777 == 0o755 & ~_umask()
+    assert os.stat(repo / "notes.txt").st_mode & 0o777 == 0o644 & ~_umask()
