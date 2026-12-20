@@ -2,7 +2,8 @@
 
 Both sides are diffed against the same base, so every edit is placed by its base lines: an
 edit is kept when the user made the same one, a conflict when the user changed the lines it
-touches or their neighbours, pending otherwise."""
+touches or their neighbours, pending otherwise. The answer is checked in the agent's text too
+(see `state`)."""
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -24,22 +25,55 @@ class Edit:
 
 
 def edits(base: Lines, other: Lines) -> list[Edit]:
+    """The changes from `base` to `other`, a pure insertion or deletion slid to the top of its
+    run of equal lines: difflib picks any place in such a run, and its pick moves with edits
+    elsewhere, so "the same edit" on two diffs would not otherwise sit at the same place."""
     # simplify: SequenceMatcher is quadratic on large, very different files (the review caps
     # files at a few MiB); switch to a Myers/histogram diff if reviews get slow.
     matcher = SequenceMatcher(None, base, other, autojunk=False)
-    return [
-        Edit(i1, i2, j1, j2, base[i1:i2], other[j1:j2])
-        for tag, i1, i2, j1, j2 in matcher.get_opcodes()
-        if tag != "equal"
-    ]
+    changed = [op[1:] for op in matcher.get_opcodes() if op[0] != "equal"]
+    floors = [(0, 0), *((i2 + 1, j2 + 1) for _, i2, _, j2 in changed)]
+    spans = [_slid_up(base, other, span, floor) for span, floor in zip(changed, floors)]
+    return [Edit(i1, i2, j1, j2, base[i1:i2], other[j1:j2]) for i1, i2, j1, j2 in spans]
 
 
-def state(edit: Edit, user_edits: list[Edit]) -> str:
+def _slid_up(base: Lines, other: Lines, span, floor) -> tuple[int, int, int, int]:
+    """Git's slider rule: while the line above equals the edit's last line, the same edit can
+    start one line higher. Never up to the edit before: one equal line stays between them, or
+    two edits would share a base point and splice in either order."""
+    i1, i2, j1, j2 = span
+    if i1 != i2 and j1 != j2:
+        return span
+    side, low, high = (base, i1, i2) if j1 == j2 else (other, j1, j2)
+    rise = 0
+    while i1 - rise > floor[0] and j1 - rise > floor[1] and side[low - rise - 1] == side[high - rise - 1]:
+        rise += 1
+    return i1 - rise, i2 - rise, j1 - rise, j2 - rise
+
+
+def state(edit: Edit, user_edits: list[Edit], agent_to_user: list[Edit]) -> str:
+    """Decided twice: against the user's edits of the base, and in the agent's text against
+    what turns it into the user's. A run of equal lines can still pair lines differently on
+    the two diffs; when the answers differ the place is ambiguous, so it is a conflict, never
+    a hunk applied twice or one hidden as kept."""
+    on_base = _on_base(edit, user_edits)
+    return on_base if on_base == _on_agent(edit, agent_to_user) else "conflict"
+
+
+def _on_base(edit: Edit, user_edits: list[Edit]) -> str:
     if any(_same(edit, user) for user in user_edits):
         return "kept"
     if any(_touches(edit, user) for user in user_edits):
         return "conflict"
     return "pending"
+
+
+def _on_agent(edit: Edit, agent_to_user: list[Edit]) -> str:
+    """The user's text still lacks the edit when turning the agent's into it undoes exactly it."""
+    undo = Edit(edit.j1, edit.j2, edit.i1, edit.i2, edit.new, edit.old)
+    if any((other.i1, other.i2, other.new) == (undo.i1, undo.i2, undo.new) for other in agent_to_user):
+        return "pending"
+    return "conflict" if any(_touches(undo, other) for other in agent_to_user) else "kept"
 
 
 def kept(user: Lines, agent_edits: list[Edit], user_edits: list[Edit]) -> Lines:

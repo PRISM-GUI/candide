@@ -517,3 +517,17 @@ def test_too_large_file_is_unsupported(repo):
     assert file.kind == "unsupported" and "too large" in file.reason
     assert keep_all(repo, wt) == (0, ["a.txt"])
     assert (repo / "a.txt").read_text() == LINES
+
+
+def test_a_kept_brace_deletion_is_not_applied_twice_after_a_user_edit(repo):
+    base = b"a\na\nb\n}\n}\n}\n}\n}\na\nb\n"
+    _commit(repo, "run.txt", base)
+    wt = create(repo, "claude")
+    agent_text = b"a\na\nb\n}\n}\n}\n}\na\nb\n"
+    (wt.path / "run.txt").write_bytes(agent_text)
+    mine = b"a\na\nnew\nb\n}\n}\n}\n}\na\nb\n"
+    (repo / "run.txt").write_bytes(mine)
+
+    assert changes(repo, wt) == []
+    assert keep_all(repo, wt) == (0, [])
+    assert (repo / "run.txt").read_bytes() == mine

@@ -281,8 +281,12 @@ def _states(sides: _Sides) -> list[tuple[Hunk, str]]:
     agent_edits = three_way.edits(base, _lines(sides.agent))
     if sides.user is None:
         return [(_hunk(sides.path, edit), "conflict") for edit in agent_edits]
-    user_edits = three_way.edits(base, _lines(sides.user))
-    return [(_hunk(sides.path, e), three_way.state(e, user_edits)) for e in agent_edits]
+    user, agent = _lines(sides.user), _lines(sides.agent)
+    user_edits, agent_to_user = three_way.edits(base, user), three_way.edits(agent, user)
+    return [
+        (_hunk(sides.path, e), three_way.state(e, user_edits, agent_to_user))
+        for e in agent_edits
+    ]
 
 
 def _whole_hunk(sides: _Sides) -> Hunk:
