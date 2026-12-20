@@ -5,11 +5,13 @@ from candide.ui.review_window import PREFIX as REVIEW
 
 
 def tab_items(name: str, documents: list[str]) -> list[str]:
-    """A file tab offers the file items; a diff, diagram or review tab only Close saved (its name is
-    not a path); a panel tab (Problems, Console...) none."""
+    """A file tab offers the file items; a diff or diagram tab only Close saved (its name is not a
+    path), a review tab also Discard edits; a panel tab (Problems, Console...) none."""
     if name not in documents:
         return []
-    if name.startswith((DIFF, "diagram:", REVIEW)):
+    if name.startswith(REVIEW):
+        return ["Close saved", "Discard edits"]
+    if name.startswith((DIFF, "diagram:")):
         return ["Close saved"]
     return [
         "Close saved",

@@ -6,6 +6,7 @@ import pytest
 
 from candide.agents.review import (
     CONFLICT,
+    STALE_SAVE,
     changes,
     drop,
     drop_binary,
@@ -553,7 +554,7 @@ def test_saving_the_agent_file_refuses_when_the_agent_changed_it_since(repo, age
 
     result = write_agent_file(repo, agent, "a.txt", b"mine\n", loaded)
 
-    assert result == (False, "the agent changed this file since; refresh")
+    assert result == (False, STALE_SAVE)
     assert (agent.path / "a.txt").read_bytes() == after_agent
 
 

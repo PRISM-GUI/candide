@@ -61,7 +61,7 @@ must be able to look at each change, keep it, drop it, or fix it, without taking
 
 1. A worktree session (running or a leftover) gets a **Review** action beside Merge and Discard.
 2. Review lists the changed files in the Agents panel, each with its count of pending changes, and
-   opens the first file in a review tab (key `review:<session>:<path>`, title "⇄ name").
+   opens the first file in a review tab (key `review:<session>:<path>`, title "± name").
 3. The review tab is an editor on the **agent's version** of the file:
    - added and modified lines have the change bar and a pale background tint;
    - the lines the agent removed or replaced are drawn just above where they were, struck through

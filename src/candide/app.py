@@ -1919,6 +1919,8 @@ class _Window(prism.Model):
     def _tab_menu_chosen(self, name: str, label: str) -> None:
         if label == "Close saved":
             self._close_saved()
+        elif label == "Discard edits":
+            self._review.discard(name)
         elif label == "Copy path":
             copy_text(str(self.core.workspace.root / name))
         elif label == "Copy relative path":

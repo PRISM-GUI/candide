@@ -20,6 +20,7 @@ from candide.plugins.git import Git
 
 CONFLICT = "you changed these lines too"
 AGENT_CHANGED = "the agent changed this file since; refresh"
+STALE_SAVE = "the agent changed this file since; copy your edits, then choose Discard edits in the tab's menu"
 MAX_BYTES = 5 * 1024 * 1024
 _ABSENT = "000000"
 _LINKS = {"120000", "160000"}
@@ -130,7 +131,7 @@ def write_agent_file(
     relative = working_path(root, wt).resolve().relative_to(worktree) / path
     try:
         if _read(worktree / relative, "the agent's file") != loaded:
-            return False, AGENT_CHANGED
+            return False, STALE_SAVE
     except _Unsupported as error:
         return False, str(error)
     permissions = _permissions(worktree / relative) or _fresh_permissions(worktree / relative)

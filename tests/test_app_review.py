@@ -35,7 +35,7 @@ def test_review_opens_the_first_changed_file(window):
         (running.worktree.path / "a.txt").write_text("one\nTWO\n")
         document = _review(window, app, running, "a.txt")
         app.wait_until(lambda: document.phantom_lines, 10)
-        assert window._tab_title(_key(running, "a.txt")) == "⇄ a.txt"
+        assert window._tab_title(_key(running, "a.txt")) == "± a.txt"
         assert document.text == "one\nTWO\n"
         assert document.phantom_lines == [(1, "header", ["Keep", "Drop"], 0)]
         assert document.line_changes == [(1, 1, "added")]
@@ -417,10 +417,27 @@ def test_saving_a_stale_review_tab_keeps_the_agents_later_edits(window):
         _on_logic_thread(window, app, lambda: setattr(window.status, "value", ""))
         _on_logic_thread(window, app, window._save)
         app.wait_until(lambda: window.status.value != "", 15)
-        assert window.status.value == "the agent changed this file since; refresh"
+        assert window.status.value == (
+            "the agent changed this file since; copy your edits, then choose Discard edits in the tab's menu"
+        )
         assert agent_file.read_text() == "one\nTWO\nTHREE\n"
         assert document.text == "one\nTWO fixed\n"
         assert window._review.is_unsaved(_key(running, "a.txt"))
+
+
+def test_discard_edits_shows_the_agents_file_again(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        agent_file = running.worktree.path / "a.txt"
+        agent_file.write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        agent_file.write_text("one\nTWO\nTHREE\n")
+        key = _key(running, "a.txt")
+        _on_logic_thread(window, app, lambda: window._tab_menu_chosen(key, "Discard edits"))
+        app.wait_until(lambda: document.text == "one\nTWO\nTHREE\n", 15)
+        assert not window._review.is_unsaved(key)
+        assert agent_file.read_text() == "one\nTWO\nTHREE\n"
 
 
 def test_merge_refused_after_a_keep_points_to_keep_all(window):

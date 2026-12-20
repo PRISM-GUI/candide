@@ -44,7 +44,7 @@ def path_of(key: str) -> str:
 
 
 def review_title(key: str) -> str:
-    return "⇄ " + pathlib.PurePosixPath(path_of(key)).name
+    return "± " + pathlib.PurePosixPath(path_of(key)).name
 
 
 def read_snapshot(root: pathlib.Path, wt: AgentWorktree) -> Snapshot:
@@ -207,6 +207,11 @@ class ReviewSide:
             then=lambda result: self._saved(key, text, result),
         )
         return True
+
+    def discard(self, key: str) -> None:
+        """Drops a review tab's unsaved edits: it shows the agent's file as it is now."""
+        self._unsaved.discard(key)
+        self.refresh()
 
     def keep_at_caret(self) -> None:
         self._at_caret(self.keep)
