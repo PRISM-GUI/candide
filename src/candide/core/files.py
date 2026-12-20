@@ -1,5 +1,6 @@
 """Writing a file so that a reader sees the old one or the new one, and nothing else."""
 
+import errno
 import json
 import logging
 import os
@@ -57,8 +58,12 @@ def read_json(path: pathlib.Path, max_bytes: int, allow_symlink: bool = True) ->
 def read_regular(path: pathlib.Path, max_bytes: int, allow_symlink: bool) -> bytes:
     """Opening without blocking and checking what was opened leaves no swap to race: a FIFO
     swapped in after a check would still block a plain open."""
-    flags = os.O_RDONLY | os.O_NONBLOCK | (0 if allow_symlink else os.O_NOFOLLOW)
-    descriptor = os.open(path, flags)
+    no_follow = 0 if allow_symlink else getattr(os, "O_NOFOLLOW", 0)
+    if not allow_symlink and not no_follow:
+        _refuse_link(path)
+    # Windows has no O_NONBLOCK (nor FIFOs to block on) and opens in text mode without O_BINARY.
+    extra = getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(path, os.O_RDONLY | extra | no_follow)
     with os.fdopen(descriptor, "rb") as file:
         if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
             raise OSError("is not a regular file")
@@ -66,3 +71,14 @@ def read_regular(path: pathlib.Path, max_bytes: int, allow_symlink: bool) -> byt
     if len(data) > max_bytes:
         raise OSError(f"is too large (over {max_bytes} bytes)")
     return data
+
+
+def _refuse_link(path: pathlib.Path) -> None:
+    """Where open cannot refuse a link itself (Windows): a check before opening.
+    simplify: a link swapped in between the check and the open is followed; Windows'
+    FILE_FLAG_OPEN_REPARSE_POINT through CreateFile would close that."""
+    status = os.lstat(path)
+    attributes = getattr(status, "st_file_attributes", 0)
+    reparse = attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    if stat.S_ISLNK(status.st_mode) or reparse:
+        raise OSError(errno.ELOOP, "is a symlink", str(path))

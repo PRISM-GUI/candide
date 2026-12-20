@@ -57,3 +57,23 @@ def test_a_fifo_is_ignored_with_one_warning_and_does_not_hang(tmp_path, caplog):
     assert read_json(fifo, 100) is None
     assert [each.levelname for each in caplog.records] == ["WARNING"]
 
+
+
+@pytest.fixture
+def no_unix_open_flags(monkeypatch):
+    """Windows has neither flag."""
+    monkeypatch.delattr(os, "O_NONBLOCK", raising=False)
+    monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
+
+
+def test_without_unix_open_flags_a_regular_file_still_reads(tmp_path, no_unix_open_flags):
+    assert read_json(_file(tmp_path, '{"a": 1}'), 100, allow_symlink=False) == {"a": 1}
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symlinks")
+def test_without_unix_open_flags_a_symlink_is_still_refused(tmp_path, no_unix_open_flags, caplog):
+    link = tmp_path / "link.json"
+    link.symlink_to(_file(tmp_path, '{"a": 1}'))
+
+    assert read_json(link, 100, allow_symlink=False) is None
+    assert [each.levelname for each in caplog.records] == ["WARNING"]
