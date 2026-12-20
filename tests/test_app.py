@@ -3757,8 +3757,9 @@ def test_a_broken_diagram_puts_its_first_error_in_the_status(tmp_path):
     try:
         with prism.headless(window, timeout=10) as app:
             window.open_file("bad.mmd")
-            app.wait_until(lambda: window.status.value not in ("", "bad.mmd"), 10)
-            assert window.status.value != "bad.mmd"
-            assert window.status.value.startswith("line ")
+            # Waits for the error itself: a read can still see "No file open" from before the
+            # posted open, and waiting for "anything but the file name" stopped on it.
+            app.wait_until(lambda: window.status.value.startswith("line "), 10)
+            assert window.status.value.startswith("line 1: unknown diagram type")
     finally:
         window.close()
