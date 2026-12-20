@@ -29,8 +29,9 @@ class Snapshot:
     texts: dict[str, str | None]
 
 
-def review_key(session_id: int, path: str) -> str:
-    return f"{PREFIX}{session_id}:{path}"
+def review_key(label: int | str, path: str) -> str:
+    """`label`: the session's id, or a leftover worktree's name."""
+    return f"{PREFIX}{label}:{path}"
 
 
 def is_review_key(key: str) -> bool:
@@ -85,8 +86,9 @@ class ReviewSide:
         self.documents: dict[str, object] = {}  # review tab key -> the agent's file
         self._read_only: set[str] = set()
         self._unsaved: set[str] = set()
+        self._shown: set[str] = set()  # the review tabs shown; a closed unsaved one keeps its document
         self._reloading: str | None = None
-        self._session: int | None = None
+        self._session: int | str | None = None  # a session's id, or a leftover's name
         self._wt: AgentWorktree | None = None
         self._snapshot = Snapshot((), {})
         window.rv_rows.observe_activate(window.rv_rows_source.activate)
@@ -112,19 +114,17 @@ class ReviewSide:
     def read_only(self, key: str) -> bool:
         return key in self._read_only
 
-    def start(self, session_id: int) -> None:
+    def start(self, which: int | AgentWorktree) -> None:
+        """Reviews a session, by id, or a leftover worktree."""
         w = self.w
-        try:
-            running = w.core.agents.get(session_id)
-        except KeyError:
-            return
-        if running.worktree is None:
+        label, wt = self._resolve(which)
+        if wt is None:
             w.status.value = "only a worktree session can be reviewed"
             return
-        if self._session != session_id:
+        if self._session != label:
             self.close()
-        self._session, self._wt = session_id, running.worktree
-        w.rv_title.value = f"Review of {running.worktree.branch}"
+        self._session, self._wt = label, wt
+        w.rv_title.value = f"Review of {wt.branch}"
         w.rv_active.value = True
         w._reveal_panel("agents")
         self._submit(lambda: None, then=lambda result: self._show(result, open_first=True))
@@ -133,9 +133,20 @@ class ReviewSide:
         if self._wt is not None:
             self._submit(lambda: None, then=self._show)
 
+    def end(self, label: int | str) -> None:
+        """The session or leftover `label` goes away: its review ends."""
+        if label == self._session:
+            self.close()
+
     def close(self) -> None:
+        """Ends the review. Its tabs close; edits never saved are dropped, and the status says
+        which, since they belong to a worktree that may be gone."""
+        lost = sorted(path_of(key) for key in self._unsaved)
         for key in list(self.documents):
+            self._unsaved.discard(key)
             self._close_tab(key)
+        if lost:
+            self.w.status.value = f"review ended; unsaved edits dropped in {', '.join(lost)}"
         self._session, self._wt = None, None
         self._snapshot = Snapshot((), {})
         self.w.rv_active.value = False
@@ -157,7 +168,10 @@ class ReviewSide:
 
     def keep_all(self) -> None:
         unsaved = sorted({file.path for file in self._snapshot.files} & self.w._modified)
-        if unsaved:
+        reviewed = sorted(path_of(key) for key in self._unsaved)
+        if reviewed:
+            self.w.status.value = f"save the review of {', '.join(reviewed)} first"
+        elif unsaved:
             self.w.status.value = f"save or close {', '.join(unsaved)} first"
         elif self._wt is not None:
             root, wt = self.w.core.workspace.root, self._wt
@@ -171,15 +185,22 @@ class ReviewSide:
             self.w.status.value = "a deleted file has nothing to save"
             return True
         root, wt, path = self.w.core.workspace.root, self._wt, path_of(key)
-        data = self.documents[key].text.encode("utf-8")
-        self._unsaved.discard(key)
-        self._submit(lambda: review.write_agent_file(root, wt, path, data), then=self._acted)
+        text = self.documents[key].text
+        data = text.encode("utf-8")
+        self._submit(
+            lambda: review.write_agent_file(root, wt, path, data),
+            then=lambda result: self._saved(key, text, result),
+        )
         return True
 
+    def is_unsaved(self, key: str) -> bool:
+        return key in self._unsaved
+
     def tabs_closed(self, names: set[str]) -> set[str]:
-        """Forgets the review tabs just closed; what is left are the other tabs."""
-        for key in [key for key in self.documents if key not in names]:
-            self._forget(key)
+        """Forgets the review tabs just closed, but keeps the edits of one never saved, as the
+        window does for a file; what is left are the other tabs."""
+        for key in [key for key in self._shown if key not in names]:
+            self._closed(key)
         return {name for name in names if not is_review_key(name)}
 
     def _decide(self, path: str, index: int, on_hunk, on_binary) -> None:
@@ -195,6 +216,14 @@ class ReviewSide:
         else:
             hunk = file.hunks[index]
             self._submit(lambda: on_hunk(root, wt, hunk), then=self._acted)
+
+    def _saved(self, key: str, text: str, result: tuple[tuple[bool, str], Snapshot]) -> None:
+        """Saved: no longer unsaved, unless the user typed meanwhile; refused: still unsaved."""
+        (ok, _), _ = result
+        document = self.documents.get(key)
+        if ok and document is not None and document.text == text:
+            self._unsaved.discard(key)
+        self._acted(result)
 
     def _acted(self, result: tuple[tuple[bool, str], Snapshot]) -> None:
         (ok, message), snapshot = result
@@ -250,7 +279,8 @@ class ReviewSide:
             if path_of(key) in openable:
                 self._fill(key)
             else:
-                gone.append(path_of(key))
+                if key in self._shown:
+                    gone.append(path_of(key))
                 self._close_tab(key)
         return gone
 
@@ -260,6 +290,7 @@ class ReviewSide:
         if key not in self.documents:
             self._new_document(key, path)
         self._fill(key)
+        self._shown.add(key)
         if key in w.open_files.to_list():
             w.current_file.value = key
         else:
@@ -301,16 +332,40 @@ class ReviewSide:
         names = self.w.open_files.to_list()
         if key in names:
             self.w.open_files.erase(names.index(key))
-        self._forget(key)
+        if key in self._shown:
+            self._closed(key)
+        elif key not in self._unsaved:
+            self._forget(key)
+
+    def _closed(self, key: str) -> None:
+        self._shown.discard(key)
+        if key in self._unsaved:
+            # Posted: the dock redraws the status for the next tab after this.
+            self.w._post(lambda: setattr(
+                self.w.status, "value", f"the review of {path_of(key)} has unsaved edits; buffer kept"
+            ))
+        else:
+            self._forget(key)
 
     def _forget(self, key: str) -> None:
+        self._shown.discard(key)
         self.documents.pop(key, None)
         self._read_only.discard(key)
         self._unsaved.discard(key)
 
     def _ask_discard(self) -> None:
-        if self._session is not None:
-            self.w._agents.ask_discard(self._session, after=self.close)
+        if isinstance(self._session, int):
+            self.w._agents.ask_discard(self._session)
+        elif self._wt is not None:
+            self.w._agents.ask_discard_leftover(self._wt)
+
+    def _resolve(self, which: int | AgentWorktree) -> tuple[int | str, AgentWorktree | None]:
+        if isinstance(which, AgentWorktree):
+            return which.name, which
+        try:
+            return which, self.w.core.agents.get(which).worktree
+        except KeyError:
+            return which, None
 
     def _submit(self, call, then) -> None:
         """Runs `call` then reads the session again, both on the command worker; `then` gets

@@ -41,8 +41,8 @@ _SESSION_CALLS = {"Merge": "merge", "Discard": "discard", "Stop": "stop"}
 _READ_SECONDS = 2.0
 _SETTLE_SECONDS = 0.4  # after an answer: a click meant for the old item must not hit the next
 _PLACES = ["folder", "worktree"]
-_LEFTOVER_ACTIONS = ("merge", "discard")
-_LEFTOVER_GLYPHS = ("M", "D")
+_LEFTOVER_ACTIONS = ("merge", "discard", "review")
+_LEFTOVER_GLYPHS = ("M", "D", "R")
 _AUTO_APPROVED = "auto-approved "
 
 
@@ -553,17 +553,24 @@ class AgentsSide:
         elif label in _SESSION_CALLS:
             self._run_session_call(view, label)
 
-    def ask_discard(self, session_id: int, after: Callable[[], None] = _nothing) -> None:
-        """Asks before discarding a worktree session; `after` runs when the user confirms."""
+    def ask_discard(self, session_id: int) -> None:
+        """Asks before discarding a worktree session; its review ends when the user confirms."""
         view = self._view(session_id)
         if view is None or not view.branch:
             return
 
         def discard() -> None:
+            self.w._review.end(session_id)
             self._run_session_call(view, "Discard")
-            after()
 
         self._ask_discard(view.branch, discard)
+
+    def ask_discard_leftover(self, wt) -> None:
+        def discard() -> None:
+            self.w._review.end(wt.name)
+            self._leftover(self.sessions.discard_leftover, wt)
+
+        self._ask_discard(wt.branch, discard)
 
     def _ask_discard(self, branch: str, discard: Callable[[], None]) -> None:
         self._discarding = discard
@@ -585,6 +592,7 @@ class AgentsSide:
         self.start()
 
     def _close(self, view: SessionView) -> None:
+        self.w._review.end(view.id)
         self._submit(self.sessions.forget, view.id, then=lambda _result: self.start())
         self._closed.add(view.id)
         del self._views[view.id]
@@ -633,9 +641,8 @@ class AgentsSide:
         )
         calls = [
             lambda: self._leftover(self.sessions.merge_leftover, wt),
-            lambda: self._ask_discard(
-                wt.branch, lambda: self._leftover(self.sessions.discard_leftover, wt)
-            ),
+            lambda: self.ask_discard_leftover(wt),
+            lambda: self.w._review.start(wt),
         ]
         return f"{wt.branch} (leftover worktree)   {keys}", list(zip(_LEFTOVER_GLYPHS, calls))
 

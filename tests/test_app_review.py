@@ -145,3 +145,108 @@ def test_a_binary_file_has_row_actions_and_no_tab(window):
         _on_logic_thread(window, app, lambda: window.rv_rows_source.run_action(1, 0))
         app.wait_until(lambda: (root / "b.bin").exists(), 15)
         assert (root / "b.bin").read_bytes() == b"\0\1\2"
+
+
+def _edit_review(window, app, document, text):
+    _on_logic_thread(window, app, lambda: document.set_text(text))
+    _on_logic_thread(window, app, lambda: None)
+
+
+def test_keep_all_refused_while_a_review_tab_is_unsaved(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        _on_logic_thread(window, app, window._review.keep_all)
+        assert window.status.value == "save the review of a.txt first"
+        assert (root / "a.txt").read_text() == "one\n"
+        assert document.text == "one\nTWO fixed\n"
+
+
+def _close_tab(window, app, key):
+    names = window.open_files.to_list()
+    _on_logic_thread(window, app, lambda: window.open_files.erase(names.index(key)))
+    _on_logic_thread(window, app, lambda: None)
+
+
+def test_closing_an_unsaved_review_tab_keeps_its_edits(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        key = _key(running, "a.txt")
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        _on_logic_thread(window, app, window._close_saved)
+        assert key in window.open_files.to_list()
+        _close_tab(window, app, key)
+        assert key not in window.open_files.to_list()
+        assert "unsaved edits" in window.status.value
+        _on_logic_thread(window, app, lambda: window.rv_rows_source.activate(0))
+        app.wait_until(lambda: key in window.open_files.to_list(), 10)
+        assert window._review.documents[key].text == "one\nTWO fixed\n"
+
+
+def test_a_failed_save_keeps_the_edits(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        folder = running.worktree.path
+        (folder / "a.txt").write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        _on_logic_thread(window, app, lambda: setattr(window.status, "value", ""))
+        folder.chmod(0o555)
+        try:
+            _on_logic_thread(window, app, window._save)
+            app.wait_until(lambda: window.status.value != "", 15)
+        finally:
+            folder.chmod(0o755)
+        assert document.text == "one\nTWO fixed\n"
+        _on_logic_thread(window, app, window._review.keep_all)
+        assert window.status.value == "save the review of a.txt first"
+
+
+def test_discarding_the_reviewed_session_ends_the_review(window):
+    from test_app_agents import _choose
+
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        _review(window, app, running, "a.txt")
+        _choose(window, app, "Discard")
+        app.wait_until(lambda: window.ag_discard_popup.open, 10)
+        _click(window, app, window.ag_discard_yes)
+        app.wait_until(lambda: not window.rv_active.value, 10)
+        assert _key(running, "a.txt") not in window.open_files.to_list()
+
+
+def test_closing_the_reviewed_session_ends_the_review(window):
+    from test_app_agents import _choose
+
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        _choose(window, app, "Close")
+        app.wait_until(lambda: not window.rv_active.value, 10)
+        assert _key(running, "a.txt") not in window.open_files.to_list()
+        assert "a.txt" in window.status.value
+
+
+def test_a_leftover_worktree_can_be_reviewed(window):
+    from candide.agents import worktree
+
+    root = window.core.workspace.root
+    wt = worktree.create(root, "fake")
+    (wt.path / "a.txt").write_text("one\nTWO\n")
+    key = f"review:{wt.name}:a.txt"
+    with prism.headless(window, timeout=30) as app:
+        _on_logic_thread(window, app, window._agents.start)
+        app.wait_until(lambda: window.ag_has_left.value, 10)
+        assert window.ag_left_source.actions(0)[-1] == "R"
+        _on_logic_thread(window, app, lambda: window.ag_left_source.run_action(0, 2))
+        app.wait_until(lambda: key in window.open_files.to_list(), 15)
+        _on_logic_thread(window, app, lambda: window._review.header_clicked(key, 0, "Keep"))
+        app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)

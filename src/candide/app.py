@@ -1904,7 +1904,7 @@ class _Window(prism.Model):
     def _close_saved(self) -> None:
         names = self.open_files.to_list()
         for index in reversed(range(len(names))):
-            if names[index] not in self._modified:
+            if names[index] not in self._modified and not self._review.is_unsaved(names[index]):
                 self.open_files.erase(index)
 
     def _editor_menu_items(self) -> list[str]:
