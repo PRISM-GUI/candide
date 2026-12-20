@@ -39,8 +39,10 @@ def edits(base: Lines, other: Lines) -> list[Edit]:
 
 def _slid_up(base: Lines, other: Lines, span, floor) -> tuple[int, int, int, int]:
     """Git's slider rule: while the line above equals the edit's last line, the same edit can
-    start one line higher. Never up to the edit before: one equal line stays between them, or
-    two edits would share a base point and splice in either order."""
+    start one line higher. It rises at most to `floor`: line 0 for the first edit, else one
+    line below where difflib ended the edit before (in base and in `other`), measured before
+    that edit slid. So at least one equal line stays between two edits, or they would share a
+    base point and splice in either order."""
     i1, i2, j1, j2 = span
     if i1 != i2 and j1 != j2:
         return span
