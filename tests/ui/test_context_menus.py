@@ -19,6 +19,7 @@ def test_a_diff_tab_offers_no_path_items():
     """A diff tab's name is not a path: copying it or showing it in Files would be wrong."""
     assert tab_items("diff:staged:src/app.py", ["diff:staged:src/app.py"]) == ["Close saved"]
     assert tab_items("diagram:d.mmd", ["diagram:d.mmd"]) == ["Close saved"]
+    assert tab_items("review:3:a.txt", ["review:3:a.txt"]) == ["Close saved"]
 
 
 def test_an_output_panel_offers_only_the_items_that_work_there():

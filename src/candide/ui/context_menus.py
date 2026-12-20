@@ -1,14 +1,15 @@
 """The right-click items of the editor tabs, the editor and the output panels."""
 
 from candide.ui.git_window import DIFF
+from candide.ui.review_window import PREFIX as REVIEW
 
 
 def tab_items(name: str, documents: list[str]) -> list[str]:
-    """A file tab offers the file items; a diff or diagram tab only Close saved (its name is not a path); a
-    panel tab (Problems, Console...) none."""
+    """A file tab offers the file items; a diff, diagram or review tab only Close saved (its name is
+    not a path); a panel tab (Problems, Console...) none."""
     if name not in documents:
         return []
-    if name.startswith((DIFF, "diagram:")):
+    if name.startswith((DIFF, "diagram:", REVIEW)):
         return ["Close saved"]
     return [
         "Close saved",
