@@ -1,6 +1,6 @@
 # Review an agent's changes one by one (design)
 
-Draft, 2026-12-20. Not yet approved.
+Approved by the user on 2026-12-20.
 
 ## Why
 
