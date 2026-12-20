@@ -74,8 +74,38 @@ def test_list_rows_count_pending_hunks_and_keep_special_files():
     files = [
         file(hunk(1, 1, 1, 1), hunk(5, 1, 5, 1), path="m.py"),
         file(kind="binary", path="b.png"),
-        file(kind="binary", conflicts={0}, path="c.png"),
         file(kind="unsupported", path="u.lnk"),
     ]
 
-    assert list_rows(files) == [("m.py", 2), ("b.png", 1), ("c.png", 0), ("u.lnk", 0)]
+    assert list_rows(files) == [("m.py", 2), ("b.png", 1), ("u.lnk", 0)]
+
+
+def test_list_rows_counts_a_binary_conflict():
+    assert list_rows([file(kind="binary", conflicts={0}, path="c.png")]) == [("c.png", 1)]
+
+
+def test_deletion_at_the_start_anchors_at_block_zero():
+    changes = file(hunk(1, 1, 0, 0, removed=["x"]))
+
+    assert phantoms(changes, 5)[0][0] == 0
+
+
+def test_deletion_in_the_middle_anchors_after_the_line_before():
+    changes = file(hunk(5, 2, 3, 0, removed=["x", "y"]))
+
+    assert [row[0] for row in phantoms(changes, 9)] == [3, 3]
+
+
+def test_new_file_gives_one_header_at_the_top():
+    changes = file(hunk(0, 0, 1, 3, added=["a", "b", "c"]), kind="new")
+
+    assert phantoms(changes, 3) == [(0, "header", ["Keep", "Drop"], 0)]
+
+
+def test_deleted_file_gives_header_and_all_removed_lines():
+    changes = file(hunk(1, 2, 0, 0, removed=["a", "b"]), kind="deleted")
+
+    assert phantoms(changes, 0) == [
+        (0, "header", ["Keep", "Drop"], 0),
+        (0, "removed", ["a", "b"], 0),
+    ]

@@ -41,6 +41,4 @@ def _last_block(hunk: Hunk) -> int:
 
 
 def _pending(file: FileChanges) -> int:
-    if file.kind == "binary":
-        return 0 if file.conflicts else 1
-    return len(file.hunks)
+    return 1 if file.kind == "binary" else len(file.hunks)
