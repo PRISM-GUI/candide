@@ -44,10 +44,18 @@ _PLACES = ["folder", "worktree"]
 _LEFTOVER_ACTIONS = ("merge", "discard", "review")
 _LEFTOVER_GLYPHS = ("M", "D", "R")
 _AUTO_APPROVED = "auto-approved "
+_UNCOMMITTED = "uncommitted changes in:"  # Merge's refusal, worktree.merge
+_KEEP_ALL_HINT = "; use Keep all, or commit the kept changes first"
 
 
 def _nothing() -> None:
     pass
+
+
+def merge_message(message: str, reviewing: bool) -> str:
+    """Merge refuses files with uncommitted changes, which a Keep makes: during a review it
+    points to Keep all."""
+    return message + _KEEP_ALL_HINT if reviewing and message.startswith(_UNCOMMITTED) else message
 
 
 class ActionRows(Items):
@@ -595,7 +603,8 @@ class AgentsSide:
 
     def _reported(self, session_id: int, result) -> None:
         if isinstance(result, tuple):
-            self._event(session_id, Notice(result[1]))
+            message = merge_message(result[1], self.w._review.reviewing(session_id))
+            self._event(session_id, Notice(message))
         self.start()
 
     def _close(self, view: SessionView) -> None:
@@ -660,10 +669,10 @@ class AgentsSide:
             except ValueError as error:
                 return False, str(error)
 
-        self._submit(run, then=self._leftover_done)
+        self._submit(run, then=lambda result: self._leftover_done(wt.name, result))
 
-    def _leftover_done(self, result: tuple[bool, str]) -> None:
-        self.w.status.value = result[1]
+    def _leftover_done(self, name: str, result: tuple[bool, str]) -> None:
+        self.w.status.value = merge_message(result[1], self.w._review.reviewing(name))
         self.start()
 
     def stop(self) -> None:
