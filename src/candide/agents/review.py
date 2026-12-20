@@ -118,6 +118,15 @@ def keep_all(root: Path, wt: AgentWorktree) -> tuple[int, list[str]]:
     return sum(count for count, _ in results), sorted(path for _, path in results if path)
 
 
+def write_agent_file(root: Path, wt: AgentWorktree, path: str, data: bytes) -> tuple[bool, str]:
+    """A review tab's save: the agent's file, written as given, never through a link."""
+    if not is_plain_relative(path):
+        return False, "an unsafe path"
+    worktree = Path(wt.path).resolve()
+    relative = working_path(root, wt).resolve().relative_to(worktree) / path
+    return _replace(worktree, relative, data, _permissions(worktree / relative) or 0o644)
+
+
 def is_plain_relative(path: str) -> bool:
     """A path git may name inside a folder: not empty, not absolute, no `..`."""
     native, posix = Path(path), PurePosixPath(path)

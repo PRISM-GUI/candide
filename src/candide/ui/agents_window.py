@@ -36,7 +36,7 @@ _DIFF_LINK = "diff:"
 _ASK_BUTTONS = 4
 # simplify: four answer buttons; ACP agents offer two to four options today. More are cut
 # (and logged): add a "More…" button that cycles when an agent sends more.
-# What the ⋯ menu runs on the Sessions object, by item; Close is the panel's own.
+# What the ⋯ menu runs on the Sessions object, by item; Close and Review are the panel's own.
 _SESSION_CALLS = {"Merge": "merge", "Discard": "discard", "Stop": "stop"}
 _READ_SECONDS = 2.0
 _SETTLE_SECONDS = 0.4  # after an answer: a click meant for the old item must not hit the next
@@ -52,7 +52,7 @@ def _nothing() -> None:
 
 class ActionRows(Items):
     """Rows whose one-character buttons each run a callable: the Agents panel's leftover
-    worktrees."""
+    worktrees and reviewed files."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -62,12 +62,13 @@ class ActionRows(Items):
     def show_rows(
         self,
         rows: list[tuple[str, list[tuple[str, Callable[[], None]]]]],
+        activations: list[Callable[[], None]] | None = None,
     ) -> None:
         self._glyphs = [[glyph for glyph, _ in buttons] for _, buttons in rows]
         self._buttons = [[call for _, call in buttons] for _, buttons in rows]
         self.show(
             [label for label, _ in rows],
-            [_nothing for _ in rows],
+            activations if activations is not None else [_nothing for _ in rows],
         )
 
     def actions(self, node: int) -> list[str] | None:
@@ -248,6 +249,7 @@ class AgentsSide:
                     )
                 ),
                 vb.widget(w.ag_header),
+                vb.visible_if(w.rv_active, lambda: w._review.build_section(vb)),
                 vb.text_view(w.ag_transcript, follow_tail=True),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
                 vb.hstack(
@@ -544,10 +546,24 @@ class AgentsSide:
             return
         if label == "Close":
             self._close(view)
+        elif label == "Review":
+            self.w._review.start(view.id)
         elif label == "Discard" and view.branch:
-            self._ask_discard(view.branch, lambda: self._run_session_call(view, label))
+            self.ask_discard(view.id)
         elif label in _SESSION_CALLS:
             self._run_session_call(view, label)
+
+    def ask_discard(self, session_id: int, after: Callable[[], None] = _nothing) -> None:
+        """Asks before discarding a worktree session; `after` runs when the user confirms."""
+        view = self._view(session_id)
+        if view is None or not view.branch:
+            return
+
+        def discard() -> None:
+            self._run_session_call(view, "Discard")
+            after()
+
+        self._ask_discard(view.branch, discard)
 
     def _ask_discard(self, branch: str, discard: Callable[[], None]) -> None:
         self._discarding = discard

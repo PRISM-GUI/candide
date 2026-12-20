@@ -58,6 +58,7 @@ from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
+from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
@@ -160,6 +161,8 @@ def highlight_of(core: Core, path: str) -> str:
 def _tab_title(key: str, library: set[str]) -> str:
     if is_diagram_key(key):
         return diagram_title(key)
+    if is_review_key(key):
+        return review_title(key)
     if key not in library:
         return tab_title(key)
     path = pathlib.PurePath(key)
@@ -333,6 +336,7 @@ class _Window(prism.Model):
             core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
+        self._review = ReviewSide(self, lambda path: highlight_of(core, path))
         self._wraps = WrapsSide(self)
         self._new_project = NewProjectSide(self)
         self.core.commands.command("project.new", mutating=True)(self._new_project.command)
@@ -2165,6 +2169,9 @@ class _Window(prism.Model):
         if path in self._git.diffs:
             vb.text_view(self._git.diffs[path])
             return
+        if path in self._review.documents:
+            self._review.build_tab(vb, path)
+            return
         document = self._documents.get(path)
         if path in self._library:
             vb.vstack(
@@ -2351,7 +2358,9 @@ class _Window(prism.Model):
         return _tab_title(key, self._library)
 
     def _tab_tooltip(self, key: str) -> str:
-        return key if is_diagram_key(key) else str(self.core.workspace.root / key)
+        if is_diagram_key(key) or is_review_key(key):
+            return key
+        return str(self.core.workspace.root / key)
 
     def _is_library(self, path: str) -> bool:
         return is_library(self.core.workspace.root, path)
@@ -2489,6 +2498,7 @@ class _Window(prism.Model):
         for key in [key for key in diffs if key not in names]:
             del diffs[key]
         names -= diffs.keys()
+        names = self._review.tabs_closed(names)
         names = self._without_diagram_tabs(names)
         for key in self._library - names:
             self._library.discard(key)
@@ -2530,6 +2540,8 @@ class _Window(prism.Model):
             self._refresh_status()
 
     def _save(self) -> None:
+        if self._review.save(self.current_file.value):
+            return
         if self._path is None or self._path in self._library:
             return
         document = self._documents[self._path]
@@ -2761,6 +2773,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         Items(),
     )
     agent_leftovers = ActionRows()
+    review_rows = ActionRows()
 
     class Window(_Window):
         layout = prism.dock_layout(prism.dock_split())
@@ -2898,7 +2911,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_plus = prism.button("+", primary=False, tooltip="New agent session")
         ag_header = prism.label(NO_SESSION)
         ag_auto = prism.checkbox(False, "auto")
-        ag_more = prism.menu(AGENTS_MORE, ["Merge", "Discard", "Stop", "Close"])
+        ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Discard", "Stop", "Close"])
         ag_transcript = prism.document("")
         ag_left_source = agent_leftovers
         ag_left = prism.tree_field(agent_leftovers)
@@ -2922,6 +2935,14 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_discard_yes = prism.button("Discard")
         ag_discard_no = prism.button("Cancel", primary=False)
         ag_popup = prism.popup(modal=True)
+        rv_active = prism.field(False)
+        rv_title = prism.label("")
+        rv_keep_all = prism.button("Keep all", primary=False)
+        rv_rows_source = review_rows
+        rv_rows = prism.tree_field(review_rows)
+        rv_done = prism.field(False)
+        rv_done_text = prism.label(ALL_REVIEWED)
+        rv_discard = prism.button("Discard", primary=False)
         ag_agent = prism.choice([], placeholder="Agent")
         ag_place = prism.choice(["folder", "worktree"], default="folder")
         ag_new_auto = prism.checkbox(False, "Auto-approve")

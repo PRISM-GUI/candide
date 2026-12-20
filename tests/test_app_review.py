@@ -1,0 +1,147 @@
+"""Reviewing an agent's worktree session file by file, in a headless window."""
+
+import prism
+import pytest
+
+from test_app_agents import _click, _on_logic_thread, _start_session, window  # noqa: F401
+
+pytestmark = pytest.mark.timeout(60)
+
+
+def _key(running, path):
+    return f"review:{running.id}:{path}"
+
+
+def _review(window, app, running, first):
+    _on_logic_thread(window, app, lambda: window._review.start(running.id))
+    app.wait_until(lambda: _key(running, first) in window.open_files.to_list(), 15)
+    return window._review.documents[_key(running, first)]
+
+
+def _header(window, app, running, path, tag, word):
+    key = _key(running, path)
+    _on_logic_thread(window, app, lambda: window._review.header_clicked(key, tag, word))
+
+
+def _labels(window):
+    rows = window.rv_rows_source
+    return [rows.label(i) for i in range(rows.root_count())]
+
+
+def test_review_opens_the_first_changed_file(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        app.wait_until(lambda: document.phantom_lines, 10)
+        assert window._tab_title(_key(running, "a.txt")) == "⇄ a.txt"
+        assert document.text == "one\nTWO\n"
+        assert document.phantom_lines == [(1, "header", ["Keep", "Drop"], 0)]
+        assert document.line_changes == [(1, 1, "added")]
+        assert document.line_changes_tinted
+        assert window.rv_active.value
+        assert _labels(window) == ["a.txt (1)", "b.txt (1)"]
+
+
+def test_header_click_keep_applies_and_refreshes(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        _review(window, app, running, "a.txt")
+        _header(window, app, running, "a.txt", 0, "Keep")
+        app.wait_until(lambda: _key(running, "b.txt") in window.open_files.to_list(), 15)
+        assert (root / "a.txt").read_text() == "one\nTWO\n"
+        assert _key(running, "a.txt") not in window.open_files.to_list()
+        assert _labels(window) == ["b.txt (1)"]
+
+
+def test_header_click_drop(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        _review(window, app, running, "a.txt")
+        _header(window, app, running, "a.txt", 0, "Drop")
+        app.wait_until(lambda: window.rv_done.value, 15)
+        assert (running.worktree.path / "a.txt").read_text() == "one\n"
+        assert (root / "a.txt").read_text() == "one\n"
+        assert _labels(window) == []
+
+
+def test_keep_refused_when_user_file_unsaved(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        _on_logic_thread(window, app, lambda: window._open("a.txt"))
+        _on_logic_thread(window, app, lambda: window._modified.add("a.txt"))
+        _review(window, app, running, "a.txt")
+        _header(window, app, running, "a.txt", 0, "Keep")
+        assert window.status.value == "save or close a.txt first"
+        assert (root / "a.txt").read_text() == "one\n"
+        assert _labels(window) == ["a.txt (1)"]
+
+
+def test_all_reviewed_offers_discard(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        _review(window, app, running, "a.txt")
+        assert not window.rv_done.value
+        _header(window, app, running, "a.txt", 0, "Keep")
+        app.wait_until(lambda: window.rv_done.value, 15)
+        assert window.rv_done_text.value == "All reviewed"
+        _click(window, app, window.rv_discard)
+        app.wait_until(lambda: window.ag_discard_popup.open, 10)
+        assert running.worktree.branch in window.ag_discard_text.value
+        _click(window, app, window.ag_discard_yes)
+        app.wait_until(lambda: not running.worktree.path.exists(), 15)
+
+
+def test_saving_the_review_tab_refreshes_changes(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        agent_file = running.worktree.path / "a.txt"
+        agent_file.write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        assert window.current_file.value == _key(running, "a.txt")
+        _on_logic_thread(window, app, lambda: document.set_text("zero\none\nTWO\n"))
+        _on_logic_thread(window, app, window._save)
+        app.wait_until(lambda: _labels(window) == ["a.txt (2)"], 15)
+        assert agent_file.read_text() == "zero\none\nTWO\n"
+        app.wait_until(lambda: len(document.phantom_lines) == 2, 10)
+        assert document.phantom_lines == [
+            (0, "header", ["Keep", "Drop"], 0),
+            (2, "header", ["Keep", "Drop"], 1),
+        ]
+
+
+def test_deleted_file_tab_shows_removed_lines(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").unlink()
+        document = _review(window, app, running, "a.txt")
+        app.wait_until(lambda: document.phantom_lines, 10)
+        assert document.text == ""
+        assert document.phantom_lines == [
+            (0, "header", ["Keep", "Drop"], 0),
+            (0, "removed", ["one"], 0),
+        ]
+        assert window._review.read_only(_key(running, "a.txt"))
+
+
+def test_a_binary_file_has_row_actions_and_no_tab(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        (running.worktree.path / "b.bin").write_bytes(b"\0\1\2")
+        _review(window, app, running, "a.txt")
+        assert _key(running, "b.bin") not in window.open_files.to_list()
+        assert window.rv_rows_source.actions(1) == ["K", "D"]
+        _on_logic_thread(window, app, lambda: window.rv_rows_source.run_action(1, 0))
+        app.wait_until(lambda: (root / "b.bin").exists(), 15)
+        assert (root / "b.bin").read_bytes() == b"\0\1\2"
