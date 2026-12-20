@@ -322,10 +322,17 @@ class AgentsSide:
         if view is None:
             return
         view.apply(event)
+        if isinstance(event, (TurnEnded, SessionEnded)):
+            self.w._review.turn_ended(session_id)
         self._select_if_none(session_id)
         if isinstance(event, PermissionAsk) and not event.auto:
             self.w._reveal_panel("agents")
         self._rendered_if_current(session_id)
+
+    def is_busy(self, session_id: int) -> bool:
+        """True from a prompt until the agent's turn ends."""
+        view = self._views.get(session_id)
+        return view is not None and view.busy
 
     def _approval(self, session_id: int, command: str, arguments: dict, answer) -> None:
         view = self._view(session_id)

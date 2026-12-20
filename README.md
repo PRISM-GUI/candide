@@ -70,6 +70,15 @@ commits whatever the agent left and merges its branch into yours. Discard remove
 its branch. Leftover worktrees stay on disk when you close Candide; the panel lists them so you
 can merge or discard them later.
 
+**Review.** Instead of merging a worktree session at once, choose Review in its ⋯ menu (or R on a
+leftover). The panel lists the changed files. Each opens in a review tab: the agent's version,
+with "Keep · Drop" above each change and the removed lines struck through. Keep copies the change
+into your file; Drop takes it out of the agent's. The Review menu does the same from the keyboard
+on the change at the caret: Keep Change (Ctrl+Alt+K), Drop Change (Ctrl+Alt+D), Next Change
+(Alt+F5), Previous Change (Shift+Alt+F5) and Keep All Changes (Ctrl+Alt+Shift+K), which leaves
+the changes that conflict with yours. You can edit a review tab and save it into the worktree.
+While the agent is working, Drop and saving are refused; the list refreshes when its turn ends.
+
 Auto mode is off by default. Turn it on to approve tool calls without asking. Every permission
 decision still shows in the transcript.
 

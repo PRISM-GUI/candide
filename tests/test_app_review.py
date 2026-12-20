@@ -250,3 +250,152 @@ def test_a_leftover_worktree_can_be_reviewed(window):
         app.wait_until(lambda: key in window.open_files.to_list(), 15)
         _on_logic_thread(window, app, lambda: window._review.header_clicked(key, 0, "Keep"))
         app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)
+
+
+def _command(window, app, name):
+    window.core.commands.run(name)
+    _on_logic_thread(window, app, lambda: None)
+
+
+def _caret(window, app, document, block):
+    _on_logic_thread(window, app, lambda: document.set_caret(block, 0))
+
+
+def _two_changes(window, app):
+    """a.txt "one" becomes "zero / one / TWO": a change above "one" (block 0), one below (block 2)."""
+    running = _start_session(window, app, "worktree")
+    (running.worktree.path / "a.txt").write_text("zero\none\nTWO\n")
+    document = _review(window, app, running, "a.txt")
+    app.wait_until(lambda: len(document.phantom_lines) == 2, 10)
+    return running, document
+
+
+def test_review_commands_act_on_the_change_at_the_caret(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running, document = _two_changes(window, app)
+        _caret(window, app, document, 2)
+        _command(window, app, "review.keep")
+        app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)
+        app.wait_until(lambda: _labels(window) == ["a.txt (1)"], 15)
+        _caret(window, app, document, 0)
+        _command(window, app, "review.drop")
+        app.wait_until(lambda: window.rv_done.value, 15)
+        assert (running.worktree.path / "a.txt").read_text() == "one\nTWO\n"
+
+
+def test_review_commands_need_a_review_tab(window):
+    with prism.headless(window, timeout=30) as app:
+        _on_logic_thread(window, app, lambda: window._open("a.txt"))
+        _command(window, app, "review.keep")
+        assert window.status.value == "open a review tab first"
+
+
+def test_next_and_previous_move_the_caret(window):
+    with prism.headless(window, timeout=30) as app:
+        _, document = _two_changes(window, app)
+        _caret(window, app, document, 0)
+        _command(window, app, "review.next")
+        assert document.caret[0] == 2
+        _command(window, app, "review.next")
+        assert document.caret[0] == 2
+        assert window.status.value == "no change below the caret"
+        _command(window, app, "review.previous")
+        assert document.caret[0] == 0
+
+
+def _set_busy(window, app, running, busy):
+    _on_logic_thread(window, app, lambda: setattr(window._agents._views[running.id], "busy", busy))
+
+
+def test_drop_refused_while_agent_works(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        agent_file = running.worktree.path / "a.txt"
+        agent_file.write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        _set_busy(window, app, running, True)
+        _header(window, app, running, "a.txt", 0, "Drop")
+        assert window.status.value == "the agent is working"
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        _on_logic_thread(window, app, window._save)
+        assert window.status.value == "the agent is working"
+        _on_logic_thread(window, app, lambda: None)
+        assert agent_file.read_text() == "one\nTWO\n"
+        assert _labels(window) == ["a.txt (1)"]
+
+
+def test_turn_end_refreshes_the_review(window):
+    from candide.agents.events import TurnEnded
+
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        _review(window, app, running, "a.txt")
+        _set_busy(window, app, running, True)
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        _on_logic_thread(window, app, lambda: window._agents._event(running.id, TurnEnded("end_turn")))
+        app.wait_until(lambda: _labels(window) == ["a.txt (1)", "b.txt (1)"], 15)
+        assert not window._agents._views[running.id].busy
+
+
+def test_keep_all_reports_conflicts(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("uno\n")
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        (root / "a.txt").write_text("eins\n")
+        _review(window, app, running, "a.txt")
+        _command(window, app, "review.keep_all")
+        app.wait_until(lambda: window.status.value.startswith("kept"), 15)
+        assert window.status.value == "kept 1 change; left: a.txt"
+        assert (root / "b.txt").read_text() == "bee\n"
+        assert (root / "a.txt").read_text() == "eins\n"
+
+
+def test_review_keys_clash_with_no_other_shortcut():
+    from candide import app as candide_app
+
+    menus = [candide_app._EDIT_MENU, candide_app._GO_MENU, candide_app._BUILD_MENU,
+             candide_app._RUN_MENU, candide_app._DEBUG_MENU, candide_app._FILE_MENU,
+             candide_app._REVIEW_MENU]
+    keys = [item["shortcut"] for menu in menus for item in menu
+            if isinstance(item, dict) and item.get("shortcut")]
+    review_keys = [item["shortcut"] for item in candide_app._REVIEW_MENU]
+    assert len(review_keys) == 5
+    assert len(keys) == len(set(keys))
+
+
+def test_starting_another_review_keeps_unsaved_edits(window):
+    with prism.headless(window, timeout=30) as app:
+        first = _start_session(window, app, "worktree")
+        (first.worktree.path / "a.txt").write_text("one\nTWO\n")
+        document = _review(window, app, first, "a.txt")
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        second = _start_session(window, app, "worktree")
+        (second.worktree.path / "a.txt").write_text("one\nTRE\n")
+        _on_logic_thread(window, app, lambda: window._review.start(second.id))
+        assert window.status.value == "save the review of a.txt first"
+        assert _key(first, "a.txt") in window.open_files.to_list()
+        assert window._review.documents[_key(first, "a.txt")].text == "one\nTWO fixed\n"
+        assert window.rv_title.value == f"Review of {first.worktree.branch}"
+
+
+def test_a_kept_buffer_whose_file_left_the_list_does_not_block_keep_all(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        document = _review(window, app, running, "a.txt")
+        key = _key(running, "a.txt")
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        _close_tab(window, app, key)
+        (running.worktree.path / "a.txt").write_text("one\n")
+        _on_logic_thread(window, app, window._review.refresh)
+        app.wait_until(lambda: _labels(window) == ["b.txt (1)"], 15)
+        _on_logic_thread(window, app, window._review.keep_all)
+        app.wait_until(lambda: window.status.value.startswith("kept"), 15)
+        assert (root / "b.txt").read_text() == "bee\n"
+        assert window._review.documents[key].text == "one\nTWO fixed\n"

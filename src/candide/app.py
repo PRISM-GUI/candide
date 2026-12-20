@@ -128,6 +128,9 @@ _MUTATING_WINDOW_COMMANDS = frozenset(
         "window.debug_file",
         "window.debug_target",
         "window.update_syntax",
+        "review.keep",
+        "review.drop",
+        "review.keep_all",
     }
 )
 _RUN_COMMANDS = ("run.file", "run.target", "run.again", "window.stop")
@@ -419,6 +422,7 @@ class _Window(prism.Model):
         self.build_menu.on_choice(self._build_chosen)
         self.run_menu.on_choice(self._run_chosen)
         self.debug_menu.on_choice(self._debug_chosen)
+        self.review_menu.on_choice(lambda label: self.core.commands.run(_REVIEW_ITEMS[label][1]))
         self.meson_targets_menu.on_open(self._targets_menu_items)
         self.meson_targets_menu.on_choice(self._targets_menu_choice)
         for document in (self.build_lines, self.wraps_lines, self.run_lines, self.console_lines, self.debug_console_lines):
@@ -501,6 +505,7 @@ class _Window(prism.Model):
                     self.build_menu,
                     self.run_menu,
                     self.debug_menu,
+                    self.review_menu,
                 ),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
@@ -617,6 +622,26 @@ class _Window(prism.Model):
             "window.update_syntax": (
                 self._update_syntax,
                 "Downloads the newest KDE syntax definitions and colors with them.",
+            ),
+            "review.keep": (
+                lambda: self._review.keep_at_caret(),
+                "Keeps the agent's change at the caret of the shown review tab, or the next one below.",
+            ),
+            "review.drop": (
+                lambda: self._review.drop_at_caret(),
+                "Drops the agent's change at the caret of the shown review tab, or the next one below.",
+            ),
+            "review.next": (
+                lambda: self._review.step(True),
+                "Moves the caret of the shown review tab to the next change.",
+            ),
+            "review.previous": (
+                lambda: self._review.step(False),
+                "Moves the caret of the shown review tab to the previous change.",
+            ),
+            "review.keep_all": (
+                lambda: self._review.keep_all(),
+                "Keeps every change of the reviewed agent session that does not conflict with the user's.",
             ),
         }
         for name, (action, doc) in posted.items():
@@ -2694,6 +2719,25 @@ def _answer(future):
         return None
 
 
+_FILE_MENU = [
+    {"text": "New Project\u2026"},
+    {"text": "&Save", "shortcut": "Ctrl+S"},
+    {"text": "Go to File\u2026", "shortcut": "Ctrl+P"},
+    {"text": "Command Palette\u2026", "shortcut": "Ctrl+Shift+P"},
+    {"text": "Find in Files\u2026", "shortcut": "Ctrl+Shift+F"},
+]
+# The Review menu: each item's label, its key and the command it runs. The text editor keeps
+# Ctrl+arrows and Ctrl+Z, and F7/F8 are the debugger's; Alt+F5 steps through changes as in VS Code.
+_REVIEW_ITEMS = {
+    "Keep Change": ("Ctrl+Alt+K", "review.keep"),
+    "Drop Change": ("Ctrl+Alt+D", "review.drop"),
+    "Next Change": ("Alt+F5", "review.next"),
+    "Previous Change": ("Shift+Alt+F5", "review.previous"),
+    "Keep All Changes": ("Ctrl+Alt+Shift+K", "review.keep_all"),
+}
+_REVIEW_MENU = [{"text": text, "shortcut": key} for text, (key, _) in _REVIEW_ITEMS.items()]
+
+
 # The Build menu: each item's label, shortcut, and the command it runs (None: handled below).
 _BUILD_MENU = [
     {"text": "Build", "shortcut": "Ctrl+B"},
@@ -2809,21 +2853,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
         symbol_more = prism.tree_field(more_source)
         symbol_diagram = prism.Diagram()
         symbol_list_shown = prism.field(False)
-        file_menu = prism.menu(
-            "&File",
-            [
-                {"text": "New Project\u2026"},
-                {"text": "&Save", "shortcut": "Ctrl+S"},
-                {"text": "Go to File\u2026", "shortcut": "Ctrl+P"},
-                {"text": "Command Palette\u2026", "shortcut": "Ctrl+Shift+P"},
-                {"text": "Find in Files\u2026", "shortcut": "Ctrl+Shift+F"},
-            ],
-        )
+        file_menu = prism.menu("&File", _FILE_MENU)
         edit_menu = prism.menu("&Edit", _EDIT_MENU)
         go_menu = prism.menu("&Go", _GO_MENU)
         build_menu = prism.menu("&Build", _BUILD_MENU)
         run_menu = prism.menu("&Run", _RUN_MENU)
         debug_menu = prism.menu("&Debug", _DEBUG_MENU)
+        review_menu = prism.menu("Re&view", _REVIEW_MENU)
         debug_stack_source = stack
         debug_stack = prism.tree_field(stack)
         debug_vars_source = variables

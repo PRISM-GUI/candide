@@ -12,12 +12,13 @@ from candide.agents import review
 from candide.agents.review import FileChanges
 from candide.agents.worktree import AgentWorktree, working_path
 from candide.core.files import read_regular
-from candide.ui.review_view import line_changes, list_rows, phantoms
+from candide.ui.review_view import change_block, hunk_at, line_changes, list_rows, phantoms
 
 PREFIX = "review:"
 ALL_REVIEWED = "All reviewed"
 _TABBED = {"modified", "new", "deleted"}
 _BINARY_ACTIONS = "[K keep] [D drop]"
+WORKING = "the agent is working"
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,9 @@ class ReviewSide:
             w.status.value = "only a worktree session can be reviewed"
             return
         if self._session != label:
+            if pending := self._pending_edits():
+                w.status.value = f"save the review of {', '.join(pending)} first"
+                return
             self.close()
         self._session, self._wt = label, wt
         w.rv_title.value = f"Review of {wt.branch}"
@@ -132,6 +136,11 @@ class ReviewSide:
     def refresh(self) -> None:
         if self._wt is not None:
             self._submit(lambda: None, then=self._show)
+
+    def turn_ended(self, label: int | str) -> None:
+        """The agent of session `label` finished its turn: what it changed shows."""
+        if label == self._session:
+            self.refresh()
 
     def end(self, label: int | str) -> None:
         """The session or leftover `label` goes away: its review ends."""
@@ -164,12 +173,14 @@ class ReviewSide:
         self._decide(path, index, review.keep, review.keep_binary)
 
     def drop(self, path: str, index: int) -> None:
+        if self._working():
+            self.w.status.value = WORKING
+            return
         self._decide(path, index, review.drop, review.drop_binary)
 
     def keep_all(self) -> None:
         unsaved = sorted({file.path for file in self._snapshot.files} & self.w._modified)
-        reviewed = sorted(path_of(key) for key in self._unsaved)
-        if reviewed:
+        if reviewed := self._pending_edits():
             self.w.status.value = f"save the review of {', '.join(reviewed)} first"
         elif unsaved:
             self.w.status.value = f"save or close {', '.join(unsaved)} first"
@@ -184,6 +195,9 @@ class ReviewSide:
         if key in self._read_only:
             self.w.status.value = "a deleted file has nothing to save"
             return True
+        if self._working():
+            self.w.status.value = WORKING
+            return True
         root, wt, path = self.w.core.workspace.root, self._wt, path_of(key)
         text = self.documents[key].text
         data = text.encode("utf-8")
@@ -192,6 +206,23 @@ class ReviewSide:
             then=lambda result: self._saved(key, text, result),
         )
         return True
+
+    def keep_at_caret(self) -> None:
+        self._at_caret(self.keep)
+
+    def drop_at_caret(self) -> None:
+        self._at_caret(self.drop)
+
+    def step(self, forward: bool) -> None:
+        """Moves the caret of the shown review tab to the next change, or the previous one."""
+        if (shown := self._shown_file()) is None:
+            return
+        document, file = shown
+        block = change_block(file, document.caret[0], document.text.count("\n") + 1, forward)
+        if block is None:
+            self.w.status.value = f"no change {'below' if forward else 'above'} the caret"
+        else:
+            document.set_caret(block, 0)
 
     def is_unsaved(self, key: str) -> bool:
         return key in self._unsaved
@@ -202,6 +233,34 @@ class ReviewSide:
         for key in [key for key in self._shown if key not in names]:
             self._closed(key)
         return {name for name in names if not is_review_key(name)}
+
+    def _at_caret(self, act: Callable[[str, int], None]) -> None:
+        if (shown := self._shown_file()) is None:
+            return
+        document, file = shown
+        index = hunk_at(file, document.caret[0])
+        if index is None:
+            self.w.status.value = "no change at or below the caret"
+        else:
+            act(file.path, index)
+
+    def _shown_file(self) -> tuple[object, FileChanges] | None:
+        """The shown review tab's document and changes; None, saying so, for any other tab."""
+        key = self.w.current_file.value
+        file = next((f for f in self._snapshot.files if key == review_key(self._session, f.path)), None)
+        if file is None or key not in self.documents:
+            self.w.status.value = "open a review tab first"
+            return None
+        return self.documents[key], file
+
+    def _pending_edits(self) -> list[str]:
+        """The listed files whose review has unsaved edits. A kept buffer whose file left the
+        list blocks nothing: nothing reopens it, and it is dropped, named, when the review ends."""
+        listed = {file.path for file in self._snapshot.files}
+        return sorted(path_of(key) for key in self._unsaved if path_of(key) in listed)
+
+    def _working(self) -> bool:
+        return isinstance(self._session, int) and self.w._agents.is_busy(self._session)
 
     def _decide(self, path: str, index: int, on_hunk, on_binary) -> None:
         file = next((f for f in self._snapshot.files if f.path == path), None)

@@ -1,5 +1,5 @@
 from candide.agents.review import FileChanges, Hunk
-from candide.ui.review_view import hunk_at, line_changes, list_rows, phantoms
+from candide.ui.review_view import change_block, hunk_at, line_changes, list_rows, phantoms
 
 
 def hunk(old_start, old_count, new_start, new_count, removed=(), added=()):
@@ -109,3 +109,16 @@ def test_deleted_file_gives_header_and_all_removed_lines():
         (0, "header", ["Keep", "Drop"], 0),
         (0, "removed", ["a", "b"], 0),
     ]
+
+
+def test_change_block_steps_between_change_starts():
+    changes = file(hunk(2, 1, 2, 2, added=["a", "b"]), hunk(9, 1, 10, 1))
+
+    assert [change_block(changes, b, 12, True) for b in (0, 1, 2, 9)] == [1, 9, 9, None]
+    assert [change_block(changes, b, 12, False) for b in (0, 1, 2, 10)] == [None, None, 1, 9]
+
+
+def test_change_block_puts_a_deletion_at_the_end_on_the_last_line():
+    changes = file(hunk(9, 1, 8, 0, removed=["gone"]))
+
+    assert change_block(changes, 0, 8, True) == 7

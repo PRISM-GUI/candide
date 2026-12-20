@@ -21,6 +21,15 @@ def hunk_at(changes: FileChanges, block: int) -> int | None:
     return next((i for i, hunk in enumerate(changes.hunks) if _last_block(hunk) >= block), None)
 
 
+def change_block(changes: FileChanges, block: int, block_count: int, forward: bool) -> int | None:
+    """Where the next change below the caret block starts (`forward`), else the previous one
+    above it; None when there is none."""
+    starts = sorted({min(_anchor(hunk), block_count - 1) for hunk in changes.hunks})
+    if forward:
+        return next((start for start in starts if start > block), None)
+    return next((start for start in reversed(starts) if start < block), None)
+
+
 def list_rows(files: list[FileChanges]) -> list[tuple[str, int]]:
     return [(file.path, _pending(file)) for file in files]
 
