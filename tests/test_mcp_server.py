@@ -232,7 +232,7 @@ def test_facts_query_refuses_writes_over_mcp(server):
         url, token, "facts.query", {"sql": "select count(*) as n from facts"}
     )
     assert not counted.is_error
-    assert '"n": 1' in _text(counted)
+    assert '"n":1' in _text(counted).replace(" ", "")
 
 
 def test_the_graph_commands_are_tools_and_answer(tmp_path):

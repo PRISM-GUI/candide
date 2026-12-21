@@ -70,7 +70,7 @@ def test_default_exists_reads_the_disk(tmp_path):
 def _fast(line):
     started = time.perf_counter()
     result = links(line, bases=[ROOT], exists=lambda p: False)
-    assert time.perf_counter() - started < 0.5
+    assert time.perf_counter() - started < 3  # quadratic takes minutes
     return result
 
 

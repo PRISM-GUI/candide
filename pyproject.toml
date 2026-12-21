@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "A code editor built on PRISM, where AI agents edit alongside you as peers."
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [{ name = "Alexis Jeandet" }]
 # PRISM's Python package: published as prism-gui, imported as `prism`.
 dependencies = [
@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-timeout"]
+test = ["pytest", "pytest-timeout", "pytest-xdist"]
 
 [project.scripts]
 candide = "candide.__main__:main"
@@ -57,6 +57,7 @@ path = "src/candide/__init__.py"
 [tool.pytest.ini_options]
 # Tests import helpers from tests/conftest.py; this keeps that working in every import mode.
 pythonpath = ["tests"]
+testpaths = ["tests"]
 markers = [
   "syntax: keeps PRISM's own has_syntax answer, so the test can download and color with KDE definitions",
 ]

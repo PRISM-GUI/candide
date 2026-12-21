@@ -85,7 +85,8 @@ def _echoed(window, word):
 
 
 def _fake_processes(tmp_path):
-    out = subprocess.run(["pgrep", "-f", str(FAKE_AGENT)], capture_output=True, text=True)
+    """This test process's own: other test workers run the same fake agent."""
+    out = subprocess.run(["pgrep", "-P", str(os.getpid()), "-f", str(FAKE_AGENT)], capture_output=True, text=True)
     return [line for line in out.stdout.split() if line]
 
 
