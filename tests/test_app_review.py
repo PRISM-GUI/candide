@@ -5,6 +5,8 @@ import pytest
 
 from test_app_agents import _click, _on_logic_thread, _start_session, window  # noqa: F401
 
+from candide.ui import menus
+
 pytestmark = pytest.mark.timeout(60)
 
 
@@ -354,24 +356,14 @@ def test_keep_all_reports_conflicts(window):
         assert (root / "a.txt").read_text() == "eins\n"
 
 
-def test_review_keys_clash_with_no_other_shortcut():
-    from candide import app as candide_app
-
-    menus = [candide_app._EDIT_MENU, candide_app._GO_MENU, candide_app._BUILD_MENU,
-             candide_app._RUN_MENU, candide_app._DEBUG_MENU, candide_app._FILE_MENU,
-             candide_app._REVIEW_MENU]
-    keys = [item["shortcut"] for menu in menus for item in menu
-            if isinstance(item, dict) and item.get("shortcut")]
-    review_keys = [item["shortcut"] for item in candide_app._REVIEW_MENU]
-    assert len(review_keys) == 5
+def test_no_key_of_the_menus_means_two_things():
+    keys = [item.key for item in menus.items() if item.key]
+    assert len([item for item in menus.REVIEW_MENU if item.key]) == 5
     assert len(keys) == len(set(keys))
 
 
 def test_drop_change_key_is_not_a_desktop_shortcut():
-    from candide import app as candide_app
-
-    keys = {item["text"]: item["shortcut"] for item in candide_app._REVIEW_MENU}
-    assert keys["Drop Change"] == "Ctrl+Alt+R"
+    assert menus.default_keys()["review.drop"] == "Ctrl+Alt+R"
 
 
 def test_starting_another_review_keeps_unsaved_edits(window):

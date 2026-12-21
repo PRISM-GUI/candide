@@ -75,24 +75,17 @@ Left:
 - A lighter worktree core; today each worktree opens a full core.
 - Agents starting sessions themselves.
 
-## A settings system
+## Settings and key bindings
 
-Today Candide keeps only small, separate files (trusted folders, the chosen language servers).
-- One settings model (Pydantic), saved in the user settings folder, with a project layer on top
-  (a project's `.candide/settings.toml` overrides the user's).
-- A "Settings" panel generated from the model (PRISM's reflected forms), with search.
-- Every feature reads it: language servers per language, formatter, theme, key bindings (below),
-  the Neovim mode. Changes apply live, through one change signal.
-- The language-server choice file (`languages.toml`) moves into it.
+Done 2026-12-22: `settings.toml` (theme, format on save, keys), the Settings window, presets for VS
+Code and JetBrains, keys in the command palette.
 
-## Key bindings
-
-- Every command can have a shortcut, and the user can change them: a "Keyboard Shortcuts" panel
-  listing commands, their keys and conflicts, with search; saved in the settings.
-- Presets to start from: Candide's own, VS Code, JetBrains.
-- Chords (two-step keys like Ctrl+K Ctrl+C), and keys that only apply in one place (the editor,
-  a tree, a panel).
-- The command palette shows each command's keys.
+Left:
+- Keys that change without opening Candide again: PRISM's Python menus cannot replace their items
+  (`menu.items` is read-only; a context menu's can be set).
+- Chords (Ctrl+K Ctrl+C), and keys that only apply in one place: both need PRISM.
+- The language servers' choice (`languages.toml`) moves into the settings.
+- More settings as features need them: fonts, tab size, the formatter.
 
 ## A Neovim mode
 

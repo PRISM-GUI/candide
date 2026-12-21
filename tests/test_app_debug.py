@@ -12,6 +12,7 @@ prism = pytest.importorskip("prism")
 
 from candide import app as app_module
 from candide.app import _LAYOUT_VERSION, build_window
+from candide.ui import menus
 from candide.core import debug_adapters
 from candide.core.core import open_workspace
 from candide.core.languages import Debugger
@@ -367,12 +368,12 @@ def test_the_install_offer_does_not_depend_on_the_wording_of_the_refusal(long_pr
 
 def test_the_debug_menu_keys_clash_with_no_other_menu():
     others = [
-        item["shortcut"]
-        for menu in (app_module._EDIT_MENU, app_module._GO_MENU, app_module._BUILD_MENU, app_module._RUN_MENU)
+        item.key
+        for menu in (menus.EDIT_MENU, menus.GO_MENU, menus.BUILD_MENU, menus.RUN_MENU)
         for item in menu
-        if "shortcut" in item
+        if item != menus.SEPARATOR and item.key
     ]
-    keys = {item["text"]: item["shortcut"] for item in app_module._DEBUG_MENU if "shortcut" in item}
+    keys = {item.text: item.key for item in menus.DEBUG_MENU if item.key}
 
     assert keys == {
         "Debug File": "Shift+F9",
@@ -1417,9 +1418,7 @@ def test_the_prompt_starts_with_what_the_breakpoint_holds_and_an_empty_answer_cl
 
 
 def test_the_debug_menu_offers_the_breakpoint_commands():
-    from candide.app import _DEBUG_MENU
-
-    texts = [entry["text"] for entry in _DEBUG_MENU if isinstance(entry, dict)]
+    texts = [item.text for item in menus.DEBUG_MENU]
     assert {"Edit Breakpoint…", "Hit Count…", "Add Log Point…", "Toggle Breakpoint Enabled"} <= set(texts)
 
 
@@ -1837,7 +1836,7 @@ def test_an_exception_stop_shows_the_exception_in_the_status_and_on_the_paused_l
 
 
 def test_the_debug_menu_offers_restart_and_run_to_cursor():
-    texts = [entry["text"] for entry in app_module._DEBUG_MENU if isinstance(entry, dict)]
+    texts = [item.text for item in menus.DEBUG_MENU]
 
     assert {"Restart", "Run to Cursor"} <= set(texts)
 

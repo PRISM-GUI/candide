@@ -1,0 +1,12 @@
+# VS Code's keys, where they differ from Candide's.
+[keys]
+"meson.build" = "Ctrl+Shift+B"
+"window.go_to_project_symbol" = "Ctrl+T"
+"debug.continue" = "F5"
+"debug.step_over" = "F10"
+"debug.step_into" = "F11"
+"debug.step_out" = "Shift+F11"
+"window.toggle_breakpoint" = "F9"
+"debug.restart" = "Ctrl+Shift+F5"
+"window.run_file" = "Ctrl+F5"
+"window.stop" = "Shift+F5"

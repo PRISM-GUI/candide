@@ -24,7 +24,7 @@ from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library
-from candide.ui import breakpoint_marks
+from candide.ui import breakpoint_marks, menus
 from candide.ui.clipboard import copy_text
 from candide.ui.console import History, code_lines, output_lines
 from candide.ui.console_log import ConsoleLog
@@ -61,6 +61,7 @@ from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
+from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.debug import NoDebugger
 from candide.plugins.diagrams import diagram_key
@@ -342,6 +343,8 @@ class _Window(prism.Model):
         self._review = ReviewSide(self, lambda path: highlight_of(core, path))
         self._wraps = WrapsSide(self)
         self._new_project = NewProjectSide(self)
+        self._settings = SettingsSide(self)
+        self._unsubscribers.append(core.settings.observe(self._settings_changed))
         self.core.commands.command("project.new", mutating=True)(self._new_project.command)
         self._build_log = self._console_log_for(self.build_lines, self._build_bases)
         self._wraps_log = self._console_log_for(self.wraps_lines, self._build_bases)
@@ -422,7 +425,8 @@ class _Window(prism.Model):
         self.build_menu.on_choice(self._build_chosen)
         self.run_menu.on_choice(self._run_chosen)
         self.debug_menu.on_choice(self._debug_chosen)
-        self.review_menu.on_choice(lambda label: self.core.commands.run(_REVIEW_ITEMS[label][1]))
+        self.keys_menu.on_choice(lambda name: self._command_action(name)())
+        self.review_menu.on_choice(lambda label: self.core.commands.run(_REVIEW_COMMANDS[label]))
         self.meson_targets_menu.on_open(self._targets_menu_items)
         self.meson_targets_menu.on_choice(self._targets_menu_choice)
         for document in (self.build_lines, self.wraps_lines, self.run_lines, self.console_lines, self.debug_console_lines):
@@ -473,6 +477,8 @@ class _Window(prism.Model):
         self._git.start()
         self._agents.start()
         self._start_syntax()
+        if core.settings.current.theme != "dark":  # PRISM starts dark
+            self._settings_changed(core.settings.current)
         self._reopen_saved_files()
         if initial is not None:
             self._open(str(initial))
@@ -506,6 +512,7 @@ class _Window(prism.Model):
                     self.run_menu,
                     self.debug_menu,
                     self.review_menu,
+                    *([self.keys_menu] if self.keys_menu.items else []),
                 ),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
@@ -522,6 +529,7 @@ class _Window(prism.Model):
                 vb.popup(self.np_list_popup, self._new_project.build_list),
                 vb.popup(self.np_form_popup, self._new_project.build_form),
                 vb.popup(self.np_trust_popup, self._new_project.build_trust),
+                vb.popup(self.st_popup, self._settings.build),
                 vb.dock(
                     self.layout,
                     self.core.panels.entries(),
@@ -575,6 +583,8 @@ class _Window(prism.Model):
             self._show_quick_open(PROMPT)
         elif label == "Find in Files\u2026":
             self._show_quick_open(PREFIX)
+        elif label == "Settings\u2026":
+            self._settings.show()
 
     def _register_commands(self) -> None:
         """The window's actions as commands, for the palette, the kernel and agents.
@@ -583,6 +593,7 @@ class _Window(prism.Model):
         posted = {
             "window.save": (self._save, "Saves the shown file."),
             "window.go_to_file": (self._show_quick_open, "Opens Go to File."),
+            "window.settings": (lambda: self._settings.show(), "Opens the settings and the keys."),
             "window.go_to_definition": (
                 self._go_to_definition,
                 "Goes to the definition of the symbol at the caret.",
@@ -699,7 +710,7 @@ class _Window(prism.Model):
         commands = {info.name: info for info in runnable(self.core.commands.list())}
         names = rank(list(commands), search)
         self._show_rows(
-            [label(commands[name]) for name in names],
+            [label(commands[name], self._keys.get(name, "")) for name in names],
             [self._command_action(name) for name in names],
         )
 
@@ -2569,10 +2580,30 @@ class _Window(prism.Model):
             return
         if self._path is None or self._path in self._library:
             return
-        document = self._documents[self._path]
-        save_text(self.core.workspace.root / self._path, document.text)
-        self._modified.discard(self._path)
+        self._write(self._path)
+        if self.core.settings.current.format_on_save:
+            self._format_saved(self._path)
+
+    def _write(self, path: str) -> None:
+        save_text(self.core.workspace.root / path, self._documents[path].text)
+        self._modified.discard(path)
         self._refresh_status()
+
+    def _format_saved(self, path: str) -> None:
+        """The file is saved first: a slow or absent formatter never holds a save back."""
+        asked_on = self._documents[path].text
+        self.core.code_model.formatting_async(path, 4, True).add_done_callback(
+            lambda future: self._post(lambda: self._saved_formatted(path, asked_on, future))
+        )
+
+    def _saved_formatted(self, path: str, asked_on: str, future) -> None:
+        edits = _answer(future)
+        if edits and path in self._documents and self._documents[path].text == asked_on:
+            self._apply_edits(path, edits)
+            self._write(path)
+
+    def _settings_changed(self, settings) -> None:
+        self._post(functools.partial(apply_theme, settings))
 
     def _workspace_changed(self, paths) -> None:
         self.tree_events.send(1)
@@ -2679,31 +2710,6 @@ class _Window(prism.Model):
         self.problems.set_text(problems_text(rows))
 
 
-# The editor keeps Ctrl+Z, Ctrl+Shift+Z and the find keys while it has the focus; these act from elsewhere.
-_EDIT_MENU = [
-    {"text": "Undo", "shortcut": "Ctrl+Z"},
-    {"text": "Redo", "shortcut": "Ctrl+Shift+Z"},
-    {"text": "Find", "shortcut": "Ctrl+F"},
-    {"text": "Replace", "shortcut": "Ctrl+H"},
-    {"text": "Find Next", "shortcut": "F3"},
-    {"text": "Find Previous", "shortcut": "Shift+F3"},
-    {"text": "Format Document", "shortcut": "Shift+Alt+F"},
-    {"text": "Quick Fix\u2026", "shortcut": "Ctrl+."},
-]
-
-_GO_MENU = [
-    {"text": "Go to Definition", "shortcut": "F12"},
-    {"text": "Go to Declaration"},
-    {"text": "Find References", "shortcut": "Shift+F12"},
-    {"text": "Switch Header/Source", "shortcut": "Alt+O"},
-    {"text": "Rename Symbol\u2026", "shortcut": "F2"},
-    {"text": "Go to Symbol in File\u2026", "shortcut": "Ctrl+Shift+O"},
-    {"text": "Go to Symbol in Project\u2026", "shortcut": "Ctrl+Alt+O"},
-    {"text": "Back", "shortcut": "Alt+Left"},
-    {"text": "Forward", "shortcut": "Alt+Right"},
-]
-
-
 def _is_markdown(path: str) -> bool:
     return path.lower().endswith((".md", ".markdown"))
 
@@ -2717,56 +2723,6 @@ def _answer(future):
         return None
 
 
-_FILE_MENU = [
-    {"text": "New Project\u2026"},
-    {"text": "&Save", "shortcut": "Ctrl+S"},
-    {"text": "Go to File\u2026", "shortcut": "Ctrl+P"},
-    {"text": "Command Palette\u2026", "shortcut": "Ctrl+Shift+P"},
-    {"text": "Find in Files\u2026", "shortcut": "Ctrl+Shift+F"},
-]
-# The Review menu: each item's label, its key and the command it runs. The text editor keeps
-# Ctrl+arrows and Ctrl+Z, and F7/F8 are the debugger's; Alt+F5 steps through changes as in VS Code.
-_REVIEW_ITEMS = {
-    "Keep Change": ("Ctrl+Alt+K", "review.keep"),
-    "Drop Change": ("Ctrl+Alt+R", "review.drop"),
-    "Next Change": ("Alt+F5", "review.next"),
-    "Previous Change": ("Shift+Alt+F5", "review.previous"),
-    "Keep All Changes": ("Ctrl+Alt+Shift+K", "review.keep_all"),
-}
-_REVIEW_MENU = [{"text": text, "shortcut": key} for text, (key, _) in _REVIEW_ITEMS.items()]
-
-
-# The Build menu: each item's label, shortcut, and the command it runs (None: handled below).
-_BUILD_MENU = [
-    {"text": "Build", "shortcut": "Ctrl+B"},
-    {"text": "Build Target\u2026"},
-    {"text": "Test", "shortcut": "Ctrl+T"},
-    {"text": "Run Test\u2026"},
-    {"text": "Reconfigure"},
-    {"text": "Wipe and Rebuild"},
-    {"text": "Cancel"},
-    "-",
-    {"text": "New Build Folder\u2026"},
-    {"text": "Build Folder\u2026"},
-]
-# The Debug menu, with JetBrains' keys; _debug_chosen does each one. Stop is the Run menu's.
-_DEBUG_MENU = [
-    {"text": "Debug File", "shortcut": "Shift+F9"},
-    {"text": "Debug Target\u2026"},
-    {"text": "Continue", "shortcut": "F9"},
-    {"text": "Step Over", "shortcut": "F8"},
-    {"text": "Step Into", "shortcut": "F7"},
-    {"text": "Step Out", "shortcut": "Shift+F8"},
-    {"text": "Run to Cursor"},
-    {"text": "Pause"},
-    {"text": "Restart"},
-    {"text": "Stop"},
-    {"text": "Toggle Breakpoint", "shortcut": "Ctrl+F8"},
-    {"text": "Edit Breakpoint\u2026"},
-    {"text": "Hit Count\u2026"},
-    {"text": "Add Log Point\u2026"},
-    {"text": "Toggle Breakpoint Enabled"},
-]
 # The Debug menu items that ask for one field of the breakpoint on the caret's line.
 _BREAKPOINT_ITEMS = {
     "Edit Breakpoint\u2026": "condition",
@@ -2774,13 +2730,7 @@ _BREAKPOINT_ITEMS = {
     "Add Log Point\u2026": "log_message",
 }
 _BREAKPOINT_PROMPTS = {"condition": "Condition", "hit_condition": "Hit count", "log_message": "Log message"}
-# The Run menu: each item's label and shortcut; _run_chosen does each one.
-_RUN_MENU = [
-    {"text": "Run File", "shortcut": "Ctrl+Shift+F10"},
-    {"text": "Run Target\u2026"},
-    {"text": "Run Again", "shortcut": "Shift+F10"},
-    {"text": "Stop", "shortcut": "Ctrl+F2"},
-]
+_REVIEW_COMMANDS = {item.text: item.id for item in menus.REVIEW_MENU}
 _BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
 _MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
 _BUILD_COMMANDS = {
@@ -2817,7 +2767,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
     agent_leftovers = ActionRows()
     review_rows = ActionRows()
 
+    keys, key_problems = keys_of(core.settings.current)
+    for problem in key_problems:
+        _LOGGER.warning("a key in the settings is not used: %s", problem)
+    keys_table = KeysTable()
+
     class Window(_Window):
+        _keys = keys
         layout = prism.dock_layout(prism.dock_split())
         open_files = prism.list_field([])
         current_file = prism.field("")
@@ -2851,13 +2807,25 @@ def build_window(core: Core, initial=None) -> prism.Model:
         symbol_more = prism.tree_field(more_source)
         symbol_diagram = prism.Diagram()
         symbol_list_shown = prism.field(False)
-        file_menu = prism.menu("&File", _FILE_MENU)
-        edit_menu = prism.menu("&Edit", _EDIT_MENU)
-        go_menu = prism.menu("&Go", _GO_MENU)
-        build_menu = prism.menu("&Build", _BUILD_MENU)
-        run_menu = prism.menu("&Run", _RUN_MENU)
-        debug_menu = prism.menu("&Debug", _DEBUG_MENU)
-        review_menu = prism.menu("Re&view", _REVIEW_MENU)
+        file_menu = prism.menu("&File", menus.prism_items(menus.FILE_MENU, keys))
+        edit_menu = prism.menu("&Edit", menus.prism_items(menus.EDIT_MENU, keys))
+        go_menu = prism.menu("&Go", menus.prism_items(menus.GO_MENU, keys))
+        build_menu = prism.menu("&Build", menus.prism_items(menus.BUILD_MENU, keys))
+        run_menu = prism.menu("&Run", menus.prism_items(menus.RUN_MENU, keys))
+        debug_menu = prism.menu("&Debug", menus.prism_items(menus.DEBUG_MENU, keys))
+        review_menu = prism.menu("Re&view", menus.prism_items(menus.REVIEW_MENU, keys))
+        keys_menu = prism.menu("My Keys", menus.command_items(keys))
+        st_popup = prism.popup(modal=True)
+        st_title = prism.label("Settings", heading=True)
+        st_theme_label = prism.label("Theme")
+        st_theme = prism.choice(list(THEMES.values()))
+        st_keymap_label = prism.label("Keys of")
+        st_keymap = prism.choice(list(KEYMAPS.values()))
+        st_format = prism.checkbox(False, "Format on save")
+        st_keys_source = keys_table
+        st_keys = prism.table_field(keys_table)
+        st_note = prism.label(KEYS_HINT, wrap=True)
+        st_close = prism.button("Close")
         debug_stack_source = stack
         debug_stack = prism.tree_field(stack)
         debug_vars_source = variables

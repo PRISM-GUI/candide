@@ -18,6 +18,7 @@ from candide.core.output import Output
 from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
 from candide.core.runner import LocalRunner, Runner
+from candide.core.settings import SettingsStore
 from candide.core.workspace import Workspace
 
 if TYPE_CHECKING:
@@ -62,6 +63,7 @@ class Core:
         self._status = ""
         self._status_observers: list[Callable[[str], None]] = []
         self.persist_dir: pathlib.Path | None = None
+        self.settings = SettingsStore(workspace.root)
         self.runner: Runner = LocalRunner()
         self.output = Output()
         self.breakpoints = Breakpoints()

@@ -3277,9 +3277,9 @@ def test_the_gutter_hover_shows_the_line_diagnostics(tmp_path, monkeypatch):
 
 
 def test_the_run_menu_lists_the_four_entries():
-    from candide.app import _RUN_MENU
+    from candide.ui import menus
 
-    assert [item["text"] for item in _RUN_MENU] == [
+    assert [item.text for item in menus.RUN_MENU] == [
         "Run File",
         "Run Target…",
         "Run Again",

@@ -16,9 +16,10 @@ def command_query(query: str) -> str | None:
     return query[len(PROMPT) :] if query.startswith(PROMPT) else None
 
 
-def label(info: CommandInfo) -> str:
+def label(info: CommandInfo, key: str = "") -> str:
     first = info.doc.strip().splitlines()[0] if info.doc.strip() else ""
-    return f"{info.name} — {first}" if first else info.name
+    text = f"{info.name} — {first}" if first else info.name
+    return f"{text}  ({key})" if key else text
 
 
 def summary(result) -> str:

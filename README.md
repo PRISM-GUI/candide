@@ -90,6 +90,27 @@ to Claude Code: run `claude` once in a terminal and log in.
 
 **opencode.** Install opencode, then run `opencode auth login`.
 
+## Settings and keys
+
+"File > Settings…" (Ctrl+,) sets the theme, format on save and the keys. Keys start from Candide's
+own, VS Code's or JetBrains'; the table lists every action, and you type a new key in its Key cell.
+A key given to one action is taken from the other that had it. Commands without a menu can have a key
+too: they then show in a "My Keys" menu. Keys change the next time Candide opens.
+
+The settings are one file, `settings.toml`, in Candide's settings folder (`~/.config/candide` on
+Linux). A project can turn format on save on for itself in `.candide/settings.toml`; it cannot
+change your keys or your theme.
+
+```toml
+theme = "light"
+keymap = "vscode"
+format_on_save = true
+
+[keys]
+"window.go_to_file" = "Ctrl+Shift+J"
+"meson.test" = ""            # no key
+```
+
 ## New Project
 
 "File > New Project…" and the "New Project…" button on the Start panel make a project from a template.

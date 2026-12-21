@@ -1,0 +1,130 @@
+"""The user's settings, one TOML file, and what a project may set over them.
+
+A project's file comes with the folder, so it only sets what cannot be turned against the user:
+no key binding and no look."""
+
+from __future__ import annotations
+
+import json
+import logging
+import pathlib
+import tomllib
+from collections.abc import Callable
+from typing import Literal
+
+import pydantic
+
+from candide.core.files import read_regular, write_atomic
+from candide.core.trust import user_settings
+
+_LOGGER = logging.getLogger(__name__)
+_MAX_BYTES = 256 * 1024
+_PROJECT_MAY_SET = frozenset({"format_on_save"})
+_HEADER = "# Candide's settings. The Settings window rewrites this file: comments are not kept.\n"
+
+Theme = Literal["dark", "light", "system", "classic_dark", "classic_light"]
+Keymap = Literal["candide", "vscode", "jetbrains"]
+
+
+class Settings(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(frozen=True, strict=True)
+
+    theme: Theme = "dark"
+    format_on_save: bool = False
+    keymap: Keymap = "candide"
+    keys: dict[str, str] = {}  # a menu item's id or a command's name -> its key ("" for none)
+
+
+class SettingsError(ValueError):
+    """The settings file cannot be read, so it is not rewritten either."""
+
+
+class SettingsStore:
+    """`current` is the user's settings with the project's over them. Observers run on the thread
+    that changed a setting."""
+
+    def __init__(self, root: pathlib.Path, file: pathlib.Path | None = None):
+        self.file = file or user_settings() / "settings.toml"
+        self._project_file = pathlib.Path(root) / ".candide" / "settings.toml"
+        self._observers: list[Callable[[Settings], None]] = []
+        self.current = self._read()
+
+    def set(self, name: str, value) -> None:
+        """Checks and saves one of the user's settings; pydantic.ValidationError refuses a wrong
+        value, SettingsError a file that does not parse."""
+        valid = Settings.model_validate({name: value}).model_dump()[name]
+        try:
+            saved = _load(self.file, allow_symlink=True)
+        except (OSError, ValueError) as error:
+            raise SettingsError(f"{self.file} was not changed: {error}") from error
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        # through a link: a settings file kept in a dotfiles folder stays there
+        write_atomic(self.file.resolve(), _HEADER + _toml({**saved, name: valid}))
+        self.current = self._read()
+        for observer in list(self._observers):
+            observer(self.current)
+
+    def observe(self, callback: Callable[[Settings], None]) -> Callable[[], None]:
+        self._observers.append(callback)
+        return lambda: self._observers.remove(callback) if callback in self._observers else None
+
+    def _read(self) -> Settings:
+        user = _valid(_load_or_nothing(self.file, allow_symlink=True), self.file)
+        project = _valid(_load_or_nothing(self._project_file, allow_symlink=False), self._project_file)
+        allowed = {name: value for name, value in project.items() if name in _PROJECT_MAY_SET}
+        return Settings(**{**user, **allowed})
+
+
+def _load(file: pathlib.Path, allow_symlink: bool) -> dict:
+    try:
+        return tomllib.loads(read_regular(file, _MAX_BYTES, allow_symlink).decode("utf-8"))
+    except FileNotFoundError:
+        return {}
+    except RecursionError as error:
+        raise ValueError("it is nested too deeply") from error
+
+
+def _load_or_nothing(file: pathlib.Path, allow_symlink: bool) -> dict:
+    try:
+        return _load(file, allow_symlink)
+    except (OSError, ValueError) as error:
+        _LOGGER.warning("ignoring %s: %s", file, error)
+        return {}
+
+
+def _valid(values: dict, file: pathlib.Path) -> dict:
+    """The known settings with a right value: one mistake does not lose the others."""
+    found = {}
+    for name in values.keys() & Settings.model_fields.keys():
+        try:
+            found[name] = Settings.model_validate({name: values[name]}).model_dump()[name]
+        except pydantic.ValidationError as error:
+            _LOGGER.warning("%s: ignoring %s: %s", file, name, error.errors()[0]["msg"])
+    return found
+
+
+def _toml(values: dict) -> str:
+    """Plain values first, then one table per dict, as TOML wants them. What a newer Candide
+    saved is kept as long as it has these shapes."""
+    plain = {name: value for name, value in values.items() if not isinstance(value, dict)}
+    tables = {name: value for name, value in values.items() if isinstance(value, dict)}
+    lines = [_line(name, value) for name, value in plain.items()]
+    for name, table in tables.items():
+        lines += ["", f"[{json.dumps(name)}]", *(_line(key, value) for key, value in table.items())]
+    return "\n".join(lines) + "\n"
+
+
+def _line(name: str, value) -> str:
+    return f"{json.dumps(name)} = {_value(value)}"
+
+
+def _value(value) -> str:
+    """JSON's strings, numbers, booleans and lists of them are TOML too; a nested table or a
+    date is not one of Candide's settings."""
+    if isinstance(value, dict):
+        return "{" + ", ".join(_line(key, item) for key, item in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(_value(item) for item in value) + "]"
+    if isinstance(value, (str, bool, int, float)):
+        return json.dumps(value)
+    return str(value)  # a date or a time, written as TOML does

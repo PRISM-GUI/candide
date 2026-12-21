@@ -1,0 +1,209 @@
+import time
+import tomllib
+
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.core import open_workspace
+from candide.core.location import Position, Range
+from candide.core.code_model import TextEdit
+from candide.core.trust import user_settings
+from candide.ui.settings_window import key_rows
+from candide.ui import menus
+
+
+def _settings(text):
+    user_settings().mkdir(parents=True, exist_ok=True)
+    (user_settings() / "settings.toml").write_text(text)
+
+
+def _saved():
+    return tomllib.loads((user_settings() / "settings.toml").read_text())
+
+
+@pytest.fixture
+def make(tmp_path):
+    windows = []
+
+    def window():
+        (tmp_path / "a.py").write_text("x = 1\n")
+        windows.append(build_window(open_workspace(tmp_path)))
+        return windows[-1]
+
+    yield window
+    for opened in windows:
+        opened.close()
+
+
+def _row(window, name):
+    source = window.st_keys_source
+    return next(row for row in range(source.row_count()) if source.cell_text(row, 3) == name)
+
+
+def _type_key(window, name, text):
+    return prism._table_set_cell(window.st_keys_source, _row(window, name), 1, text)
+
+
+def _focus_editor(window, app):
+    window.open_file("a.py")
+    app.wait_until(lambda: window.current_path == "a.py", 5)
+    document = window._documents["a.py"]
+    document.open_find("x")
+    app.wait_until(lambda: document.selection == ((0, 0), (0, 1)), 5)
+    prism._inject_input(["Esc"], "")
+    return document
+
+
+def test_the_users_key_works_while_typing_and_the_old_one_does_not(make):
+    _settings('[keys]\n"window.go_to_file" = "Ctrl+Shift+J"\n')
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        document = _focus_editor(window, app)
+        prism._inject_input(["Ctrl+P"], "")
+        time.sleep(0.2)
+        assert not window.quick_open.open
+        prism._inject_input(["Ctrl+Shift+J"], "")
+        app.wait_until(lambda: window.quick_open.open, 5)
+        assert document.text == "x = 1\n"
+
+
+def test_a_preset_gives_its_keys(make):
+    _settings('keymap = "vscode"\n')
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        _focus_editor(window, app)
+        prism._inject_input(["F9"], "")
+        app.wait_until(lambda: window.core.breakpoints.gutter("a.py"), 5)
+
+
+def test_a_command_without_a_menu_gets_one_when_the_user_gives_it_a_key(make):
+    _settings('[keys]\n"window.update_syntax" = "Ctrl+Alt+U"\n')
+    window = make()
+    assert window.keys_menu.items == ["window.update_syntax"]
+    called = []
+    window._command_action = lambda name: lambda: called.append(name)
+    prism._press_keys(window, ["Ctrl+Alt+U"])
+    assert called == ["window.update_syntax"]
+
+
+def test_a_wrong_key_in_the_file_does_not_stop_candide(make):
+    _settings('[keys]\n"window.save" = "Ctrl+Banana"\n')
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_popup.open, 5)
+        assert "window.save: Banana is not a key" in window.st_note.value
+        assert window.st_keys_source.cell_text(_row(window, "window.save"), 1) == "Ctrl+S"
+
+
+def test_a_key_typed_in_the_table_is_saved_and_takes_the_key_from_the_other(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_popup.open, 5)
+        assert _type_key(window, "window.go_to_declaration", "ctrl+b")
+        assert _saved()["keys"] == {"window.go_to_declaration": "Ctrl+B"}
+        rows = window.st_keys_source
+        assert rows.cell_text(_row(window, "meson.build"), 1) == ""
+        assert rows.cell_text(_row(window, "window.go_to_declaration"), 2) == "you"
+        assert _type_key(window, "window.find_references", "Ctrl+B")  # the user moves it again
+        assert _saved()["keys"] == {"window.find_references": "Ctrl+B"}
+        assert _type_key(window, "window.find_references", "default")
+        assert _saved()["keys"] == {}
+        assert rows.cell_text(_row(window, "meson.build"), 1) == "Ctrl+B"
+        assert not _type_key(window, "window.save", "S")
+        assert "typing" in window.st_note.value
+        assert not _type_key(window, "window.save", "Ctrl+C")
+        assert _type_key(window, "window.save", "")
+        assert _saved()["keys"] == {"window.save": ""}
+
+
+def test_the_choices_are_saved_and_the_theme_changes_at_once(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        assert prism._theme() == "dark"
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_popup.open, 5)
+        assert (window.st_theme.value, window.st_keymap.value) == ("Dark", "Candide")
+        window.st_theme.value = "Light"
+        app.wait_until(lambda: prism._theme() == "light", 5)
+        window.st_keymap.value = "JetBrains"
+        app.wait_until(lambda: _saved().get("keymap") == "jetbrains", 5)
+        assert window.st_keys_source.cell_text(_row(window, "meson.build"), 1) == "Ctrl+F9"
+    assert _saved() == {"theme": "light", "keymap": "jetbrains"}
+
+
+def test_the_saved_theme_is_applied_when_candide_opens(make):
+    _settings('theme = "light"\n')
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: prism._theme() == "light", 5)
+
+
+def test_a_settings_file_that_does_not_parse_is_reported_not_lost(make):
+    _settings("theme = light\n")
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_popup.open, 5)
+        window.st_format.value = True
+        app.wait_until(lambda: window.st_note.value.startswith("Not saved"), 5)
+    assert (user_settings() / "settings.toml").read_text() == "theme = light\n"
+
+
+class _Formats:
+    """A code model whose formatter upper-cases the first letter, when `answer` lets it."""
+
+    def __init__(self, window):
+        import concurrent.futures
+
+        self.future = concurrent.futures.Future()
+        window.core.code_model.formatting_async = lambda *_args: self.future
+
+    def answer(self):
+        self.future.set_result([TextEdit("a.py", Range(Position(0, 0), Position(0, 1)), "X")])
+
+
+def _edited(window, app):
+    window.open_file("a.py")
+    app.wait_until(lambda: window.current_path == "a.py", 5)
+    window._documents["a.py"].set_text("x = 2\n")
+    app.wait_until(lambda: window.modified and window.current_text == "x = 2\n", 5)
+
+
+def test_format_on_save_writes_first_then_again_once_formatted(make, tmp_path):
+    _settings("format_on_save = true\n")
+    window = make()
+    formats = _Formats(window)
+    with prism.headless(window, timeout=20) as app:
+        _edited(window, app)
+        window._post(window.save_current)
+        app.wait_until(lambda: (tmp_path / "a.py").read_text() == "x = 2\n", 5)
+        formats.answer()
+        app.wait_until(lambda: (tmp_path / "a.py").read_text() == "X = 2\n", 5)
+        app.wait_until(lambda: not window.modified, 5)
+
+
+def test_an_edit_made_while_it_formats_is_not_overwritten(make, tmp_path):
+    _settings("format_on_save = true\n")
+    window = make()
+    formats = _Formats(window)
+    with prism.headless(window, timeout=20) as app:
+        _edited(window, app)
+        window._post(window.save_current)
+        app.wait_until(lambda: (tmp_path / "a.py").read_text() == "x = 2\n", 5)
+        window._documents["a.py"].set_text("x = 3\n")
+        app.wait_until(lambda: window.current_text == "x = 3\n", 5)
+        formats.answer()
+        time.sleep(0.3)
+        assert window._documents["a.py"].text == "x = 3\n"
+        assert (tmp_path / "a.py").read_text() == "x = 2\n"
+
+
+def test_every_action_is_listed_once(make):
+    window = make()
+    names = [info.name for info in window.core.commands.list()]
+    rows = key_rows(window.core.settings.current, names)
+    assert len({row.name for row in rows}) == len(rows)
+    assert {item.id for item in menus.items()} <= {row.name for row in rows}
