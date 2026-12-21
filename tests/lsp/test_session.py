@@ -8,6 +8,7 @@ import threading
 import time
 
 import pytest
+from conftest import process_alive as _alive
 from lsprotocol import types
 
 from candide.core.code_model import (
@@ -187,14 +188,6 @@ def session(project):
     server.start()
     yield server, diagnostics, statuses
     server.stop()
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 @pytest.mark.timeout(60)

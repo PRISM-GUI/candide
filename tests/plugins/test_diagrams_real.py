@@ -118,8 +118,14 @@ def test_a_name_lookup_finds_a_class_in_a_file_that_is_not_the_one_held_open(pro
     (root / "a.py").write_text("def unrelated():\n    return 1\n")
     (root / "b.py").write_text(PY)
 
-    assert core.commands.run("diagram.show", source=NAME_ONLY_DIAGRAM)["status"] == "ok"
-    out = _settled_check(core)
+    # basedpyright does not say when it is still scanning the folder: a first check can be too early
+    deadline = time.monotonic() + 60
+    while True:
+        assert core.commands.run("diagram.show", source=NAME_ONLY_DIAGRAM)["status"] == "ok"
+        out = _settled_check(core)
+        if not out["broken"] or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
 
     assert not out["partial"], out
     assert out["broken"] == [] and out["unknown"] == [] and out["unchecked"] == [], out

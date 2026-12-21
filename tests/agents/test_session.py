@@ -1,10 +1,10 @@
 import asyncio
-import os
 import pathlib
 import sys
 import time
 
 import pytest
+from conftest import process_alive
 from acp.schema import DeniedOutcome, PermissionOption, ToolCallUpdate
 
 from candide.agents.events import (
@@ -34,13 +34,7 @@ def wait_for(condition, seconds=10.0):
 
 
 def _pid_gone(process):
-    try:
-        os.kill(process.pid, 0)
-    except ProcessLookupError:
-        return True
-    except OSError:
-        return False
-    return False
+    return not process_alive(process.pid)
 
 
 class Rig:

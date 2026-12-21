@@ -2,6 +2,7 @@
 the changed-line bars, on real repositories made in tmp_path."""
 
 import os
+import shutil
 import subprocess
 
 import prism
@@ -426,7 +427,10 @@ def test_a_new_pull_request_shows_its_target_then_pushes_and_opens_it_there(
 
 def test_a_new_pull_request_without_gh_says_how_to_get_it(tmp_path, monkeypatch):
     window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
-    (tmp_path / "bin" / "gh").unlink()
+    tools = tmp_path / "bin"  # the only folder on the PATH: this machine may have a gh of its own
+    (tools / "gh").unlink()
+    (tools / "git").symlink_to(shutil.which("git"))
+    monkeypatch.setenv("PATH", str(tools))
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value.startswith("main"), 5)

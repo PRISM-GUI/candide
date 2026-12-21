@@ -1,11 +1,11 @@
 import json
-import os
 import pathlib
 import sys
 import threading
 import time
 
 import pytest
+from conftest import process_alive as _alive
 
 from candide.core.ansi import COLOUR_ENV
 from candide.core.breakpoints import Breakpoints
@@ -255,17 +255,6 @@ def test_a_launch_the_adapter_refuses_says_why(rig):
 
 def _pids(path):
     return [int(line) for line in path.read_text().split()] if path.exists() else []
-
-
-def _alive(pid):
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    try:
-        return pathlib.Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
-    except OSError:
-        return False
 
 
 def _all_gone(pids, seconds=5.0):

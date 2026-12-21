@@ -19,6 +19,8 @@ class InstallError(Exception):
 
 
 def tools_dir() -> pathlib.Path:
+    if folder := os.environ.get("CANDIDE_DATA_DIR"):
+        return pathlib.Path(folder) / "tools"
     if sys.platform == "darwin":
         return pathlib.Path.home() / "Library" / "Application Support" / "candide" / "tools"
     if os.name == "nt":

@@ -35,6 +35,8 @@ _FAILURES = (DownloadError, OSError, HTTPException, ValueError, SyntaxError)
 
 def default_folder() -> pathlib.Path:
     """Candide's cache: the definitions can always be downloaded again."""
+    if folder := os.environ.get("CANDIDE_CACHE_DIR"):
+        return pathlib.Path(folder) / "syntax"
     if os.name == "nt":
         root = os.environ.get("LOCALAPPDATA") or pathlib.Path.home()
         return pathlib.Path(root) / "candide" / "cache" / "syntax"

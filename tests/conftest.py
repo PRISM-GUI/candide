@@ -1,17 +1,18 @@
+import os
+import subprocess
 import sys
 from types import SimpleNamespace
 
 import pytest
 
 
-
 @pytest.fixture(autouse=True)
 def _own_user_settings(tmp_path_factory, monkeypatch):
-    """No test reads or writes the real user settings (the folders the user trusts) or the
-    real cache (the syntax definitions)."""
+    """No test reads or writes the real user settings (the folders the user trusts), the real
+    cache (the syntax definitions) or the real data folder (installed servers), on any system."""
     monkeypatch.setenv("CANDIDE_CONFIG_DIR", str(tmp_path_factory.mktemp("user-settings")))
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("cache")))
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("data")))
+    monkeypatch.setenv("CANDIDE_CACHE_DIR", str(tmp_path_factory.mktemp("cache")))
+    monkeypatch.setenv("CANDIDE_DATA_DIR", str(tmp_path_factory.mktemp("data")))
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +25,15 @@ def _no_kde_syntax(request, monkeypatch):
         return
     if request.node.get_closest_marker("syntax") is None:
         monkeypatch.setattr(prism, "has_syntax", False)
+
+
+def process_alive(pid: int) -> bool:
+    """Whether `pid` still runs; one that ended and was not waited for yet does not."""
+    if os.name == "nt":  # os.kill(pid, 0) would send it a Ctrl+C
+        listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True)
+        return str(pid) in listed.stdout
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    return bool(state.stdout.strip()) and not state.stdout.lstrip().startswith("Z")
 
 
 def write_fake_meson(tmp_path, monkeypatch):

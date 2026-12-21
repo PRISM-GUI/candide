@@ -59,7 +59,7 @@ def test_npm_agent_resolves_to_node_and_the_installed_bin(tmp_path, monkeypatch)
 
 def test_npm_agent_not_installed_is_missing():
     claude = next(a for a in load_agents() if a.name == "claude")
-    assert isinstance(resolve_command(claude), AgentMissing)   # fresh XDG_DATA_HOME from conftest
+    assert isinstance(resolve_command(claude), AgentMissing)   # a fresh data folder from conftest
 
 
 def test_install_agent_failure_raises_install_error():

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import httpx2
 import pytest
+from conftest import process_alive
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -38,13 +39,7 @@ def wait_for(condition, seconds=10.0):
 
 
 def _pid_gone(process):
-    try:
-        os.kill(process.pid, 0)
-    except ProcessLookupError:
-        return True
-    except OSError:
-        return False
-    return False
+    return not process_alive(process.pid)
 
 
 def _git(root, *args):
@@ -882,18 +877,19 @@ def test_close_stops_the_sessions_in_parallel(window, monkeypatch):
 
     real_stop = AgentSession.stop
 
+    together = threading.Barrier(3, timeout=20)  # broken unless the three stops run at once
+
     def slow_stop(self):
-        time.sleep(1.0)
+        together.wait()
         real_stop(self)
 
     rig = window["make"]()
     for _ in range(3):
         rig.sessions.open("fake", "folder", False)
     monkeypatch.setattr(AgentSession, "stop", slow_stop)
-    started = time.monotonic()
     rig.sessions.close()
 
-    assert time.monotonic() - started < 2.5
+    assert not together.broken
 
 
 def _open_during_a_slow_install(window, monkeypatch, then):

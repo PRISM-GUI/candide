@@ -3,6 +3,7 @@ import sys
 import time
 
 import pytest
+from conftest import process_alive as _pid_alive
 
 from candide.core.runner import LocalRunner
 
@@ -75,14 +76,6 @@ def test_run_cancel_kills_a_process_that_ignores_terminate_after_the_grace(tmp_p
     handle.cancel(0.5)  # the grace: the default 3 s would take longer than the bound below
     assert handle.wait(10) == -1
     assert time.monotonic() - begun < 2.5
-
-
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def _leaves_a_child(tmp_path, child_code):

@@ -1,12 +1,12 @@
 import dataclasses
 import json
-import os
 import pathlib
 import sys
 import threading
 import time
 
 import pytest
+from conftest import process_alive as _alive
 
 from candide.core.ansi import COLOUR_ENV
 from candide.core.core import open_workspace
@@ -311,15 +311,6 @@ def test_installing_a_debugger_installs_its_pip_project(tmp_path, monkeypatch):
 
     assert installed == ["debugpy"]
     assert result == "debugpy installed"
-
-
-def _alive(pid):
-    try:
-        import os
-        os.kill(pid, 0)
-        return pathlib.Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
-    except OSError:
-        return False
 
 
 def test_pressing_debug_twice_while_it_starts_leaves_nothing_of_the_first_behind(tmp_path, log, monkeypatch):
