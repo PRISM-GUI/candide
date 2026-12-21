@@ -3,6 +3,7 @@
 import pathlib
 import re
 import urllib.parse
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -86,5 +87,5 @@ def file_url_target(
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
         return None
-    path = _existing_path(urllib.parse.unquote(parsed.path), [root], root, exists)
+    path = _existing_path(urllib.request.url2pathname(parsed.path), [root], root, exists)
     return None if path is None else f"{path}:0:0"

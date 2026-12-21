@@ -90,9 +90,12 @@ def test_a_file_url_link_becomes_a_path_link(tmp_path):
 
 
 def test_a_file_url_outside_the_workspace_keeps_its_absolute_path(tmp_path):
-    doc, log = make(tmp_path)
-    log.write([osc8("file:///etc/hostname", "host")])
-    assert doc.appended == [("host", [(0, 4, "link", "/etc/hostname:0:0")])]
+    (tmp_path / "workspace").mkdir()
+    outside = tmp_path / "hostname"
+    outside.write_text("me\n")
+    doc, log = make(tmp_path / "workspace")
+    log.write([osc8(outside.as_uri(), "host")])
+    assert doc.appended == [("host", [(0, 4, "link", f"{outside.as_posix()}:0:0")])]
 
 
 def test_a_file_url_to_a_missing_file_is_no_link(tmp_path):

@@ -58,14 +58,14 @@ def diagnostics(
     return facts
 
 
-def resolve(file: str, build_folder: pathlib.Path) -> pathlib.PurePosixPath:
+def resolve(file: str, build_folder: pathlib.Path) -> pathlib.PurePath:
     """The file as an absolute normalised path, a relative name being taken from the build folder."""
     # Ninja prints paths relative to the build folder. normpath, not resolve: no disk access,
     # so a remote runner's paths work the same.
-    return pathlib.PurePosixPath(os.path.normpath(build_folder / file))
+    return pathlib.PurePath(os.path.normpath(build_folder / file))
 
 
-def shown(path: pathlib.PurePosixPath, root: pathlib.Path) -> str:
+def shown(path: pathlib.PurePath, root: pathlib.Path) -> str:
     """The path as shown in the workspace: relative to the root, or absolute when outside it."""
     try:
         return path.relative_to(root).as_posix()
