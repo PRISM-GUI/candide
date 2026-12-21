@@ -616,6 +616,21 @@ def test_keep_brings_a_change_into_a_file_the_user_made_executable(repo):
     assert os.stat(repo / "a.txt").st_mode & 0o777 == 0o755
 
 
+
+@posix_only
+def test_keep_never_writes_through_a_link_the_user_put_in_place_of_the_file(repo, agent, tmp_path):
+    [file] = changes(repo, agent)
+    outside = tmp_path / "outside.txt"
+    outside.write_text(LINES)
+    (repo / "a.txt").unlink()
+    (repo / "a.txt").symlink_to(outside)
+
+    ok, _ = keep(repo, agent, file.hunks[1])
+
+    assert not ok
+    assert outside.read_text() == LINES
+    assert (repo / "a.txt").is_symlink()
+
 @posix_only
 def test_keep_all_says_why_each_file_was_left(repo, agent):
     _edit(repo, "a.txt", "line 2\n", "mine\n")

@@ -83,7 +83,6 @@ class _Sides:
     user: bytes | None = None
     base_permissions: int = 0o644
 
-
     @cached_property
     def user_edits(self) -> list[Edit]:
         """The user's edits of the base: deciding the hunks and keeping them both need them."""
