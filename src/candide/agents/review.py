@@ -261,13 +261,15 @@ def _folder_or_missing(path: Path) -> bool:
 def _base_bytes(session: _Session, entry: _Entry) -> bytes | None:
     if entry.base_mode == _ABSENT:
         return None
-    git = Git(session.where)
+    git = Git(session.worktree)
     code, size, _ = git._run_bytes(["git", "cat-file", "-s", entry.base_blob])
     if code != 0 or int(size) > MAX_BYTES:
         raise _Unsupported("its base version is too large or unreadable")
-    code, data, _ = git._run_bytes(["git", "cat-file", "blob", entry.base_blob])
-    if code != 0:
-        raise _Unsupported("its base version is unreadable")
+    # As git writes it to disk: it may store "\n" where the files have "\r\n".
+    path = _in_worktree(session, entry.path).as_posix()
+    code, data, _ = git._run_bytes(["git", "cat-file", "--filters", f"--path={path}", entry.base_blob])
+    if code != 0 or len(data) > MAX_BYTES:
+        raise _Unsupported("its base version is too large or unreadable")
     return data
 
 
