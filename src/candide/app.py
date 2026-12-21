@@ -2732,7 +2732,7 @@ _FILE_MENU = [
 # Ctrl+arrows and Ctrl+Z, and F7/F8 are the debugger's; Alt+F5 steps through changes as in VS Code.
 _REVIEW_ITEMS = {
     "Keep Change": ("Ctrl+Alt+K", "review.keep"),
-    "Drop Change": ("Ctrl+Alt+D", "review.drop"),
+    "Drop Change": ("Ctrl+Alt+R", "review.drop"),
     "Next Change": ("Alt+F5", "review.next"),
     "Previous Change": ("Shift+Alt+F5", "review.previous"),
     "Keep All Changes": ("Ctrl+Alt+Shift+K", "review.keep_all"),

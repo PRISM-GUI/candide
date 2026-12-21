@@ -10,7 +10,9 @@ import errno
 import os
 import stat
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 from candide.agents import three_way
 from candide.agents.three_way import Edit, Lines
@@ -82,6 +84,18 @@ class _Sides:
     base_permissions: int = 0o644
 
 
+    @cached_property
+    def user_edits(self) -> list[Edit]:
+        """The user's edits of the base: deciding the hunks and keeping them both need them."""
+        return three_way.edits(_lines(self.base), _lines(self.user))
+
+
+class KeptAll(NamedTuple):
+    count: int  # hunks kept
+    left: list[tuple[str, str]]  # (path, why): "conflict", "unsupported" or "not written"
+    written: list[str]  # the user's files written
+
+
 class _Unsupported(Exception):
     pass
 
@@ -110,13 +124,16 @@ def drop_binary(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
     return _on_hunk(root, wt, path, None, _drop)
 
 
-def keep_all(root: Path, wt: AgentWorktree) -> tuple[int, list[str]]:
-    """(hunks kept, paths left with a conflict, an unsupported change or a failed write)."""
+def keep_all(root: Path, wt: AgentWorktree) -> KeptAll:
     session = _session(root, wt)
     if session is None:
-        return 0, []
-    results = [_keep_file(session, sides) for sides in _all_sides(session)]
-    return sum(count for count, _ in results), sorted(path for _, path in results if path)
+        return KeptAll(0, [], [])
+    results = [(sides.path, *_keep_file(session, sides)) for sides in _all_sides(session)]
+    return KeptAll(
+        sum(count for _, count, _, _ in results),
+        sorted((path, why) for path, _, why, _ in results if why),
+        sorted(path for path, _, _, written in results if written),
+    )
 
 
 def write_agent_file(
@@ -156,16 +173,12 @@ def _session(root: Path, wt: AgentWorktree) -> _Session | None:
 
 
 def _all_sides(session: _Session) -> list[_Sides]:
-    user_modes = _mode_changes(_raw(Git(session.root), session.base))
-    return [_sides(session, entry, entry.path in user_modes) for entry in _entries(session)]
+    return [_sides(session, entry) for entry in _entries(session)]
 
 
 def _sides_of(session: _Session, path: str) -> _Sides | None:
     entry = next((e for e in _entries(session) if e.path == path), None)
-    if entry is None:
-        return None
-    user_modes = _mode_changes(_raw(Git(session.root), session.base))
-    return _sides(session, entry, path in user_modes)
+    return None if entry is None else _sides(session, entry)
 
 
 def _entries(session: _Session) -> list[_Entry]:
@@ -192,16 +205,14 @@ def _untracked(git: Git) -> list[str]:
     return [os.fsdecode(name) for name in out.split(b"\0") if name] if code == 0 else []
 
 
-def _mode_changes(entries: dict[str, _Entry]) -> set[str]:
-    return {path for path, e in entries.items() if _mode_changed(e.base_mode, e.agent_mode)}
-
-
 def _mode_changed(before: str, after: str) -> bool:
     return _ABSENT not in (before, after) and before != after
 
 
-def _sides(session: _Session, entry: _Entry, user_mode_changed: bool) -> _Sides:
-    reason = _type_reason(entry, user_mode_changed) or _path_reason(session, entry.path)
+def _sides(session: _Session, entry: _Entry) -> _Sides:
+    """The user's mode is never a reason: Keep writes the user's file with its own mode, and a
+    link in its place is refused when it is read."""
+    reason = _type_reason(entry) or _path_reason(session, entry.path)
     if reason:
         return _Sides(entry.path, "unsupported", reason)
     try:
@@ -214,12 +225,12 @@ def _sides(session: _Session, entry: _Entry, user_mode_changed: bool) -> _Sides:
     return _Sides(entry.path, _kind(base, agent, user), "", base, agent, user, permissions)
 
 
-def _type_reason(entry: _Entry, user_mode_changed: bool) -> str:
+def _type_reason(entry: _Entry) -> str:
     if {entry.base_mode, entry.agent_mode} & _LINKS:
         return "a symlink or submodule: only Merge brings it in"
     if _mode_changed(entry.base_mode, entry.agent_mode):
         return "the agent changed its mode: only Merge brings it in"
-    return "you changed its mode" if user_mode_changed else ""
+    return ""
 
 
 def _path_reason(session: _Session, path: str) -> str:
@@ -301,10 +312,9 @@ def _states(sides: _Sides) -> list[tuple[Hunk, str]]:
     agent_edits = three_way.edits(base, _lines(sides.agent))
     if sides.user is None:
         return [(_hunk(sides.path, edit), "conflict") for edit in agent_edits]
-    user, agent = _lines(sides.user), _lines(sides.agent)
-    user_edits, agent_to_user = three_way.edits(base, user), three_way.edits(agent, user)
+    agent_to_user = three_way.edits(_lines(sides.agent), _lines(sides.user))
     return [
-        (_hunk(sides.path, e), three_way.state(e, user_edits, agent_to_user))
+        (_hunk(sides.path, e), three_way.state(e, sides.user_edits, agent_to_user))
         for e in agent_edits
     ]
 
@@ -393,24 +403,24 @@ def _drop(session: _Session, sides: _Sides, hunk: Hunk, _state: str) -> tuple[bo
     return _replace(session.worktree, relative, data, permissions)
 
 
-def _keep_file(session: _Session, sides: _Sides) -> tuple[int, str | None]:
+def _keep_file(session: _Session, sides: _Sides) -> tuple[int, str, bool]:
+    """(hunks kept, why the file is left or "", whether the user's file was written)."""
     if sides.kind == "unsupported":
-        return 0, sides.path
+        return 0, "unsupported", False
     states = _states(sides)
     pending = [hunk for hunk, state in states if state == "pending"]
     conflicted = any(state == "conflict" for _, state in states)
-    written = not pending or _write_kept(session, sides, pending)[0]
-    count = len(pending) if written else 0
-    return count, sides.path if conflicted or not written else None
+    if pending and not _write_kept(session, sides, pending)[0]:
+        return 0, "not written", False
+    return len(pending), "conflict" if conflicted else "", bool(pending)
 
 
 def _write_kept(session: _Session, sides: _Sides, hunks: list[Hunk]) -> tuple[bool, str]:
     if sides.kind in _WHOLE:
         data = sides.agent
     else:
-        base, user = _lines(sides.base), _lines(sides.user)
         edits = [_edit(hunk) for hunk in hunks]
-        data = b"".join(three_way.kept(user, edits, three_way.edits(base, user)))
+        data = b"".join(three_way.kept(_lines(sides.user), edits, sides.user_edits))
     target = session.root / sides.path
     permissions = _permissions(target) or _fresh_permissions(session.where / sides.path)
     return _replace(session.root, Path(sides.path), data, permissions)

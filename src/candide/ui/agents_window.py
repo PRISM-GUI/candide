@@ -45,7 +45,7 @@ _LEFTOVER_ACTIONS = ("merge", "discard", "review")
 _LEFTOVER_GLYPHS = ("M", "D", "R")
 _AUTO_APPROVED = "auto-approved "
 _UNCOMMITTED = "uncommitted changes in:"  # Merge's refusal, worktree.merge
-_KEEP_ALL_HINT = "; use Keep all, or commit the kept changes first"
+_KEEP_ALL_HINT = "; commit them first, or use Keep all to bring the agent's changes in beside them"
 
 
 def _nothing() -> None:
@@ -53,8 +53,8 @@ def _nothing() -> None:
 
 
 def merge_message(message: str, reviewing: bool) -> str:
-    """Merge refuses files with uncommitted changes, which a Keep makes: during a review it
-    points to Keep all."""
+    """Merge refuses files with uncommitted changes, the user's own or those a Keep made: during
+    a review it points to Keep all, which works around either."""
     return message + _KEEP_ALL_HINT if reviewing and message.startswith(_UNCOMMITTED) else message
 
 

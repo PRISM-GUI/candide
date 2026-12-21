@@ -349,7 +349,7 @@ def test_keep_all_reports_conflicts(window):
         _review(window, app, running, "a.txt")
         _command(window, app, "review.keep_all")
         app.wait_until(lambda: window.status.value.startswith("kept"), 15)
-        assert window.status.value == "kept 1 change; left: a.txt"
+        assert window.status.value == "kept 1 change; left: a.txt (conflict)"
         assert (root / "b.txt").read_text() == "bee\n"
         assert (root / "a.txt").read_text() == "eins\n"
 
@@ -365,6 +365,13 @@ def test_review_keys_clash_with_no_other_shortcut():
     review_keys = [item["shortcut"] for item in candide_app._REVIEW_MENU]
     assert len(review_keys) == 5
     assert len(keys) == len(set(keys))
+
+
+def test_drop_change_key_is_not_a_desktop_shortcut():
+    from candide import app as candide_app
+
+    keys = {item["text"]: item["shortcut"] for item in candide_app._REVIEW_MENU}
+    assert keys["Drop Change"] == "Ctrl+Alt+R"
 
 
 def test_starting_another_review_keeps_unsaved_edits(window):
@@ -454,3 +461,144 @@ def test_merge_refused_after_a_keep_points_to_keep_all(window):
         app.wait_until(lambda: any("uncommitted changes in" in row for row in _rows(window)), 15)
         [refusal] = [row for row in _rows(window) if "uncommitted changes in" in row]
         assert "Keep all" in refusal
+
+
+def test_an_unsaved_review_tab_keeps_its_headers_on_refresh(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        app.wait_until(lambda: document.phantom_lines, 10)
+        _on_logic_thread(window, app, lambda: document.replace((0, 0), (0, 0), "new\n"))
+        _on_logic_thread(window, app, lambda: None)
+        assert document.phantom_lines == [(2, "header", ["Keep", "Drop"], 0)]
+        moved = document.line_changes
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        _on_logic_thread(window, app, window._review.refresh)
+        app.wait_until(lambda: _labels(window) == ["a.txt (1)", "b.txt (1)"], 15)
+        _on_logic_thread(window, app, lambda: None)
+        assert document.phantom_lines == [(2, "header", ["Keep", "Drop"], 0)]
+        assert document.line_changes == moved
+
+
+def _hold_the_worker(window):
+    import threading
+
+    gate = threading.Event()
+    window._runner.submit(gate.wait)
+    return gate
+
+
+def test_a_keep_says_when_the_users_buffer_was_modified_meanwhile(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        _on_logic_thread(window, app, lambda: window._open("a.txt"))
+        _review(window, app, running, "a.txt")
+        gate = _hold_the_worker(window)
+        _header(window, app, running, "a.txt", 0, "Keep")
+        _on_logic_thread(window, app, lambda: window._modified.add("a.txt"))
+        gate.set()
+        app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)
+        app.wait_until(lambda: "unsaved" in window.status.value, 15)
+        assert window.status.value == "kept into a.txt on disk; its unsaved edits do not include it"
+
+
+def test_keep_all_says_when_a_users_buffer_was_modified_meanwhile(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        _on_logic_thread(window, app, lambda: window._open("a.txt"))
+        _review(window, app, running, "a.txt")
+        gate = _hold_the_worker(window)
+        _command(window, app, "review.keep_all")
+        _on_logic_thread(window, app, lambda: window._modified.add("a.txt"))
+        gate.set()
+        app.wait_until(lambda: (root / "b.txt").exists(), 15)
+        app.wait_until(lambda: "unsaved" in window.status.value, 15)
+        assert window.status.value == "kept 2 changes; kept into a.txt on disk; its unsaved edits do not include it"
+
+
+def test_merge_hint_holds_when_the_users_own_edits_block_merge():
+    from candide.ui.agents_window import merge_message
+
+    message = merge_message("uncommitted changes in: a.txt", True)
+    assert "Keep all" in message
+    assert "kept" not in message
+
+
+def _two_files(window, app):
+    """a.txt "one" becomes "one / TWO" (a change at block 1); b.txt is new (a change at block 0)."""
+    running = _start_session(window, app, "worktree")
+    (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+    (running.worktree.path / "b.txt").write_text("bee\n")
+    document = _review(window, app, running, "a.txt")
+    app.wait_until(lambda: document.phantom_lines, 10)
+    return running, document
+
+
+def test_next_change_goes_on_to_the_next_file(window):
+    with prism.headless(window, timeout=30) as app:
+        running, document = _two_files(window, app)
+        _caret(window, app, document, 1)
+        _command(window, app, "review.next")
+        assert window.current_file.value == _key(running, "b.txt")
+        assert window._review.documents[_key(running, "b.txt")].caret[0] == 0
+        _command(window, app, "review.next")
+        assert window.current_file.value == _key(running, "b.txt")
+        assert window.status.value == "no change below the caret"
+        _command(window, app, "review.previous")
+        assert window.current_file.value == _key(running, "a.txt")
+        assert document.caret[0] == 1
+        _command(window, app, "review.previous")
+        assert window.current_file.value == _key(running, "a.txt")
+        assert window.status.value == "no change above the caret"
+
+
+def test_a_review_key_round_trips_any_label_and_path():
+    from candide.ui.review_window import path_of, review_key
+
+    for label in (3, "a:b", "a%3Ab", "fake-1"):
+        for path in ("a.txt", "d:/c:d.txt"):
+            assert path_of(review_key(label, path)) == path
+    assert review_key("a:b", "c") != review_key("a", "b:c")
+    assert review_key("a:b", "c") != review_key("a%3Ab", "c")
+
+
+def test_a_real_turn_blocks_drop_and_save_then_refreshes_the_review(window):
+    from test_app_agents import _send
+
+    with prism.headless(window, timeout=40) as app:
+        running = _start_session(window, app, "worktree")
+        agent_file = running.worktree.path / "a.txt"
+        agent_file.write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        _send(window, app, "edit")
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        assert window._agents.is_busy(running.id)
+        _header(window, app, running, "a.txt", 0, "Drop")
+        assert window.status.value == "the agent is working"
+        _edit_review(window, app, document, "one\nTWO fixed\n")
+        _on_logic_thread(window, app, window._save)
+        assert window.status.value == "the agent is working"
+        (running.worktree.path / "b.txt").write_text("bee\n")
+        _click(window, app, window.ag_ask_0)
+        app.wait_until(lambda: _labels(window) == ["a.txt (1)", "b.txt (1)"], 15)
+        assert not window._agents.is_busy(running.id)
+        assert agent_file.read_text() == "one\nTWO\n"
+
+
+def test_the_keep_key_keeps_the_change_at_the_caret(window):
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "a.txt").write_text("one\nTWO\n")
+        document = _review(window, app, running, "a.txt")
+        app.wait_until(lambda: document.phantom_lines, 10)
+        _caret(window, app, document, 1)
+        app.press_keys(["Ctrl+Alt+K"])
+        app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)

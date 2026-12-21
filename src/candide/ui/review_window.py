@@ -5,6 +5,7 @@ Git work runs on the window's command worker; its results are posted to the logi
 from __future__ import annotations
 
 import pathlib
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -31,8 +32,9 @@ class Snapshot:
 
 
 def review_key(label: int | str, path: str) -> str:
-    """`label`: the session's id, or a leftover worktree's name."""
-    return f"{PREFIX}{label}:{path}"
+    """`label`: the session's id, or a leftover worktree's name, quoted so that it holds no ':'
+    and the first ':' after it starts the path, whatever either holds."""
+    return f"{PREFIX}{urllib.parse.quote(str(label), safe='')}:{path}"
 
 
 def is_review_key(key: str) -> bool:
@@ -40,7 +42,7 @@ def is_review_key(key: str) -> bool:
 
 
 def path_of(key: str) -> str:
-    return key.split(":", 2)[2]
+    return key.removeprefix(PREFIX).split(":", 1)[1]
 
 
 def review_title(key: str) -> str:
@@ -66,6 +68,10 @@ def row_label(file: FileChanges, count: int, text: str | None) -> str:
         conflict = ", conflict" if file.conflicts else ""
         return f"{file.path} (binary{conflict})   {_BINARY_ACTIONS}"
     return f"{file.path} ({count})" + ("" if text is not None else " — not UTF-8 text")
+
+
+def _block_count(document) -> int:
+    return document.text.count("\n") + 1
 
 
 def _agent_text(where: pathlib.Path, file: FileChanges) -> str | None:
@@ -171,7 +177,9 @@ class ReviewSide:
         if path in self.w._modified:
             self.w.status.value = f"save or close {path} first"
             return
-        self._decide(path, index, review.keep, review.keep_binary)
+        self._decide(
+            path, index, review.keep, review.keep_binary, lambda result: self._kept(path, result)
+        )
 
     def drop(self, path: str, index: int) -> None:
         if self._working():
@@ -224,11 +232,14 @@ class ReviewSide:
         if (shown := self._shown_file()) is None:
             return
         document, file = shown
-        block = change_block(file, document.caret[0], document.text.count("\n") + 1, forward)
-        if block is None:
-            self.w.status.value = f"no change {'below' if forward else 'above'} the caret"
-        else:
+        block = change_block(file, document.caret[0], _block_count(document), forward)
+        if block is not None:
             document.set_caret(block, 0)
+        elif (neighbour := self._neighbour(file.path, forward)) is not None:
+            self._open(neighbour)
+            self._caret_on_first_change(neighbour, forward)
+        else:
+            self.w.status.value = f"no change {'below' if forward else 'above'} the caret"
 
     def is_unsaved(self, key: str) -> bool:
         return key in self._unsaved
@@ -243,6 +254,23 @@ class ReviewSide:
         for key in [key for key in self._shown if key not in names]:
             self._closed(key)
         return {name for name in names if not is_review_key(name)}
+
+    def _neighbour(self, path: str, forward: bool) -> str | None:
+        """The listed file a review tab can show after `path` (`forward`), else before it."""
+        openable = self._openable()
+        if path not in openable:
+            return None
+        index = openable.index(path) + (1 if forward else -1)
+        return openable[index] if 0 <= index < len(openable) else None
+
+    def _caret_on_first_change(self, path: str, forward: bool) -> None:
+        """On the first change of `path` coming from above (`forward`), else on its last one."""
+        document = self.documents[review_key(self._session, path)]
+        file = next(f for f in self._snapshot.files if f.path == path)
+        count = _block_count(document)
+        block = change_block(file, -1 if forward else count, count, forward)
+        if block is not None:
+            document.set_caret(block, 0)
 
     def _at_caret(self, act: Callable[[str, int], None]) -> None:
         if (shown := self._shown_file()) is None:
@@ -272,19 +300,19 @@ class ReviewSide:
     def _working(self) -> bool:
         return isinstance(self._session, int) and self.w._agents.is_busy(self._session)
 
-    def _decide(self, path: str, index: int, on_hunk, on_binary) -> None:
+    def _decide(self, path: str, index: int, on_hunk, on_binary, then=None) -> None:
         file = next((f for f in self._snapshot.files if f.path == path), None)
         if self._session is not None and review_key(self._session, path) in self._unsaved:
             self.w.status.value = f"save the review of {path} first"
             return
         if file is None or (file.kind != "binary" and not 0 <= index < len(file.hunks)):
             return
-        root, wt = self.w.core.workspace.root, self._wt
+        root, wt, then = self.w.core.workspace.root, self._wt, then or self._acted
         if file.kind == "binary":
-            self._submit(lambda: on_binary(root, wt, path), then=self._acted)
+            self._submit(lambda: on_binary(root, wt, path), then=then)
         else:
             hunk = file.hunks[index]
-            self._submit(lambda: on_hunk(root, wt, hunk), then=self._acted)
+            self._submit(lambda: on_hunk(root, wt, hunk), then=then)
 
     def _saved(self, key: str, text: str, result: tuple[tuple[bool, str], Snapshot]) -> None:
         """Saved: no longer unsaved, unless the user typed meanwhile; refused: still unsaved."""
@@ -302,11 +330,30 @@ class ReviewSide:
             self.w.status.value = message
         self._show((None, snapshot))
 
-    def _kept_all(self, result: tuple[tuple[int, list[str]], Snapshot]) -> None:
-        (count, left), snapshot = result
-        listed = f"; left: {', '.join(left)}" if left else ""
-        self.w.status.value = f"kept {count} change{'s' if count != 1 else ''}{listed}"
+    def _kept(self, path: str, result: tuple[tuple[bool, str], Snapshot]) -> None:
+        (ok, _), _ = result
+        self._acted(result)
+        if ok and (note := self._unsaved_note([path])):
+            self.w.status.value = note
+
+    def _kept_all(self, result: tuple[review.KeptAll, Snapshot]) -> None:
+        kept, snapshot = result
+        said = [f"kept {kept.count} change{'s' if kept.count != 1 else ''}"]
+        if kept.left:
+            said.append("left: " + ", ".join(f"{path} ({why})" for path, why in kept.left))
+        if note := self._unsaved_note(kept.written):
+            said.append(note)
         self._show((None, snapshot))
+        self.w.status.value = "; ".join(said)
+
+    def _unsaved_note(self, written: list[str]) -> str:
+        """Keep checked the user's buffers before writing, in the background: one modified since
+        lacks what was kept, and saving it would silently erase it."""
+        stale = sorted(set(written) & self.w._modified)
+        if not stale:
+            return ""
+        whose = "its" if len(stale) == 1 else "their"
+        return f"kept into {', '.join(stale)} on disk; {whose} unsaved edits do not include it"
 
     def _show(self, result: tuple[object, Snapshot], open_first: bool = False) -> None:
         _, snapshot = result
@@ -377,13 +424,17 @@ class ReviewSide:
             self._read_only.add(key)
 
     def _fill(self, key: str) -> None:
+        """Shows the agent's file and its changes, unless the tab has unsaved edits: its phantom
+        lines and bars follow those edits on their own, and ones read from the file on disk
+        would land on the wrong lines of the edited text."""
+        if key in self._unsaved:
+            return
         path = path_of(key)
         document, text = self.documents[key], self._snapshot.texts[path]
         file = next(f for f in self._snapshot.files if f.path == path)
-        if key not in self._unsaved:
-            self._loaded[key] = text
-            if document.text != text:
-                self._reload(key, text)
+        self._loaded[key] = text
+        if document.text != text:
+            self._reload(key, text)
         document.set_phantom_lines(phantoms(file, text.count("\n") + 1))
         document.set_line_changes(line_changes(file), tint=True)
 

@@ -94,7 +94,10 @@ def _same(edit: Edit, user: Edit) -> bool:
 
 
 def _touches(edit: Edit, user: Edit) -> bool:
-    """Overlapping or adjacent, as closed ranges: an insertion at i touches an edit ending at i."""
+    """Overlapping or adjacent, as closed ranges: an insertion at i touches an edit ending at i.
+    simplify: a change right next to a user edit (no shared line) is a conflict too, as in git's
+    merges; it could be spliced, but the agent-to-user diff merges the two into one edit, so
+    `_on_agent` would still disagree. Telling them apart needs that diff split at base points."""
     return user.i1 <= edit.i2 and edit.i1 <= user.i2
 
 
