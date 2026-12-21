@@ -185,7 +185,7 @@ def test_folder_session_uses_the_window_core_and_its_tools(window):
     assert _text(result) == "hello from candide"
     running.session.prompt("hello")
     rig.wait_event(session_id, TurnEnded)
-    assert rig.text(session_id).split("\nmcp:")[0].endswith("\n\nhello")
+    assert rig.text(session_id).split("\nmcp:")[0].endswith("\n\nThe user's first message:\nhello")
 
 
 def test_worktree_session_builds_in_its_worktree(window, monkeypatch):
@@ -516,7 +516,7 @@ def test_connect_replaces_listener_and_ask(window):
     running.session.prompt("hello")
     wait_for(lambda: any(isinstance(event, TurnEnded) for _, event in seen))
     assert any(
-        isinstance(event, MessageChunk) and event.text.endswith("\n\nhello\n")
+        isinstance(event, MessageChunk) and event.text.endswith("\n\nThe user's first message:\nhello\n")
         for _, event in seen
     )
     assert rig.events == []

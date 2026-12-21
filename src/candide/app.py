@@ -56,7 +56,7 @@ from candide.ui.debug_values import (
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.files import FileTree, menu_items
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
-from candide.ui.agents_window import MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
+from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
@@ -2945,6 +2945,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         rv_done = prism.field(False)
         rv_done_text = prism.label(ALL_REVIEWED)
         rv_discard = prism.button("Discard", primary=False)
+        ag_past = prism.choice([NEW_SESSION])
+        ag_is_new = prism.field(True)
         ag_agent = prism.choice([], placeholder="Agent")
         ag_place = prism.choice(["folder", "worktree"], default="folder")
         ag_new_auto = prism.checkbox(False, "Auto-approve")

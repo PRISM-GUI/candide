@@ -1,7 +1,7 @@
 """An ACP agent for tests: speaks ACP over stdio with the SDK's agent side.
 
 Environment: FAKE_NO_HTTP=1 advertises no HTTP MCP support, FAKE_FAIL_INIT=1 fails
-initialize with "please log in". `new_session` records the MCP servers and system
+initialize with "please log in", FAKE_NO_LOAD=1 advertises no session/load. `new_session` records the MCP servers and system
 prompt. Each prompt streams "echo: <text>", "mcp: <url or none>" and
 "system: <system prompt or none>"; a prompt containing "edit" emits an edit tool
 call with a diff of a.txt and asks permission, reporting the chosen option; a
@@ -26,6 +26,7 @@ from acp.schema import (
     AllowedOutcome,
     FileEditToolCallContent,
     InitializeResponse,
+    LoadSessionResponse,
     McpCapabilities,
     NewSessionResponse,
     PermissionOption,
@@ -36,6 +37,7 @@ from acp.schema import (
     TextContentBlock,
     ToolCallStart,
     ToolCallUpdate,
+    UserMessageChunk,
 )
 
 
@@ -88,6 +90,7 @@ class FakeAgent:
         return InitializeResponse(
             protocol_version=acp.PROTOCOL_VERSION,
             agent_capabilities=AgentCapabilities(
+                load_session=os.environ.get("FAKE_NO_LOAD") != "1",
                 mcp_capabilities=McpCapabilities(http=not no_http),
                 session_capabilities=SessionCapabilities(
                     system_prompt=SessionSystemPromptCapabilities()
@@ -106,7 +109,18 @@ class FakeAgent:
     ):
         self.mcp_servers = list(mcp_servers or [])
         self.system_prompt = system_prompt
-        return NewSessionResponse(session_id="fake")
+        return NewSessionResponse(session_id=f"fake-{os.getpid()}")
+
+    async def load_session(self, cwd, session_id, mcp_servers=None, system_prompt=None, **kwargs):
+        if session_id == "lost":
+            raise RequestError(-32002, "no such conversation")
+        await self.new_session(cwd, mcp_servers=mcp_servers, system_prompt=system_prompt)
+        for update in (
+            UserMessageChunk(content=TextContentBlock(text="PREAMBLE\n\nThe user's first message:\nfirst question")),
+            AgentMessageChunk(content=TextContentBlock(text="first answer")),
+        ):
+            await self.conn.session_update(session_id=session_id, update=update)
+        return LoadSessionResponse()
 
     async def prompt(self, session_id, prompt, **kwargs):
         text = _prompt_text(prompt)

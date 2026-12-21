@@ -419,3 +419,43 @@ def test_a_session_opening_slowly_does_not_hold_up_palette_commands(window):
             assert window._runner.submit(lambda: "done").result(5) == "done"
         finally:
             release.set()
+
+
+def test_a_past_session_is_offered_and_continues_with_its_chat(window, tmp_path):
+    from candide.agents.history import Past
+    from candide.ui.agents_window import NEW_SESSION, past_label
+
+    past = Past("fake", "earlier", "folder", "", "Fix the parser", time.time())
+    window.core.agents._history.prompted(past.agent, past.conversation, past.place, "", past.title)
+    [past] = window.core.agents.past()
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, window._agents._plus)
+        assert list(window.ag_past.options) == [NEW_SESSION, past_label(past)]
+        assert window.ag_past.value == NEW_SESSION and window.ag_is_new.value
+        window.ag_past.value = past_label(past)
+        app.wait_until(lambda: not window.ag_is_new.value, 5)
+        _click(window, app, window.ag_start)
+        app.wait_until(lambda: "first answer" in window.ag_transcript.text, 15)
+        assert "first question" in window.ag_transcript.text
+        _on_logic_thread(window, app, window._agents._plus)
+        assert list(window.ag_past.options) == [NEW_SESSION] and window.ag_is_new.value
+
+
+def test_a_long_replay_is_drawn_a_few_times_not_once_per_event(window):
+    from candide.agents.events import ToolCall, UserMessage
+
+    with prism.headless(window, timeout=40) as app:
+        _start(window, app)
+        side, draws = window._agents, []
+        session_id, render = side._current, side._render
+        side._render = lambda: (draws.append(1), render())
+
+        def replay():  # the events queue up while the logic thread is busy, as on a real replay
+            for number in range(600):
+                side._event_from_thread(session_id, UserMessage("word " * 200))
+                side._event_from_thread(session_id, ToolCall(f"c{number}", "Read a.py", "read", "completed", (), ()))
+            side._event_from_thread(session_id, UserMessage("the last one"))
+
+        _on_logic_thread(window, app, replay)
+        app.wait_until(lambda: "the last one" in window.ag_transcript.text, 30)
+        assert len(draws) < 20

@@ -9,6 +9,7 @@ from candide.agents.events import (
     ThoughtChunk,
     ToolCall,
     TurnEnded,
+    UserMessage,
 )
 
 
@@ -66,6 +67,9 @@ class Transcript:
         if isinstance(event, ThoughtChunk):
             self._flush_agent()
             self._thought.append(event.text)
+            return
+        if isinstance(event, UserMessage):
+            self.add_user(event.text)
             return
         self._flush_agent()
         self._flush_thought()

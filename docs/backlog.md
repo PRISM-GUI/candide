@@ -67,10 +67,10 @@ discussed earlier.
 ## Agent sessions
 
 Done 2026-12-16: Claude Code and opencode side by side in the Agents panel, with Candide's tools
-over MCP, a preamble, folder or worktree sessions, merge/discard and auto mode.
+over MCP, a preamble, folder or worktree sessions, merge/discard and auto mode. Since 2026-12-22 a
+past session can be continued: `.candide/agents.json` finds it, the agent replays it (`session/load`).
 
 Left:
-- Session resume via `session/load`, keeping transcripts across restarts.
 - File writes through the client (`fs/write_text_file`), when an agent uses them for open buffers.
 - A lighter worktree core; today each worktree opens a full core.
 - Agents starting sessions themselves.

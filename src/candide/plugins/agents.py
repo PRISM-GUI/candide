@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from candide.agents.history import History
 from candide.agents.sessions import Sessions
 from candide.core.core import Core
 from candide.core.trust import Trust
@@ -15,6 +16,7 @@ def activate(core: Core):
         core,
         lambda session_id, event: None,
         lambda session_id, command, arguments, answer: answer(False),
+        history=History(core.persist_dir / "agents.json" if core.persist_dir else None),
     )
     core.agents = sessions
     core.commands.command("agents.list")(lambda: _list(sessions))

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from candide.agents import worktree
 from candide.agents.events import Notice, SessionEnded
+from candide.agents.history import History, Past
 from candide.agents.preamble import preamble
 from candide.agents.session import AgentSession
 from candide.agents.worktree import AgentWorktree
@@ -37,6 +38,7 @@ class Running:
     core: Core
     mcp_url: str
     ended: bool = False
+    conversation: str = ""  # the agent's id for it, once prompted
 
 
 class _Stopped(Exception):
@@ -53,6 +55,7 @@ class Sessions:
         agents: list[AgentSpec] | None = None,
         installer: Callable[[AgentSpec], None] = install_agent,
         read_file: Callable[[Path], str | None] | None = None,
+        history: History | None = None,
     ):
         """`on_event(session_id, event)` may be called from any thread.
         `ask(session_id, command, arguments, answer)` returns at once; `answer(bool)`
@@ -64,6 +67,7 @@ class Sessions:
         self._installer = installer
         self._install_lock = threading.Lock()
         self._read_file = read_file
+        self._history = history or History(None)
         self._ids = itertools.count(1)
         self._running: dict[int, Running] = {}
         self._tokens: dict[int, str] = {}
@@ -97,12 +101,46 @@ class Sessions:
             return "worktree"
         return "folder"
 
-    def open(self, agent: str, place: str, auto: bool) -> int:
+    def past(self) -> list[Past]:
+        """The conversations that can be continued, newest first."""
+        with self._lock:
+            open_ones = {running.conversation for running in self._running.values() if running.worktree or not running.ended}
+        agents = {spec.name for spec in self._agents}
+        worktrees = Path(self._core.workspace.root) / ".candide" / "worktrees"
+        return [
+            past
+            for past in self._history.entries()
+            if past.agent in agents
+            and past.conversation not in open_ones
+            and (not past.worktree or (worktrees / past.worktree).is_dir())
+        ]
+
+    def resume(self, past: Past, auto: bool) -> int:
+        return self.open(past.agent, past.place, auto, past)
+
+    def _past_worktree(self, past: Past | None) -> AgentWorktree | None:
+        """The worktree a past session left; never a folder the history file made up."""
+        if past is None:
+            return None
+        with self._lock:
+            if any(running.conversation == past.conversation and not running.ended for running in self._running.values()):
+                raise ValueError("this conversation is already open")
+        if not past.worktree:
+            return None
+        found = next((wt for wt in self.leftovers() if wt.name == past.worktree), None)
+        if found is None:
+            raise ValueError(f"the worktree {past.worktree} is gone, or another session has it")
+        return found
+
+    def open(self, agent: str, place: str, auto: bool, past: Past | None = None) -> int:
         with self._lock:
             if self._closed:
                 raise RuntimeError("the sessions are closed")
         root = Path(self._core.workspace.root).resolve()
         self._check_root(root, place)
+        kept = self._past_worktree(past)
+        if past is not None and (place == "worktree") != (kept is not None):
+            raise ValueError("this past session does not say which worktree it had")
         spec = self._spec(agent)
         session_id = next(self._ids)
         command, placeholder = self._command(session_id, spec, place)
@@ -118,15 +156,18 @@ class Sessions:
         registered = False
         try:
             if place == "worktree":
-                wt, opened_core, cwd = self._worktree_core(root, agent)
+                wt, opened_core, cwd = self._worktree_core(root, agent, kept)
                 session_core = opened_core
             else:
                 session_core, cwd = self._core, root
             url, token = self._start_mcp(session_id, session_core)
             session = self._make_session(
-                session_id, spec, cwd, auto, url, token, session_core, place
+                session_id, spec, cwd, auto, url, token, session_core, place, past
             )
-            running = Running(session_id, spec, place, wt, session, session_core, url)
+            running = Running(
+                session_id, spec, place, wt, session, session_core, url,
+                conversation=past.conversation if past is not None else "",
+            )
             with self._lock:
                 if self._closed:
                     raise RuntimeError("the sessions are closed")
@@ -138,13 +179,13 @@ class Sessions:
             session.start()
             return session_id
         except _Stopped:
-            self._discard_built(root, wt, opened_core, url)
+            self._discard_built(root, None if kept else wt, opened_core, url)
             return session_id
         except Exception:
             if registered:
                 self.stop(session_id)
             else:
-                self._discard_built(root, wt, opened_core, url)
+                self._discard_built(root, None if kept else wt, opened_core, url)
             raise
 
     def _superseded(self, session_id: int, placeholder: Running | None) -> bool:
@@ -194,8 +235,11 @@ class Sessions:
             self._running[session_id] = placeholder
         return placeholder
 
-    def _worktree_core(self, root: Path, agent: str):
-        wt = worktree.create(root, agent)
+    def _worktree_core(self, root: Path, agent: str, kept: AgentWorktree | None):
+        """A new worktree, or the `kept` one of a past session, which a failure leaves alone."""
+        wt = kept or worktree.create(root, agent)
+        if kept is None:
+            self._history.forget_worktree(wt.name)  # an old one had this name
         core = None
         try:
             inner = worktree.working_path(root, wt)
@@ -204,7 +248,8 @@ class Sessions:
         except Exception:
             if core is not None:
                 core.close()
-            worktree.discard(root, wt)
+            if kept is None:
+                worktree.discard(root, wt)
             raise
 
     def _start_mcp(self, session_id: int, session_core: Core):
@@ -216,7 +261,7 @@ class Sessions:
         )
 
     def _make_session(
-        self, session_id, spec, cwd, auto, url, token, session_core, place
+        self, session_id, spec, cwd, auto, url, token, session_core, place, past
     ) -> AgentSession:
         commands = session_core.commands.list()
         with self._lock:
@@ -230,7 +275,18 @@ class Sessions:
             preamble=preamble(commands, place),
             bare_preamble=preamble(commands, place, tools=False),
             read_file=reader or (lambda path: None),
+            conversation=past.conversation if past is not None else None,
+            on_prompt=lambda conversation, text: self._prompted(session_id, conversation, text),
         )
+
+    def _prompted(self, session_id: int, conversation: str, text: str) -> None:
+        with self._lock:
+            running = self._running.get(session_id)
+            if running is None:
+                return
+            running.conversation = conversation
+        name = running.worktree.name if running.worktree is not None else ""
+        self._history.prompted(running.spec.name, conversation, running.place, name, text)
 
     def _discard_built(self, root, wt, opened_core, url) -> None:
         if url is not None:

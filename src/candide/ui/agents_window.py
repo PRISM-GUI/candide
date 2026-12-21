@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 import prism
 
+from candide.agents.history import Past
 from candide.agents.events import (
     Diff,
     Notice,
@@ -31,6 +32,7 @@ from candide.ui.meson_panel import Items
 
 _LOGGER = logging.getLogger(__name__)
 MORE = "⋯"
+NEW_SESSION = "New session"
 NO_SESSION = "No agent session: press + to start one"
 _DIFF_LINK = "diff:"
 _ASK_BUTTONS = 4
@@ -46,6 +48,11 @@ _LEFTOVER_GLYPHS = ("M", "D", "R")
 _AUTO_APPROVED = "auto-approved "
 _UNCOMMITTED = "uncommitted changes in:"  # Merge's refusal, worktree.merge
 _KEEP_ALL_HINT = "; commit them first, or use Keep all to bring the agent's changes in beside them"
+
+
+def past_label(past: Past) -> str:
+    when = time.strftime("%d %b %H:%M", time.localtime(past.when))
+    return f"{past.title}  ({past.worktree or past.agent}, {when})"
 
 
 def _nothing() -> None:
@@ -197,6 +204,7 @@ class AgentsSide:
         self.sessions = window.core.agents
         self._views: dict[int, SessionView] = {}
         self._agent_names: dict[str, str] = {}
+        self._past: dict[str, Past] = {}  # by label, in the new-session popup
         self._leftovers: list = []
         self._current: int | None = None
         self._showing = False
@@ -207,6 +215,7 @@ class AgentsSide:
         self._ask_clicks = [0] * _ASK_BUTTONS
         self._settled_at = 0.0
         self._closed: set[int] = set()
+        self._to_render: set[int] = set()
         self._discarding: Callable[[], None] = _nothing
         # Their own worker: a first install of an adapter takes minutes, and the command
         # worker is shared with the palette.
@@ -224,6 +233,7 @@ class AgentsSide:
         w = self.w
         w.ag_session.observe(self._picked)
         w.ag_auto.observe(self._auto_changed)
+        w.ag_past.observe(lambda label: setattr(w.ag_is_new, "value", label not in self._past))
         w.ag_more.on_choice(self._more_chosen)
         w.ag_prompt.on_submit(self.submit)
         w.ag_transcript.set_link_click(self.link_clicked)
@@ -293,13 +303,14 @@ class AgentsSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.form(
-                    lambda: (
-                        vb.form_row("Agent", w.ag_agent),
-                        vb.form_row("Place", w.ag_place),
-                        vb.form_row("", w.ag_new_auto),
-                    )
+                vb.form(lambda: vb.form_row("Continue", w.ag_past)),
+                vb.visible_if(
+                    w.ag_is_new,
+                    lambda: vb.form(
+                        lambda: (vb.form_row("Agent", w.ag_agent), vb.form_row("Place", w.ag_place))
+                    ),
                 ),
+                vb.widget(w.ag_new_auto),
                 vb.hstack(
                     lambda: (vb.spacer(), vb.widget(w.ag_cancel_new), vb.widget(w.ag_start))
                 ),
@@ -335,7 +346,20 @@ class AgentsSide:
         self._select_if_none(session_id)
         if isinstance(event, PermissionAsk) and not event.auto:
             self.w._reveal_panel("agents")
-        self._rendered_if_current(session_id)
+        self._render_soon(session_id)
+
+    def _render_soon(self, session_id: int) -> None:
+        """After the events already waiting: drawing the whole chat for each of a replay's
+        hundreds would hold the window for seconds."""
+        if session_id in self._to_render:
+            return
+        self._to_render.add(session_id)
+
+        def render() -> None:
+            self._to_render.discard(session_id)
+            self._rendered_if_current(session_id)
+
+        self.w._post(render)
 
     def is_busy(self, session_id: int) -> bool:
         """True from a prompt until the agent's turn ends."""
@@ -493,6 +517,9 @@ class AgentsSide:
         specs = load_agents()
         self._agent_names = {spec.title: spec.name for spec in specs}
         w.ag_agent.options = list(self._agent_names)
+        self._past = {past_label(past): past for past in reversed(self.sessions.past())}
+        w.ag_past.options = [NEW_SESSION, *reversed(self._past)]
+        w.ag_past.value = NEW_SESSION
         in_repository = inside_repository(w.core.workspace.root)
         w.ag_place.options = _PLACES if in_repository else _PLACES[:1]
         w.ag_place.value = self.sessions.default_place()
@@ -500,7 +527,13 @@ class AgentsSide:
     def _start_clicked(self) -> None:
         w = self.w
         agent = self._agent_names.get(w.ag_agent.value)
+        past = self._past.get(w.ag_past.value)
         w.ag_popup.open = False
+        if past is not None:
+            self._submit(
+                self.sessions.resume, past, w.ag_new_auto.value, then=self._resumed, worker=self._opener
+            )
+            return
         if agent is None:
             w.status.value = "Choose an agent first"
             return
@@ -512,6 +545,10 @@ class AgentsSide:
             then=self._opened,
             worker=self._opener,
         )
+
+    def _resumed(self, session_id: int) -> None:
+        self._opened(session_id)
+        self.start()  # its worktree is no longer a leftover
 
     def _opened(self, session_id: int) -> None:
         self._view(session_id)

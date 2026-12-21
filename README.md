@@ -80,6 +80,10 @@ All Changes (Ctrl+Alt+Shift+K), which leaves the changes that conflict with your
 review tab and save it into the worktree. While the agent is working, Drop and saving are refused;
 the list refreshes when its turn ends.
 
+**Continuing a session.** Press + and choose a past session under Continue: the agent shows the
+conversation again and goes on from there. A worktree session goes back to its worktree, as long as
+you have not discarded it.
+
 Auto mode is off by default. Turn it on to approve tool calls without asking. Every permission
 decision still shows in the transcript.
 

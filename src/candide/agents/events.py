@@ -9,6 +9,13 @@ class Diff:
 
 
 @dataclass(frozen=True)
+class UserMessage:
+    """A prompt of the past, replayed when a conversation is continued."""
+
+    text: str
+
+
+@dataclass(frozen=True)
 class MessageChunk:
     text: str
 

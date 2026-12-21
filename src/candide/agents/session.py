@@ -32,6 +32,7 @@ from acp.schema import (
     ToolCallProgress,
     ToolCallStart,
     ToolCallUpdate,
+    UserMessageChunk,
 )
 
 from candide import __version__
@@ -44,6 +45,7 @@ from candide.agents.events import (
     ThoughtChunk,
     ToolCall,
     TurnEnded,
+    UserMessage,
 )
 from candide.core.agents import AgentMissing, AgentSpec, resolve_command
 
@@ -80,6 +82,10 @@ logging.getLogger("acp.connection").addFilter(_UnknownNotificationNoise())
 _MAX_STDERR_LINE = 500
 
 
+# Between the preamble and the first prompt, for an agent that takes no system prompt.
+_PROMPT_MARK = "\n\nThe user's first message:\n"
+
+
 class _Client:
     def __init__(self, session: AgentSession):
         self._session = session
@@ -98,6 +104,8 @@ class AgentSession:
     """One ACP agent process and its client connection.
 
     Events are delivered on the session's loop thread; callers post to the UI.
+    `conversation` continues a past one, which the agent replays as events; `on_prompt` is told
+    the conversation's id with each prompt sent.
     """
 
     def __init__(
@@ -111,6 +119,8 @@ class AgentSession:
         preamble: str = "",
         bare_preamble: str = "",
         read_file: Callable[[Path], str | None] = lambda p: None,
+        conversation: str | None = None,
+        on_prompt: Callable[[str, str], None] = lambda conversation, text: None,
         is_windows: Callable[[], bool] = _is_windows,
         kill_tree: Callable[[int], None] = _taskkill_tree,
     ):
@@ -131,12 +141,14 @@ class AgentSession:
         self._conn = None
         self._process = None
         self._session_id: str | None = None
+        self._conversation = conversation
+        self._on_prompt = on_prompt
         self._pending: dict[int, asyncio.Future] = {}
         self._pending_allow_once: dict[int, str | None] = {}
         self._pending_info: dict[int, tuple[str, tuple[tuple[str, str, str], ...]]] = {}
         self._asks = 0
         self._tool_calls: dict[str, dict[str, Any]] = {}
-        self._preamble_sent = False
+        self._preamble_sent = conversation is not None
         self._turn_lock = threading.Lock()
         self._turn_running = False
         self._turn_task: asyncio.Task | None = None
@@ -222,12 +234,15 @@ class AgentSession:
                 )
                 mcp_servers = self._mcp_servers(response)
                 system_prompt = self._system_prompt()
-                new = await conn.new_session(
+                if self._conversation is not None and not _can_load(response):
+                    self._end_session(f"{self._spec.title} cannot continue a past conversation")
+                    return
+                self._session_id = await self._open_conversation(
+                    conn,
                     cwd=str(self._cwd.resolve()),
                     mcp_servers=mcp_servers,
                     system_prompt=system_prompt,
                 )
-                self._session_id = new.session_id
                 self._set_ready()
                 try:
                     await self._serve(process)
@@ -250,6 +265,12 @@ class AgentSession:
             self._resolve_pending(None)
             self._set_ready()
             self._end_session("Session ended")
+
+    async def _open_conversation(self, conn, **where) -> str:
+        if self._conversation is None:
+            return (await conn.new_session(**where)).session_id
+        await conn.load_session(session_id=self._conversation, **where)
+        return self._conversation
 
     async def _reap_tree(self, process) -> None:
         if not self._is_windows():
@@ -448,6 +469,7 @@ class AgentSession:
             await self._ready.wait()
         if self._ended or self._session_id is None or self._conn is None:
             return None
+        self._on_prompt(self._session_id, text)
         blocks = [TextContentBlock(type="text", text=self._prompt_text(text))]
         blocks.extend(self._file_blocks(files))
         response = await self._conn.prompt(session_id=self._session_id, prompt=blocks)
@@ -460,7 +482,7 @@ class AgentSession:
             and not self._preamble_sent
         ):
             self._preamble_sent = True
-            return f"{self._preamble}\n\n{text}"
+            return f"{self._preamble}{_PROMPT_MARK}{text}"
         return text
 
     def _file_blocks(self, files: list[tuple[Path, str]]) -> list[ResourceContentBlock]:
@@ -580,6 +602,12 @@ class AgentSession:
             self._emit(MessageChunk(_content_text(update.content)))
         elif isinstance(update, AgentThoughtChunk):
             self._emit(ThoughtChunk(_content_text(update.content)))
+        elif isinstance(update, UserMessageChunk):
+            text = _content_text(update.content)
+            if not self._spec.system_prompt:
+                text = text.rpartition(_PROMPT_MARK)[2]  # the first one starts with the preamble
+            if text:
+                self._emit(UserMessage(text))
         elif isinstance(update, (ToolCallStart, ToolCallProgress)):
             self._emit(_tool_call(self._tool_calls, update))
 
@@ -645,6 +673,10 @@ class AgentSession:
             end = start + limit if limit is not None else None
             text = "".join(lines[start:end])
         return ReadTextFileResponse(content=text)
+
+
+def _can_load(response) -> bool:
+    return bool(getattr(getattr(response, "agent_capabilities", None), "load_session", False))
 
 
 def _content_text(content: object) -> str:
