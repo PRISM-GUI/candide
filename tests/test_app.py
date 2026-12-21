@@ -10,6 +10,7 @@ from dataclasses import replace
 import pydantic
 import pydantic.json_schema
 import pytest
+from conftest import process_alive
 from candide.core.output import OutputEvent
 
 
@@ -1045,6 +1046,19 @@ def test_ctrl_s_saves_through_the_file_menu(tmp_path):
         window.close()
 
 
+def test_saving_a_file_with_windows_line_endings_keeps_them(tmp_path):
+    path = tmp_path / "a.py"
+    path.write_bytes(b"x = 1\r\ny = 2\r\n")
+    window = build_window(open_workspace(tmp_path), path)
+    try:
+        assert window._documents["a.py"].text == "x = 1\ny = 2\n"
+        window._documents["a.py"].set_text("x = 3\ny = 2\n")
+        window.save_current()
+        assert path.read_bytes() == b"x = 3\r\ny = 2\r\n"
+    finally:
+        window.close()
+
+
 def test_the_file_tree_has_no_detail_panel(tmp_path):
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     core = open_workspace(tmp_path)
@@ -1990,8 +2004,7 @@ def test_closing_the_window_ends_a_program_that_never_exits(tmp_path):
     window.close()
     assert time.monotonic() - start < 5
     time.sleep(0.3)
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
+    assert not process_alive(pid)
 
 
 def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):

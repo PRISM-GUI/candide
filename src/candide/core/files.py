@@ -17,6 +17,24 @@ def write_atomic(path: pathlib.Path, text: str) -> None:
     _write_then_rename(path, lambda descriptor: _fill(descriptor, "w", text, None))
 
 
+def save_text(path: pathlib.Path, text: str) -> None:
+    """Writes a source file with the line endings it has on disk (a new one gets "\\n"). Text is
+    read with every ending turned into "\\n", so writing it back as is would change each line."""
+    ending = _line_ending(path)
+    if ending == "\r\n":
+        text = text.replace("\r\n", "\n")
+    path.write_text(text, encoding="utf-8", newline=ending)
+
+
+def _line_ending(path: pathlib.Path) -> str:
+    """simplify: a file mixing both gets the first line's; keep each line's own if that matters."""
+    try:
+        with path.open("rb") as file:
+            return "\r\n" if file.readline().endswith(b"\r\n") else "\n"
+    except FileNotFoundError:
+        return "\n"
+
+
 def write_bytes_atomic(path: pathlib.Path, data: bytes, permissions: int) -> None:
     """The same for bytes, kept exactly, with `permissions` (mkstemp's file is 0600)."""
     _write_then_rename(path, lambda descriptor: _fill(descriptor, "wb", data, permissions))

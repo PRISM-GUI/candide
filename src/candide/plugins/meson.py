@@ -8,7 +8,7 @@ import shutil
 import sys
 
 from candide.core.facts import Fact
-from candide.core.files import read_json
+from candide.core.files import read_json, save_text
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import BuildFolder
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
@@ -255,7 +255,7 @@ class MesonPlugin:
         if not kept:
             return False
         path = self._core.workspace.root / "subprojects" / f"{name}.wrap"
-        path.write_text(restore_keys(path.read_text(encoding="utf-8"), kept), encoding="utf-8")
+        save_text(path, restore_keys(path.read_text(encoding="utf-8"), kept))
         return True
 
     def wrap_search(self, query: str) -> list[str]:

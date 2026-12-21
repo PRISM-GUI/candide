@@ -17,7 +17,7 @@ from candide.core import debug_adapters, navigation, server_choice, tools
 from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
-from candide.core.files import read_json, write_atomic
+from candide.core.files import read_json, save_text, write_atomic
 from candide.core.edits import apply_edits, changed_span
 from candide.core.mermaid import block_index_at
 from candide.core.location import byte_to_utf16, utf16_to_byte
@@ -2023,9 +2023,7 @@ class _Window(prism.Model):
         """An open file is edited in place (one undo step); a closed one is rewritten on disk."""
         if self.core.documents.get(path) is None:
             file = self.core.workspace.root / path
-            file.write_text(
-                apply_edits(file.read_text(encoding="utf-8"), edits), encoding="utf-8"
-            )
+            save_text(file, apply_edits(file.read_text(encoding="utf-8"), edits))
             return
         source = self._documents[path]
         uniform = uniform_ranges(source.text, edits)
@@ -2572,9 +2570,7 @@ class _Window(prism.Model):
         if self._path is None or self._path in self._library:
             return
         document = self._documents[self._path]
-        (self.core.workspace.root / self._path).write_text(
-            document.text, encoding="utf-8"
-        )
+        save_text(self.core.workspace.root / self._path, document.text)
         self._modified.discard(self._path)
         self._refresh_status()
 
