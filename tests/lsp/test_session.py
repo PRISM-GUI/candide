@@ -341,6 +341,40 @@ def test_stop_during_a_connect_kills_the_server(project):
         server.stop()
 
 
+# Starts a child that holds the pipes open and never reads them, as basedpyright starts node.
+WRAPPER_SERVER = """
+import os
+import subprocess
+import sys
+
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+with open(sys.argv[1] + ".part", "w") as out:
+    out.write(str(child.pid))
+os.replace(sys.argv[1] + ".part", sys.argv[1])
+child.wait()
+"""
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.skipif(os.name == "nt", reason="Windows ends the server's main process only")
+def test_stop_during_a_connect_kills_the_servers_children_too(project):
+    script = project / "wrapper_server.py"
+    script.write_text(WRAPPER_SERVER)
+    pid_file = project / "child.pid"
+    server = LspSession(
+        [sys.executable, str(script), str(pid_file)], project, {}, lambda *args: None, lambda status: None
+    )
+    threading.Thread(target=server.start, daemon=True).start()
+    assert _wait(lambda: pid_file.exists()), "server never started"
+    child = int(pid_file.read_text())
+    try:
+        server.stop()
+        assert _wait(lambda: not _alive(child), 2), "the server's child survived"
+    finally:
+        if _alive(child):
+            _kill({child})
+
+
 @pytest.mark.timeout(60)
 def test_a_missing_server_reports_once_and_answers_empty(project):
     statuses = []

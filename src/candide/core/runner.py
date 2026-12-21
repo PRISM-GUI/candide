@@ -4,6 +4,7 @@ The one seam between Candide and where a build happens. A remote runner (a machi
 over ssh) or an agent's own worktree replaces `LocalRunner` without touching its callers.
 """
 
+import asyncio
 import os
 import pathlib
 import signal
@@ -15,7 +16,7 @@ from typing import Protocol
 _GRACE_SECONDS = 3.0
 _WINDOWS = os.name == "nt"
 # a group of its own, for cancel
-_OWN_GROUP = (
+OWN_GROUP = (
     {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if _WINDOWS else {"start_new_session": True}
 )
 
@@ -62,12 +63,12 @@ class _LocalHandle:
         self.cancelled = True
         # The whole group, also once the main process is gone: ninja's compilers, a server
         # the program started, must stop with it.
-        _signal_group(self._process, kill=False)
+        signal_group(self._process, kill=False)
         self._reader.join(grace)  # the pipe closes when the last of the group is gone
         self._end_group()
 
     def _end_group(self) -> None:
-        _signal_group(self._process, kill=True)
+        signal_group(self._process, kill=True)
         self._process.wait()
         self._reader.join()
 
@@ -89,7 +90,7 @@ class LocalRunner:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            **_OWN_GROUP,
+            **OWN_GROUP,
         )
         return _LocalHandle(process, on_line)
 
@@ -106,7 +107,8 @@ def _read_lines(stream, on_line: Callable[[str], None]) -> None:
     stream.close()
 
 
-def _signal_group(process: subprocess.Popen, *, kill: bool) -> None:
+def signal_group(process: subprocess.Popen | asyncio.subprocess.Process, *, kill: bool) -> None:
+    """Ends a process started with OWN_GROUP, and the children it started."""
     try:
         if _WINDOWS:
             # simplify: Windows reaches the main process only; its children need a job object.

@@ -14,7 +14,7 @@ from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future
 
-from candide.core.runner import _OWN_GROUP, _signal_group
+from candide.core.runner import OWN_GROUP, signal_group
 
 _LOGGER = logging.getLogger(__name__)
 _STDERR_LINES = 20
@@ -52,7 +52,7 @@ class DapClient:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            **_OWN_GROUP,
+            **OWN_GROUP,
         )
         threading.Thread(target=self._read, daemon=True).start()
         self._stderr_reader = threading.Thread(target=self._drain_stderr, daemon=True)
@@ -80,12 +80,12 @@ class DapClient:
 
     def close(self, grace: float = 2.0) -> None:
         """Ends the adapter, and what it started: politely first, then for good."""
-        _signal_group(self.process, kill=False)
+        signal_group(self.process, kill=False)
         try:
             self.process.wait(grace)
         except subprocess.TimeoutExpired:
             pass
-        _signal_group(self.process, kill=True)
+        signal_group(self.process, kill=True)
         self.process.wait()
 
     def _send(self, message: dict) -> None:

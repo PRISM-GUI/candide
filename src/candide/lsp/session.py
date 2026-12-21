@@ -26,11 +26,13 @@ from candide.core.code_model import (
     Unavailable,
 )
 from candide.core.location import Location, Position, Range
+from candide.core.runner import OWN_GROUP, signal_group
 from candide.lsp.class_bases import class_bases
 
 _LOGGER = logging.getLogger(__name__)
 
 _REQUEST_TIMEOUT = 10.0
+_KILL_SECONDS = 2.0
 # prepare and relation are two requests; the headless commands wait 20 s at most
 _HIERARCHY_TIMEOUT = 20.0
 _INDEX_PROGRESS_TOKEN = "backgroundIndexProgress"
@@ -76,6 +78,16 @@ class _Client(LanguageClient):
 
     async def server_exit(self, server: asyncio.subprocess.Process):
         self.session._server_exited(server)
+
+
+async def _kill(server: asyncio.subprocess.Process) -> None:
+    """The whole group: basedpyright's command only starts node, and until Python 3.13 wait()
+    also waits for the pipes such a child keeps open (on Windows it still may: so the limit)."""
+    signal_group(server, kill=True)
+    try:
+        await asyncio.wait_for(server.wait(), _KILL_SECONDS)
+    except asyncio.TimeoutError:
+        _LOGGER.warning("a language server's children outlived it")
 
 
 class LspSession:
@@ -657,7 +669,7 @@ class LspSession:
         client.feature("window/workDoneProgress/create")(lambda params: None)
         client.feature("$/progress")(lambda params: self._on_progress(params))
         try:
-            await client.start_io(*self._command)
+            await client.start_io(*self._command, **OWN_GROUP)
             if self._stopping:
                 await self._discard(client)
                 return
@@ -863,8 +875,7 @@ class LspSession:
         # pygls keeps its subprocess private and offers no accessor.
         server = client._server
         if server is not None and server.returncode is None:
-            server.kill()
-            await server.wait()
+            await _kill(server)
         else:
             try:
                 await asyncio.wait_for(client.stop(), 2)
@@ -903,8 +914,7 @@ class LspSession:
         except Exception:
             server = client._server
             if server is not None and server.returncode is None:
-                server.kill()
-                await server.wait()
+                await _kill(server)
 
     def _request(self, make: Callable[[_Client], Awaitable], default):
         client = self._client
