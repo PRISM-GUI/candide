@@ -11,6 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
+from lsprotocol.types import FileChangeType
+
 from candide.core import server_choice, tools
 from candide.core.code_model import (
     Call,
@@ -159,11 +161,14 @@ class LspLanguage:
         core.facts.clear(spec.source)
         self._unsubscribe_documents = core.documents.observe(self._document_event)
         self._unsubscribe_build = core.workspace.observe_build(self._build_changed)
+        self._seen: set[str] = set()  # files the server was told of
+        self._unsubscribe_files = core.workspace.observe(self._files_changed)
         core.code_model.add_provider(spec.language, self)
 
     def stop(self) -> None:
         self._unsubscribe_documents()
         self._unsubscribe_build()
+        self._unsubscribe_files()
         session, self._session = self._session, None
         if session is not None:
             session.stop()
@@ -380,6 +385,21 @@ class LspLanguage:
             session.start()
             self._session = session
         return self._session
+
+    def _files_changed(self, paths: set[str]) -> None:
+        """A file is told as created the first time: the watcher does not say if it is new, and a
+        server ignores a change to a file it does not know."""
+        session = self._session
+        if session is None:
+            return
+        there = {path for path in paths if (self._core.workspace.root / path).exists()}
+        kinds = {path: FileChangeType.Deleted for path in paths - there}
+        kinds |= {
+            path: FileChangeType.Changed if path in self._seen else FileChangeType.Created
+            for path in there
+        }
+        self._seen = (self._seen | there) - (paths - there)
+        session.files_changed(kinds)
 
     def _build_changed(self, folder) -> None:
         self.restart()

@@ -41,4 +41,4 @@ jobs:
           git config --global user.name "Candide tests"
           git config --global user.email "tests@example.invalid"
           git config --global init.defaultBranch main
-      - run: python -m pytest -n auto --timeout 180 -q -rfE
+      - run: python -m pytest -n auto --timeout 180 --log-level=INFO -q -rfE

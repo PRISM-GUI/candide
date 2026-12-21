@@ -216,6 +216,13 @@ class LspSession:
             )
         )
 
+    def files_changed(self, kinds: dict[str, types.FileChangeType]) -> None:
+        """Files changed on disk: servers read a file that is not open once, then wait for this."""
+        params = types.DidChangeWatchedFilesParams(
+            changes=[types.FileEvent(uri=self._uri(path), type=kind) for path, kind in kinds.items()]
+        )
+        self._notify(lambda client: client.workspace_did_change_watched_files(params))
+
     def definition(self, loc: Location) -> list[Location]:
         result = self._request(
             lambda client: client.text_document_definition_async(
@@ -668,6 +675,9 @@ class LspSession:
         client.feature("workspace/configuration")(configuration)
         client.feature("window/workDoneProgress/create")(lambda params: None)
         client.feature("$/progress")(lambda params: self._on_progress(params))
+        client.feature("window/logMessage")(
+            lambda params: _LOGGER.info("%s server: %s", self._language, params.message)
+        )
         try:
             await client.start_io(*self._command, **OWN_GROUP)
             if self._stopping:
@@ -766,7 +776,11 @@ class LspSession:
             root_path=str(self._root),
             capabilities=types.ClientCapabilities(
                 workspace=types.WorkspaceClientCapabilities(
-                    configuration=True, workspace_folders=True
+                    configuration=True,
+                    workspace_folders=True,
+                    did_change_watched_files=types.DidChangeWatchedFilesClientCapabilities(
+                        dynamic_registration=False  # every change is sent, asked for or not
+                    ),
                 ),
                 window=types.WindowClientCapabilities(work_done_progress=True),
                 text_document=types.TextDocumentClientCapabilities(

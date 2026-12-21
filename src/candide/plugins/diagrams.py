@@ -585,7 +585,8 @@ class DiagramsPlugin:
             if key in cache:
                 return cache[key]
         answer = compute()
-        if not answer.partial and answer.status != "unknown":
+        # "Not found" is asked again: the server may not have read a new file yet.
+        if not answer.partial and answer.status in ("ok", "confirmed"):
             with self._cond:
                 if epoch == self._epoch:
                     cache[key] = answer

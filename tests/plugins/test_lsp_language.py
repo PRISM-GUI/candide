@@ -184,6 +184,9 @@ while (message := read_message()) is not None:
         sys.stdout.buffer.flush()
     elif message.get("method") == "textDocument/didOpen":
         record(name + " opened " + message["params"]["textDocument"]["uri"])
+    elif message.get("method") == "workspace/didChangeWatchedFiles":
+        for change in message["params"]["changes"]:
+            record(name + " file " + str(change["type"]) + " " + change["uri"].rpartition("/")[2])
 """
 
 
@@ -205,6 +208,33 @@ def _wait_for_line(tmp_path, prefix: str, timeout: float = 30.0) -> bool:
             return True
         time.sleep(0.05)
     return False
+
+
+@pytest.mark.timeout(90)
+def test_the_server_hears_of_the_files_changed_on_disk(tmp_path):
+    fake = Language("fake", ["*.fake"], "", servers=[_fake_server(tmp_path, "server")])
+    core = _core(tmp_path, Languages([fake]))
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.documents.open("a.fake")
+        assert plugin.wait_ready(30)
+
+        (tmp_path / "b.fake").write_text("new\n", encoding="utf-8")
+        plugin._files_changed({"b.fake"})
+        plugin._files_changed({"b.fake"})
+        (tmp_path / "b.fake").unlink()
+        plugin._files_changed({"b.fake"})
+        (tmp_path / "b.fake").write_text("back\n", encoding="utf-8")
+        plugin._files_changed({"b.fake"})
+        plugin._files_changed({"last.fake"})
+
+        assert _wait_for_line(tmp_path, "server file 3 last.fake")
+        told = [line for line in _log(tmp_path) if "b.fake" in line]
+        created, changed, deleted = (f"server file {kind} b.fake" for kind in (1, 2, 3))
+        assert told == [created, changed, deleted, created]
+    finally:
+        plugin.stop()
 
 
 @pytest.mark.timeout(90)
