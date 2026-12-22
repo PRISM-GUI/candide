@@ -30,7 +30,12 @@ def make(tmp_path):
 
 
 def _labels(window):
-    return [row.label for row in window.tr_rows.rows()]
+    """Each row of the table, its cells by column title."""
+    source = window.tr_rows_source
+    titles = [source.header(col) for col in range(source.column_count())]
+    return [
+        {title: source.cell_text(row, col) for col, title in enumerate(titles)} for row in range(source.row_count())
+    ]
 
 
 def test_a_chart_shows_its_rows_then_one_files_history_then_the_file(make):
@@ -40,21 +45,40 @@ def test_a_chart_shows_its_rows_then_one_files_history_then_the_file(make):
     with prism.headless(window, timeout=20) as app:
         window.core.commands.run("trends.show", name="Compile time per file")
         app.wait_until(lambda: len(_labels(window)) == 2, 5)
-        assert _labels(window)[0].startswith("b.c")
+        assert _labels(window)[0]["Path"] == "b.c"
+        assert _labels(window)[0]["Share %"] == "66.7" and window.tr_note.value == "2 rows, 3 seconds in all"
         assert window.tr_plot.series_count() == 1 and window.tr_plot.series_len(0) == 8
 
         facts.record("meson.build", [_compile("a.c", 4.0)], complete=False)  # shown without asking
-        app.wait_until(lambda: _labels(window)[0].startswith("a.c"), 5)
+        app.wait_until(lambda: _labels(window)[0]["Path"] == "a.c", 5)
 
         window._post(lambda: window.tr_rows_source.activate(0))
         app.wait_until(lambda: window.tr_title.value == "a.c", 5)
         assert window.tr_in_detail.value
-        assert "seconds 4" in _labels(window)[0] and "seconds 1" in _labels(window)[1]
+        assert [row["Seconds"] for row in _labels(window)] == ["4", "1"]
+        assert "Path" not in _labels(window)[0]  # the title says it
 
         window._post(lambda: window.tr_rows_source.activate(0))
         app.wait_until(lambda: window.current_path == "a.c", 5)
         window._post(lambda: window._trends._picked(window.tr_chart.value))
         app.wait_until(lambda: not window.tr_in_detail.value and len(_labels(window)) == 2, 5)
+
+
+def test_a_click_on_a_bar_opens_it_and_a_sort_lasts_until_another_chart(make):
+    window = make()
+    facts = window.core.facts
+    facts.record("meson.build", [_compile("a.c", 1.0), _compile("b.c", 2.0)])
+    with prism.headless(window, timeout=20) as app:
+        window.core.commands.run("trends.show", name="Compile time per file")
+        app.wait_until(lambda: len(_labels(window)) == 2, 5)
+        window.tr_rows.sort = (0, False)
+        facts.record("meson.build", [_compile("a.c", 4.0)], complete=False)
+        app.wait_until(lambda: _labels(window)[0]["Path"] == "a.c", 5)
+        assert window.tr_rows.sort == (0, False)
+
+        window._post(lambda: window._trends._open_point(1))  # the second bar: b.c
+        app.wait_until(lambda: window.tr_title.value == "b.c", 5)
+        assert window.tr_rows.sort is None
 
 
 def test_an_empty_chart_says_how_to_fill_it(make):

@@ -68,7 +68,7 @@ from candide.ui.release_window import is_release_key, release_title
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
-from candide.ui.trends_panel import TRENDS_KEY, TrendsSide
+from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.debug import NoDebugger
 from candide.plugins.diagrams import diagram_key
@@ -2911,7 +2911,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ChangeRows(),
         Items(),
     )
-    trends = Items()
+    trends = TrendRows()
     github = Items()
     problem_tree = ProblemsTree()
     pull_files = Items()
@@ -3028,7 +3028,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tr_has_plot = prism.field(False)
         tr_plot = prism.plot_field()
         tr_rows_source = trends
-        tr_rows = prism.tree_field(trends)
+        tr_rows = prism.table_field(trends)
         setup_popup = prism.popup(modal=True, width=480)
         setup_title = prism.label("New build folder")
         setup_name = prism.text_field(

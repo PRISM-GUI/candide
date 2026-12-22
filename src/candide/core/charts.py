@@ -26,6 +26,7 @@ class Chart(pydantic.BaseModel):
     detail: str = ""
     open: str = ""
     hidden: bool = False
+    total: bool = False
     empty: str = "Nothing yet."
 
 
@@ -75,6 +76,30 @@ def _bars(points: list[tuple[int, float]]) -> Series:
         for corner in ((x - 0.5, 0.0), (x - 0.5, y), (x + 0.5, y), (x + 0.5, 0.0))
     ]
     return [x for x, _y in corners], [y for _x, y in corners]
+
+
+def table(rows: list[dict]) -> tuple[list[str], list[list[str]]]:
+    """The titles of the columns, and every row's cells."""
+    titles = [name[:1].upper() + name[1:] for name in (rows[0] if rows else {})]
+    return titles, [[_text(name, value) for name, value in row.items()] for row in rows]
+
+
+_LARGEST = 10
+
+
+def summary(chart: Chart, rows: list[dict]) -> str:
+    """What a chart whose values add up amounts to, and how much of it its largest rows make."""
+    if not chart.total or not chart.y:
+        return ""
+    column = chart.y[0]
+    values = sorted((float(row[column]) for row in rows if _is_number(row.get(column))), reverse=True)
+    whole = sum(values)
+    if whole <= 0:
+        return ""
+    said = f"{len(values)} rows, {_text(column, whole)} {column} in all"
+    if len(values) <= _LARGEST:
+        return said
+    return f"{said}; the {_LARGEST} largest make {100 * sum(values[:_LARGEST]) / whole:.0f} %"
 
 
 def labels(rows: list[dict]) -> list[str]:

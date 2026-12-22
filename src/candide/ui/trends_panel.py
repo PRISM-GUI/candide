@@ -4,15 +4,45 @@ its plot, and its rows. Queries run on the window's command worker; results are 
 from __future__ import annotations
 
 import functools
+from collections.abc import Callable
 
 from candide.core.charts import (
-    BUILT_IN, FILE, Chart, ChartsError, Kind, labels, layered, numeric_columns, read_charts, series,
+    BUILT_IN, FILE, Chart, ChartsError, Kind, labels, layered, numeric_columns, read_charts,
+    series, summary, table,
 )
 from candide.core.trust import user_settings
 
 TRENDS_KEY = "trends:"  # its tab among the files; no file in the workspace is named so
 _X_LABELS = {"line": "oldest to newest", "bars": "in the list's order", "rows": ""}
 _ONE_POINT = "One run so far: the line starts with the second."
+
+
+class TrendRows:
+    """The table under the plot (a prism.TableSource): a query's rows, each opening something."""
+
+    def __init__(self) -> None:
+        self._titles: list[str] = []
+        self._cells: list[list[str]] = []
+        self._actions: list[Callable[[], None]] = []
+
+    def show(self, rows: list[dict], actions: list[Callable[[], None]]) -> None:
+        (self._titles, self._cells), self._actions = table(rows), actions
+
+    def column_count(self) -> int:
+        return len(self._titles)
+
+    def row_count(self) -> int:
+        return len(self._cells)
+
+    def header(self, col: int) -> str:
+        return self._titles[col]
+
+    def cell_text(self, row: int, col: int) -> str:
+        return self._cells[row][col]
+
+    def activate(self, row: int) -> None:
+        if 0 <= row < len(self._actions):
+            self._actions[row]()
 
 
 class TrendsSide:
@@ -22,11 +52,14 @@ class TrendsSide:
         self.w = window
         self._charts, self._problem = _load()
         self._shown: tuple[Chart, str | None] | None = None  # the chart and its $key
+        self._listed: tuple[Chart, str | None] | None = None  # the one whose rows are in the table
+        self._point_actions: list[Callable[[], None]] = []  # what a click on each point opens
         self._asked = 0  # the newest query: an older one's rows are dropped
         window.tr_chart.options = [chart.name for chart in self._charts.values() if not chart.hidden]
         window.tr_chart.observe(self._picked)
         window.tr_back.observe(lambda _clicks: self._picked(window.tr_chart.value))
         window.tr_rows.observe_activate(window.tr_rows_source.activate)
+        window.tr_plot.observe_point_click(self._open_point)
         commands = window.core.commands
         commands.command("trends.charts")(self.names)
         commands.command("trends.show")(self.show_command)
@@ -51,7 +84,7 @@ class TrendsSide:
                     )
                 ),
                 vb.visible_if(w.tr_has_plot, lambda: vb.canvas(w.tr_plot)),
-                vb.tree(w.tr_rows, detail=False, filter=True),
+                vb.table(w.tr_rows, filter=True, stretch=0),
             )
         )
 
@@ -115,23 +148,35 @@ class TrendsSide:
         w.tr_title.value = key or chart.name
         # A detail, or a query no list entry stands for: Back returns to the picked chart.
         w.tr_in_detail.value = w.tr_chart.value in self._charts and chart.name != w.tr_chart.value
-        w.tr_note.value = wrong or (chart.empty if not rows else _ONE_POINT if _is_one_point(chart, rows) else "")
+        w.tr_note.value = wrong or (chart.empty if not rows else _ONE_POINT if _is_one_point(chart, rows) else summary(chart, rows))
         w.tr_has_plot.value = bool(drawn)
-        self._draw_plot(chart, drawn)
-        self._list(chart, rows)
+        actions = [self._action(chart, row) for row in rows]
+        if key is not None:  # one file's history: the title names the file, its rows need not
+            rows = [{name: value for name, value in row.items() if name != chart.open} for row in rows]
+        self._draw_plot(chart, rows, drawn, actions)
+        self._list(chart, key, rows, actions)
 
-    def _draw_plot(self, chart: Chart, drawn) -> None:
+    def _draw_plot(self, chart: Chart, rows: list[dict], drawn, actions: list[Callable[[], None]]) -> None:
         plot = self.w.tr_plot
         if len(drawn) == 1:
             plot.replace_series(*drawn[0], fill=chart.kind == "bars")
         else:
             plot.replace_series([(xs, ys) for xs, ys in drawn])
+        plot.set_point_tips([float(x) for x in range(1, len(rows) + 1)], labels(rows))
+        self._point_actions = actions
         plot.set_labels(x=_X_LABELS[chart.kind], y=", ".join(chart.y))
         plot.reset_view()
 
-    def _list(self, chart: Chart, rows: list[dict]) -> None:
-        listed = rows[::-1] if chart.kind == "line" else rows  # a history: the newest on top
-        self.w.tr_rows_source.show(labels(listed), [self._action(chart, row) for row in listed])
+    def _open_point(self, index: int) -> None:
+        if index < len(self._point_actions):
+            self._point_actions[index]()
+
+    def _list(self, chart: Chart, key: str | None, rows: list[dict], actions: list[Callable[[], None]]) -> None:
+        step = -1 if chart.kind == "line" else 1  # a history: the newest on top
+        if self._listed != (chart, key):
+            self._listed = (chart, key)
+            self.w.tr_rows.sort = None  # the user's sort was for another chart's columns
+        self.w.tr_rows_source.show(rows[::step], actions[::step])
         self.w.tr_rows.refresh()
 
     def _action(self, chart: Chart, row: dict):

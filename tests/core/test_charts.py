@@ -3,7 +3,8 @@ import datetime
 import pytest
 
 from candide.core.charts import (
-    BUILT_IN, Chart, ChartsError, labels, layered, numeric_columns, read_charts, series,
+    BUILT_IN, Chart, ChartsError, labels, layered, numeric_columns, read_charts,
+    series, summary, table,
 )
 from candide.core.facts import Fact, Facts
 from candide.core.location import Location, Position, Range
@@ -60,6 +61,7 @@ def test_compile_times_show_the_latest_slowest_first():
     facts.record("meson.build", [_compile("a.c", 5.0)], complete=False)
     rows = _rows(facts, "Compile time per file")
     assert [(row["path"], row["seconds"], row["builds"]) for row in rows] == [("a.c", 5.0, 2), ("b.c", 2.0, 1)]
+    assert [(row["before"], round(row["share %"], 1)) for row in rows] == [(1.0, 71.4), (None, 28.6)]
     assert [row["seconds"] for row in _rows(facts, "Compile time of one file", "a.c")] == [1.0, 5.0]
 
 
@@ -102,6 +104,23 @@ def test_a_row_reads_as_one_line():
         "2026-12-22 09:05  \u00b7  01234567  \u00b7  seconds 1.23  \u00b7  OK",
         "a.c  \u00b7  seconds 1234",
     ]
+
+
+def test_a_table_has_the_columns_as_titles():
+    assert table([{"path": "a.c", "share %": 12.345, "before": None}]) == (
+        ["Path", "Share %", "Before"], [["a.c", "12.3", ""]]
+    )
+    assert table([]) == ([], [])
+
+
+def test_a_chart_that_adds_up_says_its_total_and_what_the_largest_make():
+    chart = Chart(name="n", sql="", kind="bars", y=("seconds",), total=True)
+    assert summary(chart, [{"seconds": 1.0}] * 2) == "2 rows, 2 seconds in all"
+    assert summary(chart, [{"seconds": 9.0}] * 10 + [{"seconds": 1.0}] * 10) == (
+        "20 rows, 100 seconds in all; the 10 largest make 90 %"
+    )
+    assert summary(chart, [{"seconds": 0.0}]) == ""
+    assert summary(chart.model_copy(update={"total": False}), [{"seconds": 1.0}]) == ""
 
 
 @pytest.mark.parametrize("text", ["[[chart]\n", '[[chart]]\nname = "x"\n', '[[chart]]\nname="x"\nsql="s"\nkind="pie"\n', "chart = 3\n"])
