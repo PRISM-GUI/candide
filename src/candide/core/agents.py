@@ -20,6 +20,7 @@ class AgentSpec:
     command: tuple[str, ...]
     npm: str = ""
     system_prompt: bool = False
+    install: str = ""  # how the user installs it, for one Candide does not install itself
 
 
 class AgentMissing(str):
@@ -44,15 +45,30 @@ def _load(path: pathlib.Path) -> AgentSpec:
     return AgentSpec(**data)
 
 
-def resolve_command(spec: AgentSpec, which=shutil.which) -> list[str] | AgentMissing:
+def _uv_tool_folders() -> list[str]:
+    """Where `uv tool install` puts programs, in uv's own order."""
+    data = os.environ.get("XDG_DATA_HOME")
+    folders = [
+        os.environ.get("UV_TOOL_BIN_DIR"),
+        os.environ.get("XDG_BIN_HOME"),
+        str(pathlib.Path(data).parent / "bin") if data else None,
+        str(pathlib.Path.home() / ".local" / "bin"),
+    ]
+    return [folder for folder in folders if folder]
+
+
+def find_program(name: str) -> str | None:
+    """On the PATH, or where uv puts tools: an app started from the macOS Dock has a short PATH."""
+    return shutil.which(name) or shutil.which(name, path=os.pathsep.join(_uv_tool_folders()))
+
+
+def resolve_command(spec: AgentSpec, which=find_program) -> list[str] | AgentMissing:
     if spec.command[0] == "{npm-bin}":
         return _resolve_npm_bin(spec)
     found = which(spec.command[0])
     if found is None:
-        return AgentMissing(
-            f"{spec.name} is not installed: install {spec.title} and put "
-            f"{spec.command[0]} on PATH"
-        )
+        how = spec.install or f"install {spec.title} and put {spec.command[0]} on PATH"
+        return AgentMissing(f"{spec.name} is not installed: {how}")
     return [found, *spec.command[1:]]
 
 

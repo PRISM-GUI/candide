@@ -1,0 +1,5 @@
+name = "vibe"
+title = "Mistral Vibe"
+command = ["vibe-acp"]
+# 3.13: Vibe pins packages that have no build for the newest Python.
+install = "run `uv tool install --python 3.13 mistral-vibe`, then `vibe --setup`"

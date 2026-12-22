@@ -1,4 +1,5 @@
 import os
+import os
 import pathlib
 import subprocess
 import sys
@@ -14,9 +15,9 @@ def _result(returncode=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], returncode, stdout, stderr)
 
 
-def test_bundled_agents_are_claude_and_opencode():
+def test_bundled_agents():
     names = [a.name for a in load_agents()]
-    assert names == ["claude", "opencode"]
+    assert names == ["claude", "opencode", "vibe"]
     claude = next(a for a in load_agents() if a.name == "claude")
     assert claude.npm == "@agentclientprotocol/claude-agent-acp@0.118.1" and claude.system_prompt
 
@@ -98,3 +99,21 @@ def test_missing_field_in_an_agent_file_is_an_error(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="partial.toml"):
         load_agents()
+
+
+def test_a_missing_vibe_says_how_to_install_it():
+    vibe = next(a for a in load_agents() if a.name == "vibe")
+    missing = resolve_command(vibe, which=lambda _: None)
+    assert isinstance(missing, AgentMissing) and "uv tool install --python 3.13 mistral-vibe" in missing
+
+
+def test_a_program_uv_installed_is_found_off_the_path(tmp_path, monkeypatch):
+    from conftest import write_program
+
+    (tmp_path / "empty").mkdir()
+    program = write_program(tmp_path, "vibe-acp", "pass\n")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setenv("UV_TOOL_BIN_DIR", str(tmp_path))
+    vibe = next(a for a in load_agents() if a.name == "vibe")
+    [found] = resolve_command(vibe)
+    assert os.path.normcase(found) == os.path.normcase(str(program))

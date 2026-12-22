@@ -183,6 +183,22 @@ def test_permission_waits_for_the_answer(rig):
     assert "chose: reject" in rig.text()
 
 
+def test_a_question_without_a_title_takes_its_tool_calls(rig):
+    """Mistral Vibe names the tool in the call only."""
+    options = [PermissionOption(option_id="allow", name="Allow", kind="allow_once")]
+    rig.session.prompt("edit")
+    first = rig.wait_for(PermissionAsk)
+    asked = asyncio.run_coroutine_threadsafe(
+        rig.session._permission(ToolCallUpdate(tool_call_id="call-1"), options), rig.session._loop
+    )
+    second = rig.wait_for(PermissionAsk, 2)
+    assert second.title == "Edit a.txt"
+    rig.session.answer(second.id, "allow")
+    asked.result(5)
+    rig.session.answer(first.id, "reject")
+    rig.wait_for(TurnEnded)
+
+
 def test_auto_answers_allow_once_and_still_reports(rig_auto):
     rig_auto.session.prompt("edit")
     ask = rig_auto.wait_for(PermissionAsk)

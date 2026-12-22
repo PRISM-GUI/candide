@@ -48,7 +48,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Trends.** Every build and test run is kept with its date and commit. "Build > Trends" plots
   them: warnings, compile time per file, time per test, tests that got slower or fail now and then.
 - **A Python console** (IPython) in the bottom panel.
-- **Agents.** Claude Code and opencode side by side in the Agents panel. Each session gets Candide's
+- **Agents.** Claude Code, opencode and Mistral Vibe side by side in the Agents panel. Each session gets Candide's
   tools over MCP and a preamble saying what to use them for, and works in this folder or in its
   own git worktree.
 
@@ -60,7 +60,7 @@ environment does not have it.
 
 ## Agents
 
-The Agents panel runs Claude Code and opencode side by side. Each session is a separate agent
+The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each session is a separate agent
 process.
 
 Candide gives each session its own tools over MCP: build, test, the symbol graph, diagrams, git,
@@ -103,6 +103,10 @@ Sessions need a trusted folder.
 to Claude Code: run `claude` once in a terminal and log in.
 
 **opencode.** Install opencode, then run `opencode auth login`.
+
+**Mistral Vibe.** Install it with `uv tool install --python 3.13 mistral-vibe`, then run `vibe --setup`
+once. Vibe starts in its own Accept Edits mode: it edits files without asking. The Mode menu under the
+prompt changes that.
 
 ## Settings and keys
 

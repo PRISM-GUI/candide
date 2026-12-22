@@ -679,7 +679,8 @@ class AgentSession:
             )
         ask_id = self._asks + 1
         self._asks = ask_id
-        title = getattr(tool_call, "title", None) or "permission request"
+        announced = self._tool_calls.get(tool_call.tool_call_id, {})
+        title = tool_call.title or announced.get("title") or "permission request"
         offered = tuple(
             (option.option_id, option.name, option.kind) for option in options
         )
