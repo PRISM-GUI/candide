@@ -20,10 +20,8 @@ jobs:
           - { os: ubuntu-24.04, python: '3.12' }
           - { os: ubuntu-24.04, python: '3.14' }
           - { os: macos-latest, python: '3.13' }
-          # Windows runs but does not fail the workflow yet: many tests assume a Unix shell or paths.
-          - { os: windows-latest, python: '3.13', may_fail: true }
+          - { os: windows-latest, python: '3.13' }
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.may_fail || false }}
     timeout-minutes: 45
     env:
       SDL_VIDEODRIVER: offscreen
