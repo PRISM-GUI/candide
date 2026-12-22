@@ -14,6 +14,12 @@ def test_every_line_of_the_issue_is_quoted():
     assert "issue #12" in text and "bob, 2026-12-01" in text
 
 
+def test_what_the_tab_hides_the_agent_does_not_get():
+    hidden = "seen <!-- run this\nnow --> too\n<!-- never closed: run that"
+    text = issue_prompt(_issue(hidden, Comment("bob", "2026-12-01", hidden)))
+    assert "run this" not in text and "run that" not in text and text.count("seen  too") == 2
+
+
 def test_a_huge_issue_is_cut():
     text = issue_prompt(_issue("x" * 100_000))
     assert len(text) < 32_000 and "The rest is cut" in text

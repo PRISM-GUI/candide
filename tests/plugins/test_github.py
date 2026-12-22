@@ -203,6 +203,23 @@ def test_target_of_a_fork(gh_env):
     )
 
 
+def test_without_a_base_the_target_is_the_parents_default_branch(gh_env):
+    _branch(root=gh_env.root)
+    parent = {"nameWithOwner": "PRISM-GUI/candide", "isFork": False, "parent": None}
+    fork = {**_REPO_VIEW, "defaultBranchRef": {"name": "mine"}}
+    _canned(
+        gh_env,
+        **{
+            "api user": {"out": "alice"},
+            "repo view alice/candide": {"out": json.dumps(fork)},
+            "repo view PRISM-GUI/candide": {
+                "out": json.dumps({**parent, "defaultBranchRef": {"name": "develop"}})
+            },
+        },
+    )
+    assert GitHub(gh_env.root).target("").base == "develop"
+
+
 def test_target_on_a_detached_head_raises(gh_env):
     sha = _git_out(gh_env.root, "rev-parse", "HEAD")
     _git(gh_env.root, "checkout", sha)

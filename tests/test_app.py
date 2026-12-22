@@ -7,6 +7,7 @@ import threading
 import warnings
 from dataclasses import replace
 
+import prism
 import pydantic
 import pydantic.json_schema
 import pytest
@@ -159,6 +160,16 @@ def test_a_folder_chosen_in_the_start_window_is_opened_by_this_process(monkeypat
 
     runs, execs = _run_main(monkeypatch, [], on_run=lambda start: setattr(start, "chosen", tmp_path))
     assert execs == [candide_command(tmp_path)]
+
+
+def test_a_window_that_reopens_is_replaced_by_a_new_one_on_the_same_file(monkeypatch, tmp_path):
+    from candide.ui.new_project import candide_command
+
+    path = tmp_path / "a.py"
+    path.write_text("x = 1\n")
+    monkeypatch.setattr(prism, "quit", lambda: None)
+    runs, execs = _run_main(monkeypatch, [str(path)], on_run=lambda window: window.reopen())
+    assert runs[0].reopening and execs == [candide_command(path.resolve())]
 
 
 def test_a_folder_argument_with_a_trailing_slash_opens_that_folder(monkeypatch, tmp_path):

@@ -4,7 +4,7 @@ from candide.ui.github_window import is_github_key, is_mine, thread_key, thread_
 
 def test_a_thread_shows_its_text_checks_and_comments():
     thread = Thread(
-        "pr", 3, "Fix it", "bob", "OPEN", "<!-- say\nwhy -->It fails", "u", ("bug",),
+        "pr", 3, "Fix it", "bob", "OPEN", "<!-- say\nwhy -->It fails<!-- say more", "u", ("bug",),
         (Comment("eve", "2026-12-01", "same"),), (("lint", "passing"), ("build", "failing"), ("docs", "passing")),
     )
     text = thread_markdown(thread)

@@ -67,8 +67,7 @@ Done 2026-12-22: clone from the start window, the GitHub panel with issue and pu
 an agent to a pull request (`docs/superpowers/specs/2026-12-22-github-design.md`).
 
 Left, in order: reviewing a pull request in the review tabs, failed CI in the Problems panel, `#123` in the
-agent prompt, releases. Smaller: the panel appears only after reopening a folder just trusted; "Into branch"
-always starts as main.
+agent prompt, releases.
 
 ## Settings and key bindings
 

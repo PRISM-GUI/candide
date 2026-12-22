@@ -32,6 +32,10 @@ class Output:
         self._observers: list[Callable[[OutputEvent], None]] = []
         self._channels: dict[int, str] = {}  # run -> channel, until it finishes
 
+    @property
+    def running(self) -> bool:
+        return bool(self._channels)
+
     def start(self, title: str, channel: str = "build", cwd: pathlib.Path | None = None) -> int:
         run = next(self._ids)
         self._channels[run] = channel

@@ -49,6 +49,7 @@ NEW_SESSION = "New session"
 NO_SESSION = "No agent session: press + to start one"
 _DIFF_LINK = "diff:"
 _ASK_BUTTONS = 4
+_FILES_SHOWN = 20
 # simplify: four answer buttons; ACP agents offer two to four options today. More are cut
 # (and logged): add a "More…" button that cycles when an agent sends more.
 # What the ⋯ menu runs on the Sessions object, by item; Close and Review are the panel's own.
@@ -70,6 +71,12 @@ def past_label(past: Past) -> str:
 
 def _nothing() -> None:
     pass
+
+
+def published_text(files: list[str]) -> str:
+    more = f"\n… and {len(files) - _FILES_SHOWN} more: see Review" if len(files) > _FILES_SHOWN else ""
+    listed = ", ".join(files[:_FILES_SHOWN])
+    return f"Publishes {len(files)} file{'s' if len(files) != 1 else ''}: {listed}{more}"
 
 
 def merge_message(message: str, reviewing: bool) -> str:
@@ -752,11 +759,27 @@ class AgentsSide:
         if view.busy:
             self.w.status.value = "The agent is still working"
             return
+        root = self.w.core.workspace.root
+        self._submit(worktree.changed_files, root, wt, then=lambda files: self._pull_request_of(view, wt, files))
+
+    def _pull_request_of(self, view: SessionView, wt, files: list[str]) -> None:
+        """The form shows what gets published: the agent may have left files nobody asked for."""
+        if not files:
+            self.w.status.value = "The agent changed nothing"
+            return
+        root = self.w.core.workspace.root
+
+        def commit(title: str) -> tuple[bool, str]:
+            if view.busy or worktree.changed_files(root, wt) != files:
+                return False, "The files changed since the form was opened: open it again"
+            return worktree.commit_all(wt, title)
+
         self.w._git.new_pull_request(
             GitHub(wt.path),
             title=view.issue.title if view.issue else "",
             body=f"Closes #{view.issue.number}" if view.issue else "",
-            before=functools.partial(worktree.commit_all, wt),
+            before=commit,
+            files=published_text(files),
         )
 
     def ask_discard(self, session_id: int) -> None:

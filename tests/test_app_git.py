@@ -238,6 +238,40 @@ def test_trusting_the_folder_turns_git_on_and_is_remembered(repo):
     assert Trust().trusts(repo)
 
 
+def test_trusting_opens_the_folder_again_when_nothing_would_be_lost(repo):
+    window = build_window(open_workspace(repo))
+    window.may_reopen = True
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.trust_popup.open, 5)
+            window.trust_yes.value += 1
+            with pytest.raises(RuntimeError, match="app quit"):
+                app.wait_until(lambda: False, 5)
+    finally:
+        window.close()
+    assert window.reopening and Trust().trusts(repo)
+
+
+@pytest.mark.parametrize("busy", ["edits", "program"])
+def test_trusting_keeps_the_window_that_has_edits_or_a_running_program(repo, busy):
+    window = build_window(open_workspace(repo), repo / "a.py")
+    window.may_reopen = True
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.trust_popup.open, 5)
+            if busy == "edits":
+                window._documents["a.py"].set_text("y = 1\n")
+                app.wait_until(lambda: window.modified, 5)
+            else:
+                window.core.output.start("sleep", "run")
+            window.trust_yes.value += 1
+            app.wait_until(lambda: "Open this folder again" in window.status.value, 5)
+            app.wait_until(lambda: window.git_branch.value == "main", 5)
+            assert not window.reopening
+    finally:
+        window.close()
+
+
 def test_not_now_keeps_git_off_and_the_changes_row_asks_again(repo):
     window = build_window(open_workspace(repo))
     try:

@@ -114,7 +114,7 @@ Candide uses GitHub's own [`gh`](https://cli.github.com) program: install it and
 once. Candide never sees your password or token.
 
 **Start window.** "Clone from GitHub…" lists the repositories you can work on, last pushed first. Type to
-search them, or type `owner/name` or any git address. The clone opens when it is done.
+search them, or type `owner/name` or any git address. The clone opens when it is done, and Candide asks whether you trust it, even inside a folder you trust.
 
 **GitHub panel**, in a trusted folder that has a GitHub remote: the open issues or pull requests. Double-click
 one to read it with its comments, write a comment, or check a pull request out.
@@ -122,7 +122,7 @@ one to read it with its comments, write a comment, or check a pull request out.
 **From an issue to a pull request.** "Give to an agent…" on an issue starts an agent in its own worktree with
 the issue as its prompt. Anyone can write an issue, so its text is given as a quote and auto-approve starts
 off: look at what the agent asks to run. When you like the result, "Pull request…" in the session's ⋯ menu
-commits, pushes and opens a pull request that closes the issue.
+lists the files, then commits, pushes and opens a pull request that closes the issue.
 
 ## Settings and keys
 

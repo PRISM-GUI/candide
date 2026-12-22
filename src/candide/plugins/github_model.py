@@ -1,6 +1,7 @@
 """Pure parsing of gh's machine-readable output: pull requests, repositories and remotes."""
 
 import json
+import re
 from dataclasses import dataclass
 
 _FAILING = {
@@ -29,6 +30,7 @@ class Repository:
     name_with_owner: str  # "alice/candide"
     is_fork: bool
     parent: str  # "PRISM-GUI/candide", "" when not a fork
+    default_branch: str = "main"
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,16 @@ class RemoteRepository:
     name: str  # "alice/candide"
     description: str
     private: bool
+
+
+# What issue templates tell the writer only. One never closed hides the rest, as on GitHub.
+_HIDDEN = re.compile(r"<!--.*?(-->|\Z)", re.DOTALL)
+
+
+def visible(body: str) -> str:
+    """The text of an issue or a comment without its hidden parts: what the user reads is what an
+    agent gets."""
+    return _HIDDEN.sub("", body).strip()
 
 
 def _login(user: dict | None) -> str:
@@ -186,7 +198,7 @@ def pr_label(pr: PullRequest) -> str:
 
 
 def parse_repository(text: str) -> Repository:
-    """The JSON of `gh repo view <owner/name> --json nameWithOwner,isFork,parent`."""
+    """The JSON of `gh repo view <owner/name> --json nameWithOwner,isFork,parent,defaultBranchRef`."""
     data = json.loads(text)
     parent = data.get("parent")
     parent_name = f"{parent['owner']['login']}/{parent['name']}" if parent else ""
@@ -194,6 +206,7 @@ def parse_repository(text: str) -> Repository:
         name_with_owner=data["nameWithOwner"],
         is_fork=data["isFork"],
         parent=parent_name,
+        default_branch=(data.get("defaultBranchRef") or {}).get("name") or "main",
     )
 
 

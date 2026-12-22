@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import concurrent.futures
 import functools
-import re
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,13 +13,12 @@ from dataclasses import dataclass
 import prism
 
 from candide.plugins.github import GitHub
-from candide.plugins.github_model import Issue, PullRequest, Thread, issue_label, pr_label
+from candide.plugins.github_model import Issue, PullRequest, Thread, issue_label, pr_label, visible
 from candide.ui.new_project import _field
 
 ISSUES, PULLS = "Issues", "Pull requests"
 _KIND = {ISSUES: "issue", PULLS: "pr"}
 _PREFIX = "github:"
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)  # what issue templates tell the writer only
 _MARK = {"passing": "✓", "failing": "✗", "pending": "…"}
 
 
@@ -44,15 +42,11 @@ def thread_markdown(thread: Thread) -> str:
     parts = [
         f"# {thread.title}",
         " · ".join(about),
-        _shown(thread.body) or "*No description.*",
+        visible(thread.body) or "*No description.*",
         *(["**Checks**\n\n" + "\n".join(checks)] if checks else []),
-        *(f"---\n\n**{c.author}**, {c.when}\n\n{_shown(c.body)}" for c in thread.comments),
+        *(f"---\n\n**{c.author}**, {c.when}\n\n{visible(c.body)}" for c in thread.comments),
     ]
     return "\n\n".join(parts)
-
-
-def _shown(body: str) -> str:
-    return _COMMENT.sub("", body).strip()
 
 
 def is_mine(entry: Issue | PullRequest, login: str) -> bool:

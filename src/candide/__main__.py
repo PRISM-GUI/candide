@@ -38,6 +38,7 @@ def main(argv=None):
     _remember(workspace)
     core = open_workspace(workspace)
     window = build_window(core, initial)
+    window.may_reopen = True
     failed = False
     try:
         prism.run(window, title=f"Candide - {workspace.name}")
@@ -51,6 +52,8 @@ def main(argv=None):
             if not failed:
                 raise
             _LOGGER.exception("window close failed after the run error")
+    if window.reopening:
+        _replace_process(target)
 
 
 def _start() -> None:
@@ -61,8 +64,12 @@ def _start() -> None:
     finally:
         start.close()
     if start.chosen is not None:
-        command = candide_command(start.chosen)
-        os.execv(command[0], command)
+        _replace_process(start.chosen)
+
+
+def _replace_process(target: pathlib.Path) -> None:
+    command = candide_command(target)
+    os.execv(command[0], command)
 
 
 def _remember(workspace: pathlib.Path) -> None:

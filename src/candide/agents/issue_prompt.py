@@ -3,7 +3,7 @@ of theirs is quoted, so no text in it can pass for the user's own words."""
 
 from __future__ import annotations
 
-from candide.plugins.github_model import Thread
+from candide.plugins.github_model import Thread, visible
 
 _MAX_CHARACTERS = 30_000
 
@@ -13,9 +13,9 @@ def _quoted(text: str) -> str:
 
 
 def issue_prompt(issue: Thread) -> str:
-    parts = [issue.title, "", issue.body]
+    parts = [issue.title, "", visible(issue.body)]
     for comment in issue.comments:
-        parts += ["", f"{comment.author}, {comment.when}:", comment.body]
+        parts += ["", f"{comment.author}, {comment.when}:", visible(comment.body)]
     text = "\n".join(parts)
     cut = "\n\n(The rest is cut: read it on the issue's page.)" if len(text) > _MAX_CHARACTERS else ""
     return (

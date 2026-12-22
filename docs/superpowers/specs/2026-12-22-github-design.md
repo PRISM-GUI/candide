@@ -17,6 +17,10 @@ signed in there, and Candide never sees a password or a token.
 ## Rules
 - Anyone can write an issue. Its text is quoted line by line in the prompt and announced as someone else's
   words, and auto-approve starts off.
+- The agent gets the text the tab shows: hidden HTML comments are left out of both.
+- A clone needs its own answer to the trust question, even inside a trusted folder.
+- The pull request form lists the files it publishes; if they changed since, it must be opened again.
+- Trusting a folder opens it again when that loses nothing: agents and plugins start with the folder.
 - Links in an issue open in the browser only when they are http(s). Images show their alt text: nothing is
   fetched.
 - Nothing is written to GitHub without a click on Comment, Create or New issue.

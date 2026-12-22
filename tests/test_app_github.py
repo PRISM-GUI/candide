@@ -48,7 +48,7 @@ class FakeGitHub:
         return self.failing is None, "said no" if self.failing else "https://github.com/a/b/10"
 
     def target(self, _hub, base):
-        return PrTarget("origin", "a/b", "me:branch", base, "")
+        return PrTarget("origin", "a/b", "me:branch", base or "develop", "")
 
     def create(self, hub, target, title, body, draft):
         log = subprocess.run(["git", "log", "-1", "--format=%s"], cwd=hub.root, capture_output=True, text=True)
@@ -188,8 +188,16 @@ def test_from_an_issue_to_a_pull_request(window, github, folder):
         path = window.core.agents.get(view.id).worktree.path
         (path / "fix.txt").write_text("fixed\n")
         _on_logic_thread(window, app, lambda: window._agents._more_chosen("Pull request…"))
-        app.wait_until(lambda: "a/b:main" in window.pr_target.value, 10)
+        app.wait_until(lambda: window.pr_base.value == "develop" and "a/b:develop" in window.pr_target.value, 10)
         assert (window.pr_title.value, window.pr_body.value) == ("It breaks", "Closes #7")
+        assert window.pr_files.value == "Publishes 1 file: fix.txt"
+        (path / "secret.env").write_text("late\n")  # after the user looked
+        window.pr_create.value += 1
+        app.wait_until(lambda: "changed since" in window.status.value, 10)
+        assert github.sent == []
+        (path / "secret.env").unlink()
+        _on_logic_thread(window, app, lambda: window._agents._more_chosen("Pull request…"))
+        app.wait_until(lambda: window.pr_base.value == "develop", 10)
         window.pr_create.value += 1
         app.wait_until(lambda: github.sent, 10)
         assert github.sent == [(path, "It breaks", "It breaks", "Closes #7")]

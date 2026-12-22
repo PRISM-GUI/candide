@@ -285,6 +285,8 @@ class _Window(prism.Model):
         self._modified: set[str] = set()
         self._documents: dict[str, object] = {}
         self._open_paths: set[str] = set()
+        self.may_reopen = False  # whether whoever runs this window opens it again when `reopening`
+        self.reopening = False
         self._library: set[str] = set()  # absolute paths of files outside the workspace, read-only
         self._recent: list[str] = []
         # What each quick-open row does when chosen: open a file, run a command, go to a match.
@@ -2155,6 +2157,17 @@ class _Window(prism.Model):
         self._refresh_quick_open()
         self.quick_open.open = True
 
+    def reopen(self) -> bool:
+        """Closes the window to open the folder again: agents, plugins and GitHub start with the
+        folder. False, and nothing happens, when that would lose edits or end a program."""
+        debugging = self.core.debugger.state.status not in ("idle", "ended")
+        busy = self._modified or self.core.output.running or debugging or self._kernel is not None
+        if busy or not self.may_reopen:
+            return False
+        self.reopening = True
+        prism.quit()
+        return True
+
     def _output_arrived(self, event) -> None:
         if event.channel == RUN_CHANNEL and event.kind == "start":
             self._run_cwd = event.cwd
@@ -2952,7 +2965,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         git_more = prism.menu(MORE, ["Stage all", "Unstage all", "New pull request…"])
         pr_popup = prism.popup(modal=True)
         pr_target = prism.label("")
-        pr_base = prism.text_field("main", placeholder="main")
+        pr_files = prism.label("")
+        pr_files_show = prism.field(False)
+        pr_base = prism.text_field("", placeholder="Default branch")
         pr_title = prism.text_field("", placeholder="Title")
         pr_body = prism.text_area("", rows=6, placeholder="Description")
         pr_draft = prism.checkbox(False, "Draft")

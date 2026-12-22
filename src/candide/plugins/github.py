@@ -11,6 +11,7 @@ from candide.plugins.github_model import (
     PrTarget,
     PullRequest,
     RemoteRepository,
+    Repository,
     Thread,
     own_remote,
     parse_issues,
@@ -32,7 +33,7 @@ _VIEW_FIELDS = {"issue": _THREAD_FIELDS, "pr": f"{_THREAD_FIELDS},statusCheckRol
 _REPOSITORIES = (
     "user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member"
 )
-_REPO_FIELDS = "nameWithOwner,isFork,parent"
+_REPO_FIELDS = "nameWithOwner,isFork,parent,defaultBranchRef"
 _NO_GH = "gh is not installed: see https://cli.github.com"
 
 
@@ -123,6 +124,7 @@ class GitHub:
         return pr_link(self._remotes(), number)
 
     def target(self, base: str) -> PrTarget:
+        """Where a pull request opens; an empty `base` is that repository's default branch."""
         code, out, err = self._run(
             ["gh", "api", "user", "--jq", ".login"], _NETWORK_SECONDS
         )
@@ -136,15 +138,15 @@ class GitHub:
             raise RuntimeError("no GitHub remote of yours")
         owner, name = remote_owner(remotes[remote])
 
-        code, out, err = self._run(
-            ["gh", "repo", "view", f"{owner}/{name}", "--json", _REPO_FIELDS],
-            _NETWORK_SECONDS,
-        )
-        if code != 0:
-            raise RuntimeError(err.strip() or f"could not view {owner}/{name}")
-        repository = parse_repository(out)
+        repository = self._repository(f"{owner}/{name}")
+        branch = self._branch()
+        if not base:
+            opens_in = self._repository(repository.parent) if repository.is_fork else repository
+            base = opens_in.default_branch
+        return pr_target(remote, repository, branch, base)
 
-        return pr_target(remote, repository, self._branch(), base)
+    def _repository(self, name: str) -> Repository:
+        return parse_repository(self._read("repo", "view", name, "--json", _REPO_FIELDS))
 
     def create(
         self, target: PrTarget, title: str, body: str, draft: bool

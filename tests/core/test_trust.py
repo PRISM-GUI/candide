@@ -30,3 +30,14 @@ def test_an_unreadable_settings_file_trusts_nothing(tmp_path):
 def test_the_settings_live_outside_any_project(tmp_path, monkeypatch):
     monkeypatch.setenv("CANDIDE_CONFIG_DIR", str(tmp_path / "mine"))
     assert user_settings() == tmp_path / "mine"
+
+
+def test_a_folder_to_ask_about_is_not_trusted_with_the_one_holding_it(tmp_path):
+    trust = Trust(tmp_path / "settings" / "trusted.json")
+    clone = tmp_path / "work" / "clone"
+    trust.trust(tmp_path / "work")
+    trust.ask_about(clone)
+    assert not trust.trusts(clone) and not trust.trusts(clone / "sub")
+    assert trust.trusts(tmp_path / "work" / "mine")
+    trust.trust(clone)
+    assert trust.trusts(clone / "sub")

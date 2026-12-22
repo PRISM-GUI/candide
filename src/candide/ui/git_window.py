@@ -219,6 +219,7 @@ class GitSide:
         vb.vstack(
             lambda: (
                 vb.widget(w.pr_target),
+                vb.visible_if(w.pr_files_show, lambda: vb.widget(w.pr_files)),
                 vb.form(
                     lambda: (
                         vb.form_row("Title", w.pr_title),
@@ -247,7 +248,10 @@ class GitSide:
         if self.git is None:
             self.w.status.value = "git is not installed"
             return
-        self.start()
+        if not self.w.reopen():
+            self.start()
+            if self.w.may_reopen:
+                self.w.status.value = "Open this folder again to get agents and GitHub"
 
     def stop(self) -> None:
         self._stopped.set()
@@ -476,10 +480,13 @@ class GitSide:
         title: str | None = None,
         body: str | None = None,
         before: Callable[[str], tuple[bool, str]] | None = None,
+        files: str = "",
     ) -> None:
         """The form, for the branch checked out in `github`'s folder. `before(title)` runs first
-        when it is sent (None: nothing); a None title or body leaves what the form had."""
+        when it is sent (None: nothing); a None title or body leaves what the form had. `files` tells what it publishes."""
+        self.w.pr_files.value, self.w.pr_files_show.value = files, bool(files)
         self._pr_github, self._pr_before = github, before
+        self.w.pr_base.value = ""  # the default branch, once it is known
         if title is not None:
             self.w.pr_title.value = title
         if body is not None:
@@ -501,14 +508,16 @@ class GitSide:
             self.w.pr_target.value = found
             return
         self._target = found
+        if not self._base():
+            self.w.pr_base.value = found.base
         self._show_target_text()
 
     def _base(self) -> str:
-        return self.w.pr_base.value.strip() or "main"
+        return self.w.pr_base.value.strip()
 
     def _show_target_text(self) -> None:
         if self._target is not None:
-            self.w.pr_target.value = target_text(self._target, self._base())
+            self.w.pr_target.value = target_text(self._target, self._base() or self._target.base)
 
     def _create_pull_request(self) -> None:
         w = self.w
@@ -518,10 +527,9 @@ class GitSide:
         elif not title:
             w.status.value = "Write a title first"
         else:
+            base = self._base() or self._target.base
             target = dataclasses.replace(
-                self._target,
-                base=self._base(),
-                summary=target_text(self._target, self._base()),
+                self._target, base=base, summary=target_text(self._target, base)
             )
             w.pr_popup.open = False
             self._act(

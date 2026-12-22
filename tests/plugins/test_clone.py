@@ -11,6 +11,7 @@ import pytest
 
 from conftest import write_program
 
+from candide.core.trust import Trust
 from candide.plugins import clone as clone_module
 from candide.plugins.clone import Clone, CloneError, clone_command, folder_name, is_address
 
@@ -46,8 +47,9 @@ def test_addresses():
 
 def test_the_folder_is_named_as_git_does():
     assert folder_name("alice/tool") == "tool"
+    assert folder_name("alice/.github") == ".github"
     assert folder_name("git@github.com:a/b.git") == "b"
-    for bad in ("https://example.org/..", "https://example.org/-x", "a/.."):
+    for bad in ("https://example.org/..", "https://example.org/-x", "a/..", "a/.git", "https://h/x/.git.git", "https://h/.GIT", "https://h/x/.git."):
         with pytest.raises(CloneError):
             folder_name(bad)
 
@@ -63,6 +65,12 @@ def test_github_goes_through_gh_and_others_through_git(monkeypatch):
 def test_a_repository_is_cloned(remote, tmp_path):
     folder = Clone("alice/tool", tmp_path).run()
     assert folder == tmp_path / "tool" and (folder / ".git").is_dir()
+
+
+def test_a_clone_inside_a_trusted_folder_is_not_trusted(remote, tmp_path):
+    Trust().trust(tmp_path)
+    folder = Clone("alice/tool", tmp_path).run()
+    assert not Trust().trusts(folder) and Trust().trusts(tmp_path / "other")
 
 
 def test_a_folder_that_is_there_is_left_alone(remote, tmp_path):

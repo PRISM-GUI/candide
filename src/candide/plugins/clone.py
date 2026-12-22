@@ -11,6 +11,7 @@ import threading
 
 from candide.core.new_project import clone_url
 from candide.core.process_group import OWN_GROUP, own_group, signal_group
+from candide.core.trust import Trust
 from candide.plugins.github import _environment
 from candide.plugins.github_model import remote_owner
 
@@ -32,7 +33,9 @@ def is_address(text: str) -> bool:
 def folder_name(address: str) -> str:
     """The folder a clone of `address` makes, as git names it."""
     name = re.split(r"[/:]", address.rstrip("/"))[-1].removesuffix(".git")
-    if not _FOLDER.fullmatch(name) or name in (".", ".."):
+    # A folder named .git (some systems ignore its case and a last dot) would become the repository
+    # of the folder around it, with settings of the cloned one's choice.
+    if not _FOLDER.fullmatch(name) or name.rstrip(".").lower() in ("", ".git"):
         raise CloneError(f"{address} does not name a repository")
     return name
 
@@ -60,6 +63,7 @@ class Clone:
         if self.folder.exists():
             raise CloneError(f"{self.folder} is already there")
         try:
+            Trust().ask_about(self.folder)  # even inside a trusted folder: it comes from elsewhere
             self._start()
             _, err = self._process.communicate()
         except FileNotFoundError as error:
