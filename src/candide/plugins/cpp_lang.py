@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from candide.core.core import Core
-from candide.core.languages import Server
 from candide.core.workspace import BuildFolder
 from candide.plugins.lsp_language import LspLanguage, Spec
 

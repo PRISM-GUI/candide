@@ -1012,3 +1012,28 @@ def test_module_reads_run_on_their_own_thread_not_the_symbol_pool(project):
     finally:
         gate.set()
         panel.close()
+
+
+def test_a_failed_module_read_is_said_when_the_window_gets_to_it(project):
+    env = make(project)
+    fake = FakeModules({})
+
+    def broken(_folder):
+        raise ValueError("boom")
+
+    fake.view = broken
+    env.core.module_map = fake
+    queue = []
+    env.core.set_poster(queue.append)
+
+    def said():
+        while queue:
+            queue.pop(0)()
+        return env.said[-1]
+
+    env.panel.show_modules()
+    assert said() == "Module map: could not read the map (boom)"
+    env.said.append("")
+    for callback in list(fake.observers):
+        callback()
+    assert said() == "Module map: could not read the map (boom)"

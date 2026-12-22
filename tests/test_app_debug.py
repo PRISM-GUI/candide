@@ -291,11 +291,11 @@ def test_a_missing_python_debugger_is_offered_for_install_then_the_file_is_debug
         with prism.headless(window, timeout=20) as app:
             window._debug.debug_file()
             app.wait_until(lambda: window.quick_open.open, 10)
-            assert window._choices is not None
-            assert [label for label, _action in window._choices] == ["debugpy (not installed: install)"]
+            assert window._quick.choices is not None
+            assert [label for label, _action in window._quick.choices] == ["debugpy (not installed: install)"]
 
             window.quick_query.value = ""
-            window.accept_quick_open()
+            window._quick.accept()
 
             app.wait_until(lambda: installed == ["debugpy"], 10)
             app.wait_until(lambda: window.core.debugger.state.status != "idle", 10)
@@ -310,13 +310,13 @@ def test_a_missing_system_debugger_says_how_to_get_it(tmp_path, monkeypatch):
     try:
         with prism.headless(window, timeout=10) as app:
             window._debug._offer_install(core.languages.get("cpp"), lambda: None)
-            app.wait_until(lambda: window._choices is not None, 5)
-            assert [label for label, _action in window._choices] == [
+            app.wait_until(lambda: window._quick.choices is not None, 5)
+            assert [label for label, _action in window._quick.choices] == [
                 "lldb-dap (not installed)",
                 "gdb (not installed)",
             ]
 
-            window._choices[0][1]()
+            window._quick.choices[0][1]()
 
             assert window.status.value == "lldb-dap is a system tool: install it with your package manager"
     finally:
@@ -341,7 +341,7 @@ def test_the_install_pick_list_is_probed_off_the_logic_thread(tmp_path, monkeypa
             app.wait_until(lambda: logic, 5)
 
             window._post(lambda: window._debug._offer_install(core.languages.get("cpp"), lambda: None))
-            app.wait_until(lambda: window._choices is not None, 5)
+            app.wait_until(lambda: window._quick.choices is not None, 5)
 
             assert probed and probed[0] != logic[0]
     finally:
@@ -361,7 +361,7 @@ def test_the_install_offer_does_not_depend_on_the_wording_of_the_refusal(long_pr
             window._debug.debug_file()
 
             app.wait_until(lambda: window.quick_open.open, 10)
-            assert [label for label, _action in window._choices] == ["debugpy (not installed: install)"]
+            assert [label for label, _action in window._quick.choices] == ["debugpy (not installed: install)"]
     finally:
         window.close()
 

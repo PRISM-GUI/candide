@@ -5,6 +5,11 @@ import prism
 LIMIT = 50
 
 
+def displayable(text: str) -> str:
+    """A file name from os.walk may hold lone surrogates (a non-UTF-8 name): show them as U+FFFD."""
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
 def _name(path: str) -> str:
     return path.rpartition("/")[2]
 

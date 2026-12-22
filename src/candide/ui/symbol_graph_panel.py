@@ -7,7 +7,7 @@ they arrive."""
 from __future__ import annotations
 
 import concurrent.futures
-import pathlib
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -502,7 +502,7 @@ class SymbolGraphPanel:
         try:
             view = self._module_map.view(folder)
         except Exception as error:
-            self._core.post(lambda: self._modules_failed(epoch, folder, error))
+            self._core.post(functools.partial(self._modules_failed, epoch, folder, error))
             return
         self._core.post(lambda: self._modules_read(epoch, folder, view))
 
@@ -552,7 +552,7 @@ class SymbolGraphPanel:
         try:
             view = self._module_map.view(folder)
         except Exception as error:
-            self._core.post(lambda: self._modules_failed(epoch, folder, error))
+            self._core.post(functools.partial(self._modules_failed, epoch, folder, error))
             return
         self._core.post(lambda: self._modules_redrawn(epoch, folder, view))
 

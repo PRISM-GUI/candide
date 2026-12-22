@@ -32,6 +32,7 @@ from candide.ui.console_log import ConsoleLog
 from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
 from candide.ui.editor_lsp import (
     EditorLsp,
+    answer_of,
     byte_position,
     is_outside,
     line_of,
@@ -79,11 +80,12 @@ from candide.ui.meson_panel import (
     target_menu,
 )
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
-from candide.ui.palette import PROMPT, command_query, label, runnable, summary
+from candide.ui.palette import PROMPT, summary
 from candide.ui.problems import ProblemsTree, count_text
-from candide.ui.quick_open import moved, rank
+from candide.ui.quick_open import displayable
+from candide.ui.quick_open_window import QuickOpenSide
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
-from candide.ui.search import PREFIX, Hit, find, hit_label, text_query, workspace_texts
+from candide.ui.search import PREFIX, Hit, hit_label
 from candide.ui.symbol_graph_panel import (
     MoreSource,
     SymbolGraphPanel,
@@ -92,10 +94,6 @@ from candide.ui.symbol_graph_panel import (
 from candide.ui.symbols import (
     FILE_PREFIX,
     WORKSPACE_PREFIX,
-    file_query,
-    matching,
-    symbol_label,
-    workspace_query,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -311,12 +309,6 @@ class _Window(prism.Model):
         self._library: set[str] = set()  # absolute paths of files outside the workspace, read-only
         self._recent_files = RecentFiles(core.workspace.root, core.persist_dir)
         self._problem_files: set[int] = set()  # the rows already unfolded once
-        # What each quick-open row does when chosen: open a file, run a command, go to a match.
-        self._quick_actions: list = []
-        self._search: concurrent.futures.Future | None = None
-        self._searcher = concurrent.futures.ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="candide-search"
-        )
         # simplify: one command at a time; a second waits for the first. Cancel or run
         # side by side once a command takes long enough for that to matter.
         # Builds and tests: their own workers, so a second Build runs (and cancels the first,
@@ -335,11 +327,11 @@ class _Window(prism.Model):
         self._installing: set[str] = set()
         self._reloading: str | None = None
         self._closed = False
-        self._moving = False
         self._calls: queue.SimpleQueue = queue.SimpleQueue()
         self._logic_thread: int | None = None  # known once a posted call has run on it
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
         self._jumps = navigation.History()
+        self._quick = QuickOpenSide(self)
         core.set_poster(self._post)
         core.on_ui_thread = lambda: threading.get_ident() == self._logic_thread
         self._register_commands()
@@ -388,8 +380,6 @@ class _Window(prism.Model):
         self._console_log = self._console_log_for(self.console_lines, self._kernel_bases)
         # The Meson target rows as shown, for their right-click menu (row index -> target).
         self._shown_targets: tuple = ()
-        # Rows the quick-open popup picks from instead of files (a target, a test, a folder).
-        self._choices: list[tuple[str, object]] | None = None
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
         # What F2 renames: where the caret was, and the word there.
@@ -445,8 +435,6 @@ class _Window(prism.Model):
             lambda _clicks: setattr(self.setup_popup, "open", False)
         )
         self.files.observe_activate(self._activated)
-        self.quick_query.observe(lambda _text: self._refresh_quick_open())
-        self.quick_query.on_submit(lambda _text: self.accept_quick_open())
         self.console_input.on_submit(self._console_submit)
         self.rename_name.on_submit(self._rename)
         self._name_kind: str | None = None
@@ -471,8 +459,6 @@ class _Window(prism.Model):
             lambda _clicks: setattr(self.delete_confirm, "open", False)
         )
         self.console_input.on_key(self._console_key)
-        self.quick_query.on_key(self._quick_key)
-        self.quick_results.observe_selected(self._quick_selected)
         self._refresh_status()
         self._git.start()
         self._agents.start()
@@ -521,7 +507,7 @@ class _Window(prism.Model):
         vb.vstack(
             lambda: (
                 vb.menu_bar(lambda: self._build_menu_bar(vb)),
-                vb.popup(self.quick_open, self._build_quick_open),
+                vb.popup(self.quick_open, self._quick.build),
                 vb.popup(self.setup_popup, self._build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
                 vb.popup(self.breakpoint_popup, self._debug.build_breakpoint),
@@ -591,11 +577,11 @@ class _Window(prism.Model):
         elif label == "New Project\u2026":
             self._new_project.show_list()
         elif label == "Go to File\u2026":
-            self._show_quick_open()
+            self._quick.show()
         elif label == "Command Palette\u2026":
-            self._show_quick_open(PROMPT)
+            self._quick.show(PROMPT)
         elif label == "Find in Files\u2026":
-            self._show_quick_open(PREFIX)
+            self._quick.show(PREFIX)
         elif label == "Settings\u2026":
             self._settings.show()
 
@@ -605,7 +591,7 @@ class _Window(prism.Model):
         A command may run on any thread; these hand themselves to the logic thread."""
         posted = {
             "window.save": (self._save, "Saves the shown file."),
-            "window.go_to_file": (self._show_quick_open, "Opens Go to File."),
+            "window.go_to_file": (self._quick.show, "Opens Go to File."),
             "window.settings": (lambda: self._settings.show(), "Opens the settings and the keys."),
             "window.go_to_definition": (
                 self._go_to_definition,
@@ -690,20 +676,6 @@ class _Window(prism.Model):
         run.__doc__ = doc
         return run
 
-    def _build_quick_open(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.widget(self.quick_query),
-                vb.list(self.quick_results, selectable=True),
-            )
-        )
-
-    def _show_quick_open(self, query: str = "") -> None:
-        self._choices = None
-        self.quick_query.value = query
-        self._refresh_quick_open()
-        self.quick_open.open = True
-
     @property
     def _recent(self) -> list[str]:
         return self._recent_files.paths()
@@ -711,44 +683,12 @@ class _Window(prism.Model):
     def _show_recent(self) -> None:
         paths = self._recent[:_START_FILES]
         self._start_paths = paths
-        self.start_files.replace_all([_displayable(path) for path in paths])
+        self.start_files.replace_all([displayable(path) for path in paths])
         self.start_has_files.value = bool(paths)
 
     def _start_file_chosen(self, index: int | None) -> None:
         if index is not None and index < len(self._start_paths):
             self._open(self._start_paths[index])
-
-    def _refresh_quick_open(self) -> None:
-        query = self.quick_query.value
-        if self._choices is not None:
-            actions = dict(self._choices)
-            labels = rank(list(actions), query)
-            self._show_rows(labels, [actions[label] for label in labels])
-        elif (search := command_query(query)) is not None:
-            self._show_commands(search)
-        elif (needle := text_query(query)) is not None:
-            self._search_text(query, needle)
-        elif (needle := file_query(query)) is not None:
-            self._symbols_in_file(query, needle)
-        elif (needle := workspace_query(query)) is not None:
-            self._symbols_in_project(query, needle)
-        else:
-            paths = rank(self.core.workspace.files(), query, self._recent)
-            self._show_rows(
-                paths, [functools.partial(self._open, path) for path in paths]
-            )
-
-    def _show_rows(self, labels: list[str], actions: list) -> None:
-        self._quick_actions = actions
-        self.quick_results.replace_all([_displayable(text) for text in labels])
-
-    def _show_commands(self, search: str) -> None:
-        commands = {info.name: info for info in runnable(self.core.commands.list())}
-        names = rank(list(commands), search, limit=len(commands))
-        self._show_rows(
-            [label(commands[name], self._keys.get(name, "")) for name in names],
-            [self._command_action(name) for name in names],
-        )
 
     def _command_action(self, name: str):
         if name == _CHOOSE_SERVER:
@@ -806,85 +746,15 @@ class _Window(prism.Model):
             lambda _future: self._post(functools.partial(self._installing.discard, server))
         )
 
-    def _search_text(self, query: str, needle: str) -> None:
-        self._show_rows([], [])
-        if self._search is not None:
-            self._search.cancel()  # not started yet: the newer query replaces it
-        texts = workspace_texts(
-            self.core.workspace.root, self.core.workspace.files(), self._open_text
-        )
-        self._search = self._searcher.submit(lambda: find(texts, needle))
-        self._search.add_done_callback(
-            lambda future: self._post(lambda: self._searched(query, future))
-        )
-
-    def _symbols_in_file(self, query: str, needle: str) -> None:
-        if self._path is None:
-            self._show_rows([], [])
-            return
-        self.core.code_model.document_symbols_async(self._path).add_done_callback(
-            lambda future: self._post(
-                lambda: self._symbols_found(
-                    query, matching(_answer(future) or [], needle)
-                )
-            )
-        )
-
-    def _symbols_in_project(self, query: str, needle: str) -> None:
-        if not needle.strip():
-            self._show_rows([], [])
-            return
-        self.core.code_model.workspace_symbols_async(needle.strip()).add_done_callback(
-            lambda future: self._post(
-                lambda: self._symbols_found(query, _answer(future) or [], place=True)
-            )
-        )
-
-    def _symbols_found(self, query: str, symbols: list, place: bool = False) -> None:
-        if self.quick_query.value != query:
-            return  # a newer query asked again
-        here = self._caret_location()
-        self._show_rows(
-            [symbol_label(symbol, place) for symbol in symbols],
-            [
-                functools.partial(self._jump_to, here, symbol.location, "")
-                for symbol in symbols
-            ],
-        )
-
     def _open_text(self, path: str) -> str | None:
         document = self.core.documents.get(path)
         return document.text if document is not None else None
-
-    def _searched(self, query: str, future) -> None:
-        if future.cancelled() or self.quick_query.value != query:
-            return  # a newer query has its own search
-        try:
-            hits = future.result()
-        except Exception as error:
-            _LOGGER.exception("find in files failed")
-            self.status.value = f"Find in files failed: {error}"
-            return
-        self._show_rows(
-            [hit_label(hit) for hit in hits],
-            [functools.partial(self._go_to_hit, hit) for hit in hits],
-        )
 
     def _go_to_hit(self, hit: Hit) -> None:
         self._open(hit.path)
         document = self._documents.get(hit.path)
         if document is not None:
             document.set_caret(hit.line, hit.byte)
-
-    def _quick_selected(self, index) -> None:
-        if not self._moving:
-            self._open_quick(index)
-
-    def _open_quick(self, index) -> None:
-        if index is None or index >= len(self._quick_actions):
-            return
-        self.quick_open.open = False
-        self._quick_actions[index]()
 
     def _run_command(self, name: str, /, *, worker=None, **args):
         self.status.value = f"{name}\u2026"
@@ -913,22 +783,6 @@ class _Window(prism.Model):
         elif name not in _SETS_OWN_STATUS:  # a switch sets its own status on the UI thread
             self.status.value = f"{name}: {summary(result)}"
 
-    def _quick_key(self, key: str) -> bool:
-        row = moved(self.quick_results.selected, key, len(self._quick_actions))
-        if row is not None:
-            # The list reports this selection at once; only a click should open a file.
-            self._moving = True
-            try:
-                self.quick_results.selected = row
-            finally:
-                self._moving = False
-        return True
-
-    def accept_quick_open(self) -> None:
-        """Opens the selected result, or the best one; Enter in the field calls it."""
-        selected = self.quick_results.selected
-        self._open_quick(0 if selected is None else selected)
-
     def _go_chosen(self, label: str) -> None:
         action = {
             "Go to Definition": self._go_to_definition,
@@ -937,10 +791,10 @@ class _Window(prism.Model):
             "Switch Header/Source": self._switch_header_source,
             "Rename Symbol\u2026": self._show_rename,
             "Go to Symbol in File\u2026": functools.partial(
-                self._show_quick_open, FILE_PREFIX
+                self._quick.show, FILE_PREFIX
             ),
             "Go to Symbol in Project\u2026": functools.partial(
-                self._show_quick_open, WORKSPACE_PREFIX
+                self._quick.show, WORKSPACE_PREFIX
             ),
             "Back": self._go_back,
             "Forward": self._go_forward,
@@ -1009,8 +863,8 @@ class _Window(prism.Model):
                         here,
                         navigation.toggle_target(
                             here,
-                            _answer(definitions) or [],
-                            _answer(declarations) or [],
+                            answer_of(definitions) or [],
+                            answer_of(declarations) or [],
                         ),
                         "No definition found",
                     )
@@ -1026,7 +880,7 @@ class _Window(prism.Model):
             lambda future: self._post(
                 lambda: self._jump_to(
                     here,
-                    next(iter(_answer(future) or []), None),
+                    next(iter(answer_of(future) or []), None),
                     "No declaration found",
                 )
             )
@@ -1077,19 +931,16 @@ class _Window(prism.Model):
 
     def _references_found(self, here, future) -> None:
         places = [
-            place for place in _answer(future) or [] if not is_outside(place.path)
+            place for place in answer_of(future) or [] if not is_outside(place.path)
         ]
         if not places:
             self.status.value = "No references found"
             return
         hits = [self._hit_at(place) for place in places]
-        self._choices = [
+        self._quick.choose([
             (hit_label(hit), functools.partial(self._jump_to, here, place, ""))
             for hit, place in zip(hits, places)
-        ]
-        self.quick_query.value = ""
-        self._refresh_quick_open()
-        self.quick_open.open = True
+        ])
 
     def _hit_at(self, place) -> Hit:
         text = self._open_text(place.path)
@@ -1109,7 +960,7 @@ class _Window(prism.Model):
         if here is None:
             return
         self.core.code_model.switch_source_header_async(here.path).add_done_callback(
-            lambda future: self._post(lambda: self._switched(here, _answer(future)))
+            lambda future: self._post(lambda: self._switched(here, answer_of(future)))
         )
 
     def _switched(self, here, path: str | None) -> None:
@@ -1139,7 +990,7 @@ class _Window(prism.Model):
             self._runner.shutdown(wait=True, cancel_futures=True)
             # not waited for: a pip run can take minutes, and closing must not wait for it
             self._installer.shutdown(wait=False, cancel_futures=True)
-            self._searcher.shutdown(wait=True, cancel_futures=True)
+            self._quick.close()
             self._close_console()
             self._trends.stop()
             if self._tests is not None:
@@ -1876,10 +1727,7 @@ class _Window(prism.Model):
 
     def _choose(self, labels: list[str], act) -> None:
         """The quick-open popup, picking among `labels`; the chosen one goes to `act`."""
-        self._choices = [(label, functools.partial(act, label)) for label in labels]
-        self.quick_query.value = ""
-        self._refresh_quick_open()
-        self.quick_open.open = True
+        self._quick.choose([(label, functools.partial(act, label)) for label in labels])
 
     def reopen(self) -> bool:
         """Closes the window to open the folder again: agents, plugins and GitHub start with the
@@ -2330,7 +2178,7 @@ class _Window(prism.Model):
         )
 
     def _saved_formatted(self, path: str, asked_on: str, future) -> None:
-        edits = _answer(future)
+        edits = answer_of(future)
         if edits and path in self._documents and self._documents[path].text == asked_on:
             self._apply_edits(path, edits)
             self._write(path)
@@ -2487,15 +2335,6 @@ def _is_markdown(path: str) -> bool:
     return path.lower().endswith((".md", ".markdown"))
 
 
-def _answer(future):
-    """A language server's answer, or None/[] when it failed (logged)."""
-    try:
-        return future.result()
-    except Exception:
-        _LOGGER.exception("the language server did not answer")
-        return None
-
-
 _REVIEW_COMMANDS = {item.text: item.id for item in menus.REVIEW_MENU}
 _BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
 _MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
@@ -2505,11 +2344,6 @@ _BUILD_COMMANDS = {
     "Reconfigure": "meson.reconfigure",
     "Wipe and Rebuild": "meson.wipe_rebuild",
 }
-
-
-def _displayable(text: str) -> str:
-    """A file name from os.walk may hold lone surrogates (a non-UTF-8 name): show them as U+FFFD."""
-    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def build_window(core: Core, initial=None) -> prism.Model:

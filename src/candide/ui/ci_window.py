@@ -141,7 +141,7 @@ class CiSide:
 
     def _same_here(self, commit: str) -> Callable[[str], bool]:
         """Whether a file here is as it was at `commit`: else the lines of its errors have moved."""
-        git, root = Git(self._github.root), self._github.root
+        git = Git(self._github.root)
 
         @functools.cache
         def same(path: str) -> bool:

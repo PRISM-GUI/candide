@@ -1114,7 +1114,7 @@ def test_typing_filters_and_enter_opens_the_best_match(tmp_path):
             app.wait_until(
                 lambda: window.quick_results.to_list() == ["src/widget.py"], 5
             )
-            window.accept_quick_open()
+            window._quick.accept()
             app.wait_until(lambda: window.current_path == "src/widget.py", 5)
             assert window.quick_open.open is False
     finally:
@@ -1754,7 +1754,7 @@ def test_find_in_files_sees_unsaved_edits(tmp_path):
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._documents["a.py"].set_text("x = 1\nunsaved_name = 2\n")
             app.wait_until(lambda: "unsaved_name" in window.current_text, 5)
-            window._post(lambda: window._show_quick_open("%unsaved"))
+            window._post(lambda: window._quick.show("%unsaved"))
             app.wait_until(
                 lambda: window.quick_results.to_list() == ["a.py:2  unsaved_name = 2"],
                 5,
@@ -1878,9 +1878,9 @@ def test_run_test_lists_the_tests_and_runs_the_chosen_one(tmp_path):
             )
             window.quick_query.value = "bet"
             app.wait_until(lambda: window.quick_results.to_list() == ["beta"], 5)
-            window.accept_quick_open()
+            window._quick.accept()
             app.wait_until(lambda: ran == ["beta"], 5)
-            window._show_quick_open()  # Go to File again: files, not tests
+            window._quick.show()  # Go to File again: files, not tests
             app.wait_until(lambda: window.quick_results.to_list() == ["hello.c"], 5)
     finally:
         window.close()
@@ -2119,7 +2119,7 @@ def test_find_references_lists_them_and_a_row_opens_its_place(tmp_path, monkeypa
             app.wait_until(lambda: window.quick_open.open, 5)
             app.wait_until(lambda: len(window.quick_results.to_list()) == 2, 5)
             assert window.quick_results.to_list()[1].startswith("b.py:2")
-            window._post(lambda: window._open_quick(1))
+            window._post(lambda: window._quick.open_row(1))
             app.wait_until(lambda: window.current_path == "b.py", 5)
             app.wait_until(lambda: window._documents["b.py"].caret == (1, 3), 5)
     finally:
@@ -2172,7 +2172,7 @@ def test_go_to_symbol_in_file_lists_this_files_symbols_and_jumps(tmp_path, monke
             app.wait_until(
                 lambda: window.quick_results.to_list() == ["run  method in f"], 5
             )
-            window._post(lambda: window._open_quick(0))
+            window._post(lambda: window._quick.open_row(0))
             app.wait_until(lambda: window._documents["a.py"].caret == (1, 0), 5)
     finally:
         window.close()
@@ -2193,7 +2193,7 @@ def test_go_to_symbol_in_project_asks_the_server_and_opens_the_place(
                 5,
             )
             assert server.symbol_queries[-1] == "runn"
-            window._post(lambda: window._open_quick(0))
+            window._post(lambda: window._quick.open_row(0))
             app.wait_until(lambda: window.current_path == "b.py", 5)
             app.wait_until(lambda: window._documents["b.py"].caret == (1, 0), 5)
     finally:

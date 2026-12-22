@@ -23,6 +23,15 @@ _LOGGER = logging.getLogger(__name__)
 _KINDS = {"error": "error", "warning": "warning"}
 
 
+def answer_of(future):
+    """A language server's answer, or None when it failed (logged)."""
+    try:
+        return future.result()
+    except Exception:
+        _LOGGER.exception("the language server did not answer")
+        return None
+
+
 def line_of(text: str, line: int) -> str:
     lines = text.split("\n")
     return lines[line] if 0 <= line < len(lines) else ""

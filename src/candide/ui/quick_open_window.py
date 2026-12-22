@@ -1,0 +1,168 @@
+"""The quick-open popup: files, commands, text, symbols, or whatever a command offers to pick from."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import functools
+import logging
+
+from candide.ui.editor_lsp import answer_of
+from candide.ui.palette import command_query, label, runnable
+from candide.ui.quick_open import displayable, moved, rank
+from candide.ui.search import find, hit_label, text_query, workspace_texts
+from candide.ui.symbols import file_query, matching, symbol_label, workspace_query
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class QuickOpenSide:
+    """Held by the window, `w`: its quick_open, quick_query and quick_results fields."""
+
+    def __init__(self, window):
+        self.w = window
+        self._actions: list = []  # what each row does when chosen
+        # The rows a command offers (a target, a test, a folder) instead of files.
+        self.choices: list[tuple[str, object]] | None = None
+        self._moving = False
+        self._search: concurrent.futures.Future | None = None
+        self._searcher = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="candide-search"
+        )
+        window.quick_query.observe(lambda _text: self._refresh())
+        window.quick_query.on_submit(lambda _text: self.accept())
+        window.quick_query.on_key(self._key)
+        window.quick_results.observe_selected(self._selected)
+
+    def close(self) -> None:
+        self._searcher.shutdown(wait=True, cancel_futures=True)
+
+    def build(self, vb):
+        vb.vstack(
+            lambda: (
+                vb.widget(self.w.quick_query),
+                vb.list(self.w.quick_results, selectable=True),
+            )
+        )
+
+    def show(self, query: str = "") -> None:
+        self._open(query, None)
+
+    def choose(self, rows: list[tuple[str, object]]) -> None:
+        """Picks among `rows`, each a label and what choosing it calls."""
+        self._open("", rows)
+
+    def _open(self, query: str, choices: list[tuple[str, object]] | None) -> None:
+        self.choices = choices
+        self.w.quick_query.value = query
+        self._refresh()
+        self.w.quick_open.open = True
+
+    def accept(self) -> None:
+        """Opens the selected result, or the best one; Enter in the field calls it."""
+        selected = self.w.quick_results.selected
+        self.open_row(0 if selected is None else selected)
+
+    def open_row(self, index) -> None:
+        if index is None or index >= len(self._actions):
+            return
+        self.w.quick_open.open = False
+        self._actions[index]()
+
+    def _selected(self, index) -> None:
+        if not self._moving:
+            self.open_row(index)
+
+    def _key(self, key: str) -> bool:
+        row = moved(self.w.quick_results.selected, key, len(self._actions))
+        if row is not None:
+            # The list reports this selection at once; only a click should open a file.
+            self._moving = True
+            try:
+                self.w.quick_results.selected = row
+            finally:
+                self._moving = False
+        return True
+
+    def _refresh(self) -> None:
+        query = self.w.quick_query.value
+        if self.choices is not None:
+            actions = dict(self.choices)
+            labels = rank(list(actions), query)
+            self._show_rows(labels, [actions[label] for label in labels])
+        elif (search := command_query(query)) is not None:
+            self._show_commands(search)
+        elif (needle := text_query(query)) is not None:
+            self._search_text(query, needle)
+        elif (needle := file_query(query)) is not None:
+            self._symbols_in_file(query, needle)
+        elif (needle := workspace_query(query)) is not None:
+            self._symbols_in_project(query, needle)
+        else:
+            paths = rank(self.w.core.workspace.files(), query, self.w._recent)
+            self._show_rows(paths, [functools.partial(self.w._open, path) for path in paths])
+
+    def _show_rows(self, labels: list[str], actions: list) -> None:
+        self._actions = actions
+        self.w.quick_results.replace_all([displayable(text) for text in labels])
+
+    def _show_commands(self, search: str) -> None:
+        commands = {info.name: info for info in runnable(self.w.core.commands.list())}
+        names = rank(list(commands), search, limit=len(commands))
+        self._show_rows(
+            [label(commands[name], self.w._keys.get(name, "")) for name in names],
+            [self.w._command_action(name) for name in names],
+        )
+
+    def _search_text(self, query: str, needle: str) -> None:
+        self._show_rows([], [])
+        if self._search is not None:
+            self._search.cancel()  # not started yet: the newer query replaces it
+        workspace = self.w.core.workspace
+        texts = workspace_texts(workspace.root, workspace.files(), self.w._open_text)
+        self._search = self._searcher.submit(lambda: find(texts, needle))
+        self._search.add_done_callback(
+            lambda future: self.w._post(lambda: self._searched(query, future))
+        )
+
+    def _searched(self, query: str, future) -> None:
+        if future.cancelled() or self.w.quick_query.value != query:
+            return  # a newer query has its own search
+        try:
+            hits = future.result()
+        except Exception as error:
+            _LOGGER.exception("find in files failed")
+            self.w.status.value = f"Find in files failed: {error}"
+            return
+        self._show_rows(
+            [hit_label(hit) for hit in hits],
+            [functools.partial(self.w._go_to_hit, hit) for hit in hits],
+        )
+
+    def _symbols_in_file(self, query: str, needle: str) -> None:
+        if self.w._path is None:
+            self._show_rows([], [])
+            return
+        self.w.core.code_model.document_symbols_async(self.w._path).add_done_callback(
+            lambda future: self.w._post(
+                lambda: self._symbols_found(query, matching(answer_of(future) or [], needle))
+            )
+        )
+
+    def _symbols_in_project(self, query: str, needle: str) -> None:
+        if not needle.strip():
+            self._show_rows([], [])
+            return
+        self.w.core.code_model.workspace_symbols_async(needle.strip()).add_done_callback(
+            lambda future: self.w._post(
+                lambda: self._symbols_found(query, answer_of(future) or [], place=True)
+            )
+        )
+
+    def _symbols_found(self, query: str, symbols: list, place: bool = False) -> None:
+        if self.w.quick_query.value != query:
+            return  # a newer query asked again
+        here = self.w._caret_location()
+        self._show_rows(
+            [symbol_label(symbol, place) for symbol in symbols],
+            [functools.partial(self.w._jump_to, here, symbol.location, "") for symbol in symbols],
+        )

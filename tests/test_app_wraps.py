@@ -89,5 +89,5 @@ def test_add_searches_wrapdb_and_installs_the_chosen_one(project):
         window.wraps_query.value = "fmt"
         window.wraps_add.value += 1
         app.wait_until(lambda: window.quick_open.open, 5)
-        window._post(lambda: window._open_quick(0))
+        window._post(lambda: window._quick.open_row(0))
         app.wait_until(lambda: ["wrap", "install", "fmt"] in _calls(fake), 5)

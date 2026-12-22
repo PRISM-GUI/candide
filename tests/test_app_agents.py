@@ -536,7 +536,7 @@ def test_a_long_list_of_models_is_searched(window, monkeypatch):
         _choose_option(window, app, "model", "Choose from 3…")
         app.wait_until(lambda: window.quick_open.open, 5)
         _set(window, app, window.quick_query, "hai")
-        _on_logic_thread(window, app, window.accept_quick_open)
+        _on_logic_thread(window, app, window._quick.accept)
         app.wait_until(lambda: window.ag_usage.value == "Haiku · Ask", 10)
 
 
