@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import math
 import pathlib
 import tomllib
 from typing import Literal
@@ -81,7 +82,26 @@ def _bars(points: list[tuple[int, float]]) -> Series:
 def table(rows: list[dict]) -> tuple[list[str], list[list[str]]]:
     """The titles of the columns, and every row's cells."""
     titles = [name[:1].upper() + name[1:] for name in (rows[0] if rows else {})]
-    return titles, [[_text(name, value) for name, value in row.items()] for row in rows]
+    decimals = {name: _decimals([row.get(name) for row in rows]) for name in (rows[0] if rows else {})}
+    return titles, [[_cell(name, value, decimals[name]) for name, value in row.items()] for row in rows]
+
+
+def _cell(name: str, value, decimals: int) -> str:
+    """As `_text`, with the decimals its column shows, so that the numbers compare at a glance."""
+    return f"{value:.{decimals}f}" if isinstance(value, float) else _text(name, value)
+
+
+def _decimals(column: list) -> int:
+    """What the numbers of a column need to read as `_text` gives them, within two more than the
+    largest one does: a tiny value does not stretch the others."""
+    numbers = [value for value in column if isinstance(value, float) and math.isfinite(value)]
+    if not numbers:
+        return 0
+    return min(max(map(_own_decimals, numbers)), _own_decimals(max(numbers, key=abs)) + 2)
+
+
+def _own_decimals(value: float) -> int:
+    return len(f"{float(_text('', value)):.12f}".rstrip("0").partition(".")[2])
 
 
 _LARGEST = 10

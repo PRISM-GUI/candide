@@ -113,6 +113,13 @@ def test_a_table_has_the_columns_as_titles():
     assert table([]) == ([], [])
 
 
+def test_the_numbers_of_a_column_show_the_same_decimals():
+    rows = [{"seconds": value, "runs": 3} for value in (2.61, 2.6, 2.0)]
+    assert table(rows)[1] == [["2.61", "3"], ["2.60", "3"], ["2.00", "3"]]
+    assert table([{"s": 0.000012}, {"s": 145.2}, {"s": None}])[1] == [["0.00"], ["145.20"], [""]]
+    assert table([{"s": 0.000012}])[1] == [["0.000012"]]
+
+
 def test_a_chart_that_adds_up_says_its_total_and_what_the_largest_make():
     chart = Chart(name="n", sql="", kind="bars", y=("seconds",), total=True)
     assert summary(chart, [{"seconds": 1.0}] * 2) == "2 rows, 2 seconds in all"
