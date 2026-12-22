@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-timeout", "pytest-xdist"]
+test = ["pytest", "pytest-cov", "pytest-timeout", "pytest-xdist"]
 
 [project.scripts]
 candide = "candide.__main__:main"

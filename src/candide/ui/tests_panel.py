@@ -51,9 +51,9 @@ class TestsSide:
                             vb.widget(w.tests_run), vb.widget(w.tests_run_failed), vb.widget(w.tests_find),
                         )),
                         vb.visible_if(w.tests_busy, lambda: vb.widget(w.tests_stop)),
-                        vb.widget(w.tests_failed_only),
                     )
                 ),
+                vb.hstack(lambda: (vb.widget(w.tests_failed_only), vb.widget(w.tests_coverage))),
                 vb.widget(w.tests_summary),
                 vb.tree(w.tests_rows, detail=False, filter=True),
                 vb.context_menu(w.tests_menu),
@@ -71,7 +71,7 @@ class TestsSide:
         w.tests_summary.value = summary(tests.values(), self._running > 0)
 
     def run(self, ids: list[str] | None = None) -> None:
-        self._start("tests.run", ids=ids)
+        self._start("tests.run", ids=ids, coverage=self.w.tests_coverage.value)
 
     def run_failed(self) -> None:
         self._start("tests.run_failed")

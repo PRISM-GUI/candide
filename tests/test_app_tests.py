@@ -84,3 +84,17 @@ def test_without_a_test_file_there_is_no_panel(tmp_path):
         assert window.status.value == "This project has no pytest test file"
     finally:
         window.close()
+
+
+def test_coverage_colours_the_line_numbers_until_a_line_is_edited(window):
+    pytest.importorskip("pytest_cov")
+    with prism.headless(window, timeout=60) as app:
+        window._post(lambda: window._go_to_line("helper.py", 0))
+        app.wait_until(lambda: window.current_path == "helper.py", 10)
+        window.tests_coverage.value = True
+        app.wait_until(lambda: window.tests_coverage.value, 5)
+        window._post(window._tests.run)
+        document = window._documents["helper.py"]
+        app.wait_until(lambda: document.line_coverage == [(0, True), (1, True), (2, True)], 30)
+        window._post(lambda: document.set_text("def check():\n    x = 2\n    assert x == 2\n"))
+        app.wait_until(lambda: len(document.line_coverage) < 3, 10)

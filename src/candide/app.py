@@ -75,6 +75,7 @@ from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.debug import NoDebugger
 from candide.plugins.diagrams import diagram_key
 from candide.plugins.meson import WRAPS_CHANNEL
+from candide.plugins import coverage_model
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.pytest_tests import FIND_CHANNEL, has_tests
 from candide.plugins.run import RUN_CHANNEL
@@ -2810,6 +2811,13 @@ class _Window(prism.Model):
         if document is not None:
             facts = self.core.facts.of(path, "diagnostic")
             document.set_marks(marks_of(document.text, facts))
+            self._show_coverage(path, document)
+
+    def _show_coverage(self, path: str, document) -> None:
+        """Another text than the one the tests ran keeps what its edits left of the colours."""
+        lines = coverage_model.lines_in(self.core.facts.of(path, coverage_model.KIND), document.text)
+        if lines is not None:
+            document.set_line_coverage(*lines)
 
     def _start_syntax(self) -> None:
         if not prism.has_syntax:
@@ -3249,6 +3257,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tests_run_failed = prism.button("Run failed", primary=False)
         tests_find = prism.button("Find", primary=False, tooltip="Look for new tests, without running any")
         tests_stop = prism.button("Stop", primary=False)
+        tests_coverage = prism.checkbox(
+            False, "Coverage", tooltip="Also show in the editors which lines the tests ran (needs pytest-cov)"
+        )
         tests_failed_only = prism.checkbox(False, "Failed only")
         tests_summary = prism.label("")
         tests_idle = prism.field(True)

@@ -1,5 +1,6 @@
 """The plugin on real pytest runs, with the Python these tests run on."""
 
+import json
 import os
 import threading
 import time
@@ -7,6 +8,7 @@ import time
 import pytest
 
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 from candide.plugins import pytest_tests
 
 SUITE = """\
@@ -206,3 +208,60 @@ def test_the_results_are_there_after_a_restart(make):
     before = core.tests.known()
     core.close()
     assert make().tests.known() == before
+
+
+def _until(true, seconds=20):
+    deadline = time.monotonic() + seconds
+    while not true() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert true()
+
+
+def test_a_changed_test_file_is_looked_at_again(make, tmp_path):
+    core = make({"test_a.py": "def test_x(): pass\n", "test_b.py": "def test_z(): pass\n"})
+    Trust().trust(tmp_path)
+    core.commands.run("tests.run")
+    (tmp_path / "test_a.py").write_text("\ndef test_x(): pass\ndef test_new(): pass\n", encoding="utf-8")
+    (tmp_path / "test_b.py").unlink()
+    core.tests._files_changed({"test_a.py", "test_b.py", "helper.py"})
+    _until(lambda: _results(core) == {"test_a.py::test_x": "OK", "test_a.py::test_new": ""})
+    assert core.tests.known()["test_a.py::test_x"].line == 1
+    _until(lambda: {row["path"] for row in core.facts.query("select path from facts")} == {"test_a.py"})
+
+
+def test_nothing_is_looked_at_in_a_folder_not_trusted_or_before_the_tests_were_asked_for(make, tmp_path):
+    core = make({"test_a.py": "def test_x(): pass\n"})
+    Trust().trust(tmp_path)
+    core.tests._files_changed({"test_a.py"})
+    assert core.tests._look_soon is None
+    core.commands.run("tests.find")
+    Trust().ask_about(tmp_path)
+    core.tests._files_changed({"test_a.py"})
+    assert core.tests._look_soon is None
+
+
+COVERED = "def used():\n    return 1\n\n\ndef unused():\n    return 2\n"
+
+
+def test_a_run_with_coverage_tells_the_lines_no_test_ran(make, tmp_path):
+    pytest.importorskip("pytest_cov")
+    core = make({"thing.py": COVERED, "test_a.py": "from thing import used\ndef test_x(): used()\n"})
+    answer = core.commands.run("tests.run", coverage=True)
+    (fact,) = core.facts.of("thing.py", "coverage")
+    assert fact.data["covered"] == [0, 1, 4] and fact.data["missed"] == [5] and fact.value == 75
+    assert "% of the lines run" in str(answer) and 75 < answer.coverage < 100
+    assert not list(tmp_path.glob(".coverage*"))
+    kept = core.facts.query("select data from fact_history where kind = 'coverage' and path = 'thing.py'")
+    assert json.loads(kept[0]["data"]) == {"covered": 3, "missed": 1}
+    core.commands.run("tests.run")  # without coverage: the lines known stay
+    assert core.facts.of("thing.py", "coverage") == [fact]
+
+
+def test_coverage_without_pytest_cov_says_so(make, monkeypatch, tmp_path):
+    core = make()
+    from conftest import write_program
+
+    refused = "print('__main__.py: error: unrecognized arguments: --cov --cov-report=json:x')\nraise SystemExit(4)\n"
+    python = write_program(tmp_path, "python-without", refused)
+    monkeypatch.setattr(pytest_tests, "project_python", lambda _root: python)
+    assert str(core.commands.run("tests.run", coverage=True)).startswith("Coverage needs pytest-cov")

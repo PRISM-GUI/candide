@@ -175,6 +175,14 @@ a double-click goes to the line that failed; a right-click debugs it. "Run > Run
 (Ctrl+Alt+T) runs the one you are writing. The failures are in the Problems panel too, and agents
 have the same commands (`tests.run`, `tests.run_failed`, `tests.list`, `debug.test`).
 
+Tick "Coverage" to also see which lines the tests ran (the project's Python needs pytest-cov). The
+line numbers turn green for the lines run and red, with a stripe, for those no test ran. They show
+the last run: run one test and you see what it alone covers. A line you edit loses its colour, and
+a file changed since shows none. The Trends tab has the total over time and the files with
+the most lines no test ran.
+
+Once the tests are listed, a saved test file is looked at again by itself, in a folder you trust.
+
 ## Trends
 
 Candide keeps the result of each Meson build and of each Meson or pytest test run in `.candide/facts.duckdb`. The command

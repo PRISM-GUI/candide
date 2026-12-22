@@ -136,3 +136,17 @@ def test_a_broken_charts_file_says_which(tmp_path, text):
     file.write_text(text)
     with pytest.raises(ChartsError, match="charts.toml"):
         read_charts(file)
+
+
+def test_coverage_over_time_and_the_files_with_the_most_lines_not_run():
+    facts = Facts(None)
+    kept = [Fact("coverage", Location(path, AT), "pytest", None, value=50.0, data={"covered": ran, "missed": missed})
+            for path, ran, missed in (("a.py", 3, 1), ("b.py", 0, 4))]
+    facts.record("pytest", kept)
+    facts.record("pytest", kept[:1], complete=False)
+    assert [(row["percent"], row["files"]) for row in _rows(facts, "Test coverage")] == [(37.5, 2)]
+    now = {path: [Fact("coverage", Location(path, AT), "pytest.coverage", None, value=50.0,
+                       data={"covered": [0], "missed": missed})] for path, missed in (("a.py", [1]), ("b.py", [1, 2]))}
+    facts.replace_source("pytest.coverage", now)
+    rows = _rows(facts, "Lines no test ran, per file")
+    assert rows == [{"path": "b.py", "missed": 2, "covered %": 50.0}, {"path": "a.py", "missed": 1, "covered %": 50.0}]

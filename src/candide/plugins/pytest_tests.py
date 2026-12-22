@@ -9,11 +9,15 @@ import pathlib
 import re
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.core import Core
+from candide.core.facts import Fact
+from candide.core.trust import Trust
 from candide.core.workspace import project_python, worktree_owner
+from candide.plugins import coverage_model
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.pytest_model import (
     FAILURES, SOURCE, Test, counts, fact_of, file_of, from_facts, problems, records, reported, without_gone,
@@ -24,7 +28,9 @@ CHANNEL = "tests"
 FIND_CHANNEL = "tests.find"  # in no panel: thousands of names
 _REPORTER = pathlib.Path(__file__).parent.parent / "pytest_reporter"
 _TEST_FILE = re.compile(r"(test_.*|.*_test|conftest)\.py")
+_HOLDS_TESTS = re.compile(r"(test_.*|.*_test)\.py")
 _POLL_SECONDS = 0.25
+_SETTLE_SECONDS = 1.0  # a save, or an agent's edits, before the changed files are looked at
 _MAX_IDS_CHARS = 20_000  # Windows refuses a command line over 32 767 characters
 _TOLD = 20  # failures described in a command's answer
 _FAILED_START = (3, 4)  # pytest's internal error, and options it refuses
@@ -39,6 +45,7 @@ class TestRun:
     seconds: float
     summary: str
     failures: tuple[str, ...] = ()  # "id: message (file:line)", the first ones
+    coverage: float | None = None  # percentage of the lines run, when asked for
     problem: str = ""  # why pytest could not run
 
     def __str__(self) -> str:
@@ -46,14 +53,17 @@ class TestRun:
         if self.problem:
             return self.problem
         ending = "stopped" if self.cancelled else f"in {self.seconds:.1f} s"
-        return f"{self.summary or 'no tests'} ({ending})"
+        covered = "" if self.coverage is None else f", {self.coverage:.0f} % of the lines run"
+        return f"{self.summary or 'no tests'}{covered} ({ending})"
 
 
 class PytestPlugin:
     def __init__(self, core: Core):
         self._core = core
         self._jobs = Jobs(core.runner, core.output, channel=CHANNEL)
-        self._lock = threading.Lock()  # around _tests and _observers
+        self._lock = threading.Lock()  # around _tests and _stale
+        self._stale: set[str] = set()  # test files changed since they were looked at
+        self._look_soon: threading.Timer | None = None
         self._tests = from_facts(core.facts.all("test"))
         self._observers: list[Callable[[], None]] = []
         for name, function, mutating in (
@@ -65,6 +75,15 @@ class PytestPlugin:
         ):
             core.commands.command(name, mutating=mutating)(function)
         core.tests = self
+        self._unwatch = core.workspace.observe(self._files_changed)
+
+    def close(self) -> None:
+        self._unwatch()
+        with self._lock:
+            if self._look_soon is not None:
+                self._look_soon.cancel()
+            self._stale = set()
+        self.stop()
 
     def known(self) -> dict[str, Test]:
         with self._lock:
@@ -84,15 +103,53 @@ class PytestPlugin:
 
     def find(self) -> TestRun:
         """Ask pytest for the project's tests, without running them (it imports the test files)."""
-        return self._pytest(["--collect-only", "-q"], (), FIND_CHANNEL)
+        return self._find(())
 
-    def run(self, ids: list[str] | None = None) -> TestRun:
+    def _find(self, files: tuple[str, ...]) -> TestRun:
+        return self._pytest(["--collect-only", "-q"], files, FIND_CHANNEL)
+
+    def _files_changed(self, paths: set[str]) -> None:
+        """Test files changed: their tests are looked for again, once the user has asked for the
+        tests here, in a folder they trust (pytest imports the files)."""
+        changed = {path for path in paths if _HOLDS_TESTS.fullmatch(pathlib.PurePosixPath(path).name)}
+        if not changed or not self.known() or not Trust().trusts(self._core.workspace.root):
+            return
+        with self._lock:
+            self._stale |= changed
+            if self._look_soon is not None:
+                self._look_soon.cancel()
+            self._look_soon = threading.Timer(_SETTLE_SECONDS, self._look_again)
+            self._look_soon.daemon = True
+            self._look_soon.start()
+
+    def _look_again(self) -> None:
+        with self._lock:
+            files, self._stale = sorted(self._stale), set()
+        there = [file for file in files if (self._core.workspace.root / file).is_file()]
+        gone = set(files) - set(there)
+        if gone:
+            self._forget(gone)
+        some = tuple(there) if sum(map(len, there)) < _MAX_IDS_CHARS else ()  # else a whole new search
+        if there and self._find(some).cancelled:  # another search replaced this one
+            with self._lock:
+                self._stale |= set(there)  # looked at with the next change
+
+    def _forget(self, files: set[str]) -> None:
+        with self._lock:
+            before = self._tests
+            self._tests = {id: test for id, test in before.items() if file_of(id) not in files}
+        self._keep({test.path for id, test in before.items() if file_of(id) in files}, self.known())
+        self._changed()
+
+    def run(self, ids: list[str] | None = None, coverage: bool = False) -> TestRun:
         """Run pytest tests, given as pytest names them: a folder, a file, `file::Class` or
-        `file::test`; all of them without `ids`. The failures are in the answer and in Problems."""
+        `file::test`; all of them without `ids`. The failures are in the answer and in Problems.
+        `coverage`: also tell which lines they ran (it needs pytest-cov): editors colour their
+        line numbers, and facts of kind "coverage" hold them."""
         chosen = tuple(ids or ())
         for id in chosen:
             refuse_option(id)
-        return self._pytest([], chosen, CHANNEL)
+        return self._pytest([], chosen, CHANNEL, coverage)
 
     def run_failed(self) -> TestRun:
         """Run again the pytest tests that failed last time they ran."""
@@ -105,20 +162,42 @@ class PytestPlugin:
         """Stop the running tests; the results so far are kept."""
         return "stopped" if self._jobs.cancel_all() else "Nothing is running"
 
-    def _pytest(self, options: list[str], chosen: tuple[str, ...], channel: str) -> TestRun:
+    def _pytest(
+        self, options: list[str], chosen: tuple[str, ...], channel: str, coverage: bool = False
+    ) -> TestRun:
         root = self._core.workspace.root
         python = str(project_python(root))
         # --rootdir: else a test's name would depend on the tests asked for.
         going_on = ["--continue-on-collection-errors"]  # one broken file must not hide the others
-        argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", *going_on, *options, *chosen]
+        argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", *going_on, *options]
         with tempfile.TemporaryDirectory(prefix="candide-tests-") as folder:
             report = pathlib.Path(folder) / "report.jsonl"
             report.touch()
+            covered = pathlib.Path(folder) / "coverage.json"
+            env = _env(self._core, report)
+            if coverage:
+                argv += ["--cov", f"--cov-report=json:{covered}", "--cov-fail-under=0"]
+                env["COVERAGE_FILE"] = str(pathlib.Path(folder) / "coverage")  # not in the project
+            started = time.time()
             with _Following(report, self._merge) as following:
                 finished = self._jobs.run(
-                    channel, argv, root, cancellable=True, env=_env(self._core, report), channel=channel
+                    channel, [*argv, *chosen], root, cancellable=True, env=env, channel=channel
                 )
-            return self._ended(finished, following.records, chosen, python, ran=channel == CHANNEL)
+            lines = self._covered(covered, started) if coverage else []
+            return self._ended(finished, following.records, chosen, python, lines, ran=channel == CHANNEL)
+
+    def _covered(self, report: pathlib.Path, started: float) -> list[Fact]:
+        root = self._core.workspace.root
+
+        def text_that_ran(path: str) -> str | None:
+            file = root / path
+            try:
+                return None if file.stat().st_mtime > started else file.read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                return None
+
+        text = self._core.runner.read_text(report)
+        return coverage_model.coverage_facts(text, root, text_that_ran) if text else []
 
     def _merge(self, news: list[dict]) -> None:
         with self._lock:
@@ -127,7 +206,7 @@ class PytestPlugin:
         self._changed()
 
     def _ended(
-        self, finished: Finished, told: list[dict], chosen: tuple[str, ...], python: str, ran: bool
+        self, finished: Finished, told: list[dict], chosen: tuple[str, ...], python: str, lines: list[Fact], ran: bool
     ) -> TestRun:
         problem = _problem(finished, told, python)
         if problem:
@@ -135,6 +214,9 @@ class PytestPlugin:
         seen = {id for record in told for id in _ids(record)}
         whole = not finished.cancelled and any(r["kind"] == "end" and not r["stopped"] for r in told)
         before = self.known()
+        if not ran:  # a file that does not load just now keeps its tests and their results
+            broken = {record["id"] for record in told if record["kind"] == "broken"}
+            seen |= {id for id in before if file_of(id) in broken}
         if whole:
             with self._lock:
                 self._tests = without_gone(self._tests, seen, chosen)
@@ -143,16 +225,20 @@ class PytestPlugin:
         changed = seen | (before.keys() - known.keys())
         self._keep({test.path for tests in (before, known) for id, test in tests.items() if id in changed}, known)
         results = [known[r["id"]] for r in told if r["kind"] in ("result", "broken") and r["id"] in known]
+        if lines:
+            by_file = {fact.location.path: [fact] for fact in lines}
+            self._core.facts.replace_source(coverage_model.SOURCE, by_file)
         if ran and results:
             self._core.facts.record(
-                SOURCE, [fact_of(test) for test in results], commit=self._core.commit(),
+                SOURCE, [*map(fact_of, results), *map(coverage_model.for_history, lines)], commit=self._core.commit(),
                 complete=whole and not chosen, ok=finished.exit_code == 0, seconds=finished.seconds,
             )
         shown = results if ran else [test for id, test in known.items() if id in seen]
         failed = [test for test in results if test.bad]
         summary = counts(shown) if ran else f"{len(shown)} test{'s' if len(shown) != 1 else ''} found"
         return TestRun(
-            finished.exit_code, finished.cancelled, finished.seconds, summary, tuple(map(_told, failed[:_TOLD]))
+            finished.exit_code, finished.cancelled, finished.seconds, summary, tuple(map(_told, failed[:_TOLD])),
+            coverage=coverage_model.total(lines),
         )
 
     def _keep(self, files: set[str], known: dict[str, Test]) -> None:
@@ -238,6 +324,8 @@ def _problem(finished: Finished, told: list[dict], python: str) -> str:
         return f"pytest is not installed for {python}"
     if finished.cancelled:
         return ""
+    if any("unrecognized arguments:" in line and "--cov" in line for line in finished.lines):
+        return f"Coverage needs pytest-cov, which is not installed for {python}"
     if finished.exit_code in _FAILED_START or not told:
         said = [line for line in finished.lines if line.strip()]
         errors = [line for line in said if "error:" in line.lower()]
@@ -260,4 +348,4 @@ def has_tests(files: list[str]) -> bool:
 
 
 def activate(core: Core):
-    return PytestPlugin(core).stop
+    return PytestPlugin(core).close
