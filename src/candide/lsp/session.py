@@ -26,7 +26,7 @@ from candide.core.code_model import (
     Unavailable,
 )
 from candide.core.location import Location, Position, Range
-from candide.core.runner import OWN_GROUP, signal_group
+from candide.core.process_group import OWN_GROUP, own_group, signal_group
 from candide.lsp.class_bases import class_bases
 
 _LOGGER = logging.getLogger(__name__)
@@ -376,7 +376,7 @@ class LspSession:
             uri = self._uri(loc.path)
             diagnostics = [
                 item
-                for item in self._published.get(uri, [])
+                for item in self._published.get(self._path(uri), [])
                 if _touches(item.range, loc.range)
             ]
             answer = await client.text_document_code_action_async(
@@ -680,6 +680,7 @@ class LspSession:
         )
         try:
             await client.start_io(*self._command, **OWN_GROUP)
+            own_group(client._server)
             if self._stopping:
                 await self._discard(client)
                 return
@@ -769,7 +770,7 @@ class LspSession:
         )
 
     def _initialize_params(self) -> types.InitializeParams:
-        root_uri = pathlib.Path(self._root).as_uri()
+        root_uri = from_fs_path(str(self._root))
         return types.InitializeParams(
             process_id=os.getpid(),
             root_uri=root_uri,
@@ -857,8 +858,8 @@ class LspSession:
 
     def _diagnostics(self, params: types.PublishDiagnosticsParams) -> None:
         # the raw objects: their data field matters to code action servers
-        self._published[params.uri] = list(params.diagnostics)
-        path = self._path(params.uri)
+        path = self._path(params.uri)  # not the address: a server may write it its own way
+        self._published[path] = list(params.diagnostics)
         items = [
             Diagnostic(_range(item), _severity(item.severity), item.message)
             for item in params.diagnostics

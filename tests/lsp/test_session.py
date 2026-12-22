@@ -10,6 +10,7 @@ import time
 import pytest
 from conftest import process_alive as _alive
 from lsprotocol import types
+from pygls.uris import from_fs_path
 
 from candide.core.code_model import (
     Call,
@@ -446,7 +447,7 @@ def test_a_close_during_a_replay_is_not_undone(project):
         assert _wait(lambda: len(_events(log)) == 3), _events(log)
         assert _events(log)[-1] == {
             "event": "open",
-            "uri": (project / "a.py").as_uri(),
+            "uri": from_fs_path(str(project / "a.py")),
             "text": "x = 2\n",
             "version": 1,
         }
@@ -638,6 +639,8 @@ FIXED_SERVER = """
 import json
 import sys
 
+from pygls.uris import from_fs_path
+
 project = sys.argv[1]
 switch_error = "--switch-error" in sys.argv
 formats = "--formatting" in sys.argv
@@ -649,7 +652,7 @@ stream = sys.stdin.buffer
 
 
 def uri(path):
-    return "file://" + path
+    return from_fs_path(path)
 
 
 def location(path, line, character):
@@ -1250,7 +1253,7 @@ def test_formatting_sends_the_options_and_converts_the_answer(project):
         ]
         params = json.loads(log.read_text().splitlines()[0])
         assert params["options"] == {"tabSize": 4, "insertSpaces": False}
-        assert params["textDocument"]["uri"] == (project / "a.c").as_uri()
+        assert params["textDocument"]["uri"] == from_fs_path(str(project / "a.c"))
     finally:
         server.stop()
 
@@ -1286,8 +1289,7 @@ def test_code_actions_carry_the_range_and_the_line_diagnostics(project):
     try:
         server.open("a.c", "c", "int x;\nint y;\nbroken\n", 0)
         assert _wait(lambda: server._client is not None)
-        uri = (project / "a.c").as_uri()
-        assert _wait(lambda: len(server._published.get(uri, [])) == 2), (
+        assert _wait(lambda: len(server._published.get("a.c", [])) == 2), (
             server._published
         )
         at = Location("a.c", Range(Position(2, 0), Position(2, 1)))
@@ -1313,8 +1315,7 @@ def test_code_actions_convert_skip_and_order_preferred_first(project):
     try:
         server.open("a.c", "c", "int x;\nint y;\nbroken\n", 0)
         assert _wait(lambda: server._client is not None)
-        uri = (project / "a.c").as_uri()
-        assert _wait(lambda: len(server._published.get(uri, [])) == 2), (
+        assert _wait(lambda: len(server._published.get("a.c", [])) == 2), (
             server._published
         )
         at = Location("a.c", Range(Position(2, 0), Position(2, 1)))
@@ -1897,3 +1898,13 @@ def test_clangd_names_a_method_at_its_name_with_its_whole_extent(project):
     assert method.kind == "method"
     assert method.location.range.start == Position(1, 6)
     assert method.extent is not None and method.extent.start == Position(1, 2)
+
+
+def test_problems_are_filed_by_file_however_the_server_writes_the_address(project):
+    server = LspSession(["unused"], project, {}, lambda *_: None, lambda _status: None)
+    problem = types.Diagnostic(
+        range=types.Range(start=types.Position(0, 0), end=types.Position(0, 1)), message="m"
+    )
+    address = server._uri("a.c").replace("a.c", "%61.c")
+    server._diagnostics(types.PublishDiagnosticsParams(uri=address, diagnostics=[problem]))
+    assert server._published == {"a.c": [problem]}
