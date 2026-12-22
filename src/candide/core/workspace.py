@@ -53,6 +53,13 @@ class BuildSystem(Protocol):
     def folders(self) -> list[BuildFolder]: ...
 
 
+def names_a_project_file(path: str) -> bool:
+    """Whether a stored path stays inside the project by its text alone. The disk is not touched:
+    on Windows, looking at `\\\\server\\share` already sends the user's credentials there."""
+    windows = pathlib.PureWindowsPath(path)
+    return bool(path) and not windows.anchor and ".." not in windows.parts and "\0" not in path
+
+
 def _skipped(folder: pathlib.Path) -> bool:
     return (
         folder.name in _SKIPPED

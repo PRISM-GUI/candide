@@ -9,6 +9,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
+from candide.core.workspace import names_a_project_file
 from test_app_agents import _on_logic_thread
 
 pytestmark = pytest.mark.timeout(60)
@@ -70,6 +71,19 @@ def test_recent_files_come_back_and_name_only_the_projects(folder, tmp_path_fact
     window.close()
 
 
+def test_a_stored_path_leaving_the_project_is_dropped_without_a_look(folder):
+    for path in ("/etc/passwd", "\\\\host\\share\\x", "//host/share/x", "C:\\x", "C:x", "a/../../x", "..\\x", ""):
+        assert not names_a_project_file(path), path
+    assert names_a_project_file("src/b.txt")
+    at = Position(0, 0)
+    core = open_workspace(folder)
+    for path in ("//host/share/x", "a.txt"):
+        core.facts.replace("test", path, [Fact("diagnostic", Location(path, Range(at, at)), "test", None, "bad")])
+    window = build_window(core)
+    assert [fact.location.path for fact in window.problems_source.all()] == ["a.txt"]
+    window.close()
+
+
 def test_caches_are_not_project_files(tmp_path):
     for name in (".ruff_cache/CACHEDIR.TAG", ".ruff_cache/0.1/x", "node_modules/m/i.js", "a.txt"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
@@ -77,3 +91,15 @@ def test_caches_are_not_project_files(tmp_path):
     core = open_workspace(tmp_path)
     assert [str(path) for path in core.workspace.files()] == ["a.txt"]
     core.close()
+
+
+def test_the_tree_finds_the_open_file_in_a_large_project(tmp_path):
+    for folder in range(50):
+        (tmp_path / f"d{folder:02}").mkdir()
+        for name in range(100):
+            (tmp_path / f"d{folder:02}" / f"f{name:02}.txt").touch()
+    window = build_window(open_workspace(tmp_path))
+    with prism.headless(window, timeout=30) as app:
+        _on_logic_thread(window, app, lambda: window._open("d49/f50.txt"))
+        app.wait_until(lambda: window.files.selected == window.tree_source.id_of("d49/f50.txt"), 10)
+    window.close()

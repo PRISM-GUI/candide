@@ -94,6 +94,12 @@ class FileTree:
     def has_children(self, node: int) -> bool:
         return bool(self._children.get(self._paths[node]))
 
+    def parent(self, node: int) -> int | None:
+        """The folder holding it, so that PRISM finds a file in a project of any size."""
+        parts = self._paths[node]
+        shown = parts in self._files or parts in self._children
+        return self._id(parts[:-1]) if parts and shown else None
+
     def icon(self, node: int) -> str:
         return icon_for(self._paths[node][-1]) if self.is_file(node) else FOLDER
 

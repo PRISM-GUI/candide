@@ -8,7 +8,7 @@ import pathlib
 
 from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_settings
-from candide.core.workspace import is_library
+from candide.core.workspace import is_library, names_a_project_file
 
 KEPT = 10
 KEPT_FILES = 30
@@ -55,4 +55,4 @@ class RecentFiles:
 
     def _is_ours(self, path: str) -> bool:
         """A cloned project could ship its own list, naming files elsewhere."""
-        return not is_library(self._root, path)
+        return names_a_project_file(path) and not is_library(self._root, path)

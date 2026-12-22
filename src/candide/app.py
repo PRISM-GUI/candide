@@ -17,14 +17,14 @@ from candide.core import debug_adapters, navigation, server_choice, tools
 from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
-from candide.core.files import read_json, save_text, write_atomic
+from candide.core.files import read_json, read_regular, save_text, write_atomic
 from candide.core.edits import apply_edits, changed_span
 from candide.core.mermaid import block_index_at
 from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
-from candide.core.workspace import is_library
+from candide.core.workspace import is_library, names_a_project_file
 from candide.ui import breakpoint_marks, menus
 from candide.ui.clipboard import copy_text
 from candide.ui.console import History, code_lines, output_lines
@@ -106,6 +106,7 @@ from candide.ui.symbols import (
 _LOGGER = logging.getLogger(__name__)
 _PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
 _MAX_LAYOUT_BYTES = 1_000_000
+_MAX_LIBRARY_BYTES = 20_000_000
 _START_FILES = 10  # recent files on the Start tab
 _LAYOUT_VERSION = 7  # 7: the Agents panel on the right; 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
@@ -510,7 +511,10 @@ class _Window(prism.Model):
         self.files.expand(self.tree_source.root_at(0))
         self.problems_source.open = self._open_problem
         self.problems.observe_activate(self.problems_source.activate)
-        self.problems_source.set_all(core.facts.all("diagnostic"))
+        # Kept from the last session, in a folder a cloned project could ship.
+        self.problems_source.set_all(
+            [fact for fact in core.facts.all("diagnostic") if names_a_project_file(fact.location.path)]
+        )
         self._show_problems()
         self.start_files.observe_selected(self._start_file_chosen)
         self._show_recent()
@@ -2506,8 +2510,10 @@ class _Window(prism.Model):
         """A file outside the workspace (a debugged frame's library): a read-only tab, kept
         out of the documents the project and its language servers share."""
         try:
-            text = (self.core.workspace.root / path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as error:
+            text = read_regular(
+                self.core.workspace.root / path, _MAX_LIBRARY_BYTES, allow_symlink=True
+            ).decode("utf-8").replace("\r\n", "\n")
+        except (OSError, ValueError) as error:
             self.status.value = f"{path} cannot be shown: {error}"
             return
         if path not in self._documents:
@@ -2930,12 +2936,12 @@ def build_window(core: Core, initial=None) -> prism.Model:
         start_files_title = prism.label("Recent files", heading=True)
         start_files = prism.list_field([])
         np_start_button = prism.button("New Project\u2026", primary=False)
-        np_list_popup = prism.popup(modal=True)
+        np_list_popup = prism.popup(modal=True, width=520)
         np_list_title = prism.label("New Project", heading=True)
         np_list = prism.list_field([])
         np_source = prism.text_field("", placeholder=OTHER_PLACEHOLDER)
         np_next = prism.button("Next")
-        np_form_popup = prism.popup(modal=True)
+        np_form_popup = prism.popup(modal=True, width=560)
         np_form_title = prism.label("", heading=True)
         np_notice = prism.label("")
         np_dest = prism.text_field("", placeholder="Destination folder")
@@ -2946,7 +2952,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         np_list_has_message = prism.field(False)
         np_create = prism.button("Create")
         np_cancel = prism.button("Cancel", primary=False)
-        np_trust_popup = prism.popup(modal=True)
+        np_trust_popup = prism.popup(modal=True, width=480)
         np_trust_text = prism.label(trust_question("this template"))
         np_trust_yes = prism.button("Trust")
         np_trust_no = prism.button("Cancel", primary=False)
@@ -2964,7 +2970,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         review_menu = prism.menu("Re&view", menus.prism_items(menus.REVIEW_MENU, keys))
         keys_menu = prism.menu("My Keys", menus.command_items(keys))
         has_own_keys = prism.field(bool(menus.command_items(keys)))
-        st_popup = prism.popup(modal=True)
+        st_popup = prism.popup(modal=True, width=560)
         st_title = prism.label("Settings", heading=True)
         st_theme_label = prism.label("Theme")
         st_theme = prism.choice(list(THEMES.values()))
@@ -3023,7 +3029,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tr_plot = prism.plot_field()
         tr_rows_source = trends
         tr_rows = prism.tree_field(trends)
-        setup_popup = prism.popup(modal=True)
+        setup_popup = prism.popup(modal=True, width=480)
         setup_title = prism.label("New build folder")
         setup_name = prism.text_field(
             f"build-{_BUILDTYPES[0]}", placeholder="Folder name"
@@ -3041,13 +3047,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
         )
         setup_go = prism.button("Set up")
         setup_cancel = prism.button("Cancel")
-        rename_popup = prism.popup(modal=True)
-        breakpoint_popup = prism.popup(modal=True)
+        rename_popup = prism.popup(modal=True, width=400)
+        breakpoint_popup = prism.popup(modal=True, width=480)
         breakpoint_title = prism.label("")
         breakpoint_text = prism.text_field("", placeholder="Empty clears")
         rename_title = prism.label("")
         rename_name = prism.text_field("", placeholder="New name")
-        quick_open = prism.popup(modal=True)
+        quick_open = prism.popup(modal=True, width=640)
         quick_query = prism.text_field("", placeholder="Go to file")
         quick_results = prism.list_field([])
         status = prism.label("")
@@ -3059,7 +3065,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         git_pull = prism.button(PULL, primary=False, tooltip="Pull")
         git_push = prism.button(PUSH, primary=False, tooltip="Push")
         git_more = prism.menu(MORE, ["Stage all", "Unstage all", "New pull request…"])
-        pr_popup = prism.popup(modal=True)
+        pr_popup = prism.popup(modal=True, width=600)
         pr_target = prism.label("")
         pr_files = prism.label("")
         pr_files_show = prism.field(False)
@@ -3077,7 +3083,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         gh_note_show = prism.field(False)
         gh_rows_source = github
         gh_rows = prism.tree_field(github)
-        gh_popup = prism.popup(modal=True)
+        gh_popup = prism.popup(modal=True, width=640)
         gh_title = prism.text_field("", placeholder="Title")
         gh_body = prism.text_area("", rows=8, placeholder="Description")
         gh_create = prism.button("Create")
@@ -3090,14 +3096,14 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pv_rows = prism.tree_field(pull_files)
         pv_send = prism.button("Submit…")
         pv_end = prism.button("Close", primary=False)
-        pv_popup = prism.popup(modal=True)
+        pv_popup = prism.popup(modal=True, width=720)
         pv_place = prism.label("")
         pv_text = prism.text_area("", rows=6, placeholder="Your comment: sent with the review, not before")
         pv_may_delete = prism.field(False)
         pv_save = prism.button("Keep")
         pv_delete = prism.button("Delete", primary=False)
         pv_cancel = prism.button("Cancel", primary=False)
-        pv_send_popup = prism.popup(modal=True)
+        pv_send_popup = prism.popup(modal=True, width=560)
         pv_summary = prism.label("")
         pv_verdict = prism.radio("Comment", list(VERDICTS))
         pv_body = prism.text_area("", rows=5, placeholder="What you think of it as a whole")
@@ -3142,7 +3148,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_discard_text = prism.label("", wrap=True)
         ag_discard_yes = prism.button("Discard")
         ag_discard_no = prism.button("Cancel", primary=False)
-        ag_popup = prism.popup(modal=True)
+        ag_popup = prism.popup(modal=True, width=480)
         rv_active = prism.field(False)
         rv_title = prism.label("")
         rv_keep_all = prism.button("Keep all", primary=False)
@@ -3179,7 +3185,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         build_output_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
         run_output_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
         debug_console_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
-        file_name_popup = prism.popup(modal=True)
+        file_name_popup = prism.popup(modal=True, width=400)
         file_name_title = prism.label("")
         file_name = prism.text_field("", placeholder="Name")
         delete_confirm = prism.popup(modal=True)

@@ -29,7 +29,7 @@ class StartWindow(prism.Model):
     recent = prism.list_field([])
     message = prism.label("")
     cl_open = prism.button("Clone from GitHub…", primary=False)
-    cl_popup = prism.popup(modal=True)
+    cl_popup = prism.popup(modal=True, width=560)
     cl_query = prism.text_field("", placeholder="Search your repositories, or type an address")
     cl_list = prism.list_field([])
     cl_message = prism.label("")

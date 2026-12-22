@@ -265,7 +265,7 @@ def test_the_default_layout_gives_the_tree_less_room(tmp_path):
     try:
         layout = core.panels.default_layout(documents="start")
         assert layout["vertical"] is True
-        assert layout["sizes"] == [720.0, 140.0]
+        assert layout["sizes"] == [640.0, 220.0]
         side_by_side = layout["parts"][0]
         assert side_by_side["sizes"] == [240.0, 960.0]
     finally:
