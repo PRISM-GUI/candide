@@ -2188,7 +2188,14 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_has_left = prism.field(False)
         ag_busy = prism.field(False)
         ag_idle = prism.field(True)
-        ag_prompt = prism.text_field("", placeholder="Ask the agent: / commands, @ files, # symbols")
+        ag_prompt = prism.text_area(
+            "",
+            rows=1,
+            max_rows=10,
+            mono=False,
+            placeholder="Ask the agent: / commands, @ files, # symbols",
+            tooltip="Enter sends, Shift+Enter starts a new line. Paste a picture to show it to the agent.",
+        )
         ag_cancel = prism.button("Cancel", primary=False)
         ag_matches = prism.list_field([])
         ag_matches_show = prism.field(False)

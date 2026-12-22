@@ -632,3 +632,56 @@ def test_a_symbol_is_offered_but_enter_still_sends(window, monkeypatch):
         _on_logic_thread(window, app, lambda: window._agents._completion._key("Down"))
         _on_logic_thread(window, app, lambda: window._agents._prompt_entered("fix #twe"))
         assert window.ag_prompt.value == "fix `twelve` (a.txt:5) "
+
+
+def _paste_picture(app, data):
+    prism._set_clipboard_image("image/png", data)
+    prism.paste()
+
+
+def _type_in_prompt(window, app, text):
+    """Typed by the user, on several lines."""
+    for number, line in enumerate(text.split("\n")):
+        if number:
+            app.press_keys(["Shift+Enter"])
+        prism._inject_input([], line)
+
+
+def _focus_prompt(window, app):
+    _on_logic_thread(window, app, lambda: setattr(window.layout, "value", prism.dock_group("agents")))
+    for _ in range(40):
+        prism._inject_input([], "x")
+        time.sleep(0.05)
+        if window.ag_prompt.value:
+            break
+        app.press_keys(["Tab"])
+    app.press_keys(["Backspace"])
+    app.wait_until(lambda: not window.ag_prompt.value, 5)
+
+
+def test_a_prompt_of_several_lines_with_a_pasted_picture(window):
+    with prism.headless(window, timeout=30) as app:
+        _start(window, app)
+        app.wait_until(lambda: window._agents._commands(), 10)
+        _focus_prompt(window, app)
+        _type_in_prompt(window, app, "first line\nsee")
+        _paste_picture(app, b"one")
+        app.wait_until(lambda: window.ag_prompt.value == "first line\nsee [Image #1] ", 5)
+        _paste_picture(app, b"two")
+        app.wait_until(lambda: window.ag_prompt.value.endswith("[Image #2] "), 5)
+        _set(window, app, window.ag_prompt, "first line\nsee [Image #2]")  # the first tag deleted
+        app.press_keys(["Enter"])
+        app.wait_until(lambda: "picture:" in window.ag_transcript.text, 10)
+        assert "picture: image/png dHdv" in window.ag_transcript.text  # "two", and not "one"
+        assert "b25l" not in window.ag_transcript.text
+        assert window.ag_prompt.value == "" and window._agents._images.named("[Image #2]") == []
+
+
+def test_a_picture_is_refused_when_the_agent_takes_none(window, monkeypatch):
+    monkeypatch.setenv("FAKE_NO_IMAGE", "1")
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        app.wait_until(lambda: window._agents._commands(), 10)
+        _on_logic_thread(window, app, lambda: window._agents._images._pasted("image/png", b"one"))
+        assert window.ag_prompt.value == ""
+        assert window.status.value == "This agent takes no pictures"

@@ -27,6 +27,7 @@ from candide.agents.events import (
     Option,
     OptionsChanged,
     PermissionAsk,
+    PromptImage,
     Quota,
     SessionEnded,
     ToolCall,
@@ -38,6 +39,7 @@ from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
 from candide.ui.agent_completion import PromptCompletion, mentioned
+from candide.ui.agent_images import PastedImages
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import THINKING_LINK, Transcript
 from candide.ui.context_menus import selected_text
@@ -279,6 +281,7 @@ class AgentsSide:
         w.ag_past.observe(lambda label: setattr(w.ag_is_new, "value", label not in self._past))
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
+        self._images = PastedImages(w, self._completion.insert, self._image_refusal)
         w.ag_prompt.on_submit(self._prompt_entered)
         for name, (menu, _show) in self._menus.items():
             menu.on_choice(lambda label, name=name: self._option_chosen(name, label))
@@ -696,15 +699,29 @@ class AgentsSide:
     def submit(self, text: str) -> None:
         view = self._current_view()
         text = text.strip()
-        if view is not None and text and not view.busy and self._prompt(view, text, self._files_for(text)):
+        if view is None or not text or view.busy:
+            return
+        if self._prompt(view, text, self._files_for(text), self._images.named(text)):
             self.w.ag_prompt.value = ""
+            self._images.clear()
 
-    def _prompt(self, view: SessionView, text: str, files: list[tuple[pathlib.Path, str]]) -> bool:
+    def _image_refusal(self) -> str:
+        view = self._current_view()
+        session = self.sessions.get(view.id).session if view is not None else None
+        return "This agent takes no pictures" if session is not None and session.takes_images is False else ""
+
+    def _prompt(
+        self,
+        view: SessionView,
+        text: str,
+        files: list[tuple[pathlib.Path, str]],
+        images: list[PromptImage] = [],
+    ) -> bool:
         session = self.sessions.get(view.id).session
         try:
             if session is None:
                 raise RuntimeError("the agent session is not running")
-            session.prompt(text, files)
+            session.prompt(text, files, images)
         except RuntimeError as error:
             view.transcript.add(Notice(str(error)))
         else:

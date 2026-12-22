@@ -123,7 +123,8 @@ class Transcript:
     def add_user(self, text: str) -> None:
         self._flush_agent()
         self._flush_thought()
-        self._entries.append(f"**you:** {text}")
+        lines = text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
+        self._entries.append(f"**you:** {lines}")
         self._plan = None
 
     def add_approval(self, key: str, command: str, arguments: dict) -> Card:

@@ -107,6 +107,18 @@ class PromptCompletion:
             return False
         return self._fill(index)
 
+    def insert(self, text: str) -> None:
+        """Puts `text` at the prompt's caret, as a word of its own, and the caret after it."""
+        prompt = self.w.ag_prompt.value
+        caret = self._caret_in(prompt)
+        if last_word(prompt[:caret]):
+            text = " " + text
+        self._set(prompt[:caret] + text + prompt[caret:], caret + len(text))
+
+    def _set(self, text: str, caret: int) -> None:
+        self._caret = (text, caret)
+        self.w.ag_prompt.set_text(text, caret)
+
     def _caret_in(self, prompt: str) -> int:
         text, caret = self._caret
         return caret if text == prompt else len(prompt)  # set by the program: at its end
@@ -170,7 +182,5 @@ class PromptCompletion:
         if index >= len(self._matches):
             return False
         prompt = self.w.ag_prompt.value
-        text, caret = completed(prompt, self._caret_in(prompt), self._matches[index])
-        self._caret = (text, caret)
-        self.w.ag_prompt.set_text(text, caret)
+        self._set(*completed(prompt, self._caret_in(prompt), self._matches[index]))
         return True

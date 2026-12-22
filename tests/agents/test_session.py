@@ -13,6 +13,7 @@ from candide.agents.events import (
     Notice,
     OptionsChanged,
     PermissionAsk,
+    PromptImage,
     SessionEnded,
     ToolCall,
     TurnEnded,
@@ -456,3 +457,19 @@ def test_an_option_is_told_once_the_agent_took_it(make_rig):
     rig.session.set_option("model", "haiku")
     wait_for(lambda: picked)
     assert picked == [("model", "haiku")]
+
+
+def test_a_picture_goes_with_the_prompt(rig):
+    rig.session.prompt("what is this", images=[PromptImage("image/png", b"\x89PNG")])
+    rig.wait_for(TurnEnded)
+    assert "picture: image/png iVBORw==" in rig.text()
+    assert rig.session.takes_images is True
+
+
+def test_an_agent_that_takes_no_picture_gets_the_text_alone(make_rig, monkeypatch):
+    monkeypatch.setenv("FAKE_NO_IMAGE", "1")
+    rig = make_rig()
+    rig.session.prompt("what is this", images=[PromptImage("image/png", b"\x89PNG")])
+    rig.wait_for(TurnEnded)
+    assert "echo: what is this" in rig.text() and "picture:" not in rig.text()
+    assert "takes no pictures" in rig.wait_for(Notice).text

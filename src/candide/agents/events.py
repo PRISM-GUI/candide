@@ -55,6 +55,14 @@ class SessionEnded:
 
 
 @dataclass(frozen=True)
+class PromptImage:
+    """A picture sent with a prompt: the bytes of an image file."""
+
+    mime: str
+    data: bytes
+
+
+@dataclass(frozen=True)
 class Notice:
     text: str
     key: str = ""  # a later notice with the same key replaces this one in the transcript

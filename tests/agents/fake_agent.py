@@ -37,6 +37,7 @@ from acp.schema import (
     NewSessionResponse,
     PermissionOption,
     PlanEntry,
+    PromptCapabilities,
     PromptResponse,
     RequestPermissionResponse,
     SessionCapabilities,
@@ -79,6 +80,10 @@ def _prompt_text(prompt):
     )
 
 
+def _pictures(prompt):
+    return [block for block in prompt if getattr(block, "type", "") == "image"]
+
+
 def _select(id, name, category, value, *names):
     return SessionConfigOptionSelect(
         id=id, name=name, category=category, current_value=value,
@@ -111,6 +116,7 @@ class FakeAgent:
             agent_capabilities=AgentCapabilities(
                 load_session=os.environ.get("FAKE_NO_LOAD") != "1",
                 mcp_capabilities=McpCapabilities(http=not no_http),
+                prompt_capabilities=PromptCapabilities(image=os.environ.get("FAKE_NO_IMAGE") != "1"),
                 session_capabilities=SessionCapabilities(
                     system_prompt=SessionSystemPromptCapabilities()
                 ),
@@ -191,6 +197,8 @@ class FakeAgent:
         if "fail" in keyword:
             raise RequestError(-32000, "prompt failed")
         await self._chunk(session_id, f"echo: {text}\n")
+        for picture in _pictures(prompt):
+            await self._chunk(session_id, f"picture: {picture.mime_type} {picture.data}\n")
         await self._chunk(session_id, f"mcp: {self._mcp_url()}\n")
         await self._chunk(session_id, f"system: {_system_prompt_text(self.system_prompt)}\n")
         if "status" in keyword:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import codecs
 import contextlib
 import logging
@@ -24,6 +25,7 @@ from acp.schema import (
     FileSystemCapabilities,
     HttpHeader,
     HttpMcpServer,
+    ImageContentBlock,
     Implementation,
     PermissionOption,
     ReadTextFileResponse,
@@ -46,6 +48,7 @@ from candide.agents.events import (
     Option,
     OptionsChanged,
     PermissionAsk,
+    PromptImage,
     SessionEnded,
     ThoughtChunk,
     ToolCall,
@@ -151,6 +154,7 @@ class AgentSession:
         self._session_id: str | None = None
         self._conversation = conversation
         self._on_prompt = on_prompt
+        self.takes_images: bool | None = None  # None until the agent has answered
         self._preferred = preferred or {}  # option category -> what a new conversation starts with
         self._on_picked = on_picked  # (category, value) the user picked and the agent took
         self._pending: dict[int, asyncio.Future] = {}
@@ -245,6 +249,7 @@ class AgentSession:
                     ),
                     client_info=Implementation(name="candide", version=__version__),
                 )
+                self.takes_images = _can_see(response)
                 mcp_servers = self._mcp_servers(response)
                 system_prompt = self._system_prompt()
                 if self._conversation is not None and not _can_load(response):
@@ -465,18 +470,18 @@ class AgentSession:
         with self._turn_lock:
             self._turn_running = False
 
-    def _start_turn(self, text: str, files: list[tuple[Path, str]]) -> None:
+    def _start_turn(self, text: str, files: list[tuple[Path, str]], images: list[PromptImage]) -> None:
         if self._ended or self._stopping:
             with self._turn_lock:
                 self._turn_running = False
             return
         self._turn_task = asyncio.get_running_loop().create_task(
-            self._run_turn(text, files)
+            self._run_turn(text, files, images)
         )
 
-    async def _run_turn(self, text: str, files: list[tuple[Path, str]]) -> None:
+    async def _run_turn(self, text: str, files: list[tuple[Path, str]], images: list[PromptImage]) -> None:
         try:
-            stop_reason = await self._do_turn(text, files)
+            stop_reason = await self._do_turn(text, files, images)
         except asyncio.CancelledError:
             self._clear_turn()
             raise
@@ -495,7 +500,9 @@ class AgentSession:
         if stop_reason is not None and not self._ended:
             self._emit(TurnEnded(stop_reason))
 
-    async def _do_turn(self, text: str, files: list[tuple[Path, str]]) -> str | None:
+    async def _do_turn(
+        self, text: str, files: list[tuple[Path, str]], images: list[PromptImage]
+    ) -> str | None:
         if self._ready is not None:
             await self._ready.wait()
         if self._ended or self._session_id is None or self._conn is None:
@@ -504,6 +511,7 @@ class AgentSession:
         blocks = [TextContentBlock(type="text", text=self._prompt_text(text))]
         if not self._is_command(text):
             blocks.extend(self._file_blocks(files))
+        blocks.extend(self._image_blocks(images))
         response = await self._conn.prompt(session_id=self._session_id, prompt=blocks)
         return response.stop_reason
 
@@ -540,7 +548,18 @@ class AgentSession:
             )
         return blocks
 
-    def prompt(self, text: str, files: list[tuple[Path, str]] = []) -> None:
+    def _image_blocks(self, images: list[PromptImage]) -> list[ImageContentBlock]:
+        if images and not self.takes_images:  # pasted before the agent said so
+            self._emit(Notice(f"{self._spec.title} takes no pictures: the prompt was sent without them"))
+            return []
+        return [
+            ImageContentBlock(type="image", mime_type=image.mime, data=base64.b64encode(image.data).decode())
+            for image in images
+        ]
+
+    def prompt(
+        self, text: str, files: list[tuple[Path, str]] = [], images: list[PromptImage] = []
+    ) -> None:
         loop = self._loop
         if loop is None or loop.is_closed():
             raise RuntimeError("the agent session is not running")
@@ -551,7 +570,7 @@ class AgentSession:
                 raise RuntimeError("a turn is already running")
             self._turn_running = True
         try:
-            loop.call_soon_threadsafe(self._start_turn, text, list(files))
+            loop.call_soon_threadsafe(self._start_turn, text, list(files), list(images))
         except RuntimeError:
             with self._turn_lock:
                 self._turn_running = False
@@ -754,6 +773,11 @@ class AgentSession:
             end = start + limit if limit is not None else None
             text = "".join(lines[start:end])
         return ReadTextFileResponse(content=text)
+
+
+def _can_see(response) -> bool:
+    capabilities = getattr(getattr(response, "agent_capabilities", None), "prompt_capabilities", None)
+    return bool(getattr(capabilities, "image", False))
 
 
 def _can_load(response) -> bool:
