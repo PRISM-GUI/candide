@@ -90,6 +90,78 @@ def visible(body: str) -> str:
     return _HIDDEN.sub("", body).strip()
 
 
+@dataclass(frozen=True)
+class PullCommits:
+    repository: str  # where the pull request is: "SciQLop/speasy"
+    base: str  # the last commit of the branch it goes into
+    head: str  # its own last commit
+
+
+@dataclass(frozen=True)
+class LineComment:
+    """A comment on a line of a pull request's changes."""
+
+    author: str
+    when: str
+    body: str
+    path: str
+    side: str  # "RIGHT": the new version's line | "LEFT": the old one's
+    line: int | None  # None: on a version since replaced
+
+
+@dataclass(frozen=True)
+class Draft:
+    """A comment not sent yet, on `line` or from `start` to it."""
+
+    path: str
+    side: str
+    line: int
+    body: str
+    start: int | None = None
+
+
+VERDICTS = {"Comment": "COMMENT", "Approve": "APPROVE", "Request changes": "REQUEST_CHANGES"}
+
+
+def parse_pull_commits(text: str) -> PullCommits:
+    """The JSON of `gh pr view --json url,baseRefOid,headRefOid`."""
+    data = json.loads(text)
+    owner, name = data["url"].split("/")[3:5]
+    return PullCommits(f"{owner}/{name}", data["baseRefOid"], data["headRefOid"])
+
+
+def parse_line_comments(text: str) -> list[LineComment]:
+    """GitHub's review comments, one JSON object a line."""
+    return [
+        LineComment(
+            _login(item["user"]),
+            item["created_at"][:10],
+            item["body"] or "",
+            item["path"],
+            item.get("side") or "RIGHT",
+            item.get("line"),
+        )
+        for item in map(json.loads, filter(None, text.splitlines()))
+    ]
+
+
+def review_request(head: str, verdict: str, body: str, drafts: list[Draft]) -> str:
+    """The JSON GitHub takes for a review; `verdict` is one of VERDICTS' keys."""
+
+    def comment(draft: Draft) -> dict:
+        place = {"path": draft.path, "side": draft.side, "line": draft.line, "body": draft.body}
+        return place if draft.start is None else {**place, "start_line": draft.start, "start_side": draft.side}
+
+    return json.dumps(
+        {
+            "commit_id": head,
+            "event": VERDICTS[verdict],
+            "body": body,
+            "comments": [comment(draft) for draft in drafts],
+        }
+    )
+
+
 def _login(user: dict | None) -> str:
     return (user or {}).get("login") or "ghost"  # GitHub's own name for a deleted account
 

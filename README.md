@@ -119,6 +119,11 @@ search them, or type `owner/name` or any git address. The clone opens when it is
 **GitHub panel**, in a trusted folder that has a GitHub remote: the open issues or pull requests. Double-click
 one to read it with its comments, write a comment, or check a pull request out.
 
+**Reviewing a pull request.** "Review…" on its tab lists the files it changes; each opens read-only with the
+removed lines and the comments in place. Click "Comment" above a change, or put the caret on a line near one and
+press "Comment on this line…". Your comments stay on this computer until "Submit…" sends them all at once, with
+a comment, an approval or a request for changes. Nothing is checked out: your own files do not move.
+
 **From an issue to a pull request.** "Give to an agent…" on an issue starts an agent in its own worktree with
 the issue as its prompt. Anyone can write an issue, so its text is given as a quote and auto-approve starts
 off: look at what the agent asks to run. When you like the result, "Pull request…" in the session's ⋯ menu

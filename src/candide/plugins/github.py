@@ -7,14 +7,19 @@ import subprocess
 from candide.plugins.git import _SAFE
 from candide.plugins.git import _environment as _git_environment
 from candide.plugins.github_model import (
+    Draft,
     Issue,
+    LineComment,
     PrTarget,
+    PullCommits,
     PullRequest,
     RemoteRepository,
     Repository,
     Thread,
     own_remote,
     parse_issues,
+    parse_line_comments,
+    parse_pull_commits,
     parse_pull_requests,
     parse_repositories,
     parse_repository,
@@ -22,6 +27,7 @@ from candide.plugins.github_model import (
     pr_link,
     pr_target,
     remote_owner,
+    review_request,
 )
 
 _NETWORK_SECONDS = 60.0
@@ -100,6 +106,28 @@ class GitHub:
         return self._action(
             ["gh", "issue", "create", "--title", title, "--body", body], _NETWORK_SECONDS
         )
+
+    def pull_commits(self, number: int) -> PullCommits:
+        return parse_pull_commits(
+            self._read("pr", "view", str(number), "--json", "url,baseRefOid,headRefOid")
+        )
+
+    def line_comments(self, repository: str, number: int) -> list[LineComment]:
+        fields = ".[] | {user, created_at, body, path, side, line}"
+        path = f"repos/{repository}/pulls/{number}/comments?per_page=100"
+        return parse_line_comments(self._read("api", "--paginate", path, "--jq", fields))
+
+    def send_review(
+        self, repository: str, number: int, head: str, verdict: str, body: str, drafts: list[Draft]
+    ) -> tuple[bool, str]:
+        """Sends the drafts and the verdict as one review of the commit `head`."""
+        path = f"repos/{repository}/pulls/{number}/reviews"
+        code, out, err = self._run(
+            ["gh", "api", "--method", "POST", path, "--input", "-", "--jq", ".html_url"],
+            _NETWORK_SECONDS,
+            text_in=review_request(head, verdict, body, drafts),
+        )
+        return code == 0, out if code == 0 else err
 
     def login(self) -> str:
         return self._read("api", "user", "--jq", ".login").strip()
@@ -218,7 +246,7 @@ class GitHub:
         return code == 0, out + err
 
     def _run(
-        self, argv: list[str], timeout: float = _SECONDS, safe_git: bool = False
+        self, argv: list[str], timeout: float = _SECONDS, safe_git: bool = False, text_in: str = ""
     ) -> tuple[int, str, str]:
         command = [argv[0], *_SAFE, *argv[1:]] if safe_git else argv
         try:
@@ -228,6 +256,7 @@ class GitHub:
                 cwd=self.root,
                 env=_environment(),
                 capture_output=True,
+                input=text_in,
                 text=True,
                 encoding="utf-8",
                 errors="replace",

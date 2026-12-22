@@ -13,6 +13,10 @@ signed in there, and Candide never sees a password or a token.
 - **An issue to an agent:** the new-session popup opens with the worktree chosen, and the issue goes as the
   first prompt. A worktree session's menu gets "Pull request…": it commits what is left, and the form is
   filled in with the issue's title and `Closes #N`.
+- **Reviewing a pull request:** its commits are fetched as objects, never checked out, so no file, branch or
+  program of the user's is touched. A read-only tab per file shows the changes and comments; the user's own
+  comments wait in the user's settings (a project could ship its own) and go out as one review, of the version
+  they were written on.
 
 ## Rules
 - Anyone can write an issue. Its text is quoted line by line in the prompt and announced as someone else's
@@ -31,7 +35,6 @@ signed in there, and Candide never sees a password or a token.
 - GitHub's web API with a token of our own: no `gh` needed, but a sign-in and a secret to keep.
 
 ## Next
-1. Review a pull request in the review tabs, with comments on lines.
-2. Failed CI in the Problems panel, with "Rerun failed jobs".
-3. `#123` completes issues in the agent prompt.
-4. Releases: the tag, its jobs, its files.
+1. Failed CI in the Problems panel, with "Rerun failed jobs".
+2. `#123` completes issues in the agent prompt.
+3. Releases: the tag, its jobs, its files.

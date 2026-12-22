@@ -60,6 +60,8 @@ from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSIO
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.github_window import ISSUES, PULLS, GitHubSide, is_github_key, thread_title
+from candide.plugins.github_model import VERDICTS
+from candide.ui.pull_review_window import is_pull_key, pull_title
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
@@ -173,6 +175,8 @@ def _tab_title(key: str, library: set[str]) -> str:
         return review_title(key)
     if is_github_key(key):
         return thread_title(key)
+    if is_pull_key(key):
+        return pull_title(key)
     if key not in library:
         return tab_title(key)
     path = pathlib.PurePath(key)
@@ -352,7 +356,7 @@ class _Window(prism.Model):
         self._github: GitHubSide | None = None
         if self._git.git is not None and self._git.github.on_github():  # a trusted folder's
             give = self._agents.start_for_issue if core.agents is not None else None
-            self._github = GitHubSide(self, self._git.github, give=give)
+            self._github = GitHubSide(self, self._git.github, give=give, highlight=lambda path: highlight_of(core, path))
         self._review = ReviewSide(self, lambda path: highlight_of(core, path))
         self._wraps = WrapsSide(self)
         self._new_project = NewProjectSide(self)
@@ -535,6 +539,8 @@ class _Window(prism.Model):
                 vb.popup(self.delete_confirm, self._build_delete),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
                 self._github and vb.popup(self.gh_popup, self._github.build_new),
+                self._github and vb.popup(self.pv_popup, self._github.pulls.build_comment),
+                self._github and vb.popup(self.pv_send_popup, self._github.pulls.build_send),
                 vb.popup(self.wraps_confirm, self._wraps.build_confirm),
                 vb.popup(self.ag_popup, self._agents.build_new),
                 vb.popup(self.ag_discard_popup, self._agents.build_discard),
@@ -656,11 +662,11 @@ class _Window(prism.Model):
                 "Drops the agent's change at the caret of the shown review tab, or the next one below.",
             ),
             "review.next": (
-                lambda: self._review.step(True),
+                lambda: self._step_change(True),
                 "Moves the caret of the shown review tab to the next change.",
             ),
             "review.previous": (
-                lambda: self._review.step(False),
+                lambda: self._step_change(False),
                 "Moves the caret of the shown review tab to the previous change.",
             ),
             "review.keep_all": (
@@ -1201,6 +1207,12 @@ class _Window(prism.Model):
             self.current_file.value = key
         else:
             self.open_files.push(key)
+
+    def _step_change(self, forward: bool) -> None:
+        if is_pull_key(self.current_file.value):
+            self._github.pulls.step(self.current_file.value, forward)
+        else:
+            self._review.step(forward)
 
     def _reveal_symbol_graph(self) -> None:
         self._reveal_panel("symbol_graph")
@@ -2246,6 +2258,9 @@ class _Window(prism.Model):
         if is_github_key(path):
             self._github.build_tab(vb, path)
             return
+        if is_pull_key(path):
+            self._github.pulls.build_tab(vb, path)
+            return
         document = self._documents.get(path)
         if path in self._library:
             vb.vstack(
@@ -2432,7 +2447,9 @@ class _Window(prism.Model):
         return _tab_title(key, self._library)
 
     def _tab_tooltip(self, key: str) -> str:
-        if key == TRENDS_KEY or is_diagram_key(key) or is_review_key(key) or is_github_key(key):
+        if key == TRENDS_KEY or any(
+            is_one(key) for is_one in (is_diagram_key, is_review_key, is_github_key, is_pull_key)
+        ):
             return key
         return str(self.core.workspace.root / key)
 
@@ -2816,6 +2833,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     )
     trends = Items()
     github = Items()
+    pull_files = Items()
     agent_leftovers = ActionRows()
     review_rows = ActionRows()
 
@@ -2986,6 +3004,27 @@ def build_window(core: Core, initial=None) -> prism.Model:
         gh_body = prism.text_area("", rows=8, placeholder="Description")
         gh_create = prism.button("Create")
         gh_cancel = prism.button("Cancel", primary=False)
+        pv_active = prism.field(False)
+        pv_title = prism.label("")
+        pv_note = prism.label("")
+        pv_note_show = prism.field(False)
+        pv_rows_source = pull_files
+        pv_rows = prism.tree_field(pull_files)
+        pv_send = prism.button("Submit…")
+        pv_end = prism.button("Close", primary=False)
+        pv_popup = prism.popup(modal=True)
+        pv_place = prism.label("")
+        pv_text = prism.text_area("", rows=6, placeholder="Your comment: sent with the review, not before")
+        pv_may_delete = prism.field(False)
+        pv_save = prism.button("Keep")
+        pv_delete = prism.button("Delete", primary=False)
+        pv_cancel = prism.button("Cancel", primary=False)
+        pv_send_popup = prism.popup(modal=True)
+        pv_summary = prism.label("")
+        pv_verdict = prism.radio("Comment", list(VERDICTS))
+        pv_body = prism.text_area("", rows=5, placeholder="What you think of it as a whole")
+        pv_send_now = prism.button("Send")
+        pv_send_cancel = prism.button("Cancel", primary=False)
         ag_session = prism.choice([], placeholder="No session")
         ag_plus = prism.button("+", primary=False, tooltip="New agent session")
         ag_header = prism.label(NO_SESSION)

@@ -15,6 +15,7 @@ import prism
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import Issue, PullRequest, Thread, issue_label, pr_label, visible
 from candide.ui.new_project import _field
+from candide.ui.pull_review_window import PullReviewSide
 
 ISSUES, PULLS = "Issues", "Pull requests"
 _KIND = {ISSUES: "issue", PULLS: "pr"}
@@ -63,11 +64,12 @@ class _Tab:
     browser: object
     refresh: object
     act: object  # "Give to an agent…" for an issue, "Check out" for a pull request
+    review: object  # a pull request's "Review…"
     thread: Thread | None = None
 
 
 class GitHubSide:
-    def __init__(self, window, github: GitHub, *, give: Callable[[Thread, str], None] | None):
+    def __init__(self, window, github: GitHub, *, give: Callable[[Thread, str], None] | None, highlight: Callable[[str], str]):
         """`give` starts an agent on an issue and the text its tab shows; None without agents."""
         self.w = window
         self._github = github
@@ -79,6 +81,7 @@ class GitHubSide:
         self._made: dict[str, _Tab] = {}  # a closed tab's fields, for when it is opened again
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-github")
         self._stopped = False
+        self.pulls = PullReviewSide(window, github, self._submit, highlight)
         window.core.panels.add("github", "GitHub", self.build_panel, area="right")
         window.gh_kind.observe(lambda _kind: self._show())
         window.gh_mine.observe(lambda _on: self._show())
@@ -106,6 +109,7 @@ class GitHubSide:
                     )
                 ),
                 vb.visible_if(w.gh_note_show, lambda: vb.widget(w.gh_note)),
+                vb.visible_if(w.pv_active, lambda: self.pulls.build_section(vb)),
                 vb.tree(w.gh_rows, detail=False, filter=True),
             )
         )
@@ -175,6 +179,7 @@ class GitHubSide:
             lambda: (
                 vb.hstack(
                     lambda: (
+                        vb.widget(tab.review) if is_pull else None,
                         vb.widget(tab.act) if is_pull or self._give else None,
                         vb.widget(tab.browser),
                         vb.widget(tab.refresh),
@@ -191,7 +196,7 @@ class GitHubSide:
         """Forgets the tabs just closed; what is left are the other tabs."""
         for key in [key for key in self._tabs if key not in names]:
             del self._tabs[key]
-        return {name for name in names if not is_github_key(name)}
+        return self.pulls.tabs_closed({name for name in names if not is_github_key(name)})
 
     def _tab(self, key: str) -> _Tab:
         if key not in self._tabs:
@@ -209,7 +214,10 @@ class GitHubSide:
             make("browser", prism.button("Open in browser", primary=False)),
             make("refresh", prism.button("Refresh", primary=False)),
             make("act", prism.button("Check out" if is_pull else "Give to an agent…", primary=False)),
+            make("review", prism.button("Review…", primary=False)),
         )
+        number = int(key.rpartition(":")[2])
+        tab.review.observe(lambda _clicks: self.pulls.start(number))
         tab.document.set_link_click(_open_web)
         tab.send.observe(lambda _clicks: self._send_comment(key))
         tab.browser.observe(lambda _clicks: _open_web(tab.thread.url if tab.thread else ""))
