@@ -132,24 +132,33 @@ class ProblemsTree:
     def label(self, node: int) -> str:
         path, index = self._keys[node]
         if index < 0:
-            file = pathlib.PurePosixPath(path)
-            folder = "" if str(file.parent) == "." else f"  {file.parent}"
-            return f"{file.name} ({len(self._facts.get(path, ()))}){folder}"
+            return f"{pathlib.PurePosixPath(path).name} ({len(self._facts.get(path, ()))})"
         fact = self._fact(node)
         if fact is None:
             return ""
         start = fact.location.range.start
         return f"{start.line + 1}:{start.character + 1}  {_one_line(fact.message)}"
 
-    def icon(self, node: int) -> str:
+    def note(self, node: int) -> str:
         path, index = self._keys[node]
-        fact = self._fact(node)
+        folder = str(pathlib.PurePosixPath(path).parent)
+        return folder if index < 0 and folder != "." else ""
+
+    def _severity(self, node: int) -> str | None:
+        """A problem's own; a file's is its worst problem's."""
+        path, index = self._keys[node]
         if index >= 0:
-            return _ICONS.get(severity(fact), _INFO) if fact else _INFO
-        return next(
-            (_ICONS[name] for name, rank in _RANK.items() if self._facts.get(path) and _worst(self._facts[path]) == rank),
-            _INFO,
-        )
+            fact = self._fact(node)
+            return severity(fact) if fact else None
+        facts = self._facts.get(path)
+        return next((name for name, rank in _RANK.items() if facts and _worst(facts) == rank), None)
+
+    def icon(self, node: int) -> str:
+        return _ICONS.get(self._severity(node), _INFO)
+
+    def tone(self, node: int) -> str:
+        found = self._severity(node)
+        return found if found in ("error", "warning") else "info"
 
     def activate(self, node: int) -> None:
         if (fact := self._fact(node)) is not None:

@@ -506,8 +506,7 @@ class _Window(prism.Model):
         if self._github is not None:
             self._github.refresh()
         self._start_syntax()
-        if core.settings.current.theme != "dark":  # PRISM starts dark
-            self._settings_changed(core.settings.current)
+        self._settings_changed(core.settings.current)  # PRISM starts dark, with a page's margins
         self.files.expand(self.tree_source.root_at(0))
         self.problems_source.open = self._open_problem
         self.problems.observe_activate(self.problems_source.activate)

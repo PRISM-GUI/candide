@@ -22,6 +22,7 @@ from candide.ui.git_view import (
     Row,
     branch_summary,
     change_rows,
+    letter_tone,
     menu_items,
     row_actions,
     staged_count,
@@ -108,6 +109,15 @@ class ChangeRows(Items):
     def show(self, rows: list[Row], activations) -> None:
         self._rows = rows
         super().show([row.label for row in rows], activations)
+
+    def note(self, node) -> str:
+        return self._rows[node].note
+
+    def icon(self, node) -> str | None:
+        return self._rows[node].letter or None
+
+    def tone(self, node) -> str | None:
+        return letter_tone(self._rows[node].letter)
 
     def actions(self, node) -> list[str] | None:
         glyphs = [glyph for _label, glyph in row_actions(self._rows[node])]

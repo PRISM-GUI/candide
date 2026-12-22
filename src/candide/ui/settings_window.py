@@ -156,4 +156,4 @@ class SettingsSide:
 
 def apply_theme(settings: Settings) -> None:
     """While the app runs."""
-    prism.set_theme(settings.theme)
+    prism.set_theme(settings.theme, compact=True)

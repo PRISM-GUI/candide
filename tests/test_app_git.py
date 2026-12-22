@@ -45,13 +45,21 @@ def trusted(repo):
 
 
 def _labels(window):
+    """Each row as it reads: its letter, its text, then what is dimmed after it."""
     source = window.git_rows_source
-    return [source.label(index) for index in range(source.root_count())]
+    return [_read(source, index) for index in range(source.root_count())]
+
+
+def _read(source, index):
+    letter, note = source.icon(index), source.note(index)
+    text = f"  {letter} {source.label(index)}" if letter else source.label(index)
+    return f"{text} — {note}" if note else text
 
 
 def _tree_label(window, path):
     source = window.tree_source
-    return source.label(source.id_of(path))
+    node = source.id_of(path)
+    return f"{source.label(node)}  {source.note(node)}".rstrip()
 
 
 def test_the_window_shows_the_branch_the_letters_and_the_changes(trusted):
@@ -177,7 +185,7 @@ def test_a_click_on_the_row_glyph_reaches_its_run_action(trusted, monkeypatch):
             lambda row, label: chosen.append((row, label)),
         )
         prism._click(Clicks(), ADD)
-        assert chosen == [(Row("  M a.py", ("file", "a.py", False)), "Stage")]
+        assert chosen == [(Row("a.py", ("file", "a.py", False), letter="M"), "Stage")]
     finally:
         window.close()
 

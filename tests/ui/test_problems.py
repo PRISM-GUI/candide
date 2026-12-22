@@ -20,7 +20,10 @@ def test_every_file_the_open_one_first_then_errors_before_warnings():
     tree = ProblemsTree()
     tree.set_all([_fact("b.py", 9, "two\nlines"), _fact("b.py", 1, "one"), _fact("src/a.py", 0, "hm", "warning"), _fact("z.py", 0, "z", "warning")])
     tree.set_current("z.py")
-    assert _rows(tree) == ["z.py (1)", "  1:5  z", "b.py (2)", "  2:5  one", "  10:5  two lines", "a.py (1)  src", "  1:5  hm"]
+    assert _rows(tree) == ["z.py (1)", "  1:5  z", "b.py (2)", "  2:5  one", "  10:5  two lines", "a.py (1)", "  1:5  hm"]
+    warned = tree.root_at(2)
+    assert (tree.note(warned), tree.tone(warned)) == ("src", "warning")
+    assert (tree.note(tree.root_at(1)), tree.tone(tree.root_at(1))) == ("", "error")
     assert count_text(tree.all()) == "2 errors, 2 warnings"
     assert tree.text().splitlines()[1] == "b.py:2:5: error: one"
 

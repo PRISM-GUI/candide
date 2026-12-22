@@ -48,10 +48,11 @@ def test_changed_files_show_their_git_letter_and_folders_holding_them_a_dot(tmp_
 
     tree = FileTree(tmp_path, ["src/a.py", "src/b.py", "README.md"])
     tree.set_letters({"src/a.py": "M", "new.txt": "?"})
-    labels = {tree.path_of(node): tree.label(node) for node in tree._paths}
-    assert labels["src/a.py"] == "a.py  M"
-    assert labels["src/b.py"] == "b.py"
-    assert labels["src"] == "src  •"
-    assert labels["README.md"] == "README.md"
+    marks = {tree.path_of(node): (tree.note(node), tree.tone(node)) for node in tree._paths}
+    assert marks["src/a.py"] == ("M", "modified")
+    assert marks["src/b.py"] == ("", None)
+    assert marks["src"] == ("•", "modified")
+    assert marks["README.md"] == ("", None)
+    assert tree.label(tree.id_of("src/a.py")) == "a.py"  # what Rename starts from
     tree.set_letters({})
-    assert tree.label(tree.id_of("src/a.py")) == "a.py"
+    assert tree.note(tree.id_of("src/a.py")) == ""

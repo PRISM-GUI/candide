@@ -31,7 +31,7 @@ def window(folder):
 
 
 def test_the_tree_shows_the_open_file(window):
-    assert "a.txt" in prism._texts(window)  # the project's folder starts open
+    assert "src" in prism._texts(window)  # the project's folder starts open
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, lambda: window._open("src/b.txt"))
         app.wait_until(lambda: window.files.selected == window.tree_source.id_of("src/b.txt"), 5)

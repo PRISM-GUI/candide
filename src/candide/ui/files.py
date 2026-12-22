@@ -1,6 +1,7 @@
 import pathlib
 
 from candide.ui.file_icons import FOLDER, icon_for
+from candide.ui.git_view import letter_tone
 
 
 def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
@@ -85,11 +86,18 @@ class FileTree:
         parts = self._paths[node]
         if not parts:
             return self.root.name or str(self.root)
-        if parts in self._letters:
-            return f"{parts[-1]}  {self._letters[parts]}"
-        if parts in self._changed_folders:
-            return f"{parts[-1]}  \u2022"
         return parts[-1]
+
+    def note(self, node: int) -> str:
+        """Git's letter; a dot on a folder holding a changed file."""
+        parts = self._paths[node]
+        return self._letters.get(parts, "\u2022" if parts in self._changed_folders else "")
+
+    def tone(self, node: int) -> str | None:
+        parts = self._paths[node]
+        if parts in self._changed_folders:
+            return "modified"
+        return letter_tone(self._letters.get(parts, ""))
 
     def has_children(self, node: int) -> bool:
         return bool(self._children.get(self._paths[node]))

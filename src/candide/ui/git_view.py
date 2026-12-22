@@ -26,6 +26,16 @@ class Row:
     # ("file", path, staged) opens the file's diff; ("commit", sha) the commit's; ("pr", number)
     # is a pull request (Check out acts on it); None: a heading or a message.
     target: tuple | None
+    note: str = ""  # dimmed after the label
+    letter: str = ""  # git's status letter, in its colour before the label
+
+
+_TONES = {"A": "added", "?": "added", "M": "modified", "R": "modified", "C": "added", "D": "deleted"}
+
+
+def letter_tone(letter: str) -> str | None:
+    """The colour of a status letter, by name; a conflict's letters are an error's."""
+    return _TONES.get(letter, "error") if letter else None
 
 
 def branch_summary(status: GitStatus) -> str:
@@ -60,9 +70,12 @@ def _section(title: str, rows: list[Row]) -> list[Row]:
 
 
 def _file_rows(changes, staged: bool) -> list[Row]:
-    return [
-        Row(f"  {status_letter(c)} {c.path}", ("file", c.path, staged)) for c in changes
-    ]
+    return [_file_row(change, staged) for change in changes]
+
+
+def _file_row(change: FileChange, staged: bool) -> Row:
+    folder, _, name = change.path.rstrip("/").rpartition("/")
+    return Row(name, ("file", change.path, staged), folder, status_letter(change))
 
 
 def _pull_rows(pulls: list[PullRequest] | str | None) -> list[Row]:
@@ -131,7 +144,7 @@ def change_rows(
         *_section(
             "Incoming",
             [
-                Row(f"  {c.sha[:7]} {c.subject} — {c.author}", ("commit", c.sha))
+                Row(f"  {c.subject}", ("commit", c.sha), f"{c.author}, {c.sha[:7]}")
                 for c in incoming
             ],
         ),

@@ -9,6 +9,7 @@ from candide.ui.git_view import (
     Row,
     branch_summary,
     change_rows,
+    letter_tone,
     menu_items,
     row_actions,
     tree_letters,
@@ -53,22 +54,31 @@ def test_rows_list_conflicts_first_then_staged_changes_and_incoming():
 
     rows = change_rows(status, incoming)
 
-    assert [row.label for row in rows] == [
-        "Conflicts (1)",
-        "  U c.py",
-        "Staged (1)",
-        "  M both.py",
-        "Changes (2)",
-        "  M both.py",
-        "  ? new.py",
-        "Incoming (1)",
-        "  0123456 fix it — Ann",
+    assert [(row.letter, row.label, row.note) for row in rows] == [
+        ("", "Conflicts (1)", ""),
+        ("U", "c.py", ""),
+        ("", "Staged (1)", ""),
+        ("M", "both.py", ""),
+        ("", "Changes (2)", ""),
+        ("M", "both.py", ""),
+        ("?", "new.py", ""),
+        ("", "Incoming (1)", ""),
+        ("", "  fix it", "Ann, 0123456"),
     ]
     assert rows[0].target is None
     assert rows[1].target == ("file", "c.py", False)
     assert rows[3].target == ("file", "both.py", True)
     assert rows[5].target == ("file", "both.py", False)
     assert rows[8].target == ("commit", "0123456789abcdef")
+
+
+def test_a_changed_file_shows_its_name_then_its_folder():
+    status = _status(FileChange("src/app/a.py", ".", "M", "modified"), FileChange("src/new/", "", "", "untracked"))
+    assert [(row.label, row.note) for row in change_rows(status, [])[1:]] == [("a.py", "src/app"), ("new", "src")]
+
+
+def test_a_letter_has_a_colour_and_a_conflict_the_colour_of_an_error():
+    assert [letter_tone(letter) for letter in ("M", "?", "D", "U", "")] == ["modified", "added", "deleted", "error", None]
 
 
 def test_an_empty_section_is_left_out():
