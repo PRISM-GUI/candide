@@ -6,8 +6,9 @@ action a layer below gave it to loses it: a key never means two things."""
 from __future__ import annotations
 
 import pathlib
+import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 _FOLDER = pathlib.Path(__file__).resolve().parent.parent / "keymaps"
 _MODIFIERS = {"ctrl": "Ctrl", "cmd": "Ctrl", "alt": "Alt", "shift": "Shift"}
@@ -31,18 +32,22 @@ class BadKey(ValueError):
 
 
 def normalized(text: str) -> str:
-    """"ctrl+shift+s" as "Ctrl+Shift+S"; "" (no key) stays "". Raises BadKey for anything PRISM
-    would refuse, and for a key that types."""
-    text = text.strip()
-    if not text:
-        return ""
+    """"ctrl+shift+s" as "Ctrl+Shift+S", "ctrl+k s" as "Ctrl+K S" (two keys, one after the other);
+    "" (no key) stays "". Raises BadKey for anything PRISM would refuse, and for a key that types."""
+    presses = re.sub(r"\s*\+\s*", "+", text).split()
+    if len(presses) > 2:
+        raise BadKey(f"{text.strip()} is more than two keys")
+    return " ".join(_press(press, first=index == 0) for index, press in enumerate(presses))
+
+
+def _press(text: str, first: bool) -> str:
     *modifiers, key = [part.strip() for part in text.split("+")]
     unknown = [part for part in modifiers if part.lower() not in _MODIFIERS]
     if unknown:
         raise BadKey(f"{unknown[0] or '+'} is not Ctrl, Alt or Shift")
     held = {_MODIFIERS[part.lower()] for part in modifiers}
     name = _key_name(key)
-    if name not in _FUNCTION_KEYS and not held & {"Ctrl", "Alt"}:
+    if first and name not in _FUNCTION_KEYS and not held & {"Ctrl", "Alt"}:
         raise BadKey(f"{text} is needed for typing: add Ctrl or Alt")
     return "+".join([*(part for part in ("Ctrl", "Alt", "Shift") if part in held), name])
 
@@ -59,11 +64,23 @@ def _key_name(key: str) -> str:
 def check(text: str) -> str:
     """`normalized`, also refusing the keys the text editor keeps for editing."""
     key = normalized(text)
-    if key in _EDITING:
-        raise BadKey(f"{key} belongs to the text editor")
-    if key in _MENU_LETTERS:
-        raise BadKey(f"{key} opens a menu")
+    first = first_of_two(key) or key
+    if first in _EDITING:
+        raise BadKey(f"{first} belongs to the text editor")
+    if first in _MENU_LETTERS:
+        raise BadKey(f"{first} opens a menu")
     return key
+
+
+def first_of_two(key: str) -> str:
+    """"Ctrl+K" of "Ctrl+K Ctrl+S"; "" for a single key."""
+    first, _space, second = key.partition(" ")
+    return first if second else ""
+
+
+def _in_the_way(key: str, taken: Collection[str]) -> bool:
+    """Whether one of `taken` is `key`, or the first key of the two while the other is that key alone."""
+    return key in taken or first_of_two(key) in taken or any(first_of_two(other) == key for other in taken)
 
 
 def layered(*layers: Mapping[str, str]) -> dict[str, str]:
@@ -71,7 +88,7 @@ def layered(*layers: Mapping[str, str]) -> dict[str, str]:
     keys: dict[str, str] = {}
     for layer in layers:
         taken = set(filter(None, layer.values()))
-        keys = {action: key for action, key in keys.items() if key not in taken or action in layer}
+        keys = {action: key for action, key in keys.items() if action in layer or not _in_the_way(key, taken)}
         keys |= layer
     return {action: key for action, key in keys.items() if key}
 
@@ -85,6 +102,8 @@ def usable(layer: Mapping[str, str]) -> tuple[dict[str, str], list[str]]:
             key = check(text)
             if key and key in keys.values():
                 raise BadKey(f"{key} is given twice")
+            if key and _in_the_way(key, keys.values()):
+                raise BadKey(f"{key}: another action has {first_of_two(key) or key} alone or as a first key")
             keys[action] = key
         except BadKey as error:
             problems.append(f"{action}: {error}")

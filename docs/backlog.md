@@ -70,7 +70,7 @@ Done 2026-12-22: `settings.toml` (theme, format on save, keys), the Settings win
 Code and JetBrains, keys in the command palette.
 
 Left:
-- Chords (Ctrl+K Ctrl+C), and keys that only apply in one place: both need PRISM.
+- Keys that only apply in one place: needs PRISM. (Two keys in a row, Ctrl+K Ctrl+S: done 2026-12-22.)
 - The language servers' choice (`languages.toml`) moves into the settings.
 - More settings as features need them: fonts, tab size, the formatter.
 
