@@ -34,7 +34,8 @@ def _project(tmp_path):
     return tmp_path
 
 
-def test_finds_the_build_folder_and_its_python_path(tmp_path):
+def test_finds_the_build_folder_and_its_python_path(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.plugins.meson_model._EXTENSION_SUFFIXES", (".so",))  # the fixture is a Linux build
     root = _project(tmp_path)
     core = _core(root)
 

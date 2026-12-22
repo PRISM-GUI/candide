@@ -1,6 +1,7 @@
 """File > New Project…: the template list, the form, generation on a worker, the trust question
 and the new window; Copier and the new process are real only where a test says so."""
 
+import pathlib
 import threading
 
 import prism
@@ -84,7 +85,7 @@ def test_the_default_destination_is_the_last_parent_or_home_with_the_name(window
 def test_a_last_parent_that_is_not_an_existing_folder_gives_home(window, tmp_path):
     window._new_project.store.set_last_parent(tmp_path / "gone")
     window._new_project.choose(_fake_template(tmp_path))
-    assert window.np_dest.value.startswith(str(__import__("pathlib").Path.home()))
+    assert window.np_dest.value.startswith(str(pathlib.Path.home()))
 
 
 def test_an_untrusted_template_asks_and_cancel_generates_nothing(window, tmp_path, monkeypatch):
@@ -213,7 +214,7 @@ def test_an_online_template_gets_its_form_from_the_fetched_questions(window, tmp
         app.wait_until(lambda: window.np_form_popup.open, 5)
         assert [f.q.name for f in window._new_project._fields] == ["project_name"]
         assert window.np_notice.value == ""
-        assert window.np_dest.value.endswith("/Net")
+        assert pathlib.Path(window.np_dest.value).name == "Net"
 
 
 def test_a_failed_fetch_is_an_error_in_the_list_and_opens_no_form(window, monkeypatch):
@@ -229,6 +230,7 @@ def test_a_failed_fetch_is_an_error_in_the_list_and_opens_no_form(window, monkey
 
 def test_a_typed_tilde_folder_is_expanded(window, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # its name on Windows
     _fake_template(tmp_path, "tpl")
     with prism.headless(window, timeout=10) as app:
         window._menu_chosen("New Project…")
@@ -406,9 +408,9 @@ def test_the_destination_follows_the_name_until_edited(window, tmp_path):
     window._new_project.store.trust(str(folder))
     window._new_project.choose(Template("S", str(folder), {}, False, False))
     name, slug = window._new_project._fields
-    assert window.np_dest.value.endswith("/demo")
+    assert pathlib.Path(window.np_dest.value).name == "demo"
     name.handle.value = "Other"
-    assert slug.handle.value == "other" and window.np_dest.value.endswith("/other")
+    assert slug.handle.value == "other" and pathlib.Path(window.np_dest.value).name == "other"
     window.np_dest.value = str(tmp_path / "mine")
     name.handle.value = "Third"
     assert window.np_dest.value == str(tmp_path / "mine")

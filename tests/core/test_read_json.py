@@ -50,6 +50,7 @@ def test_a_symlink_is_ignored_when_the_caller_forbids_one_and_read_otherwise(tmp
 
 
 @pytest.mark.timeout(10)
+@pytest.mark.skipif(os.name == "nt", reason="no fifo on Windows")
 def test_a_fifo_is_ignored_with_one_warning_and_does_not_hang(tmp_path, caplog):
     fifo = tmp_path / "x.json"
     os.mkfifo(fifo)

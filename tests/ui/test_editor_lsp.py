@@ -1,3 +1,4 @@
+import os
 import concurrent.futures
 
 from candide.core.code_model import CodeModel, Completion
@@ -79,7 +80,7 @@ def test_a_fact_without_data_is_info():
 
 
 def test_an_absolute_path_is_outside_the_workspace():
-    assert is_outside("/usr/lib/python3/os.py")
+    assert is_outside(os.path.abspath("/usr/lib/python3/os.py"))
     assert not is_outside("src/a.py")
 
 

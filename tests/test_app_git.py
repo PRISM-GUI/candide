@@ -254,8 +254,7 @@ def test_not_now_keeps_git_off_and_the_changes_row_asks_again(repo):
 
 # --- pull requests, through a fake gh: local bare repositories stand in for GitHub ---------------
 
-_FAKE_GH = """#!{python}
-import json, os, sys
+_FAKE_GH = """import json, os, sys
 argv = sys.argv[1:]
 with open(os.environ["GH_FAKE_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(argv) + chr(10))
@@ -297,13 +296,12 @@ _GH_OUTPUTS = {
 
 def _fake_gh(tmp_path, monkeypatch, outputs):
     import json
-    import sys
+
+    from conftest import write_program
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text(_FAKE_GH.format(python=sys.executable))
-    gh.chmod(0o755)
+    write_program(bin_dir, "gh", _FAKE_GH)
     (tmp_path / "gh_outputs.json").write_text(json.dumps(outputs))
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("GH_FAKE_LOG", str(tmp_path / "gh_log.jsonl"))

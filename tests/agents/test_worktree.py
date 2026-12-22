@@ -176,7 +176,7 @@ def test_merge_refuses_a_worktree_whose_folder_is_missing(repo):
 def test_overlap_names_files_with_spaces_unicode_and_trailing_space(repo):
     wt = create(repo, "claude")
     name = "sp ace é.txt"
-    padded = "sp ace é.txt "
+    padded = "sp ace é.txt " if os.name != "nt" else "sp ace é"  # Windows drops a trailing space
     for path in (wt.path, repo):
         (path / name).write_text("changed\n")
         (path / padded).write_text("changed\n")

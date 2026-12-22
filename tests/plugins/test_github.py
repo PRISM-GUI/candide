@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import write_program
+
 from candide.plugins import github as github_module
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
@@ -45,9 +47,7 @@ def _git_out(root, *args) -> str:
 def _write_fake_gh(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    gh = bin_dir / "gh"
     lines = [
-        f"#!{sys.executable}",
         "import json, os, sys, time",
         "argv = sys.argv[1:]",
         'log_path = os.environ.get("GH_FAKE_LOG")',
@@ -68,8 +68,7 @@ def _write_fake_gh(tmp_path, monkeypatch):
         "        sys.exit(spec.get('code', 0))",
         "sys.exit(0)",
     ]
-    gh.write_text("\n".join(lines) + "\n")
-    gh.chmod(0o755)
+    write_program(bin_dir, "gh", "\n".join(lines) + "\n")
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("GH_FAKE_LOG", str(tmp_path / "gh_log.jsonl"))
     monkeypatch.setenv("GH_FAKE_OUTPUTS", str(tmp_path / "gh_outputs.json"))

@@ -49,7 +49,7 @@ def test_the_recent_folders_are_listed_newest_first(folders):
 def test_a_folder_under_home_shows_with_a_tilde(monkeypatch, tmp_path):
     monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path)
     assert shown(tmp_path / "code" / "x") == "~/code/x"
-    assert shown(pathlib.Path("/elsewhere")) == "/elsewhere"
+    assert shown(pathlib.Path("/elsewhere")) == str(pathlib.Path("/elsewhere"))
 
 
 def test_choosing_a_recent_folder_opens_it(folders):

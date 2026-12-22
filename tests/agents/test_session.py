@@ -268,14 +268,14 @@ def test_read_text_file_only_serves_files_inside_the_cwd(make_rig, tmp_path):
     rig.session.prompt("read /etc/hostname")
     rig.wait_for(TurnEnded)
     assert "read ok:" not in rig.text() and "read error:" in rig.text()
-    (tmp_path / "a.txt").write_text("one\ntwo\nthree\n")
+    (tmp_path / "a.txt").write_text("one\ntwo\nthree\n", newline="\n")
     rig.session.prompt("read a.txt lines 2 2")
     rig.wait_for(TurnEnded, count=2)
     assert "read ok: two\nthree\n" in rig.text()
 
 
 def test_read_text_file_counts_lines_on_newlines_only(make_rig, tmp_path):
-    (tmp_path / "a.txt").write_text("one\rtwo\nthree\n")
+    (tmp_path / "a.txt").write_text("one\rtwo\nthree\n", newline="\n")
     rig = make_rig()
     rig.session.prompt("read a.txt lines 1 1")
     rig.wait_for(TurnEnded)

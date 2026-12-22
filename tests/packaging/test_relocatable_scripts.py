@@ -1,7 +1,10 @@
+import os
 import importlib.util
 import pathlib
 import subprocess
 import sys
+
+import pytest
 
 _SPEC = importlib.util.spec_from_file_location(
     "relocatable_scripts", pathlib.Path(__file__).parents[2] / "packaging" / "relocatable_scripts.py"
@@ -10,6 +13,7 @@ relocatable = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(relocatable)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="#! scripts: the AppImage and the DMG")
 def test_a_script_moved_with_its_python_still_runs(tmp_path):
     build = tmp_path / "build" / "bin"
     build.mkdir(parents=True)

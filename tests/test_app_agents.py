@@ -86,7 +86,12 @@ def _echoed(window, word):
 
 def _fake_processes(tmp_path):
     """This test process's own: other test workers run the same fake agent."""
-    out = subprocess.run(["pgrep", "-P", str(os.getpid()), "-f", str(FAKE_AGENT)], capture_output=True, text=True)
+    argv = ["pgrep", "-P", str(os.getpid()), "-f", str(FAKE_AGENT)]
+    if os.name == "nt":
+        children = f"Get-CimInstance Win32_Process -Filter 'ParentProcessId={os.getpid()}'"
+        ours = f"Where-Object CommandLine -like '*{FAKE_AGENT.name}*'"
+        argv = ["powershell", "-NoProfile", "-Command", f"{children} | {ours} | ForEach-Object ProcessId"]
+    out = subprocess.run(argv, capture_output=True, text=True)
     return [line for line in out.stdout.split() if line]
 
 

@@ -1463,7 +1463,8 @@ def test_a_definition_outside_the_workspace_is_named_in_the_status(
 ):
     from candide.core.location import Location, Position, Range
 
-    target = Location("/usr/lib/python3/os.py", Range(Position(0, 0), Position(0, 1)))
+    outside = os.path.abspath("/usr/lib/python3/os.py")
+    target = Location(outside, Range(Position(0, 0), Position(0, 1)))
     server = _FakeServer(definition=[target])
     window = _window_with_server(tmp_path, monkeypatch, server, {"a.py": "x = 1\n"})
     try:
@@ -1474,7 +1475,7 @@ def test_a_definition_outside_the_workspace_is_named_in_the_status(
             app.wait_until(
                 lambda: (
                     window.status.value
-                    == "outside the workspace: /usr/lib/python3/os.py"
+                    == f"outside the workspace: {outside}"
                 ),
                 5,
             )

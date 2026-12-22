@@ -36,6 +36,25 @@ def process_alive(pid: int) -> bool:
     return bool(state.stdout.strip()) and not state.stdout.lstrip().startswith("Z")
 
 
+def write_program(folder, name, code):
+    """A program named `name` in `folder` running `code` (Python), started by its name on every
+    system; returns its path. Windows runs no script by itself: it gets a small .exe launcher."""
+    if os.name != "nt":
+        program = folder / name
+        program.write_text(f"#!{sys.executable}\n{code}")
+        program.chmod(0o755)
+        return program
+    from pip._vendor.distlib.scripts import ScriptMaker
+
+    source = folder / "source"
+    source.mkdir(exist_ok=True)
+    (source / f"{name}.py").write_text(f"#!python\n{code}")
+    maker = ScriptMaker(str(source), str(folder), add_launchers=True)
+    maker.executable = sys.executable
+    (made,) = maker.make(f"{name}.py")
+    return type(folder)(made)
+
+
 def write_fake_meson(tmp_path, monkeypatch):
     """A `meson` that logs its arguments, prints canned output, and for an update copies the
     wrap file from `after/`; the meson plugin runs it instead of the real one."""
@@ -43,9 +62,7 @@ def write_fake_meson(tmp_path, monkeypatch):
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    meson = bin_dir / "meson"
     lines = [
-        f"#!{sys.executable}",
         "import json, os, shutil, sys",
         "argv = sys.argv[1:]",
         'log_path = os.environ.get("FAKE_LOG")',
@@ -74,8 +91,7 @@ def write_fake_meson(tmp_path, monkeypatch):
         "        sys.exit(spec.get('code', 0))",
         "sys.exit(0)",
     ]
-    meson.write_text("\n".join(lines) + "\n")
-    meson.chmod(0o755)
+    meson = write_program(bin_dir, "meson", "\n".join(lines) + "\n")
     monkeypatch.setenv("FAKE_LOG", str(tmp_path / "meson_log.jsonl"))
     monkeypatch.setenv("FAKE_OUTPUTS", str(tmp_path / "meson_outputs.json"))
     monkeypatch.setenv("FAKE_AFTER_DIR", str(tmp_path / "after"))

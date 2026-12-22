@@ -1,5 +1,7 @@
 """Reviewing an agent's worktree session file by file, in a headless window."""
 
+import os
+
 import prism
 import pytest
 
@@ -8,6 +10,11 @@ from test_app_agents import _click, _on_logic_thread, _start_session, window  # 
 from candide.ui import menus
 
 pytestmark = pytest.mark.timeout(60)
+
+
+def _lf(text):
+    """Windows writes these tests' files with its own line endings."""
+    return text.replace("\r\n", "\n")
 
 
 def _key(running, path):
@@ -38,7 +45,7 @@ def test_review_opens_the_first_changed_file(window):
         document = _review(window, app, running, "a.txt")
         app.wait_until(lambda: document.phantom_lines, 10)
         assert window._tab_title(_key(running, "a.txt")) == "± a.txt"
-        assert document.text == "one\nTWO\n"
+        assert _lf(document.text) == "one\nTWO\n"
         assert document.phantom_lines == [(1, "header", ["Keep", "Drop"], 0)]
         assert document.line_changes == [(1, 1, "added")]
         assert document.line_changes_tinted
@@ -190,6 +197,7 @@ def test_closing_an_unsaved_review_tab_keeps_its_edits(window):
         assert window._review.documents[key].text == "one\nTWO fixed\n"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="chmod does not stop writes on Windows")
 def test_a_failed_save_keeps_the_edits(window):
     with prism.headless(window, timeout=30) as app:
         running = _start_session(window, app, "worktree")
@@ -434,7 +442,7 @@ def test_discard_edits_shows_the_agents_file_again(window):
         agent_file.write_text("one\nTWO\nTHREE\n")
         key = _key(running, "a.txt")
         _on_logic_thread(window, app, lambda: window._tab_menu_chosen(key, "Discard edits"))
-        app.wait_until(lambda: document.text == "one\nTWO\nTHREE\n", 15)
+        app.wait_until(lambda: _lf(document.text) == "one\nTWO\nTHREE\n", 15)
         assert not window._review.is_unsaved(key)
         assert agent_file.read_text() == "one\nTWO\nTHREE\n"
 

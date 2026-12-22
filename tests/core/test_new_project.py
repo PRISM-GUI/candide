@@ -201,9 +201,14 @@ def test_empty_destination_is_refused(text):
         destination(text)
 
 
-def test_unknown_user_and_nul_byte_are_errors():
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not look users up")
+def test_an_unknown_user_is_an_error():
     with pytest.raises(NewProjectError):
         destination("~no_such_user_xyz/p")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="resolving such a path is no error on Windows")
+def test_a_nul_byte_is_an_error():
     with pytest.raises(NewProjectError):
         destination("a\0b")
 
@@ -425,6 +430,7 @@ def test_an_answers_file_symlink_is_never_written_through(tmp_path):
     assert "answers" in result.note
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no such folder name on Windows")
 def test_answers_values_are_quoted(tmp_path):
     import yaml
 

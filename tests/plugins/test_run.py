@@ -5,6 +5,8 @@ import time
 
 import pytest
 
+from conftest import write_program
+
 from candide.core.core import open_workspace
 from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
@@ -97,8 +99,11 @@ def test_run_again_with_nothing_run_says_so(tmp_path):
     assert core.commands.run("run.again") == "Nothing to run again"
 
 
+_HELLO = "hello.exe" if os.name == "nt" else "hello"  # as Meson names it
+
+
 def _meson(core, build, exit_code=0, calls=None):
-    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+    model = MesonModel(build, targets=(Target("hello", "executable", "id1", (_HELLO,)),))
 
     def build_target(target):
         calls.append(("build", target))
@@ -108,15 +113,10 @@ def _meson(core, build, exit_code=0, calls=None):
     core.commands.command("meson.build_target")(build_target)
 
 
-def _executable(path, body):
-    path.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
-    path.chmod(0o755)
-
-
 def test_run_target_builds_the_target_then_starts_its_executable_in_the_build_folder(tmp_path):
     build = tmp_path / "builddir"
     build.mkdir()
-    _executable(build / "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
+    write_program(build, "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
     core = _core(tmp_path)
     calls = []
     _meson(core, build, calls=calls)
@@ -130,7 +130,7 @@ def test_run_target_builds_the_target_then_starts_its_executable_in_the_build_fo
 def test_a_failed_build_does_not_start_the_executable(tmp_path):
     build = tmp_path / "builddir"
     build.mkdir()
-    _executable(build / "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
+    write_program(build, "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
     core = _core(tmp_path)
     calls = []
     _meson(core, build, exit_code=1, calls=calls)
@@ -202,9 +202,9 @@ def test_python_output_shows_while_the_program_still_runs(tmp_path):
 def test_stop_during_the_build_of_a_target_cancels_it_and_the_program_never_starts(tmp_path):
     build = tmp_path / "builddir"
     build.mkdir()
-    _executable(build / "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
+    write_program(build, "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
     core = _core(tmp_path)
-    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+    model = MesonModel(build, targets=(Target("hello", "executable", "id1", (_HELLO,)),))
     building, cancelled = threading.Event(), threading.Event()
 
     def build_target(target):
@@ -261,7 +261,9 @@ def test_three_quick_runs_leave_only_the_last_one_running(tmp_path):
 
     assert not any(worker.is_alive() for worker in (first, second, third))
     starts = [event.title for event in events if event.kind == "start"]
-    assert starts == [f"{sys.executable} -u stubborn.py", f"{sys.executable} -u last.py"]
+    stubborn, last = f"{sys.executable} -u stubborn.py", f"{sys.executable} -u last.py"
+    # Windows ends the first at once, so the second may start before the third replaces it.
+    assert starts == [stubborn, last] or (os.name == "nt" and starts == [stubborn, stubborn, last])
 
 
 def test_run_file_uses_the_virtualenv_python_of_the_workspace(tmp_path):

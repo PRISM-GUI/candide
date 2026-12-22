@@ -106,7 +106,8 @@ def test_an_unfinished_folder_gives_an_empty_model(tmp_path):
     assert model.tests  # the readable files still count
 
 
-def test_python_paths_are_the_folders_of_extension_modules():
+def test_python_paths_are_the_folders_of_extension_modules(monkeypatch):
+    monkeypatch.setattr("candide.plugins.meson_model._EXTENSION_SUFFIXES", (".so",))  # the fixture is a Linux build
     assert python_paths(_model(FIXTURE)) == [FIXTURE / "python"]
 
 

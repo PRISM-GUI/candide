@@ -39,7 +39,7 @@ def test_workspace_texts_prefer_the_open_buffer_and_skip_binary_and_huge_files(t
     from candide.ui.search import MAX_BYTES, workspace_texts
 
     (tmp_path / "a.py").write_text("on disk\n", encoding="utf-8")
-    (tmp_path / "b.py").write_text("plain\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("plain\n", encoding="utf-8", newline="\n")
     (tmp_path / "c.bin").write_bytes(b"\x00\x01needle")
     (tmp_path / "d.txt").write_text("x" * (MAX_BYTES + 1), encoding="utf-8")
     opened = {"a.py": "edited, not saved\n"}

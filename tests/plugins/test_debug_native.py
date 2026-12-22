@@ -41,9 +41,14 @@ def _can_trace() -> bool:
     return "ptrace: Operation not permitted" not in run.stdout + run.stderr
 
 
+def _starts(program: str) -> bool:
+    """Installed, and with every library it needs (LLVM's own Windows build wants another Python)."""
+    return shutil.which(program) is not None and subprocess.run([program, "--help"], capture_output=True).returncode == 0
+
+
 _AVAILABLE = {
     "gdb": _gdb_has_dap() and shutil.which("cc") is not None and _can_trace(),
-    "lldb-dap": shutil.which("lldb-dap") is not None and shutil.which("cc") is not None,
+    "lldb-dap": _starts("lldb-dap") and shutil.which("cc") is not None,
 }
 
 
