@@ -2032,7 +2032,7 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
     )
     try:
         with prism.headless(window, timeout=10) as app:
-            window._post(window._refresh_meson)
+            window._post(window._meson.refresh)
             app.wait_until(
                 lambda: window.meson_folder.value == "builddir  ·  native: gcc.ini", 5
             )

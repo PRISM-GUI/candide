@@ -70,15 +70,8 @@ from candide.plugins import coverage_model
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.pytest_tests import FIND_CHANNEL, has_tests
 from candide.plugins.run import RUN_CHANNEL
-from candide.ui.meson_panel import (
-    RUN_ITEM,
-    Items,
-    OptionsTable,
-    folder_summary,
-    result_labels,
-    target_labels,
-    target_menu,
-)
+from candide.ui.meson_panel import Items, OptionsTable
+from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.palette import PROMPT, summary
 from candide.ui.problems import ProblemsTree, count_text
@@ -354,10 +347,9 @@ class _Window(prism.Model):
         self._setup_symbol_graph()
         self._diagram_tabs: DiagramTabs | None = None
         self._setup_diagram_tabs()
-        if "meson.model" in {
-            info.name for info in core.commands.list()
-        }:  # a Meson project
-            core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
+        self._meson = MesonSide(self)
+        if "meson.model" in {info.name for info in core.commands.list()}:  # a Meson project
+            core.panels.add("meson", "Meson", self._meson.build_panel, area="right")
         self._tests: TestsSide | None = None
         if core.tests is not None and has_tests(core.workspace.files()):
             self._tests = TestsSide(self, copy_text)
@@ -378,8 +370,6 @@ class _Window(prism.Model):
         self._run_cwd: pathlib.Path | None = None
         self._run_log = self._console_log_for(self.run_lines, self._run_bases)
         self._console_log = self._console_log_for(self.console_lines, self._kernel_bases)
-        # The Meson target rows as shown, for their right-click menu (row index -> target).
-        self._shown_targets: tuple = ()
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
         # What F2 renames: where the caret was, and the word there.
@@ -397,13 +387,10 @@ class _Window(prism.Model):
         self._unsubscribers.append(core.observe_status(self._server_status))
         self._unsubscribers.append(core.output.observe(self._output_arrived))
         self._unsubscribers.append(
-            core.workspace.observe_build(lambda _folder: self._refresh_meson())
+            core.workspace.observe_build(lambda _folder: self._meson.refresh())
         )
-        self.meson_options_source.configure = self._configure_option
-        self.meson_targets.observe_activate(self.meson_targets_source.activate)
-        self.meson_tests.observe_activate(self.meson_tests_source.activate)
         self.wraps_rows.observe_activate(self.wraps_rows_source.activate)
-        self._refresh_meson()
+        self._meson.refresh()
         self.tree_events.observe(lambda _value: self._apply_workspace_change())
         self.facts_events.observe(self._apply_facts_change)
         self.status_events.observe(self._apply_status)
@@ -417,23 +404,8 @@ class _Window(prism.Model):
         self.run_menu.on_choice(self._run_chosen)
         self.keys_menu.on_choice(lambda name: self._command_action(name)())
         self.review_menu.on_choice(lambda label: self.core.commands.run(_REVIEW_COMMANDS[label]))
-        self.meson_targets_menu.on_open(self._targets_menu_items)
-        self.meson_targets_menu.on_choice(self._targets_menu_choice)
         for document in (self.build_lines, self.wraps_lines, self.run_lines, self.console_lines, self.debug_console_lines):
             document.set_link_click(self._open_link)
-        self._setup_buildtype = _BUILDTYPES[0]
-        self.setup_buildtype.observe(self._setup_buildtype_changed)
-        self.setup_add_native.observe(
-            lambda _clicks: self._add_machine_files(self.setup_native)
-        )
-        self.setup_add_cross.observe(
-            lambda _clicks: self._add_machine_files(self.setup_cross)
-        )
-        self.setup_template.observe(lambda _clicks: self._new_machine_file())
-        self.setup_go.observe(lambda _clicks: self._setup_submit())
-        self.setup_cancel.observe(
-            lambda _clicks: setattr(self.setup_popup, "open", False)
-        )
         self.files.observe_activate(self._activated)
         self.console_input.on_submit(self._console_submit)
         self.rename_name.on_submit(self._rename)
@@ -508,7 +480,7 @@ class _Window(prism.Model):
             lambda: (
                 vb.menu_bar(lambda: self._build_menu_bar(vb)),
                 vb.popup(self.quick_open, self._quick.build),
-                vb.popup(self.setup_popup, self._build_setup),
+                vb.popup(self.setup_popup, self._meson.build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
                 vb.popup(self.breakpoint_popup, self._debug.build_breakpoint),
                 vb.popup(self.trust_popup, self._git.build_trust),
@@ -1158,84 +1130,6 @@ class _Window(prism.Model):
         if path in self._rendered:
             self._rendered[path].set_text(self._documents[path].text, markdown=True)
 
-    def _build_meson_panel(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.widget(self.meson_folder),
-                vb.tabs(
-                    self.meson_tabs,
-                    [
-                        (
-                            "Options",
-                            lambda vb: vb.table(self.meson_options, filter=True),
-                        ),
-                        (
-                            "Targets",
-                            lambda vb: vb.vstack(
-                                lambda: (
-                                    vb.tree(
-                                        self.meson_targets, detail=False, filter=True
-                                    ),
-                                    vb.context_menu(self.meson_targets_menu),
-                                )
-                            ),
-                        ),
-                        (
-                            "Tests",
-                            lambda vb: vb.tree(
-                                self.meson_tests, detail=False, filter=True
-                            ),
-                        ),
-                        ("Wraps", self._wraps.build_tab),
-                    ],
-                ),
-            )
-        )
-
-    def _refresh_meson(self) -> None:
-        names = {info.name for info in self.core.commands.list()}
-        model = (
-            self.core.commands.run("meson.model") if "meson.model" in names else None
-        )
-        self.meson_folder.value = folder_summary(model)
-        self.meson_options_source.show(model.options if model else ())
-        self._shown_targets = model.targets if model else ()
-        self.meson_targets_source.show(
-            target_labels(model) if model else [],
-            [
-                functools.partial(
-                    self._run_command,
-                    "meson.build_target",
-                    worker=self._builder,
-                    target=t.name,
-                )
-                for t in (model.targets if model else ())
-            ],
-        )
-        self.meson_tests_source.show(
-            result_labels(model) if model else [],
-            [
-                functools.partial(
-                    self._run_command,
-                    "meson.test_one",
-                    worker=self._builder,
-                    name=t.name,
-                )
-                for t in (model.tests if model else ())
-            ],
-        )
-        for handle in (self.meson_options, self.meson_targets, self.meson_tests):
-            handle.refresh()
-        self._wraps.refresh()
-
-    def _configure_option(self, name: str, value: str) -> None:
-        # Posted: the table is still inside its edit when it calls this.
-        self._post(
-            lambda: self._run_command(
-                "meson.configure", worker=self._builder, name=name, value=value
-            )
-        )
-
     def _build_chosen(self, label: str) -> None:
         if label == "Test" and self._tests is not None and "meson.test" not in {info.name for info in self.core.commands.list()}:
             self._tests.run()
@@ -1246,7 +1140,7 @@ class _Window(prism.Model):
         elif label == "Trends":
             self._show_trends()
         elif label == "Build Target\u2026":
-            model = self._meson_model()
+            model = self._meson.model()
             names = [target.name for target in model.targets] if model else []
             self._choose(
                 names,
@@ -1255,7 +1149,7 @@ class _Window(prism.Model):
                 ),
             )
         elif label == "Run Test\u2026":
-            model = self._meson_model()
+            model = self._meson.model()
             names = [test.name for test in model.tests] if model else []
             self._choose(
                 names,
@@ -1264,9 +1158,9 @@ class _Window(prism.Model):
                 ),
             )
         elif label == "New Build Folder\u2026":
-            self._show_setup()
+            self._meson.show_setup()
         elif label == "Build Folder\u2026":
-            names = self._meson_call("meson.folders") or []
+            names = self._meson.call("meson.folders") or []
             self._choose(
                 names, lambda name: self._run_command("meson.select", name=name)
             )
@@ -1307,7 +1201,7 @@ class _Window(prism.Model):
         self._run_command("run.file", worker=self._builder, path=self._path)
 
     def _show_run_targets(self) -> None:
-        model = self._meson_model()
+        model = self._meson.model()
         names = [t.name for t in model.targets if t.type == "executable"] if model else []
         self._choose(
             names,
@@ -1320,16 +1214,6 @@ class _Window(prism.Model):
             return False
         self.status.value = f"{pathlib.PurePath(self._path).name} is a library file: it is not {verb}"
         return True
-
-    def _targets_menu_items(self) -> list[str] | None:
-        return target_menu(self._shown_targets, self.meson_targets.selected)
-
-    def _targets_menu_choice(self, label: str) -> None:
-        row = self.meson_targets.selected
-        if label == RUN_ITEM and row is not None:
-            self._run_command(
-                "run.target", worker=self._builder, target=self._shown_targets[row].name
-            )
 
     def _edit_chosen(self, label: str) -> None:
         action = {
@@ -1642,71 +1526,6 @@ class _Window(prism.Model):
             new_text, ranges = uniform
             source.replace_each(ranges, new_text)
 
-    def _build_setup(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.widget(self.setup_title),
-                vb.hstack(self.setup_name, self.setup_buildtype),
-                vb.hstack(
-                    self.setup_native_title, self.setup_add_native, self.setup_template
-                ),
-                vb.list(self.setup_native),
-                vb.hstack(self.setup_cross_title, self.setup_add_cross),
-                vb.list(self.setup_cross),
-                vb.widget(self.setup_options),
-                vb.hstack(self.setup_cancel, self.setup_go),
-            )
-        )
-
-    def _show_setup(self) -> None:
-        self.setup_buildtype.value = _BUILDTYPES[0]
-        self.setup_name.value = f"build-{_BUILDTYPES[0]}"
-        self.setup_native.replace_all([])
-        self.setup_cross.replace_all([])
-        self.setup_options.value = ""
-        self.setup_popup.open = True
-
-    def _setup_buildtype_changed(self, buildtype) -> None:
-        # The name follows the build type until the user names the folder themselves.
-        if buildtype and self.setup_name.value == f"build-{self._setup_buildtype}":
-            self.setup_name.value = f"build-{buildtype}"
-        self._setup_buildtype = buildtype or self._setup_buildtype
-
-    def _add_machine_files(self, files) -> None:
-        def chosen(paths, error) -> None:
-            if error:
-                self.status.value = f"Cannot choose a file: {error}"
-            for path in paths:
-                files.push(path)
-
-        prism.choose_files(
-            chosen, kind="open_many", title="Machine files", filters=_MACHINE_FILES
-        )
-
-    def _new_machine_file(self) -> None:
-        if "meson.machine_template" not in {
-            info.name for info in self.core.commands.list()
-        }:
-            self.status.value = "Not a Meson project"
-            return
-        path = self.core.commands.run(
-            "meson.machine_template", name=self.setup_name.value
-        )
-        self.setup_native.push(path)
-        self._open(path)
-
-    def _setup_submit(self) -> None:
-        self.setup_popup.open = False
-        self._run_command(
-            "meson.setup",
-            worker=self._builder,
-            name=self.setup_name.value.strip(),
-            buildtype=self.setup_buildtype.value or _BUILDTYPES[0],
-            native_files=self.setup_native.to_list(),
-            cross_files=self.setup_cross.to_list(),
-            options=self.setup_options.value.split(),
-        )
-
     def _cancel_builds(self) -> None:
         if "meson.cancel" in {info.name for info in self.core.commands.list()}:
             self.core.commands.run("meson.cancel")
@@ -1714,16 +1533,6 @@ class _Window(prism.Model):
     def _stop_run(self) -> None:
         """The running program ends now: the shutdown below waits for the task running it."""
         self._stop_everything()
-
-    def _meson_call(self, name: str):
-        """A Meson query, or None when the project has no Meson plugin active."""
-        if name not in {info.name for info in self.core.commands.list()}:
-            self.status.value = "Not a Meson project"
-            return None
-        return self.core.commands.run(name)
-
-    def _meson_model(self):
-        return self._meson_call("meson.model")
 
     def _choose(self, labels: list[str], act) -> None:
         """The quick-open popup, picking among `labels`; the chosen one goes to `act`."""
@@ -1756,7 +1565,7 @@ class _Window(prism.Model):
         if event.kind == "start":
             self._reveal_panel("run" if event.channel in _RUN_CHANNELS else "build")
         elif event.kind == "finish" and event.channel not in _RUN_CHANNELS:
-            self._refresh_meson()  # a compile may have reconfigured; a test run has results
+            self._meson.refresh()  # a compile may have reconfigured; a test run has results
 
     def _console_log_for(self, document, bases) -> ConsoleLog:
         return ConsoleLog(document, bases, self.core.workspace.root)
@@ -2336,8 +2145,6 @@ def _is_markdown(path: str) -> bool:
 
 
 _REVIEW_COMMANDS = {item.text: item.id for item in menus.REVIEW_MENU}
-_BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
-_MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
 _BUILD_COMMANDS = {
     "Build": "meson.build",
     "Test": "meson.test",
@@ -2482,9 +2289,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         setup_popup = prism.popup(modal=True, width=480)
         setup_title = prism.label("New build folder")
         setup_name = prism.text_field(
-            f"build-{_BUILDTYPES[0]}", placeholder="Folder name"
+            f"build-{BUILDTYPES[0]}", placeholder="Folder name"
         )
-        setup_buildtype = prism.choice(_BUILDTYPES, default=_BUILDTYPES[0])
+        setup_buildtype = prism.choice(BUILDTYPES, default=BUILDTYPES[0])
         setup_native_title = prism.label("Native files")
         setup_native = prism.list_field([])
         setup_add_native = prism.button("Add\u2026")

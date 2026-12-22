@@ -158,7 +158,7 @@ class DebugSide:
         )
 
     def show_targets(self) -> None:
-        model = self.w._meson_model()
+        model = self.w._meson.model()
         names = [t.name for t in model.targets if t.type == "executable"] if model else []
         self.w._choose(
             names,
