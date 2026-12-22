@@ -1,8 +1,5 @@
 """Completion in the agent's prompt: /commands of the agent, @files and #symbols of the
-project, and #numbers of its GitHub issues and pull requests.
-
-simplify: completes the last word of the prompt, since a text field does not tell where its caret
-is; a caret position in PRISM's text field would let it complete in the middle."""
+project, and #numbers of its GitHub issues and pull requests. It completes the word at the caret."""
 
 from __future__ import annotations
 
@@ -28,12 +25,15 @@ class Match:
 
 
 def last_word(prompt: str) -> str:
-    """The word being typed: "" after a space."""
+    """The word being typed, `prompt` ending at the caret: "" after a space."""
     return re.search(r"\S*$", prompt).group()
 
 
-def completed(prompt: str, match: Match) -> str:
-    return prompt[: len(prompt) - len(last_word(prompt))] + match.text + " "
+def completed(prompt: str, caret: int, match: Match) -> tuple[str, int]:
+    """The prompt with the word at the caret replaced, and the caret after it."""
+    before, after = prompt[:caret], prompt[caret:]
+    before = before[: len(before) - len(last_word(before))] + match.text + " "
+    return before + re.sub(r"^\S*\s?", "", after), len(before)
 
 
 def command_matches(commands: tuple[Command, ...], word: str) -> list[Match]:
@@ -94,6 +94,8 @@ class PromptCompletion:
         self._commands, self._issues = commands, issues
         self._matches: list[Match] = []
         self._moving = False
+        self._caret = ("", 0)  # the text it was last told for, and where it is in it
+        window.ag_prompt.on_caret(lambda text, caret: setattr(self, "_caret", (text, caret)))
         window.ag_prompt.observe(self._typed)
         window.ag_prompt.on_key(self._key)
         window.ag_matches.observe_selected(self._clicked)
@@ -105,9 +107,14 @@ class PromptCompletion:
             return False
         return self._fill(index)
 
+    def _caret_in(self, prompt: str) -> int:
+        text, caret = self._caret
+        return caret if text == prompt else len(prompt)  # set by the program: at its end
+
     def _typed(self, prompt: str) -> None:
-        word = last_word(prompt)
-        if word.startswith("/") and word == prompt:
+        before = prompt[: self._caret_in(prompt)]
+        word = last_word(before)
+        if word.startswith("/") and word == before:
             matches = command_matches(self._commands(), word)
             self._show([] if any(match.text == word for match in matches) else matches, first=True)
         elif word.startswith("@"):
@@ -132,7 +139,8 @@ class PromptCompletion:
         failed = future.cancelled() or future.exception() is not None
         symbols = [] if failed else symbol_matches(future.result() or [])
         # none selected: Enter still sends a prompt that ends with a "#word"
-        self._show(symbols + issue_matches(self._issues(), last_word(prompt)[1:]))
+        word = last_word(prompt[: self._caret_in(prompt)])
+        self._show(symbols + issue_matches(self._issues(), word[1:]))
 
     def _show(self, matches: list[Match], *, first: bool = False) -> None:
         self._matches = matches
@@ -161,5 +169,8 @@ class PromptCompletion:
     def _fill(self, index: int) -> bool:
         if index >= len(self._matches):
             return False
-        self.w.ag_prompt.value = completed(self.w.ag_prompt.value, self._matches[index])
+        prompt = self.w.ag_prompt.value
+        text, caret = completed(prompt, self._caret_in(prompt), self._matches[index])
+        self._caret = (text, caret)
+        self.w.ag_prompt.set_text(text, caret)
         return True

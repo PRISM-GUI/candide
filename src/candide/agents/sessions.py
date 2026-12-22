@@ -1,5 +1,6 @@
 import concurrent.futures
 import contextlib
+import functools
 import itertools
 import logging
 import threading
@@ -11,6 +12,7 @@ from candide.agents import worktree
 from candide.agents.events import Notice, SessionEnded
 from candide.agents.history import History, Past
 from candide.agents.preamble import preamble
+from candide.agents.preferences import Preferences
 from candide.agents.session import AgentSession
 from candide.agents.worktree import AgentWorktree
 from candide.core.agents import (
@@ -21,7 +23,7 @@ from candide.core.agents import (
     resolve_command,
 )
 from candide.core.core import Core, open_workspace
-from candide.core.trust import Trust
+from candide.core.trust import Trust, user_settings
 from candide.mcp_server import start_mcp, stop_mcp
 from candide.plugins.git import inside_repository
 
@@ -68,6 +70,7 @@ class Sessions:
         self._install_lock = threading.Lock()
         self._read_file = read_file
         self._history = history or History(None)
+        self._preferences = Preferences(user_settings() / "agent-options.json")
         self._ids = itertools.count(1)
         self._running: dict[int, Running] = {}
         self._tokens: dict[int, str] = {}
@@ -277,6 +280,8 @@ class Sessions:
             read_file=reader or (lambda path: None),
             conversation=past.conversation if past is not None else None,
             on_prompt=lambda conversation, text: self._prompted(session_id, conversation, text),
+            preferred=self._preferences.of(spec.name),
+            on_picked=functools.partial(self._preferences.picked, spec.name),
         )
 
     def _prompted(self, session_id: int, conversation: str, text: str) -> None:

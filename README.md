@@ -89,6 +89,8 @@ its effort levels, what it may do without asking, and under ⋯ whatever else it
 tells what is set, how full the conversation is, what it cost, and how much of your plan's limits is
 used, when the agent says so.
 
+The next session of the same agent starts with the model and effort you last picked, never with its mode.
+
 **In the prompt**, `/` lists the agent's commands, `@` the project's files, `#` its symbols and its GitHub
 issues and pull requests (by number, or a word of the title). Up and Down choose, Enter completes. A file
 named with `@` goes to the agent along with the prompt.
@@ -138,6 +140,10 @@ its tag's CI runs.
 the issue as its prompt. Anyone can write an issue, so its text is given as a quote and auto-approve starts
 off: look at what the agent asks to run. When you like the result, "Pull request…" in the session's ⋯ menu
 lists the files, then commits, pushes and opens a pull request that closes the issue.
+
+**From a failed CI run to its repair.** "Give to an agent…" in a failed run's tab does the same with the run's
+log: the agent looks for the cause in its own worktree. The log is a quote too, since a pull request can print
+anything in it.
 
 ## Settings and keys
 

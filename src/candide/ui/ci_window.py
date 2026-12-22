@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import prism
 
+from candide.agents.issue_prompt import Task, run_task
 from candide.core.facts import Fact
 from candide.plugins.ci_log import SOURCE, diagnostics, failure_lines
 from candide.plugins.git import Git
@@ -37,6 +38,7 @@ class _Tab:
     run: Run
     document: object
     log: ConsoleLog
+    fix: object
     rerun: object
     browser: object
     refresh: object
@@ -51,10 +53,12 @@ class _Read:
 
 
 class CiSide:
-    def __init__(self, window, github: GitHub, submit: Callable, open_web: Callable[[str], None]):
-        """`submit(call, *args, then=)` runs gh and git work, then `then(future)` here."""
+    def __init__(self, window, github: GitHub, submit: Callable, open_web: Callable[[str], None], give: Callable[[Task], None] | None = None):
+        """`submit(call, *args, then=)` runs gh and git work, then `then(future)` here; `give` starts an
+        agent on a failed run."""
         self.w = window
         self._github, self._submit, self._open_web = github, submit, open_web
+        self._give = give
         self._tabs: dict[str, _Tab] = {}
         self._made: dict[str, _Tab] = {}  # a closed tab's fields, for when it is opened again
         self._facts: dict[str, dict[str, list[Fact]]] = {}  # tab key -> its errors
@@ -72,7 +76,10 @@ class CiSide:
         vb.vstack(
             lambda: (
                 vb.hstack(
-                    lambda: (vb.widget(tab.rerun), vb.widget(tab.browser), vb.widget(tab.refresh), vb.spacer())
+                    lambda: (
+                        *((vb.widget(tab.fix),) if self._give is not None else ()),
+                        vb.widget(tab.rerun), vb.widget(tab.browser), vb.widget(tab.refresh), vb.spacer(),
+                    )
                 ),
                 vb.log_view(tab.document),
             )
@@ -95,10 +102,12 @@ class CiSide:
             document,
             # A compiler names files from its build folder, whichever it was: "../src/a.cpp".
             ConsoleLog(document, lambda: [root, root / "build"], root),
+            make("fix", "Give to an agent…"),
             make("rerun", "Rerun failed jobs"),
             make("browser", "Open in browser"),
             make("refresh", "Refresh"),
         )
+        tab.fix.observe(lambda _clicks: self._fix(key))
         tab.rerun.observe(lambda _clicks: self._rerun(key))
         tab.browser.observe(lambda _clicks: self._open_web(tab.run.url))
         tab.refresh.observe(lambda _clicks: self._read_run(key))
@@ -163,6 +172,15 @@ class CiSide:
             for path, facts in by_path.items():
                 merged.setdefault(path, []).extend(facts)
         self.w.core.facts.replace_source(SOURCE, merged)
+
+    def _fix(self, key: str) -> None:
+        run = self._tabs[key].run
+        if key not in self._facts:
+            self.w.status.value = "Wait for the log first"
+        elif run.state != "failing":
+            self.w.status.value = "This run did not fail"
+        else:
+            self._give(run_task(run, self._tabs[key].document.text))
 
     def _rerun(self, key: str) -> None:
         self.w.status.value = "Asking GitHub to run them again…"

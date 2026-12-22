@@ -56,6 +56,30 @@ def test_an_error_on_a_file_changed_since_is_not_a_problem(ci, window, folder): 
         assert window._github.ci._facts[key] == {} and "bad (changed since)" in tab.document.text
 
 
+def test_an_agent_takes_a_failed_run_with_its_log(ci, window):  # noqa: F811
+    with prism.headless(window, timeout=40) as app:
+        _key, tab = _open(window, app, ci["run"])
+        tab.fix.value += 1
+        app.wait_until(lambda: window.ag_popup.open, 5)
+        assert window.ag_issue.value == "To repair tests on main: first" and window.ag_place.value == "worktree"
+        window.ag_agent.value = "Fake"
+        window.ag_start.value += 1
+        app.wait_until(lambda: window._agents._views, 20)
+        (view,) = window._agents._views.values()
+        app.wait_until(lambda: "a.txt:1:1: error: bad" in view.transcript.markdown(), 20)
+
+
+def test_a_run_that_did_not_fail_is_not_given(ci, window):  # noqa: F811
+    from dataclasses import replace
+
+    ci["jobs"] = []
+    with prism.headless(window, timeout=30) as app:
+        _key, tab = _open(window, app, replace(ci["run"], state="passing"))
+        tab.fix.value += 1
+        app.wait_until(lambda: window.status.value == "This run did not fail", 5)
+        assert window.ag_popup.open is False
+
+
 def test_the_failed_jobs_run_again(ci, window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         key, tab = _open(window, app, ci["run"])

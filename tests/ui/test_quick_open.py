@@ -96,3 +96,9 @@ def test_path_matches_fill_what_the_name_matches_leave_without_repeats():
 def test_a_file_name_with_a_lone_surrogate_still_ranks():
     name = "caf\udce9.txt"
     assert rank([name, "b.py"], "caf") == [name]
+
+
+def test_hidden_folders_come_last_until_something_is_typed():
+    files = [".github/workflows/ci.yml", "README.md", "src/.cache/x", ".gitignore"]
+    assert rank(files, "") == ["README.md", ".github/workflows/ci.yml", ".gitignore", "src/.cache/x"]
+    assert rank(files, "ci")[0] == ".github/workflows/ci.yml"

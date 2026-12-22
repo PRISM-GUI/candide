@@ -8,7 +8,7 @@ import os
 import subprocess
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -127,6 +127,8 @@ class AgentSession:
         read_file: Callable[[Path], str | None] = lambda p: None,
         conversation: str | None = None,
         on_prompt: Callable[[str, str], None] = lambda conversation, text: None,
+        preferred: Mapping[str, str | bool] | None = None,
+        on_picked: Callable[[str, str | bool], None] = lambda category, value: None,
         is_windows: Callable[[], bool] = _is_windows,
         kill_tree: Callable[[int], None] = _taskkill_tree,
     ):
@@ -149,6 +151,8 @@ class AgentSession:
         self._session_id: str | None = None
         self._conversation = conversation
         self._on_prompt = on_prompt
+        self._preferred = preferred or {}  # option category -> what a new conversation starts with
+        self._on_picked = on_picked  # (category, value) the user picked and the agent took
         self._pending: dict[int, asyncio.Future] = {}
         self._pending_allow_once: dict[int, str | None] = {}
         self._pending_info: dict[int, tuple[str, tuple[tuple[str, str, str], ...]]] = {}
@@ -278,11 +282,26 @@ class AgentSession:
     async def _open_conversation(self, conn, **where) -> str:
         if self._conversation is None:
             opened = await conn.new_session(**where)
-            self._show_options(options_of(opened.config_options))
+            self._options = options_of(opened.config_options)
+            for category, value in self._preferred.items():
+                await self._prefer(conn, opened.session_id, category, value)
+            self._show_options(self._options)
             return opened.session_id
         loaded = await conn.load_session(session_id=self._conversation, **where)
         self._show_options(options_of(loaded.config_options))
         return self._conversation
+
+    async def _prefer(self, conn, session_id: str, category: str, value: str | bool) -> None:
+        """Sets what the user picked last time, when the agent still offers it."""
+        option = next((option for option in self._options if option.category == category), None)
+        if option is None or option.value == value or value not in {each.value for each in option.values}:
+            return
+        try:
+            answer = await conn.set_config_option(config_id=option.id, session_id=session_id, value=value)
+        except Exception as error:  # the session is as good with the agent's own choice
+            _LOGGER.warning("%s refused %s for its %s: %s", self._spec.name, value, category, error)
+        else:
+            self._options = options_of(answer.config_options)
 
     async def _reap_tree(self, process) -> None:
         if not self._is_windows():
@@ -668,7 +687,9 @@ class AgentSession:
             self._emit(Notice(_error_message(error)))
             self._show_options(self._options)
         else:
+            picked = next((option.category for option in self._options if option.id == option_id), "")
             self._show_options(options_of(answer.config_options))
+            self._on_picked(picked, value)
 
     async def _permission(
         self, tool_call: ToolCallUpdate, options: list[PermissionOption]

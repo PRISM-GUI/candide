@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import prism
 
+from candide.agents.issue_prompt import Task, issue_task
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
     MARKS, Issue, PullRequest, Release, Run, Thread, issue_label, pr_label, release_label, run_label, visible,
@@ -73,8 +74,8 @@ class _Tab:
 
 
 class GitHubSide:
-    def __init__(self, window, github: GitHub, *, give: Callable[[Thread, str], None] | None, highlight: Callable[[str], str]):
-        """`give` starts an agent on an issue and the text its tab shows; None without agents."""
+    def __init__(self, window, github: GitHub, *, give: Callable[[Task], None] | None, highlight: Callable[[str], str]):
+        """`give` starts an agent on an issue or a failed CI run; None without agents."""
         self.w = window
         self._github = github
         self._give = give
@@ -85,7 +86,7 @@ class GitHubSide:
         self._made: dict[str, _Tab] = {}  # a closed tab's fields, for when it is opened again
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-github")
         self._stopped = False
-        self.ci = CiSide(window, github, self._submit, _open_web)
+        self.ci = CiSide(window, github, self._submit, _open_web, give)
         self.releases = ReleaseSide(
             window, github, self._submit, _open_web,
             lambda tag: [run for run in self._entries[RUNS] if run.branch == tag],
@@ -283,7 +284,7 @@ class GitHubSide:
         if tab.thread.kind == "pr":
             self.w._git._check_out(tab.thread.number)
         elif self._give is not None:
-            self._give(tab.thread, tab.document.text)
+            self._give(issue_task(tab.thread, tab.document.text))
 
     def _send_comment(self, key: str) -> None:
         tab = self._tabs[key]

@@ -61,7 +61,7 @@ def test_usage_text():
 def test_completing_replaces_the_last_word():
     assert last_word("look at @src/a") == "@src/a"
     assert last_word("look ") == ""
-    assert completed("look at @a", Match("a.py", "@a.py")) == "look at @a.py "
+    assert completed("look at @a", 10, Match("a.py", "@a.py")) == ("look at @a.py ", 14)
 
 
 def test_command_and_file_matches():

@@ -18,7 +18,7 @@ import prism
 
 from candide.agents import worktree
 from candide.agents.history import Past
-from candide.agents.issue_prompt import issue_prompt
+from candide.agents.issue_prompt import Task
 from candide.agents.events import (
     Command,
     Commands,
@@ -36,7 +36,6 @@ from candide.agents.events import (
 from candide.core.agents import load_agents
 from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
-from candide.plugins.github_model import Thread
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import Transcript
@@ -163,7 +162,7 @@ class SessionView:
     options: tuple[Option, ...] = ()
     commands: tuple[Command, ...] = ()
     usage: Usage | None = None
-    issue: Thread | None = None  # what it was started for
+    task: Task | None = None  # what it was started for
 
     @property
     def label(self) -> str:
@@ -241,7 +240,7 @@ class AgentsSide:
         self._quotas: dict[str, Quota] = {}  # by agent: the limits are the account's
         self._agent_names: dict[str, str] = {}
         self._past: dict[str, Past] = {}  # by label, in the new-session popup
-        self._issue: tuple[Thread, str] | None = None  # what the new-session popup is open for, as shown
+        self._task: Task | None = None  # what the new-session popup is open for
         self._leftovers: list = []
         self._current: int | None = None
         self._showing = False
@@ -616,22 +615,20 @@ class AgentsSide:
     def _plus(self) -> None:
         self._open_new_popup(None)
 
-    def start_for_issue(self, issue: Thread, text: str) -> None:
-        """Asks which agent takes `issue`, then starts it in a worktree with the issue as its prompt:
-        `text`, what its tab shows."""
-        self._open_new_popup((issue, text))
-        self.w.ag_new_auto.value = False  # strangers write issues: the user looks at each command
+    def start_for(self, task: Task) -> None:
+        """Asks which agent takes `task`, then starts it in a worktree with the task's prompt."""
+        self._open_new_popup(task)
+        self.w.ag_new_auto.value = False  # strangers write issues and logs: the user looks at each command
         if "worktree" in self.w.ag_place.options:
             self.w.ag_place.value = "worktree"
 
-    def _open_new_popup(self, given: tuple[Thread, str] | None) -> None:
+    def _open_new_popup(self, task: Task | None) -> None:
         w = self.w
-        self._issue = given
-        issue = given[0] if given else None
+        self._task = task
         self._fill_new_popup()
-        w.ag_issue.value = f"For issue #{issue.number}: {issue.title}" if issue else ""
-        w.ag_issue_show.value = issue is not None
-        w.ag_may_continue.value = issue is None
+        w.ag_issue.value = task.title if task else ""
+        w.ag_issue_show.value = task is not None
+        w.ag_may_continue.value = task is None
         w.ag_popup.open = True
 
     def _fill_new_popup(self) -> None:
@@ -666,16 +663,16 @@ class AgentsSide:
             agent,
             w.ag_place.value,
             w.ag_new_auto.value,
-            then=functools.partial(self._started, self._issue),
+            then=functools.partial(self._started, self._task),
             worker=self._opener,
         )
 
-    def _started(self, given: tuple[Thread, str] | None, session_id: int) -> None:
+    def _started(self, task: Task | None, session_id: int) -> None:
         self._opened(session_id)
         view = self._views.get(session_id)
-        if given is not None and view is not None:
-            view.issue = given[0]
-            self._prompt(view, issue_prompt(*given), [])
+        if task is not None and view is not None:
+            view.task = task
+            self._prompt(view, task.prompt, [])
 
     def _resumed(self, session_id: int) -> None:
         self._opened(session_id)
@@ -783,8 +780,8 @@ class AgentsSide:
 
         self.w._git.new_pull_request(
             GitHub(wt.path),
-            title=view.issue.title if view.issue else "",
-            body=f"Closes #{view.issue.number}" if view.issue else "",
+            title=view.task.pr_title if view.task else "",
+            body=view.task.pr_body if view.task else "",
             before=commit,
             files=published_text(shown.files),
         )

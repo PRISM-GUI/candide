@@ -385,7 +385,7 @@ class _Window(prism.Model):
         self._agents = AgentsSide(self)
         self._github: GitHubSide | None = None
         if self._git.git is not None and self._git.github.on_github():  # a trusted folder's
-            give = self._agents.start_for_issue if core.agents is not None else None
+            give = self._agents.start_for if core.agents is not None else None
             self._github = GitHubSide(self, self._git.github, give=give, highlight=lambda path: highlight_of(core, path))
         self._review = ReviewSide(self, lambda path: highlight_of(core, path))
         self._wraps = WrapsSide(self)

@@ -11,6 +11,7 @@ from candide.agents.events import (
     Diff,
     MessageChunk,
     Notice,
+    OptionsChanged,
     PermissionAsk,
     SessionEnded,
     ToolCall,
@@ -437,3 +438,21 @@ def test_other_platforms_never_kill_a_tree(make_rig, monkeypatch):
     rig.session.stop()
 
     assert killed == []
+
+
+def test_a_new_session_takes_the_preferred_options_the_agent_still_offers(make_rig):
+    rig = make_rig(preferred={"model": "gone", "thought_level": "high"})
+    rig.wait_for(OptionsChanged)
+    (shown,) = [event for event in rig.events if isinstance(event, OptionsChanged)]
+    assert {option.id: option.value for option in shown.options}["effort"] == "high"
+    assert {option.id: option.value for option in shown.options}["model"] == "opus"
+
+
+def test_an_option_is_told_once_the_agent_took_it(make_rig):
+    picked = []
+    rig = make_rig(on_picked=lambda *pick: picked.append(pick))
+    rig.wait_for(OptionsChanged)
+    rig.session.set_option("model", "broken")
+    rig.session.set_option("model", "haiku")
+    wait_for(lambda: picked)
+    assert picked == [("model", "haiku")]

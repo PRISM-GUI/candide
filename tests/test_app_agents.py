@@ -498,6 +498,19 @@ def test_picking_a_model_asks_the_agent_and_shows_what_it_answers(window):
         assert window.ag_model.checked("Haiku") is True
 
 
+def test_a_new_session_starts_with_the_model_last_picked_but_not_its_mode(window):
+    with prism.headless(window, timeout=40) as app:
+        _start(window, app)
+        app.wait_until(lambda: window.ag_usage.value == "Opus · Medium · Ask", 10)
+        _choose_option(window, app, "thought_level", "High")
+        app.wait_until(lambda: window.ag_usage.value == "Opus · High · Ask", 10)
+        _choose_option(window, app, "mode", "Plan")
+        app.wait_until(lambda: window.ag_usage.value == "Opus · High · Plan", 10)
+        first = window.ag_session.value
+        _start(window, app)
+        app.wait_until(lambda: window.ag_session.value != first and window.ag_usage.value == "Opus · High · Ask", 10)
+
+
 def test_a_tick_shows_what_the_agent_has_not_what_was_clicked(window):
     """PRISM flips a check item's mark by itself when it is chosen."""
     with prism.headless(window, timeout=20) as app:
@@ -567,6 +580,18 @@ def test_a_file_is_completed_and_sent_with_the_prompt(window):
         _on_logic_thread(window, app, lambda: window._agents._prompt_entered("look at @a.t"))
         assert window.ag_prompt.value == "look at @a.txt "
         assert window._agents._files_for("look at @a.txt") == [(pathlib.Path("a.txt"), "")]
+
+
+def test_a_file_completes_in_the_middle_of_the_prompt(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        completion = window._agents._completion
+        _on_logic_thread(window, app, lambda: setattr(completion, "_caret", ("read @a.t please", 9)))
+        _type(window, app, "read @a.t please")
+        app.wait_until(lambda: window.ag_matches_show.value, 5)
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("read @a.t please"))
+        assert window.ag_prompt.value == "read @a.txt please" and completion._caret[1] == len("read @a.txt ")
+        assert not window.ag_matches_show.value
 
 
 def test_a_symbol_is_offered_but_enter_still_sends(window, monkeypatch):

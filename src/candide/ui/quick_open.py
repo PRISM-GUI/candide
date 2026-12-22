@@ -9,6 +9,10 @@ def _name(path: str) -> str:
     return path.rpartition("/")[2]
 
 
+def _hidden(path: str) -> bool:
+    return any(part.startswith(".") for part in path.split("/"))
+
+
 def _ranked(files: list[str], needle: str, limit: int, key=None) -> list[str]:
     return [path for path, _ in prism.fuzzy_rank(files, needle, limit=limit, key=key)]
 
@@ -16,12 +20,13 @@ def _ranked(files: list[str], needle: str, limit: int, key=None) -> list[str]:
 def rank(
     files: list[str], query: str, recent: list[str] = (), limit: int = LIMIT
 ) -> list[str]:
-    """Best matches first; `recent` is most recent first and only orders an empty query."""
+    """Best matches first; `recent` is most recent first and only orders an empty query, where
+    what is in a hidden folder comes last."""
     needle = query.replace(" ", "").lower()
     if not needle:
         known = set(files)
         opened = [path for path in recent if path in known]
-        rest = sorted(known.difference(opened))
+        rest = sorted(known.difference(opened), key=lambda path: (_hidden(path), path))
         return (opened + rest)[:limit]
     by_length = sorted(files, key=lambda path: (len(path), path))
     named = _ranked(by_length, needle, limit, key=_name)
