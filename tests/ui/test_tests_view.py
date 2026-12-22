@@ -1,0 +1,73 @@
+from candide.plugins.pytest_model import Test
+from candide.ui.tests_view import TestsTree, summary
+
+
+def _test(id, result="OK", line=0, **more):
+    return id, Test(id, id.partition("::")[0], line, result, **more)
+
+
+def _tree(*tests, **options):
+    tree = TestsTree()
+    tree.show(dict(tests), **options)
+    return tree
+
+
+def _rows(tree, node=None):
+    count = tree.root_count() if node is None else tree.child_count(node)
+    at = tree.root_at if node is None else lambda index: tree.child_at(node, index)
+    return {(tree.label(at(i)), tree.note(at(i)), tree.tone(at(i))): _rows(tree, at(i)) for i in range(count)}
+
+
+TESTS = (
+    _test("t/test_a.py::test_z", line=1, seconds=0.25),
+    _test("t/test_a.py::B::test_c[1]", line=5),
+    _test("t/test_a.py::B::test_c[2]", "FAIL", line=5, message="assert 1 == 2\nmore"),
+    _test("test_d.py::test_e", ""),
+)
+
+
+def test_files_classes_tests_and_parameters_nest_with_the_worst_result_on_top():
+    assert _rows(_tree(*TESTS)) == {
+        ("test_a.py", "1 failed, 2 passed  t", "error"): {
+            ("test_z", "0.2 s", "added"): {},
+            ("B", "1 failed, 1 passed", "error"): {
+                ("test_c", "1 failed, 1 passed", "error"): {
+                    ("[1]", "", "added"): {}, ("[2]", "assert 1 == 2", "error"): {},
+                }
+            },
+        },
+        ("test_d.py", "", "muted"): {("test_e", "", "muted"): {}},
+    }
+
+
+def test_only_the_failed_ones():
+    tree = _tree(*TESTS, failed_only=True)
+    assert tree.root_count() == 1 and tree.child_count(tree.root_at(0)) == 1
+
+
+def test_a_row_keeps_its_id_and_a_gone_one_asks_for_nothing():
+    tree = _tree(*TESTS)
+    node = tree.root_at(1)
+    tree.show(dict(TESTS[:1]))
+    assert (tree.child_count(node), tree.note(node), tree.test_of(node)) == (0, "", None)
+    tree.show(dict(TESTS))
+    assert tree.root_at(1) == node
+
+
+def test_the_button_runs_the_row_and_a_double_click_opens_only_a_test():
+    tree, ran, opened = _tree(*TESTS), [], []
+    tree.run, tree.open = ran.append, opened.append
+    file = tree.root_at(0)
+    tree.run_action(file, 0)
+    tree.activate(file)
+    tree.activate(tree.child_at(file, 0))
+    assert ran == ["t/test_a.py"] and [test.id for test in opened] == ["t/test_a.py::test_z"]
+
+
+def test_the_clipboard_gets_every_failure_of_a_row():
+    tree = _tree(*TESTS)
+    assert tree.message_of(tree.root_at(0)) == "t/test_a.py::B::test_c[2]\nassert 1 == 2\nmore"
+
+
+def test_the_summary():
+    assert summary([], False).startswith("Find") and summary([TESTS[0][1]], True) == "Running… 1 passed"

@@ -1,0 +1,208 @@
+"""The plugin on real pytest runs, with the Python these tests run on."""
+
+import os
+import threading
+import time
+
+import pytest
+
+from candide.core.core import open_workspace
+from candide.plugins import pytest_tests
+
+SUITE = """\
+import pytest
+
+from helper import check
+
+
+class TestGroup:
+    def test_good(self):
+        pass
+
+
+def test_bad():
+    check(1)
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_many(n):
+    assert n == 1
+
+
+@pytest.mark.skip(reason="not today")
+def test_skipped():
+    pass
+
+
+@pytest.mark.xfail
+def test_known_bug():
+    assert False
+
+
+@pytest.fixture
+def broken():
+    raise RuntimeError("no database")
+
+
+def test_setup_fails(broken):
+    pass
+"""
+HELPER = "def check(value):\n    assert value == 2, 'not two'\n"
+
+
+@pytest.fixture
+def make(tmp_path):
+    cores = []
+
+    def core(files=None):
+        for name, text in (files or {"test_a.py": SUITE, "helper.py": HELPER}).items():
+            (tmp_path / name).parent.mkdir(exist_ok=True)
+            (tmp_path / name).write_text(text, encoding="utf-8")
+        cores.append(open_workspace(tmp_path))
+        return cores[-1]
+
+    yield core
+    for opened in cores:
+        opened.close()
+
+
+def _results(core):
+    return {id: test.result for id, test in core.tests.known().items()}
+
+
+def test_every_result_of_a_run_and_where_each_failure_is(make):
+    core = make()
+    answer = core.commands.run("tests.run")
+    assert _results(core) == {
+        "test_a.py::TestGroup::test_good": "OK",
+        "test_a.py::test_bad": "FAIL",
+        "test_a.py::test_many[1]": "OK",
+        "test_a.py::test_many[2]": "FAIL",
+        "test_a.py::test_skipped": "SKIP",
+        "test_a.py::test_known_bug": "EXPECTEDFAIL",
+        "test_a.py::test_setup_fails": "ERROR",
+    }
+    assert answer.summary == "3 failed, 3 passed, 1 skipped" and answer.exit_code == 1
+    bad = core.tests.known()["test_a.py::test_bad"]
+    assert bad.failed_at == ("helper.py", 1) and bad.message.startswith("AssertionError: not two") and bad.line == 10
+    assert any("helper.py:2" in failure for failure in answer.failures)
+    assert core.tests.known()["test_a.py::test_skipped"].message.endswith("not today")
+    (problem,) = core.facts.of("helper.py", "diagnostic")
+    assert "not two" in problem.message and problem.data == {"severity": "error"}
+
+
+def test_the_tests_are_found_without_running(make):
+    core = make()
+    answer = core.commands.run("tests.find")
+    assert str(answer).startswith("7 tests found") and set(_results(core).values()) == {""}
+    assert core.facts.query("select * from runs") == []
+
+
+def test_the_failed_ones_run_again_and_their_problems_go(make, tmp_path):
+    core = make()
+    assert str(core.commands.run("tests.run_failed")) == "No failed test to run again"
+    core.commands.run("tests.run")
+    (tmp_path / "helper.py").write_text("def check(value):\n    pass\n", encoding="utf-8")
+    answer = core.commands.run("tests.run_failed")
+    assert answer.summary == "2 failed, 1 passed"
+    assert _results(core)["test_a.py::test_bad"] == "OK" and core.facts.of("helper.py", "diagnostic") == []
+    assert [row["complete"] for row in core.facts.query("select complete from runs order by run")] == [True, False]
+
+
+def test_a_test_that_is_gone_leaves_and_the_others_stay(make, tmp_path):
+    core = make({"test_a.py": "def test_x(): pass\ndef test_y(): pass\n", "test_b.py": "def test_z(): pass\n"})
+    core.commands.run("tests.run")
+    (tmp_path / "test_a.py").write_text("def test_y(): pass\n", encoding="utf-8")
+    core.commands.run("tests.run", ids=["test_a.py"])
+    assert set(_results(core)) == {"test_a.py::test_y", "test_b.py::test_z"}
+    saved = core.facts.query("select path from facts where source = 'pytest' order by path")
+    assert saved == [{"path": "test_a.py"}, {"path": "test_b.py"}]
+
+
+def test_a_file_that_does_not_load_is_a_failure_on_its_line(make, tmp_path):
+    core = make({"test_a.py": "x = 1\nimport not_there\n", "test_b.py": "def test_z(: pass\n"})
+    answer = core.commands.run("tests.run")
+    tests = core.tests.known()
+    assert tests["test_a.py"].failed_at == ("test_a.py", 1) and "not_there" in tests["test_a.py"].message
+    assert tests["test_b.py"].failed_at == ("test_b.py", 0) and "SyntaxError" in tests["test_b.py"].message
+    assert answer.summary == "2 failed"
+    (tmp_path / "test_a.py").write_text("def test_ok(): pass\n", encoding="utf-8")
+    core.commands.run("tests.run", ids=["test_a.py"])
+    assert _results(core) == {"test_a.py::test_ok": "OK", "test_b.py": "ERROR"}
+    assert core.commands.run("tests.run").summary == "1 failed, 1 passed"  # one broken file hides no other
+
+
+def test_an_agents_worktree_tests_its_own_files_with_the_projects_python(tmp_path):
+    worktree = tmp_path / ".candide" / "worktrees" / "one"
+    (worktree / "src").mkdir(parents=True)
+    (worktree / "src" / "thing.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (worktree / "test_a.py").write_text("from thing import VALUE\ndef test_x(): assert VALUE == 2\n", encoding="utf-8")
+    core = open_workspace(worktree)
+    try:
+        environment = pytest_tests.reporter_env(core)["PYTHONPATH"].split(os.pathsep)
+        assert environment[:2] == [str(worktree / "src"), str(worktree)]
+        assert core.commands.run("tests.run").summary == "1 passed"
+    finally:
+        core.close()
+
+
+def test_the_names_do_not_depend_on_a_folders_own_configuration(make):
+    core = make({"sub/pytest.ini": "[pytest]\n", "sub/test_a.py": "def test_x(): pass\n"})
+    core.commands.run("tests.run")
+    core.commands.run("tests.run", ids=["sub/test_a.py::test_x"])
+    assert _results(core) == {"sub/test_a.py::test_x": "OK"}
+
+
+def test_a_run_shared_between_processes_tells_each_result_once(make):
+    pytest.importorskip("xdist")
+    core = make({"test_a.py": SUITE, "helper.py": HELPER, "pytest.ini": "[pytest]\naddopts = -n 2\n"})
+    assert core.commands.run("tests.run").summary == "3 failed, 3 passed, 1 skipped"
+    assert str(core.commands.run("tests.find")).startswith("7 tests found")
+
+
+def test_results_come_while_pytest_runs_and_stop_keeps_them(make):
+    core = make({"test_a.py": "import time\ndef test_x(): pass\ndef test_y(): time.sleep(60)\n"})
+    answers = []
+    thread = threading.Thread(target=lambda: answers.append(core.commands.run("tests.run")))
+    thread.start()
+    deadline = time.monotonic() + 30
+    while _results(core).get("test_a.py::test_x") != "OK" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _results(core) == {"test_a.py::test_x": "OK", "test_a.py::test_y": ""}
+    assert core.commands.run("tests.stop") == "stopped"
+    thread.join(30)
+    assert answers[0].cancelled and str(answers[0]) == "1 passed (stopped)"
+    assert set(_results(core)) == {"test_a.py::test_x", "test_a.py::test_y"}  # not run is not gone
+
+
+def test_a_test_that_fails_first_ends_a_run_with_x_and_hides_no_other(make):
+    core = make({"test_a.py": "def test_x(): assert 0\ndef test_y(): pass\n", "pytest.ini": "[pytest]\naddopts = -x\n"})
+    core.commands.run("tests.run")
+    assert _results(core) == {"test_a.py::test_x": "FAIL", "test_a.py::test_y": ""}
+
+
+def test_an_option_is_not_a_test(make):
+    with pytest.raises(ValueError):
+        make().commands.run("tests.run", ids=["--pdb"])
+
+
+def test_without_pytest_the_answer_says_so(make, monkeypatch, tmp_path):
+    core = make()
+    from conftest import write_program
+
+    python = write_program(tmp_path, "python-without", "print('/x/python: No module named pytest')\nraise SystemExit(1)\n")
+    monkeypatch.setattr(pytest_tests, "project_python", lambda _root: python)
+    assert str(core.commands.run("tests.run")).startswith("pytest is not installed for ")
+
+
+def test_options_pytest_refuses_are_said(make):
+    core = make({"test_a.py": "def test_x(): pass\n", "pytest.ini": "[pytest]\naddopts = --no-such-option\n"})
+    assert "unrecognized arguments: --no-such-option" in str(core.commands.run("tests.run"))
+
+
+def test_the_results_are_there_after_a_restart(make):
+    core = make()
+    core.commands.run("tests.run")
+    before = core.tests.known()
+    core.close()
+    assert make().tests.known() == before

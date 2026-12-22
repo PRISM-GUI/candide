@@ -58,6 +58,7 @@ class Core:
         self.symbol_graph: "SymbolGraphPlugin | None" = None
         self.module_map = None  # the module map plugin, once loaded
         self.diagrams: "DiagramsPlugin | None" = None
+        self.tests = None  # the pytest plugin, once loaded
         self.agents = None
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False

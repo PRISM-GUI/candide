@@ -63,12 +63,18 @@ RUN_MENU = (
     Item("Run File", "window.run_file", "Ctrl+Shift+F10"),
     Item("Run Target\u2026", "window.run_target"),
     Item("Run Again", "run.again", "Shift+F10"),
+    SEPARATOR,
+    Item("Run All Tests", "tests.run"),
+    Item("Run Failed Tests", "tests.run_failed", "Ctrl+Alt+F10"),
+    Item("Run Test at Cursor", "window.run_test_at_cursor", "Ctrl+Alt+T"),
+    SEPARATOR,
     Item("Stop", "window.stop", "Ctrl+F2"),
 )
 # With JetBrains' keys. Stop is the Run menu's.
 DEBUG_MENU = (
     Item("Debug File", "window.debug_file", "Shift+F9"),
     Item("Debug Target\u2026", "window.debug_target"),
+    Item("Debug Test at Cursor", "window.debug_test_at_cursor"),
     Item("Continue", "debug.continue", "F9"),
     Item("Step Over", "debug.step_over", "F8"),
     Item("Step Into", "debug.step_into", "F7"),

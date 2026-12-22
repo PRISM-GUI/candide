@@ -1,0 +1,114 @@
+"""Loaded into the project's own pytest (`-p candide_pytest`): writes each test found and each
+result, one JSON object a line, to the file CANDIDE_PYTEST_REPORT names.
+
+Runs in the project's Python, whatever it has: only the standard library here.
+"""
+
+import json
+import os
+import re
+
+REPORT = "CANDIDE_PYTEST_REPORT"
+ONE_PROCESS = "CANDIDE_PYTEST_ONE_PROCESS"  # a debugger follows this process only
+_MAX_MESSAGE = 2000
+_COLOURS = re.compile(r"\x1b\[[0-9;]*m")
+_PLACES = (
+    re.compile(r"^(\S.*?):(\d+): in ", re.M),
+    re.compile(r'^(?:E\s+)?\s*File "(.+?)", line (\d+)', re.M),
+)
+
+
+def pytest_load_initial_conftests(early_config, args):
+    if os.environ.get(ONE_PROCESS) and early_config.pluginmanager.hasplugin("xdist"):
+        args.append("-n0")
+
+
+def pytest_configure(config):
+    path = os.environ.get(REPORT)
+    # An xdist worker says nothing: the process that started it hears every result.
+    if path and not hasattr(config, "workerinput"):
+        config.pluginmanager.register(_Reporter(config, path), "candide-reporter")
+
+
+class _Reporter:
+    def __init__(self, config, path):
+        self._root = str(config.rootdir)
+        self._started_in = str(config.invocation_params.dir)
+        self._file = open(path, "a", encoding="utf-8")
+        self._tests = {}  # the running tests' phases so far
+
+    def pytest_collection_finish(self, session):
+        self._write(kind="found", tests=[[item.nodeid, *self._line(item.location)] for item in session.items])
+
+    def pytest_collectreport(self, report):
+        if report.failed:
+            message, places = self._failure(report.longrepr)
+            self._write(kind="broken", id=report.nodeid, message=message, places=places)
+
+    def pytest_runtest_logreport(self, report):
+        if report.outcome == "rerun":  # pytest-rerunfailures: the test starts again
+            self._tests.pop(report.nodeid, None)
+            return
+        test = self._tests.setdefault(report.nodeid, {"result": "", "seconds": 0.0, "message": "", "places": []})
+        if not hasattr(report, "context"):  # a subtest's time is in its test's
+            test["seconds"] += getattr(report, "duration", 0.0)
+        result = _result(report)
+        if result and test["result"] not in ("FAIL", "ERROR"):
+            test["result"] = result
+            if report.longrepr:
+                test["message"], test["places"] = self._failure(report.longrepr)
+        # Any other phase than these is a crashed worker's: nothing comes after it.
+        if report.when not in ("setup", "call"):
+            self._tests.pop(report.nodeid)
+            if test["result"]:
+                path, line = self._line(report.location)
+                self._write(kind="result", id=report.nodeid, path=path, line=line, **test)
+
+    def pytest_sessionfinish(self, session):
+        self._write(kind="end", stopped=bool(session.shouldstop or session.shouldfail))
+        self._file.close()
+
+    def _line(self, location):
+        path, line = location[0], location[1]
+        return os.path.normpath(os.path.join(self._root, path)), line or 0
+
+    def _failure(self, longrepr):
+        """What went wrong, and the lines it went through, the innermost last."""
+        if isinstance(longrepr, tuple):  # a skip: its file, line and reason
+            return str(longrepr[-1])[:_MAX_MESSAGE], []
+        crash = getattr(longrepr, "reprcrash", None)
+        if crash is None:
+            return self._from_text(_COLOURS.sub("", str(longrepr)))
+        entries = getattr(getattr(longrepr, "reprtraceback", None), "reprentries", ())
+        spots = [entry.reprfileloc for entry in entries if getattr(entry, "reprfileloc", None)]
+        places = [self._place(spot.path, spot.lineno) for spot in [*spots, crash]]
+        return str(crash.message)[:_MAX_MESSAGE], places
+
+    def _from_text(self, text):
+        errors = [line[1:].strip() for line in text.splitlines() if line.startswith("E ")]
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        message = "\n".join(errors) if errors else "\n".join(lines[-1:])
+        found = sorted(match for pattern in _PLACES for match in _matches(pattern, text))
+        return message[:_MAX_MESSAGE], [self._place(path, line) for _at, path, line in found]
+
+    def _place(self, path, line):
+        return [os.path.normpath(os.path.join(self._started_in, str(path))), max(int(line) - 1, 0)]
+
+    def _write(self, **record):
+        self._file.write(json.dumps(record) + "\n")
+        self._file.flush()
+
+
+def _matches(pattern, text):
+    return [(match.start(), match.group(1), match.group(2)) for match in pattern.finditer(text)]
+
+
+def _result(report):
+    """A phase's word in the test's result, as Meson names results; "" when it says nothing."""
+    expected = hasattr(report, "wasxfail")
+    if report.failed:
+        return "FAIL" if report.when == "call" or report.when not in ("setup", "teardown") else "ERROR"
+    if report.skipped:
+        return "EXPECTEDFAIL" if expected else "SKIP"
+    # simplify: a test marked xfail that passes is a pass, as pytest counts it unless strict.
+    return "OK" if report.when == "call" else ""

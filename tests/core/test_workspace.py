@@ -270,3 +270,12 @@ def test_a_library_file_is_outside_the_root_or_in_a_virtualenv_or_in_site_packag
     assert is_library(root, "vendor/site-packages/api.py")
     assert not is_library(root, "src/main.py")
     assert not is_library(root, str(root / "src" / "main.py"))
+
+
+def test_an_agents_worktree_uses_its_projects_virtualenv(tmp_path: pathlib.Path):
+    python = _venv(tmp_path, ".venv")
+    worktree = tmp_path / ".candide" / "worktrees" / "fix"
+    worktree.mkdir(parents=True)
+    assert project_python(worktree) == python
+    own = _venv(worktree, "env")
+    assert project_python(worktree) == own

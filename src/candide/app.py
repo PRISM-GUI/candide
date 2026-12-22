@@ -68,11 +68,15 @@ from candide.ui.release_window import is_release_key, release_title
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
+from candide.ui.tests_panel import NO_TESTS, TestsSide
+from candide.ui.tests_view import TestsTree
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.debug import NoDebugger
 from candide.plugins.diagrams import diagram_key
 from candide.plugins.meson import WRAPS_CHANNEL
+from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
+from candide.plugins.pytest_tests import FIND_CHANNEL, has_tests
 from candide.plugins.run import RUN_CHANNEL
 from candide.ui.meson_panel import (
     RUN_ITEM,
@@ -137,17 +141,22 @@ _MUTATING_WINDOW_COMMANDS = frozenset(
         "window.run_target",
         "window.debug_file",
         "window.debug_target",
+        "window.run_test_at_cursor",
+        "window.debug_test_at_cursor",
         "window.update_syntax",
         "review.keep",
         "review.drop",
         "review.keep_all",
     }
 )
-_RUN_COMMANDS = ("run.file", "run.target", "run.again", "window.stop")
+_RUN_COMMANDS = (
+    "run.file", "run.target", "run.again", "window.stop", "tests.run", "tests.run_failed", "tests.find", "tests.stop",
+)
 # a debug command's answer is a problem to show; a start or a step shows through the debug state
 _DEBUG_COMMANDS = (
     "debug.file",
     "debug.target",
+    "debug.test",
     "debug.continue",
     "debug.step_over",
     "debug.step_into",
@@ -156,6 +165,14 @@ _DEBUG_COMMANDS = (
     "debug.restart",
     "debug.run_to_cursor",
 )
+
+
+_RUN_CHANNELS = (RUN_CHANNEL, TESTS_CHANNEL)  # shown in the Run panel
+_TEST_ITEMS = {
+    "Run All Tests": TestsSide.run,
+    "Run Failed Tests": TestsSide.run_failed,
+    "Run Test at Cursor": TestsSide.run_at_caret,
+}
 
 
 def status_line(path: str, saved: bool) -> str:
@@ -361,6 +378,9 @@ class _Window(prism.Model):
             info.name for info in core.commands.list()
         }:  # a Meson project
             core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
+        self._tests: TestsSide | None = None
+        if core.tests is not None and has_tests(core.workspace.files()):
+            self._tests = TestsSide(self, copy_text)
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
         self._github: GitHubSide | None = None
@@ -647,6 +667,14 @@ class _Window(prism.Model):
                 self._show_run_targets,
                 "Builds an executable target of the build folder and runs it: picks one.",
             ),
+            "window.run_test_at_cursor": (
+                lambda: self._on_tests(TestsSide.run_at_caret),
+                "Runs the pytest test the caret is in.",
+            ),
+            "window.debug_test_at_cursor": (
+                lambda: self._on_tests(TestsSide.debug_at_caret),
+                "Debugs the pytest test the caret is in.",
+            ),
             "window.toggle_breakpoint": (
                 self._toggle_breakpoint,
                 "Toggles a breakpoint on the caret's line.",
@@ -763,7 +791,7 @@ class _Window(prism.Model):
 
     def _show_commands(self, search: str) -> None:
         commands = {info.name: info for info in runnable(self.core.commands.list())}
-        names = rank(list(commands), search)
+        names = rank(list(commands), search, limit=len(commands))
         self._show_rows(
             [label(commands[name], self._keys.get(name, "")) for name in names],
             [self._command_action(name) for name in names],
@@ -1160,6 +1188,8 @@ class _Window(prism.Model):
             self._searcher.shutdown(wait=True, cancel_futures=True)
             self._close_console()
             self._trends.stop()
+            if self._tests is not None:
+                self._tests.close()
             self._git.stop()
             if self._github is not None:
                 self._github.stop()
@@ -1430,7 +1460,9 @@ class _Window(prism.Model):
         )
 
     def _build_chosen(self, label: str) -> None:
-        if label in _BUILD_COMMANDS:
+        if label == "Test" and self._tests is not None and "meson.test" not in {info.name for info in self.core.commands.list()}:
+            self._tests.run()
+        elif label in _BUILD_COMMANDS:
             self._run_command(_BUILD_COMMANDS[label], worker=self._builder)
         elif label == "Cancel":
             self._cancel_builds()
@@ -1469,15 +1501,23 @@ class _Window(prism.Model):
             self._show_run_targets()
         elif label == "Run Again":
             self._run_command("run.again", worker=self._builder)
+        elif label in _TEST_ITEMS:
+            self._on_tests(_TEST_ITEMS[label])
         elif label == "Stop":
             self._run_command("window.stop", worker=self._builder)
 
+    def _on_tests(self, act) -> None:
+        if self._tests is None:
+            self.status.value = NO_TESTS
+        else:
+            act(self._tests)
+
     def _stop_everything(self) -> str:
-        """Stop the running program, the debugged one and the build of a target, whichever is
-        there."""
+        """Stop the running program, the running tests, the debugged program and the build of a
+        target, whichever is there."""
         names = {info.name for info in self.core.commands.list()}
         answers = [
-            self.core.commands.run(name) for name in ("run.stop", "debug.stop") if name in names
+            self.core.commands.run(name) for name in ("run.stop", "tests.stop", "debug.stop") if name in names
         ]
         return "stopped" if "stopped" in answers else "Nothing is running"
 
@@ -1514,6 +1554,8 @@ class _Window(prism.Model):
             self._debug_file()
         elif label == "Debug Target\u2026":
             self._show_debug_targets()
+        elif label == "Debug Test at Cursor":
+            self._on_tests(TestsSide.debug_at_caret)
         elif label == "Toggle Breakpoint":
             self._toggle_breakpoint()
         elif label in _BREAKPOINT_ITEMS:
@@ -2218,19 +2260,21 @@ class _Window(prism.Model):
         return True
 
     def _output_arrived(self, event) -> None:
-        if event.channel == RUN_CHANNEL and event.kind == "start":
+        if event.channel == FIND_CHANNEL:
+            return
+        if event.channel in _RUN_CHANNELS and event.kind == "start":
             self._run_cwd = event.cwd
         self._log_of_channel(event.channel).apply(event)
         if event.kind != "lines" and event.channel != WRAPS_CHANNEL:
             self._post(lambda: self._reveal_output(event))
 
     def _log_of_channel(self, channel: str) -> ConsoleLog:
-        return {RUN_CHANNEL: self._run_log, WRAPS_CHANNEL: self._wraps_log}.get(channel, self._build_log)
+        return {RUN_CHANNEL: self._run_log, TESTS_CHANNEL: self._run_log, WRAPS_CHANNEL: self._wraps_log}.get(channel, self._build_log)
 
     def _reveal_output(self, event) -> None:
         if event.kind == "start":
-            self._reveal_panel("run" if event.channel == RUN_CHANNEL else "build")
-        elif event.kind == "finish" and event.channel != RUN_CHANNEL:
+            self._reveal_panel("run" if event.channel in _RUN_CHANNELS else "build")
+        elif event.kind == "finish" and event.channel not in _RUN_CHANNELS:
             self._refresh_meson()  # a compile may have reconfigured; a test run has results
 
     def _console_log_for(self, document, bases) -> ConsoleLog:
@@ -2839,6 +2883,12 @@ class _Window(prism.Model):
                 self.problems.expand(node)
         self.problem_count.value = count_text(self.problems_source.all())
 
+    def _go_to_line(self, path: str, line: int) -> None:
+        self._open(path)
+        document = self._documents.get(path)
+        if document is not None:
+            document.set_caret(line, 0)
+
     def _open_problem(self, fact) -> None:
         path, start = fact.location.path, fact.location.range.start
         self._open(path)
@@ -2911,6 +2961,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         Items(),
     )
     trends = TrendRows()
+    test_tree = TestsTree()
     github = Items()
     problem_tree = ProblemsTree()
     pull_files = Items()
@@ -3191,6 +3242,17 @@ def build_window(core: Core, initial=None) -> prism.Model:
         delete_text = prism.label("")
         delete_yes = prism.button("Delete")
         delete_no = prism.button("Cancel")
+        tests_source = test_tree
+        tests_rows = prism.tree_field(test_tree)
+        tests_menu = prism.context_menu([])
+        tests_run = prism.button("Run all", tooltip="Run every pytest test of the project")
+        tests_run_failed = prism.button("Run failed", primary=False)
+        tests_find = prism.button("Find", primary=False, tooltip="Look for new tests, without running any")
+        tests_stop = prism.button("Stop", primary=False)
+        tests_failed_only = prism.checkbox(False, "Failed only")
+        tests_summary = prism.label("")
+        tests_idle = prism.field(True)
+        tests_busy = prism.field(False)
         problems_source = problem_tree
         problems = prism.tree_field(problem_tree)
         problem_count = prism.label("")

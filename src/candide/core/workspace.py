@@ -28,15 +28,29 @@ def is_library(root: pathlib.Path, path: str) -> bool:
     return any((folder / "pyvenv.cfg").is_file() for folder in folders)
 
 
+def worktree_owner(root: pathlib.Path) -> pathlib.Path | None:
+    """The project an agent's worktree was made from; None when `root` is not in one."""
+    for folder in root.parents:
+        if folder.name == "worktrees" and folder.parent.name == ".candide":
+            return folder.parent.parent
+    return None
+
+
 def project_python(root: pathlib.Path) -> pathlib.Path:
     """The Python of the virtualenv directly in `root` (any name, found by its pyvenv.cfg; `.venv`
-    first), else the one Candide runs on."""
+    first), else of the project `root` is a worktree of, else the one Candide runs on."""
+    owner = worktree_owner(root)
+    found = _venv_python(root) or (_venv_python(owner) if owner else None)
+    return found or pathlib.Path(sys.executable)
+
+
+def _venv_python(root: pathlib.Path) -> pathlib.Path | None:
     folders = sorted(
         (folder for folder in root.iterdir() if (folder / "pyvenv.cfg").is_file()),
         key=lambda folder: (folder.name != ".venv", folder.name),
     )
     pythons = (folder / relative for folder in folders for relative in _VENV_PYTHONS)
-    return next((python for python in pythons if python.is_file()), pathlib.Path(sys.executable))
+    return next((python for python in pythons if python.is_file()), None)
 
 
 @dataclass(frozen=True)

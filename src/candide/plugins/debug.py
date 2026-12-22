@@ -11,6 +11,7 @@ from candide.core.debugger import DebugState
 from candide.core.languages import Debugger, Language
 from candide.core.workspace import project_python
 from candide.dap.session import DebugSession
+from candide.plugins.pytest_tests import refuse_option, reporter_env
 from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env
 
 _EVALUATE_TIMEOUT = 30.0
@@ -35,6 +36,7 @@ class DebugPlugin:
         for name, function, mutating in (
             ("debug.file", self.file, True),
             ("debug.target", self.target, True),
+            ("debug.test", self.test, True),
             ("debug.continue", self.resume, True),
             ("debug.step_over", self.step_over, True),
             ("debug.step_into", self.step_into, True),
@@ -76,6 +78,24 @@ class DebugPlugin:
         env = python_env(self._core)
         title = f"Debugging {path}" + (f" with {launch['python']}" if "python" in launch else "")
         return self._begin(adapter, launch if not env else {**launch, "env": env}, root, title)
+
+    def test(self, id: str) -> str | None:
+        """Debug pytest tests, given as tests.run takes them (`file::test`, a file...)."""
+        refuse_option(id)
+        self._again = lambda: self.test(id)
+        language = self._core.languages.get("python")
+        adapter = debug_adapters.first_available(language) if language else None
+        if adapter is None:
+            return not_installed("Python")
+        root = self._core.workspace.root
+        launch = debug_adapters.fill(
+            adapter.launch, {"path": "", "root": str(root), "project_python": str(project_python(root))}
+        )
+        del launch["program"]
+        launch["module"] = "pytest"
+        launch["args"] = ["-p", "candide_pytest", "--rootdir=.", "-s", id]
+        launch["env"] = {**reporter_env(self._core), "CANDIDE_PYTEST_ONE_PROCESS": "1"}
+        return self._begin(adapter, launch, root, f"Debugging {id} with {launch['python']}")
 
     def target(self, target: str) -> str | None:
         """Build an executable target of the active build folder, then debug it there."""

@@ -63,17 +63,17 @@ from compile_times where path = $key group by run, taken, commit_id, path order 
 name = "Time of whole test runs"
 kind = "line"
 y = ["seconds"]
-empty = "No whole test run yet (Build > Test)."
+empty = "No whole test run yet (Build > Test, or the Tests panel)."
 sql = """
 select taken, commit_id as commit, seconds from runs
-where source = 'meson.test' and complete order by run
+where source in ('meson.test', 'pytest') and complete order by run
 """
 
 [[chart]]
 name = "Failed tests"
 kind = "line"
 y = ["failed"]
-empty = "No whole test run yet (Build > Test)."
+empty = "No whole test run yet (Build > Test, or the Tests panel)."
 sql = """
 select taken, commit_id as commit, count_if(failed) as failed, count(*) as tests
 from test_results where complete group by run, taken, commit_id order by run
@@ -85,7 +85,7 @@ kind = "bars"
 y = ["seconds"]
 detail = "One test"
 total = true
-empty = "No test run yet (Build > Test)."
+empty = "No test run yet (Build > Test, or the Tests panel)."
 sql = """
 select name, arg_max(seconds, run) as seconds, arg_max(result, run) as result, count(*) as runs
 from test_results group by name order by seconds desc, name

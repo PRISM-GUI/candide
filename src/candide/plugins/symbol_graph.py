@@ -127,7 +127,7 @@ class SymbolGraphPlugin:
             return self._related(relation, path, line, character, limit)
 
         command.__doc__ = (
-            f"The {relation} of the symbol at a position, as plain data: status "
+            f"The {relation} of the symbol at a position. Plain data: status "
             '("ok" or "unavailable" with a reason), partial (the server is still indexing), '
             f"total, and up to `limit` items (clamped to 0..{MAX_LIMIT}). {_POSITION_NOTE} A position on a use of a symbol "
             "resolves to its definition first."

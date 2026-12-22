@@ -45,6 +45,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Python and gdb or lldb-dap for C and C++.
 - **Git and GitHub.** The Changes panel stages, commits, pulls and pushes, with diffs in tabs and
   change bars in the editor. Pull requests are listed, checked out and created through `gh`.
+- **Tests.** The Tests panel lists the project's pytest tests with their last results: run all,
+  one, or the failed ones, go to the failing line, debug a test.
 - **Trends.** Every build and test run is kept with its date and commit. "Build > Trends" plots
   them: warnings, compile time per file, time per test, tests that got slower or fail now and then.
 - **A Python console** (IPython) in the bottom panel.
@@ -158,9 +160,18 @@ format_on_save = true
 "meson.test" = ""            # no key
 ```
 
+## Tests
+
+A project with pytest files has a Tests panel. "Run all" runs them with the project's own Python
+(its virtualenv, else the one Candide runs on, which needs pytest); results show while they come.
+"Find" lists the tests without running them. The arrow on a row runs a file, a class or one test;
+a double-click goes to the line that failed; a right-click debugs it. "Run > Run Test at Cursor"
+(Ctrl+Alt+T) runs the one you are writing. The failures are in the Problems panel too, and agents
+have the same commands (`tests.run`, `tests.run_failed`, `tests.list`, `debug.test`).
+
 ## Trends
 
-Candide keeps the result of each Meson build and test run in `.candide/facts.duckdb`. The command
+Candide keeps the result of each Meson build and of each Meson or pytest test run in `.candide/facts.duckdb`. The command
 `facts.snapshot` keeps the current problems too. "Build > Trends" shows a chart; double-click a row
 to follow one test or one file over time.
 

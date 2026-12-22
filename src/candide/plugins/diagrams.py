@@ -323,7 +323,7 @@ class DiagramsPlugin:
             return self._report_checks(self._diagrams.get(diagram))
 
     def selection(self) -> dict:
-        """What the user selected in the focused diagram: {kind: "none"}, or for a box {kind "box", id, label,
+        """What the user selected in the focused diagram. {kind: "none"}, or for a box {kind "box", id, label,
         anchor, path, line (1-based line of the symbol in the code, None for a file or unresolved),
         mermaid_line, check ("ok", "ambiguous", "broken", "unanchored", "unknown" or "pending")}, or for an
         arrow {kind "arrow", from, to, n, label, mermaid_line, check ("confirmed", "unconfirmed", "unknown",

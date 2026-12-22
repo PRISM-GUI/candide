@@ -29,6 +29,7 @@ HINTS = {
         "To find callers, callees or a module's dependencies, ask the graph.* tools before "
         "searching text."
     ),
+    "tests": "Run pytest with tests.run, not yourself: the user sees the results too.",
     "git": "Leave commits to the user unless asked.",
 }
 

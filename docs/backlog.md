@@ -33,7 +33,6 @@ Done 2026-12-22: each Meson build and test run is kept with its date and commit
 per file, tests that got slower or fail now and then.
 
 More facts, each one only a producer and a chart:
-- Tests run with pytest (only Meson's are read today).
 - Coverage per line (gcovr, coverage.py): shown in the editor gutter, and queried.
 - Git churn and authors per file and line range; then hot spots: high churn with many problems.
 - Size per function or symbol (from a map file, or the language server's symbols).

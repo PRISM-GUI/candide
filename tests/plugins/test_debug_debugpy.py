@@ -97,3 +97,21 @@ def test_debugpy_stops_on_an_uncaught_exception_and_shows_it(tmp_path):
     finally:
         core.commands.run("debug.stop")
         core.close()
+
+
+def test_debugpy_stops_in_a_pytest_test_even_one_run_in_several_processes(tmp_path):
+    (tmp_path / "test_a.py").write_text("def test_x():\n    answer = 42\n    assert answer\n", encoding="utf-8")
+    if importlib.util.find_spec("xdist") is not None:
+        (tmp_path / "pytest.ini").write_text("[pytest]\naddopts = -n 2\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    core.breakpoints.toggle("test_a.py", 2)
+    try:
+        assert core.commands.run("debug.test", id="test_a.py::test_x") is None
+        _wait(lambda: core.debugger.state.status == "paused")
+        assert core.debugger.state.text == "Paused at test_a.py:3 (breakpoint)"
+        assert core.commands.run("debug.continue") is None
+        _wait(lambda: core.debugger.state.status == "ended")
+        assert core.debugger.state.text == "Debug ended (code 0)"
+    finally:
+        core.commands.run("debug.stop")
+        core.close()

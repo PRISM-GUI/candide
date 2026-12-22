@@ -1,0 +1,141 @@
+"""The Tests panel's tree: files, classes, tests and their parameters, each with its result."""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Callable, Iterable
+
+from candide.plugins.pytest_model import Test, Tests, counts, parts
+
+RUN = "\uf04b"
+# A result's icon and tone; a group shows its worst.
+_LOOKS = {
+    "FAIL": ("\uf057", "error"),
+    "ERROR": ("\uf057", "error"),
+    "": ("\uf10c", "muted"),
+    "OK": ("\uf058", "added"),
+    "EXPECTEDFAIL": ("\uf058", "added"),
+    "SKIP": ("\uf056", "muted"),
+}
+_WORST = tuple(_LOOKS)
+
+
+def _first_line(text: str) -> str:
+    return text.strip().partition("\n")[0]
+
+
+def _seconds(value: float) -> str:
+    return f"{value:.1f} s" if value >= 0.1 else ""
+
+
+class TestsTree:
+    """A PRISM TreeSource. A row keeps its id while results come, so what is folded stays folded."""
+
+    __test__ = False
+
+    def __init__(self) -> None:
+        self.run: Callable[[str], None] = lambda key: None
+        self.open: Callable[[Test], None] = lambda test: None
+        self._tests: Tests = {}
+        self._children: dict[str, list[str]] = {"": []}  # "" holds the files
+        self._under: dict[str, list[Test]] = {}  # key -> the tests below it, itself too
+        self._ids: dict[str, int] = {}
+        self._keys: list[str] = []
+
+    def show(self, tests: Tests, failed_only: bool = False) -> None:
+        shown = {id: test for id, test in tests.items() if test.bad or not failed_only}
+        self._tests, self._children, self._under = shown, {"": []}, {}
+        for test in sorted(shown.values(), key=lambda test: (parts(test.id)[0], test.line)):
+            above = ""
+            for key in parts(test.id):
+                if key not in self._under:
+                    self._under[key] = []
+                    self._children[key] = []
+                    self._children[above].append(key)
+                self._under[key].append(test)
+                above = key
+
+    def failed_groups(self) -> list[int]:
+        """The rows to unfold for every failure to show."""
+        return [self._id(key) for key, tests in self._under.items() if self._children[key] and any(t.bad for t in tests)]
+
+    def key_of(self, node: int) -> str:
+        return self._keys[node]
+
+    def test_of(self, node: int) -> Test | None:
+        """The row's test, or the first one of a group."""
+        return next(iter(self._under.get(self._keys[node], ())), None)
+
+    def is_file(self, node: int) -> bool:
+        return self._keys[node] in self._children[""]
+
+    def message_of(self, node: int) -> str:
+        """Everything that went wrong in the row's tests, for the clipboard."""
+        bad = [test for test in self._under.get(self._keys[node], ()) if test.bad]
+        return "\n\n".join(f"{test.id}\n{test.message}" for test in bad)
+
+    def _id(self, key: str) -> int:
+        if key not in self._ids:
+            self._ids[key] = len(self._keys)
+            self._keys.append(key)
+        return self._ids[key]
+
+    # What PRISM's tree asks for
+
+    def root_count(self) -> int:
+        return len(self._children[""])
+
+    def root_at(self, index: int) -> int:
+        return self._id(self._children[""][index])
+
+    def child_count(self, node: int) -> int:
+        return len(self._children.get(self._keys[node], ()))
+
+    def child_at(self, node: int, index: int) -> int:
+        return self._id(self._children[self._keys[node]][index])
+
+    def has_children(self, node: int) -> bool:
+        return self.child_count(node) > 0
+
+    def label(self, node: int) -> str:
+        levels = parts(self._keys[node])
+        if len(levels) == 1:
+            return pathlib.PurePosixPath(levels[0]).name
+        return levels[-1].removeprefix(levels[-2]).removeprefix("::")
+
+    def note(self, node: int) -> str:
+        key = self._keys[node]
+        tests = self._under.get(key, ())
+        if not self._children.get(key):
+            (test,) = tests or (None,)
+            return "" if test is None else _first_line(test.message) or _seconds(test.seconds)
+        folder = str(pathlib.PurePosixPath(key).parent) if self.is_file(node) else "."
+        said = [counts(tests) if any(test.bad for test in tests) else "", "" if folder == "." else folder]
+        return "  ".join(filter(None, said))
+
+    def _worst(self, node: int) -> str:
+        results = {test.result for test in self._under.get(self._keys[node], ())}
+        return next((result for result in _WORST if result in results), "")
+
+    def icon(self, node: int) -> str:
+        return _LOOKS[self._worst(node)][0]
+
+    def tone(self, node: int) -> str:
+        return _LOOKS[self._worst(node)][1]
+
+    def actions(self, node: int) -> list[str]:
+        return [RUN]
+
+    def run_action(self, node: int, _index: int) -> None:
+        self.run(self._keys[node])
+
+    def activate(self, node: int) -> None:
+        if not self.has_children(node) and (test := self.test_of(node)) is not None:
+            self.open(test)
+
+
+def summary(tests: Iterable[Test], running: bool) -> str:
+    said = counts(tests)
+    if running:
+        return f"Running\u2026 {said}"
+    return said or "Find the project's tests, or run them."
