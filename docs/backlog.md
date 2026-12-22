@@ -64,8 +64,6 @@ Done 2026-12-22: `settings.toml` (theme, format on save, keys), the Settings win
 Code and JetBrains, keys in the command palette.
 
 Left:
-- Keys that change without opening Candide again: PRISM's Python menus cannot replace their items
-  (`menu.items` is read-only; a context menu's can be set).
 - Chords (Ctrl+K Ctrl+C), and keys that only apply in one place: both need PRISM.
 - The language servers' choice (`languages.toml`) moves into the settings.
 - More settings as features need them: fonts, tab size, the formatter.

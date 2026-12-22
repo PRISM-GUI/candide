@@ -101,7 +101,7 @@ to Claude Code: run `claude` once in a terminal and log in.
 "File > Settings…" (Ctrl+,) sets the theme, format on save and the keys. Keys start from Candide's
 own, VS Code's or JetBrains'; the table lists every action, and you type a new key in its Key cell.
 A key given to one action is taken from the other that had it. Commands without a menu can have a key
-too: they then show in a "My Keys" menu. Keys change the next time Candide opens.
+too: they then show in a "My Keys" menu.
 
 The settings are one file, `settings.toml`, in Candide's settings folder (`~/.config/candide` on
 Linux). A project can turn format on save on for itself in `.candide/settings.toml`; it cannot

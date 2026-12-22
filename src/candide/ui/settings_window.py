@@ -20,8 +20,7 @@ KEYMAPS = {"candide": "Candide", "vscode": "VS Code", "jetbrains": "JetBrains"}
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
 DEFAULT = "default"
 KEYS_HINT = (
-    f'Double-click a key to change it. Empty: no key. "{DEFAULT}": the original one. '
-    "Keys change the next time Candide opens."
+    f'Double-click a key to change it. Empty: no key. "{DEFAULT}": the original one.'
 )
 _COLUMNS = ("Action", "Key", "Set by", "Name")
 _KEY = _COLUMNS.index("Key")

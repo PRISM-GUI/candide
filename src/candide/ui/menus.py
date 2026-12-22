@@ -92,12 +92,21 @@ REVIEW_MENU = (
     Item("Previous Change", "review.previous", "Shift+Alt+F5"),
     Item("Keep All Changes", "review.keep_all", "Ctrl+Alt+Shift+K"),
 )
-MENUS = (FILE_MENU, EDIT_MENU, GO_MENU, BUILD_MENU, RUN_MENU, DEBUG_MENU, REVIEW_MENU)
+# The window's menu fields and what each holds.
+BAR = {
+    "file_menu": FILE_MENU,
+    "edit_menu": EDIT_MENU,
+    "go_menu": GO_MENU,
+    "build_menu": BUILD_MENU,
+    "run_menu": RUN_MENU,
+    "debug_menu": DEBUG_MENU,
+    "review_menu": REVIEW_MENU,
+}
 
 
 def items() -> list[Item]:
     """Every item a key can be given to."""
-    return [item for menu in MENUS for item in menu if item != SEPARATOR and item.id]
+    return [item for menu in BAR.values() for item in menu if item != SEPARATOR and item.id]
 
 
 def default_keys() -> dict[str, str]:

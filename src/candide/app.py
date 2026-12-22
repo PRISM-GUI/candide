@@ -505,19 +505,15 @@ class _Window(prism.Model):
     def modified(self) -> bool:
         return self._path is not None and self._path in self._modified
 
+    def _build_menu_bar(self, vb) -> None:
+        for menu in menus.BAR:
+            vb.widget(getattr(self, menu))
+        vb.visible_if(self.has_own_keys, lambda: vb.widget(self.keys_menu))
+
     def view(self, vb):
         vb.vstack(
             lambda: (
-                vb.hstack(
-                    self.file_menu,
-                    self.edit_menu,
-                    self.go_menu,
-                    self.build_menu,
-                    self.run_menu,
-                    self.debug_menu,
-                    self.review_menu,
-                    *([self.keys_menu] if self.keys_menu.items else []),
-                ),
+                vb.hstack(lambda: self._build_menu_bar(vb)),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
@@ -2617,7 +2613,17 @@ class _Window(prism.Model):
             self._write(path)
 
     def _settings_changed(self, settings) -> None:
-        self._post(functools.partial(apply_theme, settings))
+        self._post(functools.partial(self._apply_settings, settings))
+
+    def _apply_settings(self, settings) -> None:
+        apply_theme(settings)
+        keys, _problems = keys_of(settings)
+        if keys != self._keys:
+            self._keys = keys
+            for menu, items in menus.BAR.items():
+                getattr(self, menu).items = menus.prism_items(items, keys)
+            self.keys_menu.items = menus.command_items(keys)
+            self.has_own_keys.value = bool(self.keys_menu.items)
 
     def _workspace_changed(self, paths) -> None:
         self.tree_events.send(1)
@@ -2830,6 +2836,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_menu = prism.menu("&Debug", menus.prism_items(menus.DEBUG_MENU, keys))
         review_menu = prism.menu("Re&view", menus.prism_items(menus.REVIEW_MENU, keys))
         keys_menu = prism.menu("My Keys", menus.command_items(keys))
+        has_own_keys = prism.field(bool(menus.command_items(keys)))
         st_popup = prism.popup(modal=True)
         st_title = prism.label("Settings", heading=True)
         st_theme_label = prism.label("Theme")

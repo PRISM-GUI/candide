@@ -207,3 +207,24 @@ def test_every_action_is_listed_once(make):
     rows = key_rows(window.core.settings.current, names)
     assert len({row.name for row in rows}) == len(rows)
     assert {item.id for item in menus.items()} <= {row.name for row in rows}
+
+
+def test_a_key_typed_in_the_table_works_at_once(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_popup.open, 5)
+        assert _type_key(window, "window.go_to_file", "Ctrl+Shift+J")
+        assert _type_key(window, "window.update_syntax", "Ctrl+Alt+U")
+        app.wait_until(lambda: window.has_own_keys.value, 5)
+        assert window.keys_menu.items == ["window.update_syntax"]
+        window._post(lambda: setattr(window.st_popup, "open", False))
+        app.wait_until(lambda: not window.st_popup.open, 5)
+
+        document = _focus_editor(window, app)
+        prism._inject_input(["Ctrl+P"], "")
+        time.sleep(0.2)
+        assert not window.quick_open.open
+        prism._inject_input(["Ctrl+Shift+J"], "")
+        app.wait_until(lambda: window.quick_open.open, 5)
+        assert document.text == "x = 1\n"
