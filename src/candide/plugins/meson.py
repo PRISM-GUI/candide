@@ -14,7 +14,8 @@ from candide.core.workspace import BuildFolder
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
-from candide.plugins.meson_model import MesonModel, ReadText, python_paths, read_model
+from candide.plugins.meson_model import MesonModel, ReadText, compiled_files, python_paths, read_model
+from candide.plugins.ninja_log import Step, made, read_steps
 from candide.plugins.meson_wraps import (
     Wrap,
     lost_keys,
@@ -33,6 +34,7 @@ _MAX_SAVED_BYTES = 100_000
 _TOOLS = (("c", "cc"), ("cpp", "c++"), ("ar", "ar"), ("strip", "strip"), ("pkg-config", "pkg-config"))
 
 _PREFERRED_BUILD = "builddir"
+_TOP = Range(Position(0, 0), Position(0, 0))
 
 
 class MesonBuild:
@@ -286,9 +288,12 @@ class MesonPlugin:
         return finished.exit_code == 0, "\n".join(finished.lines)
 
     def _compile(self, targets: list[str]) -> RunResult:
+        before = self._ninja_steps()
+
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
             found = diagnostics(finished.lines, folder, self._core.workspace.root)
             self._replace_build_facts(found)
+            self._record_build(folder, finished, found, before, whole=not targets)
             severities = [fact.data["severity"] for fact in found]
             return _result(finished, errors=severities.count("error"), warnings=severities.count("warning"))
 
@@ -297,7 +302,12 @@ class MesonPlugin:
     def _test(self, names: list[str]) -> RunResult:
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
             results = read_model(folder, self._core.runner.read_text).results
-            self._replace_test_facts(results)
+            kept = self._replace_test_facts(results)
+            if kept:
+                self._core.facts.record(
+                    TEST_SOURCE, kept, commit=self._core.commit(), complete=not names,
+                    ok=finished.exit_code == 0, seconds=finished.seconds,
+                )
             failed = tuple(result.name for result in results if result.result in _FAILED)
             return _result(finished, failed_tests=failed)
 
@@ -321,16 +331,42 @@ class MesonPlugin:
             by_path.setdefault(fact.location.path, []).append(fact)
         self._core.facts.replace_source(BUILD_SOURCE, by_path)
 
-    def _replace_test_facts(self, results) -> None:
+    def _ninja_steps(self) -> dict[str, Step]:
+        folder = self._core.workspace.active_build
+        return {} if folder is None else read_steps(self._core.runner.read_text(folder.path / ".ninja_log"))
+
+    def _record_build(
+        self, folder: pathlib.Path, finished: Finished, found: list[Fact], before: dict[str, Step], whole: bool
+    ) -> None:
+        # simplify: ninja only; with another backend no step is seen and only failed builds are kept.
+        steps = read_steps(self._core.runner.read_text(folder / ".ninja_log"))
+        ran = made(before, steps)
+        if not ran and not found:
+            return  # nothing to do: not worth a run
+        objects = compiled_files(folder, self._core.workspace.root, self._core.runner.read_text)
+        ok = finished.exit_code == 0
+        # Only a build that compiled every file prints every file's warnings.
+        complete = whole and ok and all(output in ran for output in objects if output in steps)
+        times = [
+            Fact("compile", Location(path, _TOP), BUILD_SOURCE, None, value=ran[output].seconds)
+            for output, path in objects.items()
+            if output in ran
+        ]
+        self._core.facts.record(
+            BUILD_SOURCE, [*found, *times], commit=self._core.commit(), complete=complete,
+            ok=ok, seconds=finished.seconds,
+        )
+
+    def _replace_test_facts(self, results) -> list[Fact]:
         # simplify: Meson does not say where a test is defined; all point at the top meson.build.
         # Point at the test() call when the introspection gives its line.
-        at = Location("meson.build", Range(Position(0, 0), Position(0, 0)))
         facts = [
-            Fact("test", at, TEST_SOURCE, None, result.result,
+            Fact("test", Location("meson.build", _TOP), TEST_SOURCE, None, result.result, result.duration,
                  data={"name": result.name, "duration": result.duration})
             for result in results
         ]
         self._core.facts.replace_source(TEST_SOURCE, {"meson.build": facts})
+        return facts
 
     def _activate(self, preferred: str | None) -> str | None:
         """Make `preferred` (else the first folder) active; returns the chosen folder's name."""

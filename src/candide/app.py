@@ -62,6 +62,7 @@ from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, re
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
+from candide.ui.trends_panel import TRENDS_KEY, TrendsSide
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.debug import NoDebugger
 from candide.plugins.diagrams import diagram_key
@@ -163,6 +164,8 @@ def highlight_of(core: Core, path: str) -> str:
 
 
 def _tab_title(key: str, library: set[str]) -> str:
+    if key == TRENDS_KEY:
+        return "Trends"
     if is_diagram_key(key):
         return diagram_title(key)
     if is_review_key(key):
@@ -330,6 +333,7 @@ class _Window(prism.Model):
         core.panels.add(
             "debug_console", "Debug Console", self._build_debug_console, area="bottom"
         )
+        self._trends = TrendsSide(self)
         self._symbols: SymbolGraphPanel | None = None
         self._setup_symbol_graph()
         self._diagram_tabs: DiagramTabs | None = None
@@ -602,6 +606,7 @@ class _Window(prism.Model):
                 self._run_file,
                 "Runs the shown file with its language's run command.",
             ),
+            "window.trends": (self._show_trends, "Shows the charts of the kept builds, tests and snapshots."),
             "window.run_target": (
                 self._show_run_targets,
                 "Builds an executable target of the build folder and runs it: picks one.",
@@ -1104,6 +1109,7 @@ class _Window(prism.Model):
             self._installer.shutdown(wait=False, cancel_futures=True)
             self._searcher.shutdown(wait=True, cancel_futures=True)
             self._close_console()
+            self._trends.stop()
             self._git.stop()
             self._agents.stop()
             self._new_project.stop()
@@ -1174,13 +1180,13 @@ class _Window(prism.Model):
         self._diagram_tabs = DiagramTabs(
             plugin,
             post=self._post,
-            open_tab=self._open_diagram_tab,
+            open_tab=self._open_tool_tab,
             open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
             new_document=self.new_document,
         )
         self.core.add_teardown(self._diagram_tabs.close)
 
-    def _open_diagram_tab(self, key: str) -> None:
+    def _open_tool_tab(self, key: str) -> None:
         if key in self.open_files.to_list():
             self.current_file.value = key
         else:
@@ -1199,6 +1205,9 @@ class _Window(prism.Model):
             self.layout.auto_open = name
             return
         self._raise_panel(name)
+
+    def _show_trends(self) -> None:
+        self._open_tool_tab(TRENDS_KEY)
 
     def _raise_panel(self, name: str) -> None:
         self.layout.value = shown(self.layout.value, name)
@@ -1367,6 +1376,8 @@ class _Window(prism.Model):
             self._run_command(_BUILD_COMMANDS[label], worker=self._builder)
         elif label == "Cancel":
             self._cancel_builds()
+        elif label == "Trends":
+            self._show_trends()
         elif label == "Build Target\u2026":
             model = self._meson_model()
             names = [target.name for target in model.targets] if model else []
@@ -2199,6 +2210,9 @@ class _Window(prism.Model):
         )
 
     def _build_document(self, vb, path: str) -> None:
+        if path == TRENDS_KEY:
+            self._trends.build(vb)
+            return
         if is_diagram_key(path):
             self._diagram_tabs.build(vb, path)
             return
@@ -2394,7 +2408,7 @@ class _Window(prism.Model):
         return _tab_title(key, self._library)
 
     def _tab_tooltip(self, key: str) -> str:
-        if is_diagram_key(key) or is_review_key(key):
+        if key == TRENDS_KEY or is_diagram_key(key) or is_review_key(key):
             return key
         return str(self.core.workspace.root / key)
 
@@ -2535,7 +2549,7 @@ class _Window(prism.Model):
             del diffs[key]
         names -= diffs.keys()
         names = self._review.tabs_closed(names)
-        names = self._without_diagram_tabs(names)
+        names = self._without_diagram_tabs(names) - {TRENDS_KEY}
         for key in self._library - names:
             self._library.discard(key)
             del self._documents[key]
@@ -2764,6 +2778,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ChangeRows(),
         Items(),
     )
+    trends = Items()
     agent_leftovers = ActionRows()
     review_rows = ActionRows()
 
@@ -2865,6 +2880,15 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wraps_question = prism.label(REDOWNLOAD_QUESTION, wrap=True)
         wraps_yes = prism.button("Redownload")
         wraps_no = prism.button("Cancel")
+        tr_chart = prism.choice([], placeholder="Chart")
+        tr_back = prism.button("Back", primary=False)
+        tr_title = prism.label("")
+        tr_note = prism.label("", wrap=True)
+        tr_in_detail = prism.field(False)
+        tr_has_plot = prism.field(False)
+        tr_plot = prism.plot_field()
+        tr_rows_source = trends
+        tr_rows = prism.tree_field(trends)
         setup_popup = prism.popup(modal=True)
         setup_title = prism.label("New build folder")
         setup_name = prism.text_field(

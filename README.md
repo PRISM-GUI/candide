@@ -45,6 +45,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Python and gdb or lldb-dap for C and C++.
 - **Git and GitHub.** The Changes panel stages, commits, pulls and pushes, with diffs in tabs and
   change bars in the editor. Pull requests are listed, checked out and created through `gh`.
+- **Trends.** Every build and test run is kept with its date and commit. "Build > Trends" plots
+  them: warnings, compile time per file, time per test, tests that got slower or fail now and then.
 - **A Python console** (IPython) in the bottom panel.
 - **Agents.** Claude Code and opencode side by side in the Agents panel. Each session gets Candide's
   tools over MCP and a preamble saying what to use them for, and works in this folder or in its
@@ -114,6 +116,28 @@ format_on_save = true
 "window.go_to_file" = "Ctrl+Shift+J"
 "meson.test" = ""            # no key
 ```
+
+## Trends
+
+Candide keeps the result of each Meson build and test run in `.candide/facts.duckdb`. The command
+`facts.snapshot` keeps the current problems too. "Build > Trends" shows a chart; double-click a row
+to follow one test or one file over time.
+
+Warnings are counted on full builds only: a build of the changed files does not repeat the others'.
+
+Your own charts go in `charts.toml`, next to `settings.toml`:
+
+```toml
+[[chart]]
+name = "Slow files"
+kind = "bars"          # or "line", or "rows" for a list without a plot
+y = ["seconds"]
+sql = "select path, max(seconds) as seconds from compile_times group by path order by seconds desc"
+```
+
+The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, `compile_times` and
+`diagnostic_history` are easier views on them. From the Python console or an agent:
+`run("trends.plot", sql="...")`.
 
 ## New Project
 

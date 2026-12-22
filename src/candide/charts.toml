@@ -1,0 +1,141 @@
+# The charts of the Trends tab. Each is one query on the kept facts (see core/facts_history.py).
+#   kind    "line": one point a row, the first row is the oldest; "bars": one bar a row, in order;
+#           "rows": no plot, only the list
+#   y       the plotted columns
+#   detail  the chart a double-clicked row opens, given that row's first column as $key
+#   open    the column holding the file a double-clicked row opens
+#   hidden  true for a chart only reached through another's detail
+# Your own go in charts.toml in the settings folder, in the same form.
+
+[[chart]]
+name = "Warnings per full build"
+kind = "line"
+y = ["warnings"]
+empty = "No full build yet: only a build that compiles every file sees every warning (Build > Wipe and Rebuild)."
+sql = """
+select taken, commit_id as commit, count(message) as warnings
+from runs left join (select * from diagnostic_history where severity = 'warning') as found using (run, taken, commit_id)
+where runs.source = 'meson.build' and runs.complete
+group by run, taken, commit_id order by run
+"""
+
+[[chart]]
+name = "Time of full builds"
+kind = "line"
+y = ["seconds"]
+empty = "No full build yet (Build > Wipe and Rebuild)."
+sql = """
+select taken, commit_id as commit, seconds from runs
+where source = 'meson.build' and complete order by run
+"""
+
+[[chart]]
+name = "Compile time per file"
+kind = "bars"
+y = ["seconds"]
+detail = "Compile time of one file"
+empty = "No build kept yet: build once."
+sql = """
+select path, arg_max(seconds, run) as seconds, count(distinct run) as builds
+from compile_times group by path order by seconds desc, path
+"""
+
+[[chart]]
+name = "Compile time of one file"
+hidden = true
+kind = "line"
+y = ["seconds"]
+open = "path"
+sql = """
+select taken, commit_id as commit, max(seconds) as seconds, path
+from compile_times where path = $key group by run, taken, commit_id, path order by run
+"""
+
+[[chart]]
+name = "Time of whole test runs"
+kind = "line"
+y = ["seconds"]
+empty = "No whole test run yet (Build > Test)."
+sql = """
+select taken, commit_id as commit, seconds from runs
+where source = 'meson.test' and complete order by run
+"""
+
+[[chart]]
+name = "Failed tests"
+kind = "line"
+y = ["failed"]
+empty = "No whole test run yet (Build > Test)."
+sql = """
+select taken, commit_id as commit, count_if(failed) as failed, count(*) as tests
+from test_results where complete group by run, taken, commit_id order by run
+"""
+
+[[chart]]
+name = "Time per test"
+kind = "bars"
+y = ["seconds"]
+detail = "One test"
+empty = "No test run yet (Build > Test)."
+sql = """
+select name, arg_max(seconds, run) as seconds, arg_max(result, run) as result, count(*) as runs
+from test_results group by name order by seconds desc, name
+"""
+
+[[chart]]
+name = "Tests that got slower"
+kind = "rows"
+detail = "One test"
+empty = "No test is much slower than before (at least 3 runs, half as long again and 0.1 s more than usual)."
+sql = """
+with latest as (select name, max(run) as run from test_results group by name),
+     usual as (select name, median(seconds) as before, count(*) as runs
+               from test_results join latest using (name)
+               where test_results.run < latest.run group by name)
+select name, seconds as now, before, seconds / greatest(before, 0.001) as times
+from test_results join latest using (name, run) join usual using (name)
+where runs >= 2 and seconds > 1.5 * before and seconds - before > 0.1
+order by seconds - before desc
+"""
+
+[[chart]]
+name = "Tests that fail now and then"
+kind = "rows"
+detail = "One test"
+empty = "No test both passed and failed in the runs kept."
+sql = """
+select name, count_if(failed) as failures, count(*) as runs
+from test_results group by name
+having count_if(failed) between 1 and count(*) - 1 order by failures / runs desc, name
+"""
+
+[[chart]]
+name = "One test"
+hidden = true
+kind = "line"
+y = ["seconds"]
+sql = """
+select taken, commit_id as commit, seconds, result from test_results where name = $key order by run
+"""
+
+[[chart]]
+name = "Problems per file"
+kind = "bars"
+y = ["problems"]
+open = "path"
+empty = "No problem now."
+sql = """
+select path, count(*) as problems from facts where kind = 'diagnostic'
+group by path order by problems desc, path
+"""
+
+[[chart]]
+name = "Problems per snapshot"
+kind = "line"
+y = ["problems"]
+empty = "No snapshot yet: run facts.snapshot from the command palette."
+sql = """
+select runs.taken, runs.commit_id as commit, count(fact_history.kind) as problems
+from runs left join fact_history on fact_history.run = runs.run and fact_history.kind = 'diagnostic'
+where runs.source = 'snapshot' group by runs.run, runs.taken, runs.commit_id order by runs.run
+"""

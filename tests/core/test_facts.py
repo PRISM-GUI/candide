@@ -208,3 +208,61 @@ def test_replace_source_swaps_all_its_files_and_tells_each_one():
     assert [f.message for f in facts.of("a.c")] == ["kept"]
     assert facts.of("b.c") == []
     assert [f.message for f in facts.of("c.c")] == ["new"]
+
+
+def test_a_recorded_run_stays_when_the_latest_facts_change():
+    facts = Facts(None)
+    first = facts.record("build", [fact(message="old", data={"severity": "warning"})], commit="abc", seconds=2.0)
+    second = facts.record("build", [], complete=False, ok=False)
+    facts.replace("lsp", "a.py", [])
+
+    assert (first, second) == (1, 2)
+    assert facts.query("select run, message, severity, commit_id from diagnostic_history") == [
+        {"run": 1, "message": "old", "severity": "warning", "commit_id": "abc"}
+    ]
+    assert facts.query("select run, complete, ok, seconds from runs order by run") == [
+        {"run": 1, "complete": True, "ok": True, "seconds": 2.0},
+        {"run": 2, "complete": False, "ok": False, "seconds": None},
+    ]
+
+
+def test_a_snapshot_copies_every_current_fact():
+    facts = Facts(None)
+    facts.replace("lsp", "a.py", [fact(message="one")])
+    facts.replace("git", "b.py", [fact(source="git", path="b.py", message="two")])
+    facts.snapshot("abc")
+    facts.replace("lsp", "a.py", [])
+
+    rows = facts.query("select message, source from fact_history order by message")
+    assert rows == [{"message": "one", "source": "lsp"}, {"message": "two", "source": "git"}]
+
+
+def test_the_history_survives_a_restart(tmp_path):
+    facts = Facts(tmp_path / "f.duckdb")
+    facts.record("build", [fact()])
+    facts.close()
+
+    again = Facts(tmp_path / "f.duckdb")
+    assert again.record("build", []) == 2
+    assert again.query("select count(*) as n from fact_history") == [{"n": 1}]
+
+
+def test_a_run_that_cannot_be_written_leaves_nothing_behind():
+    facts = Facts(None)
+    with pytest.raises(Exception):
+        facts.record("build", [fact(value="not a number")])
+
+    assert facts.query("select count(*) as n from runs") == [{"n": 0}]
+    assert facts.record("build", [fact()]) == 1
+
+
+def test_observers_hear_of_each_run():
+    facts = Facts(None)
+    told = []
+    stop = facts.observe_runs(told.append)
+    facts.record("build", [])
+    facts.snapshot()
+    stop()
+    facts.record("build", [])
+
+    assert told == [1, 2]

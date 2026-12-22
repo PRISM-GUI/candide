@@ -6,6 +6,7 @@ import configparser
 import importlib.machinery
 import json
 import logging
+import os
 import pathlib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -88,6 +89,20 @@ def python_paths(model: MesonModel) -> list[pathlib.Path]:
             if path.name.endswith(_EXTENSION_SUFFIXES) and path.parent not in paths:
                 paths.append(path.parent)
     return paths
+
+
+def compiled_files(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText) -> dict[str, str]:
+    """Object file (as ninja names it) -> its source, relative to `root` when it is inside."""
+    return {
+        str(item["output"]): _shown_path(folder / item["file"], root)
+        for item in _json_list(read_text, folder / "compile_commands.json")
+        if isinstance(item, dict) and "output" in item and "file" in item
+    }
+
+
+def _shown_path(path: pathlib.Path, root: pathlib.Path) -> str:
+    whole = pathlib.Path(os.path.normpath(path))
+    return whole.relative_to(root).as_posix() if whole.is_relative_to(root) else whole.as_posix()
 
 
 def option_text(option: Option) -> str:

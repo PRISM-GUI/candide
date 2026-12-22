@@ -328,3 +328,38 @@ def test_cancel_stops_a_running_build(project):
     core.commands.run("meson.cancel")
     thread.join(10)
     assert result[0].cancelled
+
+
+def _runs(core, source):
+    return core.facts.query(f"select complete, ok, seconds > 0 as timed from runs where source = '{source}' order by run")
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_builds_are_kept_with_their_compile_times(project):
+    core = _built(project)
+    core.commands.run("meson.build")
+    core.commands.run("meson.build")  # nothing to do: not kept
+    assert _runs(core, "meson.build") == [{"complete": True, "ok": True, "timed": True}]
+    times = core.facts.query("select path, seconds > 0 as timed from compile_times order by path")
+    assert {"path": "hello.c", "timed": True} in times
+
+    shutil.copy(project / "broken.c.txt", project / "hello.c")
+    core.commands.run("meson.build")
+    assert _runs(core, "meson.build")[1:] == [{"complete": False, "ok": False, "timed": True}]
+    assert core.facts.query("select run, path, severity from diagnostic_history") == [
+        {"run": 2, "path": "hello.c", "severity": "error"}
+    ]
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_test_runs_are_kept_and_one_test_is_not_a_whole_run(project):
+    core = _built(project)
+    core.commands.run("meson.test")
+    core.commands.run("meson.test_one", name="hello")
+    rows = core.facts.query("select name, result, failed, complete from test_results order by run")
+    assert rows == [
+        {"name": "hello", "result": "OK", "failed": False, "complete": True},
+        {"name": "hello", "result": "OK", "failed": False, "complete": False},
+    ]

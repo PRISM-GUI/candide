@@ -1,0 +1,107 @@
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.core import open_workspace
+from candide.core.facts import Fact
+from candide.core.location import Location, Position, Range
+from candide.core.trust import user_settings
+from candide.ui.trends_panel import TRENDS_KEY
+
+AT = Range(Position(0, 0), Position(0, 0))
+
+
+def _compile(path, seconds):
+    return Fact("compile", Location(path, AT), "meson.build", None, value=seconds)
+
+
+@pytest.fixture
+def make(tmp_path):
+    windows = []
+
+    def window():
+        (tmp_path / "a.c").write_text("int a;\n")
+        windows.append(build_window(open_workspace(tmp_path)))
+        return windows[-1]
+
+    yield window
+    for opened in windows:
+        opened.close()
+
+
+def _labels(window):
+    return [row.label for row in window.tr_rows.rows()]
+
+
+def test_a_chart_shows_its_rows_then_one_files_history_then_the_file(make):
+    window = make()
+    facts = window.core.facts
+    facts.record("meson.build", [_compile("a.c", 1.0), _compile("b.c", 2.0)])
+    with prism.headless(window, timeout=20) as app:
+        window.core.commands.run("trends.show", name="Compile time per file")
+        app.wait_until(lambda: len(_labels(window)) == 2, 5)
+        assert _labels(window)[0].startswith("b.c")
+        assert window.tr_plot.series_count() == 1 and window.tr_plot.series_len(0) == 8
+
+        facts.record("meson.build", [_compile("a.c", 4.0)], complete=False)  # shown without asking
+        app.wait_until(lambda: _labels(window)[0].startswith("a.c"), 5)
+
+        window._post(lambda: window.tr_rows_source.activate(0))
+        app.wait_until(lambda: window.tr_title.value == "a.c", 5)
+        assert window.tr_in_detail.value
+        assert "seconds 4" in _labels(window)[0] and "seconds 1" in _labels(window)[1]
+
+        window._post(lambda: window.tr_rows_source.activate(0))
+        app.wait_until(lambda: window.current_path == "a.c", 5)
+        window._post(lambda: window._trends._picked(window.tr_chart.value))
+        app.wait_until(lambda: not window.tr_in_detail.value and len(_labels(window)) == 2, 5)
+
+
+def test_an_empty_chart_says_how_to_fill_it(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window.core.commands.run("trends.show", name="Failed tests")
+        app.wait_until(lambda: "No whole test run yet" in window.tr_note.value, 5)
+        assert not window.tr_has_plot.value
+
+
+def test_a_query_is_plotted_and_a_wrong_one_refused(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        sql = "select range as n, range * 2 as twice from range(5)"
+        assert window.core.commands.run("trends.plot", sql=sql, title="Mine") == 5
+        app.wait_until(lambda: window.tr_title.value == "Mine", 5)
+        assert window.tr_plot.series_count() == 2
+        with pytest.raises(PermissionError):
+            window.core.commands.run("trends.plot", sql="drop table facts")
+        with pytest.raises(ValueError, match="no chart named"):
+            window.core.commands.run("trends.show", name="nope")
+
+
+def test_the_users_charts_join_the_list_and_a_broken_file_is_said(make):
+    user_settings().mkdir(parents=True, exist_ok=True)
+    file = user_settings() / "charts.toml"
+    file.write_text('[[chart]]\nname = "Mine"\ny = ["n"]\nsql = "select 1 as n"\n')
+    first = make()
+    assert "Mine" in first.core.commands.run("trends.charts")
+    first.close()
+    file.write_text("[[chart]\n")
+    window = make()
+    assert "Your charts are not used" in window.tr_note.value
+    assert "Failed tests" in window.core.commands.run("trends.charts")
+
+
+def test_trends_is_a_tab_that_opens_once_and_closes(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window.open_file("a.c")
+        app.wait_until(lambda: window.current_path == "a.c", 5)
+        for _ in range(2):
+            window._post(lambda: window._build_chosen("Trends"))
+        app.wait_until(lambda: window.current_file.value == TRENDS_KEY, 5)
+        assert window.open_files.to_list() == ["a.c", TRENDS_KEY]
+        assert window.current_path is None  # Save has no file to act on
+        window._post(lambda: window.open_files.erase(1))
+        app.wait_until(lambda: window.current_path == "a.c", 5)
+    window.close()
+    make()  # the saved layout names a tab that is not a file

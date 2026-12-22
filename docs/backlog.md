@@ -25,44 +25,27 @@ Left:
   Changes panel. The command `project.update` does the same for agents.
 - Templates for a plain Meson C/C++ library or program, and for a Python package.
 
-## More real uses of the facts, and analyses on them
+## Facts over time
 
-Facts today: diagnostics (language servers, compilers) and test results, replaced per source.
+Done 2026-12-22: each Meson build and test run is kept with its date and commit
+(`core/facts_history.py`), and `facts.snapshot` keeps the current facts. The Trends tab charts them
+(`charts.toml`, the user's own beside `settings.toml`): warnings, build and test times, compile time
+per file, tests that got slower or fail now and then.
 
-More facts:
-- Build times per target and per file (`value`), from Meson's logs.
-- Test durations, and results kept across runs, to find slow and flaky tests.
+More facts, each one only a producer and a chart:
+- Tests run with pytest (only Meson's are read today).
 - Coverage per line (gcovr, coverage.py): shown in the editor gutter, and queried.
-- Git churn and authors per file and line range.
+- Git churn and authors per file and line range; then hot spots: high churn with many problems.
 - Size per function or symbol (from a map file, or the language server's symbols).
 - TODO / FIXME notes.
 
-Keep history: snapshots of the facts (the user, 2026-12-03). Today a source's facts are replaced,
-so only the latest exist. Add a time dimension: each batch carries a snapshot id and a time (and
-the git commit it was taken on), kept rather than overwritten. Snapshots are taken on every build
-and test run, and on demand ("Snapshot Facts"). Then any fact can be followed over time: run time
-of a test, a function's complexity, build warnings per file, coverage. Plots of that evolution are
-the first use (see below). The latest snapshot stays what the editor and Problems show.
+More plots:
+- Flame graphs and timelines: profiles (perf, py-spy, PRISM's own `prism-trace` dumps) and ninja's
+  log as a timeline of compile jobs. PRISM's C++ plot has both kinds since 2026-12-09; its Python
+  package only has lines, so the binding comes first.
+- Histograms, and names on the axis instead of numbers: PRISM too.
 
-Analyses (queries the user runs or keeps):
-- Warnings per file and their trend over builds.
-- Hot spots: files with high churn and many diagnostics, or low coverage.
-- Tests that got slower, tests that fail now and then.
-- Files whose build time grew.
-
-Plots of the facts, drawn with PRISM's plot widget:
-- Histograms: build time per file, test durations, diagnostics per file, function sizes.
-- Lines over runs: warnings, build time, coverage, test count.
-- Flame graphs and timelines for performance work: profiles (perf, py-spy, PRISM's own
-  `prism-trace` dumps) and build steps (ninja's log as a timeline of compile jobs). Zoom, search
-  a function, click a frame to open its source. PRISM's plot widget likely needs two new kinds
-  (stacked spans for a flame graph, lanes of spans for a timeline): a PRISM piece first.
-- A plot opens from a query (the console, or a kept query) as a panel, and updates when its facts
-  change.
-
-Where to run them: the Python console already reaches the facts (DuckDB). Next steps: kept
-queries shown as panels (a table, or a PRISM plot), and the embedded Jupyter kernel and notebooks
-discussed earlier.
+Then the embedded Jupyter kernel and notebooks discussed earlier.
 
 ## Agent sessions
 

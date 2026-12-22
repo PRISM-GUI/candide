@@ -54,6 +54,8 @@ BUILD_MENU = (
     Item("Wipe and Rebuild", "meson.wipe_rebuild"),
     Item("Cancel", "meson.cancel"),
     SEPARATOR,
+    Item("Trends", "window.trends"),
+    SEPARATOR,
     Item("New Build Folder\u2026", "window.new_build_folder"),
     Item("Build Folder\u2026", "window.choose_build_folder"),
 )

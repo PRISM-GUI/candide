@@ -1,0 +1,112 @@
+import datetime
+
+import pytest
+
+from candide.core.charts import (
+    BUILT_IN, Chart, ChartsError, labels, layered, numeric_columns, read_charts, series,
+)
+from candide.core.facts import Fact, Facts
+from candide.core.location import Location, Position, Range
+
+AT = Range(Position(0, 0), Position(0, 0))
+
+
+def _test(name, seconds, result="OK"):
+    return Fact("test", Location("meson.build", AT), "meson.test", None, result, seconds, {"name": name})
+
+
+def _compile(path, seconds):
+    return Fact("compile", Location(path, AT), "meson.build", None, value=seconds)
+
+
+def _warning(path):
+    return Fact("diagnostic", Location(path, AT), "meson.build", None, "unused", data={"severity": "warning"})
+
+
+CHARTS = layered(read_charts(BUILT_IN), [])
+
+
+def _rows(facts, name, key=None):
+    return facts.query(CHARTS[name].sql, None if key is None else {"key": key})
+
+
+@pytest.mark.parametrize("name", CHARTS)
+def test_every_built_in_chart_runs_on_an_empty_history_and_names_real_columns(name):
+    chart, facts = CHARTS[name], Facts(None)
+    parameters = {"key": "a"} if chart.hidden else None
+    assert facts.query(chart.sql, parameters) == []
+    columns = {row["column_name"] for row in _described(facts, chart, parameters)}
+    assert set(chart.y) <= columns
+    assert not chart.open or chart.open in columns
+    assert not chart.detail or CHARTS[chart.detail].hidden
+
+
+def _described(facts, chart, parameters):
+    cursor = facts._connection.execute(chart.sql, parameters)
+    return [{"column_name": column[0]} for column in cursor.description]
+
+
+def test_warnings_count_only_full_builds_and_a_clean_one_is_zero():
+    facts = Facts(None)
+    facts.record("meson.build", [_warning("a.c"), _warning("b.c"), _compile("a.c", 1.0)], seconds=3.0)
+    facts.record("meson.build", [_warning("a.c")], complete=False)
+    facts.record("meson.build", [_compile("a.c", 1.0)], seconds=3.0)
+    assert [row["warnings"] for row in _rows(facts, "Warnings per full build")] == [2, 0]
+
+
+def test_compile_times_show_the_latest_slowest_first():
+    facts = Facts(None)
+    facts.record("meson.build", [_compile("a.c", 1.0), _compile("b.c", 2.0)])
+    facts.record("meson.build", [_compile("a.c", 5.0)], complete=False)
+    rows = _rows(facts, "Compile time per file")
+    assert [(row["path"], row["seconds"], row["builds"]) for row in rows] == [("a.c", 5.0, 2), ("b.c", 2.0, 1)]
+    assert [row["seconds"] for row in _rows(facts, "Compile time of one file", "a.c")] == [1.0, 5.0]
+
+
+def test_a_test_that_got_slower_and_one_that_fails_now_and_then():
+    facts = Facts(None)
+    for slow, result in ((1.0, "OK"), (1.1, "FAIL"), (3.0, "OK")):
+        facts.record("meson.test", [_test("slow", slow), _test("flaky", 1.0, result), _test("same", 1.0)])
+    assert [row["name"] for row in _rows(facts, "Tests that got slower")] == ["slow"]
+    (flaky,) = _rows(facts, "Tests that fail now and then")
+    assert flaky == {"name": "flaky", "failures": 1, "runs": 3}
+    assert [row["failed"] for row in _rows(facts, "Failed tests")] == [0, 1, 0]
+
+
+def test_snapshots_without_a_problem_count_zero():
+    facts = Facts(None)
+    facts.replace("meson.build", "a.c", [_warning("a.c")])
+    facts.snapshot()
+    facts.replace("meson.build", "a.c", [])
+    facts.snapshot()
+    assert [row["problems"] for row in _rows(facts, "Problems per snapshot")] == [1, 0]
+
+
+def test_a_line_skips_a_missing_value_and_bars_are_outlined():
+    rows = [{"s": 1.0}, {"s": None}, {"s": 2}]
+    assert series(Chart(name="n", sql="", y=("s",)), rows) == [([1.0, 3.0], [1.0, 2.0])]
+    assert series(Chart(name="n", sql="", kind="bars", y=("s",)), rows[:1]) == [
+        ([0.5, 0.5, 1.5, 1.5], [0.0, 1.0, 1.0, 0.0])
+    ]
+    assert series(Chart(name="n", sql="", kind="rows", y=("s",)), rows) == []
+
+
+def test_a_querys_own_plot_takes_its_number_columns():
+    assert numeric_columns([{"path": "a", "n": 1, "ok": True, "s": 0.5}]) == ("n", "s")
+    assert numeric_columns([]) == ()
+
+
+def test_a_row_reads_as_one_line():
+    row = {"taken": datetime.datetime(2026, 12, 22, 9, 5), "commit": "0123456789ab", "seconds": 1.23456, "result": "OK"}
+    assert labels([row, {"path": "a.c", "seconds": 1234.5, "commit": ""}]) == [
+        "2026-12-22 09:05  \u00b7  01234567  \u00b7  seconds 1.23  \u00b7  OK",
+        "a.c  \u00b7  seconds 1234",
+    ]
+
+
+@pytest.mark.parametrize("text", ["[[chart]\n", '[[chart]]\nname = "x"\n', '[[chart]]\nname="x"\nsql="s"\nkind="pie"\n', "chart = 3\n"])
+def test_a_broken_charts_file_says_which(tmp_path, text):
+    file = tmp_path / "charts.toml"
+    file.write_text(text)
+    with pytest.raises(ChartsError, match="charts.toml"):
+        read_charts(file)

@@ -75,6 +75,7 @@ class Core:
         self.on_ui_thread: Callable[[], bool] = lambda: True
         self._poster: Callable[[Callable[[], None]], None] | None = None
         commands.command("facts.query")(self._facts_query)
+        commands.command("facts.snapshot")(self._facts_snapshot)
 
     def set_poster(self, poster: Callable[[Callable[[], None]], None]) -> None:
         """The window's way to run a call on its logic thread."""
@@ -120,8 +121,22 @@ class Core:
         self.facts.close()
 
     def _facts_query(self, sql: str) -> list[dict]:
-        """Query the facts with read-only SQL."""
+        """Query the facts with read-only SQL. Tables: facts (the latest), runs and fact_history
+        (kept over time); views: test_results, compile_times, diagnostic_history."""
         return self.facts.query(sql)
+
+    def _facts_snapshot(self) -> int:
+        """Keep the current facts, dated. Returns the run number."""
+        return self.facts.snapshot(self.commit())
+
+    def commit(self) -> str:
+        """The commit checked out in the workspace, "" outside a git repository."""
+        lines: list[str] = []
+        try:
+            code = self.runner.run(["git", "rev-parse", "HEAD"], self.workspace.root, lines.append).wait()
+        except OSError:  # no git
+            return ""
+        return lines[0].strip() if code == 0 and lines else ""
 
 
 def open_workspace(root: pathlib.Path) -> Core:

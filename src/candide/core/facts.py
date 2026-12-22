@@ -1,3 +1,5 @@
+import contextlib
+import datetime
 import json
 import logging
 import pathlib
@@ -7,6 +9,7 @@ from dataclasses import dataclass
 
 import duckdb
 
+from candide.core.facts_history import RUN_COLUMNS, SCHEMA as HISTORY_SCHEMA
 from candide.core.location import Location, Position, Range
 
 _LOGGER = logging.getLogger(__name__)
@@ -94,9 +97,11 @@ class Facts:
         self._connection = duckdb.connect(str(path) if path is not None else ":memory:")
         self._connection.execute("set enable_external_access = false")
         self._connection.execute("set lock_configuration = true")
-        self._connection.execute(_SCHEMA)
+        for statement in (_SCHEMA, *HISTORY_SCHEMA):
+            self._connection.execute(statement)
         self._lock = threading.Lock()
         self._observers: list[Callable[[str], None]] = []
+        self._run_observers: list[Callable[[int], None]] = []
 
     def close(self) -> None:
         with self._lock:
@@ -107,12 +112,7 @@ class Facts:
             self._connection.execute(
                 "delete from facts where source = ? and path = ?", [source, path]
             )
-            rows = [_row(fact) for fact in facts]
-            if rows:
-                self._connection.executemany(
-                    f"insert into facts ({', '.join(_COLUMNS)}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    rows,
-                )
+            self._insert("facts", _COLUMNS, [_row(fact) for fact in facts])
         for callback in list(self._observers):
             try:
                 callback(path)
@@ -136,6 +136,42 @@ class Facts:
         with self._lock:
             self._connection.execute("delete from facts where source = ?", [source])
 
+    def record(
+        self,
+        source: str,
+        facts: list[Fact],
+        *,
+        commit: str = "",
+        complete: bool = True,
+        ok: bool = True,
+        seconds: float | None = None,
+    ) -> int:
+        """Keep these facts as one run of `source`, dated now; returns the run's number.
+        `complete`: the run covered everything it could (not one test, not only the changed files),
+        so its totals compare with other complete runs."""
+        with self._lock, self._transaction():
+            run = self._next_run()
+            self._insert("runs", RUN_COLUMNS, [
+                (run, datetime.datetime.now(), source, commit, complete, ok, seconds)
+            ])
+            self._insert("fact_history", ("run", *_COLUMNS), [(run, *_row(fact)) for fact in facts])
+        self._run_recorded(run)
+        return run
+
+    def snapshot(self, commit: str = "") -> int:
+        """Keep a copy of every current fact as one run."""
+        columns = ", ".join(_COLUMNS)
+        with self._lock, self._transaction():
+            run = self._next_run()
+            self._insert("runs", RUN_COLUMNS, [
+                (run, datetime.datetime.now(), "snapshot", commit, True, True, None)
+            ])
+            self._connection.execute(
+                f"insert into fact_history (run, {columns}) select ?, {columns} from facts", [run]
+            )
+        self._run_recorded(run)
+        return run
+
     def of(self, path: str, kind: str | None = None) -> list[Fact]:
         sql = f"select {', '.join(_COLUMNS)} from facts where path = ?"
         parameters = [path]
@@ -146,9 +182,9 @@ class Facts:
             rows = self._connection.execute(sql, parameters).fetchall()
         return [_fact(row) for row in rows]
 
-    def query(self, sql: str) -> list[dict]:
+    def query(self, sql: str, parameters: dict | None = None) -> list[dict]:
         with self._lock:
-            cursor = self._connection.execute(_checked(sql))
+            cursor = self._connection.execute(_checked(sql), parameters)
             if cursor.description is None:
                 return []
             names = [column[0] for column in cursor.description]
@@ -166,3 +202,40 @@ class Facts:
                 self._observers.remove(callback)
 
         return unsubscribe
+
+    def observe_runs(self, callback: Callable[[int], None]) -> Callable[[], None]:
+        """`callback(run)` after each run kept, on the thread that recorded it."""
+        self._run_observers.append(callback)
+
+        def unsubscribe() -> None:
+            if callback in self._run_observers:
+                self._run_observers.remove(callback)
+
+        return unsubscribe
+
+    def _run_recorded(self, run: int) -> None:
+        for callback in list(self._run_observers):
+            try:
+                callback(run)
+            except Exception:
+                _LOGGER.exception("facts run observer failed")
+
+    @contextlib.contextmanager
+    def _transaction(self):
+        self._connection.execute("begin")
+        try:
+            yield
+        except BaseException:
+            self._connection.execute("rollback")
+            raise
+        self._connection.execute("commit")
+
+    def _next_run(self) -> int:
+        return self._connection.execute("select coalesce(max(run), 0) + 1 from runs").fetchone()[0]
+
+    def _insert(self, table: str, columns: tuple[str, ...], rows: list[tuple]) -> None:
+        if rows:
+            marks = ", ".join("?" * len(columns))
+            self._connection.executemany(
+                f"insert into {table} ({', '.join(columns)}) values ({marks})", rows
+            )
