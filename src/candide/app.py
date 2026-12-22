@@ -59,9 +59,10 @@ from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
-from candide.ui.github_window import ISSUES, PULLS, GitHubSide, is_github_key, thread_title
+from candide.ui.github_window import ISSUES, PULLS, RUNS, GitHubSide, is_github_key, thread_title
 from candide.plugins.github_model import VERDICTS
 from candide.ui.pull_review_window import is_pull_key, pull_title
+from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
@@ -177,6 +178,8 @@ def _tab_title(key: str, library: set[str]) -> str:
         return thread_title(key)
     if is_pull_key(key):
         return pull_title(key)
+    if is_run_key(key):
+        return run_title(key)
     if key not in library:
         return tab_title(key)
     path = pathlib.PurePath(key)
@@ -2261,6 +2264,9 @@ class _Window(prism.Model):
         if is_pull_key(path):
             self._github.pulls.build_tab(vb, path)
             return
+        if is_run_key(path):
+            self._github.ci.build_tab(vb, path)
+            return
         document = self._documents.get(path)
         if path in self._library:
             vb.vstack(
@@ -2448,7 +2454,7 @@ class _Window(prism.Model):
 
     def _tab_tooltip(self, key: str) -> str:
         if key == TRENDS_KEY or any(
-            is_one(key) for is_one in (is_diagram_key, is_review_key, is_github_key, is_pull_key)
+            is_one(key) for is_one in (is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key)
         ):
             return key
         return str(self.core.workspace.root / key)
@@ -2991,7 +2997,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pr_draft = prism.checkbox(False, "Draft")
         pr_create = prism.button("Create")
         pr_cancel = prism.button("Cancel", primary=False)
-        gh_kind = prism.radio(ISSUES, [ISSUES, PULLS])
+        gh_kind = prism.radio(ISSUES, [ISSUES, PULLS, RUNS])
         gh_mine = prism.checkbox(False, "Mine")
         gh_refresh = prism.button("Refresh", primary=False)
         gh_new = prism.button("New issue…", primary=False)

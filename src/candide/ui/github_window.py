@@ -13,14 +13,17 @@ from dataclasses import dataclass
 import prism
 
 from candide.plugins.github import GitHub
-from candide.plugins.github_model import Issue, PullRequest, Thread, issue_label, pr_label, visible
+from candide.plugins.github_model import (
+    MARKS, Issue, PullRequest, Run, Thread, issue_label, pr_label, run_label, visible,
+)
+from candide.ui.ci_window import CiSide
 from candide.ui.new_project import _field
 from candide.ui.pull_review_window import PullReviewSide
 
-ISSUES, PULLS = "Issues", "Pull requests"
+ISSUES, PULLS, RUNS = "Issues", "Pull requests", "CI runs"
 _KIND = {ISSUES: "issue", PULLS: "pr"}
 _PREFIX = "github:"
-_MARK = {"passing": "✓", "failing": "✗", "pending": "…"}
+_LABEL = {ISSUES: issue_label, PULLS: pr_label, RUNS: run_label}
 
 
 def is_github_key(key: str) -> bool:
@@ -38,7 +41,7 @@ def thread_title(key: str) -> str:
 def thread_markdown(thread: Thread) -> str:
     about = [thread.state.lower(), f"by {thread.author}", *thread.labels]
     passing = sum(state == "passing" for _name, state in thread.checks)
-    checks = [f"- {_MARK.get(state, '')} {name}" for name, state in thread.checks if state != "passing"]
+    checks = [f"- {MARKS.get(state, '')} {name}" for name, state in thread.checks if state != "passing"]
     checks += [f"- ✓ {passing} passing"] if passing else []
     parts = [
         f"# {thread.title}",
@@ -74,13 +77,14 @@ class GitHubSide:
         self.w = window
         self._github = github
         self._give = give
-        self._entries: dict[str, list[Issue] | list[PullRequest]] = {ISSUES: [], PULLS: []}
+        self._entries: dict[str, list[Issue] | list[PullRequest] | list[Run]] = {kind: [] for kind in _LABEL}
         self._problem = ""
         self._login = ""
         self._tabs: dict[str, _Tab] = {}
         self._made: dict[str, _Tab] = {}  # a closed tab's fields, for when it is opened again
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-github")
         self._stopped = False
+        self.ci = CiSide(window, github, self._submit, _open_web)
         self.pulls = PullReviewSide(window, github, self._submit, highlight)
         window.core.panels.add("github", "GitHub", self.build_panel, area="right")
         window.gh_kind.observe(lambda _kind: self._show())
@@ -139,11 +143,15 @@ class GitHubSide:
         if problem is not None:
             raise RuntimeError(problem)
         login = self._login or self._github.login()
-        return login, self._github.issues(), self._github.pull_requests()
+        return login, {
+            ISSUES: self._github.issues(),
+            PULLS: self._github.pull_requests(),
+            RUNS: self._github.runs(),
+        }
 
     def _read_done(self, future) -> None:
         try:
-            self._login, self._entries[ISSUES], self._entries[PULLS] = future.result()
+            self._login, self._entries = future.result()
         except (RuntimeError, OSError) as error:
             self._note(str(error))
             return
@@ -156,11 +164,16 @@ class GitHubSide:
 
     def _show(self) -> None:
         kind = self.w.gh_kind.value
-        entries = [e for e in self._entries[kind] if not self.w.gh_mine.value or is_mine(e, self._login)]
-        label = issue_label if kind == ISSUES else pr_label
+        mine_only = self.w.gh_mine.value and kind != RUNS
+        entries = [e for e in self._entries[kind] if not mine_only or is_mine(e, self._login)]
         self.w.gh_rows_source.show(
-            [label(entry) for entry in entries],
-            [functools.partial(self.open, _KIND[kind], entry.number) for entry in entries],
+            [_LABEL[kind](entry) for entry in entries],
+            [
+                functools.partial(self.ci.open, entry)
+                if kind == RUNS
+                else functools.partial(self.open, _KIND[kind], entry.number)
+                for entry in entries
+            ],
         )
         self.w.gh_rows.refresh()
 
@@ -196,7 +209,8 @@ class GitHubSide:
         """Forgets the tabs just closed; what is left are the other tabs."""
         for key in [key for key in self._tabs if key not in names]:
             del self._tabs[key]
-        return self.pulls.tabs_closed({name for name in names if not is_github_key(name)})
+        names = self.ci.tabs_closed({name for name in names if not is_github_key(name)})
+        return self.pulls.tabs_closed(names)
 
     def _tab(self, key: str) -> _Tab:
         if key not in self._tabs:

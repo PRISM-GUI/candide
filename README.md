@@ -124,6 +124,10 @@ removed lines and the comments in place. Click "Comment" above a change, or put 
 press "Comment on this line…". Your comments stay on this computer until "Submit…" sends them all at once, with
 a comment, an approval or a request for changes. Nothing is checked out: your own files do not move.
 
+**CI runs.** The panel's third list. A run opens with the log of its failed jobs, then its jobs and errors:
+click an error to go to its line. Those errors also show in the Problems panel, for files that have not changed
+since. "Rerun failed jobs" asks GitHub to run them again.
+
 **From an issue to a pull request.** "Give to an agent…" on an issue starts an agent in its own worktree with
 the issue as its prompt. Anyone can write an issue, so its text is given as a quote and auto-approve starts
 off: look at what the agent asks to run. When you like the result, "Pull request…" in the session's ⋯ menu

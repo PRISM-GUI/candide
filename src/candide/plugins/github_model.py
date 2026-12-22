@@ -91,6 +91,71 @@ def visible(body: str) -> str:
 
 
 @dataclass(frozen=True)
+class Run:
+    """One run of a workflow."""
+
+    id: int
+    workflow: str
+    branch: str
+    commit: str
+    title: str
+    state: str  # as for a check: "passing" | "failing" | "pending" | "" (skipped, cancelled)
+    url: str
+
+
+@dataclass(frozen=True)
+class Job:
+    id: int
+    name: str
+    state: str
+    failed_steps: tuple[str, ...]
+
+
+def parse_runs(text: str) -> list[Run]:
+    """The JSON of `gh run list --json RUN_FIELDS`."""
+    return [
+        Run(
+            item["databaseId"],
+            item["workflowName"],
+            item["headBranch"],
+            item["headSha"],
+            item["displayTitle"],
+            _run_state(item),
+            item["url"],
+        )
+        for item in json.loads(text)
+    ]
+
+
+def parse_jobs(text: str) -> list[Job]:
+    """The JSON of `gh run view --json jobs`."""
+    return [
+        Job(
+            item["databaseId"],
+            item["name"],
+            _run_state(item),
+            tuple(step["name"] for step in item.get("steps") or () if step.get("conclusion") == "failure"),
+        )
+        for item in json.loads(text)["jobs"]
+    ]
+
+
+def run_label(run: Run) -> str:
+    return f"{MARKS.get(run.state, '–')} {run.workflow} — {run.branch}  {run.title}"
+
+
+MARKS = {"passing": "✓", "failing": "✗", "pending": "…"}
+_RUN_STATES = {
+    "success": "passing", "failure": "failing", "timed_out": "failing", "startup_failure": "failing",
+    "action_required": "failing",
+}
+
+
+def _run_state(item: dict) -> str:
+    return _RUN_STATES.get(item.get("conclusion") or "", "") if item["status"] == "completed" else "pending"
+
+
+@dataclass(frozen=True)
 class PullCommits:
     repository: str  # where the pull request is: "SciQLop/speasy"
     base: str  # the last commit of the branch it goes into

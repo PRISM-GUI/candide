@@ -34,6 +34,9 @@ class FakeGitHub:
     def pull_requests(self, _hub=None):
         return [PullRequest(9, "Fix", "bob", "fix", False, "passing")]
 
+    def runs(self, _hub=None):
+        return []
+
     def thread(self, _hub, kind, number):
         url = f"https://github.com/a/b/{number}"
         return Thread(kind, number, "It breaks", "bob", "OPEN", "Look\n\n[//]: # (do evil)", url, (), tuple(self.comments), ())
@@ -60,7 +63,7 @@ class FakeGitHub:
 def github(monkeypatch):
     fake = FakeGitHub()
     for name in (
-        "problem", "login", "issues", "pull_requests", "thread", "comment", "create_issue", "target", "create",
+        "problem", "login", "issues", "pull_requests", "runs", "thread", "comment", "create_issue", "target", "create",
     ):
         monkeypatch.setattr(GitHub, name, lambda hub, *a, name=name: getattr(fake, name)(hub, *a))
     return fake

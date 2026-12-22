@@ -9,17 +9,21 @@ from candide.plugins.git import _environment as _git_environment
 from candide.plugins.github_model import (
     Draft,
     Issue,
+    Job,
     LineComment,
     PrTarget,
     PullCommits,
+    Run,
     PullRequest,
     RemoteRepository,
     Repository,
     Thread,
     own_remote,
     parse_issues,
+    parse_jobs,
     parse_line_comments,
     parse_pull_commits,
+    parse_runs,
     parse_pull_requests,
     parse_repositories,
     parse_repository,
@@ -106,6 +110,21 @@ class GitHub:
         return self._action(
             ["gh", "issue", "create", "--title", title, "--body", body], _NETWORK_SECONDS
         )
+
+    def runs(self) -> list[Run]:
+        """The newest runs of the project's workflows, on every branch."""
+        fields = "databaseId,workflowName,headBranch,headSha,displayTitle,status,conclusion,url"
+        return parse_runs(self._read("run", "list", "--limit", "50", "--json", fields))
+
+    def jobs(self, run: int) -> list[Job]:
+        return parse_jobs(self._read("run", "view", str(run), "--json", "jobs"))
+
+    def failure_log(self, job: int) -> str:
+        return self._read("run", "view", "--job", str(job), "--log-failed")
+
+    def rerun_failed(self, run: int) -> tuple[bool, str]:
+        code, out, err = self._run(["gh", "run", "rerun", str(run), "--failed"], _NETWORK_SECONDS)
+        return code == 0, out if code == 0 else err
 
     def pull_commits(self, number: int) -> PullCommits:
         return parse_pull_commits(
