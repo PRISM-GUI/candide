@@ -7,7 +7,6 @@ import logging
 import pathlib
 import queue
 import re
-import shutil
 import threading
 
 import prism
@@ -45,7 +44,7 @@ from candide.ui.debug_panel import (
 )
 from candide.ui.debug_window import DebugSide
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
-from candide.ui.files import FileTree, menu_items
+from candide.ui.files import FileTree
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
@@ -55,6 +54,7 @@ from candide.plugins.github_model import VERDICTS
 from candide.ui.pull_review_window import is_pull_key, pull_title
 from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.release_window import is_release_key, release_title
+from candide.ui.files_window import FilesSide
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
@@ -387,20 +387,10 @@ class _Window(prism.Model):
         self.review_menu.on_choice(lambda label: self.core.commands.run(_REVIEW_COMMANDS[label]))
         self.files.observe_activate(self._activated)
         self.rename_name.on_submit(self._rename)
-        self._name_kind: str | None = None
-        self._name_folder: tuple[str, ...] = ()
-        self._name_current = ""
-        self._delete_path: str | None = None
-        self.files_menu.on_open(self._files_menu_items)
-        self.files_menu.on_choice(self._files_menu_choice)
+        self._files = FilesSide(self)
         self.editor_menu.on_open(self._editor_menu_items)
         self.editor_menu.on_choice(self._editor_menu_choice)
         self.problems_menu.on_choice(self._problems_menu_choice)
-        self.file_name.on_submit(self._file_name_submitted)
-        self.delete_yes.observe(lambda _clicks: self._delete_confirmed())
-        self.delete_no.observe(
-            lambda _clicks: setattr(self.delete_confirm, "open", False)
-        )
         self._refresh_status()
         self._git.start()
         self._agents.start()
@@ -455,8 +445,8 @@ class _Window(prism.Model):
                 vb.popup(self.breakpoint_popup, self._debug.build_breakpoint),
                 vb.popup(self.trust_popup, self._git.build_trust),
                 vb.popup(self.discard_popup, self._git.build_discard),
-                vb.popup(self.file_name_popup, self._build_file_name),
-                vb.popup(self.delete_confirm, self._build_delete),
+                vb.popup(self.file_name_popup, self._files.build_name),
+                vb.popup(self.delete_confirm, self._files.build_delete),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
                 self._github and vb.popup(self.gh_popup, self._github.build_new),
                 self._github and vb.popup(self.pv_popup, self._github.pulls.build_comment),
@@ -1301,62 +1291,6 @@ class _Window(prism.Model):
             self._apply_edits(path, group)
         self.status.value = rename_summary(edits)
 
-    def _build_file_name(self, vb):
-        vb.vstack(lambda: (vb.widget(self.file_name_title), vb.widget(self.file_name)))
-
-    def _build_delete(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.widget(self.delete_text),
-                vb.hstack(self.delete_yes, self.delete_no),
-            )
-        )
-
-    def _files_menu_items(self) -> list[str] | None:
-        node = self.files.selected
-        if node is None:
-            return None
-        path = self.tree_source.path_of(node)
-        if path is None:
-            return ["New file", "New folder", "Show in module map"]
-        return menu_items(
-            self.tree_source.is_file(node), self.tree_source.letter_of(node)
-        )
-
-    def _folder_of(self, node: int) -> tuple[str, ...]:
-        parts = self.tree_source.path_of(node).split("/")
-        return tuple(parts) if not self.tree_source.is_file(node) else tuple(parts[:-1])
-
-    def _files_menu_choice(self, label: str) -> None:
-        node = self.files.selected
-        if node is None:
-            return
-        path = self.tree_source.path_of(node)
-        if path is None:
-            if label in ("New file", "New folder"):
-                self._ask_name(label, ())
-            elif label == "Show in module map":
-                self._show_module_map()
-            return
-        if label in ("New file", "New folder", "Rename"):
-            current = "" if label != "Rename" else path.split("/")[-1]
-            self._ask_name(label, self._folder_of(node), current)
-            return
-        if label == "Delete":
-            self._delete_path = path
-            self.delete_text.value = f"Delete {path}? This cannot be undone."
-            self.delete_confirm.open = True
-        elif label == "Copy path":
-            copy_text(str(self.core.workspace.root / path))
-        elif label == "Copy relative path":
-            copy_text(path)
-        elif label == "Show in module map":
-            self._show_module_map(path)
-        elif label == "Open diff":
-            self._git._open_diff(("file", path, False))
-        elif label == "Stage":
-            self._git._act_named("stage", path)
-
     def _tab_menu(self, name: str) -> list[str]:
         return tab_items(name, self.open_files.to_list())
 
@@ -1409,52 +1343,6 @@ class _Window(prism.Model):
             copy_text(self.problems_source.text_of(node) if node is not None else "")
         elif label == "Copy all":
             copy_text(self.problems_source.text())
-
-    def _ask_name(self, kind: str, folder: tuple[str, ...], current: str = "") -> None:
-        self._name_kind = kind
-        self._name_folder = folder
-        self._name_current = current
-        self.file_name_title.value = kind
-        self.file_name.value = current
-        self.file_name_popup.open = True
-
-    def _file_name_submitted(self, text: str) -> None:
-        name = text.strip()
-        self.file_name_popup.open = False
-        if not name or name in (".", "..") or "/" in name:
-            return
-        root = self.core.workspace.root
-        target = root.joinpath(*self._name_folder, name)
-        if self._name_kind == "Rename" and name == self._name_current:
-            return
-        if target.exists():
-            self.status.value = f"{name} already exists"
-            return
-        if self._name_kind == "Rename":
-            source = root.joinpath(*self._name_folder, self._name_current)
-            self._on_disk(lambda: source.rename(target), f"Renamed to {name}", f"Could not rename {self._name_current}")
-        else:
-            make = target.touch if self._name_kind == "New file" else target.mkdir
-            self._on_disk(make, f"Created {name}", f"Could not create {name}")
-
-    def _delete_confirmed(self) -> None:
-        self.delete_confirm.open = False
-        if self._delete_path is None:
-            return
-        path = self._delete_path
-        self._delete_path = None
-        target = self.core.workspace.root / path
-        remove = functools.partial(shutil.rmtree, target) if target.is_dir() else target.unlink
-        self._on_disk(remove, f"Deleted {path}", f"Could not delete {path}")
-
-    def _on_disk(self, change, done: str, failed: str) -> None:
-        """Runs a file or folder change and says in the status bar how it went."""
-        try:
-            change()
-        except OSError as error:
-            self.status.value = f"{failed}: {error.strerror or error}"
-            return
-        self.status.value = done
 
     def _apply_edits(self, path: str, edits: list) -> None:
         """An open file is edited in place (one undo step); a closed one is rewritten on disk."""

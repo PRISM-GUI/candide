@@ -2580,12 +2580,12 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window.files.selected = 0
             app.wait_until(lambda: window.files.selected == 0, 5)
-            assert window._files_menu_items() == ["New file", "New folder", "Show in module map"]
+            assert window._files.menu_items() == ["New file", "New folder", "Show in module map"]
             window.files.selected = window.tree_source.id_of("a.py")
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
             )
-            assert window._files_menu_items() == [
+            assert window._files.menu_items() == [
                 "New file",
                 "New folder",
                 "Rename",
@@ -2595,7 +2595,7 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
                 "Copy relative path",
             ]
             window.tree_source.set_letters({"a.py": "M"})
-            assert window._files_menu_items() == [
+            assert window._files.menu_items() == [
                 "New file",
                 "New folder",
                 "Rename",
@@ -2668,9 +2668,9 @@ def test_new_file_creates_a_file_inside_the_selected_folder(tmp_path):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("src"), 5
             )
-            window._files_menu_choice("New file")
+            window._files.menu_choice("New file")
             app.wait_until(lambda: window.file_name_popup.open, 5)
-            window._file_name_submitted("c.py")
+            window._files.name_submitted("c.py")
             app.wait_until(lambda: (tmp_path / "src" / "c.py").exists(), 5)
             app.wait_until(lambda: window.tree_source.id_of("src/c.py") is not None, 5)
     finally:
@@ -2684,8 +2684,8 @@ def test_new_file_at_the_root_creates_in_the_workspace_folder(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window.files.selected = 0
             app.wait_until(lambda: window.files.selected == 0, 5)
-            window._files_menu_choice("New file")
-            window._file_name_submitted("a.py")
+            window._files.menu_choice("New file")
+            window._files.name_submitted("a.py")
             app.wait_until(lambda: (tmp_path / "a.py").exists(), 5)
     finally:
         window.close()
@@ -2702,8 +2702,8 @@ def test_new_folder_creates_a_folder_inside_the_selected_one(tmp_path):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("src"), 5
             )
-            window._files_menu_choice("New folder")
-            window._file_name_submitted("data")
+            window._files.menu_choice("New folder")
+            window._files.name_submitted("data")
             app.wait_until(lambda: (tmp_path / "src" / "data").is_dir(), 5)
     finally:
         window.close()
@@ -2718,10 +2718,10 @@ def test_rename_renames_the_selected_file(tmp_path):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
             )
-            window._files_menu_choice("Rename")
+            window._files.menu_choice("Rename")
             app.wait_until(lambda: window.file_name_popup.open, 5)
             assert window.file_name.value == "a.py"
-            window._file_name_submitted("a2.py")
+            window._files.name_submitted("a2.py")
             app.wait_until(
                 lambda: (
                     (tmp_path / "a2.py").exists() and not (tmp_path / "a.py").exists()
@@ -2742,7 +2742,7 @@ def test_delete_asks_and_deletes_the_selected_file(tmp_path):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
             )
-            window._files_menu_choice("Delete")
+            window._files.menu_choice("Delete")
             app.wait_until(lambda: window.delete_confirm.open, 5)
             assert window.delete_text.value == "Delete a.py? This cannot be undone."
             window.delete_yes.value += 1
@@ -2760,7 +2760,7 @@ def test_delete_of_a_file_gone_meanwhile_says_so(tmp_path):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
             )
-            window._files_menu_choice("Delete")
+            window._files.menu_choice("Delete")
             app.wait_until(lambda: window.delete_confirm.open, 5)
             (tmp_path / "a.py").unlink()
             window.delete_yes.value += 1
@@ -2778,7 +2778,7 @@ def test_delete_cancel_keeps_the_file(tmp_path):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
             )
-            window._files_menu_choice("Delete")
+            window._files.menu_choice("Delete")
             app.wait_until(lambda: window.delete_confirm.open, 5)
             window.delete_no.value += 1
             app.wait_until(lambda: not window.delete_confirm.open, 5)
@@ -2797,7 +2797,7 @@ def test_delete_removes_a_folder_with_its_files(tmp_path):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("src"), 5
             )
-            window._files_menu_choice("Delete")
+            window._files.menu_choice("Delete")
             app.wait_until(
                 lambda: (
                     window.delete_text.value == "Delete src? This cannot be undone."
@@ -2813,7 +2813,7 @@ def test_delete_removes_a_folder_with_its_files(tmp_path):
 def test_copy_path_copies_the_absolute_and_the_relative(tmp_path, monkeypatch):
     copied = []
     monkeypatch.setattr(
-        "candide.app.copy_text", lambda text: copied.append(text) or True
+        "candide.ui.files_window.copy_text", lambda text: copied.append(text) or True
     )
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     window = build_window(open_workspace(tmp_path))
@@ -2823,8 +2823,8 @@ def test_copy_path_copies_the_absolute_and_the_relative(tmp_path, monkeypatch):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
             )
-            window._files_menu_choice("Copy path")
-            window._files_menu_choice("Copy relative path")
+            window._files.menu_choice("Copy path")
+            window._files.menu_choice("Copy relative path")
         assert copied == [str(tmp_path / "a.py"), "a.py"]
     finally:
         window.close()
@@ -2847,7 +2847,7 @@ def test_the_file_tree_menu_opens_the_diff_of_a_changed_file(tmp_path):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
             )
-            window._files_menu_choice("Open diff")
+            window._files.menu_choice("Open diff")
             app.wait_until(lambda: "diff:a.py" in window.open_files.to_list(), 5)
     finally:
         window.close()
@@ -2870,7 +2870,7 @@ def test_the_file_tree_menu_stages_the_selected_file(tmp_path):
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
             )
-            window._files_menu_choice("Stage")
+            window._files.menu_choice("Stage")
             app.wait_until(
                 lambda: (
                     "Staged (1)"
