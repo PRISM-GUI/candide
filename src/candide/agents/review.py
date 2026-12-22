@@ -82,6 +82,8 @@ class _Sides:
     agent: bytes | None = None
     user: bytes | None = None
     base_permissions: int = 0o644
+    agent_ending: bytes = b""  # what "\n" is written back as; "" when the bytes are exact
+    user_ending: bytes = b""
 
     @cached_property
     def user_edits(self) -> list[Edit]:
@@ -215,13 +217,30 @@ def _sides(session: _Session, entry: _Entry) -> _Sides:
     if reason:
         return _Sides(entry.path, "unsupported", reason)
     try:
-        base = _base_bytes(session, entry)
+        base, converted = _base_bytes(session, entry)
         agent = _read(session.where / entry.path, "the agent's file")
         user = _read(session.root / entry.path, "your file")
     except _Unsupported as error:
         return _Sides(entry.path, "unsupported", str(error))
     permissions = 0o755 if entry.base_mode == "100755" else 0o644
-    return _Sides(entry.path, _kind(base, agent, user), "", base, agent, user, permissions)
+    if not converted:
+        return _Sides(entry.path, _kind(base, agent, user), "", base, agent, user, permissions)
+    endings = _ending(agent), _ending(user)
+    agent, user = _with_lf(agent), _with_lf(user)
+    return _Sides(entry.path, _kind(base, agent, user), "", base, agent, user, permissions, *endings)
+
+
+def _with_lf(data: bytes | None) -> bytes | None:
+    return None if data is None else data.replace(b"\r\n", b"\n")
+
+
+def _ending(data: bytes | None) -> bytes:
+    """A file's own line ending, by its first line; a missing one gets git's."""
+    return b"\n" if data and not data.splitlines(keepends=True)[0].endswith(b"\r\n") else b"\r\n"
+
+
+def _on_disk(data: bytes | None, ending: bytes) -> bytes | None:
+    return data.replace(b"\n", ending) if data is not None and ending else data
 
 
 def _type_reason(entry: _Entry) -> str:
@@ -258,19 +277,22 @@ def _folder_or_missing(path: Path) -> bool:
         return True
 
 
-def _base_bytes(session: _Session, entry: _Entry) -> bytes | None:
+def _base_bytes(session: _Session, entry: _Entry) -> tuple[bytes | None, bool]:
+    """The base as git writes it to disk, but with "\\n" where git writes "\\r\\n": then True,
+    and the three sides are compared without their endings. Files of such a repository have
+    either one: git writes "\\r\\n", agents and editors often "\\n"."""
     if entry.base_mode == _ABSENT:
-        return None
+        return None, False
     git = Git(session.worktree)
     code, size, _ = git._run_bytes(["git", "cat-file", "-s", entry.base_blob])
     if code != 0 or int(size) > MAX_BYTES:
         raise _Unsupported("its base version is too large or unreadable")
-    # As git writes it to disk: it may store "\n" where the files have "\r\n".
     path = _in_worktree(session, entry.path).as_posix()
-    code, data, _ = git._run_bytes(["git", "cat-file", "--filters", f"--path={path}", entry.base_blob])
-    if code != 0 or len(data) > MAX_BYTES:
+    code, stored, _ = git._run_bytes(["git", "cat-file", "blob", entry.base_blob])
+    filtered, data, _ = git._run_bytes(["git", "cat-file", "--filters", f"--path={path}", entry.base_blob])
+    if code != 0 or filtered != 0 or len(data) > MAX_BYTES:
         raise _Unsupported("its base version is too large or unreadable")
-    return data
+    return (stored, True) if data != stored and _with_lf(data) == stored else (data, False)
 
 
 def _read(path: Path, who: str) -> bytes | None:
@@ -401,7 +423,7 @@ def _drop(session: _Session, sides: _Sides, hunk: Hunk, _state: str) -> tuple[bo
         data = b"".join(three_way.dropped(_lines(sides.base), _lines(sides.agent), _edit(hunk)))
     relative = _in_worktree(session, sides.path)
     permissions = _permissions(session.worktree / relative) or sides.base_permissions
-    return _replace(session.worktree, relative, data, permissions)
+    return _replace(session.worktree, relative, _on_disk(data, sides.agent_ending), permissions)
 
 
 def _keep_file(session: _Session, sides: _Sides) -> tuple[int, str, bool]:
@@ -424,7 +446,7 @@ def _write_kept(session: _Session, sides: _Sides, hunks: list[Hunk]) -> tuple[bo
         data = b"".join(three_way.kept(_lines(sides.user), edits, sides.user_edits))
     target = session.root / sides.path
     permissions = _permissions(target) or _fresh_permissions(session.where / sides.path)
-    return _replace(session.root, Path(sides.path), data, permissions)
+    return _replace(session.root, Path(sides.path), _on_disk(data, sides.user_ending), permissions)
 
 
 def _permissions(path: Path) -> int | None:

@@ -656,30 +656,33 @@ def test_keep_diffs_the_users_file_once(repo, agent, monkeypatch):
     assert len(calls) == 3
 
 
+@pytest.mark.parametrize("agent_ending", [b"\n", b"\r\n"])
+@pytest.mark.parametrize("user_ending", [b"\n", b"\r\n"])
 @pytest.mark.parametrize("folder", ["", "sub"])
-def test_line_endings_git_converts_are_nobodys_change(tmp_path, folder):
-    """As Git for Windows does by default: "\\n" in the repository, "\\r\\n" in the files."""
+def test_line_endings_git_converts_are_nobodys_change(tmp_path, folder, user_ending, agent_ending):
+    """As Git for Windows does by default: "\\n" in the repository, "\\r\\n" in the files it
+    writes, either one in those an editor or an agent writes. Each file keeps its own."""
     top = _repo(tmp_path)
     (top / "sub").mkdir()
     (top / "sub" / "a.txt").write_text(LINES)
     _git(top, "add", "-A")
     _git(top, "commit", "-m", "sub")
     _git(top, "config", "core.autocrlf", "true")
-    _git(top, "rm", "-rq", "--cached", ".")
-    _git(top, "reset", "--hard")
     root = top / folder
     wt = create(root, "claude")
     agents = wt.path / folder / "a.txt"
-    before = agents.read_bytes()
-    assert before.startswith(b"line 1\r\n") and (root / "a.txt").read_bytes() == before
-    agents.write_bytes(before.replace(b"line 2\r\n", b"two\r\n").replace(b"line 9\r\n", b""))
+    assert agents.read_bytes().startswith(b"line 1\r\n")
+    text = LINES.encode()
+    edited = text.replace(b"line 2\n", b"two\n")
+    (root / "a.txt").write_bytes(text.replace(b"\n", user_ending))
+    agents.write_bytes(edited.replace(b"line 9\n", b"").replace(b"\n", agent_ending))
 
     [file] = changes(root, wt)
     assert [(h.removed, h.added) for h in file.hunks] == [(("line 2",), ("two",)), (("line 9",), ())]
     assert file.conflicts == frozenset()
     assert keep(root, wt, file.hunks[0]) == (True, "")
-    assert (root / "a.txt").read_bytes() == before.replace(b"line 2\r\n", b"two\r\n")
+    assert (root / "a.txt").read_bytes() == edited.replace(b"\n", user_ending)
     [file] = changes(root, wt)
     assert drop(root, wt, file.hunks[0]) == (True, "")
-    assert agents.read_bytes() == before.replace(b"line 2\r\n", b"two\r\n")
+    assert agents.read_bytes() == edited.replace(b"\n", agent_ending)
     assert changes(root, wt) == []
