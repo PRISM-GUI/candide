@@ -40,12 +40,14 @@ def main(argv=None):
     window = build_window(core, initial)
     window.may_reopen = True
     failed = False
+    prism.on_close_request(window.may_close)
     try:
         prism.run(window, title=f"Candide - {workspace.name}")
     except BaseException:
         failed = True
         raise
     finally:
+        prism.on_close_request(None)
         try:
             window.close()
         except Exception:

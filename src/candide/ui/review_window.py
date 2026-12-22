@@ -157,7 +157,7 @@ class ReviewSide:
     def close(self) -> None:
         """Ends the review. Its tabs close; edits never saved are dropped, and the status says
         which, since they belong to a worktree that may be gone."""
-        lost = sorted(path_of(key) for key in self._unsaved)
+        lost = self.unsaved_paths()
         for key in list(self.documents):
             self._unsaved.discard(key)
             self._close_tab(key)
@@ -240,6 +240,9 @@ class ReviewSide:
             self._caret_on_first_change(neighbour, forward)
         else:
             self.w.status.value = f"no change {'below' if forward else 'above'} the caret"
+
+    def unsaved_paths(self) -> list[str]:
+        return sorted(path_of(key) for key in self._unsaved)
 
     def is_unsaved(self, key: str) -> bool:
         return key in self._unsaved

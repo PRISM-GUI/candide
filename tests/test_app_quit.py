@@ -1,0 +1,83 @@
+"""Closing Candide's window: it asks when that would lose something."""
+
+import sys
+
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.core import open_workspace
+from candide.ui import terminal_window
+from candide.ui.quit_window import question
+
+
+@pytest.fixture
+def window(tmp_path, monkeypatch):
+    monkeypatch.setattr(terminal_window, "shell_command", lambda: ["/bin/sh"])
+    monkeypatch.setenv("PS1", "$ ")
+    (tmp_path / "a.py").write_text("one = 1\n", encoding="utf-8")
+    opened = build_window(open_workspace(tmp_path))
+    prism.on_close_request(opened.may_close)
+    yield opened
+    prism.on_close_request(None)
+    opened.close()
+
+
+def _edit(app, window):
+    window._post(lambda: window._open("a.py"))
+    app.wait_until(lambda: window.current_path == "a.py", 10)
+    window._post(lambda: window._documents["a.py"].set_text("two = 2\n"))
+    app.wait_until(lambda: window.modified, 10)
+
+
+def test_nothing_to_lose_closes_at_once(window):
+    with prism.headless(window, timeout=30) as app:
+        prism._simulate_close_request()
+        with pytest.raises(RuntimeError, match="quit"):
+            app.wait_until(lambda: False, 10)
+    assert not window.qt_popup.open
+
+
+def test_unsaved_edits_ask_and_save_all_keeps_them(window, tmp_path):
+    with prism.headless(window, timeout=30) as app:
+        _edit(app, window)
+        prism._simulate_close_request()
+        app.wait_until(lambda: window.qt_popup.open, 10)
+        assert "a.py" in window.qt_text.value and window.qt_can_save.value
+        assert (tmp_path / "a.py").read_text() == "one = 1\n"  # nothing done yet
+        window._post(window._quitting.save_and_quit)
+        with pytest.raises(RuntimeError, match="quit"):
+            app.wait_until(lambda: False, 10)
+    assert (tmp_path / "a.py").read_text() == "two = 2\n"
+
+
+def test_a_file_that_cannot_be_saved_keeps_candide_open(window, monkeypatch):
+    def refuse(_path):
+        raise OSError("disk full")
+
+    with prism.headless(window, timeout=30) as app:
+        _edit(app, window)
+        monkeypatch.setattr(window, "_write", refuse)
+        prism._simulate_close_request()
+        app.wait_until(lambda: window.qt_popup.open, 10)
+        window._post(window._quitting.save_and_quit)
+        app.wait_until(lambda: "disk full" in window.status.value, 10)
+        assert app.is_running and window.modified
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not prism.has_terminal, reason="no terminal in this build of PRISM")
+def test_a_busy_shell_asks_without_a_save_button(window):
+    with prism.headless(window, timeout=30) as app:
+        window._post(window._terminals.new)
+        app.wait_until(lambda: "$" in window._terminals.terminal("sh").text if window.tm_tabs.to_list() else False, 10)
+        window._post(lambda: window._terminals.terminal("sh").send(b"sleep 100\r"))
+        app.wait_until(lambda: window._terminals.busy, 10)
+        prism._simulate_close_request()
+        app.wait_until(lambda: window.qt_popup.open, 10)
+        assert "sh" in window.qt_text.value and not window.qt_can_save.value
+
+
+def test_the_question_names_what_is_lost():
+    assert question([], [], []) == ""
+    assert question(["b.py", "a.py"], [], ["bash"]) == "Not saved:\na.py\nb.py\n\nStill running in a terminal:\nbash"
+    assert question([str(i) for i in range(10)], [], []).endswith("\n7\nand 2 more")

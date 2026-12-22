@@ -896,6 +896,7 @@ def test_a_close_error_does_not_hide_the_run_error(tmp_path, monkeypatch):
     class FakeWindow:
         def __init__(self, core):
             self.core = core
+            self.may_close = lambda: True
 
         def close(self):
             self.core.close()

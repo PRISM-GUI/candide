@@ -13,6 +13,7 @@ from collections.abc import Collection, Mapping
 import prism
 
 from candide.core.panels import is_shown
+from candide.core.trust import Trust
 from candide.core.workspace import project_python
 from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.run import python_env
@@ -24,7 +25,7 @@ _APP_KEYS = ("window.command_palette", "window.terminal", "window.new_terminal")
 _RESET = b"\x1bc"  # the escape code that empties a terminal and undoes every mode a program set
 # A shell gone this soon could not start: its tab stays, to show what it said.
 _STARTED_SECONDS = 2.0
-_SHOWN_PASTE_LINES = 8
+_PASTE_START, _PASTE_END, _PASTE_WIDTH = 8, 4, 200  # what the question shows of a long paste
 
 
 def shell_command() -> list[str]:
@@ -44,6 +45,16 @@ def project_environment(python: pathlib.Path, inherited: Mapping[str, str]) -> d
         return {}
     path = os.pathsep.join([str(python.parent), *filter(None, [inherited.get("PATH")])])
     return {"VIRTUAL_ENV": str(folder), "PATH": path}
+
+
+def paste_preview(text: str) -> str:
+    """The lines a paste would run, control characters made visible; says what it leaves out."""
+    lines = ["".join(c if c.isprintable() else ascii(c)[1:-1] for c in line) for line in text.splitlines()]
+    lines = [line if len(line) <= _PASTE_WIDTH else f"{line[:_PASTE_WIDTH]}\u2026 ({len(line)} characters)" for line in lines]
+    hidden = len(lines) - _PASTE_START - _PASTE_END
+    if hidden > 0:
+        lines[_PASTE_START:-_PASTE_END] = [f"\u2026 {hidden} lines not shown \u2026"]
+    return "\n".join(lines)
 
 
 class _Shell:
@@ -78,7 +89,10 @@ class TerminalSide:
 
     @property
     def busy(self) -> bool:
-        return any(shell.term.busy for shell in self._shells.values())
+        return bool(self.busy_names())
+
+    def busy_names(self) -> list[str]:
+        return [name for name, shell in self._shells.items() if shell.term.busy]
 
     def terminal(self, name: str):
         return self._shells[name].term
@@ -160,10 +174,8 @@ class TerminalSide:
         shell = self._current()
         if shell is None:
             return
-        lines = text.splitlines()
-        more = [f"\u2026 and {len(lines) - _SHOWN_PASTE_LINES} more"] if len(lines) > _SHOWN_PASTE_LINES else []
-        shown_lines = "\n".join([*lines[:_SHOWN_PASTE_LINES], *more])
-        self._ask(f"The shell runs these lines at once. Paste them?\n\n{shown_lines}", lambda: shell.term.paste(text))
+        question = f"The shell runs these lines at once. Paste them?\n\n{paste_preview(text)}"
+        self._ask(question, lambda: shell.term.paste(text))
 
     def _build_panel(self, vb) -> None:
         w = self.w
@@ -197,7 +209,9 @@ class TerminalSide:
     def _start(self, shell: _Shell) -> None:
         core = self.w.core
         root = core.workspace.root
-        environment = {**python_env(core), **project_environment(project_python(root), os.environ)}
+        # A folder from elsewhere may ship an environment whose `ls` is not ls.
+        trusted = Trust().trusts(root)
+        environment = {**python_env(core), **project_environment(project_python(root), os.environ)} if trusted else {}
         shell.term.stop()
         shell.term.feed(_RESET)
         shell.started = time.monotonic()

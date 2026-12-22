@@ -7,6 +7,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 from candide.ui import terminal_window
 
 pytestmark = pytest.mark.skipif(
@@ -142,6 +143,28 @@ def test_a_paste_of_several_lines_asks_and_a_clipboard_write_is_said(window):
         app.wait_until(lambda: "\nb" in _shell(window).text, 10)
         _type(window, "printf '\\033]52;c;aGk=\\007'")
         app.wait_until(lambda: "clipboard" in window.status.value, 10)
+
+
+def test_only_a_trusted_folders_environment_is_active(window, tmp_path):
+    programs = tmp_path / ".venv" / "bin"
+    programs.mkdir(parents=True)
+    (tmp_path / ".venv" / "pyvenv.cfg").touch()
+    (programs / "python").touch()
+    with prism.headless(window, timeout=60) as app:
+        window._post(lambda: window._run_chosen("Terminal"))
+        _started(app, window)
+        _type(window, "echo [$VIRTUAL_ENV]")
+        app.wait_until(lambda: "\n[]" in _shell(window).text, 10)
+        Trust().trust(tmp_path)
+        window._post(window._terminals.restart)
+        app.wait_until(lambda: "[]" not in _shell(window).text and "$" in _shell(window).text, 10)
+        _type(window, "echo [$VIRTUAL_ENV]")
+        app.wait_until(lambda: "\n[/" in _shell(window).text, 10)
+
+
+def test_an_agent_must_ask_before_opening_a_shell(window):
+    mutating = {info.name for info in window.core.commands.list() if info.mutating}
+    assert {"window.terminal", "window.new_terminal"} <= mutating
 
 
 def test_no_command_types_in_a_terminal(window):

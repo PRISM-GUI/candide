@@ -101,6 +101,6 @@ If step 1 fails on one platform, that platform ships without a terminal and says
 ## State (2026-12-22, evening)
 
 Steps 1 to 3 are built and tested on Linux x86-64 only. Not built yet on macOS, aarch64, or as a wheel.
-Left: Windows, find, images, and asking before Candide itself closes on a busy shell (a PRISM window
-cannot refuse to close yet). Relative file names are looked for in the project's folder, not in the
+Left: Windows, find, images. The project's Python environment is active only in a folder the user
+trusts. Relative file names are looked for in the project's folder, not in the
 folder the shell moved to.

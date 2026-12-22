@@ -72,6 +72,7 @@ from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.palette import PROMPT, summary
 from candide.ui.problems import ProblemsTree, count_text
 from candide.ui.quick_open import displayable
+from candide.ui.quit_window import QuitSide
 from candide.ui.quick_open_window import QuickOpenSide
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
 from candide.ui.search import PREFIX, Hit, hit_label
@@ -119,6 +120,8 @@ _MUTATING_WINDOW_COMMANDS = frozenset(
         "window.run_target",
         "window.debug_file",
         "window.debug_target",
+        "window.terminal",  # it may start a shell
+        "window.new_terminal",
         "window.run_test_at_cursor",
         "window.debug_test_at_cursor",
         "window.update_syntax",
@@ -341,6 +344,7 @@ class _Window(prism.Model):
         if core.tests is not None and has_tests(core.workspace.files()):
             self._tests = TestsSide(self, copy_text)
         self._terminals = TerminalSide(self)
+        self._quitting = QuitSide(self)
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
         self._github: GitHubSide | None = None
@@ -453,6 +457,7 @@ class _Window(prism.Model):
                 self._github and vb.popup(self.gh_popup, self._github.build_new),
                 self._github and vb.popup(self.pv_popup, self._github.pulls.build_comment),
                 self._github and vb.popup(self.pv_send_popup, self._github.pulls.build_send),
+                vb.popup(self.qt_popup, self._quitting.build),
                 vb.popup(self.tm_name_popup, self._terminals.build_name),
                 vb.popup(self.tm_confirm, self._terminals.build_confirm),
                 vb.popup(self.wraps_confirm, self._wraps.build_confirm),
@@ -1383,6 +1388,10 @@ class _Window(prism.Model):
         """The quick-open popup, picking among `labels`; the chosen one goes to `act`."""
         self._quick.choose([(label, functools.partial(act, label)) for label in labels])
 
+    def may_close(self) -> bool:
+        """Logic thread: the user closes the window. False keeps it open, with a question."""
+        return self._quitting.may_close()
+
     def reopen(self) -> bool:
         """Closes the window to open the folder again: agents, plugins and GitHub start with the
         folder. False, and nothing happens, when that would lose edits or end a program."""
@@ -2213,6 +2222,12 @@ def build_window(core: Core, initial=None) -> prism.Model:
         delete_text = prism.label("")
         delete_yes = prism.button("Delete")
         delete_no = prism.button("Cancel")
+        qt_popup = prism.popup(modal=True, width=480)
+        qt_text = prism.label("", wrap=True)
+        qt_can_save = prism.field(False)
+        qt_save = prism.button("Save all and quit")
+        qt_quit = prism.button("Quit anyway", primary=False)
+        qt_cancel = prism.button("Cancel", primary=False)
         tm_tabs = prism.list_field([])
         tm_current = prism.tabs()
         tm_new = prism.button("New", tooltip="Open a shell in the project's folder")
