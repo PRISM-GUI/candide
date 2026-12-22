@@ -17,6 +17,7 @@ from candide.core.core import Core
 from candide.core.diagram_check import FAILURES, ArrowCheck, Lsp, Resolution, check, resolve
 from candide.core.location import Location
 from candide.core.mermaid import Box, Parsed, mermaid_blocks, parse
+from candide.core.picture import Picture
 from candide.plugins.symbol_graph import WAIT_SECONDS
 
 ArrowKey = tuple[str, str, int]
@@ -259,6 +260,7 @@ class DiagramsPlugin:
         commands.command("diagram.show")(self.show)
         commands.command("diagram.show_file")(self.show_file)
         commands.command("diagram.check")(self.check)
+        commands.command("diagram.picture")(self.picture)
         commands.command("diagram.selection")(self.selection)
 
     def stop(self) -> None:
@@ -283,7 +285,8 @@ class DiagramsPlugin:
         checked, nor are states, entities and mindmaps. Boxes without a click are looked up by name when
         they are a class or a plain identifier; other labels are not checked. Returns at once, without waiting:
         {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows}.
-        On an error nothing is shown. Read the checks with diagram.check."""
+        On an error nothing is shown. Read the checks with diagram.check, and look at the drawing with
+        diagram.picture."""
         return self._show(source, agent_key(name), None, 0, 1)
 
     def show_file(self, path: str, index: int = 0) -> dict:
@@ -299,6 +302,19 @@ class DiagramsPlugin:
         except LookupError as error:
             return _failure(str(error))
         return self._show(source, diagram_key(self._root, path, index), key, index, first_line)
+
+    def picture(self, name: str = "", max_side: int = 1600) -> Picture | str:
+        """A picture of the diagram as the user sees it, to look at and improve: crossing arrows, long
+        labels, a drawing too tall or too wide. `name` is the one given to diagram.show; without it,
+        the focused diagram. `max_side` (200 to 4000): the longest side in pixels; ask for more when the
+        text of a big diagram is too small to read. Only Latin letters are drawn."""
+        from candide.ui.diagram_tab import diagram_picture  # the drawing is the tab's
+
+        key = agent_key(name) if name else self._focus
+        png = diagram_picture(self, key, min(max(max_side, 200), 4000)) if key else None
+        if png is None:
+            return f"No diagram named {name!r}" if name else "No diagram is shown"
+        return Picture(png)
 
     def check(self, wait_seconds: float = 0) -> dict:
         """The checks of the focused diagram (the tab made current last, or the one shown last), after

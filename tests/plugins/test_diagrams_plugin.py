@@ -901,3 +901,25 @@ def test_a_stopped_plugin_does_not_subscribe_to_the_module_map(tmp_path):
     plugin.stop()
     plugin._watch_module_map()
     assert watchers == []
+
+
+def _png_size(data):
+    assert data.startswith(b"\x89PNG")
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def test_the_picture_of_a_diagram_by_its_name_or_the_focused_one(tmp_path):
+    core = _core(tmp_path)
+    plugin = DiagramsPlugin(core, FakeLsp())
+    try:
+        assert core.commands.run("diagram.picture") == "No diagram is shown"
+        plugin.show(TWO_BOXES, "wide")
+        plugin.show("flowchart TD\nA[One] --> B[Two]\nB --> C[Three]\nC --> D[Four]\n", "tall")
+        width, height = _png_size(core.commands.run("diagram.picture", name="wide").png)
+        assert width > height
+        width, height = _png_size(core.commands.run("diagram.picture").png)  # the last one shown
+        assert height > width
+        assert _png_size(core.commands.run("diagram.picture", max_side=1).png)[1] == 200
+        assert core.commands.run("diagram.picture", name="gone") == "No diagram named 'gone'"
+    finally:
+        plugin.stop()

@@ -177,6 +177,52 @@ def _not_checked(boxes: int, arrows: int) -> str:
     return f"; {' and '.join(counted)} not checked" if counted else ""
 
 
+def paint(diagram, plan: DiagramPlan) -> tuple[dict[str, int], list[int]]:
+    """Fills the empty `diagram` with the plan and lays it out: the card of each box, the links in order."""
+    diagram.set_direction(plan.direction)
+    groups: dict[str, int] = {}
+    for group in plan.groups:  # the parser lists a subgraph before the ones inside it
+        groups[group.id] = diagram.add_group(group.title, groups.get(group.parent, 0))
+    cards = {card.box_id: _add_card(diagram, card, groups) for card in plan.cards}
+    links = [_add_link(diagram, link, cards) for link in plan.links]
+    diagram.tidy(pinned={})
+    return cards, links
+
+
+def _add_card(diagram, card: DiagramCard, groups: dict[str, int]) -> int:
+    return diagram.add(
+        title=card.title,
+        subtitle=card.subtitle,
+        family=card.family,
+        tooltip=card.tooltip,
+        lines=list(card.lines),
+        group=groups.get(card.group, 0),
+        emphasis=card.emphasis,
+    )
+
+
+def _add_link(diagram, link: DiagramLink, cards: dict[str, int]) -> int:
+    return diagram.connect(
+        cards[link.from_],
+        cards[link.to],
+        label=link.label,
+        style=link.style,
+        head=link.head,
+        emphasis=link.emphasis,
+    )
+
+
+def diagram_picture(plugin, key: str | None, max_side: int) -> bytes | None:
+    """The diagram under `key` as its tab draws it, a PNG file; None without one. Drawn on a board
+    of its own: the tab's zoom and pan stay the user's."""
+    shown = plugin.current(key)
+    if shown is None:
+        return None
+    diagram = _prism_diagram()
+    paint(diagram, diagram_plan(shown, plugin.boxes(key), plugin.arrows(key)))
+    return diagram.png(max_side=max_side)
+
+
 class DiagramTab:
     """UI thread only. Draws the diagram the plugin holds under `key` on `diagram`; `say(text)` gets
     the status line each time the checks move on."""
@@ -237,41 +283,10 @@ class DiagramTab:
 
     def _paint(self, plan: DiagramPlan) -> None:
         self.diagram.clear()
-        self.diagram.set_direction(plan.direction)
-        groups = self._add_groups(plan.groups)
-        self._card_ids = {c.box_id: self._add_card(c, groups) for c in plan.cards}
+        self._card_ids, self._link_ids = paint(self.diagram, plan)
         self._cards = {self._card_ids[c.box_id]: c for c in plan.cards}
-        self._link_ids = [self._add_link(link) for link in plan.links]
         self._link_keys = {i: link.key for i, link in zip(self._link_ids, plan.links)}
-        self.diagram.tidy(pinned={})
         self._drawn = plan
-
-    def _add_groups(self, groups: tuple[Group, ...]) -> dict[str, int]:
-        ids: dict[str, int] = {}
-        for group in groups:  # the parser lists a subgraph before the ones inside it
-            ids[group.id] = self.diagram.add_group(group.title, ids.get(group.parent, 0))
-        return ids
-
-    def _add_card(self, card: DiagramCard, groups: dict[str, int]) -> int:
-        return self.diagram.add(
-            title=card.title,
-            subtitle=card.subtitle,
-            family=card.family,
-            tooltip=card.tooltip,
-            lines=list(card.lines),
-            group=groups.get(card.group, 0),
-            emphasis=card.emphasis,
-        )
-
-    def _add_link(self, link: DiagramLink) -> int:
-        return self.diagram.connect(
-            self._card_ids[link.from_],
-            self._card_ids[link.to],
-            label=link.label,
-            style=link.style,
-            head=link.head,
-            emphasis=link.emphasis,
-        )
 
 
 class DiagramTabs:

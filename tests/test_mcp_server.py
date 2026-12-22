@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import threading
 
 import httpx2
@@ -14,6 +15,7 @@ from candide.core.facts import Fact, Facts
 from candide.core.languages import Languages
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
+from candide.core.picture import Picture
 from candide.core.workspace import Workspace
 from candide.mcp_server import start_mcp, stop_mcp
 
@@ -303,3 +305,16 @@ def test_a_slow_command_does_not_block_another_call(tmp_path):
         slow.join()
         stop_mcp(url)
         core.facts.close()
+
+
+def test_a_picture_reaches_the_agent_as_an_image(server):
+    core, _url, _token, _ = server
+    core.commands.command("demo.picture")(lambda: Picture(b"\x89PNG bytes"))
+    url, token = start_mcp(core)
+    try:
+        (image,) = _call(url, token, "demo.picture", {}).content
+        assert image.type == "image"
+        assert base64.b64decode(image.data) == b"\x89PNG bytes"
+        assert "image/png" in image.model_dump(by_alias=True).values()
+    finally:
+        stop_mcp(url)

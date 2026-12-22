@@ -8,12 +8,13 @@ from collections.abc import Callable
 from typing import Any
 
 import uvicorn
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.responses import Response
 
 from candide.core.commands import CommandInfo
 from candide.core.core import Core
+from candide.core.picture import Picture
 
 _TYPES = {
     "integer": int,
@@ -99,9 +100,10 @@ def _tool(core: Core, info: CommandInfo, approve):
             if not verdict:
                 return "refused by the user"
         try:
-            return core.commands.run(info.name, **arguments)
+            answer = core.commands.run(info.name, **arguments)
         except PermissionError as error:
             raise ToolError(str(error)) from error
+        return Image(data=answer.png, format="png") if isinstance(answer, Picture) else answer
 
     call.__signature__ = _signature(info.schema)
     return call
