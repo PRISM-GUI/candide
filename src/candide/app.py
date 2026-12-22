@@ -548,7 +548,7 @@ class _Window(prism.Model):
     def view(self, vb):
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: self._build_menu_bar(vb)),
+                vb.menu_bar(lambda: self._build_menu_bar(vb)),
                 vb.popup(self.quick_open, self._build_quick_open),
                 vb.popup(self.setup_popup, self._build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
