@@ -88,7 +88,7 @@ class TestsSide:
         self.w._run_command("tests.stop")  # on the command worker: the build worker is running them
 
     def _debug(self, id: str) -> None:
-        self.w._start_debugging(self.w.core.languages.get("python"), "debug.test", {"id": id})
+        self.w._debug.start(self.w.core.languages.get("python"), "debug.test", {"id": id})
 
     def _start(self, command: str, **arguments) -> None:
         self._running += 1

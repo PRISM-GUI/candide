@@ -1,0 +1,452 @@
+"""Debugging in the window: the Debug panel and its console, the Debug menu, and the paused line,
+values and exception in the editors."""
+
+from __future__ import annotations
+
+
+from candide.core import debug_adapters
+from candide.core.debugger import Frame, ThreadInfo
+from candide.plugins.debug import NoDebugger
+from candide.ui.console import History
+from candide.ui.debug_panel import open_thread
+from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception
+from candide.ui.editor_lsp import line_of
+from candide.ui.tests_panel import TestsSide
+
+# The Debug menu items that ask for one field of the breakpoint on the caret's line.
+_BREAKPOINT_ITEMS = {
+    "Edit Breakpoint\u2026": "condition",
+    "Hit Count\u2026": "hit_condition",
+    "Add Log Point\u2026": "log_message",
+}
+_BREAKPOINT_PROMPTS = {"condition": "Condition", "hit_condition": "Hit count", "log_message": "Log message"}
+
+
+def _value_rows(value: str) -> list[tuple[str, str]]:
+    return [(line, "normal") for line in value.splitlines() or [""]]
+
+
+class DebugSide:
+    """Held by the window, `w`: its debug_*, watch_* and breakpoint_* fields."""
+
+    def __init__(self, window):
+        self.w = window
+        core, post = window.core, window._post
+        self.console_log = window._console_log_for(window.debug_console_lines, window._run_bases)
+        self._history = History()
+        self._marked = None  # the call stack tree node the user or the stop selected
+        self._breakpoint_at: tuple[str, int, str] | None = None  # what the breakpoint prompt sets
+        self._paused_path: str | None = None  # the file whose paused line is marked
+        self._shown_frame = None  # the frame the editor and the Debug panel show
+        self._inline_frame = None  # the frame whose values were asked for, to ask once
+        self._values = ValueHover(core.debugger, post)
+        self.inline_notes: dict[str, list[tuple[int, str]]] = {}
+        self._shown_stop = 0  # the stop whose frames the Debug panel lists
+        self._selecting = False
+        core.panels.add("debug", "Debug", self.build_panel, area="bottom")
+        core.panels.add("debug_console", "Debug Console", self.build_console, area="bottom")
+        window.debug_stack_source.changed = window.debug_stack.refresh
+        window.debug_stack_source.on_loaded = self._thread_loaded
+        window.debug_vars_source.changed = window.debug_vars.refresh
+        window.debug_watches_source.changed = window.debug_watches.refresh
+        window.debug_exceptions_source.changed = window.debug_exceptions.refresh
+        window.debug_stack.observe_selection(self._frame_chosen)
+        window.breakpoint_text.on_submit(self._breakpoint_submitted)
+        window.debug_console_input.on_submit(self._console_submit)
+        window.debug_console_input.on_key(self._console_key)
+        window.watch_input.on_submit(self._watch_submit)
+        window.watches_menu.on_choice(self._watches_chosen)
+        window.debug_menu.on_choice(self.chosen)
+        self._unsubscribers = [
+            core.debugger.observe(lambda state: post(lambda: self._apply(state))),
+            core.exception_filters.observe(lambda: post(self._exception_filters_changed)),
+            core.debugger.observe_watches(lambda: post(self._refresh_watches)),
+        ]
+
+    def close(self) -> None:
+        for unsubscribe in self._unsubscribers:
+            unsubscribe()
+
+    def build_panel(self, vb):
+        vb.hstack(
+            lambda: (
+                vb.tree(self.w.debug_stack, detail=False),
+                vb.tree(self.w.debug_vars, detail=False),
+                vb.vstack(
+                    lambda: (
+                        vb.tree(self.w.debug_watches, detail=False),
+                        vb.widget(self.w.watch_input),
+                        vb.context_menu(self.w.watches_menu),
+                        vb.visible_if(
+                            self.w.has_exception_filters,
+                            lambda: vb.tree(self.w.debug_exceptions, detail=False),
+                        ),
+                    )
+                ),
+            )
+        )
+
+    def build_console(self, vb):
+        vb.vstack(
+            lambda: (
+                vb.log_view(self.w.debug_console_lines),
+                vb.widget(self.w.debug_console_input, enabled=self.w.debug_paused),
+                vb.context_menu(self.w.debug_console_menu),
+            )
+        )
+
+    def build_breakpoint(self, vb):
+        vb.vstack(lambda: (vb.widget(self.w.breakpoint_title), vb.widget(self.w.breakpoint_text)))
+
+    def ask_breakpoint(self, field: str) -> None:
+        here = self.w._current_line()
+        if here is None:
+            self.w.status.value = "Open a file first"
+            return
+        held = self.w.core.breakpoints.get(*here)
+        self._breakpoint_at = (*here, field)
+        self.w.breakpoint_title.value = _BREAKPOINT_PROMPTS[field]
+        self.w.breakpoint_text.value = getattr(held, field) if held else ""
+        self.w.breakpoint_popup.open = True
+
+    def _breakpoint_submitted(self, text: str) -> None:
+        self.w.breakpoint_popup.open = False
+        if self._breakpoint_at is None:
+            return
+        path, line, field = self._breakpoint_at
+        self._breakpoint_at = None
+        text = text.strip()
+        command, argument = ("debug.add_logpoint", "message") if field == "log_message" else ("debug.edit_breakpoint", field)
+        self.w.core.commands.run(command, path=path, line=line, **{argument: text})
+        self.w.status.value = f"{_BREAKPOINT_PROMPTS[field]} {'set' if text else 'cleared'} on line {line + 1}"
+
+    def chosen(self, label: str) -> None:
+        commands = {
+            "Continue": "debug.continue",
+            "Step Over": "debug.step_over",
+            "Step Into": "debug.step_into",
+            "Step Out": "debug.step_out",
+            "Pause": "debug.pause",
+            "Restart": "debug.restart",
+            "Run to Cursor": "debug.run_to_cursor",
+            "Stop": "window.stop",
+        }
+        if label in commands:
+            self.w._run_command(commands[label], worker=self.w._builder)
+        elif label == "Debug File":
+            self.debug_file()
+        elif label == "Debug Target\u2026":
+            self.show_targets()
+        elif label == "Debug Test at Cursor":
+            self.w._on_tests(TestsSide.debug_at_caret)
+        elif label == "Toggle Breakpoint":
+            self.w._toggle_breakpoint()
+        elif label in _BREAKPOINT_ITEMS:
+            self.ask_breakpoint(_BREAKPOINT_ITEMS[label])
+        elif label == "Toggle Breakpoint Enabled":
+            self.w.status.value = self.w.core.commands.run("debug.toggle_breakpoint_enabled")
+
+    def debug_file(self) -> None:
+        if self.w._path is None:
+            self.w.status.value = "Open a file first"
+            return
+        if self.w._refuse_library("debugged"):
+            return
+        path = self.w._path
+        self.start(
+            self.w.core.languages.for_path(path), "debug.file", {"path": path}
+        )
+
+    def show_targets(self) -> None:
+        model = self.w._meson_model()
+        names = [t.name for t in model.targets if t.type == "executable"] if model else []
+        self.w._choose(
+            names,
+            lambda name: self.start(
+                self.w.core.languages.get("cpp"), "debug.target", {"target": name}
+            ),
+        )
+
+    def start(self, language, command: str, args: dict) -> None:
+        """Runs a debug command; with no debugger installed for the language, offers to install
+        one and tries again."""
+        future = self.w._run_command(command, worker=self.w._builder, **args)
+        future.add_done_callback(
+            lambda done: self.w._post(
+                lambda: self._debugger_missing(done, language, command, args)
+            )
+        )
+
+    def _debugger_missing(self, done, language, command: str, args: dict) -> None:
+        if (
+            language is not None
+            and done.exception() is None
+            and isinstance(done.result(), NoDebugger)
+        ):
+            self._offer_install(language, lambda: self.start(language, command, args))
+
+    def _offer_install(self, language, retry) -> None:
+        """The pick list of the language's debuggers. Each label asks whether its adapter is
+        there (a short Python run), so it is made on the installer's thread."""
+        asked = self.w._installer.submit(debug_adapters.choices, language)
+        asked.add_done_callback(
+            lambda done: self.w._post(lambda: self._offer_made(language, done, retry))
+        )
+
+    def _offer_made(self, language, done, retry) -> None:
+        if done.exception() is not None:
+            self.w.status.value = f"No debugger list: {done.exception()}"
+            return
+        self._offer_choices(language, dict(done.result()), retry)
+
+    def _offer_choices(self, language, rows: dict[str, str], retry) -> None:
+        self.w._choose(
+            list(rows),
+            lambda label: self._install_debugger(language, rows[label], retry),
+        )
+
+    def _install_debugger(self, language, name: str, retry) -> None:
+        debugger = next(each for each in language.debuggers if each.name == name)
+        if debugger.install is None:
+            self.w.status.value = f"{name} is a system tool: install it with your package manager"
+            return
+        future = self.w._run_command(
+            "debug.install_adapter", worker=self.w._installer, language=language.name, adapter=name
+        )
+        future.add_done_callback(
+            lambda done: self.w._post(retry) if done.exception() is None else None
+        )
+
+    def _exception_filters_changed(self) -> None:
+        source = self.w.debug_exceptions_source
+        source.update()
+        self.w.has_exception_filters.value = source.root_count() > 0
+        if source.root_count():
+            self.w.debug_exceptions.expand(source.root_at(0))
+
+    def _apply(self, state) -> None:
+        same_stop = state.status == "paused" and state.stop == self._shown_stop
+        chosen = self._marked if same_stop else None
+        opened = [*self._open_threads(), state.thread or 0] if same_stop else [state.thread or 0]
+        still_shown = same_stop and self._shown_frame is not None
+        stack = self.w.debug_stack_source
+        stack.show(state, same_stop)
+        self._expand_threads(opened)
+        if state.status == "paused" and state.frames:
+            self._shown_stop = state.stop
+            node = chosen if stack.row(chosen) is not None else stack.top_frame_node(state.thread or 0)
+            if still_shown:
+                self._mark_frame(node)
+                self._sync_inline()
+            else:
+                self._select_frame(node)
+        else:
+            self._clear_paused()
+            self.w.debug_vars_source.show(None)
+            self.w.debug_watches_source.show(None)
+        self.w.debug_paused.value = state.status == "paused"
+        self.w.status.value = state.text  # last: opening the file would show its name
+
+    def _open_threads(self) -> list[int]:
+        stack = self.w.debug_stack_source
+        return [thread for thread in stack.thread_ids() if self.w.debug_stack.is_expanded(stack.thread_node(thread))]
+
+    def _expand_threads(self, threads: list[int]) -> None:
+        """Exactly these threads open: the tree keeps a node open while its id exists."""
+        stack = self.w.debug_stack_source
+        for thread in stack.thread_ids():
+            (self.w.debug_stack.expand if thread in threads else self.w.debug_stack.collapse)(stack.thread_node(thread))
+
+    def _mark_frame(self, node: int | None) -> None:
+        self._marked = node
+        self._selecting = True
+        try:
+            self.w.debug_stack.selected = node
+        finally:
+            self._selecting = False
+
+    def _select_frame(self, node: int | None) -> None:
+        self._mark_frame(node)
+        self._show_row(self.w.debug_stack_source.row(node))
+
+    def _frame_chosen(self, nodes) -> None:
+        if not self._selecting and len(nodes) == 1:
+            self._marked = nodes[0]
+            self._show_row(self.w.debug_stack_source.row(nodes[0]))
+
+    def _show_row(self, row) -> None:
+        if isinstance(row, Frame):
+            self._show_frame(row)
+        elif isinstance(row, ThreadInfo):
+            self._thread_picked(row)
+
+    def _thread_picked(self, thread: ThreadInfo) -> None:
+        """A thread row picked: steps act on that thread, it opens (so its frames are read when
+        not yet), and its top frame is shown once known."""
+        if not thread.stopped:
+            return
+        self.w.core.debugger.thread_id = thread.id
+        open_thread(self.w.debug_stack, self.w.debug_stack_source, thread.id)
+        self._show_top_frame(thread.id)
+
+    def _thread_loaded(self, thread: int) -> None:
+        if self.w.core.debugger.state.status == "paused" and self.w.core.debugger.thread_id == thread:
+            self._show_top_frame(thread)
+
+    def _show_top_frame(self, thread: int) -> None:
+        node = self.w.debug_stack_source.top_frame_node(thread)
+        if node is not None:
+            self._show_frame(self.w.debug_stack_source.row(node))
+
+    def _show_frame(self, frame) -> None:
+        self._clear_paused()
+        self._shown_frame = frame
+        self.w.core.debugger.frame_id = frame.id
+        self.w.core.debugger.thread_id = frame.thread
+        if frame.path and (self.w.core.workspace.root / frame.path).is_file():
+            self.w._open(frame.path)
+            document = self.w._documents.get(frame.path)
+            if document is not None:
+                document.set_paused_line(frame.line)
+                self._paused_path = frame.path
+        self._refresh_frame_values(frame)
+        self._show_exception()
+
+    def _show_exception(self) -> None:
+        if self._paused_path is not None:
+            self._set_notes(self._paused_path, self._with_exception([]))
+
+    def _with_exception(self, notes: list[tuple[int, str]]) -> list[tuple[int, str]]:
+        """The notes, and the exception (in the error tone) when the frame shown is the one it was
+        raised in, in the file shown."""
+        state, frame = self.w.core.debugger.state, self._shown_frame
+        raised_in = (
+            frame is not None
+            and state.frames
+            and frame.id == state.frames[0].id
+            and frame.path == self._paused_path
+        )
+        return with_exception(notes, frame.line, state.exception) if raised_in else notes
+
+    def _refresh_frame_values(self, frame) -> None:
+        """What depends on the frame's variables, read again: a console line may have changed them."""
+        self._values.clear()
+        self._show_inline(frame)
+        self.w.debug_vars_source.show(frame.id)
+        self.w.debug_watches_source.show(frame.id)
+
+    def _clear_paused(self) -> None:
+        document = self.w._documents.get(self._paused_path) if self._paused_path else None
+        if document is not None:
+            document.set_paused_line(None)
+            self._set_notes(self._paused_path, [])
+        self._paused_path = None
+        self._shown_frame = None
+        self._inline_frame = None
+        self._values.clear()
+
+    def _set_notes(self, path: str, notes: list[tuple[int, str]]) -> None:
+        self.w._documents[path].set_line_notes(notes)
+        if notes:
+            self.inline_notes[path] = notes
+        else:
+            self.inline_notes.pop(path, None)
+
+    def _show_inline(self, frame) -> None:
+        if not self.w.core.debugger.inline_values or self._paused_path != frame.path:
+            return
+        self._inline_frame = frame
+        stop = self._shown_stop
+        read_locals(self.w.core.debugger, frame.id).add_done_callback(
+            lambda done: self.w._post(lambda: self._inline_read(frame, stop, done))
+        )
+
+    def _inline_read(self, frame, stop: int, done) -> None:
+        shown = self._shown_frame is frame and self._shown_stop == stop
+        if shown and done.exception() is not None:
+            self._inline_frame = None
+        if not shown or done.exception() is not None or not self.w.core.debugger.inline_values:
+            return
+        document = self.w._documents[self._paused_path]
+        lines = document.text.split("\n")
+        last = min(frame.line, len(lines) - 1)
+        first = function_start(lines, frame.name, last, document.language == "python")
+        values = done.result()
+        self._set_notes(
+            self._paused_path,
+            self._with_exception(inline_notes(lines, first, last, values, document.language == "python")),
+        )
+
+    def _sync_inline(self) -> None:
+        """The inline values as the toggle says, for the frame already shown."""
+        frame = self._shown_frame
+        if frame is None or self._paused_path is None:
+            return
+        if not self.w.core.debugger.inline_values:
+            self._inline_frame = None
+            self._set_notes(self._paused_path, self._with_exception([]))
+        elif self._inline_frame is not frame:
+            self._show_inline(frame)
+
+    def value_hover(self, name: str, document, block: int, byte: int) -> str | None:
+        frame = self._shown_frame
+        if frame is None or frame.path != name or self.w.core.debugger.state.status != "paused":
+            return None
+        expression = name_at(line_of(document.text, block), byte)
+        if expression is None:
+            return None
+        return self._values.text(self._shown_stop, frame.id, expression, document.refresh_hover)
+
+    def _console_submit(self, text: str) -> None:
+        expression = text.strip()
+        if not expression:
+            return
+        self._history.add(expression)
+        self.w.debug_console_input.value = ""
+        self.console_log.write([f"> {expression}"], tone="muted")
+        if self.w.core.debugger.state.status != "paused":
+            self.console_log.write(["Not paused"], tone="warning")
+            return
+        self.w.core.debugger.evaluate(expression, context="repl").add_done_callback(
+            lambda done: self.w._post(lambda: self._console_answered(done))
+        )
+
+    def _console_answered(self, done) -> None:
+        error = done.exception()
+        rows = [(str(error), "error")] if error else _value_rows(done.result().value)
+        self.console_log.write_rows(rows)
+        if error is None and self._shown_frame is not None:
+            self._refresh_frame_values(self._shown_frame)
+
+    def _console_key(self, key: str) -> bool:
+        if key == "Up":
+            self.w.debug_console_input.value = self._history.older(
+                self.w.debug_console_input.value
+            )
+        elif key == "Down":
+            self.w.debug_console_input.value = self._history.newer()
+        else:
+            return False
+        return True
+
+    def _watch_submit(self, text: str) -> None:
+        if text.strip():
+            self.w.core.debugger.add_watch(text.strip())
+        self.w.watch_input.value = ""
+
+    def _watches_chosen(self, label: str) -> None:
+        debugger = self.w.core.debugger
+        if label == "Add watch":
+            self._watch_submit(self.w.watch_input.value)
+        elif label == "Remove watch":
+            node = self.w.debug_watches.selected
+            expression = None if node is None else self.w.debug_watches_source.expression_of(node)
+            if expression is not None:
+                debugger.remove_watch(expression)
+        elif label == "Remove all watches":
+            for expression in list(debugger.watches):
+                debugger.remove_watch(expression)
+
+    def _refresh_watches(self) -> None:
+        frame = self._shown_frame
+        self.w.debug_watches_source.show(None if frame is None else frame.id)

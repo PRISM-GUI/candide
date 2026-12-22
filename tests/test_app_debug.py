@@ -10,7 +10,7 @@ import pytest
 
 prism = pytest.importorskip("prism")
 
-from candide import app as app_module
+from candide.ui import debug_window
 from candide.app import _LAYOUT_VERSION, build_window
 from candide.ui import menus
 from candide.core import debug_adapters
@@ -187,7 +187,7 @@ def test_debug_file_stops_at_the_breakpoint_and_marks_the_paused_line(long_proje
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             assert window._documents["long.py"].paused_line() == 1
@@ -201,7 +201,7 @@ def test_choosing_another_frame_moves_the_paused_line_there(long_project):
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             _pick(window, 2)
@@ -215,7 +215,7 @@ def test_the_stopped_frames_variables_are_listed_and_open_one_level_at_a_time(lo
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             source = window.debug_vars_source
             app.wait_until(lambda: source.root_count() == 1, 5)
@@ -233,10 +233,10 @@ def test_continuing_clears_the_paused_line_and_the_end_is_in_the_status(long_pro
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
-            window._debug_chosen("Continue")
+            window._debug.chosen("Continue")
 
             app.wait_until(lambda: window.status.value == "Debug ended (code 0)", 10)
             assert window._documents["long.py"].paused_line() is None
@@ -250,7 +250,7 @@ def test_the_program_output_shows_in_the_run_panel(long_project):
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             app.wait_until(lambda: "hello" in window.run_lines.text.splitlines(), 5)
@@ -262,7 +262,7 @@ def test_stop_from_the_menu_ends_the_session(long_project):
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             window._run_chosen("Stop")
@@ -289,7 +289,7 @@ def test_a_missing_python_debugger_is_offered_for_install_then_the_file_is_debug
     window._open("long.py")
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             app.wait_until(lambda: window.quick_open.open, 10)
             assert window._choices is not None
             assert [label for label, _action in window._choices] == ["debugpy (not installed: install)"]
@@ -309,7 +309,7 @@ def test_a_missing_system_debugger_says_how_to_get_it(tmp_path, monkeypatch):
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window._offer_install(core.languages.get("cpp"), lambda: None)
+            window._debug._offer_install(core.languages.get("cpp"), lambda: None)
             app.wait_until(lambda: window._choices is not None, 5)
             assert [label for label, _action in window._choices] == [
                 "lldb-dap (not installed)",
@@ -340,7 +340,7 @@ def test_the_install_pick_list_is_probed_off_the_logic_thread(tmp_path, monkeypa
             window._post(lambda: logic.append(threading.get_ident()))
             app.wait_until(lambda: logic, 5)
 
-            window._post(lambda: window._offer_install(core.languages.get("cpp"), lambda: None))
+            window._post(lambda: window._debug._offer_install(core.languages.get("cpp"), lambda: None))
             app.wait_until(lambda: window._choices is not None, 5)
 
             assert probed and probed[0] != logic[0]
@@ -358,7 +358,7 @@ def test_the_install_offer_does_not_depend_on_the_wording_of_the_refusal(long_pr
     window._open("long.py")
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
 
             app.wait_until(lambda: window.quick_open.open, 10)
             assert [label for label, _action in window._choices] == ["debugpy (not installed: install)"]
@@ -419,7 +419,7 @@ def test_a_frame_without_a_source_shows_in_the_stack_and_opens_nothing(long_proj
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             app.wait_until(lambda: _stack(window) != [], 10)
 
             app.wait_until(lambda: window.debug_vars_source.root_count() == 1, 5)
@@ -443,7 +443,7 @@ def library(long_project, tmp_path_factory, monkeypatch):
 
 
 def _in_library(window, app, library):
-    window._debug_file()
+    window._debug.debug_file()
     app.wait_until(lambda: str(library) in window._documents, 10)
     app.wait_until(lambda: window._documents[str(library)].paused_line() is not None, 5)
 
@@ -495,7 +495,7 @@ def test_a_frame_in_a_virtualenv_of_the_workspace_opens_read_only_too(long_proje
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             app.wait_until(lambda: venv_library in window._documents, 10)
             app.wait_until(lambda: window._documents[venv_library].paused_line() is not None, 5)
 
@@ -517,7 +517,7 @@ def test_running_or_debugging_a_library_tab_is_refused(long_project, library):
 
             window._run_file()
             assert window.status.value == "lib.py is a library file: it is not run"
-            window._debug_file()
+            window._debug.debug_file()
             assert window.status.value == "lib.py is a library file: it is not debugged"
             assert window.core.debugger.state is stop
     finally:
@@ -529,13 +529,13 @@ def test_a_refused_step_keeps_the_frame_the_user_chose(long_project, monkeypatch
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             _pick(window, 2)
             app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
             shown = []
-            original = window._show_frame
-            window._show_frame = lambda frame: (shown.append(frame.id), original(frame))[1]
+            original = window._debug._show_frame
+            window._debug._show_frame = lambda frame: (shown.append(frame.id), original(frame))[1]
 
             window.core.commands.run("debug.step_over")
 
@@ -552,11 +552,11 @@ def test_a_message_while_paused_does_not_open_the_frame_again(long_project, monk
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             shown = []
-            original = window._show_frame
-            window._show_frame = lambda frame: (shown.append(frame.id), original(frame))[1]
+            original = window._debug._show_frame
+            window._debug._show_frame = lambda frame: (shown.append(frame.id), original(frame))[1]
 
             window.core.breakpoints.toggle("long.py", 5)
 
@@ -575,7 +575,7 @@ def test_an_install_pick_list_that_cannot_be_made_says_so(tmp_path, monkeypatch)
     window = build_window(core)
     try:
         with prism.headless(window, timeout=10) as app:
-            window._offer_install(core.languages.get("cpp"), lambda: None)
+            window._debug._offer_install(core.languages.get("cpp"), lambda: None)
 
             app.wait_until(lambda: "no python" in window.status.value, 5)
     finally:
@@ -689,7 +689,7 @@ def test_a_message_while_paused_keeps_the_frame_the_user_chose(long_project, mon
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             _pick(window, 2)
             app.wait_until(lambda: window._documents["long.py"].paused_line() == 98, 5)
@@ -724,7 +724,7 @@ def _debugging_prog(project):
 
 
 def _paused_prog(window, app):
-    window._debug_file()
+    window._debug.debug_file()
     app.wait_until(lambda: window.core.debugger.state.status == "paused", 10)
     app.wait_until(lambda: window._documents["prog.py"].paused_line() is not None, 5)
 
@@ -777,7 +777,7 @@ def test_hovering_once_the_program_ran_on_asks_the_adapter_for_nothing(prog_proj
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            window._debug_chosen("Continue")
+            window._debug.chosen("Continue")
             app.wait_until(lambda: window.core.debugger.state.status == "ended", 10)
 
             hovered = _hovered(app, window, "prog.py", 2, Y_LINE.rindex("x"))
@@ -835,9 +835,9 @@ def test_the_paused_function_shows_its_locals_after_the_lines_that_name_them(pro
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
 
-            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
 
-            assert window.inline_notes["prog.py"] == [(1, "x = 1"), (2, "point = Point, x = 1")]
+            assert window._debug.inline_notes["prog.py"] == [(1, "x = 1"), (2, "point = Point, x = 1")]
     finally:
         window.close()
 
@@ -847,11 +847,11 @@ def test_continuing_clears_the_inline_values(prog_project):
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
 
-            window._debug_chosen("Continue")
+            window._debug.chosen("Continue")
 
-            app.wait_until(lambda: not window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: not window._debug.inline_notes.get("prog.py"), 10)
     finally:
         window.close()
 
@@ -861,11 +861,11 @@ def test_picking_another_frame_shows_that_frames_values(prog_project):
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
 
             _pick(window, 2)
 
-            app.wait_until(lambda: window.inline_notes.get("prog.py") == [(1, "x = 100"), (2, "x = 100")], 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py") == [(1, "x = 100"), (2, "x = 100")], 10)
     finally:
         window.close()
 
@@ -875,13 +875,13 @@ def test_the_toggle_command_hides_and_shows_the_inline_values(prog_project):
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
 
             window.core.commands.run("debug.toggle_inline_values")
-            app.wait_until(lambda: not window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: not window._debug.inline_notes.get("prog.py"), 10)
 
             window.core.commands.run("debug.toggle_inline_values")
-            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
     finally:
         window.close()
 
@@ -892,12 +892,12 @@ def test_the_console_evaluates_in_the_selected_frame_and_shows_the_result(prog_p
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
 
-            window._debug_console_submit("x + 1")
+            window._debug._console_submit("x + 1")
             app.wait_until(lambda: window.debug_console_lines.text == "> x + 1\n2", 10)
 
             _pick(window, 2)
             app.wait_until(lambda: window.core.debugger.frame_id == 1001, 5)
-            window._debug_console_submit("x")
+            window._debug._console_submit("x")
             app.wait_until(lambda: window.debug_console_lines.text.endswith("\n100"), 10)
             assert {"expression": "x", "frameId": 1001, "context": "repl"} in _evaluations(log, "repl")
     finally:
@@ -910,7 +910,7 @@ def test_the_console_shows_an_error_as_a_marked_line(prog_project):
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
 
-            window._debug_console_submit("boom")
+            window._debug._console_submit("boom")
 
             app.wait_until(
                 lambda: window.debug_console_lines.text
@@ -926,13 +926,13 @@ def test_the_console_refuses_while_nothing_is_paused_and_is_enabled_only_when_pa
     try:
         with prism.headless(window, timeout=20) as app:
             assert window.debug_paused.value is False
-            window._debug_console_submit("x")
+            window._debug._console_submit("x")
             assert window.debug_console_lines.text == "> x\nNot paused"
 
             _paused_prog(window, app)
             app.wait_until(lambda: window.debug_paused.value is True, 5)
 
-            window._debug_chosen("Continue")
+            window._debug.chosen("Continue")
             app.wait_until(lambda: window.debug_paused.value is False, 10)
     finally:
         window.close()
@@ -943,15 +943,15 @@ def test_up_and_down_recall_the_console_history(prog_project):
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            window._debug_console_submit("x")
-            window._debug_console_submit("point")
+            window._debug._console_submit("x")
+            window._debug._console_submit("point")
             app.wait_until(lambda: len(window.debug_console_lines.text.splitlines()) == 4, 10)
 
-            window._debug_console_key("Up")
+            window._debug._console_key("Up")
             assert window.debug_console_input.value == "point"
-            window._debug_console_key("Up")
+            window._debug._console_key("Up")
             assert window.debug_console_input.value == "x"
-            window._debug_console_key("Down")
+            window._debug._console_key("Down")
             assert window.debug_console_input.value == "point"
     finally:
         window.close()
@@ -971,7 +971,7 @@ def test_a_watch_is_evaluated_at_every_stop(prog_project):
             window.core.commands.run("debug.add_watch", expression="counter")
             app.wait_until(lambda: _watch_labels(window) == ["counter = 1"], 10)
 
-            window._debug_chosen("Step Over")
+            window._debug.chosen("Step Over")
             app.wait_until(lambda: _watch_labels(window) == ["counter = 2"], 10)
     finally:
         window.close()
@@ -1016,7 +1016,7 @@ def test_a_watch_typed_in_the_panel_is_added_and_the_field_cleared(prog_project)
             _paused_prog(window, app)
             window.watch_input.value = "x"
 
-            window._watch_submit("x")
+            window._debug._watch_submit("x")
 
             app.wait_until(lambda: _watch_labels(window) == ["x = 1"], 10)
             assert window.core.debugger.watches == ["x"]
@@ -1035,7 +1035,7 @@ def test_the_menu_removes_the_selected_watch(prog_project):
             app.wait_until(lambda: _watch_labels(window) == ["x = 1", "point = Point"], 10)
             window.debug_watches.selected = window.debug_watches_source.root_at(0)
 
-            window._watches_chosen("Remove watch")
+            window._debug._watches_chosen("Remove watch")
 
             app.wait_until(lambda: _watch_labels(window) == ["point = Point"], 10)
             assert window.core.debugger.watches == ["point"]
@@ -1072,19 +1072,19 @@ def _released(window, app, gate, log):
 
 
 def _resume(window, app):
-    window._debug_chosen("Continue")
+    window._debug.chosen("Continue")
     app.wait_until(lambda: window.core.debugger.state.status == "running", 10)
-    app.wait_until(lambda: window._shown_frame is None, 10)
+    app.wait_until(lambda: window._debug._shown_frame is None, 10)
 
 
 def _step(window, app):
-    window._debug_chosen("Step Over")
-    app.wait_until(lambda: window.core.debugger.state.stop == 2 and window._shown_frame is not None, 10)
+    window._debug.chosen("Step Over")
+    app.wait_until(lambda: window.core.debugger.state.stop == 2 and window._debug._shown_frame is not None, 10)
 
 
 def _pick_other_frame(window, app):
     _pick(window, 2)
-    app.wait_until(lambda: window._shown_frame is not None and window._shown_frame.id == 1001, 10)
+    app.wait_until(lambda: window._debug._shown_frame is not None and window._debug._shown_frame.id == 1001, 10)
 
 
 _MOVES = [("resume", _resume), ("step", _step), ("frame", _pick_other_frame)]
@@ -1105,14 +1105,14 @@ def test_a_hover_value_that_arrives_after_the_program_moved_on_is_dropped(
             move(window, app)
             _released(window, app, gate, log)
 
-            assert window._values._answers == {}
+            assert window._debug._values._answers == {}
     finally:
         window.close()
 
 
 def _watched_failures(window) -> list:
     """What the window's handler of the inline values raised: a posted call's failure is not seen."""
-    failures, handler = [], window._inline_read
+    failures, handler = [], window._debug._inline_read
 
     def watching(*arguments):
         try:
@@ -1121,7 +1121,7 @@ def _watched_failures(window) -> list:
             failures.append(error)
             raise
 
-    window._inline_read = watching
+    window._debug._inline_read = watching
     return failures
 
 
@@ -1145,11 +1145,11 @@ def test_inline_values_that_arrive_after_the_program_moved_on_are_dropped(
         with prism.headless(window, timeout=30) as app:
             _paused_prog(window, app)
             move(window, app)
-            app.wait_until(lambda: window.inline_notes.get("prog.py", []) == notes, 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py", []) == notes, 10)
 
             _released(window, app, gate, log)
 
-            assert window.inline_notes.get("prog.py", []) == notes
+            assert window._debug.inline_notes.get("prog.py", []) == notes
             assert failures == []
     finally:
         window.close()
@@ -1162,15 +1162,15 @@ def test_a_console_evaluate_refreshes_the_hover_the_inline_values_and_the_watche
             _paused_prog(window, app)
             window.core.commands.run("debug.add_watch", expression="x")
             app.wait_until(lambda: _watch_labels(window) == ["x = 1"], 10)
-            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
             at = Y_LINE.rindex("x")
             app.wait_until(lambda: _hovered(app, window, "prog.py", 2, at), 10)
 
-            window._debug_console_submit("x = 10")
+            window._debug._console_submit("x = 10")
 
             app.wait_until(lambda: _watch_labels(window) == ["x = 10"], 10)
             app.wait_until(
-                lambda: window.inline_notes.get("prog.py") == [(1, "x = 10"), (2, "point = Point, x = 10")], 10
+                lambda: window._debug.inline_notes.get("prog.py") == [(1, "x = 10"), (2, "point = Point, x = 10")], 10
             )
             app.wait_until(lambda: (_hovered(app, window, "prog.py", 2, at) or "").startswith("`x = 10`"), 10)
     finally:
@@ -1183,11 +1183,11 @@ def test_starting_a_step_clears_the_inline_values(prog_project, monkeypatch):
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
 
-            window._debug_chosen("Step Over")
+            window._debug.chosen("Step Over")
 
-            app.wait_until(lambda: not window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: not window._debug.inline_notes.get("prog.py"), 10)
             assert window.core.debugger.state.status == "running"
     finally:
         window.close()
@@ -1198,13 +1198,13 @@ def test_the_end_of_the_session_clears_the_inline_values(prog_project):
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
 
             window._run_chosen("Stop")
 
             app.wait_until(lambda: window.core.debugger.state.status == "ended", 10)
             # The window clears its notes on its own thread, a moment after the debugger ends.
-            app.wait_until(lambda: not window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: not window._debug.inline_notes.get("prog.py"), 10)
     finally:
         window.close()
 
@@ -1243,12 +1243,12 @@ def test_down_after_up_brings_back_the_line_being_typed(prog_project):
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            window._debug_console_submit("x")
+            window._debug._console_submit("x")
             window.debug_console_input.value = "dra"
 
-            window._debug_console_key("Up")
+            window._debug._console_key("Up")
             assert window.debug_console_input.value == "x"
-            window._debug_console_key("Down")
+            window._debug._console_key("Down")
 
             assert window.debug_console_input.value == "dra"
     finally:
@@ -1262,9 +1262,9 @@ def test_a_state_published_again_for_a_frame_without_a_source_does_not_redo_the_
     window = _debugging_prog(prog_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             app.wait_until(lambda: window.core.debugger.state.status == "paused", 10)
-            app.wait_until(lambda: window._shown_frame is not None, 10)
+            app.wait_until(lambda: window._debug._shown_frame is not None, 10)
             # The frame is set before its values refresh: a watch added in between would be
             # evaluated by that refresh and again by its own.
             _on_logic_thread(app, window, lambda: None)
@@ -1391,7 +1391,7 @@ def test_the_breakpoint_commands_ask_for_a_text_and_set_it_on_the_caret_line(pro
             app.wait_until(lambda: window.breakpoint_popup.open, 5)
             assert window.breakpoint_title.value == title
             assert window.breakpoint_text.value == ""
-            window._post(lambda: window._breakpoint_submitted("some text"))
+            window._post(lambda: window._debug._breakpoint_submitted("some text"))
 
             app.wait_until(lambda: window.core.breakpoints.get("a.py", 1) is not None, 5)
             assert getattr(window.core.breakpoints.get("a.py", 1), field) == "some text"
@@ -1410,7 +1410,7 @@ def test_the_prompt_starts_with_what_the_breakpoint_holds_and_an_empty_answer_cl
             window.core.commands.run("window.edit_breakpoint")
             app.wait_until(lambda: window.breakpoint_popup.open, 5)
             assert window.breakpoint_text.value == "two == 2"
-            window._post(lambda: window._breakpoint_submitted("  "))
+            window._post(lambda: window._debug._breakpoint_submitted("  "))
 
             app.wait_until(lambda: window.core.breakpoints.get("a.py", 1).condition == "", 5)
     finally:
@@ -1429,7 +1429,7 @@ def test_the_menu_toggles_a_breakpoint_on_or_off(project):
             window.core.breakpoints.toggle("a.py", 1)
             _caret_at(window, app, 1)
 
-            window._debug_chosen("Toggle Breakpoint Enabled")
+            window._debug.chosen("Toggle Breakpoint Enabled")
 
             app.wait_until(lambda: _mark_kinds(window) == [(1, "breakpoint-disabled")], 5)
     finally:
@@ -1454,7 +1454,7 @@ def test_a_breakpoint_the_adapter_moved_moves_its_dot(long_project, monkeypatch)
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             app.wait_until(lambda: _mark_kinds(window, "long.py") == [(3, "breakpoint")], 5)
@@ -1467,7 +1467,7 @@ def test_an_unverified_breakpoint_shows_disabled_with_the_message_in_the_hover(l
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             app.wait_until(lambda: _mark_kinds(window, "long.py") == [(1, "breakpoint-disabled")], 5)
@@ -1481,7 +1481,7 @@ def test_a_breakpoint_event_turns_a_pending_dot_into_a_plain_one(long_project, m
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             app.wait_until(lambda: _mark_kinds(window, "long.py") == [(1, "breakpoint")], 5)
@@ -1494,7 +1494,7 @@ def test_a_condition_set_while_debugging_reaches_the_adapter(long_project, monke
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             window.core.commands.run("debug.edit_breakpoint", path="long.py", line=1, condition="x1 == 1")
@@ -1511,7 +1511,7 @@ def test_the_log_point_output_shows_in_the_run_panel(long_project, monkeypatch):
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             app.wait_until(lambda: "x1 is 1" in window.run_lines.text.splitlines(), 5)
@@ -1551,7 +1551,7 @@ def test_the_call_stack_of_a_program_with_one_thread_is_one_open_row_and_its_fra
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             assert _stack(window) == ["v MainThread", "    main  long.py:2", "    <module>  long.py:99"]
@@ -1565,7 +1565,7 @@ def test_the_stopped_thread_is_open_and_selected_and_the_other_is_collapsed(long
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             assert _stack(window) == ["v MainThread", "    main  long.py:2", "    <module>  long.py:99", "> Worker"]
@@ -1580,7 +1580,7 @@ def test_picking_another_thread_reads_its_frames_and_selects_it(long_project, mo
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             _pick(window, 3)
@@ -1588,7 +1588,7 @@ def test_picking_another_thread_reads_its_frames_and_selects_it(long_project, mo
             app.wait_until(lambda: len(_stack(window)) == 6, 10)
             assert _stack(window)[3:] == ["v Worker", "    work  long.py:7", "    run  long.py:30"]
             app.wait_until(lambda: window.core.debugger.thread_id == 2, 5)
-            app.wait_until(lambda: window._shown_frame is not None and window._shown_frame.id == 2000, 5)
+            app.wait_until(lambda: window._debug._shown_frame is not None and window._debug._shown_frame.id == 2000, 5)
             assert window._documents["long.py"].paused_line() == 6
     finally:
         window.close()
@@ -1599,13 +1599,13 @@ def test_picking_a_thread_opens_it_at_once_with_no_posted_call(long_project, mon
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             worker = _flat(window)[3][0]
             posted_by_others = []
             window._post = lambda call: posted_by_others.append(call)  # other threads may post meanwhile
 
-            window._show_row(window.debug_stack_source.row(worker))
+            window._debug._show_row(window.debug_stack_source.row(worker))
 
             assert window.debug_stack.is_expanded(worker)
     finally:
@@ -1619,7 +1619,7 @@ def test_picking_a_frame_of_another_thread_selects_that_thread_and_stepping_acts
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             _pick(window, 3)
             app.wait_until(lambda: len(_stack(window)) == 6, 10)
@@ -1628,7 +1628,7 @@ def test_picking_a_frame_of_another_thread_selects_that_thread_and_stepping_acts
             _pick(window, 5)
             app.wait_until(lambda: window.core.debugger.thread_id == 2, 5)
 
-            window._debug_chosen("Step Over")
+            window._debug.chosen("Step Over")
 
             app.wait_until(lambda: any(r["command"] == "next" for r in log()), 10)
             assert [r["arguments"] for r in log() if r["command"] == "next"] == [{"threadId": 2}]
@@ -1642,7 +1642,7 @@ def test_a_thread_that_runs_on_is_not_read_when_picked(long_project, monkeypatch
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             assert _stack(window)[3] == "> Worker (running)"
 
@@ -1660,14 +1660,14 @@ def test_a_step_leaves_the_other_threads_collapsed_again(long_project, monkeypat
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             _pick(window, 3)
             app.wait_until(lambda: len(_stack(window)) == 6, 10)
 
-            window._debug_chosen("Step Over")
+            window._debug.chosen("Step Over")
 
-            app.wait_until(lambda: window.core.debugger.state.stop == 2 and window._shown_frame is not None, 10)
+            app.wait_until(lambda: window.core.debugger.state.stop == 2 and window._debug._shown_frame is not None, 10)
             assert _stack(window)[-1] == "> Worker"
             assert _picked(window) == 1
     finally:
@@ -1694,13 +1694,13 @@ def test_stepping_after_picking_a_thread_that_runs_acts_on_the_stopped_one(long_
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             _pick(window, 3)
             _on_logic_thread(app, window, lambda: None)
 
             assert window.core.debugger.thread_id != 2
-            window._debug_chosen("Step Over")
+            window._debug.chosen("Step Over")
 
             app.wait_until(lambda: any(r["command"] == "next" for r in log()), 10)
             assert [r["arguments"] for r in log() if r["command"] == "next"] == [{"threadId": 1}]
@@ -1724,7 +1724,7 @@ def test_the_debug_panel_lists_the_adapters_exception_filters_and_ticking_one_se
         with prism.headless(window, timeout=20) as app:
             assert _filters_of(window) == []
 
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             app.wait_until(lambda: _filters_of(window) == [("Raised Exceptions", False), ("Uncaught Exceptions", True)], 5)
@@ -1742,7 +1742,7 @@ def test_an_adapter_without_filters_leaves_the_section_out(long_project):
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
             assert window.debug_exceptions_source.root_count() == 0
@@ -1756,7 +1756,7 @@ def test_the_section_shows_while_the_adapter_offers_filters_and_goes_with_the_se
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             app.wait_until(lambda: window.has_exception_filters.value, 5)
 
@@ -1774,12 +1774,12 @@ def test_the_exception_note_is_not_put_on_a_line_of_another_file(long_project):
     try:
         frame = Frame(1000, "main", "elsewhere.py", 3)
         window.core.debugger.state = DebugState("paused", "", (frame,), 1, exception="E: x")
-        window._shown_frame, window._paused_path = frame, "long.py"
+        window._debug._shown_frame, window._debug._paused_path = frame, "long.py"
 
-        assert window._with_exception([]) == []
+        assert window._debug._with_exception([]) == []
 
-        window._paused_path = "elsewhere.py"
-        assert window._with_exception([]) == [(3, "E: x", "error")]
+        window._debug._paused_path = "elsewhere.py"
+        assert window._debug._with_exception([]) == [(3, "E: x", "error")]
     finally:
         window.close()
 
@@ -1788,7 +1788,7 @@ def test_a_failed_read_of_the_values_is_asked_again_at_the_next_state_of_the_sam
     from concurrent.futures import Future
 
     window = _debugging_prog(prog_project)
-    real, asked = app_module.read_locals, []
+    real, asked = debug_window.read_locals, []
 
     def flaky(debugger, frame_id):
         asked.append(frame_id)
@@ -1798,16 +1798,16 @@ def test_a_failed_read_of_the_values_is_asked_again_at_the_next_state_of_the_sam
         failed.set_exception(RuntimeError("no"))
         return failed
 
-    monkeypatch.setattr(app_module, "read_locals", flaky)
+    monkeypatch.setattr(debug_window, "read_locals", flaky)
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
             app.wait_until(lambda: len(asked) == 1, 5)
-            app.wait_until(lambda: window._inline_frame is None, 5)
+            app.wait_until(lambda: window._debug._inline_frame is None, 5)
 
             window.core.debugger.publish(window.core.debugger.state)
 
-            app.wait_until(lambda: window.inline_notes.get("prog.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
     finally:
         window.close()
 
@@ -1821,16 +1821,16 @@ def test_an_exception_stop_shows_the_exception_in_the_status_and_on_the_paused_l
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
-            app.wait_until(lambda: window.inline_notes.get("long.py"), 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("long.py"), 10)
             assert window.status.value == "Paused at long.py:2 (exception): ValueError: boom"
-            assert (1, "ValueError: boom", "error") in window.inline_notes["long.py"]
+            assert (1, "ValueError: boom", "error") in window._debug.inline_notes["long.py"]
 
-            window._debug_chosen("Continue")
+            window._debug.chosen("Continue")
 
-            app.wait_until(lambda: not window.inline_notes.get("long.py"), 10)
+            app.wait_until(lambda: not window._debug.inline_notes.get("long.py"), 10)
     finally:
         window.close()
 
@@ -1846,12 +1846,12 @@ def test_the_menu_runs_to_the_caret_line(long_project, monkeypatch):
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
             window._documents["long.py"].set_caret(7, 0)
             app.wait_until(lambda: window._documents["long.py"].caret == (7, 0), 5)
 
-            window._debug_chosen("Run to Cursor")
+            window._debug.chosen("Run to Cursor")
 
             app.wait_until(lambda: window.status.value.startswith("Paused at long.py:8"), 10)
     finally:
@@ -1862,10 +1862,10 @@ def test_the_menu_restarts_the_debugged_program(long_project, log):
     window = _debugging(long_project)
     try:
         with prism.headless(window, timeout=20) as app:
-            window._debug_file()
+            window._debug.debug_file()
             _paused(window, app)
 
-            window._debug_chosen("Restart")
+            window._debug.chosen("Restart")
 
             app.wait_until(lambda: [r["command"] for r in log()].count("initialize") == 2, 10)
             app.wait_until(lambda: window.core.debugger.state.status == "paused", 10)
