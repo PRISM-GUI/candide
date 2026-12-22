@@ -4,7 +4,6 @@ import concurrent.futures
 import functools
 import json
 import logging
-import os
 import pathlib
 import queue
 import re
@@ -27,8 +26,7 @@ from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, names_a_project_file
 from candide.ui import breakpoint_marks, menus
 from candide.ui.clipboard import copy_text
-from candide.ui.console import History, code_lines, output_lines
-from candide.ui.console_log import ConsoleLog
+from candide.ui.console_window import ConsoleSide
 from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
 from candide.ui.editor_lsp import (
     EditorLsp,
@@ -65,11 +63,8 @@ from candide.ui.tests_view import TestsTree
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.diagrams import diagram_key
-from candide.plugins.meson import WRAPS_CHANNEL
 from candide.plugins import coverage_model
-from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
-from candide.plugins.pytest_tests import FIND_CHANNEL, has_tests
-from candide.plugins.run import RUN_CHANNEL
+from candide.plugins.pytest_tests import has_tests
 from candide.ui.meson_panel import Items, OptionsTable
 from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
@@ -149,7 +144,6 @@ _DEBUG_COMMANDS = (
 )
 
 
-_RUN_CHANNELS = (RUN_CHANNEL, TESTS_CHANNEL)  # shown in the Run panel
 _TEST_ITEMS = {
     "Run All Tests": TestsSide.run,
     "Run Failed Tests": TestsSide.run_failed,
@@ -329,18 +323,10 @@ class _Window(prism.Model):
         core.on_ui_thread = lambda: threading.get_ident() == self._logic_thread
         self._register_commands()
         core.current_line = self._caret_line
-        self._kernel = None
-        self._history = History()
-        # Its own worker: a slow cell must not hold up the palette's commands.
-        self._console_runner = concurrent.futures.ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="candide-console"
-        )
         self._unsubscribers = []
         core.panels.add("files", "Files", self._build_files, area="left")
         core.panels.add("problems", "Problems", self._build_problems, area="bottom")
-        core.panels.add("console", "Console", self._build_console, area="bottom")
-        core.panels.add("build", "Build", self._build_build_panel, area="bottom")
-        core.panels.add("run", "Run", self._build_run_panel, area="bottom")
+        self._consoles = ConsoleSide(self)
         self._debug = DebugSide(self)
         self._trends = TrendsSide(self)
         self._symbols: SymbolGraphPanel | None = None
@@ -365,11 +351,6 @@ class _Window(prism.Model):
         self._settings = SettingsSide(self)
         self._unsubscribers.append(core.settings.observe(self._settings_changed))
         self.core.commands.command("project.new", mutating=True)(self._new_project.command)
-        self._build_log = self._console_log_for(self.build_lines, self._build_bases)
-        self._wraps_log = self._console_log_for(self.wraps_lines, self._build_bases)
-        self._run_cwd: pathlib.Path | None = None
-        self._run_log = self._console_log_for(self.run_lines, self._run_bases)
-        self._console_log = self._console_log_for(self.console_lines, self._kernel_bases)
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
         # What F2 renames: where the caret was, and the word there.
@@ -385,7 +366,7 @@ class _Window(prism.Model):
         )
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
         self._unsubscribers.append(core.observe_status(self._server_status))
-        self._unsubscribers.append(core.output.observe(self._output_arrived))
+        self._unsubscribers.append(core.output.observe(self._consoles.output_arrived))
         self._unsubscribers.append(
             core.workspace.observe_build(lambda _folder: self._meson.refresh())
         )
@@ -404,10 +385,7 @@ class _Window(prism.Model):
         self.run_menu.on_choice(self._run_chosen)
         self.keys_menu.on_choice(lambda name: self._command_action(name)())
         self.review_menu.on_choice(lambda label: self.core.commands.run(_REVIEW_COMMANDS[label]))
-        for document in (self.build_lines, self.wraps_lines, self.run_lines, self.console_lines, self.debug_console_lines):
-            document.set_link_click(self._open_link)
         self.files.observe_activate(self._activated)
-        self.console_input.on_submit(self._console_submit)
         self.rename_name.on_submit(self._rename)
         self._name_kind: str | None = None
         self._name_folder: tuple[str, ...] = ()
@@ -418,19 +396,11 @@ class _Window(prism.Model):
         self.editor_menu.on_open(self._editor_menu_items)
         self.editor_menu.on_choice(self._editor_menu_choice)
         self.problems_menu.on_choice(self._problems_menu_choice)
-        for menu, document, log in (
-            (self.build_output_menu, self.build_lines, self._build_log),
-            (self.run_output_menu, self.run_lines, self._run_log),
-            (self.console_menu, self.console_lines, self._console_log),
-            (self.debug_console_menu, self.debug_console_lines, self._debug.console_log),
-        ):
-            menu.on_choice(functools.partial(self._output_menu_choice, document, log))
         self.file_name.on_submit(self._file_name_submitted)
         self.delete_yes.observe(lambda _clicks: self._delete_confirmed())
         self.delete_no.observe(
             lambda _clicks: setattr(self.delete_confirm, "open", False)
         )
-        self.console_input.on_key(self._console_key)
         self._refresh_status()
         self._git.start()
         self._agents.start()
@@ -963,7 +933,7 @@ class _Window(prism.Model):
             # not waited for: a pip run can take minutes, and closing must not wait for it
             self._installer.shutdown(wait=False, cancel_futures=True)
             self._quick.close()
-            self._close_console()
+            self._consoles.close()
             self._trends.stop()
             if self._tests is not None:
                 self._tests.close()
@@ -973,22 +943,6 @@ class _Window(prism.Model):
             self._agents.stop()
             self._new_project.stop()
             self.core.close()
-
-    def _build_build_panel(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.log_view(self.build_lines),
-                vb.context_menu(self.build_output_menu),
-            )
-        )
-
-    def _build_run_panel(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.log_view(self.run_lines),
-                vb.context_menu(self.run_output_menu),
-            )
-        )
 
     def _setup_symbol_graph(self) -> None:
         plugin = self.core.symbol_graph
@@ -1456,14 +1410,6 @@ class _Window(prism.Model):
         elif label == "Copy all":
             copy_text(self.problems_source.text())
 
-    def _output_menu_choice(self, document, log: ConsoleLog, label: str) -> None:
-        if label == "Copy":
-            copy_text(selected_text(document.text, document.selection))
-        elif label == "Copy all":
-            copy_text(document.text)
-        elif label == "Clear":
-            log.clear()
-
     def _ask_name(self, kind: str, folder: tuple[str, ...], current: str = "") -> None:
         self._name_kind = kind
         self._name_folder = folder
@@ -1542,45 +1488,12 @@ class _Window(prism.Model):
         """Closes the window to open the folder again: agents, plugins and GitHub start with the
         folder. False, and nothing happens, when that would lose edits or end a program."""
         debugging = self.core.debugger.state.status not in ("idle", "ended")
-        busy = self._modified or self.core.output.running or debugging or self._kernel is not None
+        busy = self._modified or self.core.output.running or debugging or self._consoles.kernel_started
         if busy or not self.may_reopen:
             return False
         self.reopening = True
         prism.quit()
         return True
-
-    def _output_arrived(self, event) -> None:
-        if event.channel == FIND_CHANNEL:
-            return
-        if event.channel in _RUN_CHANNELS and event.kind == "start":
-            self._run_cwd = event.cwd
-        self._log_of_channel(event.channel).apply(event)
-        if event.kind != "lines" and event.channel != WRAPS_CHANNEL:
-            self._post(lambda: self._reveal_output(event))
-
-    def _log_of_channel(self, channel: str) -> ConsoleLog:
-        return {RUN_CHANNEL: self._run_log, TESTS_CHANNEL: self._run_log, WRAPS_CHANNEL: self._wraps_log}.get(channel, self._build_log)
-
-    def _reveal_output(self, event) -> None:
-        if event.kind == "start":
-            self._reveal_panel("run" if event.channel in _RUN_CHANNELS else "build")
-        elif event.kind == "finish" and event.channel not in _RUN_CHANNELS:
-            self._meson.refresh()  # a compile may have reconfigured; a test run has results
-
-    def _console_log_for(self, document, bases) -> ConsoleLog:
-        return ConsoleLog(document, bases, self.core.workspace.root)
-
-    def _build_bases(self) -> list[pathlib.Path]:
-        folder = self.core.workspace.active_build
-        root = self.core.workspace.root
-        return [root] if folder is None else [folder.path, root]
-
-    def _run_bases(self) -> list[pathlib.Path]:
-        root = self.core.workspace.root
-        return [root] if self._run_cwd is None else [self._run_cwd, root]
-
-    def _kernel_bases(self) -> list[pathlib.Path]:
-        return [pathlib.Path(os.getcwd()), self.core.workspace.root]
 
     def _open_link(self, target: str) -> None:
         place = _PLACE.match(target)
@@ -1597,13 +1510,6 @@ class _Window(prism.Model):
         if document is not None:
             text = self.core.documents.get(path).text
             document.set_caret(int(line), utf16_to_byte(line_of(text, int(line)), int(column)))
-
-    def _close_console(self) -> None:
-        if self._kernel is not None:
-            self._kernel.interrupt()  # a cell still running stops before the kernel does
-        self._console_runner.shutdown(wait=True, cancel_futures=True)
-        if self._kernel is not None:
-            self._kernel.stop()
 
     def _build_files(self, vb):
         vb.vstack(
@@ -1683,50 +1589,6 @@ class _Window(prism.Model):
                 vb.context_menu(self.problems_menu),
             )
         )
-
-    def _build_console(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.log_view(self.console_lines),
-                vb.widget(self.console_input),
-                vb.context_menu(self.console_menu),
-            )
-        )
-
-    def _console_submit(self, code: str) -> None:
-        if not code.strip():
-            return
-        self._history.add(code)
-        self.console_input.value = ""
-        self._console_log.reset_colour()
-        self._console_log.write_rows(code_lines(code))
-        self._console_runner.submit(self._console_execute, code).add_done_callback(
-            lambda future: self._post(lambda: self._console_done(future))
-        )
-
-    def _console_execute(self, code: str):
-        if self._kernel is None:
-            from candide.kernel import Kernel  # IPython: loaded on the first line run
-
-            self._kernel = Kernel(self.core)
-            self._kernel.start()
-        return self._kernel.execute(code)
-
-    def _console_done(self, future) -> None:
-        try:
-            self._console_log.write_rows(output_lines(future.result()))
-        except Exception as error:
-            _LOGGER.exception("the console failed")
-            self._console_log.write([f"console error: {error}"], tone="error")
-
-    def _console_key(self, key: str) -> bool:
-        if key == "Up":
-            self.console_input.value = self._history.older(self.console_input.value)
-        elif key == "Down":
-            self.console_input.value = self._history.newer()
-        else:
-            return False
-        return True
 
     def _initial_layout(self) -> tuple[dict, dict]:
         """The saved arrangement and where the other panels went, else the default with none."""

@@ -1682,11 +1682,11 @@ def test_the_window_save_command_saves_from_any_thread(tmp_path):
 
 def _console_run(app, window, code):
     # The console is a tab behind Problems: these drive its handlers, as Enter would.
-    _ask_on_logic_thread(app, window, lambda: window._console_submit(code))
+    _ask_on_logic_thread(app, window, lambda: window._consoles.submit(code))
 
 
 def _console_key(app, window, key):
-    _ask_on_logic_thread(app, window, lambda: window._console_key(key))
+    _ask_on_logic_thread(app, window, lambda: window._consoles.key(key))
 
 
 def test_the_console_runs_a_line_and_shows_its_value_and_output(tmp_path):
@@ -2947,8 +2947,8 @@ def test_the_tab_menu_close_saved_keeps_a_modified_file_open(tmp_path, monkeypat
 def test_the_console_menu_clear_empties_the_console(tmp_path):
     window = build_window(open_workspace(tmp_path))
     try:
-        window._console_log.write(["1", "2"])
-        window._output_menu_choice(window.console_lines, window._console_log, "Clear")
+        window._consoles.kernel_log.write(["1", "2"])
+        window._consoles.menu_choice(window.console_lines, window._consoles.kernel_log, "Clear")
         assert window.console_lines.text == ""
     finally:
         window.close()
@@ -3341,11 +3341,11 @@ def test_a_double_click_on_a_folder_opens_it_and_no_tab(tmp_path):
 
 def test_the_console_copy_all_gives_the_text_without_the_tones(tmp_path, monkeypatch):
     copied = []
-    monkeypatch.setattr("candide.app.copy_text", copied.append)
+    monkeypatch.setattr("candide.ui.console_window.copy_text", copied.append)
     window = build_window(open_workspace(tmp_path))
     try:
-        window._console_log.write_rows([(">>> 1 / 0", "muted"), ("ZeroDivisionError", "error")])
-        window._output_menu_choice(window.console_lines, window._console_log, "Copy all")
+        window._consoles.kernel_log.write_rows([(">>> 1 / 0", "muted"), ("ZeroDivisionError", "error")])
+        window._consoles.menu_choice(window.console_lines, window._consoles.kernel_log, "Copy all")
         assert copied == [">>> 1 / 0\nZeroDivisionError"]
     finally:
         window.close()
@@ -3415,7 +3415,7 @@ def _show_build_panel(window) -> None:
 def test_clicking_a_link_in_the_build_panel_opens_the_file_at_the_line(tmp_path):
     window = _window_with_files(tmp_path, ["hello.c"])
     try:
-        window._build_log.write([GCC_LINE])
+        window._consoles.build_log.write([GCC_LINE])
         _show_build_panel(window)
         prism._click(window, "hello.c:1:3")
         assert window.current_path == "hello.c"
@@ -3444,7 +3444,7 @@ def test_a_colour_left_open_by_a_cell_does_not_colour_the_next_cell_echo(tmp_pat
     window = _window_with_files(tmp_path, ["a.py"])
     try:
         with prism.headless(window, timeout=30) as app:
-            window._console_log.write(["\x1b[31mred left open"])
+            window._consoles.kernel_log.write(["\x1b[31mred left open"])
             _console_run(app, window, "1")
             app.wait_until(lambda: len(window.console_lines.text.splitlines()) >= 3, 20)
             assert window.console_lines.text.splitlines()[1] == ">>> 1"
@@ -3495,7 +3495,7 @@ def test_output_is_decoded_off_the_ui_thread(tmp_path):
         def __getattr__(self, name):
             return getattr(self._inner, name)
 
-    window._build_log._document = Recorder(window._build_log._document)
+    window._consoles.build_log._document = Recorder(window._consoles.build_log._document)
     try:
         with prism.headless(window, timeout=10) as app:
             writer = threading.Thread(
@@ -3511,13 +3511,13 @@ def test_output_is_decoded_off_the_ui_thread(tmp_path):
 
 def test_copy_all_is_plain_text(tmp_path, monkeypatch):
     copied = []
-    monkeypatch.setattr("candide.app.copy_text", copied.append)
+    monkeypatch.setattr("candide.ui.console_window.copy_text", copied.append)
     window = _window_with_files(tmp_path, ["hello.c"])
     try:
         with prism.headless(window, timeout=10) as app:
             window.core.output.write(window.core.output.start("t"), [GCC_LINE])
             app.wait_until(lambda: "error" in window.build_lines.text, 5)
-            window._output_menu_choice(window.build_lines, window._build_log, "Copy all")
+            window._consoles.menu_choice(window.build_lines, window._consoles.build_log, "Copy all")
             assert copied == ["$ t\nhello.c:1:3: error: x"]
     finally:
         window.close()
@@ -3529,7 +3529,7 @@ def test_the_output_menu_clears_and_the_next_output_shows(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window.core.output.write(window.core.output.start("t"), ["a"])
             app.wait_until(lambda: window.build_lines.text == "$ t\na", 5)
-            window._output_menu_choice(window.build_lines, window._build_log, "Clear")
+            window._consoles.menu_choice(window.build_lines, window._consoles.build_log, "Clear")
             app.wait_until(lambda: window.build_lines.text == "", 5)
     finally:
         window.close()
@@ -3562,7 +3562,7 @@ def test_run_links_try_the_run_working_directory_before_the_root(tmp_path):
 def test_run_links_use_the_root_before_any_run(tmp_path):
     window = _window_with_files(tmp_path, ["x.py", "sub/x.py"])
     try:
-        assert window._run_bases() == [window.core.workspace.root]
+        assert window._consoles.run_bases() == [window.core.workspace.root]
     finally:
         window.close()
 
@@ -3572,9 +3572,9 @@ def test_only_start_and_finish_post_a_reveal(tmp_path):
     posted = []
     window._post = posted.append
     try:
-        window._output_arrived(OutputEvent(1, "lines", lines=("a",)))
+        window._consoles.output_arrived(OutputEvent(1, "lines", lines=("a",)))
         assert posted == []
-        window._output_arrived(OutputEvent(1, "finish", summary="done"))
+        window._consoles.output_arrived(OutputEvent(1, "finish", summary="done"))
         assert len(posted) == 1
     finally:
         window.close()
@@ -3582,7 +3582,7 @@ def test_only_start_and_finish_post_a_reveal(tmp_path):
 
 def test_the_output_menu_copies_the_selection(tmp_path, monkeypatch):
     copied = []
-    monkeypatch.setattr("candide.app.copy_text", copied.append)
+    monkeypatch.setattr("candide.ui.console_window.copy_text", copied.append)
     window = _window_with_files(tmp_path, ["hello.c"])
     try:
         with prism.headless(window, timeout=10) as app:
@@ -3591,7 +3591,7 @@ def test_the_output_menu_copies_the_selection(tmp_path, monkeypatch):
             window.build_lines.set_caret(1, 0)
             window.build_lines.set_caret(1, 5, extend=True)
             app.wait_until(lambda: window.build_lines.selection == ((1, 0), (1, 5)), 5)
-            window._output_menu_choice(window.build_lines, window._build_log, "Copy")
+            window._consoles.menu_choice(window.build_lines, window._consoles.build_log, "Copy")
             assert copied == ["hello"]
     finally:
         window.close()

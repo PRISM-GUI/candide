@@ -32,7 +32,9 @@ class DebugSide:
     def __init__(self, window):
         self.w = window
         core, post = window.core, window._post
-        self.console_log = window._console_log_for(window.debug_console_lines, window._run_bases)
+        self.console_log = window._consoles.log_for(
+            window.debug_console_lines, window._consoles.run_bases, window.debug_console_menu
+        )
         self._history = History()
         self._marked = None  # the call stack tree node the user or the stop selected
         self._breakpoint_at: tuple[str, int, str] | None = None  # what the breakpoint prompt sets
