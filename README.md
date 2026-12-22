@@ -129,7 +129,7 @@ removed lines and the comments in place. Click "Comment" above a change, or put 
 press "Comment on this line…". Your comments stay on this computer until "Submit…" sends them all at once, with
 a comment, an approval or a request for changes. Nothing is checked out: your own files do not move.
 
-**CI runs.** The panel's third list. A run opens with the log of its failed jobs, then its jobs and errors:
+**CI runs.** The panel's "CI" tab. A run opens with the log of its failed jobs, then its jobs and errors:
 click an error to go to its line. Those errors also show in the Problems panel, for files that have not changed
 since. "Rerun failed jobs" asks GitHub to run them again.
 

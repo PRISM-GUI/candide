@@ -10,6 +10,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.plugins.github import GitHub
+from candide.ui.github_window import KINDS
 from candide.plugins.github_model import (
     Comment, Issue, PrTarget, PullRequest, Release, ReleaseFile, Run, Thread,
 )
@@ -130,7 +131,7 @@ def test_the_panel_lists_issues_then_pull_requests_and_mine_only(window):
         window.gh_mine.value = True
         app.wait_until(lambda: _rows(window) == ["#8 Mine — me"], 5)
         window.gh_mine.value = False
-        window.gh_kind.value = "Pull requests"
+        window.gh_kind.value = KINDS.index("Pull requests")
         app.wait_until(lambda: _rows(window) == ["#9 Fix — bob ✓"], 5)
 
 
@@ -232,7 +233,7 @@ def test_the_agent_prompt_completes_an_issue_number(window):
 
 def test_a_release_shows_its_notes_files_and_ci_runs(window):
     with prism.headless(window, timeout=20) as app:
-        window.gh_kind.value = "Releases"
+        window.gh_kind.value = KINDS.index("Releases")
         app.wait_until(lambda: _rows(window) == ["v1  First — 2026-12-22"], 10)
         _on_logic_thread(window, app, lambda: window.gh_rows_source.activate(0))
         document = window._github.releases._tabs["release:v1"].document
@@ -252,7 +253,7 @@ def test_a_list_github_refuses_leaves_the_others(folder, github, monkeypatch):
     window = build_window(open_workspace(folder))
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: "disabled issues" in window.gh_note.value, 10)
-        window.gh_kind.value = "Pull requests"
+        window.gh_kind.value = KINDS.index("Pull requests")
         app.wait_until(lambda: _rows(window) == ["#9 Fix — bob ✓"] and not window.gh_note_show.value, 5)
         assert window._github.titles() == {9: "Fix"}
     window.close()

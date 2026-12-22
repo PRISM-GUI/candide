@@ -197,6 +197,7 @@ def test_the_layout_is_saved_and_restored(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     window.layout.value = prism.dock_split(prism.dock_group("files"))
+    window.layout.closed = [name for name, _title, _build in core.panels.entries() if name != "files"]
     saved = window.layout.value
     window.close()
 
@@ -358,13 +359,58 @@ def _side_bar(name, side, mates=(), beside=""):
     }
 
 
-def _every_panel_on_a_side_bar():
+def _every_panel_on_a_side_bar(window):
     return [
         _side_bar("files", "left"),
         _side_bar("problems", "bottom", ["console", "build"]),
-        _side_bar("console", "bottom", ["build"]),
-        _side_bar("build", "bottom"),
+        *(
+            _side_bar(name, "bottom")
+            for name, _title, _build in window.core.panels.entries()
+            if name not in ("files", "problems")
+        ),
     ]
+
+
+def _group_of(layout, name):
+    if name in layout["panels"]:
+        return layout["panels"]
+    return next((group for part in layout["parts"] if (group := _group_of(part, name))), [])
+
+
+def test_a_tool_panel_an_older_candide_left_among_the_files_goes_to_its_side(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    build_window(open_workspace(tmp_path)).close()
+    saved = tmp_path / ".candide" / "layout.json"
+    payload = json.loads(saved.read_text(encoding="utf-8"))
+    del payload["tools_apart"]
+    payload["layout"] = prism.dock_group("start", "problems", "symbol_graph", active=1)
+    payload["auto_hidden"] = [_side_bar("files", "left"), _side_bar("console", "bottom")]
+    saved.write_text(json.dumps(payload), encoding="utf-8")
+    restored = build_window(open_workspace(tmp_path))
+    try:
+        folded = {entry["name"]: entry["side"] for entry in restored.layout.auto_hidden}
+        assert folded["problems"] == folded["symbol_graph"] == "bottom"
+        assert _group_of(restored.layout.value, "start") == ["start"]
+    finally:
+        restored.close()
+
+
+def test_a_closed_panel_opens_again_by_its_area_not_among_the_files(tmp_path):
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            others = [name for name, _title, _build in window.core.panels.entries() if name != "problems"]
+            window.layout.value = prism.dock_group("start")
+            window.layout.closed = [*others, "problems"]
+            window._post(lambda: window._reveal_panel("problems"))
+            app.wait_until(lambda: "problems" not in window.layout.closed, 5)
+            app.wait_until(lambda: _group_of(window.layout.value, "problems") == ["problems"], 5)
+            assert window.layout.value["vertical"]
+    finally:
+        window.close()
 
 
 def _reopened(tmp_path, change=None):
@@ -380,17 +426,17 @@ def test_a_layout_with_every_panel_on_a_side_bar_comes_back(tmp_path):
 
     def hide_everything(window):
         window.layout.value = prism.dock_group("start")
-        window.layout.auto_hidden = _every_panel_on_a_side_bar()
+        window.layout.auto_hidden = _every_panel_on_a_side_bar(window)
 
     restored = _reopened(tmp_path, hide_everything)
     try:
-        assert restored.layout.auto_hidden == _every_panel_on_a_side_bar()
+        assert restored.layout.auto_hidden == _every_panel_on_a_side_bar(restored)
         assert restored.layout.value == prism.dock_group("start")
     finally:
         restored.close()
     again = build_window(open_workspace(tmp_path))
     try:
-        assert again.layout.auto_hidden == _every_panel_on_a_side_bar()
+        assert again.layout.auto_hidden == _every_panel_on_a_side_bar(again)
         assert again.layout.value == prism.dock_group("start")
     finally:
         again.close()
@@ -411,8 +457,8 @@ def test_closed_floating_and_auto_open_panels_are_saved_and_restored(tmp_path):
         assert restored.layout.closed == ["console"]
         assert restored.layout.floating == ["build"]
         assert restored.layout.auto_open == "files"
-        docked = restored.layout.value["panels"]
-        assert docked[:2] == ["start", "problems"]
+        docked = _group_of(restored.layout.value, "problems")
+        assert docked[:2] == ["start", "problems"]  # put together by the user, so kept so
         assert "terminal" in docked  # one the saved layout does not name: beside its area's others
         assert not {"console", "build", "files"} & set(docked)
     finally:
@@ -523,7 +569,8 @@ def test_a_saved_layout_of_this_version_is_restored(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        assert window.layout.value == saved
+        assert _group_of(window.layout.value, "files") == ["files"]
+        assert window.layout.value != core.panels.default_layout(documents="start")
     finally:
         window.close()
 
@@ -946,7 +993,7 @@ def test_a_layout_naming_none_of_the_panels_is_kept_and_the_dock_fits_it(tmp_pat
     )
     window = build_window(open_workspace(tmp_path))
     try:
-        assert window.layout.value == layout
+        assert _group_of(window.layout.value, "ghost") == ["ghost"]
     finally:
         window.close()
 

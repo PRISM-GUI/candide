@@ -60,7 +60,7 @@ from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_ques
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
 from candide.ui.tests_panel import NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
-from candide.ui.terminal_window import TerminalSide
+from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.diagrams import diagram_key
@@ -1004,12 +1004,20 @@ class _Window(prism.Model):
         """Brings panel `name` to the front: reopens it if closed, opens it over the dock if it
         sits on a side bar, else shows its tab."""
         if name in self.layout.closed:
-            self.layout.closed = [n for n in self.layout.closed if n != name]
-            self._post(lambda: self._raise_panel(name))  # the dock places it on its next pass
+            self._reopen_panel(name)
         if any(entry["name"] == name for entry in self.layout.auto_hidden):
             self.layout.auto_open = name
             return
         self._raise_panel(name)
+
+    def _reopen_panel(self, name: str) -> None:
+        closed = [other for other in self.layout.closed if other != name]
+        layout, folded = self.core.panels.placed(
+            self.layout.value, self.layout.auto_hidden, {*closed, *self.layout.floating}
+        )
+        self.layout.closed = closed
+        self.layout.value = layout
+        self.layout.auto_hidden = folded
 
     def _show_trends(self) -> None:
         self._open_tool_tab(TRENDS_KEY)
@@ -1515,10 +1523,13 @@ class _Window(prism.Model):
                     and payload.get("version") == _LAYOUT_VERSION
                     and _valid_layout(payload.get("layout"))
                 ):
-                    places = _saved_places(payload)
-                    folded = {entry["name"] for entry in places["auto_hidden"]}
-                    elsewhere = folded | {*places["closed"], *places["floating"]}
-                    return self.core.panels.with_new(payload["layout"], elsewhere), places
+                    places, layout, panels = _saved_places(payload), payload["layout"], self.core.panels
+                    if not payload.get("tools_apart"):  # saved when a new panel could land among the files
+                        layout = panels.out_of_documents(layout)
+                    layout, folded = panels.placed(
+                        layout, places["auto_hidden"], {*places["closed"], *places["floating"]}
+                    )
+                    return layout, {**places, "auto_hidden": folded}
         return self.core.panels.default_layout(documents=_START), _saved_places({})
 
     def _reopen_saved_files(self) -> None:
@@ -1538,6 +1549,7 @@ class _Window(prism.Model):
             json.dumps(
                 {
                     "version": _LAYOUT_VERSION,
+                    "tools_apart": True,
                     "layout": self.layout.value,
                     "auto_hidden": self.layout.auto_hidden,
                     "closed": self.layout.closed,
@@ -2116,10 +2128,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pr_draft = prism.checkbox(False, "Draft")
         pr_create = prism.button("Create")
         pr_cancel = prism.button("Cancel", primary=False)
-        gh_kind = prism.radio(ISSUES, [ISSUES, PULLS, RUNS, RELEASES])
-        gh_mine = prism.checkbox(False, "Mine")
+        gh_kind = prism.tabs()
+        gh_mine = prism.checkbox(False, "Mine", tooltip="Only what you wrote or are assigned to")
         gh_refresh = prism.button("Refresh", primary=False)
-        gh_new = prism.button("New issue…", primary=False)
+        gh_new = prism.button("+", primary=False, tooltip="New issue…")
         gh_note = prism.label("")
         gh_note_show = prism.field(False)
         gh_rows_source = github
@@ -2241,9 +2253,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         qt_cancel = prism.button("Cancel", primary=False)
         tm_tabs = prism.list_field([])
         tm_current = prism.tabs()
-        tm_new = prism.button("New", tooltip="Open a shell in the project's folder")
-        tm_restart = prism.button("Restart", primary=False, tooltip="End this shell and start a fresh one")
-        tm_rename = prism.button("Rename\u2026", primary=False)
+        tm_new = prism.button("+", primary=False, tooltip="Open another shell in the project's folder")
+        tm_more = prism.menu(MORE, [RENAME, RESTART])
         tm_name_popup = prism.popup(modal=True, width=400)
         tm_name_title = prism.label("Name of this terminal")
         tm_name = prism.text_field("", placeholder="Name")

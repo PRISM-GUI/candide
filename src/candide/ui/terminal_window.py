@@ -20,6 +20,7 @@ from candide.plugins.run import python_env
 from candide.ui.console_links import file_url_target, find_links
 
 PANEL = "terminal"
+RENAME, RESTART = "Rename…", "Restart"
 NOT_HERE = "This build of PRISM has no terminal"
 _APP_KEYS = ("window.command_palette", "window.terminal", "window.new_terminal")
 _RESET = b"\x1bc"  # the escape code that empties a terminal and undoes every mode a program set
@@ -79,12 +80,11 @@ class TerminalSide:
         window.tm_name.on_submit(self.renamed)
         for button, act in (
             (window.tm_new, self.new),
-            (window.tm_restart, self.restart),
-            (window.tm_rename, self._ask_name),
             (window.tm_yes, lambda: self.answered(True)),
             (window.tm_no, lambda: self.answered(False)),
         ):
             button.observe(lambda _clicks, act=act: act())
+        window.tm_more.on_choice(lambda item: {RENAME: self._ask_name, RESTART: self.restart}[item]())
         window.core.panels.add(PANEL, "Terminal", self._build_panel, area="bottom")
 
     @property
@@ -179,10 +179,10 @@ class TerminalSide:
 
     def _build_panel(self, vb) -> None:
         w = self.w
-        vb.vstack(
+        vb.hstack(
             lambda: (
-                vb.hstack(w.tm_new, w.tm_restart, w.tm_rename),
                 vb.document_tabs(w.tm_tabs, w.tm_current, self._build_shell),
+                vb.vstack(w.tm_new, w.tm_more),
             )
         )
 

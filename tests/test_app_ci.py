@@ -4,6 +4,7 @@ import prism
 import pytest
 
 from candide.plugins.github import GitHub
+from candide.ui.github_window import KINDS
 from candide.plugins.github_model import Job, Run
 from test_app_agents import _git, _on_logic_thread
 from test_app_github import _rows, folder, github, window  # noqa: F401  (fixtures)
@@ -35,7 +36,7 @@ def _open(window, app, run):
 
 def test_a_failed_run_shows_its_log_and_its_errors_join_the_problems(ci, window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
-        window.gh_kind.value = "CI runs"
+        window.gh_kind.value = KINDS.index("CI runs")
         app.wait_until(lambda: _rows(window) == ["✗ tests — main  first"], 10)
         key, tab = _open(window, app, ci["run"])
         app.wait_until(lambda: "##[error]exit 1" in tab.document.text, 5)

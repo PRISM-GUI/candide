@@ -40,15 +40,36 @@ class Panels:
             (panel.name, panel.title, panel.build) for panel in self._panels.values()
         ]
 
-    def with_new(self, layout: dict, elsewhere: Collection[str]) -> dict:
-        """`layout` (saved, as nested dicts) with the panels it does not know, those a newer Candide
-        added, beside the others of their area. `elsewhere`: the closed, floating and folded away."""
+    def placed(
+        self, layout: dict, folded: list[dict], elsewhere: Collection[str]
+    ) -> tuple[dict, list[dict]]:
+        """`layout` (nested dicts) and `folded` (the side bars' panels) with those neither holds put
+        by the others of their area: docked, else folded away, else at that side of the window.
+        Left out, the dock would put them in its first group, often the open files'.
+        `elsewhere`: the closed and floating ones, left alone."""
         for panel in self._panels.values():
-            if panel.name in elsewhere or holds(layout, panel.name):
+            there = {*elsewhere, *(entry["name"] for entry in folded)}
+            if panel.name in there or panel.area == "center" or holds(layout, panel.name):
                 continue
             siblings = {other.name for other in self._panels.values() if other.area == panel.area}
-            layout = _beside(layout, siblings, panel.name)
-        return layout
+            mate = next((entry for entry in folded if entry["name"] in siblings), None)
+            if any(holds(layout, name) for name in siblings):
+                layout = _beside(layout, siblings, panel.name)
+            elif mate is not None:
+                folded = [*folded, {**mate, "name": panel.name, "mates": [], "beside": ""}]
+            else:
+                layout = _at_side(layout, panel.name, panel.area)
+        return layout, folded
+
+    def out_of_documents(self, layout: dict) -> dict:
+        """`layout` without the tool panels that share a group with open files."""
+        names = layout.get("panels", [])
+        tools = [name for name in names if name in self._panels and self._panels[name].area != "center"]
+        if tools and len(tools) < len(names):
+            kept = [name for name in names if name not in tools]
+            shown_one = names[min(layout.get("active", 0), len(names) - 1)]
+            return {**layout, "panels": kept, "active": kept.index(shown_one) if shown_one in kept else 0}
+        return {**layout, "parts": [self.out_of_documents(part) for part in layout.get("parts", [])]}
 
     def default_layout(self, documents: str | None = None):
         """Areas around the centre; `documents` names the panel standing in for the open
@@ -96,6 +117,19 @@ def _beside(layout: dict, siblings: Collection[str], name: str) -> dict:
         if (added := _beside(part, siblings, name)) != part:
             return {**layout, "parts": [*parts[:index], added, *parts[index + 1 :]]}
     return layout
+
+
+def _at_side(layout: dict, name: str, area: str) -> dict:
+    """With `name` in a group of its own along that whole side."""
+    import prism
+
+    group = prism.dock_group(name)
+    if area == "bottom":
+        return prism.dock_split(layout, group, vertical=True, sizes=[_TOP_SIZE, _BOTTOM_SIZE])
+    sizes = [_SIDE_SIZES["center"], _SIDE_SIZES[area]]
+    if area == "left":
+        return prism.dock_split(group, layout, sizes=sizes[::-1])
+    return prism.dock_split(layout, group, sizes=sizes)
 
 
 def shown(layout: dict, name: str) -> dict:

@@ -36,15 +36,47 @@ def _panels(**areas):
     return panels
 
 
+def _folded(name, side):
+    return {"name": name, "side": side, "size": 300.0, "mates": ["x"], "beside": "y"}
+
+
 def test_a_panel_a_saved_layout_does_not_know_joins_those_of_its_area():
-    panels = _panels(files="left", problems="bottom", build="bottom", terminal="bottom", tests="right")
+    panels = _panels(files="left", problems="bottom", build="bottom", terminal="bottom")
     saved = _split(_split(_group("files"), _group("a.py")), _group("build", "problems", active=1), vertical=True)
-    after = panels.with_new(saved, ())
+    after, folded = panels.placed(saved, [], ())
     assert after["parts"][1] == _group("build", "problems", "terminal", active=1)
-    assert after["parts"][0] == saved["parts"][0]  # none of the right area: the dock places it
+    assert after["parts"][0] == saved["parts"][0] and folded == []
+
+
+def test_it_is_folded_away_with_them_when_they_are():
+    panels = _panels(files="left", problems="bottom", terminal="bottom")
+    saved = _group("a.py")
+    away = [_folded("files", "left"), _folded("problems", "bottom")]
+    after, folded = panels.placed(saved, away, ())
+    assert after == saved
+    assert folded == [*away, {"name": "terminal", "side": "bottom", "size": 300.0, "mates": [], "beside": ""}]
+
+
+def test_with_none_of_its_area_around_it_gets_that_side_of_the_window():
+    panels = _panels(files="left", terminal="bottom", tests="right")
+    after, _ = panels.placed(_group("a.py"), [], ())
+    right = after
+    assert right["parts"][1]["panels"] == ["tests"] and not right["vertical"]
+    bottom = right["parts"][0]
+    assert bottom["parts"][1]["panels"] == ["terminal"] and bottom["vertical"]
+    assert [part["panels"] for part in bottom["parts"][0]["parts"]] == [["files"], ["a.py"]]
 
 
 def test_a_panel_the_user_closed_is_not_put_back():
     panels = _panels(problems="bottom", terminal="bottom")
     saved = _group("problems")
-    assert panels.with_new(saved, ["terminal"]) == saved
+    assert panels.placed(saved, [], ["terminal"]) == (saved, [])
+
+
+def test_tool_panels_leave_the_open_files_group():
+    panels = _panels(files="left", problems="bottom", terminal="bottom", tests="right")
+    saved = _split(_group("a.py", "tests", "b.py", "terminal", active=2), _group("problems"), vertical=True)
+    after = panels.out_of_documents(saved)
+    assert after["parts"] == [_group("a.py", "b.py", active=1), _group("problems")]
+    alone = _group("a.py", "terminal", active=1)
+    assert panels.out_of_documents(alone) == _group("a.py")

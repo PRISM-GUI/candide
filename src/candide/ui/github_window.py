@@ -22,7 +22,8 @@ from candide.ui.new_project import _field
 from candide.ui.pull_review_window import PullReviewSide
 from candide.ui.release_window import ReleaseSide
 
-ISSUES, PULLS, RUNS, RELEASES = "Issues", "Pull requests", "CI runs", "Releases"
+ISSUES, PULLS, RUNS, RELEASES = KINDS = ("Issues", "Pull requests", "CI runs", "Releases")
+_TABS = ("Issues", "PRs", "CI", "Releases")  # short: a side panel is narrow
 _KIND = {ISSUES: "issue", PULLS: "pr"}
 _PREFIX = "github:"
 _LABEL = {ISSUES: issue_label, PULLS: pr_label, RUNS: run_label, RELEASES: release_label}
@@ -106,16 +107,18 @@ class GitHubSide:
         self._worker.shutdown(wait=False, cancel_futures=True)
 
     def build_panel(self, vb) -> None:
+        vb.tabs(self.w.gh_kind, [(title, functools.partial(self._build_list, kind)) for title, kind in zip(_TABS, KINDS)])
+
+    def _build_list(self, kind: str, vb) -> None:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.widget(w.gh_kind),
                 vb.hstack(
                     lambda: (
-                        vb.widget(w.gh_mine),
+                        vb.widget(w.gh_mine) if kind in _KIND else None,
                         vb.spacer(),
                         vb.widget(w.gh_refresh),
-                        vb.widget(w.gh_new),
+                        vb.widget(w.gh_new) if kind == ISSUES else None,
                     )
                 ),
                 vb.visible_if(w.gh_note_show, lambda: vb.widget(w.gh_note)),
@@ -180,7 +183,7 @@ class GitHubSide:
         self.w.gh_note_show.value = bool(text)
 
     def _show(self) -> None:
-        kind = self.w.gh_kind.value
+        kind = KINDS[self.w.gh_kind.value]
         self._note(self._problems.get(kind, ""))
         mine_only = self.w.gh_mine.value and kind in _KIND
         entries = [e for e in self._entries[kind] if not mine_only or is_mine(e, self._login)]
