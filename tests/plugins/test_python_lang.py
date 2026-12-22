@@ -248,3 +248,22 @@ def test_empty_diagnostics_clear_the_files_facts(core, tmp_path):
     plugin._publish_diagnostics("a.py", 1, [])
 
     assert core.facts.of("a.py", "diagnostic") == []
+
+
+def test_a_trusted_projects_own_python_is_the_checkers(tmp_path):
+    from candide.core.core import open_workspace
+    from candide.core.trust import Trust
+    from candide.core.workspace import project_python
+
+    python = tmp_path / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    (tmp_path / ".venv" / "pyvenv.cfg").write_text("")
+    core = open_workspace(tmp_path)
+    server = next(s for s in core.languages.for_path("a.py").servers if s.name == "basedpyright")
+    assert "pythonPath" not in _settings(core, None, server).get("python", {})
+    Trust().trust(tmp_path)
+    settings = _settings(core, None, server)
+    assert settings["python"]["pythonPath"] == str(project_python(core.workspace.root))
+    assert settings["basedpyright"]["analysis"]["typeCheckingMode"] == "standard"
+    core.close()

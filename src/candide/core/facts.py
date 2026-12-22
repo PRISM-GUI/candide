@@ -182,6 +182,11 @@ class Facts:
             rows = self._connection.execute(sql, parameters).fetchall()
         return [_fact(row) for row in rows]
 
+    def all(self, kind: str) -> list[Fact]:
+        with self._lock:
+            sql = f"select {', '.join(_COLUMNS)} from facts where kind = ?"
+            return [_fact(row) for row in self._connection.execute(sql, [kind]).fetchall()]
+
     def query(self, sql: str, parameters: dict | None = None) -> list[dict]:
         with self._lock:
             cursor = self._connection.execute(_checked(sql), parameters)

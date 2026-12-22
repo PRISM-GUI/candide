@@ -8,6 +8,8 @@ run = ["{python}", "-u", "{path}"]
 name = "basedpyright"
 command = ["basedpyright-langserver", "--stdio"]
 install = "basedpyright"
+# Its own default reports every missing annotation as an error; a project's own settings still win.
+settings = { basedpyright = { analysis = { typeCheckingMode = "standard" } } }
 
 [[servers]]
 name = "ty"

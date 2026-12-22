@@ -1,9 +1,156 @@
-def problems_text(rows) -> str:
-    """One line per diagnostic: ``line:col severity message``."""
-    lines = []
-    for row in rows:
-        line = row.get("line", row.get("start_line", 0))
-        col = row.get("col", row.get("start_char", 0))
-        severity = row.get("severity") or (row.get("data") or {}).get("severity", "")
-        lines.append(f"{line}:{col} {severity} {row.get('message', '')}".rstrip())
-    return "\n".join(lines)
+"""The Problems panel: every problem known in the project, by file, the open file first. Lines and
+columns are shown from 1, as the editor numbers them."""
+
+from __future__ import annotations
+
+import pathlib
+from collections import Counter
+from collections.abc import Callable
+
+from candide.core.facts import Fact
+
+# Nerd Font glyphs, like the file icons.
+_ICONS = {"error": "\uf057", "warning": "\uf071"}
+_INFO = "\uf05a"
+_RANK = {"error": 0, "warning": 1}
+_PER_FILE = 200
+
+
+def severity(fact: Fact) -> str:
+    return (fact.data or {}).get("severity") or ""
+
+
+def problem_line(path: str, fact: Fact) -> str:
+    """For the clipboard; consoles and other tools read it as a place in the file."""
+    start = fact.location.range.start
+    return f"{path}:{start.line + 1}:{start.character + 1}: {severity(fact) or 'note'}: {_one_line(fact.message)}"
+
+
+def count_text(facts: list[Fact]) -> str:
+    """For the status bar: "2 errors, 1 warning", or "" when there is neither."""
+    counts = Counter(map(severity, facts))
+    return ", ".join(
+        f"{counts[name]} {name}{'s' if counts[name] != 1 else ''}" for name in _RANK if counts[name]
+    )
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _worst(facts: list[Fact]) -> int:
+    return min(_RANK.get(severity(fact), 2) for fact in facts)
+
+
+class ProblemsTree:
+    """A PRISM TreeSource: a row per file, its problems under it. A row keeps its id while the
+    panel changes, so what the user folded stays folded."""
+
+    def __init__(self) -> None:
+        self.open: Callable[[Fact], None] = lambda fact: None
+        self._facts: dict[str, list[Fact]] = {}
+        self._order: list[str] = []
+        self._current: str | None = None
+        self._ids: dict[tuple[str, int], int] = {}
+        self._keys: list[tuple[str, int]] = []  # id -> (path, the problem's index; -1: the file)
+
+    def set_all(self, facts: list[Fact]) -> None:
+        self._facts = {}
+        for fact in facts:
+            self._facts.setdefault(fact.location.path, []).append(fact)
+        for path in self._facts:
+            self._facts[path] = self._sorted(self._facts[path])
+        self._sort()
+
+    def set_file(self, path: str, facts: list[Fact]) -> None:
+        self._facts.pop(path, None)
+        if facts:
+            self._facts[path] = self._sorted(facts)
+        self._sort()
+
+    def set_current(self, path: str | None) -> None:
+        self._current = path
+        self._sort()
+
+    def files(self) -> list[int]:
+        return [self._id(path, -1) for path in self._order]
+
+    def all(self) -> list[Fact]:
+        return [fact for path in self._order for fact in self._facts[path]]
+
+    def text(self) -> str:
+        return "\n".join(problem_line(fact.location.path, fact) for fact in self.all())
+
+    def text_of(self, node: int) -> str:
+        path, index = self._keys[node]
+        facts = self._facts.get(path, [])
+        return "\n".join(problem_line(path, fact) for fact in (facts if index < 0 else facts[index : index + 1]))
+
+    @staticmethod
+    def _sorted(facts: list[Fact]) -> list[Fact]:
+        # simplify: a file shows its first 200 problems; a filter on severity when that hides some.
+        def place(fact: Fact) -> tuple[int, int]:
+            return fact.location.range.start.line, fact.location.range.start.character
+
+        return sorted(facts, key=place)[:_PER_FILE]
+
+    def _sort(self) -> None:
+        self._order = sorted(
+            self._facts, key=lambda path: (path != self._current, _worst(self._facts[path]), path.lower())
+        )
+
+    def _id(self, path: str, index: int) -> int:
+        key = (path, index)
+        if key not in self._ids:
+            self._ids[key] = len(self._keys)
+            self._keys.append(key)
+        return self._ids[key]
+
+    # What PRISM's tree asks for
+
+    def root_count(self) -> int:
+        return len(self._order)
+
+    def root_at(self, index: int) -> int:
+        return self._id(self._order[index], -1)
+
+    def child_count(self, node: int) -> int:
+        path, index = self._keys[node]
+        return len(self._facts.get(path, ())) if index < 0 else 0
+
+    def child_at(self, node: int, index: int) -> int:
+        return self._id(self._keys[node][0], index)
+
+    def has_children(self, node: int) -> bool:
+        return self.child_count(node) > 0
+
+    def _fact(self, node: int) -> Fact | None:
+        path, index = self._keys[node]
+        facts = self._facts.get(path, [])
+        return facts[index] if 0 <= index < len(facts) else None
+
+    def label(self, node: int) -> str:
+        path, index = self._keys[node]
+        if index < 0:
+            file = pathlib.PurePosixPath(path)
+            folder = "" if str(file.parent) == "." else f"  {file.parent}"
+            return f"{file.name} ({len(self._facts.get(path, ()))}){folder}"
+        fact = self._fact(node)
+        if fact is None:
+            return ""
+        start = fact.location.range.start
+        return f"{start.line + 1}:{start.character + 1}  {_one_line(fact.message)}"
+
+    def icon(self, node: int) -> str:
+        path, index = self._keys[node]
+        fact = self._fact(node)
+        if index >= 0:
+            return _ICONS.get(severity(fact), _INFO) if fact else _INFO
+        return next(
+            (_ICONS[name] for name, rank in _RANK.items() if self._facts.get(path) and _worst(self._facts[path]) == rank),
+            _INFO,
+        )
+
+    def activate(self, node: int) -> None:
+        if (fact := self._fact(node)) is not None:
+            self.open(fact)

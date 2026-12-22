@@ -17,7 +17,7 @@ from candide.core.output import OutputEvent
 
 prism = pytest.importorskip("prism")
 
-from candide.app import _LAYOUT_VERSION, _panel_names, build_window, problems_text
+from candide.app import _LAYOUT_VERSION, _panel_names, build_window
 from candide.core import server_choice, tools
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
@@ -115,16 +115,6 @@ def test_save_writes_the_file(tmp_path):
         assert window.modified is False
     finally:
         window.close()
-
-
-def test_problems_text_formats_diagnostics():
-    rows = [
-        {"line": 0, "col": 4, "severity": "error", "message": "bad type"},
-        {"line": 2, "col": 0, "severity": "warning", "message": "unused"},
-    ]
-
-    assert problems_text(rows) == "0:4 error bad type\n2:0 warning unused"
-    assert problems_text([]) == ""
 
 
 def _run_main(monkeypatch, argv, on_run=None):
@@ -291,7 +281,7 @@ def test_a_meson_project_gets_the_meson_panel_on_the_right(tmp_path):
         side_by_side = core.panels.default_layout(documents="start")["parts"][0]
         assert side_by_side["sizes"] == [240.0, 960.0, 360.0]
         assert (
-            prism._texts(window).count("Filter") == 2
+            prism._texts(window).count("Filter") == 3
         )  # the files' box and the options' box
     finally:
         window.close()
@@ -575,8 +565,8 @@ def test_a_facts_change_from_another_thread_updates_the_problems(tmp_path):
             )
             thread.start()
             thread.join()
-            app.wait_until(lambda: "bad type" in window.problems.text, 5)
-        assert "0:0 error bad type" == window.problems.text
+            app.wait_until(lambda: "bad type" in window.problems_source.text(), 5)
+        assert "a.py:1:1: error: bad type" == window.problems_source.text()
     finally:
         window.close()
 
@@ -615,13 +605,13 @@ def test_problems_refresh_happens_on_the_logic_thread(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     threads = []
-    refresh = window._refresh_problems
+    refresh = window._show_problems
 
     def spy():
         threads.append(prism.is_logic_thread())
         refresh()
 
-    window._refresh_problems = spy
+    window._show_problems = spy
     try:
         with prism.headless(window, timeout=10) as app:
             thread = threading.Thread(target=window._facts_changed, args=("a.py",))
@@ -2964,20 +2954,27 @@ def test_the_console_menu_clear_empties_the_console(tmp_path):
         window.close()
 
 
-def test_the_problems_menu_copies_the_selected_text(tmp_path, monkeypatch):
+def test_the_problems_menu_copies_the_selected_problem(tmp_path, monkeypatch):
+    from candide.core.facts import Fact
+    from candide.core.location import Location, Position, Range
+
     copied = []
-    monkeypatch.setattr(
-        "candide.app.copy_text", lambda text: copied.append(text) or True
-    )
+    monkeypatch.setattr("candide.app.copy_text", lambda text: copied.append(text) or True)
     window = build_window(open_workspace(tmp_path))
+    facts = [
+        Fact("diagnostic", Location("a.py", Range(Position(n, 0), Position(n, 0))), "test", None, f"m{n}") for n in (0, 1)
+    ]
     try:
-        window.problems.set_text("one\ntwo")
         with prism.headless(window, timeout=10) as app:
-            window.problems.set_caret(0, 1)
-            window.problems.set_caret(1, 2, extend=True)
-            app.wait_until(lambda: window.problems.selection == ((0, 1), (1, 2)), 5)
+            window.core.facts.replace("test", "a.py", facts)
+            source = window.problems_source
+            app.wait_until(lambda: len(source.all()) == 2, 5)
+            row = source.child_at(source.root_at(0), 1)
+            window._post(lambda: window.problems.reveal(row))
+            app.wait_until(lambda: window.problems.selected == row, 5)
             window._problems_menu_choice("Copy")
-        assert copied == ["ne\ntw"]
+            window._problems_menu_choice("Copy all")
+        assert copied == ["a.py:2:1: note: m1", "a.py:1:1: note: m0\na.py:2:1: note: m1"]
     finally:
         window.close()
 
@@ -3121,7 +3118,7 @@ def test_kde_definitions_download_in_the_background_and_color_open_editors(tmp_p
     try:
         assert window.current_language == ""
         with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: window.status.value == "1 syntax definition", 5)
+            app.wait_until(lambda: window.current_language == "Toy", 5)
         assert window.current_language == "Toy"
         assert (default_folder() / "toy.xml").exists()
     finally:
@@ -3164,7 +3161,6 @@ def test_an_existing_folder_loads_without_a_download(tmp_path, monkeypatch):
     window = window_with_syntax(tmp_path, monkeypatch)
     try:
         with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: window.status.value == "1 syntax definition", 5)
             window.open_file("a.toy")
             app.wait_until(lambda: window.current_path == "a.toy", 5)
         assert window.current_language == "Toy"
@@ -3185,9 +3181,9 @@ def test_the_update_command_downloads_the_newer_definitions(tmp_path, monkeypatc
     window = window_with_syntax(tmp_path, monkeypatch)
     try:
         with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: window.status.value == "1 syntax definition", 5)
             window.core.commands.run("window.update_syntax")
             app.wait_until(lambda: b'version="2"' in (default_folder() / "toy.xml").read_bytes(), 5)
+            app.wait_until(lambda: window.status.value == "1 syntax definition", 5)
         assert TOY_URL in calls
     finally:
         window.close()

@@ -10,7 +10,7 @@ from typing import Protocol
 import watchfiles
 
 _LOGGER = logging.getLogger(__name__)
-_SKIPPED = {".git", "__pycache__", ".venv", ".candide"}
+_SKIPPED = {".git", "__pycache__", ".venv", ".candide", "node_modules"}
 _VENV_PYTHONS = ("bin/python", "Scripts/python.exe")
 _PACKAGE_FOLDERS = {"site-packages", "dist-packages"}
 
@@ -58,6 +58,7 @@ def _skipped(folder: pathlib.Path) -> bool:
         folder.name in _SKIPPED
         or (folder / "meson-info").is_dir()  # a Meson build folder, whatever its name
         or (folder / "pyvenv.cfg").is_file()  # a virtualenv, whatever its name
+        or (folder / "CACHEDIR.TAG").is_file()  # a cache, as pytest, ruff and cargo mark theirs
     )
 
 

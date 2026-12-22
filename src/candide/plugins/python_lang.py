@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import copy
+import pathlib
+import sys
 
 from candide.core.core import Core
 from candide.core.languages import Server
-from candide.core.workspace import BuildFolder
+from candide.core.trust import Trust
+from candide.core.workspace import BuildFolder, project_python
 from candide.plugins.lsp_language import (
     LspLanguage,
     Spec,
@@ -25,6 +28,10 @@ def _settings(core: Core, folder: BuildFolder | None, server: Server) -> dict:
     settings = copy.deepcopy(server.settings)
     if server.name not in EXTRA_PATHS_SERVERS:
         return settings
+    python = project_python(core.workspace.root)
+    # The checker runs this Python to find its packages: only a trusted folder's own.
+    if python != pathlib.Path(sys.executable) and Trust().trusts(core.workspace.root):
+        settings.setdefault("python", {})["pythonPath"] = str(python)
     paths = [str(path) for path in folder.python_paths] if folder is not None else []
     for section in ("basedpyright", "python"):
         analysis = settings.setdefault(section, {}).setdefault("analysis", {})

@@ -22,6 +22,7 @@ from candide.core.edits import apply_edits, changed_span
 from candide.core.mermaid import block_index_at
 from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
+from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library
 from candide.ui import breakpoint_marks, menus
@@ -84,7 +85,7 @@ from candide.ui.meson_panel import (
 )
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.palette import PROMPT, command_query, label, runnable, summary
-from candide.ui.problems import problems_text
+from candide.ui.problems import ProblemsTree, count_text
 from candide.ui.quick_open import moved, rank
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
 from candide.ui.search import PREFIX, Hit, find, hit_label, text_query, workspace_texts
@@ -105,6 +106,7 @@ from candide.ui.symbols import (
 _LOGGER = logging.getLogger(__name__)
 _PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
 _MAX_LAYOUT_BYTES = 1_000_000
+_START_FILES = 10  # recent files on the Start tab
 _LAYOUT_VERSION = 7  # 7: the Agents panel on the right; 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
@@ -298,7 +300,8 @@ class _Window(prism.Model):
         self.may_reopen = False  # whether whoever runs this window opens it again when `reopening`
         self.reopening = False
         self._library: set[str] = set()  # absolute paths of files outside the workspace, read-only
-        self._recent: list[str] = []
+        self._recent_files = RecentFiles(core.workspace.root, core.persist_dir)
+        self._problem_files: set[int] = set()  # the rows already unfolded once
         # What each quick-open row does when chosen: open a file, run a command, go to a match.
         self._quick_actions: list = []
         self._search: concurrent.futures.Future | None = None
@@ -504,6 +507,13 @@ class _Window(prism.Model):
         self._start_syntax()
         if core.settings.current.theme != "dark":  # PRISM starts dark
             self._settings_changed(core.settings.current)
+        self.files.expand(self.tree_source.root_at(0))
+        self.problems_source.open = self._open_problem
+        self.problems.observe_activate(self.problems_source.activate)
+        self.problems_source.set_all(core.facts.all("diagnostic"))
+        self._show_problems()
+        self.start_files.observe_selected(self._start_file_chosen)
+        self._show_recent()
         self._reopen_saved_files()
         if initial is not None:
             self._open(str(initial))
@@ -571,6 +581,9 @@ class _Window(prism.Model):
                         vb.widget(self.status),
                         vb.widget(self.git_branch),
                         vb.widget(self.server),
+                        vb.spacer(),
+                        vb.widget(self.problem_count),
+                        vb.widget(self.caret_place),
                     )
                 ),
             )
@@ -706,6 +719,20 @@ class _Window(prism.Model):
         self.quick_query.value = query
         self._refresh_quick_open()
         self.quick_open.open = True
+
+    @property
+    def _recent(self) -> list[str]:
+        return self._recent_files.paths()
+
+    def _show_recent(self) -> None:
+        paths = self._recent[:_START_FILES]
+        self._start_paths = paths
+        self.start_files.replace_all([_displayable(path) for path in paths])
+        self.start_has_files.value = bool(paths)
+
+    def _start_file_chosen(self, index: int | None) -> None:
+        if index is not None and index < len(self._start_paths):
+            self._open(self._start_paths[index])
 
     def _refresh_quick_open(self) -> None:
         query = self.quick_query.value
@@ -2011,9 +2038,10 @@ class _Window(prism.Model):
 
     def _problems_menu_choice(self, label: str) -> None:
         if label == "Copy":
-            copy_text(selected_text(self.problems.text, self.problems.selection))
+            node = self.problems.selected
+            copy_text(self.problems_source.text_of(node) if node is not None else "")
         elif label == "Copy all":
-            copy_text(self.problems.text)
+            copy_text(self.problems_source.text())
 
     def _output_menu_choice(self, document, log: ConsoleLog, label: str) -> None:
         if label == "Copy":
@@ -2302,13 +2330,19 @@ class _Window(prism.Model):
             lambda: (
                 vb.widget(self.start_hint),
                 vb.hstack(lambda: (vb.widget(self.np_start_button), vb.spacer())),
+                vb.visible_if(
+                    self.start_has_files,
+                    lambda: vb.vstack(
+                        lambda: (vb.widget(self.start_files_title), vb.list(self.start_files, selectable=True))
+                    ),
+                ),
             )
         )
 
     def _build_problems(self, vb):
         vb.vstack(
             lambda: (
-                vb.text_view(self.problems),
+                vb.tree(self.problems, detail=False, filter=True),
                 vb.context_menu(self.problems_menu),
             )
         )
@@ -2433,7 +2467,7 @@ class _Window(prism.Model):
         files = set(self.core.workspace.files())
         for path in _panel_names(self.layout.value):
             if path in files:
-                self._open(path)
+                self._open(path, recent=False)
 
     def _save_layout(self) -> None:
         persist_dir = self.core.persist_dir
@@ -2487,7 +2521,7 @@ class _Window(prism.Model):
         self._refresh_status()
         self._refresh_problems()
 
-    def _open(self, path: str) -> None:
+    def _open(self, path: str, *, recent: bool = True) -> None:
         if self._is_library(path):
             self._open_library(path)
             return
@@ -2515,7 +2549,9 @@ class _Window(prism.Model):
         self._open_paths.add(key)
         if key.lower().endswith(".mmd"):
             self._show_diagram_file(key)
-        self._recent = [key] + [path for path in self._recent if path != key]
+        if recent:
+            self._recent_files.add(key)
+            self._show_recent()
         self._path = key
         self._refresh_status()
         self._refresh_problems()
@@ -2525,6 +2561,7 @@ class _Window(prism.Model):
         source.set_language(highlight_of(self.core, path))
         breakpoint_marks.attach(source, path, self.core.breakpoints)
         self._documents[path] = source
+        source.observe_caret(lambda _at, name=path: self._show_caret(name))
         if not library:
             self._wire_project_document(source, path)
         return source
@@ -2592,8 +2629,16 @@ class _Window(prism.Model):
         self._path = path if path in self._documents else None  # a diff tab is no file
         self._refresh_status()
         self._refresh_problems()
+        self._show_caret(self._path)
+        self._reveal_file(self._path)
         if is_diagram_key(path) and self._diagram_tabs is not None:
             self._diagram_tabs.focused(path)
+
+    def _reveal_file(self, path: str | None) -> None:
+        """The tree shows the file being edited."""
+        node = self.tree_source.id_of(path) if path is not None and path not in self._library else None
+        if node is not None and node != self.files.selected:
+            self.files.reveal(node)
 
     def _tab_removed(self, _index: int) -> None:
         names = set(self.open_files.to_list())
@@ -2708,8 +2753,8 @@ class _Window(prism.Model):
 
     def _apply_facts_change(self, path: str) -> None:
         self._refresh_marks(path)
-        if self._path is None or path == self._path:
-            self._refresh_problems()
+        self.problems_source.set_file(path, self.core.facts.of(path, "diagnostic"))
+        self._show_problems()
 
     def _refresh_marks(self, path: str) -> None:
         document = self._documents.get(path)
@@ -2724,18 +2769,18 @@ class _Window(prism.Model):
         if _has_definitions(folder):
             self._syntax_ready(folder)
         else:
-            self._update_syntax()
+            self._update_syntax(asked=False)
 
-    def _update_syntax(self) -> None:
+    def _update_syntax(self, *, asked: bool = True) -> None:
         if not prism.has_syntax:
             return
         folder = default_folder()
         self.status.value = "Downloading syntax definitions\u2026"
         threading.Thread(
-            target=self._fetch_syntax, args=(folder,), name="candide-syntax", daemon=True
+            target=self._fetch_syntax, args=(folder, asked), name="candide-syntax", daemon=True
         ).start()
 
-    def _fetch_syntax(self, folder: pathlib.Path) -> None:
+    def _fetch_syntax(self, folder: pathlib.Path, asked: bool) -> None:
         """On a background thread. A daemon thread, so closing Candide never waits for it."""
         try:
             download(folder)
@@ -2743,16 +2788,18 @@ class _Window(prism.Model):
             _LOGGER.warning("syntax definitions offline: %s", error)
         except Exception:
             _LOGGER.exception("syntax definitions failed")
-        self._post(lambda: self._syntax_ready(folder))
+        self._post(lambda: self._syntax_ready(folder, asked))
 
-    def _syntax_ready(self, folder: pathlib.Path) -> None:
+    def _syntax_ready(self, folder: pathlib.Path, asked: bool = False) -> None:
+        """`asked`: the user wants to hear of it; at start it is no news."""
         if _has_definitions(folder):
             prism.syntax_folder(folder)
         self._reapply_languages()
-        if _has_definitions(folder):
+        if _has_definitions(folder) and asked:
             count = len(prism.syntax_names())
-            noun = "definition" if count == 1 else "definitions"
-            self.status.value = f"{count} syntax {noun}"
+            self.status.value = f"{count} syntax definition{'s' if count != 1 else ''}"
+        elif _has_definitions(folder):
+            self._refresh_status()
         else:
             self.status.value = "Syntax definitions: offline (built-in highlighting)"
 
@@ -2775,18 +2822,33 @@ class _Window(prism.Model):
             self.status.value = status_line(self._path, not self.modified)
 
     def _refresh_problems(self) -> None:
-        rows = []
-        if self._path is not None:
-            for fact in self.core.facts.of(self._path, "diagnostic"):
-                rows.append(
-                    {
-                        "line": fact.location.range.start.line,
-                        "col": fact.location.range.start.character,
-                        "severity": (fact.data or {}).get("severity", ""),
-                        "message": fact.message,
-                    }
-                )
-        self.problems.set_text(problems_text(rows))
+        """The open file changed: its problems come first."""
+        self.problems_source.set_current(self._path)
+        self._show_problems()
+
+    def _show_problems(self) -> None:
+        self.problems.refresh()
+        for node in self.problems_source.files():
+            if node not in self._problem_files:  # new here: unfolded, once
+                self._problem_files.add(node)
+                self.problems.expand(node)
+        self.problem_count.value = count_text(self.problems_source.all())
+
+    def _open_problem(self, fact) -> None:
+        path, start = fact.location.path, fact.location.range.start
+        self._open(path)
+        document = self._documents.get(path)
+        if document is not None:
+            document.set_caret(start.line, utf16_to_byte(line_of(document.text, start.line), start.character))
+
+    def _show_caret(self, path: str | None) -> None:
+        document = self._documents.get(path) if path == self._path else None
+        if document is None:
+            self.caret_place.value = ""
+            return
+        block, byte = document.caret
+        column = len(line_of(document.text, block).encode()[:byte].decode("utf-8", "ignore"))
+        self.caret_place.value = f"Ln {block + 1}, Col {column + 1}"
 
 
 def _is_markdown(path: str) -> bool:
@@ -2845,6 +2907,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     )
     trends = Items()
     github = Items()
+    problem_tree = ProblemsTree()
     pull_files = Items()
     agent_leftovers = ActionRows()
     review_rows = ActionRows()
@@ -2863,6 +2926,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
             "Ctrl+P: open a file \u00b7 Ctrl+Shift+P: commands \u00b7 "
             "Ctrl+Shift+F: find in files \u00b7 Ctrl+Shift+O: symbols"
         )
+        start_has_files = prism.field(False)
+        start_files_title = prism.label("Recent files", heading=True)
+        start_files = prism.list_field([])
         np_start_button = prism.button("New Project\u2026", primary=False)
         np_list_popup = prism.popup(modal=True)
         np_list_title = prism.label("New Project", heading=True)
@@ -3120,7 +3186,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         delete_text = prism.label("")
         delete_yes = prism.button("Delete")
         delete_no = prism.button("Cancel")
-        problems = prism.document("")
+        problems_source = problem_tree
+        problems = prism.tree_field(problem_tree)
+        problem_count = prism.label("")
+        caret_place = prism.label("")
         console_lines = prism.document()
         console_input = prism.text_field("", placeholder='Python: core, run("command")')
         tree_events = prism.channel(0)

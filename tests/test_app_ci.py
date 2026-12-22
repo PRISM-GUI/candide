@@ -43,10 +43,10 @@ def test_a_failed_run_shows_its_log_and_its_errors_join_the_problems(ci, window)
         assert lines[:4] == ["── linux ──", "a.txt:1:1: error: bad", "##[error]exit 1", ""]
         assert lines[5:] == ["✗ linux: Test", "– win", "✓ 1 passing", "a.txt:1: CI, linux: bad"]
         _on_logic_thread(window, app, lambda: window._open("a.txt"))
-        app.wait_until(lambda: "CI, linux: bad" in window.problems.text, 5)
+        app.wait_until(lambda: "CI, linux: bad" in window.problems_source.text(), 5)
         names = window.open_files.to_list()
         _on_logic_thread(window, app, lambda: window.open_files.erase(names.index(key)))
-        app.wait_until(lambda: "CI" not in window.problems.text, 5)
+        app.wait_until(lambda: "CI" not in window.problems_source.text(), 5)
 
 
 def test_an_error_on_a_file_changed_since_is_not_a_problem(ci, window, folder):  # noqa: F811

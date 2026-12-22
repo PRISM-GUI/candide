@@ -8,8 +8,10 @@ import pathlib
 
 from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_settings
+from candide.core.workspace import is_library
 
 KEPT = 10
+KEPT_FILES = 30
 _MAX_BYTES = 64 * 1024
 
 
@@ -30,3 +32,27 @@ class RecentFolders:
     def _stored(self) -> list[pathlib.Path]:
         stored = read_json(self.file, _MAX_BYTES)
         return [pathlib.Path(path) for path in stored if isinstance(path, str)] if isinstance(stored, list) else []
+
+
+class RecentFiles:
+    """The project's files opened last, newest first, kept in its `.candide` folder (None: only
+    while Candide runs)."""
+
+    def __init__(self, root: pathlib.Path, folder: pathlib.Path | None):
+        self._root = root
+        self._file = folder / "recent_files.json" if folder is not None else None
+        stored = read_json(self._file, _MAX_BYTES, allow_symlink=False) if self._file else None
+        paths = [path for path in stored if isinstance(path, str)] if isinstance(stored, list) else []
+        self._paths = [path for path in paths[:KEPT_FILES] if self._is_ours(path)]
+
+    def paths(self) -> list[str]:
+        return [path for path in self._paths if (self._root / path).is_file()]
+
+    def add(self, path: str) -> None:
+        self._paths = [path, *(p for p in self._paths if p != path)][:KEPT_FILES]
+        if self._file is not None:
+            write_atomic(self._file, json.dumps(self._paths, indent=1))
+
+    def _is_ours(self, path: str) -> bool:
+        """A cloned project could ship its own list, naming files elsewhere."""
+        return not is_library(self._root, path)
