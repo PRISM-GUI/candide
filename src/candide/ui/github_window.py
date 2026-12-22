@@ -67,8 +67,8 @@ class _Tab:
 
 
 class GitHubSide:
-    def __init__(self, window, github: GitHub, *, give: Callable[[Thread], None] | None):
-        """`give` starts an agent on an issue; None without agents."""
+    def __init__(self, window, github: GitHub, *, give: Callable[[Thread, str], None] | None):
+        """`give` starts an agent on an issue and the text its tab shows; None without agents."""
         self.w = window
         self._github = github
         self._give = give
@@ -242,7 +242,7 @@ class GitHubSide:
         if tab.thread.kind == "pr":
             self.w._git._check_out(tab.thread.number)
         elif self._give is not None:
-            self._give(tab.thread)
+            self._give(tab.thread, tab.document.text)
 
     def _send_comment(self, key: str) -> None:
         tab = self._tabs[key]

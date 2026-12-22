@@ -1,4 +1,6 @@
+import hashlib
 import itertools
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -118,6 +120,35 @@ def changed_files(root: Path, wt: AgentWorktree) -> list[str]:
     if wt.path.is_dir():
         paths.update(_uncommitted(Git(wt.path)))
     return sorted(paths)
+
+
+@dataclass(frozen=True)
+class Unpublished:
+    files: tuple[str, ...]
+    fingerprint: str  # of the commit checked out and the content of what is not committed
+
+
+def unpublished(wt: AgentWorktree) -> Unpublished:
+    """What pushing the branch with everything committed would publish: the files of the commits no
+    remote has, the user's own included, and those not committed."""
+    git = Git(wt.path)
+    log = ["git", "log", "-m", "--format=", "--name-only", "-z", "--no-renames", "HEAD", "--not", "--remotes"]
+    code, out, err = git._run(log)
+    head_code, head, head_err = git._run(["git", "rev-parse", "HEAD"])
+    if code != 0 or head_code != 0:
+        raise RuntimeError(_message(out, err + head_err) or "cannot read the branch's commits")
+    waiting = sorted(_uncommitted(git))
+    digest = hashlib.sha256(head.encode())
+    for name in waiting:
+        digest.update(f"\0{name}\0".encode() + _content(wt.path / name))
+    committed = {name.strip("\n") for name in _paths(out)} - {""}
+    return Unpublished(tuple(sorted(committed | set(waiting))), digest.hexdigest())
+
+
+def _content(path: Path) -> bytes:
+    if path.is_symlink():
+        return b"link " + os.fsencode(os.readlink(path))
+    return hashlib.sha256(path.read_bytes()).digest() if path.is_file() else b"gone"
 
 
 def commit_all(wt: AgentWorktree, message: str) -> tuple[bool, str]:

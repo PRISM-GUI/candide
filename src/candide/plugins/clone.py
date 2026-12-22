@@ -68,6 +68,8 @@ class Clone:
             _, err = self._process.communicate()
         except FileNotFoundError as error:
             raise CloneError("git is not installed") from error
+        except ValueError as error:  # Trust.ask_about: without it the clone could pass for trusted
+            raise CloneError(str(error)) from error
         if self._process.returncode == 0 and not self._cancelled:
             return self.folder
         shutil.rmtree(self.folder, ignore_errors=True)  # was not there before

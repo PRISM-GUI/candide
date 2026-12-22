@@ -11,6 +11,7 @@ from candide.agents.worktree import (
     discard,
     leftovers,
     merge,
+    unpublished,
 )
 
 
@@ -258,3 +259,20 @@ def test_merge_refused_when_the_user_has_the_same_untracked_file(repo):
 
     assert not ok and "new.txt" in message
     assert (repo / "new.txt").read_text() == "user\n"
+
+
+def test_unpublished_has_the_commits_no_remote_has_and_what_is_not_committed(repo, tmp_path):
+    bare = tmp_path / "remote.git"
+    _git(repo, "init", "--bare", str(bare))
+    _git(repo, "remote", "add", "origin", str(bare))
+    _git(repo, "push", "origin", "HEAD:refs/heads/main")
+    (repo / "mine.txt").write_text("not pushed\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "mine")
+    wt = create(repo, "fake")
+    (wt.path / "new.txt").write_text("one\n")
+    before = unpublished(wt)
+    assert before.files == ("mine.txt", "new.txt")
+    assert unpublished(wt) == before
+    (wt.path / "new.txt").write_text("two\n")
+    assert unpublished(wt).files == before.files and unpublished(wt) != before

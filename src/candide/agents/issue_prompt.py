@@ -3,7 +3,7 @@ of theirs is quoted, so no text in it can pass for the user's own words."""
 
 from __future__ import annotations
 
-from candide.plugins.github_model import Thread, visible
+from candide.plugins.github_model import Thread
 
 _MAX_CHARACTERS = 30_000
 
@@ -12,11 +12,9 @@ def _quoted(text: str) -> str:
     return "\n".join(f"> {line}" for line in text.splitlines())
 
 
-def issue_prompt(issue: Thread) -> str:
-    parts = [issue.title, "", visible(issue.body)]
-    for comment in issue.comments:
-        parts += ["", f"{comment.author}, {comment.when}:", visible(comment.body)]
-    text = "\n".join(parts)
+def issue_prompt(issue: Thread, text: str) -> str:
+    """`text` is the issue as its tab shows it: Markdown can hide text from the reader in many ways,
+    and what the user cannot see must not reach the agent."""
     cut = "\n\n(The rest is cut: read it on the issue's page.)" if len(text) > _MAX_CHARACTERS else ""
     return (
         f"Resolve issue #{issue.number} of this project ({issue.url}).\n\n"

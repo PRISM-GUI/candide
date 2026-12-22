@@ -10,6 +10,8 @@ import os
 import pathlib
 import sys
 
+from candide.core.files import write_atomic
+
 
 def user_settings() -> pathlib.Path:
     if folder := os.environ.get("CANDIDE_CONFIG_DIR"):
@@ -29,15 +31,31 @@ class Trust:
     def trusts(self, folder: pathlib.Path) -> bool:
         """`folder` or a folder holding it was trusted, and nothing nearer to it is to be asked about."""
         resolved = pathlib.Path(folder).resolve()
-        trusted = _nearest(resolved, _read(self.file))
-        return trusted > 0 and trusted >= _nearest(resolved, _read(self._asked_file))
+        try:
+            asked = _nearest(resolved, _read(self._asked_file))
+        except ValueError:
+            return False
+        trusted = _nearest(resolved, self._trusted())
+        return trusted > 0 and trusted >= asked
 
     def trust(self, folder: pathlib.Path) -> None:
-        _add(self.file, folder)
+        _write(self.file, [*self._trusted(), pathlib.Path(folder).resolve()])
 
     def ask_about(self, folder: pathlib.Path) -> None:
-        """Trusting a folder that holds `folder` does not trust it: only `trust(folder)` does."""
-        _add(self._asked_file, folder)
+        """What is about to be in `folder` comes from elsewhere: only a new `trust(folder)` trusts it,
+        not an older one, nor that of a folder holding it. ValueError when that cannot be kept."""
+        new = pathlib.Path(folder).resolve()
+        _write(self._asked_file, [*_read(self._asked_file), new])
+        trusted = self._trusted()
+        kept = [path for path in trusted if not path.is_relative_to(new)]
+        if kept != trusted:
+            _write(self.file, kept)
+
+    def _trusted(self) -> list[pathlib.Path]:
+        try:
+            return _read(self.file)
+        except ValueError:
+            return []
 
 
 def _nearest(folder: pathlib.Path, listed: list[pathlib.Path]) -> int:
@@ -45,15 +63,21 @@ def _nearest(folder: pathlib.Path, listed: list[pathlib.Path]) -> int:
     return max((len(path.parts) for path in listed if folder.is_relative_to(path)), default=0)
 
 
-def _add(file: pathlib.Path, folder: pathlib.Path) -> None:
-    folders = {str(path) for path in _read(file)} | {str(pathlib.Path(folder).resolve())}
+def _write(file: pathlib.Path, folders: list[pathlib.Path]) -> None:
+    # simplify: no lock, so two windows answering in the same instant can lose one answer; it is
+    # asked again. A lock file when more than a click writes here.
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(sorted(folders), indent=1), encoding="utf-8")
+    write_atomic(file, json.dumps(sorted({str(path) for path in folders}), indent=1))
 
 
 def _read(file: pathlib.Path) -> list[pathlib.Path]:
+    """No file: no folders. ValueError for one that cannot be read or is not a list of folders."""
     try:
         folders = json.loads(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return []
-    return [pathlib.Path(path) for path in folders if isinstance(path, str)] if isinstance(folders, list) else []
+    except OSError as error:
+        raise ValueError(f"cannot read {file}: {error}") from error
+    if not isinstance(folders, list) or not all(isinstance(path, str) for path in folders):
+        raise ValueError(f"{file} is not a list of folders")
+    return [pathlib.Path(path) for path in folders]

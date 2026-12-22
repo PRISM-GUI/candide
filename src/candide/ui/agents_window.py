@@ -73,7 +73,7 @@ def _nothing() -> None:
     pass
 
 
-def published_text(files: list[str]) -> str:
+def published_text(files: tuple[str, ...]) -> str:
     more = f"\n… and {len(files) - _FILES_SHOWN} more: see Review" if len(files) > _FILES_SHOWN else ""
     listed = ", ".join(files[:_FILES_SHOWN])
     return f"Publishes {len(files)} file{'s' if len(files) != 1 else ''}: {listed}{more}"
@@ -241,7 +241,7 @@ class AgentsSide:
         self._quotas: dict[str, Quota] = {}  # by agent: the limits are the account's
         self._agent_names: dict[str, str] = {}
         self._past: dict[str, Past] = {}  # by label, in the new-session popup
-        self._issue: Thread | None = None  # what the new-session popup is open for
+        self._issue: tuple[Thread, str] | None = None  # what the new-session popup is open for, as shown
         self._leftovers: list = []
         self._current: int | None = None
         self._showing = False
@@ -616,16 +616,18 @@ class AgentsSide:
     def _plus(self) -> None:
         self._open_new_popup(None)
 
-    def start_for_issue(self, issue: Thread) -> None:
-        """Asks which agent takes `issue`, then starts it in a worktree with the issue as its prompt."""
-        self._open_new_popup(issue)
+    def start_for_issue(self, issue: Thread, text: str) -> None:
+        """Asks which agent takes `issue`, then starts it in a worktree with the issue as its prompt:
+        `text`, what its tab shows."""
+        self._open_new_popup((issue, text))
         self.w.ag_new_auto.value = False  # strangers write issues: the user looks at each command
         if "worktree" in self.w.ag_place.options:
             self.w.ag_place.value = "worktree"
 
-    def _open_new_popup(self, issue: Thread | None) -> None:
+    def _open_new_popup(self, given: tuple[Thread, str] | None) -> None:
         w = self.w
-        self._issue = issue
+        self._issue = given
+        issue = given[0] if given else None
         self._fill_new_popup()
         w.ag_issue.value = f"For issue #{issue.number}: {issue.title}" if issue else ""
         w.ag_issue_show.value = issue is not None
@@ -668,12 +670,12 @@ class AgentsSide:
             worker=self._opener,
         )
 
-    def _started(self, issue: Thread | None, session_id: int) -> None:
+    def _started(self, given: tuple[Thread, str] | None, session_id: int) -> None:
         self._opened(session_id)
         view = self._views.get(session_id)
-        if issue is not None and view is not None:
-            view.issue = issue
-            self._prompt(view, issue_prompt(issue), [])
+        if given is not None and view is not None:
+            view.issue = given[0]
+            self._prompt(view, issue_prompt(*given), [])
 
     def _resumed(self, session_id: int) -> None:
         self._opened(session_id)
@@ -759,18 +761,16 @@ class AgentsSide:
         if view.busy:
             self.w.status.value = "The agent is still working"
             return
-        root = self.w.core.workspace.root
-        self._submit(worktree.changed_files, root, wt, then=lambda files: self._pull_request_of(view, wt, files))
+        self._submit(worktree.unpublished, wt, then=lambda shown: self._pull_request_of(view, wt, shown))
 
-    def _pull_request_of(self, view: SessionView, wt, files: list[str]) -> None:
+    def _pull_request_of(self, view: SessionView, wt, shown: worktree.Unpublished) -> None:
         """The form shows what gets published: the agent may have left files nobody asked for."""
-        if not files:
-            self.w.status.value = "The agent changed nothing"
+        if not shown.files:
+            self.w.status.value = "There is nothing to publish"
             return
-        root = self.w.core.workspace.root
 
         def commit(title: str) -> tuple[bool, str]:
-            if view.busy or worktree.changed_files(root, wt) != files:
+            if view.busy or worktree.unpublished(wt) != shown:
                 return False, "The files changed since the form was opened: open it again"
             return worktree.commit_all(wt, title)
 
@@ -779,7 +779,7 @@ class AgentsSide:
             title=view.issue.title if view.issue else "",
             body=f"Closes #{view.issue.number}" if view.issue else "",
             before=commit,
-            files=published_text(files),
+            files=published_text(shown.files),
         )
 
     def ask_discard(self, session_id: int) -> None:

@@ -1,3 +1,5 @@
+import pytest
+
 from candide.core.trust import Trust, user_settings
 
 
@@ -41,3 +43,22 @@ def test_a_folder_to_ask_about_is_not_trusted_with_the_one_holding_it(tmp_path):
     assert trust.trusts(tmp_path / "work" / "mine")
     trust.trust(clone)
     assert trust.trusts(clone / "sub")
+
+
+def test_what_comes_from_elsewhere_does_not_get_the_trust_its_folder_had(tmp_path):
+    trust = Trust(tmp_path / "settings" / "trusted.json")
+    gone, inside = tmp_path / "tool", tmp_path / "tool" / "sub"
+    trust.trust(gone)
+    trust.trust(inside)
+    trust.ask_about(gone)
+    assert not trust.trusts(gone) and not trust.trusts(inside)
+
+
+def test_an_unreadable_list_of_folders_to_ask_about_trusts_nothing(tmp_path):
+    trust = Trust(tmp_path / "settings" / "trusted.json")
+    trust.trust(tmp_path / "work")
+    (tmp_path / "settings" / "ask.json").write_text("[broken")
+    assert not trust.trusts(tmp_path / "work" / "clone")
+    with pytest.raises(ValueError):
+        trust.ask_about(tmp_path / "other")
+    assert (tmp_path / "settings" / "ask.json").read_text() == "[broken"

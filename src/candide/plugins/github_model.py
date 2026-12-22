@@ -86,8 +86,7 @@ _HIDDEN = re.compile(r"<!--.*?(-->|\Z)", re.DOTALL)
 
 
 def visible(body: str) -> str:
-    """The text of an issue or a comment without its hidden parts: what the user reads is what an
-    agent gets."""
+    """The text of an issue or a comment without its hidden parts."""
     return _HIDDEN.sub("", body).strip()
 
 
