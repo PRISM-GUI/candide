@@ -4,21 +4,16 @@ The one seam between Candide and where a build happens. A remote runner (a machi
 over ssh) or an agent's own worktree replaces `LocalRunner` without touching its callers.
 """
 
-import asyncio
 import os
 import pathlib
-import signal
 import subprocess
 import threading
 from collections.abc import Callable
 from typing import Protocol
 
+from candide.core.process_group import OWN_GROUP, own_group, signal_group
+
 _GRACE_SECONDS = 3.0
-_WINDOWS = os.name == "nt"
-# a group of its own, for cancel
-OWN_GROUP = (
-    {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if _WINDOWS else {"start_new_session": True}
-)
 
 
 class RunHandle(Protocol):
@@ -92,6 +87,7 @@ class LocalRunner:
             stderr=subprocess.STDOUT,
             **OWN_GROUP,
         )
+        own_group(process)
         return _LocalHandle(process, on_line)
 
     def read_text(self, path: pathlib.Path) -> str | None:
@@ -106,14 +102,3 @@ def _read_lines(stream, on_line: Callable[[str], None]) -> None:
         on_line(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
     stream.close()
 
-
-def signal_group(process: subprocess.Popen | asyncio.subprocess.Process, *, kill: bool) -> None:
-    """Ends a process started with OWN_GROUP, and the children it started."""
-    try:
-        if _WINDOWS:
-            # simplify: Windows reaches the main process only; its children need a job object.
-            process.kill() if kill else process.terminate()
-        else:
-            os.killpg(process.pid, signal.SIGKILL if kill else signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
-        pass  # already gone

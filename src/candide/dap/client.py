@@ -14,7 +14,7 @@ from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future
 
-from candide.core.runner import OWN_GROUP, signal_group
+from candide.core.process_group import OWN_GROUP, own_group, signal_group
 
 _LOGGER = logging.getLogger(__name__)
 _STDERR_LINES = 20
@@ -54,6 +54,7 @@ class DapClient:
             stderr=subprocess.PIPE,
             **OWN_GROUP,
         )
+        own_group(self.process)
         threading.Thread(target=self._read, daemon=True).start()
         self._stderr_reader = threading.Thread(target=self._drain_stderr, daemon=True)
         self._stderr_reader.start()
