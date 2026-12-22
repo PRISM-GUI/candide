@@ -144,9 +144,10 @@ def test_the_commit_button_counts_the_staged_files(trusted):
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
-            assert window.git_commit.text == "Commit"
+            assert window.git_commit.text == "Commit" and not window.git_commit.primary
             window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
             app.wait_until(lambda: window.git_commit.text == "Commit (1 staged)", 5)
+            assert window.git_commit.primary
             window.git_message.value = "change y"
             window.git_commit.value += 1
             app.wait_until(
@@ -749,10 +750,8 @@ def test_the_menu_discard_asks_and_restores_the_changed_file(trusted):
                 == "Discard the changes to a.py? This cannot be undone."
             )
             window.discard_yes.value += 1
-            app.wait_until(
-                lambda: (trusted / "a.py").read_text() == "x = 1\ny = 2\n", 5
-            )
             app.wait_until(lambda: _labels(window) == ["Changes (1)", "  ? new.py"], 5)
+            assert (trusted / "a.py").read_text() == "x = 1\ny = 2\n"
     finally:
         window.close()
 

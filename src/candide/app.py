@@ -3059,7 +3059,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         server = prism.label("")
         git_branch = prism.label("")
         git_message = prism.text_field("", placeholder="Commit message")
-        git_commit = prism.button("Commit")
+        git_commit = prism.button("Commit", primary=False)
         git_fetch = prism.button(FETCH, primary=False, tooltip="Fetch")
         git_pull = prism.button(PULL, primary=False, tooltip="Pull")
         git_push = prism.button(PUSH, primary=False, tooltip="Push")

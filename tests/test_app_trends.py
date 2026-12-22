@@ -48,6 +48,8 @@ def test_a_chart_shows_its_rows_then_one_files_history_then_the_file(make):
         assert _labels(window)[0]["Path"] == "b.c"
         assert _labels(window)[0]["Share %"] == "66.7" and window.tr_note.value == "2 rows, 3 seconds in all"
         assert window.tr_plot.series_count() == 1 and window.tr_plot.series_len(0) == 8
+        source = window.tr_rows_source
+        assert {source.header(col): source.align_right(col) for col in range(2)} == {"Path": False, "Seconds": True}
 
         facts.record("meson.build", [_compile("a.c", 4.0)], complete=False)  # shown without asking
         app.wait_until(lambda: _labels(window)[0]["Path"] == "a.c", 5)

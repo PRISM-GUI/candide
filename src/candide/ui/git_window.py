@@ -383,6 +383,7 @@ class GitSide:
         )
         n = staged_count(status)
         w.git_commit.text = f"Commit ({n} staged)" if n else "Commit"
+        w.git_commit.primary = n > 0  # stands out once there is something to commit
         w.git_rows.refresh()
         self._heads.update(heads)
         for path in heads:

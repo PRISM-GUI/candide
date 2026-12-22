@@ -23,10 +23,13 @@ class TrendRows:
     def __init__(self) -> None:
         self._titles: list[str] = []
         self._cells: list[list[str]] = []
+        self._numbers: set[int] = set()
         self._actions: list[Callable[[], None]] = []
 
     def show(self, rows: list[dict], actions: list[Callable[[], None]]) -> None:
         (self._titles, self._cells), self._actions = table(rows), actions
+        numbers = numeric_columns(rows)
+        self._numbers = {index for index, name in enumerate(rows[0] if rows else {}) if name in numbers}
 
     def column_count(self) -> int:
         return len(self._titles)
@@ -36,6 +39,9 @@ class TrendRows:
 
     def header(self, col: int) -> str:
         return self._titles[col]
+
+    def align_right(self, col: int) -> bool:
+        return col in self._numbers
 
     def cell_text(self, row: int, col: int) -> str:
         return self._cells[row][col]
