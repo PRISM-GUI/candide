@@ -15,6 +15,7 @@ from IPython.core.completer import provisionalcompleter
 from IPython.core.displayhook import DisplayHook
 from IPython.core.interactiveshell import InteractiveShell
 from traitlets import Type
+from traitlets.config import Config
 
 from candide.core.core import Core
 
@@ -121,9 +122,14 @@ def _install_streams() -> None:
     sys.stdin = _ThreadStdin(sys.stdin)
 
 
+# Not saved: the file is the user's own IPython's, which takes it for corrupt and moves it away when
+# several windows open it at once.
+_OWN_HISTORY = Config(HistoryManager={"enabled": False})
+
+
 def _create_shell(core: Core) -> InteractiveShell:
     _Shell.clear_instance()
-    shell = _Shell.instance(colors="linux", autocall=0)
+    shell = _Shell.instance(colors="linux", autocall=0, config=_OWN_HISTORY)
     shell.user_ns["core"] = core
     shell.user_ns["run"] = core.commands.run
     return shell

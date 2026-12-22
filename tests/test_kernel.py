@@ -145,3 +145,15 @@ def test_a_question_mark_shows_the_object_help_in_the_cell(kernel):
 
 def test_the_shell_uses_the_dark_terminal_colour_scheme(kernel):
     assert kernel._shell.colors.lower() == "linux"
+
+
+def test_the_console_leaves_the_users_ipython_history_alone(tmp_path, monkeypatch):
+    """Two windows opening that file at once made IPython take it for corrupt and move it away."""
+    monkeypatch.setenv("IPYTHONDIR", str(tmp_path / "ipython"))
+    kernel = Kernel(_core(tmp_path))
+    kernel.start()
+    try:
+        assert kernel.execute("6 * 7").result == "42"
+    finally:
+        kernel.stop()
+    assert not list(tmp_path.rglob("history*.sqlite*"))
