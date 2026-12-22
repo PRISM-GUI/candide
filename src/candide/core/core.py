@@ -19,6 +19,7 @@ from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
 from candide.core.runner import LocalRunner, Runner
 from candide.core.settings import SettingsStore
+from candide.core.trust import Trust
 from candide.core.workspace import Workspace
 
 if TYPE_CHECKING:
@@ -130,7 +131,10 @@ class Core:
         return self.facts.snapshot(self.commit())
 
     def commit(self) -> str:
-        """The commit checked out in the workspace, "" outside a git repository."""
+        """The commit checked out in the workspace; "" outside a git repository, and in a folder the
+        user does not trust: git does not run there."""
+        if not Trust().trusts(self.workspace.root):
+            return ""
         lines: list[str] = []
         try:
             code = self.runner.run(["git", "rev-parse", "HEAD"], self.workspace.root, lines.append).wait()
