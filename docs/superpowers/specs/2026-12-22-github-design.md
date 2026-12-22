@@ -37,5 +37,4 @@ signed in there, and Candide never sees a password or a token.
 - GitHub's web API with a token of our own: no `gh` needed, but a sign-in and a secret to keep.
 
 ## Next
-1. `#123` completes issues in the agent prompt.
-2. Releases: the tag, its jobs, its files.
+1. Releases: the tag, its jobs, its files.

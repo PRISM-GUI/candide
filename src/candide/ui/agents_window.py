@@ -278,7 +278,7 @@ class AgentsSide:
         w.ag_auto.observe(self._auto_changed)
         w.ag_past.observe(lambda label: setattr(w.ag_is_new, "value", label not in self._past))
         w.ag_more.on_choice(self._more_chosen)
-        self._completion = PromptCompletion(w, self._commands)
+        self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
         w.ag_prompt.on_submit(self._prompt_entered)
         for name, (menu, _show) in self._menus.items():
             menu.on_choice(lambda label, name=name: self._option_chosen(name, label))

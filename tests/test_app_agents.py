@@ -580,10 +580,10 @@ def test_a_symbol_is_offered_but_enter_still_sends(window, monkeypatch):
     monkeypatch.setattr(window.core.code_model, "workspace_symbols_async", lambda name: found)
     with prism.headless(window, timeout=20) as app:
         _start(window, app)
-        _type(window, app, "fix #12")
+        _type(window, app, "fix #tw")
         app.wait_until(lambda: window.ag_matches_show.value, 5)
-        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("fix #12"))
-        app.wait_until(lambda: _echoed(window, "#12"), 10)
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("fix #tw"))
+        app.wait_until(lambda: _echoed(window, "#tw"), 10)
         _type(window, app, "fix #twe")
         app.wait_until(lambda: window.ag_matches_show.value, 5)
         _on_logic_thread(window, app, lambda: window._agents._completion._key("Down"))

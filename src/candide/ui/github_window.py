@@ -158,6 +158,10 @@ class GitHubSide:
         self._note("")
         self._show()
 
+    def titles(self) -> dict[int, str]:
+        """Of the open issues and pull requests, by number."""
+        return {entry.number: entry.title for kind in (ISSUES, PULLS) for entry in self._entries[kind]}
+
     def _note(self, text: str) -> None:
         self.w.gh_note.value = text
         self.w.gh_note_show.value = bool(text)

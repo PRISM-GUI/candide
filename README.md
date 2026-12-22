@@ -87,8 +87,9 @@ its effort levels, what it may do without asking, and under ⋯ whatever else it
 tells what is set, how full the conversation is, what it cost, and how much of your plan's limits is
 used, when the agent says so.
 
-**In the prompt**, `/` lists the agent's commands, `@` the project's files, `#` its symbols. Up and Down
-choose, Enter completes. A file named with `@` goes to the agent along with the prompt.
+**In the prompt**, `/` lists the agent's commands, `@` the project's files, `#` its symbols and its GitHub
+issues and pull requests (by number, or a word of the title). Up and Down choose, Enter completes. A file
+named with `@` goes to the agent along with the prompt.
 
 **Continuing a session.** Press + and choose a past session under Continue: the agent shows the
 conversation again and goes on from there. A worktree session goes back to its worktree, as long as

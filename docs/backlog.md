@@ -66,8 +66,7 @@ Left:
 Done 2026-12-22: clone from the start window, the GitHub panel with issue and pull request tabs, an issue to
 an agent to a pull request (`docs/superpowers/specs/2026-12-22-github-design.md`).
 
-Pull request review and failed CI runs: done the same day. Left, in order: `#123` in the
-agent prompt, releases.
+Pull request review, failed CI runs and `#123` in the agent prompt: done the same day. Left: releases.
 
 ## Settings and key bindings
 

@@ -1,4 +1,5 @@
-"""Completion in the agent's prompt: /commands of the agent, @files and #symbols of the project.
+"""Completion in the agent's prompt: /commands of the agent, @files and #symbols of the
+project, and #numbers of its GitHub issues and pull requests.
 
 simplify: completes the last word of the prompt, since a text field does not tell where its caret
 is; a caret position in PRISM's text field would let it complete in the middle."""
@@ -17,6 +18,7 @@ from candide.ui.symbols import symbol_label
 
 _LIMIT = 8
 _DESCRIPTION = 70
+_TITLES = 3  # issues found by a word of their title, under the symbols of that name
 
 
 @dataclass(frozen=True)
@@ -40,10 +42,7 @@ def command_matches(commands: tuple[Command, ...], word: str) -> list[Match]:
 
 
 def _command_match(command: Command) -> Match:
-    about = " ".join(command.description.split())
-    if len(about) > _DESCRIPTION:
-        about = about[: _DESCRIPTION - 1] + "\u2026"
-    return Match(f"/{command.name}  {about}", f"/{command.name}")
+    return Match(f"/{command.name}  {_short(command.description)}", f"/{command.name}")
 
 
 def file_matches(files: list[str], word: str, recent: list[str]) -> list[Match]:
@@ -60,6 +59,21 @@ def symbol_matches(symbols: list[Symbol]) -> list[Match]:
     ]
 
 
+def issue_matches(titles: dict[int, str], word: str) -> list[Match]:
+    """The issues and pull requests whose number starts like `word`, or whose title holds it. Only
+    the number goes in the prompt: anyone can write a title."""
+    if word.isdecimal():
+        found = [number for number in sorted(titles) if str(number).startswith(word)][:_LIMIT]
+    else:
+        found = [number for number in sorted(titles, reverse=True) if word.lower() in titles[number].lower()][:_TITLES]
+    return [Match(f"#{number}  {_short(titles[number])}", f"#{number}") for number in found]
+
+
+def _short(text: str) -> str:
+    line = " ".join(text.split())
+    return line if len(line) <= _DESCRIPTION else line[: _DESCRIPTION - 1] + "\u2026"
+
+
 def mentioned(prompt: str, files: list[str]) -> list[str]:
     """The project's files the prompt names with an @."""
     return [
@@ -72,9 +86,12 @@ def mentioned(prompt: str, files: list[str]) -> list[str]:
 class PromptCompletion:
     """Held by the Agents panel; the window `w` has the prompt and the list under it."""
 
-    def __init__(self, window, commands: Callable[[], tuple[Command, ...]]):
+    def __init__(
+        self, window, commands: Callable[[], tuple[Command, ...]], issues: Callable[[], dict[int, str]]
+    ):
+        """`issues`: the titles of the project's GitHub issues and pull requests, by number."""
         self.w = window
-        self._commands = commands
+        self._commands, self._issues = commands, issues
         self._matches: list[Match] = []
         self._moving = False
         window.ag_prompt.observe(self._typed)
@@ -96,6 +113,8 @@ class PromptCompletion:
         elif word.startswith("@"):
             files = self.w.core.workspace.files()
             self._show([] if word[1:] in files else file_matches(files, word, self.w._recent), first=True)
+        elif word.startswith("#") and word[1:].isdecimal():
+            self._show(issue_matches(self._issues(), word[1:]))  # none selected, as for symbols
         elif word.startswith("#") and len(word) > 1:
             self._ask_symbols(prompt, word[1:])
         else:
@@ -111,8 +130,9 @@ class PromptCompletion:
         if self.w.ag_prompt.value != prompt:
             return  # typed on: a newer question is on its way
         failed = future.cancelled() or future.exception() is not None
-        # none selected: Enter still sends a prompt that ends with "issue #12"
-        self._show([] if failed else symbol_matches(future.result() or []))
+        symbols = [] if failed else symbol_matches(future.result() or [])
+        # none selected: Enter still sends a prompt that ends with a "#word"
+        self._show(symbols + issue_matches(self._issues(), last_word(prompt)[1:]))
 
     def _show(self, matches: list[Match], *, first: bool = False) -> None:
         self._matches = matches

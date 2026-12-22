@@ -11,7 +11,7 @@ from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import Comment, Issue, PrTarget, PullRequest, Thread
-from test_app_agents import FAKE_SPEC, _git, _on_logic_thread
+from test_app_agents import FAKE_SPEC, _git, _on_logic_thread, _type
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -205,3 +205,17 @@ def test_from_an_issue_to_a_pull_request(window, github, folder):
         app.wait_until(lambda: github.sent, 10)
         assert github.sent == [(path, "It breaks", "It breaks", "Closes #7")]
         assert not (folder / "fix.txt").exists()
+
+
+def test_the_agent_prompt_completes_an_issue_number(window):
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window._github.titles() == {7: "It breaks", 8: "Mine", 9: "Fix"}, 10)
+        _type(window, app, "look at #9")
+        app.wait_until(lambda: window.ag_matches_show.value, 5)
+        completion = window._agents._completion
+        assert [match.label for match in completion._matches] == ["#9  Fix"]
+        accepted = []
+        _on_logic_thread(window, app, lambda: accepted.append(completion.accept()))
+        assert accepted == [False]  # Enter sends the prompt
+        _on_logic_thread(window, app, lambda: (completion._key("Down"), accepted.append(completion.accept())))
+        app.wait_until(lambda: window.ag_prompt.value == "look at #9 ", 5)
