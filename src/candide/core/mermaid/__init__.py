@@ -1,0 +1,140 @@
+"""A reader for the Mermaid diagrams agents draw for Candide: flowcharts, class, state and entity
+diagrams, and mindmaps, each in a module of its own. Lines that only change the looks are ignored."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+from candide.core.mermaid import classes, entities, flowchart, mindmap, states
+from candide.core.mermaid.builder import DIRECTIONS, Builder
+from candide.core.mermaid.model import Arrow, Box, Group, Parsed, ParseError
+from candide.core.mermaid.text import is_identifier
+
+__all__ = ["Arrow", "Block", "Box", "Group", "ParseError", "Parsed", "block_index_at", "is_identifier", "mermaid_blocks", "parse"]
+
+
+@dataclass(frozen=True)
+class Block:
+    first_line: int  # 1-based line of the block's first text line in the Markdown file
+    text: str
+
+
+@dataclass(frozen=True)
+class _Type:
+    kind: str
+    header: re.Pattern
+    read: Callable[[Builder, str, int], bool]
+    direction: str = "top_to_bottom"
+    lookup: bool = True
+
+
+_TYPES = (
+    _Type("flowchart", flowchart.HEADER, flowchart.read),
+    _Type("class", classes.HEADER, classes.read),
+    _Type("state", states.HEADER, states.read, lookup=False),
+    _Type("er", entities.HEADER, entities.read, lookup=False),
+)
+_ACCEPTED = "flowchart, graph, classDiagram, stateDiagram-v2, erDiagram, mindmap"
+_FRONT_MATTER = "---"
+_LONGEST_LABEL = 12  # lines a quoted label may run over
+
+
+def parse(text: str, first_line: int = 1) -> Parsed:
+    lines = [(n, raw) for n, raw in _body(list(enumerate(text.splitlines(), first_line)))]
+    if not lines:
+        b = Builder()
+        b.error(first_line, f"no diagram header; accepted: {_ACCEPTED}")
+        return b.result()
+    (line, raw), rest = lines[0], lines[1:]
+    header = raw.strip().rstrip(";").rstrip()
+    if mindmap.HEADER.match(header):
+        b = Builder(kind="mindmap", direction="left_to_right", lookup=False)
+        mindmap.read(b, rest)
+        return b.result()
+    for type in _TYPES:
+        if m := type.header.match(header):
+            b = Builder(kind=type.kind, direction=type.direction, lookup=type.lookup)
+            b.direction = DIRECTIONS.get(m.groupdict().get("dir"), b.direction)
+            return _read(b, type, rest)
+    b = Builder()
+    b.error(line, f"unknown diagram type {header!r}; accepted: {_ACCEPTED}")
+    return b.result()
+
+
+def _body(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """From the header on: past blank lines, comments and a front matter (`---` ... `---`)."""
+    at = 0
+    while at < len(lines):
+        stmt = lines[at][1].strip()
+        if stmt == _FRONT_MATTER:
+            ends = [i for i in range(at + 1, len(lines)) if lines[i][1].strip() == _FRONT_MATTER]
+            at = ends[0] + 1 if ends else len(lines)
+        elif not stmt or stmt.startswith("%%"):
+            at += 1
+        else:
+            break
+    return lines[at:]
+
+
+def _read(b: Builder, type: _Type, lines: list[tuple[int, str]]) -> Parsed:
+    for line, stmt in _statements(lines):
+        if not type.read(b, stmt, line):
+            b.error(line, f"cannot read this line: {stmt!r}")
+    for g in b.open_groups:
+        closing = "end" if b.kind == "flowchart" else "}"
+        b.error(g.line, f'"{g.id}" is never closed with "{closing}"')
+    if b.open_block:
+        b.error(b.open_block[1], f'"{b.open_block[0]}" is never closed with "{"end note" if b.kind == "state" else "}"}"')
+    return b.result()
+
+
+def _statements(lines: list[tuple[int, str]]) -> Iterator[tuple[int, str]]:
+    """Each line stripped, with the next ones when a quoted label runs over them."""
+    at = 0
+    while at < len(lines):
+        line, stmt = lines[at][0], lines[at][1].strip()
+        at += 1
+        if stmt.count('"') % 2 and not stmt.startswith("%%"):
+            longer = stmt
+            for more in range(at, min(at + _LONGEST_LABEL, len(lines))):
+                longer += "\n" + lines[more][1].strip()
+                if longer.count('"') % 2 == 0:
+                    stmt, at = longer, more + 1
+                    break
+        stmt = stmt.rstrip(";").rstrip() if not stmt.endswith("}") else stmt
+        if stmt:
+            yield line, stmt
+
+
+_FENCE = re.compile(r"^\s*```+\s*(?P<lang>\w*)\s*$")
+
+
+def mermaid_blocks(markdown: str) -> list[Block]:
+    blocks: list[Block] = []
+    lines = markdown.splitlines()
+    i = 0
+    while i < len(lines):
+        fence = _FENCE.match(lines[i])
+        if fence is None:
+            i += 1
+            continue
+        end = next((j for j in range(i + 1, len(lines)) if _FENCE.match(lines[j])), len(lines))
+        if fence.group("lang") == "mermaid":
+            body = lines[i + 1 : end]
+            blocks.append(Block(i + 2, "".join(f"{ln}\n" for ln in body)))
+        i = end + 1
+    return blocks
+
+
+def block_index_at(markdown: str, line: int) -> int | None:
+    """The index of the mermaid block whose lines, fences included, hold `line` (1-based), else None."""
+    return next(
+        (
+            index
+            for index, block in enumerate(mermaid_blocks(markdown))
+            if block.first_line - 1 <= line <= block.first_line + block.text.count("\n")
+        ),
+        None,
+    )

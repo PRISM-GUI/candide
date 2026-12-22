@@ -1,0 +1,51 @@
+"""What a Mermaid diagram becomes, whatever its type: boxes, arrows between them, and groups of boxes."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Box:
+    id: str
+    label: str  # its lines split by "\n" (Mermaid's <br/>)
+    line: int  # of the first mention
+    anchor: str | None = None  # the click target, verbatim: "path#symbol", "path", "#symbol"
+    members: tuple[str, ...] = ()  # class diagram member lines, in order
+    group: str | None = None  # innermost subgraph id
+    is_class: bool = False  # declared in a classDiagram
+    lookup: bool = True  # a label that is a plain identifier names a symbol; not so for a state, a step in a (round) shape...
+
+
+@dataclass(frozen=True)
+class Arrow:
+    source: str
+    target: str
+    kind: str  # "uses" | "indirect" | "extends" | "owns" | "has" | "link" (no use in the code: a transition, say)
+    style: str  # "solid" | "dashed" | "thick"
+    head: str  # "arrow" | "triangle" | "diamond" | "open_diamond" | "none"
+    label: str
+    line: int
+    n: int  # order among arrows with the same (source, target), in text order
+
+
+@dataclass(frozen=True)
+class Group:
+    id: str
+    title: str
+    parent: str | None
+    line: int
+
+
+@dataclass(frozen=True)
+class ParseError:
+    line: int
+    message: str
+
+
+@dataclass(frozen=True)
+class Parsed:
+    kind: str  # "flowchart" | "class" | "state" | "er" | "mindmap"
+    direction: str  # "left_to_right" | "top_to_bottom"
+    boxes: tuple[Box, ...]
+    arrows: tuple[Arrow, ...]
+    groups: tuple[Group, ...]
+    errors: tuple[ParseError, ...]

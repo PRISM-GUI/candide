@@ -276,12 +276,12 @@ class DiagramsPlugin:
         """Shows a Mermaid diagram in a Candide editor tab and starts checking it against the code:
         a box's `click ID "path#symbol"` (workspace-relative path) must name an existing symbol, and an
         arrow must be a real use. `name` titles the tab: showing again under the same name redraws that
-        tab (iterate on one diagram), another name opens another tab. Supported subset: `flowchart`/`graph`
-        with a direction (LR, TD...), node shapes, labels in quotes, `<br/>` between a short title and the
-        lines under it, arrow labels (put a decision's Yes and No on its arrows), `-->`, `-- label -->`, `-->|label|`, `-.->` (not checked), `==>`, `subgraph ... end`;
-        `classDiagram` with `class X { ... }` blocks (one member per line), `<|--`, `*--`, `o--`, `-->`,
-        `..>`; `click Id "path#symbol"`. Boxes without a click are looked up by name when they are a class
-        or a plain identifier; other labels are not checked. Returns at once, without waiting:
+        tab (iterate on one diagram), another name opens another tab. Mermaid's `flowchart`/`graph`, `classDiagram`,
+        `stateDiagram-v2`, `erDiagram` and `mindmap` are read, not `sequenceDiagram` nor the charts;
+        colours and styles are ignored, and every node shape is a card. In a label, `<br/>` goes between a
+        short title and the lines under it; put a decision's Yes and No on its arrows. `-.->` is not
+        checked, nor are states, entities and mindmaps. Boxes without a click are looked up by name when
+        they are a class or a plain identifier; other labels are not checked. Returns at once, without waiting:
         {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows}.
         On an error nothing is shown. Read the checks with diagram.check."""
         return self._show(source, agent_key(name), None, 0, 1)
@@ -597,7 +597,7 @@ class DiagramsPlugin:
         if path and not is_inside(self._root, path):
             return Resolution("broken", reason="outside the workspace")
         box = _normalised(self._root, box)
-        key = (box.anchor if box.anchor is not None else "name:" + box.label, box.is_class)
+        key = (box.anchor if box.anchor is not None else "name:" + box.label, box.is_class or box.lookup)
         return self._cached(self._box_cache, key, lambda: resolve(box, self._lsp))
 
     def _arrow_check(self, arrow, source: Resolution, target: Resolution) -> ArrowCheck:

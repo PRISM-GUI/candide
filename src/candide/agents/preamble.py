@@ -21,7 +21,8 @@ HINTS = {
         "yourself: their results show in the user's Build panel."
     ),
     "diagram": (
-        "To show a design, draw it with diagram.show (Mermaid flowchart or classDiagram): it opens "
+        "To show a design, draw it with diagram.show (Mermaid: flowchart, class, state, "
+        "entity diagram or mindmap): it opens "
         "in an editor tab, shown again under the same name it redraws that tab, a new name opens "
         'another, so give yours a distinct name. Link boxes to code with click Id "path#symbol".'
     ),
@@ -29,7 +30,10 @@ HINTS = {
         "To find callers, callees or a module's dependencies, ask the graph.* tools before "
         "searching text."
     ),
-    "tests": "Run pytest with tests.run, not yourself: the user sees the results too.",
+    "tests": (
+        "Run pytest with tests.run, not yourself: the user sees the results too. In a Meson project "
+        "the tests are Meson's: run them with meson.test."
+    ),
     "git": "Leave commits to the user unless asked.",
 }
 

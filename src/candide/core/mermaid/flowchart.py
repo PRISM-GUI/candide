@@ -1,0 +1,106 @@
+"""flowchart, graph."""
+
+import re
+
+from candide.core.mermaid.builder import DIRECTION, DIRECTIONS, Builder, common_line
+from candide.core.mermaid.text import one_line, shape_label, shape_pattern, text
+
+HEADER = re.compile(rf"^(?:flowchart|graph)(?:-elk)?(?:\s+{DIRECTION})?$")
+_ID = r"\w+(?:[-.]\w+)*"
+_SUBGRAPH = re.compile(rf"^subgraph(?:\s+(?P<id>{_ID})\s*(?P<shape>{shape_pattern()})|\s+(?P<title>.+))?$")
+_NODE = re.compile(
+    rf"(?P<id>{_ID})(?:@\{{(?P<data>[^}}]*)\}}|(?P<shape>{shape_pattern()}))?(?::::[\w-]+)?"
+)
+_DATA_LABEL = re.compile(r'\blabel:\s*("[^"]*"|[^,]+)')
+_AND = re.compile(r"\s*&\s*")
+_HEAD = r"(?:>|[ox](?=[\s|]))"
+# A whole arrow (`-->`, `---`, `-.->`, `==>`, `<-->`, `--o`, longer ones too), or one with its label inside.
+_ARROW = re.compile(
+    rf"\s*(?P<tail><|[ox](?=[-=]))?(?:"
+    rf"(?P<line>--+{_HEAD}|---+|==+{_HEAD}|===+|-\.+-{_HEAD}?|~~~+)"
+    rf"|(?P<solid>--)\s*(?P<on_solid>[^\s\->].*?)\s*(?P<end_solid>--+{_HEAD}|---+)"
+    rf"|(?P<thick>==)\s*(?P<on_thick>[^\s=>].*?)\s*(?P<end_thick>==+{_HEAD}|===+)"
+    rf"|(?P<dots>-\.)\s*(?P<on_dots>[^\s\-.].*?)\s*(?P<end_dots>\.+-{_HEAD}?)"
+    rf")(?:\s*\|(?P<pipe>\"[^\"]*\"|[^|]*)\|)?\s*",
+    re.DOTALL,
+)
+_STYLES = {"-": ("uses", "solid"), "=": ("uses", "thick"), ".": ("indirect", "dashed")}
+_PLAIN_SHAPES = ("[", "(")  # what may name a symbol; `{ok?}`, `([start])` or `[(db)]` do not
+
+
+def read(b: Builder, stmt: str, line: int) -> bool:
+    if stmt.startswith("class ") or common_line(b, stmt, line):
+        return True
+    if stmt == "end":
+        b.close_group(line, "end", "subgraph")
+        return True
+    if _open_subgraph(b, stmt, line) or _chain(b, stmt, line):
+        return True
+    parts = [part.strip() for part in stmt.split(";") if part.strip()]
+    return len(parts) > 1 and all(read(b, part, line) for part in parts)
+
+
+def _open_subgraph(b: Builder, stmt: str, line: int) -> bool:
+    m = _SUBGRAPH.match(stmt)
+    if m is None:
+        return False
+    title = " ".join(shape_label(m["shape"]).split()) if m["shape"] else one_line(m["title"] or "")
+    b.open_group(m["id"] or title or f"subgraph {len(b.groups) + 1}", title, line)
+    return True
+
+
+def _chain(b: Builder, stmt: str, line: int) -> bool:
+    """`A --> B & C -.-> D`: groups of nodes, every one of a group linked to every one of the next."""
+    chain = _scan(stmt)
+    if chain is None:
+        return False
+    steps, arrows = chain
+    for node in (node for step in steps for node in step):
+        b.mention(node["id"], line, _label(node), lookup=_may_name_code(node))
+    for before, after, arrow in zip(steps, steps[1:], arrows):
+        for source in before:
+            for target in after:
+                _connect(b, source["id"], target["id"], arrow, line)
+    return True
+
+
+def _scan(stmt: str) -> tuple[list[list[re.Match]], list[re.Match]] | None:
+    steps, arrows, pos = [[]], [], 0
+    while node := _NODE.match(stmt, pos):
+        steps[-1].append(node)
+        pos = node.end()
+        if pos == len(stmt):
+            return steps, arrows
+        if more := _AND.match(stmt, pos):
+            pos = more.end()
+        elif arrow := _ARROW.match(stmt, pos):
+            arrows.append(arrow)
+            steps.append([])
+            pos = arrow.end()
+        else:
+            return None
+    return None
+
+
+def _label(node: re.Match) -> str | None:
+    if node["shape"]:
+        return shape_label(node["shape"])
+    label = _DATA_LABEL.search(node["data"] or "")
+    return text(label[1]) if label else None
+
+
+def _may_name_code(node: re.Match) -> bool:
+    shape = node["shape"] or "["
+    return shape[0] in _PLAIN_SHAPES and shape[1:2] not in ("[", "(", "/", "\\")
+
+
+def _connect(b: Builder, source: str, target: str, arrow: re.Match, line: int) -> None:
+    drawn = arrow["line"] or arrow["end_solid"] or arrow["end_thick"] or arrow["end_dots"]
+    if drawn.startswith("~"):  # an invisible link only pushes boxes apart
+        return
+    kind, style = _STYLES["." if "." in drawn else drawn[0]]
+    label = one_line(arrow["pipe"] or arrow["on_solid"] or arrow["on_thick"] or arrow["on_dots"] or "")
+    head = "arrow" if drawn[-1] in ">ox" else "none"
+    b.connect(source, target, line, kind=kind, style=style, head=head, label=label)
+    if arrow["tail"] and head == "arrow":
+        b.connect(target, source, line, kind=kind, style=style, head=head)

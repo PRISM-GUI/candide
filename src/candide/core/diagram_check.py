@@ -151,7 +151,7 @@ def resolve(box: Box, lsp: Lsp) -> Resolution:
     try:
         if box.anchor is not None:
             return _resolve_anchor(box.anchor, lsp)
-        if box.is_class or is_identifier(box.label):
+        if box.is_class or (box.lookup and is_identifier(box.label)):
             return _in_workspace(box.label, lsp)
         return Resolution("unanchored")
     except FAILURES as e:
@@ -188,6 +188,8 @@ def _still_indexing(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
 
 
 def _unchecked_reason(arrow: Arrow, source: Resolution, target: Resolution) -> str | None:
+    if arrow.kind == "link":
+        return "a transition or a relation is not a use in the code"
     if arrow.kind == "indirect":
         return "dotted arrows are not checked"
     for end, resolution in (("source", source), ("target", target)):
