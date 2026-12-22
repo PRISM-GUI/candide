@@ -128,14 +128,27 @@ select taken, commit_id as commit, seconds, result from test_results where name 
 """
 
 [[chart]]
-name = "Test coverage"
+name = "Test coverage, Python"
 kind = "line"
 y = ["percent"]
 empty = "No whole test run with coverage yet (Tests panel > Coverage, then Run all)."
 sql = """
 with lines as (select run, taken, commit_id, cast(json_extract(data, '$.covered') as double) as covered,
                       cast(json_extract(data, '$.missed') as double) as missed
-               from fact_history join runs using (run) where kind = 'coverage' and complete)
+               from fact_history join runs using (run) where kind = 'coverage' and complete and runs.source = 'pytest')
+select taken, commit_id as commit, 100 * sum(covered) / sum(covered + missed) as percent, count(*) as files
+from lines group by run, taken, commit_id order by run
+"""
+
+[[chart]]
+name = "Test coverage, C and C++"
+kind = "line"
+y = ["percent"]
+empty = "No whole test run with coverage yet: set b_coverage to true in the Meson panel, then Build > Test."
+sql = """
+with lines as (select run, taken, commit_id, cast(json_extract(data, '$.covered') as double) as covered,
+                      cast(json_extract(data, '$.missed') as double) as missed
+               from fact_history join runs using (run) where kind = 'coverage' and complete and runs.source = 'meson.test')
 select taken, commit_id as commit, 100 * sum(covered) / sum(covered + missed) as percent, count(*) as files
 from lines group by run, taken, commit_id order by run
 """
@@ -146,7 +159,7 @@ kind = "bars"
 y = ["missed"]
 open = "path"
 total = true
-empty = "No test run with coverage yet (Tests panel > Coverage)."
+empty = "No test run with coverage yet (Tests panel > Coverage; for C and C++, a build folder with b_coverage)."
 sql = """
 select path, json_array_length(data, '$.missed') as missed, value as "covered %"
 from facts where kind = 'coverage' order by missed desc, path

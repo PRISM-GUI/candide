@@ -144,7 +144,8 @@ def test_coverage_over_time_and_the_files_with_the_most_lines_not_run():
             for path, ran, missed in (("a.py", 3, 1), ("b.py", 0, 4))]
     facts.record("pytest", kept)
     facts.record("pytest", kept[:1], complete=False)
-    assert [(row["percent"], row["files"]) for row in _rows(facts, "Test coverage")] == [(37.5, 2)]
+    assert [(row["percent"], row["files"]) for row in _rows(facts, "Test coverage, Python")] == [(37.5, 2)]
+    assert _rows(facts, "Test coverage, C and C++") == []
     now = {path: [Fact("coverage", Location(path, AT), "pytest.coverage", None, value=50.0,
                        data={"covered": [0], "missed": missed})] for path, missed in (("a.py", [1]), ("b.py", [1, 2]))}
     facts.replace_source("pytest.coverage", now)

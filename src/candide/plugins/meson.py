@@ -6,11 +6,13 @@ import os
 import pathlib
 import shutil
 import sys
+import time
 
 from candide.core.facts import Fact
 from candide.core.files import read_json, save_text
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import BuildFolder
+from candide.plugins import coverage_model, meson_coverage
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
@@ -187,7 +189,8 @@ class MesonPlugin:
         return self._compile([target])
 
     def test(self) -> RunResult:
-        """Run the active folder's tests; their results become facts."""
+        """Run the active folder's tests; their results become facts. In a folder built with
+        b_coverage, the lines they ran too (it needs gcovr)."""
         return self._test([])
 
     def test_one(self, name: str) -> RunResult:
@@ -300,19 +303,35 @@ class MesonPlugin:
         return self._on_active(lambda folder: [*meson_program(), "compile", "-C", str(folder), *targets], True, facts)
 
     def _test(self, names: list[str]) -> RunResult:
+        started, model = time.time(), self.model()
+        counts_lines = model is not None and meson_coverage.counts_lines(model)
+        if counts_lines:
+            meson_coverage.forget_counts(model.folder)
+
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
             results = read_model(folder, self._core.runner.read_text).results
             kept = self._replace_test_facts(results)
+            lines, problem = self._lines_run(folder, started) if counts_lines else ([], "")
             if kept:
+                history = [*kept, *map(coverage_model.for_history, lines)]
                 self._core.facts.record(
-                    TEST_SOURCE, kept, commit=self._core.commit(), complete=not names,
+                    TEST_SOURCE, history, commit=self._core.commit(), complete=not names,
                     ok=finished.exit_code == 0, seconds=finished.seconds,
                 )
             failed = tuple(result.name for result in results if result.result in _FAILED)
-            return _result(finished, failed_tests=failed)
+            percent = coverage_model.total(lines)
+            told = problem if percent is None else f"{percent:.0f} % of the lines run"
+            return _result(finished, failed_tests=failed, coverage=told)
 
         argv = lambda folder: [*meson_program(), "test", "-C", str(folder), "--print-errorlogs", *names]
         return self._on_active(argv, True, facts)
+
+    def _lines_run(self, folder: pathlib.Path, started: float) -> tuple[list[Fact], str]:
+        lines, problem = meson_coverage.read_lines(self._core, self._jobs, folder, started)
+        if lines:
+            by_file = {fact.location.path: [fact] for fact in lines}
+            self._core.facts.replace_source(meson_coverage.SOURCE, by_file)
+        return lines, problem
 
     def _on_active(self, argv_of, cancellable: bool, then=None) -> RunResult:
         folder = self._core.workspace.active_build

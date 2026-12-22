@@ -33,7 +33,6 @@ Done 2026-12-22: each Meson build and test run is kept with its date and commit
 per file, tests that got slower or fail now and then.
 
 More facts, each one only a producer and a chart:
-- Coverage per line for C++ (gcovr); Python's is done (2026-12-22, `coverage_model.py`).
 - Git churn and authors per file and line range; then hot spots: high churn with many problems.
 - Size per function or symbol (from a map file, or the language server's symbols).
 - TODO / FIXME notes.

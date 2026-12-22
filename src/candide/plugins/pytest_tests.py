@@ -25,6 +25,7 @@ from candide.plugins.pytest_model import (
 from candide.plugins.run import python_env
 
 CHANNEL = "tests"
+COVERAGE_SOURCE = "pytest.coverage"
 FIND_CHANNEL = "tests.find"  # in no panel: thousands of names
 _REPORTER = pathlib.Path(__file__).parent.parent / "pytest_reporter"
 _TEST_FILE = re.compile(r"(test_.*|.*_test|conftest)\.py")
@@ -188,16 +189,10 @@ class PytestPlugin:
 
     def _covered(self, report: pathlib.Path, started: float) -> list[Fact]:
         root = self._core.workspace.root
-
-        def text_that_ran(path: str) -> str | None:
-            file = root / path
-            try:
-                return None if file.stat().st_mtime > started else file.read_text(encoding="utf-8")
-            except (OSError, ValueError):
-                return None
-
-        text = self._core.runner.read_text(report)
-        return coverage_model.coverage_facts(text, root, text_that_ran) if text else []
+        lines = coverage_model.from_coverage_py(self._core.runner.read_text(report) or "")
+        return coverage_model.coverage_facts(
+            lines, root, coverage_model.texts_unchanged_since(root, started), COVERAGE_SOURCE
+        )
 
     def _merge(self, news: list[dict]) -> None:
         with self._lock:
@@ -227,7 +222,7 @@ class PytestPlugin:
         results = [known[r["id"]] for r in told if r["kind"] in ("result", "broken") and r["id"] in known]
         if lines:
             by_file = {fact.location.path: [fact] for fact in lines}
-            self._core.facts.replace_source(coverage_model.SOURCE, by_file)
+            self._core.facts.replace_source(COVERAGE_SOURCE, by_file)
         if ran and results:
             self._core.facts.record(
                 SOURCE, [*map(fact_of, results), *map(coverage_model.for_history, lines)], commit=self._core.commit(),

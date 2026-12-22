@@ -3,14 +3,15 @@
 import json
 from dataclasses import replace
 
-from candide.plugins.coverage_model import coverage_facts, for_history, lines_in, total
+from candide.plugins.coverage_model import coverage_facts, for_history, from_coverage_py, from_gcovr, lines_in, total
 
 TEXT = "a = 1\nb = 2\nc = 3\nd = 4\n"
 
 
 def _facts(tmp_path, files):
     report = {"files": {name: {"executed_lines": ran, "missing_lines": missed} for name, (ran, missed) in files.items()}}
-    return coverage_facts(json.dumps(report), tmp_path, lambda path: None if path == "changed.py" else TEXT)
+    lines = from_coverage_py(json.dumps(report))
+    return coverage_facts(lines, tmp_path, lambda path: None if path == "changed.py" else TEXT, "here")
 
 
 def test_lines_count_from_zero_and_only_the_projects_known_files(tmp_path):
@@ -31,4 +32,11 @@ def test_another_text_or_odd_data_shows_no_line(tmp_path):
 
 def test_the_total_is_over_lines_not_files(tmp_path):
     assert total(_facts(tmp_path, {"a.py": ([1, 2, 3], []), "b.py": ([], [4])})) == 75
-    assert total([]) is None and coverage_facts("not json", tmp_path, lambda _path: TEXT) == []
+    assert total([]) is None and from_coverage_py("not json") == {} == from_gcovr("[]")
+
+
+def test_gcovrs_lines_run_when_one_of_their_copies_ran_and_no_noncode():
+    lines = [(3, 0), (3, 2), (4, 0), (4, 0), (5, 1)]
+    told = [{"line_number": line, "count": count} for line, count in lines]
+    told.append({"line_number": 9, "count": 0, "gcovr/noncode": True})
+    assert from_gcovr(json.dumps({"files": [{"file": "a.cpp", "lines": told}]})) == {"a.cpp": ([3, 5], [4])}
