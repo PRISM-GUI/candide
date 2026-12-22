@@ -14,16 +14,17 @@ import prism
 
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
-    MARKS, Issue, PullRequest, Run, Thread, issue_label, pr_label, run_label, visible,
+    MARKS, Issue, PullRequest, Release, Run, Thread, issue_label, pr_label, release_label, run_label, visible,
 )
 from candide.ui.ci_window import CiSide
 from candide.ui.new_project import _field
 from candide.ui.pull_review_window import PullReviewSide
+from candide.ui.release_window import ReleaseSide
 
-ISSUES, PULLS, RUNS = "Issues", "Pull requests", "CI runs"
+ISSUES, PULLS, RUNS, RELEASES = "Issues", "Pull requests", "CI runs", "Releases"
 _KIND = {ISSUES: "issue", PULLS: "pr"}
 _PREFIX = "github:"
-_LABEL = {ISSUES: issue_label, PULLS: pr_label, RUNS: run_label}
+_LABEL = {ISSUES: issue_label, PULLS: pr_label, RUNS: run_label, RELEASES: release_label}
 
 
 def is_github_key(key: str) -> bool:
@@ -77,14 +78,18 @@ class GitHubSide:
         self.w = window
         self._github = github
         self._give = give
-        self._entries: dict[str, list[Issue] | list[PullRequest] | list[Run]] = {kind: [] for kind in _LABEL}
-        self._problem = ""
+        self._entries: dict[str, list[Issue] | list[PullRequest] | list[Run] | list[Release]] = {kind: [] for kind in _LABEL}
+        self._problems: dict[str, str] = {}  # why a list could not be read: a fork has no issues, say
         self._login = ""
         self._tabs: dict[str, _Tab] = {}
         self._made: dict[str, _Tab] = {}  # a closed tab's fields, for when it is opened again
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-github")
         self._stopped = False
         self.ci = CiSide(window, github, self._submit, _open_web)
+        self.releases = ReleaseSide(
+            window, github, self._submit, _open_web,
+            lambda tag: [run for run in self._entries[RUNS] if run.branch == tag],
+        )
         self.pulls = PullReviewSide(window, github, self._submit, highlight)
         window.core.panels.add("github", "GitHub", self.build_panel, area="right")
         window.gh_kind.observe(lambda _kind: self._show())
@@ -143,19 +148,26 @@ class GitHubSide:
         if problem is not None:
             raise RuntimeError(problem)
         login = self._login or self._github.login()
-        return login, {
-            ISSUES: self._github.issues(),
-            PULLS: self._github.pull_requests(),
-            RUNS: self._github.runs(),
-        }
+        entries: dict[str, list] = {}
+        problems: dict[str, str] = {}
+        for kind, read in (
+            (ISSUES, self._github.issues),
+            (PULLS, self._github.pull_requests),
+            (RUNS, self._github.runs),
+            (RELEASES, self._github.releases),
+        ):
+            try:
+                entries[kind] = read()
+            except RuntimeError as error:
+                entries[kind], problems[kind] = [], str(error)
+        return login, entries, problems
 
     def _read_done(self, future) -> None:
         try:
-            self._login, self._entries = future.result()
+            self._login, self._entries, self._problems = future.result()
         except (RuntimeError, OSError) as error:
             self._note(str(error))
             return
-        self._note("")
         self._show()
 
     def titles(self) -> dict[int, str]:
@@ -168,18 +180,21 @@ class GitHubSide:
 
     def _show(self) -> None:
         kind = self.w.gh_kind.value
-        mine_only = self.w.gh_mine.value and kind != RUNS
+        self._note(self._problems.get(kind, ""))
+        mine_only = self.w.gh_mine.value and kind in _KIND
         entries = [e for e in self._entries[kind] if not mine_only or is_mine(e, self._login)]
         self.w.gh_rows_source.show(
             [_LABEL[kind](entry) for entry in entries],
-            [
-                functools.partial(self.ci.open, entry)
-                if kind == RUNS
-                else functools.partial(self.open, _KIND[kind], entry.number)
-                for entry in entries
-            ],
+            [self._opener(kind, entry) for entry in entries],
         )
         self.w.gh_rows.refresh()
+
+    def _opener(self, kind: str, entry) -> Callable[[], None]:
+        if kind == RUNS:
+            return functools.partial(self.ci.open, entry)
+        if kind == RELEASES:
+            return functools.partial(self.releases.open, entry.tag)
+        return functools.partial(self.open, _KIND[kind], entry.number)
 
     # The tabs
 
@@ -214,7 +229,7 @@ class GitHubSide:
         for key in [key for key in self._tabs if key not in names]:
             del self._tabs[key]
         names = self.ci.tabs_closed({name for name in names if not is_github_key(name)})
-        return self.pulls.tabs_closed(names)
+        return self.pulls.tabs_closed(self.releases.tabs_closed(names))
 
     def _tab(self, key: str) -> _Tab:
         if key not in self._tabs:

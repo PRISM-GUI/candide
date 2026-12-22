@@ -35,6 +35,3 @@ signed in there, and Candide never sees a password or a token.
 ## Approaches
 - `gh` (chosen): no sign-in to build, and the pull requests use it already. It must be installed.
 - GitHub's web API with a token of our own: no `gh` needed, but a sign-in and a secret to keep.
-
-## Next
-1. Releases: the tag, its jobs, its files.

@@ -10,7 +10,9 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.plugins.github import GitHub
-from candide.plugins.github_model import Comment, Issue, PrTarget, PullRequest, Thread
+from candide.plugins.github_model import (
+    Comment, Issue, PrTarget, PullRequest, Release, ReleaseFile, Run, Thread,
+)
 from test_app_agents import FAKE_SPEC, _git, _on_logic_thread, _type
 
 pytestmark = pytest.mark.timeout(60)
@@ -35,7 +37,14 @@ class FakeGitHub:
         return [PullRequest(9, "Fix", "bob", "fix", False, "passing")]
 
     def runs(self, _hub=None):
-        return []
+        return [Run(5, "bundles", "v1", "abc", "release", "passing", "https://github.com/a/b/runs/5")]
+
+    def releases(self, _hub=None):
+        return [Release("v1", "First", "2026-12-22", False)]
+
+    def release(self, _hub, tag):
+        files = (ReleaseFile("app.dmg", 349_644_036, 1),)
+        return Release(tag, "First", "2026-12-22", False, "https://github.com/a/b/releases/v1", "All new", files)
 
     def thread(self, _hub, kind, number):
         url = f"https://github.com/a/b/{number}"
@@ -63,7 +72,7 @@ class FakeGitHub:
 def github(monkeypatch):
     fake = FakeGitHub()
     for name in (
-        "problem", "login", "issues", "pull_requests", "runs", "thread", "comment", "create_issue", "target", "create",
+        "problem", "login", "issues", "pull_requests", "runs", "releases", "release", "thread", "comment", "create_issue", "target", "create",
     ):
         monkeypatch.setattr(GitHub, name, lambda hub, *a, name=name: getattr(fake, name)(hub, *a))
     return fake
@@ -219,3 +228,31 @@ def test_the_agent_prompt_completes_an_issue_number(window):
         assert accepted == [False]  # Enter sends the prompt
         _on_logic_thread(window, app, lambda: (completion._key("Down"), accepted.append(completion.accept())))
         app.wait_until(lambda: window.ag_prompt.value == "look at #9 ", 5)
+
+
+def test_a_release_shows_its_notes_files_and_ci_runs(window):
+    with prism.headless(window, timeout=20) as app:
+        window.gh_kind.value = "Releases"
+        app.wait_until(lambda: _rows(window) == ["v1  First — 2026-12-22"], 10)
+        _on_logic_thread(window, app, lambda: window.gh_rows_source.activate(0))
+        document = window._github.releases._tabs["release:v1"].document
+        app.wait_until(lambda: "All new" in document.text, 10)
+        assert window.current_file.value == "release:v1"
+        assert "app.dmg: 349.6 MB, 1 download" in document.text and "bundles" in document.text
+        _on_logic_thread(window, app, lambda: window.open_files.erase(0))
+        app.wait_until(lambda: not window._github.releases._tabs, 5)
+
+
+def test_a_list_github_refuses_leaves_the_others(folder, github, monkeypatch):
+    def refused(_hub):
+        raise RuntimeError("the 'me/b' repository has disabled issues")
+
+    monkeypatch.setattr(GitHub, "issues", refused)
+    Trust().trust(folder)
+    window = build_window(open_workspace(folder))
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: "disabled issues" in window.gh_note.value, 10)
+        window.gh_kind.value = "Pull requests"
+        app.wait_until(lambda: _rows(window) == ["#9 Fix — bob ✓"] and not window.gh_note_show.value, 5)
+        assert window._github.titles() == {9: "Fix"}
+    window.close()

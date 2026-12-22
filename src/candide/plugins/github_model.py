@@ -144,6 +144,51 @@ def run_label(run: Run) -> str:
     return f"{MARKS.get(run.state, '–')} {run.workflow} — {run.branch}  {run.title}"
 
 
+@dataclass(frozen=True)
+class ReleaseFile:
+    name: str
+    size: int  # bytes
+    downloads: int
+
+
+@dataclass(frozen=True)
+class Release:
+    tag: str
+    name: str
+    when: str  # "" for a draft
+    draft: bool
+    url: str = ""  # this and what follows: only read with the release itself, not with the list
+    body: str = ""
+    files: tuple[ReleaseFile, ...] = ()
+
+
+def parse_releases(text: str) -> list[Release]:
+    """The JSON of `gh release list`."""
+    return [_release(item) for item in json.loads(text)]
+
+
+def parse_release(text: str) -> Release:
+    """The JSON of `gh release view`."""
+    return _release(json.loads(text))
+
+
+def _release(item: dict) -> Release:
+    return Release(
+        item["tagName"],
+        item["name"] or "",
+        (item["publishedAt"] or "")[:10],
+        item["isDraft"],
+        item.get("url", ""),
+        item.get("body") or "",
+        tuple(ReleaseFile(file["name"], file["size"], file["downloadCount"]) for file in item.get("assets") or ()),
+    )
+
+
+def release_label(release: Release) -> str:
+    name = "" if release.name in ("", release.tag) else f"  {release.name}"
+    return f"{release.tag}{name} — {'draft' if release.draft else release.when}"
+
+
 MARKS = {"passing": "✓", "failing": "✗", "pending": "…"}
 _RUN_STATES = {
     "success": "passing", "failure": "failing", "timed_out": "failing", "startup_failure": "failing",

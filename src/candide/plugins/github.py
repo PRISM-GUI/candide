@@ -13,6 +13,7 @@ from candide.plugins.github_model import (
     LineComment,
     PrTarget,
     PullCommits,
+    Release,
     Run,
     PullRequest,
     RemoteRepository,
@@ -23,6 +24,8 @@ from candide.plugins.github_model import (
     parse_jobs,
     parse_line_comments,
     parse_pull_commits,
+    parse_release,
+    parse_releases,
     parse_runs,
     parse_pull_requests,
     parse_repositories,
@@ -125,6 +128,14 @@ class GitHub:
     def rerun_failed(self, run: int) -> tuple[bool, str]:
         code, out, err = self._run(["gh", "run", "rerun", str(run), "--failed"], _NETWORK_SECONDS)
         return code == 0, out if code == 0 else err
+
+    def releases(self) -> list[Release]:
+        fields = "tagName,name,publishedAt,isDraft"
+        return parse_releases(self._read("release", "list", "--limit", "30", "--json", fields))
+
+    def release(self, tag: str) -> Release:
+        fields = "tagName,name,publishedAt,isDraft,url,body,assets"
+        return parse_release(self._read("release", "view", "--json", fields, "--", tag))
 
     def pull_commits(self, number: int) -> PullCommits:
         return parse_pull_commits(

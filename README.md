@@ -129,6 +129,9 @@ a comment, an approval or a request for changes. Nothing is checked out: your ow
 click an error to go to its line. Those errors also show in the Problems panel, for files that have not changed
 since. "Rerun failed jobs" asks GitHub to run them again.
 
+**Releases.** The fourth list: a release opens with its notes, its files and how often each was downloaded, and
+its tag's CI runs.
+
 **From an issue to a pull request.** "Give to an agent…" on an issue starts an agent in its own worktree with
 the issue as its prompt. Anyone can write an issue, so its text is given as a quote and auto-approve starts
 off: look at what the agent asks to run. When you like the result, "Pull request…" in the session's ⋯ menu
