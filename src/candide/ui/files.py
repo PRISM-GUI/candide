@@ -22,6 +22,16 @@ def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
     return items
 
 
+def _with_folders(by_file: dict[tuple, tuple[int, int]]) -> dict[tuple, tuple[int, int]]:
+    """Adds, for each folder up to the root, the sums of the files in it."""
+    totals = dict(by_file)
+    for file, (ran, missed) in by_file.items():
+        for length in range(len(file)):
+            before = totals.get(file[:length], (0, 0))
+            totals[file[:length]] = (before[0] + ran, before[1] + missed)
+    return totals
+
+
 class FileTree:
     """The workspace files as a PRISM TreeSource.
 
@@ -38,6 +48,8 @@ class FileTree:
         self._children = {}
         self._letters: dict[tuple, str] = {}
         self._changed_folders: set[tuple] = set()
+        self._ran: dict[tuple, tuple[int, int]] = {}  # by file: the lines the tests ran and missed
+        self._totals: dict[tuple, tuple[int, int]] | None = None  # _ran and its folders; None: to count
         self.set_files(files)
 
     def set_letters(self, letters: dict[str, str]) -> None:
@@ -50,7 +62,26 @@ class FileTree:
             parts[:length] for parts in self._letters for length in range(1, len(parts))
         }
 
+    def set_coverage(self, path: str, counts: tuple[int, int] | None) -> bool:
+        """The lines of `path` the tests ran and missed (None: not known). Whether that is news."""
+        parts = pathlib.PurePosixPath(path).parts
+        if self._ran.get(parts) == counts:
+            return False
+        if counts is None:
+            del self._ran[parts]
+        else:
+            self._ran[parts] = counts
+        self._totals = None
+        return True
+
+    def _percent(self, parts: tuple) -> str:
+        if self._totals is None:
+            self._totals = _with_folders({file: n for file, n in self._ran.items() if file in self._files})
+        ran, missed = self._totals.get(parts, (0, 0))
+        return f"{100 * ran // (ran + missed)} %" if ran + missed else ""
+
     def set_files(self, files) -> None:
+        self._totals = None
         self._files = {pathlib.PurePosixPath(str(path)).parts for path in files}
         directories = set()
         for parts in self._files:
@@ -89,9 +120,10 @@ class FileTree:
         return parts[-1]
 
     def note(self, node: int) -> str:
-        """Git's letter; a dot on a folder holding a changed file."""
+        """Git's letter, or a dot on a folder holding a changed file; then the lines the tests ran."""
         parts = self._paths[node]
-        return self._letters.get(parts, "\u2022" if parts in self._changed_folders else "")
+        changed = self._letters.get(parts, "\u2022" if parts in self._changed_folders else "")
+        return "  ".join(filter(None, [changed, self._percent(parts)]))
 
     def tone(self, node: int) -> str | None:
         parts = self._paths[node]

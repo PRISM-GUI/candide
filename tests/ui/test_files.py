@@ -54,3 +54,24 @@ def test_letter_of_the_changed_files_and_nothing_else():
     assert tree.letter_of(tree.id_of("src/a.py")) == "?"
     assert tree.letter_of(tree.root_at(0)) is None
     assert tree.letter_of(tree.id_of("src")) is None
+
+
+def test_the_notes_tell_how_much_the_tests_ran():
+    tree = FileTree("/p", ["b.py", "src/a.py", "src/c.py", "doc/x.md"])
+    assert tree.set_coverage("src/a.py", (3, 0)) and tree.set_coverage("src/c.py", (0, 1)) and tree.set_coverage("b.py", (299, 1))
+    tree.set_letters({"src/a.py": "M"})
+    notes = {path: tree.note(tree.id_of(path)) for path in ("b.py", "src/a.py", "src", "doc", "doc/x.md")}
+    assert notes == {"b.py": "99 %", "src/a.py": "M  100 %", "src": "\u2022  75 %", "doc": "", "doc/x.md": ""}
+    assert tree.note(tree.root_at(0)) == "99 %"
+
+
+def test_coverage_follows_the_last_run_and_the_files():
+    tree = FileTree("/p", ["src/a.py", "src/c.py"])
+    tree.set_coverage("src/a.py", (1, 1))
+    tree.set_coverage("src/c.py", (2, 0))
+    assert not tree.set_coverage("src/a.py", (1, 1))  # nothing new to show
+    assert tree.note(tree.id_of("src")) == "75 %"
+    tree.set_files(["src/a.py"])
+    assert tree.note(tree.id_of("src")) == "50 %"
+    assert tree.set_coverage("src/a.py", None)
+    assert tree.note(tree.id_of("src")) == ""

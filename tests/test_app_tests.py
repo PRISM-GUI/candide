@@ -96,5 +96,6 @@ def test_coverage_colours_the_line_numbers_until_a_line_is_edited(window):
         window._post(window._tests.run)
         document = window._documents["helper.py"]
         app.wait_until(lambda: document.line_coverage == [(0, True), (1, True), (2, True)], 30)
+        app.wait_until(lambda: window.tree_source.note(window.tree_source.id_of("helper.py")) == "100 %", 10)
         window._post(lambda: document.set_text("def check():\n    x = 2\n    assert x == 2\n"))
         app.wait_until(lambda: len(document.line_coverage) < 3, 10)

@@ -73,6 +73,13 @@ def total(facts: Iterable[Fact]) -> float | None:
     return 100 * sum(covered for covered, _missed in counts) / lines if lines else None
 
 
+def counts(facts: list[Fact]) -> tuple[int, int] | None:
+    """How many lines of one file the tests ran and missed; None when no run told."""
+    data = facts[0].data if facts else None
+    covered, missed = (data.get("covered"), data.get("missed")) if isinstance(data, dict) else (None, None)
+    return (len(covered), len(missed)) if _are_lines(covered) and _are_lines(missed) else None
+
+
 def lines_in(facts: list[Fact], text: str) -> tuple[list[int], list[int]] | None:
     """(covered, missed) for an editor showing `text`; None when they are another text's."""
     if not facts:

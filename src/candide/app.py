@@ -404,6 +404,9 @@ class _Window(prism.Model):
             self._github.refresh()
         self._start_syntax()
         self._settings_changed(core.settings.current)  # PRISM starts dark, with a page's margins
+        for fact in core.facts.all(coverage_model.KIND):
+            self.tree_source.set_coverage(fact.location.path, coverage_model.counts([fact]))
+        self._tree_refresh_waits = False
         self.files.expand(self.tree_source.root_at(0))
         self.problems_source.open = self._open_problem
         self.problems.observe_activate(self.problems_source.activate)
@@ -1804,6 +1807,14 @@ class _Window(prism.Model):
         self._refresh_marks(path)
         self.problems_source.set_file(path, self.core.facts.of(path, "diagnostic"))
         self._show_problems()
+        counts = coverage_model.counts(self.core.facts.of(path, coverage_model.KIND))
+        if self.tree_source.set_coverage(path, counts) and not self._tree_refresh_waits:
+            self._tree_refresh_waits = True  # once for the many files of a run
+            self._post(self._refresh_tree)
+
+    def _refresh_tree(self) -> None:
+        self._tree_refresh_waits = False
+        self.files.refresh()
 
     def _refresh_marks(self, path: str) -> None:
         document = self._documents.get(path)
