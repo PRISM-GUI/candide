@@ -1,5 +1,5 @@
 """Which lines a Meson folder's tests ran, for a folder built with `b_coverage`: counted by the
-compiler's own counters, read by gcovr."""
+compiler's own counters, read with its gcov (`gcov_reader`)."""
 
 from __future__ import annotations
 
@@ -12,12 +12,13 @@ from collections.abc import Callable
 
 from candide.core.core import Core
 from candide.core.facts import Fact
-from candide.plugins.coverage_model import coverage_facts, from_gcovr, texts_unchanged_since
+from candide.plugins.coverage_model import coverage_facts, texts_unchanged_since
 from candide.plugins.meson_jobs import Jobs
 from candide.plugins.meson_model import MesonModel
 
 SOURCE = "meson.coverage"
 CHANNEL = "coverage"  # in no panel: the tests' output stays in sight
+_READER = pathlib.Path(__file__).with_name("gcov_reader.py")
 _CLANG = ("xcrun", "llvm-cov", "gcov") if sys.platform == "darwin" else ("llvm-cov", "gcov")
 
 
@@ -48,23 +49,17 @@ def gcov_of(compilers: str | None, which: Callable[[str], str | None] = shutil.w
 
 def read_lines(core: Core, jobs: Jobs, folder: pathlib.Path, started: float) -> tuple[list[Fact], str]:
     """The lines run since the counters were forgotten, or why they are not known."""
-    program = shutil.which("gcovr")
-    if program is None:
-        return [], "no coverage: gcovr is not installed"
     root = core.workspace.root
-    gcov = " ".join(gcov_of(core.runner.read_text(folder / "meson-info" / "intro-compilers.json")))
+    gcov = gcov_of(core.runner.read_text(folder / "meson-info" / "intro-compilers.json"))
+    if shutil.which(gcov[0]) is None:
+        return [], f"no coverage: {gcov[0]} is not installed"
     with tempfile.TemporaryDirectory(prefix="candide-coverage-") as place:
         report = pathlib.Path(place) / "coverage.json"
-        argv = [
-            program, "--root", str(root), "--gcov-executable", gcov, "--gcov-ignore-errors=all",
-            # where the compiler ran: clang's counters do not say, and gcovr would find no source
-            "--gcov-object-directory", str(folder), "--gcov-ignore-parse-errors=all", "-j", "0", "--json", str(report), str(folder),
-        ]
+        argv = [sys.executable, str(_READER), str(root), str(folder), str(report), *gcov]
         finished = jobs.run(folder.name, argv, root, cancellable=True, channel=CHANNEL)
         text = core.runner.read_text(report)
     if finished.cancelled:
         return [], ""
-    if not text:  # its exit code also tells of a project's own minimum, with a good report
-        return [], f"no coverage: {finished.lines[-1] if finished.lines else 'gcovr failed'}"
-    lines = coverage_facts(from_gcovr(text), root, texts_unchanged_since(root, started), SOURCE)
-    return lines, "" if lines else "no coverage: gcovr found no line of the project"
+    if not text:
+        return [], f"no coverage: {finished.lines[-1] if finished.lines else 'gcov failed'}"
+    return coverage_facts(json.loads(text), root, texts_unchanged_since(root, started), SOURCE), ""

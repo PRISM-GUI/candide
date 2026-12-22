@@ -7,6 +7,7 @@ import pytest
 
 from candide.core.core import open_workspace
 from candide.plugins import meson_coverage
+from candide.plugins.gcov_reader import lines_run, merged
 from candide.plugins.meson_coverage import gcov_of
 
 needs_tools = pytest.mark.skipif(
@@ -53,7 +54,6 @@ def _missed(core):
 
 
 @needs_tools
-@pytest.mark.skipif(not shutil.which("gcovr"), reason="needs gcovr")
 @pytest.mark.parametrize("compiler", ["gcc", "clang"])
 def test_the_lines_the_last_run_ran(core, monkeypatch, compiler):
     if not shutil.which(compiler) or compiler == "clang" and not shutil.which("llvm-cov"):
@@ -70,13 +70,13 @@ def test_the_lines_the_last_run_ran(core, monkeypatch, compiler):
 
 
 @needs_tools
-def test_no_lines_without_b_coverage_and_a_word_without_gcovr(core, monkeypatch):
+def test_no_lines_without_b_coverage_and_a_word_without_gcov(core, monkeypatch):
     core.commands.run("meson.setup", name="b")
     assert "coverage" not in str(core.commands.run("meson.test")) and core.facts.of("src/a.c", "coverage") == []
     core.commands.run("meson.configure", name="b_coverage", value="true")
     found = shutil.which
-    monkeypatch.setattr(meson_coverage.shutil, "which", lambda name: None if name == "gcovr" else found(name))
-    assert "no coverage: gcovr is not installed" in str(core.commands.run("meson.test"))
+    monkeypatch.setattr(meson_coverage.shutil, "which", lambda name: None if "gcov" in name else found(name))
+    assert "no coverage: gcov is not installed" in str(core.commands.run("meson.test"))
 
 
 def test_the_gcov_of_each_compiler():
@@ -90,3 +90,30 @@ def test_the_gcov_of_each_compiler():
     assert gcov_of(told("gcc", "cc"), there) == ["gcov"]
     assert gcov_of(told("clang", "clang"), there)[-2:] == ["llvm-cov", "gcov"]
     assert gcov_of(None) == ["gcov"]
+
+
+GCOV = b"""\
+        -:    0:Source:../src/a.hpp
+        -:    0:Graph:a.gcno
+        -:    1:// a template
+        2:    2:int twice(T n) { return 2 * n; }
+    #####:    3:int never();
+    =====:    4:throw 1;
+       1*:    5:x ? 1 : 2;
+------------------
+int twice<int>(int):
+    #####:    2:int twice(T n) { return 2 * n; }
+------------------
+        -:    0:Source:generated.c
+        1:    1:int g;
+        -:    0:Source:../subprojects/lib/b.c
+        1:    1:int b;
+"""
+
+
+def test_gcovs_text_as_lines_of_the_projects_own_files(tmp_path):
+    runs = lines_run(GCOV)
+    assert runs["../src/a.hpp"] == {2: True, 3: False, 4: False, 5: True}
+    other = {"../src/a.hpp": {3: True}}  # another object with the same header
+    kept = merged([runs, other], str(tmp_path), str(tmp_path / "b"))
+    assert kept == {"src/a.hpp": {2: True, 3: True, 4: False, 5: True}}

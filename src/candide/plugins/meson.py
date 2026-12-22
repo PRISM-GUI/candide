@@ -190,7 +190,7 @@ class MesonPlugin:
 
     def test(self) -> RunResult:
         """Run the active folder's tests; their results become facts. In a folder built with
-        b_coverage, the lines they ran too (it needs gcovr)."""
+        b_coverage, the lines they ran too."""
         return self._test([])
 
     def test_one(self, name: str) -> RunResult:

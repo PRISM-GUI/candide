@@ -182,8 +182,8 @@ a file changed since shows none. The Trends tab has the total over time and the 
 the most lines no test ran.
 
 For C and C++, set the Meson option `b_coverage` to true (Meson panel, Options): "Build > Test" then
-colours the lines the same way. It needs [gcovr](https://gcovr.com), and forgets the counters of the
-runs before.
+colours the lines the same way. It reads the counters with the compiler's own gcov (llvm-cov for
+clang), and forgets those of the runs before.
 
 Once the tests are listed, a saved test file is looked at again by itself, in a folder you trust.
 

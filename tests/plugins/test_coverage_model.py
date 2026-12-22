@@ -3,7 +3,7 @@
 import json
 from dataclasses import replace
 
-from candide.plugins.coverage_model import coverage_facts, for_history, from_coverage_py, from_gcovr, lines_in, total
+from candide.plugins.coverage_model import coverage_facts, for_history, from_coverage_py, lines_in, total
 
 TEXT = "a = 1\nb = 2\nc = 3\nd = 4\n"
 
@@ -32,11 +32,4 @@ def test_another_text_or_odd_data_shows_no_line(tmp_path):
 
 def test_the_total_is_over_lines_not_files(tmp_path):
     assert total(_facts(tmp_path, {"a.py": ([1, 2, 3], []), "b.py": ([], [4])})) == 75
-    assert total([]) is None and from_coverage_py("not json") == {} == from_gcovr("[]")
-
-
-def test_gcovrs_lines_run_when_one_of_their_copies_ran_and_no_noncode():
-    lines = [(3, 0), (3, 2), (4, 0), (4, 0), (5, 1)]
-    told = [{"line_number": line, "count": count} for line, count in lines]
-    told.append({"line_number": 9, "count": 0, "gcovr/noncode": True})
-    assert from_gcovr(json.dumps({"files": [{"file": "a.cpp", "lines": told}]})) == {"a.cpp": ([3, 5], [4])}
+    assert total([]) is None and from_coverage_py("not json") == {}

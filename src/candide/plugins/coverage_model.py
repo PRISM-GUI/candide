@@ -1,4 +1,4 @@
-"""Which lines the tests ran, from the JSON reports of coverage.py and gcovr: facts, and what an editor shows."""
+"""Which lines the tests ran, as coverage.py or gcov counted them: facts, and what an editor shows."""
 
 from __future__ import annotations
 
@@ -29,20 +29,6 @@ def from_coverage_py(report: str) -> Lines:
         return {name: (file["executed_lines"], file["missing_lines"]) for name, file in files.items()}
     except (ValueError, KeyError, TypeError, AttributeError):
         return {}
-
-
-def from_gcovr(report: str) -> Lines:
-    """A line can be there several times, once a template's instance: run when one of them ran."""
-    try:
-        return {file["file"]: _run_or_not(file["lines"]) for file in json.loads(report)["files"]}
-    except (ValueError, KeyError, TypeError):
-        return {}
-
-
-def _run_or_not(lines: list[dict]) -> tuple[list[int], list[int]]:
-    counted = [line for line in lines if not line.get("gcovr/noncode") and not line.get("gcovr/excluded")]
-    covered = {line["line_number"] for line in counted if line["count"] > 0}
-    return sorted(covered), sorted({line["line_number"] for line in counted} - covered)
 
 
 def texts_unchanged_since(root: pathlib.Path, started: float) -> Callable[[str], str | None]:
