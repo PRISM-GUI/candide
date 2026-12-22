@@ -5,6 +5,8 @@ import time
 
 import pytest
 
+from conftest import write_program
+
 from candide.core import server_choice, tools
 from candide.core.code_model import CodeModel, TextEdit
 from candide.core.commands import Commands
@@ -370,9 +372,7 @@ def _pip(name, failing=False, versions=None):
         elif failing:
             return _done(argv, 1, stderr="ERROR: boom\n")
         elif "install" in argv and not tools.executable(name).exists():
-            server = tools.executable(name)
-            server.write_text(f"#!{sys.executable}\n" + FAKE_SERVER, encoding="utf-8")
-            server.chmod(0o755)
+            write_program(tools.executable(name).parent, name, FAKE_SERVER)
         return _done(argv)
 
     return run

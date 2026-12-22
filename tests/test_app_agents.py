@@ -89,7 +89,8 @@ def _fake_processes(tmp_path):
     argv = ["pgrep", "-P", str(os.getpid()), "-f", str(FAKE_AGENT)]
     if os.name == "nt":
         children = f"Get-CimInstance Win32_Process -Filter 'ParentProcessId={os.getpid()}'"
-        ours = f"Where-Object CommandLine -like '*{FAKE_AGENT.name}*'"
+        # python*: this very search has the agent's name on its command line too
+        ours = f"Where-Object {{ $_.Name -like 'python*' -and $_.CommandLine -like '*{FAKE_AGENT.name}*' }}"
         argv = ["powershell", "-NoProfile", "-Command", f"{children} | {ours} | ForEach-Object ProcessId"]
     out = subprocess.run(argv, capture_output=True, text=True)
     return [line for line in out.stdout.split() if line]

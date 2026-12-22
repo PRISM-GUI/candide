@@ -426,9 +426,14 @@ def test_a_new_pull_request_shows_its_target_then_pushes_and_opens_it_there(
 def test_a_new_pull_request_without_gh_says_how_to_get_it(tmp_path, monkeypatch):
     window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
     tools = tmp_path / "bin"  # the only folder on the PATH: this machine may have a gh of its own
-    (tools / "gh").unlink()
-    (tools / "git").symlink_to(shutil.which("git"))
-    monkeypatch.setenv("PATH", str(tools))
+    for program in tools.glob("gh*"):
+        program.unlink()
+    git = shutil.which("git")
+    if os.name == "nt":  # git.exe needs the files beside it; gh has a folder of its own
+        monkeypatch.setenv("PATH", os.path.dirname(git))
+    else:
+        (tools / "git").symlink_to(git)
+        monkeypatch.setenv("PATH", str(tools))
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value.startswith("main"), 5)
