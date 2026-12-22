@@ -69,6 +69,8 @@ def test_enter_on_the_selected_file_opens_it(tmp_path):
     try:
         # The workspace folder is the one root, and starts collapsed: the keys open it first.
         walk = ["Down", "Right", "Down", "Enter"]
+        window.layout.auto_hidden = [entry for entry in window.layout.auto_hidden if entry["name"] != "files"]
+        window.layout.value = prism.dock_split(prism.dock_group("files"), prism.dock_group("start"))
         # The focus order in front of the tree is the dock's business, not this test's.
         for tabs in range(1, 20):
             window.quick_open.open = (
@@ -259,31 +261,17 @@ def test_a_layout_without_places_restores_none(tmp_path):
         window.close()
 
 
-def test_the_default_layout_gives_the_tree_less_room(tmp_path):
-    (tmp_path / "a.py").write_text("", encoding="utf-8")
-    core = open_workspace(tmp_path)
-    window = build_window(core)
-    try:
-        layout = core.panels.default_layout(documents="start")
-        assert layout["vertical"] is True
-        assert layout["sizes"] == [640.0, 220.0]
-        side_by_side = layout["parts"][0]
-        assert side_by_side["sizes"] == [240.0, 960.0]
-    finally:
-        window.close()
-
-
 def test_a_meson_project_gets_the_meson_panel_on_the_right(tmp_path):
     (tmp_path / "meson.build").write_text("project('p', 'c')\n", encoding="utf-8")
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
         assert "meson" in [name for name, _title, _build in core.panels.entries()]
-        side_by_side = core.panels.default_layout(documents="start")["parts"][0]
-        assert side_by_side["sizes"] == [240.0, 960.0, 360.0]
+        window.layout.auto_open = "meson"
+        assert ("meson", "right") in [(entry["name"], entry["side"]) for entry in window.layout.auto_hidden]
         assert (
-            prism._texts(window).count("Filter") == 3
-        )  # the files' box and the options' box
+            prism._texts(window).count("Filter") == 1
+        )  # the options' box
     finally:
         window.close()
 
@@ -315,7 +303,7 @@ def test_an_old_layout_file_is_ignored(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        assert window.layout.value == core.panels.default_layout(documents="start")
+        assert window.layout.value == core.panels.default_layout("start")[0]
     finally:
         window.close()
 
@@ -404,11 +392,40 @@ def test_a_closed_panel_opens_again_by_its_area_not_among_the_files(tmp_path):
         with prism.headless(window, timeout=20) as app:
             others = [name for name, _title, _build in window.core.panels.entries() if name != "problems"]
             window.layout.value = prism.dock_group("start")
+            window.layout.auto_hidden = []
             window.layout.closed = [*others, "problems"]
             window._post(lambda: window._reveal_panel("problems"))
             app.wait_until(lambda: "problems" not in window.layout.closed, 5)
             app.wait_until(lambda: _group_of(window.layout.value, "problems") == ["problems"], 5)
             assert window.layout.value["vertical"]
+    finally:
+        window.close()
+
+
+def test_reset_layout_folds_every_tool_panel_and_keeps_the_open_files(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window.open_file("a.py")
+            window.layout.closed = ["build"]
+            window.layout.auto_hidden = []
+            window.layout.value = prism.dock_split(prism.dock_group("files", "run"), prism.dock_group("a.py"))
+            app.wait_until(lambda: window.layout.value["parts"], 5)
+            window._post(window._reset_layout)
+            app.wait_until(lambda: window.layout.value["panels"] == ["a.py"], 5)
+            tools = {name for name, _title, _build in window.core.panels.entries()}
+            assert {entry["name"] for entry in window.layout.auto_hidden} == tools
+            assert window.layout.closed == []
+    finally:
+        window.close()
+
+
+def test_every_tool_panel_has_an_icon_of_its_own(tmp_path):
+    (tmp_path / "meson.build").write_text("project('p', 'c')\n", encoding="utf-8")
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        icons = [icon for _name, _title, _build, icon in window.core.panels.dock_panels()]
+        assert all(icons) and len(set(icons)) == len(icons)
     finally:
         window.close()
 
@@ -495,7 +512,7 @@ def test_a_broken_closed_floating_or_auto_open_entry_is_ignored(tmp_path):
 
 def test_the_meson_panel_keeps_its_side_bar_entry_once_the_dock_is_built(tmp_path):
     (tmp_path / "meson.build").write_text("project('p', 'c')\n", encoding="utf-8")
-    saved = [_side_bar("meson", "right"), _side_bar("files", "left")]
+    saved = [_side_bar("meson", "right"), _side_bar("files", "left"), _side_bar("tests", "right")]
 
     def hide_meson(window):
         window.layout.value = prism.dock_group("start")
@@ -570,7 +587,7 @@ def test_a_saved_layout_of_this_version_is_restored(tmp_path):
     window = build_window(core)
     try:
         assert _group_of(window.layout.value, "files") == ["files"]
-        assert window.layout.value != core.panels.default_layout(documents="start")
+        assert window.layout.auto_hidden != core.panels.default_layout("start")[1]
     finally:
         window.close()
 
@@ -970,7 +987,7 @@ def test_a_wrong_layout_shape_falls_back_to_the_default(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        assert window.layout.value == core.panels.default_layout(documents="start")
+        assert window.layout.value == core.panels.default_layout("start")[0]
     finally:
         window.close()
 
@@ -1126,6 +1143,7 @@ def test_the_file_tree_has_a_filter_box_that_keeps_matching_files_and_their_fold
 ):
     window = _window_with_files(tmp_path, ["a.py", "src/widget.py"])
     try:
+        window.layout.auto_open = "files"
         assert "Filter" in prism._texts(window)
         window.files.filter = "widget"
         assert [row.label for row in window.files.rows()] == [
@@ -1815,7 +1833,7 @@ def test_find_in_files_sees_unsaved_edits(tmp_path):
 
 
 def _centre(layout):
-    return layout["parts"][0]["parts"][1]["panels"]
+    return layout["panels"]  # the tool panels are folded away
 
 
 def test_each_open_file_is_a_dock_panel_in_the_start_panels_place(tmp_path):
@@ -1885,8 +1903,7 @@ def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
             app.press_keys(["Ctrl+B"])
             app.wait_until(lambda: window.build_lines.text.endswith("failed in 1.0 s"), 5)
             assert window.build_lines.text.splitlines()[0] == "$ meson compile -C builddir"
-            bottom = window.layout.value["parts"][1]
-            assert bottom["panels"][bottom["active"]] == "build"  # its tab in front
+            assert window.layout.auto_open == "build"  # unfolded over the files
             app.wait_until(lambda: "built" in window.status.value, 5)
     finally:
         window.close()
@@ -3362,8 +3379,7 @@ def test_the_run_menu_runs_the_shown_file_into_the_run_panel(tmp_path):
             window._run_chosen("Run File")
             app.wait_until(lambda: window.run_lines.text.endswith("exited with code 0"), 10)
             assert window.run_lines.text.splitlines()[0] == f"$ {sys.executable} -u hello.py"
-            bottom = window.layout.value["parts"][1]
-            assert bottom["panels"][bottom["active"]] == "run"  # its tab in front
+            assert window.layout.auto_open == "run"  # unfolded over the files
     finally:
         window.close()
 
@@ -3375,7 +3391,7 @@ def test_a_deeply_nested_layout_file_falls_back_to_the_default(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        assert window.layout.value == core.panels.default_layout(documents="start")
+        assert window.layout.value == core.panels.default_layout("start")[0]
     finally:
         window.close()
 
@@ -3457,12 +3473,11 @@ def test_a_target_that_is_not_a_place_is_ignored_with_a_message(tmp_path):
 
 
 def _show_build_panel(window) -> None:
-    """The Build tab active, and the bottom area tall enough for a line in the test snapshot."""
-    layout = window.layout.value
-    bottom = layout["parts"][1]
-    bottom["active"] = bottom["panels"].index("build")
-    layout["sizes"] = [300.0, 560.0]
-    window.layout.value = layout
+    """The Build panel unfolded, tall enough for a line in the test snapshot."""
+    window.layout.auto_hidden = [
+        {**entry, "size": 560.0} if entry["name"] == "build" else entry for entry in window.layout.auto_hidden
+    ]
+    window.layout.auto_open = "build"
 
 
 def test_clicking_a_link_in_the_build_panel_opens_the_file_at_the_line(tmp_path):

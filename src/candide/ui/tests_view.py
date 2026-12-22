@@ -41,13 +41,16 @@ class TestsTree:
         self._under: dict[str, list[Test]] = {}  # key -> the tests below it, itself too
         self._ids: dict[str, int] = {}
         self._keys: list[str] = []
+        self._levels: Callable[[str], list[str]] = parts
 
-    def show(self, tests: Tests, failed_only: bool = False) -> None:
+    def show(self, tests: Tests, failed_only: bool = False, *, flat: bool = False) -> None:
+        """`flat`: one row a test, whatever its name (Meson's)."""
+        self._levels = (lambda id: [id]) if flat else parts
         shown = {id: test for id, test in tests.items() if test.bad or not failed_only}
         self._tests, self._children, self._under = shown, {"": []}, {}
-        for test in sorted(shown.values(), key=lambda test: (parts(test.id)[0], test.line)):
+        for test in sorted(shown.values(), key=lambda test: (self._levels(test.id)[0], test.line)):
             above = ""
-            for key in parts(test.id):
+            for key in self._levels(test.id):
                 if key not in self._under:
                     self._under[key] = []
                     self._children[key] = []
@@ -98,7 +101,9 @@ class TestsTree:
         return self.child_count(node) > 0
 
     def label(self, node: int) -> str:
-        levels = parts(self._keys[node])
+        levels = self._levels(self._keys[node])
+        if self._levels is not parts:
+            return levels[0]
         if len(levels) == 1:
             return pathlib.PurePosixPath(levels[0]).name
         return levels[-1].removeprefix(levels[-2]).removeprefix("::")

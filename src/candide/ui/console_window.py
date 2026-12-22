@@ -12,6 +12,7 @@ from candide.plugins.meson import WRAPS_CHANNEL
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.pytest_tests import FIND_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
+from candide.ui import panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.console import History, code_lines, output_lines
 from candide.ui.console_log import ConsoleLog
@@ -38,9 +39,9 @@ class ConsoleSide:
         window.console_input.on_submit(self.submit)
         window.console_input.on_key(self.key)
         panels = window.core.panels
-        panels.add("console", "Console", self._build_console, area="bottom")
-        panels.add("build", "Build", self._output_panel(window.build_lines, window.build_output_menu), area="bottom")
-        panels.add("run", "Run", self._output_panel(window.run_lines, window.run_output_menu), area="bottom")
+        panels.add("console", "Console", self._build_console, area="bottom", icon=panel_icons.CONSOLE)
+        panels.add("build", "Build", self._output_panel(window.build_lines, window.build_output_menu), area="bottom", icon=panel_icons.BUILD)
+        panels.add("run", "Run", self._output_panel(window.run_lines, window.run_output_menu), area="bottom", icon=panel_icons.RUN)
 
     @property
     def kernel_started(self) -> bool:
@@ -78,9 +79,17 @@ class ConsoleSide:
 
     def _reveal(self, event) -> None:
         if event.kind == "start":
-            self.w._reveal_panel("run" if event.channel in _RUN_CHANNELS else "build")
+            self._show_output("run" if event.channel in _RUN_CHANNELS else "build")
         elif event.kind == "finish" and event.channel not in _RUN_CHANNELS:
             self.w._meson.refresh()  # a compile may have reconfigured; a test run has results
+
+    def _show_output(self, name: str) -> None:
+        """The panel in front, unless that folds away the one in use: the Tests panel that started
+        the run, an agent's session."""
+        layout = self.w.layout
+        folded = name in [entry["name"] for entry in layout.auto_hidden]
+        if not folded or layout.auto_open in ("", "build", "run"):
+            self.w._reveal_panel(name)
 
     def _build_bases(self) -> list[pathlib.Path]:
         folder = self.w.core.workspace.active_build

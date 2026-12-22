@@ -17,6 +17,7 @@ from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
     MARKS, Issue, PullRequest, Release, Run, Thread, issue_label, pr_label, release_label, run_label, visible,
 )
+from candide.ui import panel_icons
 from candide.ui.ci_window import CiSide
 from candide.ui.new_project import _field
 from candide.ui.pull_review_window import PullReviewSide
@@ -93,7 +94,7 @@ class GitHubSide:
             lambda tag: [run for run in self._entries[RUNS] if run.branch == tag],
         )
         self.pulls = PullReviewSide(window, github, self._submit, highlight)
-        window.core.panels.add("github", "GitHub", self.build_panel, area="right")
+        window.core.panels.add("github", "GitHub", self.build_panel, area="right", icon=panel_icons.GITHUB)
         window.gh_kind.observe(lambda _kind: self._show())
         window.gh_mine.observe(lambda _on: self._show())
         window.gh_refresh.observe(lambda _clicks: self.refresh())

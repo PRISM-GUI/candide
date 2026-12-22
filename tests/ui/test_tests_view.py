@@ -69,5 +69,13 @@ def test_the_clipboard_gets_every_failure_of_a_row():
     assert tree.message_of(tree.root_at(0)) == "t/test_a.py::B::test_c[2]\nassert 1 == 2\nmore"
 
 
+def test_flat_names_are_shown_whole_one_row_each():
+    tree = TestsTree()
+    tree.show({id: Test(id, "", result="OK") for id in ("b/c", "a::b")}, flat=True)
+    rows = [tree.root_at(index) for index in range(tree.root_count())]
+    assert [tree.label(row) for row in rows] == ["a::b", "b/c"]
+    assert [tree.note(row) for row in rows] == ["", ""] and not any(map(tree.has_children, rows))
+
+
 def test_the_summary():
     assert summary([], False).startswith("Find") and summary([TESTS[0][1]], True) == "Running… 1 passed"

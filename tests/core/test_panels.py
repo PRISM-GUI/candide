@@ -90,3 +90,16 @@ def test_tool_panels_leave_the_open_files_group():
     assert after["parts"] == [_group("a.py", "b.py", active=1), _group("problems")]
     alone = _group("a.py", "terminal", active=1)
     assert panels.out_of_documents(alone) == _group("a.py")
+
+
+def test_at_first_only_the_files_show_and_every_tool_panel_is_folded_on_its_side():
+    panels = _panels(files="left", problems="bottom", build="bottom", agents="right")
+    layout, folded = panels.default_layout("start")
+    assert layout == _group("start")
+    assert [(entry["name"], entry["side"], entry["mates"]) for entry in folded] == [
+        ("files", "left", []),
+        ("problems", "bottom", ["build"]),
+        ("build", "bottom", ["problems"]),
+        ("agents", "right", []),
+    ]
+    assert panels.placed(layout, folded, ()) == (layout, folded)

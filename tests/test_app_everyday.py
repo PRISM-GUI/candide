@@ -31,6 +31,7 @@ def window(folder):
 
 
 def test_the_tree_shows_the_open_file(window):
+    window.layout.auto_open = "files"
     assert "src" in prism._texts(window)  # the project's folder starts open
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, lambda: window._open("src/b.txt"))

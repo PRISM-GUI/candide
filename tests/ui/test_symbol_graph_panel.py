@@ -454,7 +454,7 @@ def test_the_window_has_the_panel_draws_a_card_and_raises_it(project):
             window._symbols._centre(node, push=True)
             assert [card.title for card in window._symbols.plan.cards][0] == "f"
             window._reveal_symbol_graph()
-            app.wait_until(lambda: _active(window.layout.value, "symbol_graph"), 5)
+            app.wait_until(lambda: window.layout.auto_open == "symbol_graph", 5)
     finally:
         window.close()
 
@@ -514,7 +514,10 @@ def test_a_closed_panel_is_reopened_and_raised(project):
     window = _window(project)
     try:
         with prism.headless(window, timeout=10) as app:
-            window.layout.value = _without(window.layout.value, "symbol_graph")
+            window.layout.value = prism.dock_split(
+                prism.dock_group("start"), prism.dock_group("build", "run"), vertical=True
+            )
+            window.layout.auto_hidden = []
             window.layout.closed = ["symbol_graph"]
             app.wait_until(lambda: window.layout.closed == ["symbol_graph"], 5)
             window._post(window._reveal_symbol_graph)
@@ -537,7 +540,7 @@ def test_an_auto_hidden_panel_is_opened_over_the_dock(project):
         window.close()
 
 
-def test_a_layout_saved_before_the_panel_existed_gives_it_the_bottom_group(project):
+def test_a_layout_saved_before_the_panel_existed_folds_it_at_the_bottom(project):
     import json
 
     from candide.app import build_window
@@ -555,8 +558,7 @@ def test_a_layout_saved_before_the_panel_existed_gives_it_the_bottom_group(proje
         symbol_graph_plugin.activate(core)
     window = build_window(core)
     try:
-        bottom = window.layout.value["parts"][-1]
-        assert "symbol_graph" in bottom["panels"]
+        assert ("symbol_graph", "bottom") in [(e["name"], e["side"]) for e in window.layout.auto_hidden]
     finally:
         window.close()
 

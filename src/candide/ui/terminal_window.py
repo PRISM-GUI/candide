@@ -17,6 +17,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import project_python
 from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.run import python_env
+from candide.ui import panel_icons
 from candide.ui.console_links import file_url_target, find_links
 
 PANEL = "terminal"
@@ -85,7 +86,7 @@ class TerminalSide:
         ):
             button.observe(lambda _clicks, act=act: act())
         window.tm_more.on_choice(lambda item: {RENAME: self._ask_name, RESTART: self.restart}[item]())
-        window.core.panels.add(PANEL, "Terminal", self._build_panel, area="bottom")
+        window.core.panels.add(PANEL, "Terminal", self._build_panel, area="bottom", icon=panel_icons.TERMINAL)
 
     @property
     def busy(self) -> bool:
@@ -108,6 +109,8 @@ class TerminalSide:
             w.status.value = NOT_HERE
         elif not self._shells:
             self.new()
+        elif w.layout.auto_open == PANEL:
+            w.layout.auto_open = ""
         elif PANEL not in w.layout.closed and is_shown(w.layout.value, PANEL):
             w.layout.closed = [*w.layout.closed, PANEL]
         else:

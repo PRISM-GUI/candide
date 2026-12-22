@@ -54,9 +54,9 @@ def test_opening_a_folder_starts_no_shell_and_the_key_starts_one_there(window, t
         _type(window, "pwd")
         app.wait_until(lambda: str(tmp_path.resolve()) in _shell(window).text.replace("\n", ""), 10)
         window._post(lambda: window._run_chosen("Terminal"))
-        app.wait_until(lambda: "terminal" in window.layout.closed, 5)
+        app.wait_until(lambda: window.layout.auto_open == "", 5)
         window._post(lambda: window._run_chosen("Terminal"))
-        app.wait_until(lambda: "terminal" not in window.layout.closed, 5)
+        app.wait_until(lambda: window.layout.auto_open == "terminal", 5)
         assert _tabs(window) == ["sh"]  # the same shell, still running
         assert _shell(window).running
 

@@ -17,6 +17,7 @@ from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_model import line_changes
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
+from candide.ui import panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import (
     Row,
@@ -180,7 +181,7 @@ class GitSide:
         self._worker = concurrent.futures.ThreadPoolExecutor(
             1, thread_name_prefix="candide-git"
         )
-        window.core.panels.add("changes", "Changes", self.build_panel, area="right")
+        window.core.panels.add("changes", "Changes", self.build_panel, area="right", icon=panel_icons.CHANGES)
         for button, name in (
             (window.git_fetch, "fetch"),
             (window.git_pull, "pull"),

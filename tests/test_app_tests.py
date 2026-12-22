@@ -1,10 +1,15 @@
 """The Tests panel in the window, on real pytest runs."""
 
+import shutil
+import subprocess
+
 import prism
 import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.plugins.meson import meson_program
+from candide.ui.tests_panel import NO_TESTS
 
 SUITE = "from helper import check\n\n\ndef test_good():\n    pass\n\n\ndef test_bad():\n    check()\n"
 HELPER = "def check():\n    x = 1\n    assert x == 2\n"
@@ -81,7 +86,7 @@ def test_without_a_test_file_there_is_no_panel(tmp_path):
     try:
         assert "tests" not in {name for name, *_ in window.core.panels.entries()}
         window._run_chosen("Run All Tests")
-        assert window.status.value == "This project has no pytest test file"
+        assert window.status.value == NO_TESTS
     finally:
         window.close()
 
@@ -99,3 +104,49 @@ def test_coverage_colours_the_line_numbers_until_a_line_is_edited(window):
         app.wait_until(lambda: window.tree_source.note(window.tree_source.id_of("helper.py")) == "100 %", 10)
         window._post(lambda: document.set_text("def check():\n    x = 2\n    assert x == 2\n"))
         app.wait_until(lambda: len(document.line_coverage) < 3, 10)
+
+
+MESON = """project('demo')
+test('good', find_program('true'))
+test('bad', find_program('false'), suite: 'unit')
+"""
+
+
+@pytest.fixture
+def meson_window(tmp_path):
+    """A Meson project with a pytest file too, and a build folder."""
+    if shutil.which("meson") is None or shutil.which("ninja") is None or shutil.which("false") is None:
+        pytest.skip("needs meson, ninja, true and false")
+    (tmp_path / "meson.build").write_text(MESON, encoding="utf-8")
+    (tmp_path / "test_a.py").write_text(SUITE, encoding="utf-8")
+    done = subprocess.run([*meson_program(), "setup", "builddir"], cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    opened = build_window(open_workspace(tmp_path))
+    yield opened
+    opened.close()
+
+
+def test_in_a_meson_project_the_panel_lists_and_runs_mesons_tests_not_pytest(meson_window):
+    window = meson_window
+    source = window.tests_source
+    with prism.headless(window, timeout=60) as app:
+        app.wait_until(lambda: window.tests_summary.value == "2 not run", 10)
+        assert [source.label(source.root_at(index)) for index in range(source.root_count())] == ["bad", "good"]
+        assert not window.tests_by_pytest.value
+        window.layout.auto_open = "tests"
+        window._post(lambda: window._run_chosen("Run All Tests"))
+        app.wait_until(lambda: window.tests_summary.value == "1 failed, 1 passed" and _done(window), 30)
+        assert window.layout.auto_open == "tests"  # the Build panel does not fold it away
+        assert " test -C " in window.build_lines.text and "pytest" not in window.run_lines.text
+        window._post(lambda: window._run_chosen("Run Failed Tests"))
+        app.wait_until(lambda: window.build_lines.text.splitlines()[0].endswith(" bad") and _done(window), 30)
+        assert window.tests_summary.value == "1 failed, 1 passed"
+
+
+def test_a_meson_project_whose_build_declares_no_test_uses_pytest(meson_window, tmp_path):
+    window = meson_window
+    with prism.headless(window, timeout=60) as app:
+        (tmp_path / "builddir" / "meson-info" / "intro-tests.json").write_text("[]", encoding="utf-8")
+        window._post(window._meson.refresh)
+        app.wait_until(lambda: window.tests_by_pytest.value, 10)
+        assert window.tests_summary.value.startswith("Find")

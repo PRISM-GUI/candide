@@ -125,55 +125,6 @@ def test_a_panel_name_is_added_once():
     assert [name for name, _, _ in panels.entries()] == ["files"]
 
 
-def test_default_layout_places_areas_around_the_editor(monkeypatch):
-    fake = types.ModuleType("prism")
-    fake.dock_group = lambda *names, active=0: {"group": list(names)}
-    fake.dock_split = lambda *parts, vertical=False, sizes=None: {
-        "vertical": vertical,
-        "parts": list(parts),
-    }
-    monkeypatch.setitem(sys.modules, "prism", fake)
-    panels = Panels()
-    panels.add("files", "Files", lambda vb: None, "left")
-    panels.add("editor", "Editor", lambda vb: None, "center")
-    panels.add("diagnostics", "Diagnostics", lambda vb: None, "bottom")
-
-    assert panels.default_layout() == {
-        "vertical": True,
-        "parts": [
-            {
-                "vertical": False,
-                "parts": [{"group": ["files"]}, {"group": ["editor"]}],
-            },
-            {"group": ["diagnostics"]},
-        ],
-    }
-
-
-def test_default_layout_keeps_the_centre_for_the_documents(monkeypatch):
-    fake = types.ModuleType("prism")
-    fake.dock_group = lambda *names, active=0: {"group": list(names)}
-    fake.dock_split = lambda *parts, vertical=False, sizes=None: {
-        "vertical": vertical,
-        "parts": list(parts),
-    }
-    monkeypatch.setitem(sys.modules, "prism", fake)
-    panels = Panels()
-    panels.add("files", "Files", lambda vb: None, "left")
-    panels.add("problems", "Problems", lambda vb: None, "bottom")
-
-    assert panels.default_layout(documents="start") == {
-        "vertical": True,
-        "parts": [
-            {
-                "vertical": False,
-                "parts": [{"group": ["files"]}, {"group": ["start"]}],
-            },
-            {"group": ["problems"]},
-        ],
-    }
-
-
 def test_the_candide_folder_ignores_itself_in_git(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     core = open_workspace(tmp_path)

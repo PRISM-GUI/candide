@@ -16,7 +16,7 @@ from candide.plugins import coverage_model, meson_coverage
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
-from candide.plugins.meson_model import MesonModel, ReadText, compiled_files, python_paths, read_model
+from candide.plugins.meson_model import FAILED, MesonModel, ReadText, compiled_files, python_paths, read_model
 from candide.plugins.ninja_log import Step, made, read_steps
 from candide.plugins.meson_wraps import (
     Wrap,
@@ -29,7 +29,6 @@ from candide.plugins.meson_wraps import (
 WRAPS_CHANNEL = "wraps"  # in no panel: a wrap command must not clear the output of a running build
 _LOGGER = logging.getLogger(__name__)
 TEST_SOURCE = "meson.test"
-_FAILED = {"FAIL", "TIMEOUT", "ERROR", "UNEXPECTEDPASS"}
 _SAVED = "meson.json"
 _MAX_SAVED_BYTES = 100_000
 # The machine file template's [binaries]: Meson's name for each tool, the program looked up.
@@ -188,10 +187,10 @@ class MesonPlugin:
         """Build one target of the active folder."""
         return self._compile([target])
 
-    def test(self) -> RunResult:
-        """Run the active folder's tests; their results become facts. In a folder built with
-        b_coverage, the lines they ran too."""
-        return self._test([])
+    def test(self, names: list[str] | None = None) -> RunResult:
+        """Run the active folder's tests, or only those of `names`; their results become facts.
+        In a folder built with b_coverage, the lines they ran too."""
+        return self._test(names or [])
 
     def test_one(self, name: str) -> RunResult:
         """Run one test of the active folder."""
@@ -318,7 +317,7 @@ class MesonPlugin:
                     TEST_SOURCE, history, commit=self._core.commit(), complete=not names,
                     ok=finished.exit_code == 0, seconds=finished.seconds,
                 )
-            failed = tuple(result.name for result in results if result.result in _FAILED)
+            failed = tuple(result.name for result in results if result.result in FAILED)
             percent = coverage_model.total(lines)
             told = problem if percent is None else f"{percent:.0f} % of the lines run"
             return _result(finished, failed_tests=failed, coverage=told)

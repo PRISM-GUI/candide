@@ -16,6 +16,7 @@ class _Panel:
     title: str
     build: Callable[[object], None]
     area: str
+    icon: str
 
 
 class Panels:
@@ -28,17 +29,23 @@ class Panels:
         title: str,
         build: Callable[[object], None],
         area: str = "right",
+        icon: str = "",
     ) -> None:
+        """`icon`: a Nerd Font glyph, shown before the title while the panel is folded away."""
         if area not in _AREAS:
             raise ValueError(f"unknown panel area {area!r}")
         if name in self._panels:
             raise ValueError(f"panel {name!r} is already registered")
-        self._panels[name] = _Panel(name, title, build, area)
+        self._panels[name] = _Panel(name, title, build, area, icon)
 
     def entries(self) -> list[tuple[str, str, Callable]]:
         return [
             (panel.name, panel.title, panel.build) for panel in self._panels.values()
         ]
+
+    def dock_panels(self) -> list[tuple[str, str, Callable, str]]:
+        """What `vb.dock` takes: `entries` with their icons."""
+        return [(panel.name, panel.title, panel.build, panel.icon) for panel in self._panels.values()]
 
     def placed(
         self, layout: dict, folded: list[dict], elsewhere: Collection[str]
@@ -78,37 +85,20 @@ class Panels:
             return {**layout, "panels": kept, "active": kept.index(shown_one) if shown_one in kept else 0}
         return {**layout, "parts": [self.out_of_documents(part) for part in layout.get("parts", [])]}
 
-    def default_layout(self, documents: str | None = None):
-        """Areas around the centre; `documents` names the panel standing in for the open
-        files there (they take its place)."""
+    def default_layout(self, documents: str) -> tuple[dict, list[dict]]:
+        """The first start's: `documents`, the panel standing in for the open files, alone in the
+        middle, and every tool panel folded away on the side bar of its area."""
         import prism
 
-        by_area = {
-            area: [panel.name for panel in self._panels.values() if panel.area == area]
-            for area in _AREAS
-        }
-        if documents is not None:
-            by_area["center"].insert(0, documents)
-        areas = [area for area in ("left", "center", "right") if by_area[area]]
-        bottom = by_area["bottom"]
-        if not areas and not bottom:
-            return prism.dock_split()
-        if not areas:
-            return prism.dock_split(prism.dock_group(*bottom), vertical=True)
-        groups = [prism.dock_group(*by_area[area]) for area in areas]
-        top = (
-            groups[0]
-            if len(groups) == 1
-            else prism.dock_split(*groups, sizes=[_SIDE_SIZES[area] for area in areas])
-        )
-        if not bottom:
-            return top
-        return prism.dock_split(
-            top,
-            prism.dock_group(*bottom),
-            vertical=True,
-            sizes=[_TOP_SIZE, _BOTTOM_SIZE],
-        )
+        centre = [panel.name for panel in self._panels.values() if panel.area == "center"]
+        folded = [self._folded(panel) for panel in self._panels.values() if panel.area != "center"]
+        return prism.dock_group(documents, *centre), folded
+
+    def _folded(self, panel: _Panel) -> dict:
+        """Docked again, it joins the others of its area."""
+        mates = [other.name for other in self._panels.values() if other.area == panel.area and other is not panel]
+        size = _BOTTOM_SIZE if panel.area == "bottom" else _SIDE_SIZES[panel.area]
+        return {"name": panel.name, "side": panel.area, "size": size, "mates": mates, "beside": ""}
 
 
 def holds(layout: dict, name: str) -> bool:

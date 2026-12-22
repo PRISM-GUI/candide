@@ -7,6 +7,7 @@ from __future__ import annotations
 from candide.core import debug_adapters
 from candide.core.debugger import Frame, ThreadInfo
 from candide.plugins.debug import NoDebugger
+from candide.ui import panel_icons
 from candide.ui.console import History
 from candide.ui.debug_panel import open_thread
 from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception
@@ -45,8 +46,8 @@ class DebugSide:
         self.inline_notes: dict[str, list[tuple[int, str]]] = {}
         self._shown_stop = 0  # the stop whose frames the Debug panel lists
         self._selecting = False
-        core.panels.add("debug", "Debug", self.build_panel, area="bottom")
-        core.panels.add("debug_console", "Debug Console", self.build_console, area="bottom")
+        core.panels.add("debug", "Debug", self.build_panel, area="bottom", icon=panel_icons.DEBUG)
+        core.panels.add("debug_console", "Debug Console", self.build_console, area="bottom", icon=panel_icons.DEBUG_CONSOLE)
         window.debug_stack_source.changed = window.debug_stack.refresh
         window.debug_stack_source.on_loaded = self._thread_loaded
         window.debug_vars_source.changed = window.debug_vars.refresh

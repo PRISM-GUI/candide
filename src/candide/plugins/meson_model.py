@@ -25,6 +25,10 @@ class Target:
     filenames: tuple[str, ...]
 
 
+FAILED = ("FAIL", "TIMEOUT", "ERROR", "UNEXPECTEDPASS")
+_MAX_OUTPUT_CHARS = 4_000
+
+
 @dataclass(frozen=True)
 class Test:
     __test__ = False  # a Meson test, not a pytest class
@@ -38,6 +42,7 @@ class TestResult:
     name: str  # without the "project:" prefix the log gives it
     result: str  # OK FAIL SKIP TIMEOUT EXPECTEDFAIL UNEXPECTEDPASS ERROR
     duration: float
+    output: str = ""  # the end of what a failed test said
 
 
 @dataclass(frozen=True)
@@ -193,6 +198,13 @@ def _machine_files(text: str | None) -> dict[str, tuple[str, ...]]:
     return found
 
 
+def _said(item: dict) -> str:
+    if item.get("result") not in FAILED:
+        return ""
+    said = [str(item.get(stream) or "").strip() for stream in ("stdout", "stderr")]
+    return "\n".join(filter(None, said))[-_MAX_OUTPUT_CHARS:]
+
+
 def _results(text: str | None) -> tuple[TestResult, ...]:
     """One JSON object a line, as `meson test` writes `testlog.json`; broken lines skipped."""
     results = []
@@ -205,6 +217,6 @@ def _results(text: str | None) -> tuple[TestResult, ...]:
             continue
         name = str(item["name"]).partition(":")[2] or str(item["name"])
         results.append(
-            TestResult(name, str(item.get("result", "")), float(item.get("duration", 0.0)))
+            TestResult(name, str(item.get("result", "")), float(item.get("duration", 0.0)), _said(item))
         )
     return tuple(results)

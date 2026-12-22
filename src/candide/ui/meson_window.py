@@ -100,6 +100,8 @@ class MesonSide:
         for handle in (self.w.meson_options, self.w.meson_targets, self.w.meson_tests):
             handle.refresh()
         self.w._wraps.refresh()
+        if self.w._tests is not None:
+            self.w._tests.meson_changed(model)
 
     def _configure_option(self, name: str, value: str) -> None:
         # Posted: the table is still inside its edit when it calls this.

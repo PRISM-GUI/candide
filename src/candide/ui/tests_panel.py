@@ -1,14 +1,21 @@
-"""The Tests panel: the project's pytest tests with their last results, run from here or from the
-Run menu. The runs go through the window's build worker, one at a time; results are posted back."""
+"""The Tests panel: the project's tests with their last results, run from here or from the Run menu.
+Meson runs them in a Meson project, unless its build folder declares none; else pytest does. The runs go through the window's build worker, one at a time; results are posted back."""
 
 from __future__ import annotations
 
-from candide.plugins.pytest_model import Test, at_line
+from candide.plugins.meson_model import MesonModel
+from candide.plugins.pytest_model import Test, Tests, at_line
+from candide.ui import panel_icons
+from candide.ui.meson_tests import as_tests
 from candide.ui.tests_view import summary
 
 PANEL = "tests"
 MENU = ["Run", "Debug", "Open", "-", "Copy name", "Copy error"]
-NO_TESTS = "This project has no pytest test file"
+MESON_MENU = ["Run", "-", "Copy name", "Copy error"]
+NO_TESTS = "This project has no test Candide can run"
+_NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
+_NO_MESON_TEST = "The build folder has no test."
+_NO_PLACE = "Meson does not tell where its tests are written: run this one from the Tests panel"
 
 
 class TestsSide:
@@ -16,15 +23,19 @@ class TestsSide:
 
     __test__ = False
 
-    def __init__(self, window, copy):
+    def __init__(self, window, copy, by_meson: bool, by_pytest: bool):
         self.w = window
+        self._meson = by_meson
+        self._pytest = by_pytest
+        self._model: MesonModel | None = None
+        self._meson_tests: Tests = {}
         self._copy = copy
         self._running = 0
         self._unfolded: set[int] = set()  # groups opened for a failure: the user may fold them again
         source = window.tests_source
         source.run, source.open = lambda key: self.run([key]), self._open
         window.tests_rows.observe_activate(source.activate)
-        window.tests_menu.on_open(lambda: MENU if window.tests_rows.selected is not None else [])
+        window.tests_menu.on_open(self._menu)
         window.tests_menu.on_choice(self._chosen)
         window.tests_failed_only.observe(lambda _on: self.refresh())
         for button, act in (
@@ -34,8 +45,10 @@ class TestsSide:
             (window.tests_stop, self.stop),
         ):
             button.observe(lambda _clicks, act=act: act())
-        window.core.panels.add(PANEL, "Tests", self.build_panel, area="right")
-        self._unsubscribe = window.core.tests.observe(lambda: window._post(self.refresh))
+        window.core.panels.add(PANEL, "Tests", self.build_panel, area="right", icon=panel_icons.TESTS)
+        self._unsubscribe = lambda: None
+        if by_pytest:
+            self._unsubscribe = window.core.tests.observe(lambda: window._post(self.refresh))
         self.refresh()
 
     def close(self) -> None:
@@ -48,33 +61,72 @@ class TestsSide:
                 vb.hstack(
                     lambda: (
                         vb.visible_if(w.tests_idle, lambda: (
-                            vb.widget(w.tests_run), vb.widget(w.tests_run_failed), vb.widget(w.tests_find),
+                            vb.widget(w.tests_run), vb.widget(w.tests_run_failed),
+                            vb.visible_if(w.tests_by_pytest, lambda: vb.widget(w.tests_find)),
                         )),
                         vb.visible_if(w.tests_busy, lambda: vb.widget(w.tests_stop)),
                     )
                 ),
-                vb.hstack(lambda: (vb.widget(w.tests_failed_only), vb.widget(w.tests_coverage))),
+                vb.hstack(
+                    lambda: (
+                        vb.widget(w.tests_failed_only),
+                        vb.visible_if(w.tests_by_pytest, lambda: vb.widget(w.tests_coverage)),
+                    )
+                ),
                 vb.widget(w.tests_summary),
                 vb.tree(w.tests_rows, detail=False, filter=True),
                 vb.context_menu(w.tests_menu),
             )
         )
 
+    def meson_changed(self, model: MesonModel | None) -> None:
+        """The active build folder, its tests or their results changed."""
+        same_folder = model is not None and self._model is not None and model.folder == self._model.folder
+        self._meson_tests = as_tests(model, self._meson_tests if same_folder else {})
+        self._model = model
+        self.refresh()
+
+    def _by_meson(self) -> bool:
+        declares_none = self._model is not None and not self._model.tests
+        return self._meson and not (declares_none and self._pytest)
+
+    def _known(self) -> Tests:
+        return self._meson_tests if self._by_meson() else self.w.core.tests.known()
+
+    def _summary(self, tests: Tests) -> str:
+        if self._by_meson() and not tests:
+            return _NO_BUILD_FOLDER if self._model is None else _NO_MESON_TEST
+        return summary(tests.values(), self._running > 0)
+
+    def _menu(self) -> list[str]:
+        if self.w.tests_rows.selected is None:
+            return []
+        return MESON_MENU if self._by_meson() else MENU
+
     def refresh(self) -> None:
-        w, tests = self.w, self.w.core.tests.known()
-        w.tests_source.show(tests, w.tests_failed_only.value)
+        w, tests = self.w, self._known()
+        w.tests_by_pytest.value = not self._by_meson()
+        w.tests_source.show(tests, w.tests_failed_only.value, flat=self._by_meson())
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
         for node in failed - self._unfolded:
             w.tests_rows.expand(node)
         self._unfolded = failed
-        w.tests_summary.value = summary(tests.values(), self._running > 0)
+        w.tests_summary.value = self._summary(tests)
 
     def run(self, ids: list[str] | None = None) -> None:
-        self._start("tests.run", ids=ids, coverage=self.w.tests_coverage.value)
+        if self._by_meson():
+            self._start("meson.test", names=ids)
+        else:
+            self._start("tests.run", ids=ids, coverage=self.w.tests_coverage.value)
 
     def run_failed(self) -> None:
-        self._start("tests.run_failed")
+        if not self._by_meson():
+            self._start("tests.run_failed")
+        elif failed := [test.id for test in self._meson_tests.values() if test.bad]:
+            self.run(failed)
+        else:
+            self.w.status.value = "No failed test to run again"
 
     def run_at_caret(self) -> None:
         if (id := self._at_caret()) is not None:
@@ -85,7 +137,8 @@ class TestsSide:
             self._debug(id)
 
     def stop(self) -> None:
-        self.w._run_command("tests.stop")  # on the command worker: the build worker is running them
+        stop = "meson.cancel" if self._by_meson() else "tests.stop"
+        self.w._run_command(stop)  # on the command worker: the build worker is running them
 
     def _debug(self, id: str) -> None:
         self.w._debug.start(self.w.core.languages.get("python"), "debug.test", {"id": id})
@@ -106,6 +159,9 @@ class TestsSide:
         self.refresh()
 
     def _at_caret(self) -> str | None:
+        if self._by_meson():
+            self.w.status.value = _NO_PLACE
+            return None
         here = self.w._caret_line()
         id = None if here is None else at_line(self.w.core.tests.known().values(), *here)
         if id is None:
@@ -128,5 +184,8 @@ class TestsSide:
             self._copy(source.message_of(node))
 
     def _open(self, test: Test) -> None:
-        """Where it failed, else where it is written."""
+        """Where it failed, else where it is written; a Meson test tells neither, and runs."""
+        if self._by_meson():
+            self.run([test.id])
+            return
         self.w._go_to_line(*(test.failed_at or (test.path, test.line)))

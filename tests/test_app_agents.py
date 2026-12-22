@@ -203,7 +203,7 @@ def test_the_saved_layout_has_version_7_and_the_agents_panel(window):
     window.close()
     payload = json.loads((persist / "layout.json").read_text())
     assert payload["version"] == 7
-    assert "agents" in json.dumps(payload["layout"])
+    assert "agents" in [entry["name"] for entry in payload["auto_hidden"]]
 
 
 def test_closing_the_window_leaves_no_fake_agent_process(window, tmp_path):

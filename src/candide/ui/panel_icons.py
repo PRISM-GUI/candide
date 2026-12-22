@@ -1,0 +1,17 @@
+"""The tool panels' icons: Nerd Font codicons, which PRISM draws from its mono font
+(https://www.nerdfonts.com/cheat-sheet). Every glyph here is checked to be in that font."""
+
+FILES = "\U0000EAF0"
+PROBLEMS = "\U0000EA6C"
+MESON = "\U0000EB6D"
+CHANGES = "\U0000EA68"
+GITHUB = "\U0000EA84"
+AGENTS = "\U0000EB08"
+TESTS = "\U0000EA79"
+SYMBOLS = "\U0000EBB9"
+DEBUG = "\U0000EB91"
+DEBUG_CONSOLE = "\U0000EB9B"
+CONSOLE = "\U0000EAC4"
+BUILD = "\U0000EB65"
+RUN = "\U0000EB2C"
+TERMINAL = "\U0000EA85"

@@ -23,7 +23,7 @@ from candide.core.panels import shown
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, names_a_project_file
-from candide.ui import breakpoint_marks, menus
+from candide.ui import breakpoint_marks, menus, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.console_window import ConsoleSide
 from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
@@ -328,8 +328,8 @@ class _Window(prism.Model):
         self._register_commands()
         core.current_line = self._caret_line
         self._unsubscribers = []
-        core.panels.add("files", "Files", self._build_files, area="left")
-        core.panels.add("problems", "Problems", self._build_problems, area="bottom")
+        core.panels.add("files", "Files", self._build_files, area="left", icon=panel_icons.FILES)
+        core.panels.add("problems", "Problems", self._build_problems, area="bottom", icon=panel_icons.PROBLEMS)
         self._consoles = ConsoleSide(self)
         self._debug = DebugSide(self)
         self._trends = TrendsSide(self)
@@ -337,12 +337,14 @@ class _Window(prism.Model):
         self._setup_symbol_graph()
         self._diagram_tabs: DiagramTabs | None = None
         self._setup_diagram_tabs()
-        self._meson = MesonSide(self)
-        if "meson.model" in {info.name for info in core.commands.list()}:  # a Meson project
-            core.panels.add("meson", "Meson", self._meson.build_panel, area="right")
         self._tests: TestsSide | None = None
-        if core.tests is not None and has_tests(core.workspace.files()):
-            self._tests = TestsSide(self, copy_text)
+        self._meson = MesonSide(self)
+        by_meson = "meson.model" in {info.name for info in core.commands.list()}
+        if by_meson:
+            core.panels.add("meson", "Meson", self._meson.build_panel, area="right", icon=panel_icons.MESON)
+        by_pytest = core.tests is not None and has_tests(core.workspace.files())
+        if by_meson or by_pytest:
+            self._tests = TestsSide(self, copy_text, by_meson, by_pytest)
         self._terminals = TerminalSide(self)
         self._quitting = QuitSide(self)
         self._git = GitSide(self, core.workspace.root)
@@ -472,7 +474,7 @@ class _Window(prism.Model):
                 vb.popup(self.st_popup, self._settings.build),
                 vb.dock(
                     self.layout,
-                    self.core.panels.entries(),
+                    self.core.panels.dock_panels(),
                     documents=self.open_files,
                     document=self._build_document,
                     title=lambda key: _tab_title(key, self._library),
@@ -547,6 +549,7 @@ class _Window(prism.Model):
             ),
             "window.terminal": (lambda: self._terminals.toggle(), "Shows or hides the Terminal panel."),
             "window.new_terminal": (lambda: self._terminals.new(), "Opens a new shell in the Terminal panel."),
+            "window.reset_layout": (self._reset_layout, "Folds every tool panel away on its side of the window."),
             "window.trends": (self._show_trends, "Shows the charts of the kept builds, tests and snapshots."),
             "window.run_target": (
                 self._show_run_targets,
@@ -969,7 +972,7 @@ class _Window(prism.Model):
         register_commands(self.core, self._symbols)
         self.core.add_teardown(self._symbols.close)
         self.core.panels.add(
-            "symbol_graph", "Symbol graph", self._build_symbol_graph, area="bottom"
+            "symbol_graph", "Symbol graph", self._build_symbol_graph, area="bottom", icon=panel_icons.SYMBOLS
         )
 
     def _setup_diagram_tabs(self) -> None:
@@ -1021,6 +1024,16 @@ class _Window(prism.Model):
 
     def _show_trends(self) -> None:
         self._open_tool_tab(TRENDS_KEY)
+
+    def _reset_layout(self) -> None:
+        _, folded = self.core.panels.default_layout(_START)
+        files = self.open_files.to_list()
+        self.layout.floating = []
+        self.layout.closed = []
+        self.layout.auto_open = ""
+        self.layout.auto_hidden = folded
+        shown_one = files.index(self.current_file.value) if self.current_file.value in files else 0
+        self.layout.value = prism.dock_group(*(files or [_START]), active=shown_one)
 
     def _raise_panel(self, name: str) -> None:
         self.layout.value = shown(self.layout.value, name)
@@ -1531,7 +1544,8 @@ class _Window(prism.Model):
                         layout, places["auto_hidden"], {*places["closed"], *places["floating"]}
                     )
                     return layout, {**places, "auto_hidden": folded}
-        return self.core.panels.default_layout(documents=_START), _saved_places({})
+        layout, folded = self.core.panels.default_layout(_START)
+        return layout, {**_saved_places({}), "auto_hidden": folded}
 
     def _reopen_saved_files(self) -> None:
         """The files the saved layout shows, open again so that it comes back as it was."""
@@ -2266,7 +2280,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tests_source = test_tree
         tests_rows = prism.tree_field(test_tree)
         tests_menu = prism.context_menu([])
-        tests_run = prism.button("Run all", tooltip="Run every pytest test of the project")
+        tests_run = prism.button("Run all", tooltip="Run every test of the project")
         tests_run_failed = prism.button("Run failed", primary=False)
         tests_find = prism.button("Find", primary=False, tooltip="Look for new tests, without running any")
         tests_stop = prism.button("Stop", primary=False)
@@ -2276,6 +2290,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tests_failed_only = prism.checkbox(False, "Failed only")
         tests_summary = prism.label("")
         tests_idle = prism.field(True)
+        tests_by_pytest = prism.field(True)  # else Meson runs them
         tests_busy = prism.field(False)
         problems_source = problem_tree
         problems = prism.tree_field(problem_tree)

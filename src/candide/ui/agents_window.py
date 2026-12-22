@@ -36,6 +36,7 @@ from candide.agents.events import (
 from candide.core.agents import load_agents
 from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
+from candide.ui import panel_icons
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import THINKING_LINK, Transcript
@@ -266,7 +267,7 @@ class AgentsSide:
         )
         if self.sessions is None:
             return
-        window.core.panels.add("agents", "Agents", self.build_panel, area="right")
+        window.core.panels.add("agents", "Agents", self.build_panel, area="right", icon=panel_icons.AGENTS)
         self.sessions.connect(self._event_from_thread, self._ask_from_thread, self.read_unsaved)
         self._fill_new_popup()
         self._wire()
