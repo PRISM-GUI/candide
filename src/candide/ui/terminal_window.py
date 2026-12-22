@@ -1,0 +1,283 @@
+"""The Terminal panel: shells in the project's folder, one per tab. Nothing but the user types in them:
+no command sends text to a shell, so no agent can."""
+
+from __future__ import annotations
+
+import functools
+import os
+import pathlib
+import sys
+import time
+from collections.abc import Collection, Mapping
+
+import prism
+
+from candide.core.panels import is_shown
+from candide.core.workspace import project_python
+from candide.plugins.compiler_output import resolve, shown
+from candide.plugins.run import python_env
+from candide.ui.console_links import file_url_target, find_links
+
+PANEL = "terminal"
+NOT_HERE = "This build of PRISM has no terminal"
+_APP_KEYS = ("window.command_palette", "window.terminal", "window.new_terminal")
+_RESET = b"\x1bc"  # the escape code that empties a terminal and undoes every mode a program set
+# A shell gone this soon could not start: its tab stays, to show what it said.
+_STARTED_SECONDS = 2.0
+_SHOWN_PASTE_LINES = 8
+
+
+def shell_command() -> list[str]:
+    shell = os.environ.get("SHELL") or "/bin/sh"
+    return [shell, "-l"] if sys.platform == "darwin" else [shell]  # as each system's own terminals do
+
+
+def free_name(base: str, taken: Collection[str]) -> str:
+    names = [base, *(f"{base} {number}" for number in range(2, len(taken) + 3))]
+    return next(name for name in names if name not in taken)
+
+
+def project_environment(python: pathlib.Path, inherited: Mapping[str, str]) -> dict[str, str]:
+    """What activating `python`'s virtual environment sets; nothing when it is in none."""
+    folder = python.parent.parent
+    if not (folder / "pyvenv.cfg").is_file():
+        return {}
+    path = os.pathsep.join([str(python.parent), *filter(None, [inherited.get("PATH")])])
+    return {"VIRTUAL_ENV": str(folder), "PATH": path}
+
+
+class _Shell:
+    def __init__(self, term):
+        self.term = term
+        self.name = ""
+        self.started = 0.0
+
+
+class TerminalSide:
+    """Held by the window, `w`: its tm_* fields."""
+
+    def __init__(self, window):
+        self.w = window
+        self._shells: dict[str, _Shell] = {}  # by tab
+        self._order: list[str] = []
+        self._spare: list[_Shell] = []  # closed ones, used again: a window keeps every terminal it made
+        self._confirmed = None  # what the open question's yes does
+        if not prism.has_terminal:
+            return
+        window.tm_tabs.observe_remove(lambda _index: self._tabs_changed())
+        window.tm_name.on_submit(self.renamed)
+        for button, act in (
+            (window.tm_new, self.new),
+            (window.tm_restart, self.restart),
+            (window.tm_rename, self._ask_name),
+            (window.tm_yes, lambda: self.answered(True)),
+            (window.tm_no, lambda: self.answered(False)),
+        ):
+            button.observe(lambda _clicks, act=act: act())
+        window.core.panels.add(PANEL, "Terminal", self._build_panel, area="bottom")
+
+    @property
+    def busy(self) -> bool:
+        return any(shell.term.busy for shell in self._shells.values())
+
+    def terminal(self, name: str):
+        return self._shells[name].term
+
+    def close(self) -> None:
+        for shell in self._shells.values():
+            shell.term.stop()
+
+    def toggle(self) -> None:
+        """Hides the panel when it shows a shell; else shows it, with one in it."""
+        w = self.w
+        if not prism.has_terminal:
+            w.status.value = NOT_HERE
+        elif not self._shells:
+            self.new()
+        elif PANEL not in w.layout.closed and is_shown(w.layout.value, PANEL):
+            w.layout.closed = [*w.layout.closed, PANEL]
+        else:
+            self._show()
+
+    def new(self) -> None:
+        w = self.w
+        if not prism.has_terminal:
+            w.status.value = NOT_HERE
+            return
+        shell = self._spare.pop() if self._spare else _Shell(w.new_terminal(app_keys=self._app_keys()))
+        shell.name = free_name(pathlib.PurePath(shell_command()[0]).name, self._shells)
+        self._connect(shell)
+        self._shells[shell.name] = shell
+        self._start(shell)
+        w.tm_tabs.push(shell.name)
+        self._order = w.tm_tabs.to_list()
+        self._select(shell.name)
+        self._show()
+
+    def restart(self) -> None:
+        shell = self._current()
+        if shell is None:
+            self.new()
+        elif shell.term.busy:
+            self._ask(f"A program is still running in \u201c{shell.name}\u201d. End it?", lambda: self._start(shell))
+        else:
+            self._start(shell)
+
+    def renamed(self, text: str) -> None:
+        w, shell, name = self.w, self._current(), text.strip()
+        w.tm_name_popup.open = False
+        if shell is None or not name or name == shell.name:
+            return
+        if name in self._shells:
+            w.status.value = f"There is already a terminal named {name}"
+            return
+        names = w.tm_tabs.to_list()
+        index = names.index(shell.name)
+        del self._shells[shell.name]
+        self._shells[name] = shell
+        shell.name = names[index] = name
+        self._order = names
+        w.tm_tabs.set(index, name)
+        self._select(name)
+
+    def answered(self, yes: bool) -> None:
+        act, self._confirmed = self._confirmed, None
+        self.w.tm_confirm.open = False
+        if yes and act is not None:
+            act()
+        self._focus()
+
+    def link(self, word: str) -> bool:
+        """Ctrl+click: opens `word` when it names a file, relative to the project's folder."""
+        root = self.w.core.workspace.root
+        links = find_links(word, [root], root)
+        target = links[0][2] if links else file_url_target(word, root) or _plain_file(word, root)
+        if target is not None:
+            self.w._open_link(target)
+        return target is not None
+
+    def risky_paste(self, text: str) -> None:
+        shell = self._current()
+        if shell is None:
+            return
+        lines = text.splitlines()
+        more = [f"\u2026 and {len(lines) - _SHOWN_PASTE_LINES} more"] if len(lines) > _SHOWN_PASTE_LINES else []
+        shown_lines = "\n".join([*lines[:_SHOWN_PASTE_LINES], *more])
+        self._ask(f"The shell runs these lines at once. Paste them?\n\n{shown_lines}", lambda: shell.term.paste(text))
+
+    def _build_panel(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.hstack(w.tm_new, w.tm_restart, w.tm_rename),
+                vb.document_tabs(w.tm_tabs, w.tm_current, self._build_shell),
+            )
+        )
+
+    def _build_shell(self, vb, name: str) -> None:
+        if name in self._shells:
+            vb.terminal(self._shells[name].term)
+
+    def build_name(self, vb) -> None:
+        vb.vstack(lambda: (vb.widget(self.w.tm_name_title), vb.widget(self.w.tm_name)))
+
+    def build_confirm(self, vb) -> None:
+        vb.vstack(lambda: (vb.widget(self.w.tm_confirm_text), vb.hstack(self.w.tm_yes, self.w.tm_no)))
+
+    # simplify: read when a terminal is made; one already open keeps the keys it had.
+    def _app_keys(self) -> list[str]:
+        return [key for id in _APP_KEYS if (key := self.w._keys.get(id))]
+
+    def _connect(self, shell: _Shell) -> None:
+        shell.term.on_exit(functools.partial(self._ended, shell))
+        shell.term.on_link(self.link)
+        shell.term.on_risky_paste(self.risky_paste)
+        shell.term.on_copy(lambda _text: setattr(self.w.status, "value", f"A program in \u201c{shell.name}\u201d set the clipboard"))
+
+    def _start(self, shell: _Shell) -> None:
+        core = self.w.core
+        root = core.workspace.root
+        environment = {**python_env(core), **project_environment(project_python(root), os.environ)}
+        shell.term.stop()
+        shell.term.feed(_RESET)
+        shell.started = time.monotonic()
+        try:
+            shell.term.run(shell_command(), cwd=str(root), env=environment)
+        except (OSError, RuntimeError) as error:
+            shell.term.feed(f"cannot start {shell_command()[0]}: {error}\r\n".encode())
+        self._focus()
+
+    def _ended(self, shell: _Shell, code: int) -> None:
+        if self._shells.get(shell.name) is not shell:
+            return
+        if code and time.monotonic() - shell.started < _STARTED_SECONDS:
+            shell.term.feed(f"\r\n[ended with code {code}]\r\n".encode())
+            return
+        self.w.tm_tabs.erase(self.w.tm_tabs.to_list().index(shell.name))
+
+    def _tabs_changed(self) -> None:
+        """A tab was closed: its shell ends, or the tab comes back with a question when it is busy."""
+        open_names = self.w.tm_tabs.to_list()
+        for name in [name for name in self._shells if name not in open_names]:
+            shell = self._shells[name]
+            if shell.term.busy:
+                self.w._post(lambda shell=shell: self._ask_close(shell))
+            else:
+                self._forget(shell)
+        self._order = [name for name in self._order if name in self._shells]
+
+    def _ask_close(self, shell: _Shell) -> None:
+        if self._shells.get(shell.name) is not shell or shell.name in self.w.tm_tabs.to_list():
+            return  # it ended, or was asked about, since
+        order = self._order
+        self.w.tm_tabs.replace_all(order)
+        self._select(shell.name)
+
+        def close() -> None:
+            self._forget(shell)
+            names = self.w.tm_tabs.to_list()
+            if shell.name in names:
+                self.w.tm_tabs.erase(names.index(shell.name))
+
+        self._ask(f"A program is still running in \u201c{shell.name}\u201d. Close it?", close)
+
+    def _forget(self, shell: _Shell) -> None:
+        if self._shells.pop(shell.name, None) is None:
+            return
+        shell.term.stop()
+        shell.term.feed(_RESET)
+        self._spare.append(shell)
+
+    def _ask(self, question: str, act) -> None:
+        self._confirmed = act
+        self.w.tm_confirm_text.value = question
+        self.w.tm_confirm.open = True
+
+    def _ask_name(self) -> None:
+        if (shell := self._current()) is not None:
+            self.w.tm_name.value = shell.name
+            self.w.tm_name_popup.open = True
+
+    def _current(self) -> _Shell | None:
+        names, index = self.w.tm_tabs.to_list(), self.w.tm_current.value
+        return self._shells.get(names[index]) if 0 <= index < len(names) else None
+
+    def _select(self, name: str) -> None:
+        self.w.tm_current.value = self.w.tm_tabs.to_list().index(name)
+
+    def _show(self) -> None:
+        self.w._reveal_panel(PANEL)
+        self._focus()
+
+    def _focus(self) -> None:
+        if (shell := self._current()) is not None:
+            self.w._post(shell.term.focus)  # once the panel is laid out
+
+
+def _plain_file(word: str, root: pathlib.Path) -> str | None:
+    name = word.strip("\"'`()[]<>,;:")
+    try:
+        found = bool(name) and (root / name).is_file()
+    except OSError:  # too long to be a file's name
+        return None
+    return f"{shown(resolve(name, root), root)}:0:0" if found else None

@@ -411,7 +411,10 @@ def test_closed_floating_and_auto_open_panels_are_saved_and_restored(tmp_path):
         assert restored.layout.closed == ["console"]
         assert restored.layout.floating == ["build"]
         assert restored.layout.auto_open == "files"
-        assert restored.layout.value == prism.dock_group("start", "problems")
+        docked = restored.layout.value["panels"]
+        assert docked[:2] == ["start", "problems"]
+        assert "terminal" in docked  # one the saved layout does not name: beside its area's others
+        assert not {"console", "build", "files"} & set(docked)
     finally:
         restored.close()
 
@@ -3296,6 +3299,8 @@ def test_the_run_menu_lists_its_entries():
         "Run Failed Tests",
         "Run Test at Cursor",
         "Stop",
+        "Terminal",
+        "New Terminal",
     ]
 
 

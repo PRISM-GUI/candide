@@ -60,6 +60,7 @@ from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_ques
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
 from candide.ui.tests_panel import NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
+from candide.ui.terminal_window import TerminalSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.diagrams import diagram_key
@@ -339,6 +340,7 @@ class _Window(prism.Model):
         self._tests: TestsSide | None = None
         if core.tests is not None and has_tests(core.workspace.files()):
             self._tests = TestsSide(self, copy_text)
+        self._terminals = TerminalSide(self)
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
         self._github: GitHubSide | None = None
@@ -451,6 +453,8 @@ class _Window(prism.Model):
                 self._github and vb.popup(self.gh_popup, self._github.build_new),
                 self._github and vb.popup(self.pv_popup, self._github.pulls.build_comment),
                 self._github and vb.popup(self.pv_send_popup, self._github.pulls.build_send),
+                vb.popup(self.tm_name_popup, self._terminals.build_name),
+                vb.popup(self.tm_confirm, self._terminals.build_confirm),
                 vb.popup(self.wraps_confirm, self._wraps.build_confirm),
                 vb.popup(self.ag_popup, self._agents.build_new),
                 vb.popup(self.ag_discard_popup, self._agents.build_discard),
@@ -533,6 +537,8 @@ class _Window(prism.Model):
                 self._run_file,
                 "Runs the shown file with its language's run command.",
             ),
+            "window.terminal": (lambda: self._terminals.toggle(), "Shows or hides the Terminal panel."),
+            "window.new_terminal": (lambda: self._terminals.new(), "Opens a new shell in the Terminal panel."),
             "window.trends": (self._show_trends, "Shows the charts of the kept builds, tests and snapshots."),
             "window.run_target": (
                 self._show_run_targets,
@@ -924,6 +930,7 @@ class _Window(prism.Model):
             self._installer.shutdown(wait=False, cancel_futures=True)
             self._quick.close()
             self._consoles.close()
+            self._terminals.close()
             self._trends.stop()
             if self._tests is not None:
                 self._tests.close()
@@ -1120,6 +1127,10 @@ class _Window(prism.Model):
             self._on_tests(_TEST_ITEMS[label])
         elif label == "Stop":
             self._run_command("window.stop", worker=self._builder)
+        elif label == "Terminal":
+            self._terminals.toggle()
+        elif label == "New Terminal":
+            self._terminals.new()
 
     def _on_tests(self, act) -> None:
         if self._tests is None:
@@ -1376,7 +1387,7 @@ class _Window(prism.Model):
         """Closes the window to open the folder again: agents, plugins and GitHub start with the
         folder. False, and nothing happens, when that would lose edits or end a program."""
         debugging = self.core.debugger.state.status not in ("idle", "ended")
-        busy = self._modified or self.core.output.running or debugging or self._consoles.kernel_started
+        busy = self._modified or self.core.output.running or debugging or self._consoles.kernel_started or self._terminals.busy
         if busy or not self.may_reopen:
             return False
         self.reopening = True
@@ -1486,13 +1497,16 @@ class _Window(prism.Model):
             if path.is_file():
                 payload = read_json(path, _MAX_LAYOUT_BYTES, allow_symlink=False)
                 # A name the app no longer has (a deleted file, a plugin's panel) just leaves
-                # the layout: the dock drops it, and adds the panels the layout lacks.
+                # the layout: the dock drops it.
                 if (
                     isinstance(payload, dict)
                     and payload.get("version") == _LAYOUT_VERSION
                     and _valid_layout(payload.get("layout"))
                 ):
-                    return payload["layout"], _saved_places(payload)
+                    places = _saved_places(payload)
+                    folded = {entry["name"] for entry in places["auto_hidden"]}
+                    elsewhere = folded | {*places["closed"], *places["floating"]}
+                    return self.core.panels.with_new(payload["layout"], elsewhere), places
         return self.core.panels.default_layout(documents=_START), _saved_places({})
 
     def _reopen_saved_files(self) -> None:
@@ -2199,6 +2213,18 @@ def build_window(core: Core, initial=None) -> prism.Model:
         delete_text = prism.label("")
         delete_yes = prism.button("Delete")
         delete_no = prism.button("Cancel")
+        tm_tabs = prism.list_field([])
+        tm_current = prism.tabs()
+        tm_new = prism.button("New", tooltip="Open a shell in the project's folder")
+        tm_restart = prism.button("Restart", primary=False, tooltip="End this shell and start a fresh one")
+        tm_rename = prism.button("Rename\u2026", primary=False)
+        tm_name_popup = prism.popup(modal=True, width=400)
+        tm_name_title = prism.label("Name of this terminal")
+        tm_name = prism.text_field("", placeholder="Name")
+        tm_confirm = prism.popup(modal=True, width=480)
+        tm_confirm_text = prism.label("", wrap=True)
+        tm_yes = prism.button("Yes")
+        tm_no = prism.button("Cancel", primary=False)
         tests_source = test_tree
         tests_rows = prism.tree_field(test_tree)
         tests_menu = prism.context_menu([])

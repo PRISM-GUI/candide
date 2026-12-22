@@ -69,6 +69,9 @@ RUN_MENU = (
     Item("Run Test at Cursor", "window.run_test_at_cursor", "Ctrl+Alt+T"),
     SEPARATOR,
     Item("Stop", "window.stop", "Ctrl+F2"),
+    SEPARATOR,
+    Item("Terminal", "window.terminal", "Ctrl+`"),
+    Item("New Terminal", "window.new_terminal", "Ctrl+Shift+`"),
 )
 # With JetBrains' keys. Stop is the Run menu's.
 DEBUG_MENU = (

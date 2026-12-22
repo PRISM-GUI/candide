@@ -647,7 +647,8 @@ def test_a_current_version_layout_is_kept_and_the_debug_panel_still_shows(tmp_pa
     )
     window = build_window(open_workspace(tmp_path))
     try:
-        assert window.layout.value == saved
+        docked = window.layout.value["panels"]
+        assert docked[:3] == saved["panels"] and "debug" in docked
         assert "Debug" in prism._texts(window)
     finally:
         window.close()

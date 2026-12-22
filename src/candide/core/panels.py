@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 _AREAS = ("left", "center", "right", "bottom")
@@ -40,6 +40,16 @@ class Panels:
             (panel.name, panel.title, panel.build) for panel in self._panels.values()
         ]
 
+    def with_new(self, layout: dict, elsewhere: Collection[str]) -> dict:
+        """`layout` (saved, as nested dicts) with the panels it does not know, those a newer Candide
+        added, beside the others of their area. `elsewhere`: the closed, floating and folded away."""
+        for panel in self._panels.values():
+            if panel.name in elsewhere or holds(layout, panel.name):
+                continue
+            siblings = {other.name for other in self._panels.values() if other.area == panel.area}
+            layout = _beside(layout, siblings, panel.name)
+        return layout
+
     def default_layout(self, documents: str | None = None):
         """Areas around the centre; `documents` names the panel standing in for the open
         files there (they take its place)."""
@@ -73,9 +83,31 @@ class Panels:
         )
 
 
+def holds(layout: dict, name: str) -> bool:
+    return name in layout.get("panels", []) or any(holds(part, name) for part in layout.get("parts", []))
+
+
+def _beside(layout: dict, siblings: Collection[str], name: str) -> dict:
+    """With `name` added to the first group showing one of `siblings`; unchanged when none does."""
+    if any(panel in siblings for panel in layout.get("panels", [])):
+        return {**layout, "panels": [*layout["panels"], name]}
+    parts = layout.get("parts", [])
+    for index, part in enumerate(parts):
+        if (added := _beside(part, siblings, name)) != part:
+            return {**layout, "parts": [*parts[:index], added, *parts[index + 1 :]]}
+    return layout
+
+
 def shown(layout: dict, name: str) -> dict:
     """`layout` (a dock layout as nested dicts) with panel `name`'s tab shown in its group."""
     if name in layout.get("panels", []):
         return {**layout, "active": layout["panels"].index(name)}
     return {**layout, "parts": [shown(part, name) for part in layout.get("parts", [])]}
 
+
+def is_shown(layout: dict, name: str) -> bool:
+    """Whether panel `name`'s tab is the one its group shows."""
+    panels = layout.get("panels", [])
+    if name in panels:
+        return panels[min(layout.get("active", 0), len(panels) - 1)] == name
+    return any(is_shown(part, name) for part in layout.get("parts", []))

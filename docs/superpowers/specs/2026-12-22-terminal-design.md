@@ -97,3 +97,10 @@ If step 1 fails on one platform, that platform ships without a terminal and says
 - The wheels get about 2.5 MB bigger, and each wheel build a few minutes longer.
 - Images come last, and only if they are cheap by then.
 - prism-gui 0.1.16 and Candide 0.0.13 do not wait for this.
+
+## State (2026-12-22, evening)
+
+Steps 1 to 3 are built and tested on Linux x86-64 only. Not built yet on macOS, aarch64, or as a wheel.
+Left: Windows, find, images, and asking before Candide itself closes on a busy shell (a PRISM window
+cannot refuse to close yet). Relative file names are looked for in the project's folder, not in the
+folder the shell moved to.
