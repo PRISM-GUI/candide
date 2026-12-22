@@ -4,6 +4,7 @@ Diagram with the checks' results, plus the registry that opens, focuses and clos
 from __future__ import annotations
 
 import pathlib
+import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -80,9 +81,18 @@ DIAMOND_AT_SOURCE = ("owns", "has")  # `A *-- B` draws B to A, the diamond sits 
 RESOLVED = ("ok", "ambiguous")
 
 
+CARD_WIDTH = 44  # characters: a longer line of a label goes on under it
+
+
+def _card_lines(label: str) -> list[str]:
+    lines = [part for line in label.split("\n") for part in textwrap.wrap(line, CARD_WIDTH, break_long_words=False)]
+    return lines or [label]
+
+
 def _card_family(found: Resolution | None) -> str:
+    """No family for a box that names no code: a step, an idea, or an anchor that leads nowhere."""
     if found is None or found.status not in RESOLVED:
-        return "external"
+        return ""
     return "file" if found.kind == "file" else FAMILY_OF_KIND.get(found.kind, "function")
 
 
@@ -102,13 +112,14 @@ def _diagram_card(box: Box, found: Resolution | None) -> DiagramCard:
     reason = found.reason if found is not None else ""
     also = ", ".join(where(o) for o in found.others) if found is not None else ""
     tooltip = "\n".join(part for part in (box.anchor, reason, f"also: {also}" if also else "") if part)
+    title, *more = _card_lines(box.label)
     return DiagramCard(
         box.id,
-        box.label,
+        title,
         _card_subtitle(box, found),
         _card_family(found),
         tooltip,
-        box.members,
+        (*more, *box.members),
         box.group,
         CARD_EMPHASIS.get(found.status if found else "", "normal"),
         _card_location(found),
@@ -146,8 +157,6 @@ SUMMARY_PARTS = (
     ("ambiguous", "ambiguous"),
     ("unconfirmed", "unconfirmed"),
     ("unknown", "unknown"),
-    ("unchecked", "not checked"),
-    ("unanchored", "not anchored"),
 )
 
 
@@ -156,8 +165,16 @@ def diagram_summary(report: dict, answered: int, total: int, partial: bool) -> s
     if answered < total:
         return f"Diagram: checking… {answered}/{total}"
     parts = [f"{len(report[key])} {word}" for key, word in SUMMARY_PARTS if report[key]]
-    wrong = ", ".join(parts) or ("nothing wrong so far" if partial else "all checked")
-    return f"Diagram: {wrong}" + ("; still indexing" if partial else "")
+    loose = _not_code(len(report["unanchored"]), len(report["unchecked"]))
+    good = "nothing wrong so far" if partial else "what names code is right" if loose else "all checked"
+    return f"Diagram: {', '.join(parts) or good}{loose}" + ("; still indexing" if partial else "")
+
+
+def _not_code(boxes: int, arrows: int) -> str:
+    """What the checks had nothing to compare with: a flowchart's steps, say. Nothing is wrong with it."""
+    words = ((boxes, "box", "boxes"), (arrows, "arrow", "arrows"))
+    counted = [f"{n} {one if n == 1 else many}" for n, one, many in words if n]
+    return f"; not checked against the code: {' and '.join(counted)}" if counted else ""
 
 
 class DiagramTab:

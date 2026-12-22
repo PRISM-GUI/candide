@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass, field
 
@@ -9,7 +10,7 @@ from dataclasses import dataclass, field
 @dataclass(frozen=True)
 class Box:
     id: str
-    label: str
+    label: str  # its lines split by "\n" (Mermaid's <br/>)
     line: int  # of the first mention
     anchor: str | None = None  # the click target, verbatim: "path#symbol", "path", "#symbol"
     members: tuple[str, ...] = ()  # class diagram member lines, in order
@@ -78,16 +79,29 @@ _IGNORED = re.compile(r"^(?:%%|style\s|classDef\s|linkStyle\s)")
 _SUBGRAPH = re.compile(rf'^subgraph\s+(?P<id>{_IDENT})(?:\s*\[\s*"?(?P<title>[^\]"]*)"?\s*\])?$')
 _CLICK = re.compile(rf'^click\s+(?P<id>{_IDENT})\s+(?:href\s+)?"(?P<anchor>[^"]*)"(?:\s.*)?$')
 
-_NODE = re.compile(
-    rf"(?P<id>{_IDENT})"
-    r'(?:\[\s*"?(?P<square>[^\]"]*)"?\s*\]|\(\((?P<circle>.*?)\)\)|\((?P<round>[^()]*)\)|\{(?P<rhombus>[^}]*)\})?'
-    r"(?::::\w+)?"
+# Every shape Mermaid draws a node in; all are a card here. A longer bracket goes before its prefix.
+_SHAPES = (
+    ("(((", ")))"), ("((", "))"), ("([", "])"), ("[[", "]]"), ("[(", ")]"), ("[/", "/]"), ("[/", "\\]"),
+    ("[\\", "\\]"), ("[\\", "/]"), ("{{", "}}"), ("[", "]"), ("(", ")"), ("{", "}"), (">", "]"),
 )
+
+
+def _shape(start: str, end: str) -> str:
+    """A label in quotes, which may hold any bracket, or one that ends at the first closing bracket."""
+    a, b = re.escape(start), re.escape(end)
+    return rf'{a}\s*"[^"]*"\s*{b}|{a}(?:(?!{b})[^"])*{b}'
+
+
+_NODE = re.compile(
+    rf"(?P<id>{_IDENT})(?P<shape>{'|'.join(_shape(*brackets) for brackets in _SHAPES)})?(?::::\w+)?"
+)
+_BREAK = re.compile(r"\s*<br\s*/?>\s*", re.IGNORECASE)
+_STYLE_TAG = re.compile(r"</?(?:b|i|u|em|strong|code|small|sub|sup)>", re.IGNORECASE)
+_ENTITY = re.compile(r"#(\d+|[A-Za-z]\w*);")  # Mermaid writes &quot; as #quot; and &#40; as #40;
 _ARROW = re.compile(
     r"\s*(?:(?P<tok>-->|==>|-\.->)(?:\|(?P<pipe>[^|]*)\|)?"
     r"|--\s+(?P<solid>.+?)\s+-->|==\s+(?P<thick>.+?)\s+==>|-\.\s+(?P<dotted>.+?)\s+\.->)\s*"
 )
-_SHAPE_GROUPS = ("square", "circle", "round", "rhombus")
 
 _CLASS_BLOCK = re.compile(rf"^class\s+(?P<id>{_IDENT})(?::::\w+)?\s*(?P<open>\{{)?$")
 _CLASS_MEMBER = re.compile(rf"^(?P<id>{_IDENT})\s*:\s*(?P<member>.+)$")
@@ -156,20 +170,36 @@ class _Builder:
 
 
 def _node_label(m: re.Match) -> str | None:
-    shaped = (m.group(g) for g in _SHAPE_GROUPS if m.group(g) is not None)
-    found = next(shaped, None)
-    return None if found is None else found.strip()
+    shape = m.group("shape")
+    if shape is None:
+        return None
+    start, end = next(s for s in _SHAPES if shape.startswith(s[0]) and shape.endswith(s[1]))
+    return _text(shape[len(start) : -len(end)])
+
+
+def _text(raw: str) -> str:
+    """A label as it reads: no quotes around it, its line breaks, tags and entities resolved."""
+    text = raw.strip()
+    if len(text) > 1 and text[0] == text[-1] == '"':
+        text = text[1:-1].strip()
+    text = _STYLE_TAG.sub("", _BREAK.sub("\n", text))
+    code = _ENTITY.sub(lambda m: f"&#{m[1]};" if m[1].isdigit() else f"&{m[1]};", text)
+    return html.unescape(code).strip()
+
+
+def _line_of_text(raw: str) -> str:
+    return " ".join(_text(raw).split())
 
 
 def _arrow_fields(m: re.Match) -> tuple[str, str, str]:
     if m.group("tok"):
         kind, style = _FLOW_ARROWS[m.group("tok")]
-        return kind, style, (m.group("pipe") or "").strip()
+        return kind, style, _line_of_text(m.group("pipe") or "")
     if m.group("solid"):
-        return "uses", "solid", m.group("solid")
+        return "uses", "solid", _line_of_text(m.group("solid"))
     if m.group("thick"):
-        return "uses", "thick", m.group("thick")
-    return "indirect", "dashed", m.group("dotted")
+        return "uses", "thick", _line_of_text(m.group("thick"))
+    return "indirect", "dashed", _line_of_text(m.group("dotted"))
 
 
 def _scan_chain(stmt: str):
@@ -208,7 +238,7 @@ def _open_subgraph(b: _Builder, stmt: str, line: int) -> bool:
     if m is None:
         return False
     parent = b.open_groups[-1].id if b.open_groups else None
-    group = Group(m.group("id"), (m.group("title") or m.group("id")).strip(), parent, line)
+    group = Group(m.group("id"), _line_of_text(m.group("title") or m.group("id")), parent, line)
     b.groups.append(group)
     b.open_groups.append(group)
     return True

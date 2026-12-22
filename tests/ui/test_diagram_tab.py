@@ -90,7 +90,7 @@ def test_diagram_plan_cards():
     assert (card_of(plan, "B").subtitle, card_of(plan, "B").emphasis) == ("a.py#nope", "flagged")
     assert card_of(plan, "B").tooltip == "a.py#nope\nno such symbol"
     assert card_of(plan, "C").emphasis == "muted"
-    assert (card_of(plan, "D").family, card_of(plan, "D").emphasis) == ("external", "normal")
+    assert (card_of(plan, "D").family, card_of(plan, "D").emphasis) == ("", "normal")
     assert card_of(plan, "D").location is None
     assert (card_of(plan, "E").subtitle, card_of(plan, "E").emphasis) == ("", "muted")
 
@@ -101,6 +101,13 @@ def test_diagram_plan_file_anchor_and_members():
     card = card_of(plan_of(source, boxes), "K")
     assert (card.family, card.subtitle, card.lines) == ("file", "a.py", ("+run()",))
     assert card.location == at("a.py", 0)
+
+
+def test_a_label_of_several_lines_is_a_title_and_the_lines_under_it():
+    plan = plan_of('flowchart TD\nA["walk<br/>reuse the previous index hint"]\nB["%s"]\n' % ("a long step " * 6))
+    assert (card_of(plan, "A").title, card_of(plan, "A").lines) == ("walk", ("reuse the previous index hint",))
+    long = card_of(plan, "B")
+    assert long.lines and max(map(len, (long.title, *long.lines))) <= 44
 
 
 def test_diagram_plan_links():
@@ -140,7 +147,7 @@ REPORT = {"broken": [], "ambiguous": [], "unconfirmed": [], "unknown": [], "unan
 def test_the_summary_counts_what_is_wrong_and_what_is_not_checked():
     report = {**REPORT, "broken": [1, 2], "unconfirmed": [1], "unchecked": [1], "unanchored": [1, 2, 3]}
     assert diagram_summary(report, 10, 10, partial=False) == (
-        "Diagram: 2 broken, 1 unconfirmed, 1 not checked, 3 not anchored"
+        "Diagram: 2 broken, 1 unconfirmed; not checked against the code: 3 boxes and 1 arrow"
     )
 
 
@@ -148,6 +155,13 @@ def test_the_summary_says_all_checked_only_when_nothing_is_left():
     assert diagram_summary(REPORT, 5, 5, partial=False) == "Diagram: all checked"
     assert diagram_summary(REPORT, 5, 5, partial=True) == "Diagram: nothing wrong so far; still indexing"
     assert diagram_summary({**REPORT, "broken": [1]}, 5, 5, partial=True) == "Diagram: 1 broken; still indexing"
+
+
+def test_the_summary_says_the_code_part_is_right_when_the_rest_is_only_steps():
+    report = {**REPORT, "unanchored": [{}]}
+    assert diagram_summary(report, 5, 5, partial=False) == (
+        "Diagram: what names code is right; not checked against the code: 1 box"
+    )
 
 
 def test_the_summary_counts_the_answers_while_checks_run():

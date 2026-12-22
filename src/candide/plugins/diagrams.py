@@ -277,8 +277,8 @@ class DiagramsPlugin:
         a box's `click ID "path#symbol"` (workspace-relative path) must name an existing symbol, and an
         arrow must be a real use. `name` titles the tab: showing again under the same name redraws that
         tab (iterate on one diagram), another name opens another tab. Supported subset: `flowchart`/`graph`
-        with a direction (LR, TD...), node
-        shapes, `-->`, `-- label -->`, `-->|label|`, `-.->` (not checked), `==>`, `subgraph ... end`;
+        with a direction (LR, TD...), node shapes, labels in quotes, `<br/>` between a short title and the
+        lines under it, arrow labels (put a decision's Yes and No on its arrows), `-->`, `-- label -->`, `-->|label|`, `-.->` (not checked), `==>`, `subgraph ... end`;
         `classDiagram` with `class X { ... }` blocks (one member per line), `<|--`, `*--`, `o--`, `-->`,
         `..>`; `click Id "path#symbol"`. Boxes without a click are looked up by name when they are a class
         or a plain identifier; other labels are not checked. Returns at once, without waiting:

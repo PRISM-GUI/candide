@@ -1,3 +1,5 @@
+import pytest
+
 from candide.core.mermaid import (
     Block,
     ParseError,
@@ -168,3 +170,41 @@ def test_is_identifier():
     assert is_identifier("Field")
     assert not is_identifier("Parse input")
     assert not is_identifier("a.b")
+
+
+def _label(node):
+    p = parse(f"flowchart TD\n{node}\n")
+    assert not p.errors, p.errors
+    return p.boxes[0].label
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        "A[Go on]", "A(Go on)", "A((Go on))", "A{Go on}", "A([Go on])", "A[[Go on]]", "A[(Go on)]", "A{{Go on}}",
+        "A(((Go on)))", "A[/Go on/]", "A[\\Go on\\]", "A[/Go on\\]", "A>Go on]",
+        'A["Go on"]', 'A("Go on")', 'A{"Go on"}', 'A(("Go on"))', 'A([ "Go on" ])',
+    ],
+)
+def test_every_shape_gives_its_label_without_quotes(node):
+    assert _label(node) == "Go on"
+
+
+@pytest.mark.parametrize(
+    "node, label",
+    [
+        ('A{"ready?<br/>no: wait<br>yes: go"}', "ready?\nno: wait\nyes: go"),
+        ('A["f(x)[0] {y}"]', "f(x)[0] {y}"),
+        ("A[f(x)]", "f(x)"),
+        ("A[/tmp/log]", "/tmp/log"),
+        ('A["say #quot;hi#quot; &lt;T&gt; #40;1#41;"]', 'say "hi" <T> (1)'),
+        ('A["<b>bold</b> std::vector<int>"]', "bold std::vector<int>"),
+    ],
+)
+def test_a_label_reads_as_mermaid_shows_it(node, label):
+    assert _label(node) == label
+
+
+def test_an_arrows_label_loses_its_quotes_and_stays_on_one_line():
+    p = parse('flowchart TD\nA -->|"Yes<br/>go"| B\nA -- "No" --> C\nA -. "later" .-> D\n')
+    assert [a.label for a in p.arrows] == ["Yes go", "No", "later"]
