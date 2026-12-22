@@ -1,5 +1,6 @@
 """The Agents panel: sessions with the fake ACP agent, in a headless window on a trusted git repo."""
 
+import concurrent.futures
 import json
 import logging
 import os
@@ -465,3 +466,126 @@ def test_a_long_replay_is_drawn_a_few_times_not_once_per_event(window):
         _on_logic_thread(window, app, replay)
         app.wait_until(lambda: "the last one" in window.ag_transcript.text, 30)
         assert len(draws) < 20
+
+
+# --- the agent's options, usage and completion -------------------------------------------------
+
+
+def _set(window, app, handle, value):
+    _on_logic_thread(window, app, lambda: setattr(handle, "value", value))
+
+
+def _type(window, app, text):
+    _set(window, app, window.ag_prompt, text)
+
+
+def _choose_option(window, app, menu, label):
+    _on_logic_thread(window, app, lambda: window._agents._option_chosen(menu, label))
+
+
+def test_picking_a_model_asks_the_agent_and_shows_what_it_answers(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        app.wait_until(lambda: window.ag_usage.value == "Opus · Medium · Ask", 10)
+        assert window.ag_mode.items == ["Ask", "Plan"]
+        assert window.ag_others.items == ["Fast", "Helper"]
+        _choose_option(window, app, "model", "Haiku")
+        app.wait_until(lambda: not window.ag_thought_level_show.value, 10)  # it has no effort
+        assert window.ag_model.checked("Haiku") is True
+        assert window.ag_usage.value == "Haiku · Ask"
+        _choose_option(window, app, "model", "Broken")
+        app.wait_until(lambda: any("no such model" in row for row in _rows(window)), 10)
+        assert window.ag_model.checked("Haiku") is True
+
+
+def test_a_tick_shows_what_the_agent_has_not_what_was_clicked(window):
+    """PRISM flips a check item's mark by itself when it is chosen."""
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        app.wait_until(lambda: window.ag_model.items == ["Opus", "Haiku", "Broken"], 10)
+        _on_logic_thread(window, app, lambda: window._reveal_panel("agents"))
+        window.ag_model.items = [
+            {"text": "Opus", "checked": True, "shortcut": "Ctrl+Alt+7"},
+            {"text": "Broken", "checked": False, "shortcut": "Ctrl+Alt+9"},
+        ]
+        app.wait_until(lambda: window.ag_model.items == ["Opus", "Broken"], 5)
+        app.press_keys(["Ctrl+Alt+9"])
+        app.wait_until(lambda: any("no such model" in row for row in _rows(window)), 10)
+        app.wait_until(lambda: window.ag_model.checked("Broken") is False, 5)
+        assert window.ag_model.checked("Opus") is True
+
+
+def test_a_long_list_of_models_is_searched(window, monkeypatch):
+    monkeypatch.setattr("candide.ui.agent_status._LONG", 2)
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        app.wait_until(lambda: window.ag_model.items == ["Opus", "Choose from 3…"], 10)
+        _choose_option(window, app, "model", "Choose from 3…")
+        app.wait_until(lambda: window.quick_open.open, 5)
+        _set(window, app, window.quick_query, "hai")
+        _on_logic_thread(window, app, window.accept_quick_open)
+        app.wait_until(lambda: window.ag_usage.value == "Haiku · Ask", 10)
+
+
+def test_the_options_menu_sets_a_switch(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        app.wait_until(lambda: window.ag_others_show.value, 10)
+        assert window.ag_others.checked("Fast") is False
+        _choose_option(window, app, "others", "Fast")
+        app.wait_until(lambda: window.ag_others.checked("Fast") is True, 10)
+
+
+def test_usage_and_plan_are_shown(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        _send(window, app, "status")
+        app.wait_until(lambda: "5-hour limit 42%" in window.ag_usage.value, 10)
+        assert window.ag_usage.value.splitlines()[1].startswith("50k of 1M tokens (5%) · $0.30")
+        app.wait_until(lambda: "plan:" in window.ag_transcript.text, 10)
+        assert "fix" in window.ag_transcript.text
+
+
+def test_a_command_is_completed_then_sent(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        app.wait_until(lambda: window._agents._commands(), 10)
+        _type(window, app, "/com")
+        app.wait_until(lambda: window.ag_matches_show.value, 5)
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("/com"))
+        assert window.ag_prompt.value == "/compact "
+        app.wait_until(lambda: not window.ag_matches_show.value, 5)
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("/compact "))
+        app.wait_until(lambda: _echoed(window, "/compact"), 10)
+
+
+def test_a_file_is_completed_and_sent_with_the_prompt(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        _type(window, app, "look at @a.t")
+        app.wait_until(lambda: window.ag_matches_show.value, 5)
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("look at @a.t"))
+        assert window.ag_prompt.value == "look at @a.txt "
+        assert window._agents._files_for("look at @a.txt") == [(pathlib.Path("a.txt"), "")]
+
+
+def test_a_symbol_is_offered_but_enter_still_sends(window, monkeypatch):
+    from candide.core.code_model import Symbol
+    from candide.core.location import Location, Position, Range
+
+    place = Location("a.txt", Range(Position(4, 0), Position(4, 3)))
+    symbol = Symbol(name="twelve", kind="function", location=place, container="")
+    found = concurrent.futures.Future()
+    found.set_result([symbol])
+    monkeypatch.setattr(window.core.code_model, "workspace_symbols_async", lambda name: found)
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        _type(window, app, "fix #12")
+        app.wait_until(lambda: window.ag_matches_show.value, 5)
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("fix #12"))
+        app.wait_until(lambda: _echoed(window, "#12"), 10)
+        _type(window, app, "fix #twe")
+        app.wait_until(lambda: window.ag_matches_show.value, 5)
+        _on_logic_thread(window, app, lambda: window._agents._completion._key("Down"))
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("fix #twe"))
+        assert window.ag_prompt.value == "fix `twelve` (a.txt:5) "

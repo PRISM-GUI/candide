@@ -82,6 +82,14 @@ All Changes (Ctrl+Alt+Shift+K), which leaves the changes that conflict with your
 review tab and save it into the worktree. While the agent is working, Drop and saving are refused;
 the list refreshes when its turn ends.
 
+**Model, effort, mode and usage.** The menus under the prompt come from the agent itself: its models,
+its effort levels, what it may do without asking, and under ⋯ whatever else it offers. The line below
+tells what is set, how full the conversation is, what it cost, and how much of your plan's limits is
+used, when the agent says so.
+
+**In the prompt**, `/` lists the agent's commands, `@` the project's files, `#` its symbols. Up and Down
+choose, Enter completes. A file named with `@` goes to the agent along with the prompt.
+
 **Continuing a session.** Press + and choose a past session under Continue: the agent shows the
 conversation again and goes on from there. A worktree session goes back to its worktree, as long as
 you have not discarded it.

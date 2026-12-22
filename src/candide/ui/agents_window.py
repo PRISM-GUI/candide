@@ -17,15 +17,23 @@ import prism
 
 from candide.agents.history import Past
 from candide.agents.events import (
+    Command,
+    Commands,
     Diff,
     Notice,
+    Option,
+    OptionsChanged,
     PermissionAsk,
+    Quota,
     SessionEnded,
     ToolCall,
     TurnEnded,
+    Usage,
 )
 from candide.core.agents import load_agents
 from candide.plugins.git import inside_repository
+from candide.ui.agent_completion import PromptCompletion, mentioned
+from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import Transcript
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
@@ -140,12 +148,25 @@ class SessionView:
     diffs: dict[str, tuple[Diff, ...]] = field(default_factory=dict)
     pending: list[Pending] = field(default_factory=list)
     approval_count: int = 0
+    options: tuple[Option, ...] = ()
+    commands: tuple[Command, ...] = ()
+    usage: Usage | None = None
 
     @property
     def label(self) -> str:
         return f"{self.id}: {self.title}"
 
     def apply(self, event: object) -> None:
+        if isinstance(event, OptionsChanged):
+            self.options = event.options
+        elif isinstance(event, Commands):
+            self.commands = event.commands
+        elif isinstance(event, Usage):
+            self.usage = event
+        elif not isinstance(event, Quota):  # the account's: the panel keeps it
+            self._chat(event)
+
+    def _chat(self, event: object) -> None:
         self.transcript.add(event)
         if isinstance(event, ToolCall):
             self.changed |= {diff.path for diff in event.diffs}
@@ -159,6 +180,7 @@ class SessionView:
             self._abandon("permission", "cancelled")
         elif isinstance(event, SessionEnded):
             self.busy = False
+            self.options, self.commands = (), ()
             self._abandon(None, "session ended")
 
     def _abandon(self, kind: str | None, reason: str) -> None:
@@ -203,6 +225,7 @@ class AgentsSide:
         self.w = window
         self.sessions = window.core.agents
         self._views: dict[int, SessionView] = {}
+        self._quotas: dict[str, Quota] = {}  # by agent: the limits are the account's
         self._agent_names: dict[str, str] = {}
         self._past: dict[str, Past] = {}  # by label, in the new-session popup
         self._leftovers: list = []
@@ -213,6 +236,12 @@ class AgentsSide:
             for i in range(_ASK_BUTTONS)
         )
         self._ask_clicks = [0] * _ASK_BUTTONS
+        self._menus = {
+            name: (getattr(window, f"ag_{name}"), getattr(window, f"ag_{name}_show"))
+            for name in (*CATEGORIES, OTHERS)
+        }
+        self._menu_items: dict[str, list[dict]] = {name: [] for name in self._menus}
+        self._menu_sets: dict[str, Sets] = {name: {} for name in self._menus}
         self._settled_at = 0.0
         self._closed: set[int] = set()
         self._to_render: set[int] = set()
@@ -235,7 +264,10 @@ class AgentsSide:
         w.ag_auto.observe(self._auto_changed)
         w.ag_past.observe(lambda label: setattr(w.ag_is_new, "value", label not in self._past))
         w.ag_more.on_choice(self._more_chosen)
-        w.ag_prompt.on_submit(self.submit)
+        self._completion = PromptCompletion(w, self._commands)
+        w.ag_prompt.on_submit(self._prompt_entered)
+        for name, (menu, _show) in self._menus.items():
+            menu.on_choice(lambda label, name=name: self._option_chosen(name, label))
         w.ag_transcript.set_link_click(self.link_clicked)
         for index, (button, _show) in enumerate(self._ask):
             button.observe(lambda clicks, index=index: self._ask_clicked(index, clicks))
@@ -263,9 +295,9 @@ class AgentsSide:
                         vb.widget(w.ag_plus),
                         vb.widget(w.ag_more),
                         vb.widget(w.ag_auto),
-                        vb.widget(w.ag_session),
                     )
                 ),
+                vb.widget(w.ag_session),
                 vb.widget(w.ag_header),
                 vb.visible_if(w.rv_active, lambda: w._review.build_section(vb)),
                 vb.text_view(w.ag_transcript, follow_tail=True),
@@ -276,8 +308,15 @@ class AgentsSide:
                         vb.visible_if(w.ag_busy, lambda: vb.widget(w.ag_cancel)),
                     )
                 ),
+                vb.visible_if(w.ag_matches_show, lambda: vb.list(w.ag_matches, selectable=True)),
+                vb.hstack(lambda: self._build_options(vb)),
+                vb.visible_if(w.ag_usage_show, lambda: vb.widget(w.ag_usage)),
             )
         )
+
+    def _build_options(self, vb) -> None:
+        for menu, show in self._menus.values():
+            vb.visible_if(show, lambda menu=menu: vb.widget(menu))
 
     def _build_ask(self, vb) -> None:
         w = self.w
@@ -341,6 +380,8 @@ class AgentsSide:
         if view is None:
             return
         view.apply(event)
+        if isinstance(event, Quota):
+            self._quotas[view.title] = event
         if isinstance(event, (TurnEnded, SessionEnded)):
             self.w._review.turn_ended(session_id)
         self._select_if_none(session_id)
@@ -436,6 +477,53 @@ class AgentsSide:
         w.ag_busy.value = busy
         w.ag_idle.value = not busy
         self._show_auto(view)
+        self._show_options(view.options if view else ())
+        w.ag_usage.value = self._status(view) if view else ""
+        w.ag_usage_show.value = bool(w.ag_usage.value)
+
+    def _status(self, view: SessionView) -> str:
+        lines = [options_text(view.options), usage_text(view.usage, self._quota(view), time.time())]
+        return "\n".join(line for line in lines if line)
+
+    def _quota(self, view: SessionView) -> Quota | None:
+        """The account's limits: the last ones any session of the same agent told."""
+        return self._quotas.get(view.title)
+
+    def _show_options(self, options: tuple[Option, ...]) -> None:
+        for name, (items, sets) in menus_of(options).items():
+            menu, show = self._menus[name]
+            self._menu_sets[name] = sets
+            if items != self._menu_items[name]:  # setting them again would close an open menu
+                self._menu_items[name] = items
+                menu.items = items
+            show.value = bool(items)
+
+    def _option_chosen(self, menu: str, label: str) -> None:
+        view = self._current_view()
+        if view is None:
+            return
+        chosen = self._menu_sets[menu].get(label)
+        self._menu_items[menu] = []  # PRISM flipped the tick: show the agent's until it answers
+        self._show_options(view.options)
+        if chosen is None:
+            return
+        if isinstance(chosen, Option):
+            self._search_values(view, chosen)
+        else:
+            self._set_option(view, *chosen)
+
+    def _search_values(self, view: SessionView, option: Option) -> None:
+        names = value_names(option)
+        self.w._choose(list(names), lambda name: self._set_option(view, option.id, names[name]))
+
+    def _set_option(self, view: SessionView, option_id: str, value: str | bool) -> None:
+        session = self.sessions.get(view.id).session
+        if session is not None:
+            session.set_option(option_id, value)
+
+    def _commands(self) -> tuple[Command, ...]:
+        view = self._current_view()
+        return view.commands if view is not None else ()
 
     def _show_pending(self, pending: Pending | None) -> None:
         w = self.w
@@ -554,6 +642,10 @@ class AgentsSide:
         self._view(session_id)
         self._select(session_id)
 
+    def _prompt_entered(self, text: str) -> None:
+        if not self._completion.accept():
+            self.submit(text)
+
     def submit(self, text: str) -> None:
         view = self._current_view()
         text = text.strip()
@@ -563,7 +655,7 @@ class AgentsSide:
         try:
             if session is None:
                 raise RuntimeError("the agent session is not running")
-            session.prompt(text, self._active_file())
+            session.prompt(text, self._files_for(text))
         except RuntimeError as error:
             view.transcript.add(Notice(str(error)))
         else:
@@ -571,6 +663,13 @@ class AgentsSide:
             view.busy = True
             self.w.ag_prompt.value = ""
         self._render()
+
+    def _files_for(self, text: str) -> list[tuple[pathlib.Path, str]]:
+        """The open file with its selection, and the files the prompt names with an @."""
+        active = self._active_file()
+        named = mentioned(text, self.w.core.workspace.files()) if "@" in text else []
+        shown = {path.as_posix() for path, _selection in active}
+        return active + [(pathlib.Path(path), "") for path in named if path not in shown]
 
     def _active_file(self) -> list[tuple[pathlib.Path, str]]:
         w = self.w

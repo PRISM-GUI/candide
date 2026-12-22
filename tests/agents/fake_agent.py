@@ -5,7 +5,9 @@ initialize with "please log in", FAKE_NO_LOAD=1 advertises no session/load. `new
 prompt. Each prompt streams "echo: <text>", "mcp: <url or none>" and
 "system: <system prompt or none>"; a prompt containing "edit" emits an edit tool
 call with a diff of a.txt and asks permission, reporting the chosen option; a
-prompt containing "die" exits the process."""
+prompt containing "die" exits the process. It offers a model, an effort, a mode and a
+fast switch; "haiku" has no effort and choosing "broken" fails. A prompt containing
+"status" reports usage, a quota and a plan; it knows the commands /compact and /review."""
 
 import asyncio
 import os
@@ -23,20 +25,29 @@ from acp.exceptions import RequestError
 from acp.schema import (
     AgentCapabilities,
     AgentMessageChunk,
+    AgentPlanUpdate,
     AllowedOutcome,
+    AvailableCommand,
+    AvailableCommandsUpdate,
+    Cost,
     FileEditToolCallContent,
     InitializeResponse,
     LoadSessionResponse,
     McpCapabilities,
     NewSessionResponse,
     PermissionOption,
+    PlanEntry,
     PromptResponse,
     RequestPermissionResponse,
     SessionCapabilities,
+    SessionConfigOptionSelect,
+    SessionConfigSelectOption,
     SessionSystemPromptCapabilities,
+    SetSessionConfigOptionResponse,
     TextContentBlock,
     ToolCallStart,
     ToolCallUpdate,
+    UsageUpdate,
     UserMessageChunk,
 )
 
@@ -68,8 +79,16 @@ def _prompt_text(prompt):
     )
 
 
+def _select(id, name, category, value, *names):
+    return SessionConfigOptionSelect(
+        id=id, name=name, category=category, current_value=value,
+        options=[SessionConfigSelectOption(value=item.lower(), name=item) for item in names],
+    )
+
+
 class FakeAgent:
     def __init__(self):
+        self.chosen = {"model": "opus", "effort": "medium", "mode": "ask", "fast": "off", "helper": "none"}
         self.conn = None
         self.mcp_servers = []
         self.system_prompt = None
@@ -109,7 +128,35 @@ class FakeAgent:
     ):
         self.mcp_servers = list(mcp_servers or [])
         self.system_prompt = system_prompt
-        return NewSessionResponse(session_id=f"fake-{os.getpid()}")
+        session_id = f"fake-{os.getpid()}"
+        await self.conn.session_update(
+            session_id=session_id,
+            update=AvailableCommandsUpdate(
+                available_commands=[
+                    AvailableCommand(name="compact", description="Shortens the conversation"),
+                    AvailableCommand(name="review", description="Reviews the changes"),
+                ]
+            ),
+        )
+        return NewSessionResponse(session_id=session_id, config_options=self._config())
+
+    def _config(self):
+        chosen = self.chosen
+        options = [
+            _select("model", "Model", "model", chosen["model"], "Opus", "Haiku", "Broken"),
+            _select("mode", "Mode", "mode", chosen["mode"], "Ask", "Plan"),
+            _select("fast", "Fast", "speed", chosen["fast"], "On", "Off"),
+            _select("helper", "Helper", None, chosen["helper"], "None", "Tester"),
+        ]
+        if chosen["model"] != "haiku":
+            options.insert(1, _select("effort", "Effort", "thought_level", chosen["effort"], "Low", "Medium", "High"))
+        return options
+
+    async def set_config_option(self, config_id, session_id, value, **kwargs):
+        if value == "broken":
+            raise RequestError(-32000, "no such model")
+        self.chosen[config_id] = value
+        return SetSessionConfigOptionResponse(config_options=self._config())
 
     async def load_session(self, cwd, session_id, mcp_servers=None, system_prompt=None, **kwargs):
         if session_id == "lost":
@@ -120,7 +167,7 @@ class FakeAgent:
             AgentMessageChunk(content=TextContentBlock(text="first answer")),
         ):
             await self.conn.session_update(session_id=session_id, update=update)
-        return LoadSessionResponse()
+        return LoadSessionResponse(config_options=self._config())
 
     async def prompt(self, session_id, prompt, **kwargs):
         text = _prompt_text(prompt)
@@ -146,6 +193,8 @@ class FakeAgent:
         await self._chunk(session_id, f"echo: {text}\n")
         await self._chunk(session_id, f"mcp: {self._mcp_url()}\n")
         await self._chunk(session_id, f"system: {_system_prompt_text(self.system_prompt)}\n")
+        if "status" in keyword:
+            await self._status_turn(session_id)
         if keyword.startswith("read "):
             await self._read_turn(session_id, keyword)
         if "edit" in keyword:
@@ -167,6 +216,20 @@ class FakeAgent:
         await self.conn.session_update(
             session_id=session_id,
             update=AgentMessageChunk(content=TextContentBlock(text=text)),
+        )
+
+    async def _status_turn(self, session_id):
+        plan = [("read", "completed"), ("fix *it*", "in_progress"), ("test", "pending")]
+        for update in (
+            UsageUpdate(used=49_997, size=1_000_000, cost=Cost(amount=0.304, currency="USD")),
+            AgentPlanUpdate(
+                entries=[PlanEntry(content=text, status=status, priority="medium") for text, status in plan]
+            ),
+        ):
+            await self.conn.session_update(session_id=session_id, update=update)
+        meter = {"meterId": "five_hour", "label": "5-hour limit", "usedPercent": 42.5, "resetsAt": "2030-01-01T10:00:00.000Z"}
+        await self.conn._conn.send_notification(
+            "quota/status_update", {"pools": [{"poolId": "plan", "label": "Plan", "meters": [meter, {"label": "odd"}]}]}
         )
 
     async def _read_turn(self, session_id, text):

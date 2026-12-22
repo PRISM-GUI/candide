@@ -57,6 +57,9 @@ Left:
 - File writes through the client (`fs/write_text_file`), when an agent uses them for open buffers.
 - A lighter worktree core; today each worktree opens a full core.
 - Agents starting sessions themselves.
+- Completion in the middle of a prompt: PRISM's text field does not tell where its caret is.
+- A new session starts with the agent's own default model; Candide does not remember the last choice.
+- Tooltips on the option menus: `prism.menu(tooltip=)` is refused at run time (a PRISM bug).
 
 ## Settings and key bindings
 

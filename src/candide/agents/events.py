@@ -58,3 +58,71 @@ class SessionEnded:
 class Notice:
     text: str
     key: str = ""  # a later notice with the same key replaces this one in the transcript
+
+
+@dataclass(frozen=True)
+class OptionValue:
+    value: str | bool
+    name: str
+
+
+@dataclass(frozen=True)
+class Option:
+    """A setting of the agent's own: its model, effort, mode… `category` says which, "" if it doesn't."""
+
+    id: str
+    name: str
+    category: str
+    value: str | bool
+    values: tuple[OptionValue, ...]
+
+
+@dataclass(frozen=True)
+class OptionsChanged:
+    """Every option, after any change: picking a model can change which efforts there are."""
+
+    options: tuple[Option, ...]
+
+
+@dataclass(frozen=True)
+class Usage:
+    """How full the conversation is, in tokens, and what the session cost so far."""
+
+    used: int
+    size: int
+    cost: float | None
+    currency: str
+
+
+@dataclass(frozen=True)
+class Limit:
+    label: str
+    used_percent: float
+    resets_at: float | None
+
+
+@dataclass(frozen=True)
+class Quota:
+    """The account's limits, whatever session used them."""
+
+    limits: tuple[Limit, ...]
+
+
+@dataclass(frozen=True)
+class Command:
+    name: str
+    description: str
+
+
+@dataclass(frozen=True)
+class Commands:
+    """What the agent runs when a prompt starts with /name."""
+
+    commands: tuple[Command, ...]
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The agent's to-do list: (what, "pending", "in_progress" or "completed")."""
+
+    entries: tuple[tuple[str, str], ...]

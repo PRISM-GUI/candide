@@ -5,6 +5,7 @@ from candide.agents.events import (
     MessageChunk,
     Notice,
     PermissionAsk,
+    Plan,
     SessionEnded,
     ThoughtChunk,
     ToolCall,
@@ -31,6 +32,17 @@ def _card_markdown(card: Card) -> str:
     return f"- {line}{link}"
 
 
+_DONE = {"completed": "x", "in_progress": " ", "pending": " "}
+
+
+def _plan_markdown(plan: Plan) -> str:
+    def row(text: str, status: str) -> str:
+        line = " ".join(text.split()).translate(_MARKUP)
+        return f"- [{_DONE.get(status, ' ')}] " + (f"**{line}**" if status == "in_progress" else line)
+
+    return "\n".join(["**plan:**", "", *(row(text, status) for text, status in plan.entries)])
+
+
 def _thinking_markdown(text: str) -> str:
     quote = "\n".join(f"> {line}" for line in text.splitlines())
     return f"<details><summary>thinking</summary>\n\n{quote}\n\n</details>"
@@ -41,7 +53,8 @@ def _blocks_markdown(entries: list) -> list[str]:
     blocks: list[str] = []
     for index, entry in enumerate(entries):
         if isinstance(entry, str):
-            blocks.append(entry)
+            if entry:
+                blocks.append(entry)
         elif index > 0 and isinstance(entries[index - 1], Card):
             blocks[-1] += "\n" + _card_markdown(entry)
         else:
@@ -58,6 +71,7 @@ class Transcript:
         self._thought: list[str] = []
         self._index: dict[str, int] = {}
         self._notices = 0
+        self._plan: int | None = None  # its place in _entries, for this turn
 
     def add(self, event: object) -> None:
         if isinstance(event, MessageChunk):
@@ -77,6 +91,8 @@ class Transcript:
             actions = ("diff",) if event.diffs else ()
             line = f"{event.title} — {event.status}"
             self._put(Card(event.id, line, actions))
+        elif isinstance(event, Plan):
+            self._show_plan(event)
         elif isinstance(event, PermissionAsk):
             self._put(self._permission_card(event))
         elif isinstance(event, TurnEnded):
@@ -91,6 +107,7 @@ class Transcript:
         self._flush_agent()
         self._flush_thought()
         self._entries.append(f"**you:** {text}")
+        self._plan = None
 
     def add_approval(self, key: str, command: str, arguments: dict) -> Card:
         line = f"{command} {arguments}" if arguments else command
@@ -131,6 +148,15 @@ class Transcript:
             return f"notice-{notice.key}"
         self._notices += 1
         return f"notice-{self._notices}"
+
+    def _show_plan(self, plan: Plan) -> None:
+        """Where the plan was first told in this turn; its later versions replace it there."""
+        text = _plan_markdown(plan) if plan.entries else ""
+        if self._plan is None:
+            self._plan = len(self._entries)
+            self._entries.append(text)
+        else:
+            self._entries[self._plan] = text
 
     def _put(self, card: Card) -> None:
         index = self._index.get(card.key)

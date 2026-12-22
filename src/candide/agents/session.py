@@ -18,6 +18,8 @@ from acp.schema import (
     AgentThoughtChunk,
     AllowedOutcome,
     ClientCapabilities,
+    CurrentModeUpdate,
+    ConfigOptionUpdate,
     DeniedOutcome,
     FileSystemCapabilities,
     HttpHeader,
@@ -37,9 +39,12 @@ from acp.schema import (
 
 from candide import __version__
 from candide.agents.events import (
+    Commands,
     Diff,
     MessageChunk,
     Notice,
+    Option,
+    OptionsChanged,
     PermissionAsk,
     SessionEnded,
     ThoughtChunk,
@@ -47,6 +52,7 @@ from candide.agents.events import (
     TurnEnded,
     UserMessage,
 )
+from candide.agents.updates import options_of, quota_of, status_event, with_mode
 from candide.core.agents import AgentMissing, AgentSpec, resolve_command
 
 _LOGGER = logging.getLogger(__name__)
@@ -149,6 +155,8 @@ class AgentSession:
         self._asks = 0
         self._tool_calls: dict[str, dict[str, Any]] = {}
         self._preamble_sent = conversation is not None
+        self._options: tuple[Option, ...] = ()
+        self._commands: frozenset[str] = frozenset()
         self._turn_lock = threading.Lock()
         self._turn_running = False
         self._turn_task: asyncio.Task | None = None
@@ -218,6 +226,7 @@ class AgentSession:
                 *command[1:],
                 env=dict(os.environ),
                 cwd=str(self._cwd),
+                observers=[self._on_message],
             ) as (conn, process):
                 self._conn = conn
                 self._process = process
@@ -268,8 +277,11 @@ class AgentSession:
 
     async def _open_conversation(self, conn, **where) -> str:
         if self._conversation is None:
-            return (await conn.new_session(**where)).session_id
-        await conn.load_session(session_id=self._conversation, **where)
+            opened = await conn.new_session(**where)
+            self._show_options(options_of(opened.config_options))
+            return opened.session_id
+        loaded = await conn.load_session(session_id=self._conversation, **where)
+        self._show_options(options_of(loaded.config_options))
         return self._conversation
 
     async def _reap_tree(self, process) -> None:
@@ -471,11 +483,19 @@ class AgentSession:
             return None
         self._on_prompt(self._session_id, text)
         blocks = [TextContentBlock(type="text", text=self._prompt_text(text))]
-        blocks.extend(self._file_blocks(files))
+        if not self._is_command(text):
+            blocks.extend(self._file_blocks(files))
         response = await self._conn.prompt(session_id=self._session_id, prompt=blocks)
         return response.stop_reason
 
+    def _is_command(self, text: str) -> bool:
+        """One of the agent's own /commands: it only sees one that comes first, and alone."""
+        name = text[1:].split(maxsplit=1)[:1]
+        return text.startswith("/") and bool(name) and name[0] in self._commands
+
     def _prompt_text(self, text: str) -> str:
+        if self._is_command(text):
+            return text
         if (
             self._preamble
             and not self._spec.system_prompt
@@ -610,6 +630,45 @@ class AgentSession:
                 self._emit(UserMessage(text))
         elif isinstance(update, (ToolCallStart, ToolCallProgress)):
             self._emit(_tool_call(self._tool_calls, update))
+        elif isinstance(update, ConfigOptionUpdate):
+            self._show_options(options_of(update.config_options))
+        elif isinstance(update, CurrentModeUpdate):
+            self._show_options(with_mode(self._options, update.current_mode_id))
+        elif (event := status_event(update)) is not None:
+            if isinstance(event, Commands):
+                self._commands = frozenset(command.name for command in event.commands)
+            self._emit(event)
+
+    def _on_message(self, message) -> None:
+        """Every raw message, for the one the protocol library has no handler for."""
+        quota = quota_of(message.message)
+        if quota is not None and not self._ended:
+            self._emit(quota)
+
+    def _show_options(self, options: tuple[Option, ...]) -> None:
+        self._options = options
+        self._emit(OptionsChanged(options))
+
+    def set_option(self, option_id: str, value: str | bool) -> None:
+        """Any thread. The answer is an OptionsChanged, with the old value when the agent refuses."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        with contextlib.suppress(RuntimeError):
+            asyncio.run_coroutine_threadsafe(self._set_option(option_id, value), loop)
+
+    async def _set_option(self, option_id: str, value: str | bool) -> None:
+        if self._ended or self._conn is None or self._session_id is None:
+            return
+        try:
+            answer = await self._conn.set_config_option(
+                config_id=option_id, session_id=self._session_id, value=value
+            )
+        except Exception as error:
+            self._emit(Notice(_error_message(error)))
+            self._show_options(self._options)
+        else:
+            self._show_options(options_of(answer.config_options))
 
     async def _permission(
         self, tool_call: ToolCallUpdate, options: list[PermissionOption]
