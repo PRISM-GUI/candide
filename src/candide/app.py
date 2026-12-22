@@ -1526,6 +1526,7 @@ class _Window(prism.Model):
                     places, layout, panels = _saved_places(payload), payload["layout"], self.core.panels
                     if not payload.get("tools_apart"):  # saved when a new panel could land among the files
                         layout = panels.out_of_documents(layout)
+                    layout = panels.with_documents(layout, self.core.workspace.files(), _START)
                     layout, folded = panels.placed(
                         layout, places["auto_hidden"], {*places["closed"], *places["floating"]}
                     )

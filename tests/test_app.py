@@ -993,7 +993,7 @@ def test_a_layout_naming_none_of_the_panels_is_kept_and_the_dock_fits_it(tmp_pat
     )
     window = build_window(open_workspace(tmp_path))
     try:
-        assert _group_of(window.layout.value, "ghost") == ["ghost"]
+        assert _group_of(window.layout.value, "start") == ["start"]  # where the files will open
     finally:
         window.close()
 

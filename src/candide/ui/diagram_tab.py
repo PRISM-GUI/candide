@@ -165,16 +165,16 @@ def diagram_summary(report: dict, answered: int, total: int, partial: bool) -> s
     if answered < total:
         return f"Diagram: checking… {answered}/{total}"
     parts = [f"{len(report[key])} {word}" for key, word in SUMMARY_PARTS if report[key]]
-    loose = _not_code(len(report["unanchored"]), len(report["unchecked"]))
-    good = "nothing wrong so far" if partial else "what names code is right" if loose else "all checked"
+    loose = _not_checked(len(report["unanchored"]), len(report["unchecked"]))
+    good = "nothing wrong so far" if partial else "nothing wrong" if loose else "all checked"
     return f"Diagram: {', '.join(parts) or good}{loose}" + ("; still indexing" if partial else "")
 
 
-def _not_code(boxes: int, arrows: int) -> str:
+def _not_checked(boxes: int, arrows: int) -> str:
     """What the checks had nothing to compare with: a flowchart's steps, say. Nothing is wrong with it."""
     words = ((boxes, "box", "boxes"), (arrows, "arrow", "arrows"))
     counted = [f"{n} {one if n == 1 else many}" for n, one, many in words if n]
-    return f"; not checked against the code: {' and '.join(counted)}" if counted else ""
+    return f"; {' and '.join(counted)} not checked" if counted else ""
 
 
 class DiagramTab:

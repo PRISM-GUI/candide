@@ -147,7 +147,7 @@ REPORT = {"broken": [], "ambiguous": [], "unconfirmed": [], "unknown": [], "unan
 def test_the_summary_counts_what_is_wrong_and_what_is_not_checked():
     report = {**REPORT, "broken": [1, 2], "unconfirmed": [1], "unchecked": [1], "unanchored": [1, 2, 3]}
     assert diagram_summary(report, 10, 10, partial=False) == (
-        "Diagram: 2 broken, 1 unconfirmed; not checked against the code: 3 boxes and 1 arrow"
+        "Diagram: 2 broken, 1 unconfirmed; 3 boxes and 1 arrow not checked"
     )
 
 
@@ -157,11 +157,9 @@ def test_the_summary_says_all_checked_only_when_nothing_is_left():
     assert diagram_summary({**REPORT, "broken": [1]}, 5, 5, partial=True) == "Diagram: 1 broken; still indexing"
 
 
-def test_the_summary_says_the_code_part_is_right_when_the_rest_is_only_steps():
+def test_a_diagram_with_steps_that_name_no_code_has_nothing_wrong():
     report = {**REPORT, "unanchored": [{}]}
-    assert diagram_summary(report, 5, 5, partial=False) == (
-        "Diagram: what names code is right; not checked against the code: 1 box"
-    )
+    assert diagram_summary(report, 5, 5, partial=False) == "Diagram: nothing wrong; 1 box not checked"
 
 
 def test_the_summary_counts_the_answers_while_checks_run():

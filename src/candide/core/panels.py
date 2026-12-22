@@ -61,6 +61,13 @@ class Panels:
                 layout = _at_side(layout, panel.name, panel.area)
         return layout, folded
 
+    def with_documents(self, layout: dict, documents: Collection[str], start: str) -> dict:
+        """`layout` whose open files' group stays when nothing in it can open again (an agent's diagram,
+        a deleted file): the panel `start` stands in. The files opened next would else join the tools."""
+        if any(holds(layout, name) for name in (start, *documents)):
+            return layout
+        return _stand_in(layout, self._panels, start)
+
     def out_of_documents(self, layout: dict) -> dict:
         """`layout` without the tool panels that share a group with open files."""
         names = layout.get("panels", [])
@@ -116,6 +123,18 @@ def _beside(layout: dict, siblings: Collection[str], name: str) -> dict:
     for index, part in enumerate(parts):
         if (added := _beside(part, siblings, name)) != part:
             return {**layout, "parts": [*parts[:index], added, *parts[index + 1 :]]}
+    return layout
+
+
+def _stand_in(layout: dict, known: Collection[str], name: str) -> dict:
+    """With `name` alone in the first group that shows no panel of `known`; unchanged without one."""
+    panels = layout.get("panels", [])
+    if panels:
+        return layout if any(panel in known for panel in panels) else {**layout, "panels": [name], "active": 0}
+    parts = layout.get("parts", [])
+    for index, part in enumerate(parts):
+        if (stood := _stand_in(part, known, name)) != part:
+            return {**layout, "parts": [*parts[:index], stood, *parts[index + 1 :]]}
     return layout
 
 

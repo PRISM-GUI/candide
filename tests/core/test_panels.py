@@ -73,6 +73,16 @@ def test_a_panel_the_user_closed_is_not_put_back():
     assert panels.placed(saved, [], ["terminal"]) == (saved, [])
 
 
+def test_the_files_group_stays_when_nothing_in_it_can_open_again():
+    panels = _panels(files="left", problems="bottom")
+    saved = _split(_split(_group("files"), _group("diagram:x", "gone.py", active=1)), _group("problems"), vertical=True)
+    after = panels.with_documents(saved, ["a.py"], "start")
+    assert after["parts"][0]["parts"] == [_group("files"), _group("start")]
+    assert panels.with_documents(after, ["a.py"], "start") == after
+    kept = _split(_group("files"), _group("a.py"))
+    assert panels.with_documents(kept, ["a.py"], "start") == kept
+
+
 def test_tool_panels_leave_the_open_files_group():
     panels = _panels(files="left", problems="bottom", terminal="bottom", tests="right")
     saved = _split(_group("a.py", "tests", "b.py", "terminal", active=2), _group("problems"), vertical=True)
