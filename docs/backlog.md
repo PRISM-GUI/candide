@@ -55,8 +55,6 @@ Left:
 - File writes through the client (`fs/write_text_file`), when an agent uses them for open buffers.
 - A lighter worktree core; today each worktree opens a full core.
 - Agents starting sessions themselves.
-- Completion in the middle of a prompt: PRISM's text field does not tell where its caret is.
-- A new session starts with the agent's own default model; Candide does not remember the last choice.
 - Tooltips on the option menus: `prism.menu(tooltip=)` is refused at run time (a PRISM bug).
 
 ## GitHub
@@ -86,3 +84,26 @@ Modal editing (normal, insert, visual), for people whose hands know Vim.
 - Fallback: a Vim keymap written in PRISM's editor (motions, operators, counts, visual mode,
   `:w`). Works without Neovim but is never complete.
 - A status bar item shows the mode; the mode is per editor; toggled by a setting and a command.
+
+## A Herdr client
+
+Asked 2026-12-22. Herdr 2 splits off its core: [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`, Apache
+2.0, Linux, macOS, Windows) is a daemon that keeps terminals and agents alive and draws nothing; anyone can
+write a client. One JSON-RPC message a line, on a Unix socket or a named pipe, and over ssh with `hc connect`.
+
+What it adds to the Agents panel (ACP): an agent goes on when Candide closes; any terminal agent works, not
+only those that speak ACP; agents on another machine. What it does not have: messages, diffs and permission
+questions as data, so the Agents panel stays, and both show in one list.
+
+In steps, each useful alone:
+1. A terminal widget in PRISM (a real emulator: core sends a program's raw output), and a Terminal panel in
+   Candide on a local shell. Candide has none today, and needs one with or without Herdr. Look at an existing
+   emulator library before writing one.
+2. The core's terminals in Candide: those of the open project first, with their status (idle, working,
+   blocked, done), opened in a tab, started from Candide, told when one is blocked or done.
+3. Tied to the rest: a failed test, an issue or a selection sent to a running agent; an agent started in a
+   worktree, its changes through the Keep/Drop review; machines reached by ssh.
+
+To check first: core is a preview (0.x, "the API only grows"); a status is only known for programs that
+report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
+0.9's socket is another protocol: do not build on it.
