@@ -337,3 +337,67 @@ def test_without_gh_every_call_says_how_to_get_it(tmp_path, monkeypatch):
     assert GitHub(tmp_path).checkout(3) == (False, "gh is not installed: see https://cli.github.com")
     with pytest.raises(RuntimeError, match="gh is not installed"):
         GitHub(tmp_path).target("main")
+
+
+_THREAD = {
+    "number": 7,
+    "title": "Broken",
+    "author": {"login": "bob"},
+    "state": "OPEN",
+    "body": "It fails",
+    "url": "https://github.com/PRISM-GUI/candide/issues/7",
+    "labels": [{"name": "bug"}],
+    "comments": [{"author": {"login": "eve"}, "createdAt": "2026-12-01T10:00:00Z", "body": "same"}],
+}
+
+
+def test_issues_are_parsed(gh_env):
+    issue = {k: _THREAD[k] for k in ("number", "title", "author", "labels")}
+    _canned(gh_env, **{"issue list": {"out": json.dumps([{**issue, "assignees": [{"login": "alice"}]}])}})
+    (found,) = GitHub(gh_env.root).issues()
+    assert (found.number, found.author, found.labels, found.assignees) == (7, "bob", ("bug",), ("alice",))
+
+
+def test_a_thread_has_its_comments_and_checks(gh_env):
+    checks = [
+        {"name": "build", "status": "COMPLETED", "conclusion": "FAILURE"},
+        {"context": "docs", "state": "SUCCESS"},
+    ]
+    _canned(
+        gh_env,
+        **{
+            "issue view 7": {"out": json.dumps({**_THREAD, "author": None})},
+            "pr view 7": {"out": json.dumps({**_THREAD, "statusCheckRollup": checks})},
+        },
+    )
+    github = GitHub(gh_env.root)
+    issue = github.thread("issue", 7)
+    assert issue.author == "ghost" and issue.checks == ()
+    assert [(c.author, c.when, c.body) for c in issue.comments] == [("eve", "2026-12-01", "same")]
+    assert github.thread("pr", 7).checks == (("build", "failing"), ("docs", "passing"))
+
+
+def test_a_read_that_fails_says_why(gh_env):
+    _canned(gh_env, **{"issue list": {"code": 1}})
+    with pytest.raises(RuntimeError, match="gh issue exited with code 1"):
+        GitHub(gh_env.root).issues()
+
+
+def test_a_comment_and_a_new_issue_are_sent_as_typed(gh_env):
+    github = GitHub(gh_env.root)
+    assert github.comment("pr", 7, "--not an option")[0]
+    assert github.create_issue("Title", "")[0]
+    assert _calls(gh_env) == [
+        ["pr", "comment", "7", "--body", "--not an option"],
+        ["issue", "create", "--title", "Title", "--body", ""],
+    ]
+
+
+def test_repositories_come_in_githubs_order(gh_env):
+    lines = [
+        {"full_name": "alice/b", "description": None, "private": True},
+        {"full_name": "org/a", "description": "A tool", "private": False},
+    ]
+    _canned(gh_env, **{"user/repos": {"out": "\n".join(map(json.dumps, lines))}})
+    found = GitHub(gh_env.root).repositories()
+    assert [(r.name, r.description, r.private) for r in found] == [("alice/b", "", True), ("org/a", "A tool", False)]

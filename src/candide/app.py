@@ -59,6 +59,7 @@ from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
+from candide.ui.github_window import ISSUES, PULLS, GitHubSide, is_github_key, thread_title
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
@@ -170,6 +171,8 @@ def _tab_title(key: str, library: set[str]) -> str:
         return diagram_title(key)
     if is_review_key(key):
         return review_title(key)
+    if is_github_key(key):
+        return thread_title(key)
     if key not in library:
         return tab_title(key)
     path = pathlib.PurePath(key)
@@ -344,6 +347,10 @@ class _Window(prism.Model):
             core.panels.add("meson", "Meson", self._build_meson_panel, area="right")
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
+        self._github: GitHubSide | None = None
+        if self._git.git is not None and self._git.github.on_github():  # a trusted folder's
+            give = self._agents.start_for_issue if core.agents is not None else None
+            self._github = GitHubSide(self, self._git.github, give=give)
         self._review = ReviewSide(self, lambda path: highlight_of(core, path))
         self._wraps = WrapsSide(self)
         self._new_project = NewProjectSide(self)
@@ -480,6 +487,8 @@ class _Window(prism.Model):
         self._refresh_status()
         self._git.start()
         self._agents.start()
+        if self._github is not None:
+            self._github.refresh()
         self._start_syntax()
         if core.settings.current.theme != "dark":  # PRISM starts dark
             self._settings_changed(core.settings.current)
@@ -523,6 +532,7 @@ class _Window(prism.Model):
                 vb.popup(self.file_name_popup, self._build_file_name),
                 vb.popup(self.delete_confirm, self._build_delete),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
+                self._github and vb.popup(self.gh_popup, self._github.build_new),
                 vb.popup(self.wraps_confirm, self._wraps.build_confirm),
                 vb.popup(self.ag_popup, self._agents.build_new),
                 vb.popup(self.ag_discard_popup, self._agents.build_discard),
@@ -1107,6 +1117,8 @@ class _Window(prism.Model):
             self._close_console()
             self._trends.stop()
             self._git.stop()
+            if self._github is not None:
+                self._github.stop()
             self._agents.stop()
             self._new_project.stop()
             self.core.close()
@@ -2218,6 +2230,9 @@ class _Window(prism.Model):
         if path in self._review.documents:
             self._review.build_tab(vb, path)
             return
+        if is_github_key(path):
+            self._github.build_tab(vb, path)
+            return
         document = self._documents.get(path)
         if path in self._library:
             vb.vstack(
@@ -2404,7 +2419,7 @@ class _Window(prism.Model):
         return _tab_title(key, self._library)
 
     def _tab_tooltip(self, key: str) -> str:
-        if key == TRENDS_KEY or is_diagram_key(key) or is_review_key(key):
+        if key == TRENDS_KEY or is_diagram_key(key) or is_review_key(key) or is_github_key(key):
             return key
         return str(self.core.workspace.root / key)
 
@@ -2545,6 +2560,8 @@ class _Window(prism.Model):
             del diffs[key]
         names -= diffs.keys()
         names = self._review.tabs_closed(names)
+        if self._github is not None:
+            names = self._github.tabs_closed(names)
         names = self._without_diagram_tabs(names) - {TRENDS_KEY}
         for key in self._library - names:
             self._library.discard(key)
@@ -2785,6 +2802,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         Items(),
     )
     trends = Items()
+    github = Items()
     agent_leftovers = ActionRows()
     review_rows = ActionRows()
 
@@ -2940,11 +2958,24 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pr_draft = prism.checkbox(False, "Draft")
         pr_create = prism.button("Create")
         pr_cancel = prism.button("Cancel", primary=False)
+        gh_kind = prism.radio(ISSUES, [ISSUES, PULLS])
+        gh_mine = prism.checkbox(False, "Mine")
+        gh_refresh = prism.button("Refresh", primary=False)
+        gh_new = prism.button("New issue…", primary=False)
+        gh_note = prism.label("")
+        gh_note_show = prism.field(False)
+        gh_rows_source = github
+        gh_rows = prism.tree_field(github)
+        gh_popup = prism.popup(modal=True)
+        gh_title = prism.text_field("", placeholder="Title")
+        gh_body = prism.text_area("", rows=8, placeholder="Description")
+        gh_create = prism.button("Create")
+        gh_cancel = prism.button("Cancel", primary=False)
         ag_session = prism.choice([], placeholder="No session")
         ag_plus = prism.button("+", primary=False, tooltip="New agent session")
         ag_header = prism.label(NO_SESSION)
         ag_auto = prism.checkbox(False, "auto", tooltip="Say yes to everything this session asks")
-        ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Discard", "Stop", "Close"])
+        ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Pull request…", "Discard", "Stop", "Close"])
         ag_transcript = prism.document("")
         ag_left_source = agent_leftovers
         ag_left = prism.tree_field(agent_leftovers)
@@ -2992,6 +3023,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_is_new = prism.field(True)
         ag_agent = prism.choice([], placeholder="Agent")
         ag_place = prism.choice(["folder", "worktree"], default="folder")
+        ag_issue = prism.label("")
+        ag_issue_show = prism.field(False)
+        ag_may_continue = prism.field(True)
         ag_new_auto = prism.checkbox(False, "Auto-approve")
         ag_start = prism.button("Start")
         ag_cancel_new = prism.button("Cancel", primary=False)

@@ -2,11 +2,14 @@
 dialog and the end of the run are fakes."""
 
 import pathlib
+import threading
 
 import prism
 import pytest
 
 from candide.core.recent import RecentFolders
+from candide.plugins.clone import CloneError
+from candide.plugins.github_model import RemoteRepository
 from candide.ui.start_window import StartWindow, shown
 
 
@@ -49,6 +52,7 @@ def test_the_recent_folders_are_listed_newest_first(folders):
 def test_a_folder_under_home_shows_with_a_tilde(monkeypatch, tmp_path):
     monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path)
     assert shown(tmp_path / "code" / "x") == "~/code/x"
+    assert shown(tmp_path) == "~"
     assert shown(pathlib.Path("/elsewhere")) == str(pathlib.Path("/elsewhere"))
 
 
@@ -95,3 +99,113 @@ def test_with_no_recent_folder_it_says_so(tmp_path):
     window, _ = _window(RecentFolders(tmp_path / "none.json"))
     assert window.recent.to_list() == []
     assert window.message.value == "No recent folders yet"
+
+
+class FakeGitHub:
+    def __init__(self, problem=None):
+        self._problem = problem
+
+    def problem(self):
+        return self._problem
+
+    def repositories(self):
+        return [
+            RemoteRepository("alice/tool", "A hammer", False),
+            RemoteRepository("org/plots", "Draws", True),
+        ]
+
+
+class FakeClone:
+    """Waits for `go`, then makes the folder; or ends by `cancel`."""
+
+    made: list = []
+
+    def __init__(self, address, parent):
+        self.address, self.folder = address, parent / "cloned"
+        self.go, self.cancelled = threading.Event(), False
+        FakeClone.made.append(self)
+
+    def run(self):
+        assert self.go.wait(10)
+        if self.cancelled:
+            raise CloneError("Cancelled")
+        self.folder.mkdir()
+        return self.folder
+
+    def cancel(self):
+        self.cancelled = True
+        self.go.set()
+
+
+@pytest.fixture
+def cloning(folders, monkeypatch):
+    monkeypatch.setattr("candide.ui.clone_form.Clone", FakeClone)
+    FakeClone.made = []
+    fakes = Fakes()
+    window = StartWindow(folders[0], choose_files=fakes.choose_files, quit=fakes.quit, github=FakeGitHub())
+    yield window, fakes
+    window.close()
+
+
+def test_a_repository_is_searched_cloned_and_opened(cloning, tmp_path):
+    window, fakes = cloning
+    with prism.headless(window, timeout=20) as app:
+        window.cl_open.value += 1
+        app.wait_until(lambda: len(window.cl_list.to_list()) == 2, 5)
+        assert window.cl_list.to_list()[1] == "org/plots (private) — Draws"
+        assert window.cl_parent.value == f"Into {shown(tmp_path)}"  # where the last folder is
+        window.cl_query.value = "HAMMER"
+        app.wait_until(lambda: len(window.cl_list.to_list()) == 1, 5)
+        window.cl_go.value += 1
+        app.wait_until(lambda: FakeClone.made and not window.cl_idle.value, 5)
+        assert FakeClone.made[0].address == "alice/tool"
+        FakeClone.made[0].go.set()
+        app.wait_until(lambda: fakes.quits == 1, 5)
+    assert window.chosen == tmp_path / "cloned"
+
+
+def test_an_open_choice_clones_nothing(cloning):
+    window, _ = cloning
+    with prism.headless(window, timeout=20) as app:
+        window.cl_open.value += 1
+        app.wait_until(lambda: len(window.cl_list.to_list()) == 2, 5)
+        for typed in ("", "tool plots", "o"):  # everything, nothing, both
+            window.cl_message.value = ""
+            window.cl_query.value = typed
+            window.cl_go.value += 1
+            app.wait_until(lambda: window.cl_message.value.startswith("Choose a repository"), 5)
+    assert FakeClone.made == []
+
+
+def test_a_picked_repository_fills_the_field(cloning):
+    window, _ = cloning
+    with prism.headless(window, timeout=20) as app:
+        window.cl_open.value += 1
+        app.wait_until(lambda: len(window.cl_list.to_list()) == 2, 5)
+        window.cl_list.selected = 1
+        app.wait_until(lambda: window.cl_query.value == "org/plots", 5)
+
+
+def test_a_cancelled_clone_opens_nothing_and_another_can_start(cloning):
+    window, fakes = cloning
+    with prism.headless(window, timeout=20) as app:
+        window.cl_open.value += 1
+        window.cl_query.value = "bob/other"
+        window.cl_go.value += 1
+        app.wait_until(lambda: FakeClone.made and not window.cl_idle.value, 5)
+        window.cl_cancel.value += 1
+        app.wait_until(lambda: window.cl_message.value == "Cancelled", 5)
+        assert window.cl_idle.value and window.cl_popup.open and fakes.quits == 0
+
+
+def test_without_gh_an_address_can_still_be_cloned(folders, monkeypatch):
+    monkeypatch.setattr("candide.ui.clone_form.Clone", FakeClone)
+    FakeClone.made = []
+    window = StartWindow(folders[0], quit=lambda: None, github=FakeGitHub("gh is not installed"))
+    with prism.headless(window, timeout=20) as app:
+        window.cl_open.value += 1
+        app.wait_until(lambda: "gh is not installed" in window.cl_message.value, 5)
+        window.cl_query.value = "alice/tool"
+        window.cl_go.value += 1
+        app.wait_until(lambda: FakeClone.made, 5)
+    window.close()

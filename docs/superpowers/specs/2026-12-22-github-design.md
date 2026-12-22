@@ -1,0 +1,32 @@
+# GitHub in Candide
+
+Approved by the user on 2026-12-22. Everything goes through the `gh` command line: the user is already
+signed in there, and Candide never sees a password or a token.
+
+## Built first
+- **Start window, "Clone from GitHub…":** the user's repositories (own, shared and organisations'), last
+  pushed first, searched by typing. An `owner/name` or any git address can be typed instead. The parent
+  folder starts as the last opened folder's. The clone opens like any folder: untrusted, so Candide asks.
+- **GitHub panel**, for a trusted folder with a GitHub remote: issues or pull requests, a filter, "Mine",
+  a new issue. An entry opens in a tab: description, comments, checks, a comment box, the browser link,
+  and Check out for a pull request.
+- **An issue to an agent:** the new-session popup opens with the worktree chosen, and the issue goes as the
+  first prompt. A worktree session's menu gets "Pull request…": it commits what is left, and the form is
+  filled in with the issue's title and `Closes #N`.
+
+## Rules
+- Anyone can write an issue. Its text is quoted line by line in the prompt and announced as someone else's
+  words, and auto-approve starts off.
+- Links in an issue open in the browser only when they are http(s). Images show their alt text: nothing is
+  fetched.
+- Nothing is written to GitHub without a click on Comment, Create or New issue.
+
+## Approaches
+- `gh` (chosen): no sign-in to build, and the pull requests use it already. It must be installed.
+- GitHub's web API with a token of our own: no `gh` needed, but a sign-in and a secret to keep.
+
+## Next
+1. Review a pull request in the review tabs, with comments on lines.
+2. Failed CI in the Problems panel, with "Rerun failed jobs".
+3. `#123` completes issues in the agent prompt.
+4. Releases: the tag, its jobs, its files.

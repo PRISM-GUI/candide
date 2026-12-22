@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import difflib
+import functools
 import logging
 import pathlib
 import time
@@ -15,7 +16,9 @@ from dataclasses import dataclass, field
 
 import prism
 
+from candide.agents import worktree
 from candide.agents.history import Past
+from candide.agents.issue_prompt import issue_prompt
 from candide.agents.events import (
     Command,
     Commands,
@@ -32,6 +35,8 @@ from candide.agents.events import (
 )
 from candide.core.agents import load_agents
 from candide.plugins.git import inside_repository
+from candide.plugins.github import GitHub
+from candide.plugins.github_model import Thread
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import Transcript
@@ -151,6 +156,7 @@ class SessionView:
     options: tuple[Option, ...] = ()
     commands: tuple[Command, ...] = ()
     usage: Usage | None = None
+    issue: Thread | None = None  # what it was started for
 
     @property
     def label(self) -> str:
@@ -228,6 +234,7 @@ class AgentsSide:
         self._quotas: dict[str, Quota] = {}  # by agent: the limits are the account's
         self._agent_names: dict[str, str] = {}
         self._past: dict[str, Past] = {}  # by label, in the new-session popup
+        self._issue: Thread | None = None  # what the new-session popup is open for
         self._leftovers: list = []
         self._current: int | None = None
         self._showing = False
@@ -342,7 +349,10 @@ class AgentsSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.form(lambda: vb.form_row("Continue", w.ag_past)),
+                vb.visible_if(w.ag_issue_show, lambda: vb.widget(w.ag_issue)),
+                vb.visible_if(
+                    w.ag_may_continue, lambda: vb.form(lambda: vb.form_row("Continue", w.ag_past))
+                ),
                 vb.visible_if(
                     w.ag_is_new,
                     lambda: vb.form(
@@ -597,14 +607,31 @@ class AgentsSide:
         self.w._git._show_diff(f"diff:agent:{diffs[0].path}", done)
 
     def _plus(self) -> None:
+        self._open_new_popup(None)
+
+    def start_for_issue(self, issue: Thread) -> None:
+        """Asks which agent takes `issue`, then starts it in a worktree with the issue as its prompt."""
+        self._open_new_popup(issue)
+        self.w.ag_new_auto.value = False  # strangers write issues: the user looks at each command
+        if "worktree" in self.w.ag_place.options:
+            self.w.ag_place.value = "worktree"
+
+    def _open_new_popup(self, issue: Thread | None) -> None:
+        w = self.w
+        self._issue = issue
         self._fill_new_popup()
-        self.w.ag_popup.open = True
+        w.ag_issue.value = f"For issue #{issue.number}: {issue.title}" if issue else ""
+        w.ag_issue_show.value = issue is not None
+        w.ag_may_continue.value = issue is None
+        w.ag_popup.open = True
 
     def _fill_new_popup(self) -> None:
         w = self.w
         specs = load_agents()
         self._agent_names = {spec.title: spec.name for spec in specs}
         w.ag_agent.options = list(self._agent_names)
+        if w.ag_agent.value is None and self._agent_names:
+            w.ag_agent.value = next(iter(self._agent_names))
         self._past = {past_label(past): past for past in reversed(self.sessions.past())}
         w.ag_past.options = [NEW_SESSION, *reversed(self._past)]
         w.ag_past.value = NEW_SESSION
@@ -630,9 +657,16 @@ class AgentsSide:
             agent,
             w.ag_place.value,
             w.ag_new_auto.value,
-            then=self._opened,
+            then=functools.partial(self._started, self._issue),
             worker=self._opener,
         )
+
+    def _started(self, issue: Thread | None, session_id: int) -> None:
+        self._opened(session_id)
+        view = self._views.get(session_id)
+        if issue is not None and view is not None:
+            view.issue = issue
+            self._prompt(view, issue_prompt(issue), [])
 
     def _resumed(self, session_id: int) -> None:
         self._opened(session_id)
@@ -649,20 +683,22 @@ class AgentsSide:
     def submit(self, text: str) -> None:
         view = self._current_view()
         text = text.strip()
-        if view is None or not text or view.busy:
-            return
+        if view is not None and text and not view.busy and self._prompt(view, text, self._files_for(text)):
+            self.w.ag_prompt.value = ""
+
+    def _prompt(self, view: SessionView, text: str, files: list[tuple[pathlib.Path, str]]) -> bool:
         session = self.sessions.get(view.id).session
         try:
             if session is None:
                 raise RuntimeError("the agent session is not running")
-            session.prompt(text, self._files_for(text))
+            session.prompt(text, files)
         except RuntimeError as error:
             view.transcript.add(Notice(str(error)))
         else:
             view.transcript.add_user(text)
             view.busy = True
-            self.w.ag_prompt.value = ""
-        self._render()
+        self._rendered_if_current(view.id)
+        return view.busy
 
     def _files_for(self, text: str) -> list[tuple[pathlib.Path, str]]:
         """The open file with its selection, and the files the prompt names with an @."""
@@ -699,10 +735,29 @@ class AgentsSide:
             self._close(view)
         elif label == "Review":
             self.w._review.start(view.id)
+        elif label == "Pull request…":
+            self._pull_request(view)
         elif label == "Discard" and view.branch:
             self.ask_discard(view.id)
         elif label in _SESSION_CALLS:
             self._run_session_call(view, label)
+
+    def _pull_request(self, view: SessionView) -> None:
+        """The pull request form for a worktree session's branch; what the agent left uncommitted is
+        committed under the title when the form is sent."""
+        wt = self.sessions.get(view.id).worktree
+        if wt is None:
+            self.w.status.value = "Only a worktree session has a branch for a pull request"
+            return
+        if view.busy:
+            self.w.status.value = "The agent is still working"
+            return
+        self.w._git.new_pull_request(
+            GitHub(wt.path),
+            title=view.issue.title if view.issue else "",
+            body=f"Closes #{view.issue.number}" if view.issue else "",
+            before=functools.partial(worktree.commit_all, wt),
+        )
 
     def ask_discard(self, session_id: int) -> None:
         """Asks before discarding a worktree session; its review ends when the user confirms."""

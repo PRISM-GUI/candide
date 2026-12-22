@@ -120,6 +120,18 @@ def changed_files(root: Path, wt: AgentWorktree) -> list[str]:
     return sorted(paths)
 
 
+def commit_all(wt: AgentWorktree, message: str) -> tuple[bool, str]:
+    """Commits what the agent left uncommitted, if anything."""
+    git = Git(wt.path)
+    if not _uncommitted(git):
+        return True, ""
+    code, out, err = git._run(["git", "add", "-A"])
+    if code != 0:
+        return False, _message(out, err) or "git add failed"
+    code, out, err = git._run(["git", "commit", "-m", message])
+    return code == 0, _message(out, err) or ("" if code == 0 else "git commit failed")
+
+
 def merge(root: Path, wt: AgentWorktree, session: str) -> tuple[bool, str]:
     root = Path(root).resolve()
     git_root = Git(root)
@@ -128,17 +140,12 @@ def merge(root: Path, wt: AgentWorktree, session: str) -> tuple[bool, str]:
         return False, f"the user's {blocked} is in progress"
     if not wt.path.is_dir():
         return False, "the worktree folder is missing; discard it"
-    git_wt = Git(wt.path)
     overlap = sorted(set(changed_files(root, wt)) & _uncommitted(git_root))
     if overlap:
         return False, "uncommitted changes in: " + ", ".join(overlap)
-    if _uncommitted(git_wt):
-        code, out, err = git_wt._run(["git", "add", "-A"])
-        if code != 0:
-            return False, _message(out, err) or "git add failed"
-        code, out, err = git_wt._run(["git", "commit", "-m", f"agent: {session}"])
-        if code != 0:
-            return False, _message(out, err) or "git commit failed"
+    committed, message = commit_all(wt, f"agent: {session}")
+    if not committed:
+        return False, message
     code, out, err = git_root._run(["git", "merge", "--no-ff", wt.branch])
     if code == 0:
         return True, _message(out, err)

@@ -40,6 +40,102 @@ class PrTarget:
     summary: str  # "alice:my-branch → PRISM-GUI/candide:main"
 
 
+@dataclass(frozen=True)
+class Issue:
+    number: int
+    title: str
+    author: str
+    labels: tuple[str, ...]
+    assignees: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Comment:
+    author: str
+    when: str  # "2026-12-22"
+    body: str
+
+
+@dataclass(frozen=True)
+class Thread:
+    """An issue or a pull request with its comments."""
+
+    kind: str  # "issue" | "pr"
+    number: int
+    title: str
+    author: str
+    state: str  # "OPEN" | "CLOSED" | "MERGED"
+    body: str
+    url: str
+    labels: tuple[str, ...]
+    comments: tuple[Comment, ...]
+    checks: tuple[tuple[str, str], ...]  # (name, "passing" | "failing" | "pending")
+
+
+@dataclass(frozen=True)
+class RemoteRepository:
+    name: str  # "alice/candide"
+    description: str
+    private: bool
+
+
+def _login(user: dict | None) -> str:
+    return (user or {}).get("login") or "ghost"  # GitHub's own name for a deleted account
+
+
+def _names(labels) -> tuple[str, ...]:
+    return tuple(label["name"] for label in labels or ())
+
+
+def parse_issues(text: str) -> list[Issue]:
+    """The JSON of `gh issue list --json number,title,author,labels,assignees`."""
+    return [
+        Issue(
+            item["number"],
+            item["title"],
+            _login(item["author"]),
+            _names(item["labels"]),
+            tuple(_login(user) for user in item["assignees"]),
+        )
+        for item in json.loads(text)
+    ]
+
+
+def parse_thread(kind: str, text: str) -> Thread:
+    """The JSON of `gh issue view` or `gh pr view`."""
+    data = json.loads(text)
+    return Thread(
+        kind,
+        data["number"],
+        data["title"],
+        _login(data["author"]),
+        data["state"],
+        data["body"] or "",
+        data["url"],
+        _names(data["labels"]),
+        tuple(
+            Comment(_login(c["author"]), c["createdAt"][:10], c["body"] or "") for c in data["comments"]
+        ),
+        tuple(
+            (entry.get("name") or entry.get("context") or "check", _checks([entry]))
+            for entry in data.get("statusCheckRollup") or ()
+        ),
+    )
+
+
+def parse_repositories(text: str) -> list[RemoteRepository]:
+    """One JSON object a line: full_name, description, private."""
+    return [
+        RemoteRepository(item["full_name"], item["description"] or "", item["private"])
+        for item in map(json.loads, filter(None, text.splitlines()))
+    ]
+
+
+def issue_label(issue: Issue) -> str:
+    labels = f"  [{', '.join(issue.labels)}]" if issue.labels else ""
+    return f"#{issue.number} {issue.title} — {issue.author}{labels}"
+
+
 def parse_pull_requests(text: str) -> list[PullRequest]:
     """The JSON of `gh pr list --json number,title,author,headRefName,isDraft,statusCheckRollup`."""
     return [

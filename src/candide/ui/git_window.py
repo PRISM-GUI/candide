@@ -10,6 +10,7 @@ import functools
 import pathlib
 import threading
 import webbrowser
+from collections.abc import Callable
 
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
@@ -85,6 +86,14 @@ def read_pulls(github: GitHub):
         return f"gh: {error}"
 
 
+def _create(github: GitHub, before, target: PrTarget, title: str, body: str, draft: bool):
+    if before is not None:
+        ok, message = before(title)
+        if not ok:
+            return ok, message
+    return github.create(target, title, body, draft)
+
+
 class ChangeRows(Items):
     """The Changes panel's rows: a flat Items that keeps the Rows so a row button can act on
     its own row, not the selected one."""
@@ -139,6 +148,8 @@ class GitSide:
         self.repository = inside_repository(root)
         self.git = git_of(root) if self.repository and Trust().trusts(root) else None
         self.github = GitHub(root)
+        self._pr_github = self.github  # the folder the pull request form is for
+        self._pr_before: Callable[[str], tuple[bool, str]] | None = None
         self._pulls = None  # what read_pulls last gave
         self._target: PrTarget | None = (
             None  # where the pull request being written opens
@@ -457,6 +468,22 @@ class GitSide:
         if self.git is None:
             self.w.status.value = "Trust this folder first"
             return
+        self.new_pull_request(self.github)
+
+    def new_pull_request(
+        self,
+        github: GitHub,
+        title: str | None = None,
+        body: str | None = None,
+        before: Callable[[str], tuple[bool, str]] | None = None,
+    ) -> None:
+        """The form, for the branch checked out in `github`'s folder. `before(title)` runs first
+        when it is sent (None: nothing); a None title or body leaves what the form had."""
+        self._pr_github, self._pr_before = github, before
+        if title is not None:
+            self.w.pr_title.value = title
+        if body is not None:
+            self.w.pr_body.value = body
         self._target = None
         self.w.pr_target.value = "Finding where it opens…"
         self.w.pr_popup.open = True
@@ -464,7 +491,7 @@ class GitSide:
 
     def _find_target(self) -> PrTarget | str:
         try:
-            return self.github.target(self._base())
+            return self._pr_github.target(self._base())
         except (RuntimeError, OSError) as error:
             return str(error)
 
@@ -498,7 +525,7 @@ class GitSide:
             )
             w.pr_popup.open = False
             self._act(
-                self.github.create,
+                functools.partial(_create, self._pr_github, self._pr_before),
                 target,
                 title,
                 w.pr_body.value,

@@ -56,7 +56,10 @@ def main(argv=None):
 def _start() -> None:
     """The start window; the folder chosen there replaces this process, as a launcher expects one."""
     start = StartWindow(RecentFolders())
-    prism.run(start, title="Candide")
+    try:
+        prism.run(start, title="Candide")
+    finally:
+        start.close()
     if start.chosen is not None:
         command = candide_command(start.chosen)
         os.execv(command[0], command)

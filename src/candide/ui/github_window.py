@@ -1,0 +1,310 @@
+"""The window's GitHub side: the panel listing issues or pull requests, a tab per opened one with
+its comments, and the form for a new issue. Reads and sets the window's gh_* fields; gh runs on
+a worker of its own, so a slow network never holds git."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import functools
+import re
+import webbrowser
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import prism
+
+from candide.plugins.github import GitHub
+from candide.plugins.github_model import Issue, PullRequest, Thread, issue_label, pr_label
+from candide.ui.new_project import _field
+
+ISSUES, PULLS = "Issues", "Pull requests"
+_KIND = {ISSUES: "issue", PULLS: "pr"}
+_PREFIX = "github:"
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)  # what issue templates tell the writer only
+_MARK = {"passing": "✓", "failing": "✗", "pending": "…"}
+
+
+def is_github_key(key: str) -> bool:
+    return key.startswith(_PREFIX)
+
+
+def thread_key(kind: str, number: int) -> str:
+    return f"{_PREFIX}{kind}:{number}"
+
+
+def thread_title(key: str) -> str:
+    return "#" + key.rpartition(":")[2]
+
+
+def thread_markdown(thread: Thread) -> str:
+    about = [thread.state.lower(), f"by {thread.author}", *thread.labels]
+    passing = sum(state == "passing" for _name, state in thread.checks)
+    checks = [f"- {_MARK.get(state, '')} {name}" for name, state in thread.checks if state != "passing"]
+    checks += [f"- ✓ {passing} passing"] if passing else []
+    parts = [
+        f"# {thread.title}",
+        " · ".join(about),
+        _shown(thread.body) or "*No description.*",
+        *(["**Checks**\n\n" + "\n".join(checks)] if checks else []),
+        *(f"---\n\n**{c.author}**, {c.when}\n\n{_shown(c.body)}" for c in thread.comments),
+    ]
+    return "\n\n".join(parts)
+
+
+def _shown(body: str) -> str:
+    return _COMMENT.sub("", body).strip()
+
+
+def is_mine(entry: Issue | PullRequest, login: str) -> bool:
+    return login in (entry.author, *getattr(entry, "assignees", ()))
+
+
+@dataclass
+class _Tab:
+    """An opened issue or pull request: its text, its comment box and its buttons."""
+
+    document: object
+    comment: object
+    send: object
+    browser: object
+    refresh: object
+    act: object  # "Give to an agent…" for an issue, "Check out" for a pull request
+    thread: Thread | None = None
+
+
+class GitHubSide:
+    def __init__(self, window, github: GitHub, *, give: Callable[[Thread], None] | None):
+        """`give` starts an agent on an issue; None without agents."""
+        self.w = window
+        self._github = github
+        self._give = give
+        self._entries: dict[str, list[Issue] | list[PullRequest]] = {ISSUES: [], PULLS: []}
+        self._problem = ""
+        self._login = ""
+        self._tabs: dict[str, _Tab] = {}
+        self._made: dict[str, _Tab] = {}  # a closed tab's fields, for when it is opened again
+        self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-github")
+        self._stopped = False
+        window.core.panels.add("github", "GitHub", self.build_panel, area="right")
+        window.gh_kind.observe(lambda _kind: self._show())
+        window.gh_mine.observe(lambda _on: self._show())
+        window.gh_refresh.observe(lambda _clicks: self.refresh())
+        window.gh_new.observe(lambda _clicks: setattr(window.gh_popup, "open", True))
+        window.gh_create.observe(lambda _clicks: self._create())
+        window.gh_cancel.observe(lambda _clicks: setattr(window.gh_popup, "open", False))
+        window.gh_rows.observe_activate(window.gh_rows_source.activate)
+
+    def stop(self) -> None:
+        self._stopped = True
+        self._worker.shutdown(wait=False, cancel_futures=True)
+
+    def build_panel(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.widget(w.gh_kind),
+                vb.hstack(
+                    lambda: (
+                        vb.widget(w.gh_mine),
+                        vb.spacer(),
+                        vb.widget(w.gh_refresh),
+                        vb.widget(w.gh_new),
+                    )
+                ),
+                vb.visible_if(w.gh_note_show, lambda: vb.widget(w.gh_note)),
+                vb.tree(w.gh_rows, detail=False, filter=True),
+            )
+        )
+
+    def build_new(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.form(
+                    lambda: (
+                        vb.form_row("Title", w.gh_title),
+                        vb.form_row("Description", w.gh_body),
+                    )
+                ),
+                vb.hstack(
+                    lambda: (vb.spacer(), vb.widget(w.gh_cancel), vb.widget(w.gh_create))
+                ),
+            )
+        )
+
+    def refresh(self) -> None:
+        self._note("Reading…")
+        self._submit(self._read, then=self._read_done)
+
+    def _read(self):
+        problem = self._github.problem()
+        if problem is not None:
+            raise RuntimeError(problem)
+        login = self._login or self._github.login()
+        return login, self._github.issues(), self._github.pull_requests()
+
+    def _read_done(self, future) -> None:
+        try:
+            self._login, self._entries[ISSUES], self._entries[PULLS] = future.result()
+        except (RuntimeError, OSError) as error:
+            self._note(str(error))
+            return
+        self._note("")
+        self._show()
+
+    def _note(self, text: str) -> None:
+        self.w.gh_note.value = text
+        self.w.gh_note_show.value = bool(text)
+
+    def _show(self) -> None:
+        kind = self.w.gh_kind.value
+        entries = [e for e in self._entries[kind] if not self.w.gh_mine.value or is_mine(e, self._login)]
+        label = issue_label if kind == ISSUES else pr_label
+        self.w.gh_rows_source.show(
+            [label(entry) for entry in entries],
+            [functools.partial(self.open, _KIND[kind], entry.number) for entry in entries],
+        )
+        self.w.gh_rows.refresh()
+
+    # The tabs
+
+    def open(self, kind: str, number: int) -> None:
+        key = thread_key(kind, number)
+        self._tab(key)
+        self.w._open_tool_tab(key)
+        self._read_thread(key)
+
+    def build_tab(self, vb, key: str) -> None:
+        tab = self._tab(key)
+        is_pull = key.startswith(f"{_PREFIX}pr:")
+        vb.vstack(
+            lambda: (
+                vb.hstack(
+                    lambda: (
+                        vb.widget(tab.act) if is_pull or self._give else None,
+                        vb.widget(tab.browser),
+                        vb.widget(tab.refresh),
+                        vb.spacer(),
+                    )
+                ),
+                vb.text_view(tab.document),
+                vb.widget(tab.comment),
+                vb.hstack(lambda: (vb.spacer(), vb.widget(tab.send))),
+            )
+        )
+
+    def tabs_closed(self, names: set[str]) -> set[str]:
+        """Forgets the tabs just closed; what is left are the other tabs."""
+        for key in [key for key in self._tabs if key not in names]:
+            del self._tabs[key]
+        return {name for name in names if not is_github_key(name)}
+
+    def _tab(self, key: str) -> _Tab:
+        if key not in self._tabs:
+            self._tabs[key] = self._made[key] = self._made.get(key) or self._make_tab(key)
+        return self._tabs[key]
+
+    def _make_tab(self, key: str) -> _Tab:
+        name = "gh_" + key.removeprefix(_PREFIX).replace(":", "_")
+        is_pull = key.startswith(f"{_PREFIX}pr:")
+        make = lambda what, field: _field(self.w, field, f"{name}_{what}")
+        tab = _Tab(
+            self.w.new_document("Reading…"),
+            make("comment", prism.text_area("", rows=4, placeholder="Write a comment")),
+            make("send", prism.button("Comment")),
+            make("browser", prism.button("Open in browser", primary=False)),
+            make("refresh", prism.button("Refresh", primary=False)),
+            make("act", prism.button("Check out" if is_pull else "Give to an agent…", primary=False)),
+        )
+        tab.document.set_link_click(_open_web)
+        tab.send.observe(lambda _clicks: self._send_comment(key))
+        tab.browser.observe(lambda _clicks: _open_web(tab.thread.url if tab.thread else ""))
+        tab.refresh.observe(lambda _clicks: self._read_thread(key))
+        tab.act.observe(lambda _clicks: self._act(tab))
+        return tab
+
+    def _read_thread(self, key: str) -> None:
+        _prefix, kind, number = key.split(":")
+        self._submit(
+            self._github.thread, kind, int(number), then=lambda done: self._show_thread(key, done)
+        )
+
+    def _show_thread(self, key: str, future) -> None:
+        tab = self._tabs.get(key)
+        if tab is None:
+            return  # closed meanwhile
+        try:
+            tab.thread = future.result()
+        except (RuntimeError, OSError) as error:
+            self.w.status.value = f"gh: {error}"
+            if tab.thread is None:
+                tab.document.set_text(f"Could not read it: {error}")
+            return
+        tab.document.set_text(thread_markdown(tab.thread), markdown=prism.has_markdown)
+
+    def _act(self, tab: _Tab) -> None:
+        if tab.thread is None:
+            return
+        if tab.thread.kind == "pr":
+            self.w._git._check_out(tab.thread.number)
+        elif self._give is not None:
+            self._give(tab.thread)
+
+    def _send_comment(self, key: str) -> None:
+        tab = self._tabs[key]
+        body = tab.comment.value
+        if not body.strip():
+            self.w.status.value = "Write a comment first"
+            return
+
+        def sent(future) -> None:
+            if self._succeeded(future):
+                if tab.comment.value == body:  # else more was typed meanwhile
+                    tab.comment.value = ""
+                self._read_thread(key)
+
+        _prefix, kind, number = key.split(":")
+        self.w.status.value = "Sending the comment…"
+        self._submit(self._github.comment, kind, int(number), body, then=sent)
+
+    def _create(self) -> None:
+        w = self.w
+        title = w.gh_title.value.strip()
+        if not title:
+            w.status.value = "Write a title first"
+            return
+        w.gh_popup.open = False
+        w.status.value = "Creating the issue…"
+        self._submit(self._github.create_issue, title, w.gh_body.value, then=self._created)
+
+    def _created(self, future) -> None:
+        if self._succeeded(future):
+            self.w.gh_title.value = self.w.gh_body.value = ""
+            self.refresh()
+        else:
+            self.w.gh_popup.open = True  # with what was typed
+
+    def _succeeded(self, future) -> bool:
+        try:
+            ok, output = future.result()
+        except OSError as error:
+            ok, output = False, str(error)
+        lines = output.strip().splitlines()
+        self.w.status.value = lines[-1] if lines else ("Done" if ok else "gh failed")
+        return ok
+
+    def _submit(self, call, *args, then) -> None:
+        if self._stopped:
+            return
+        future = self._worker.submit(call, *args)
+        future.add_done_callback(
+            lambda done: None if done.cancelled() else self.w._post(lambda: then(done))
+        )
+
+
+
+
+def _open_web(target: str) -> None:
+    """Anyone writes in an issue: only a web address opens, never a file or a program's own link."""
+    if target.startswith(("https://", "http://")):
+        webbrowser.open(target)

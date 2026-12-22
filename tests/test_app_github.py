@@ -1,0 +1,196 @@
+"""The GitHub panel, its tabs and the way from an issue to a pull request, in a headless window
+with a fake GitHub and the fake agent."""
+
+import subprocess
+
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.core import open_workspace
+from candide.core.trust import Trust
+from candide.plugins.github import GitHub
+from candide.plugins.github_model import Comment, Issue, PrTarget, PullRequest, Thread
+from test_app_agents import FAKE_SPEC, _git, _on_logic_thread
+
+pytestmark = pytest.mark.timeout(60)
+
+
+class FakeGitHub:
+    def __init__(self):
+        self.failing = None
+        self.sent = []
+        self.comments = [Comment("eve", "2026-12-01", "[a link](file:///etc/passwd)")]
+
+    def problem(self, _hub=None):
+        return self.failing
+
+    def login(self, _hub=None):
+        return "me"
+
+    def issues(self, _hub=None):
+        return [Issue(7, "It breaks", "bob", ("bug",), ()), Issue(8, "Mine", "me", (), ())]
+
+    def pull_requests(self, _hub=None):
+        return [PullRequest(9, "Fix", "bob", "fix", False, "passing")]
+
+    def thread(self, _hub, kind, number):
+        url = f"https://github.com/a/b/{number}"
+        return Thread(kind, number, "It breaks", "bob", "OPEN", "Look", url, (), tuple(self.comments), ())
+
+    def comment(self, _hub, kind, number, body):
+        self.sent.append((kind, number, body))
+        self.comments.append(Comment("me", "2026-12-02", body))
+        return True, "https://github.com/a/b/7#c"
+
+    def create_issue(self, _hub, title, body):
+        self.sent.append((title, body))
+        return self.failing is None, "said no" if self.failing else "https://github.com/a/b/10"
+
+    def target(self, _hub, base):
+        return PrTarget("origin", "a/b", "me:branch", base, "")
+
+    def create(self, hub, target, title, body, draft):
+        log = subprocess.run(["git", "log", "-1", "--format=%s"], cwd=hub.root, capture_output=True, text=True)
+        self.sent.append((hub.root, log.stdout.strip(), title, body))
+        return True, "https://github.com/a/b/pull/11"
+
+
+@pytest.fixture
+def github(monkeypatch):
+    fake = FakeGitHub()
+    for name in (
+        "problem", "login", "issues", "pull_requests", "thread", "comment", "create_issue", "target", "create",
+    ):
+        monkeypatch.setattr(GitHub, name, lambda hub, *a, name=name: getattr(fake, name)(hub, *a))
+    return fake
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.agents.sessions.load_agents", lambda: [FAKE_SPEC])
+    monkeypatch.setattr("candide.ui.agents_window.load_agents", lambda: [FAKE_SPEC])
+    monkeypatch.setattr("candide.plugins.git.Git.fetch", lambda self: (True, ""))
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.name", "Test")
+    _git(tmp_path, "config", "user.email", "test@example.com")
+    (tmp_path / "a.txt").write_text("one\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "first")
+    _git(tmp_path, "remote", "add", "origin", "https://github.com/a/b.git")
+    return tmp_path
+
+
+@pytest.fixture
+def window(folder, github):
+    Trust().trust(folder)
+    window = build_window(open_workspace(folder))
+    yield window
+    window.close()
+
+
+def _rows(window):
+    source = window.gh_rows_source
+    return [source.label(index) for index in range(source.root_count())]
+
+
+def _opened(window, app, kind="issue", number=7):
+    _on_logic_thread(window, app, lambda: window._github.open(kind, number))
+    key = f"github:{kind}:{number}"
+    app.wait_until(lambda: window._github._tabs[key].thread is not None, 10)
+    return window._github._tabs[key]
+
+
+def test_no_panel_without_github_or_trust(folder, github):
+    window = build_window(open_workspace(folder))
+    assert window._github is None
+    window.close()
+    Trust().trust(folder)
+    _git(folder, "remote", "set-url", "origin", "https://example.org/a/b.git")
+    window = build_window(open_workspace(folder))
+    assert window._github is None and "github" not in [name for name, *_ in window.core.panels.entries()]
+    window.close()
+
+
+def test_the_panel_lists_issues_then_pull_requests_and_mine_only(window):
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: _rows(window) == ["#7 It breaks — bob  [bug]", "#8 Mine — me"], 10)
+        window.gh_mine.value = True
+        app.wait_until(lambda: _rows(window) == ["#8 Mine — me"], 5)
+        window.gh_mine.value = False
+        window.gh_kind.value = "Pull requests"
+        app.wait_until(lambda: _rows(window) == ["#9 Fix — bob ✓"], 5)
+
+
+def test_the_panel_says_why_it_is_empty(folder, github):
+    github.failing = "gh is not logged in: run gh auth login"
+    Trust().trust(folder)
+    window = build_window(open_workspace(folder))
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: "gh auth login" in window.gh_note.value, 10)
+    window.close()
+
+
+def test_an_issue_opens_in_a_tab_and_takes_a_comment(window, github, monkeypatch):
+    opened = []
+    monkeypatch.setattr("candide.ui.github_window.webbrowser.open", opened.append)
+    with prism.headless(window, timeout=20) as app:
+        tab = _opened(window, app)
+        app.wait_until(lambda: "Look" in tab.document.text, 5)
+        assert window.open_files.to_list() == ["github:issue:7"]
+        tab.comment.value = "Thanks"
+        tab.send.value += 1
+        app.wait_until(lambda: "Thanks" in tab.document.text and tab.comment.value == "", 10)
+        assert github.sent == [("issue", 7, "Thanks")]
+        tab.browser.value += 1
+        app.wait_until(lambda: opened == ["https://github.com/a/b/7"], 5)
+        _on_logic_thread(window, app, lambda: window.open_files.erase(0))
+        app.wait_until(lambda: not window._github._tabs, 5)
+        _opened(window, app)  # and again: its fields are made once
+
+
+def test_only_web_links_open(monkeypatch):
+    from candide.ui import github_window
+
+    opened = []
+    monkeypatch.setattr(github_window.webbrowser, "open", opened.append)
+    for target in ("file:///etc/passwd", "vscode://x", "https://example.org"):
+        github_window._open_web(target)
+    assert opened == ["https://example.org"]
+
+
+def test_a_refused_new_issue_keeps_what_was_typed(window, github):
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: len(_rows(window)) == 2, 10)
+        github.failing = "no"
+        window.gh_title.value = "New one"
+        window.gh_create.value += 1
+        app.wait_until(lambda: window.status.value == "said no" and window.gh_popup.open, 10)
+        assert window.gh_title.value == "New one"
+        github.failing = None
+        window.gh_create.value += 1
+        app.wait_until(lambda: window.gh_title.value == "", 10)
+
+
+def test_from_an_issue_to_a_pull_request(window, github, folder):
+    with prism.headless(window, timeout=40) as app:
+        tab = _opened(window, app)
+        tab.act.value += 1
+        app.wait_until(lambda: window.ag_popup.open, 5)
+        assert window.ag_place.value == "worktree" and window.ag_new_auto.value is False
+        assert window.ag_issue.value == "For issue #7: It breaks"
+        window.ag_agent.value = "Fake"
+        window.ag_start.value += 1
+        app.wait_until(lambda: window._agents._views, 20)
+        (view,) = window._agents._views.values()
+        app.wait_until(lambda: "mcp:" in view.transcript.markdown() and not view.busy, 20)  # it answered
+        assert "Resolve issue #7" in view.transcript.markdown()
+        path = window.core.agents.get(view.id).worktree.path
+        (path / "fix.txt").write_text("fixed\n")
+        _on_logic_thread(window, app, lambda: window._agents._more_chosen("Pull request…"))
+        app.wait_until(lambda: "a/b:main" in window.pr_target.value, 10)
+        assert (window.pr_title.value, window.pr_body.value) == ("It breaks", "Closes #7")
+        window.pr_create.value += 1
+        app.wait_until(lambda: github.sent, 10)
+        assert github.sent == [(path, "It breaks", "It breaks", "Closes #7")]
+        assert not (folder / "fix.txt").exists()

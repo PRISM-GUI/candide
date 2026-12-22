@@ -7,11 +7,17 @@ import subprocess
 from candide.plugins.git import _SAFE
 from candide.plugins.git import _environment as _git_environment
 from candide.plugins.github_model import (
+    Issue,
     PrTarget,
     PullRequest,
+    RemoteRepository,
+    Thread,
     own_remote,
+    parse_issues,
     parse_pull_requests,
+    parse_repositories,
     parse_repository,
+    parse_thread,
     pr_link,
     pr_target,
     remote_owner,
@@ -20,6 +26,12 @@ from candide.plugins.github_model import (
 _NETWORK_SECONDS = 60.0
 _SECONDS = 10.0
 _PR_FIELDS = "number,title,author,headRefName,isDraft,statusCheckRollup"
+_ISSUE_FIELDS = "number,title,author,labels,assignees"
+_THREAD_FIELDS = "number,title,author,state,body,url,labels,comments"
+_VIEW_FIELDS = {"issue": _THREAD_FIELDS, "pr": f"{_THREAD_FIELDS},statusCheckRollup"}
+_REPOSITORIES = (
+    "user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member"
+)
 _REPO_FIELDS = "nameWithOwner,isFork,parent"
 _NO_GH = "gh is not installed: see https://cli.github.com"
 
@@ -70,6 +82,38 @@ class GitHub:
         if code != 0:
             raise RuntimeError(err.strip() or f"gh pr list exited with code {code}")
         return parse_pull_requests(out)
+
+    def issues(self) -> list[Issue]:
+        return parse_issues(
+            self._read("issue", "list", "--state", "open", "--limit", "200", "--json", _ISSUE_FIELDS)
+        )
+
+    def thread(self, kind: str, number: int) -> Thread:
+        """An issue ("issue") or a pull request ("pr") with its comments."""
+        return parse_thread(kind, self._read(kind, "view", str(number), "--json", _VIEW_FIELDS[kind]))
+
+    def comment(self, kind: str, number: int, body: str) -> tuple[bool, str]:
+        return self._action(["gh", kind, "comment", str(number), "--body", body], _NETWORK_SECONDS)
+
+    def create_issue(self, title: str, body: str) -> tuple[bool, str]:
+        return self._action(
+            ["gh", "issue", "create", "--title", title, "--body", body], _NETWORK_SECONDS
+        )
+
+    def login(self) -> str:
+        return self._read("api", "user", "--jq", ".login").strip()
+
+    def repositories(self) -> list[RemoteRepository]:
+        """Every repository the user can push to or was given, the last pushed first."""
+        fields = ".[] | {full_name, description, private}"
+        return parse_repositories(self._read("api", "--paginate", _REPOSITORIES, "--jq", fields))
+
+    def _read(self, *arguments: str) -> str:
+        """What a gh command prints; RuntimeError with gh's own words when it fails."""
+        code, out, err = self._run(["gh", *arguments], _NETWORK_SECONDS)
+        if code != 0:
+            raise RuntimeError(err.strip() or f"gh {arguments[0]} exited with code {code}")
+        return out
 
     def checkout(self, number: int) -> tuple[bool, str]:
         return self._action(["gh", "pr", "checkout", str(number)], _NETWORK_SECONDS)
