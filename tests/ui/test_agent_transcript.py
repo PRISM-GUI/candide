@@ -142,15 +142,24 @@ def test_a_normal_turn_end_adds_no_text():
     assert "end_turn" not in transcript.markdown()
 
 
-def test_thoughts_are_in_a_collapsed_quote():
+def test_a_thought_is_one_line_until_it_is_opened():
     transcript = Transcript()
-    transcript.add(ThoughtChunk("thinking hard"))
+    transcript.add(ThoughtChunk("first idea"))
     transcript.add(MessageChunk("the answer"))
+    transcript.add(ThoughtChunk("second"))
+    assert transcript.markdown() == "\n\n".join(
+        ["[▸ thinking](<thinking:0>)", "**agent:** the answer", "[▸ thinking](<thinking:1>)"]
+    )
 
+    transcript.toggle_thought(1)
+    transcript.add(ThoughtChunk(" idea\non two lines"))
+    transcript.add(MessageChunk("done"))
     markdown = transcript.markdown()
-    assert "<details>" in markdown
-    assert "> thinking hard" in markdown
-    assert "the answer" in markdown
+    assert "[▾ thinking](<thinking:1>)\n\n> second idea\n> on two lines\n\n**agent:** done" in markdown
+    assert "first idea" not in markdown
+
+    transcript.toggle_thought(1)
+    assert "second idea" not in transcript.markdown()
 
 
 def test_add_approval_and_resolve_by_key():

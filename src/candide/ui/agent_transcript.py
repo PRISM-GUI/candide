@@ -24,6 +24,15 @@ class Card:
 _MARKUP = str.maketrans({c: "\\" + c for c in string.punctuation})
 
 
+@dataclass
+class Thought:
+    key: int  # the how manieth of the chat
+    text: str
+
+
+THINKING_LINK = "thinking:"
+
+
 def _card_markdown(card: Card) -> str:
     """A list item whose text the tool or agent named cannot turn into markup: every ASCII
     punctuation character is escaped, so the diff link after it is the only link."""
@@ -43,18 +52,23 @@ def _plan_markdown(plan: Plan) -> str:
     return "\n".join(["**plan:**", "", *(row(text, status) for text, status in plan.entries)])
 
 
-def _thinking_markdown(text: str) -> str:
-    quote = "\n".join(f"> {line}" for line in text.splitlines())
-    return f"<details><summary>thinking</summary>\n\n{quote}\n\n</details>"
+def _thought_markdown(thought: Thought, is_open: bool) -> str:
+    """One line to click, and what was thought under it once open."""
+    link = f"[{'▾' if is_open else '▸'} thinking](<{THINKING_LINK}{thought.key}>)"
+    if not is_open:
+        return link
+    return "\n\n".join([link, "\n".join(f"> {line}" for line in thought.text.splitlines())])
 
 
-def _blocks_markdown(entries: list) -> list[str]:
+def _blocks_markdown(entries: list, open_thoughts: set[int]) -> list[str]:
     """Text entries as they are; cards in a row as one list."""
     blocks: list[str] = []
     for index, entry in enumerate(entries):
         if isinstance(entry, str):
             if entry:
                 blocks.append(entry)
+        elif isinstance(entry, Thought):
+            blocks.append(_thought_markdown(entry, entry.key in open_thoughts))
         elif index > 0 and isinstance(entries[index - 1], Card):
             blocks[-1] += "\n" + _card_markdown(entry)
         else:
@@ -63,12 +77,15 @@ def _blocks_markdown(entries: list) -> list[str]:
 
 
 class Transcript:
-    """The chat, in order: text blocks (str) and tool, question and notice lines (Card)."""
+    """The chat, in order: text blocks (str), what the agent thought (Thought), and tool, question
+    and notice lines (Card)."""
 
     def __init__(self):
-        self._entries: list[str | Card] = []
+        self._entries: list[str | Card | Thought] = []
         self._agent: list[str] = []
         self._thought: list[str] = []
+        self._thoughts = 0  # those in _entries
+        self._open_thoughts: set[int] = set()
         self._index: dict[str, int] = {}
         self._notices = 0
         self._plan: int | None = None  # its place in _entries, for this turn
@@ -123,12 +140,16 @@ class Transcript:
         self._entries[index] = Card(card.key, f"{card.line} — {text}", ())
 
     def markdown(self) -> str:
-        blocks = _blocks_markdown(self._entries)
+        blocks = _blocks_markdown(self._entries, self._open_thoughts)
         if self._agent:
             blocks.append(f"**agent:** {''.join(self._agent)}")
         if self._thought:
-            blocks.append(_thinking_markdown("".join(self._thought)))
+            blocks += _blocks_markdown([self._thinking_now()], self._open_thoughts)
         return "\n\n".join(blocks)
+
+    def toggle_thought(self, key: int) -> None:
+        """Opens what was thought there, or closes it."""
+        self._open_thoughts ^= {key}
 
     def cards(self) -> list[Card]:
         return [entry for entry in self._entries if isinstance(entry, Card)]
@@ -140,8 +161,12 @@ class Transcript:
 
     def _flush_thought(self) -> None:
         if self._thought:
-            self._entries.append(_thinking_markdown("".join(self._thought)))
+            self._entries.append(self._thinking_now())
+            self._thoughts += 1
             self._thought.clear()
+
+    def _thinking_now(self) -> Thought:
+        return Thought(self._thoughts, "".join(self._thought))
 
     def _notice_key(self, notice: Notice) -> str:
         if notice.key:

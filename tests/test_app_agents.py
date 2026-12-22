@@ -13,7 +13,7 @@ import threading
 import prism
 import pytest
 
-from candide.agents.events import TurnEnded
+from candide.agents.events import ThoughtChunk, TurnEnded
 from candide.app import build_window
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
@@ -137,6 +137,24 @@ def test_the_diff_link_of_a_tool_call_opens_its_diff(window):
         app.wait_until(lambda: window.ag_ask_has.value, 10)
         _on_logic_thread(window, app, lambda: window._agents.link_clicked("diff:call-1"))
         app.wait_until(lambda: "diff:agent:a.txt" in window.open_files.to_list(), 5)
+
+
+def test_a_click_opens_what_the_agent_thought_and_another_closes_it(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        agents = window._agents
+
+        def think():
+            agents._current_view().transcript.add(ThoughtChunk("a deep idea"))
+            agents._render()
+
+        _on_logic_thread(window, app, think)
+        app.wait_until(lambda: "thinking" in window.ag_transcript.text, 5)
+        assert "a deep idea" not in window.ag_transcript.text
+        _on_logic_thread(window, app, lambda: agents.link_clicked("thinking:0"))
+        app.wait_until(lambda: "a deep idea" in window.ag_transcript.text, 5)
+        _on_logic_thread(window, app, lambda: agents.link_clicked("thinking:0"))
+        app.wait_until(lambda: "a deep idea" not in window.ag_transcript.text, 5)
 
 
 def test_a_link_that_names_no_known_diff_opens_nothing(window):

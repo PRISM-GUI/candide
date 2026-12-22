@@ -38,7 +38,7 @@ from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
-from candide.ui.agent_transcript import Transcript
+from candide.ui.agent_transcript import THINKING_LINK, Transcript
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
 
@@ -578,12 +578,18 @@ class AgentsSide:
             self._showing = False
 
     def link_clicked(self, target: str) -> None:
-        """A link in the chat: only a tool call's diff link of the shown session opens anything,
-        so a link the agent wrote itself can at most open one of that session's diffs."""
+        """A link in the chat: only a tool call's diff and a thought of the shown session open, so
+        a link the agent wrote itself can at most open one of those."""
         view = self._current_view()
+        if view is None:
+            return
         key = target.removeprefix(_DIFF_LINK)
-        if view is not None and target.startswith(_DIFF_LINK) and key in view.diffs:
+        thought = target.removeprefix(THINKING_LINK)
+        if target.startswith(_DIFF_LINK) and key in view.diffs:
             self._open_diff(key, view.diffs[key])
+        elif target.startswith(THINKING_LINK) and thought.isdecimal():
+            view.transcript.toggle_thought(int(thought))
+            self._render()
 
     def _choose_option(self, view: SessionView, key: str, index: int) -> None:
         ask = view.asks[key]
