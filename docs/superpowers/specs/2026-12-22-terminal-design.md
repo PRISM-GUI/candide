@@ -1,6 +1,6 @@
 # A terminal in PRISM and Candide
 
-2026-12-22. Status: proposed, waiting for the user's approval.
+2026-12-22. Status: approved the same day, with the process side in PRISM.
 
 ## Why
 
@@ -20,6 +20,8 @@ terminal app, the browser and the boards.
 |---|---|---|
 | **libghostty-vt 1.1 (chosen)** | Complete and tested by Ghostty's users: reflow, scrollback, selection, search, links, key/mouse/paste encoding, images, program status (OSC 7501, what Herdr uses). MIT, stable C ABI since 1.0 (2026-11-06), no dependencies, no threads. | Written in Zig: building it needs the Zig compiler. |
 | libvterm | Plain C, easy to build. | Does much less: search, links, key protocol and status would be ours to write. |
+| Contour's engine (C++) | Complete, active, Apache 2. | Part of its app: 2.5 MB of source on the project's other libraries; we would keep a fork. |
+| lcf::vterm (C++23) | The right shape: small, MIT, no dependencies. | Eight days old, one author. |
 | Our own | No dependency. | Months of corner cases, for no gain. |
 
 Tried on Coder (x86_64, version 1.1.0): builds offline from its two archives with the Zig on PyPI
@@ -47,7 +49,10 @@ term.on_status(changed)      # OSC 7501: working, blocked, done...
 term.title, term.text(), term.clear()
 ```
 
-The terminal knows no process: a local shell, a Herdr core or a test feeds it the same way.
+`term.run(["bash"], cwd=folder, env=...)` starts a local program in it: `io::Pty` in `prism-io`, a pseudo
+terminal on Linux and macOS, ConPTY on Windows. The terminal itself knows no process: `run`, a Herdr core,
+a serial port or a test feeds it the same way. In C++: `term::Terminal` and `vb.terminal(term)`.
+PRISM's own class hides the library, so it can be replaced without touching an app.
 
 - The emulator lives on the logic thread; `feed` queues. Each turn reads a bounded amount, so `yes`
   cannot freeze the window, and `feed` makes its caller wait when the queue is full.
@@ -66,8 +71,7 @@ PRISM gets a way for a focused widget to keep its keys, with the app's exception
 **3. Candide: the Terminal panel.** Tabs of shells, in the project's folder, with the project's Python
 environment active as in Run. New, rename, close (asks when something still runs), restart. File names
 with a line number open in the editor, as in the consoles. Closing Candide ends the shells, asking
-when something still runs. The process side is behind one small interface: `subprocess` and the
-standard library's `pty` on Linux and macOS, ConPTY through `pywinpty` on Windows, Herdr later.
+when something still runs. The process side is PRISM's `run`.
 
 ## Safety
 
@@ -79,7 +83,8 @@ standard library's `pty` on Linux and macOS, ConPTY through `pywinpty` on Window
 
 ## Steps, each with its tests
 
-1. The build: the wrap, Zig in the wheel builds. First, because it is the only real risk.
+1. The build: two wraps (sources, their dependencies) built with Zig on Linux and macOS, Ghostty's
+   prebuilt files on Windows; Zig in the wheel builds. First, because it is the only real risk.
 2. The widget in PRISM: feed, draw, keys, resize, scroll, selection; pixel tests; a manual page.
 3. The panel in Candide on Linux and macOS.
 4. Windows.
