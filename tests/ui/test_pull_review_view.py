@@ -24,5 +24,6 @@ def test_bars_labels_and_places():
     assert bars(FILE) == [(1, 2, "modified")]
     assert file_label(FILE, 1) == "a.py (+2 −3, 1 comment)"
     assert file_label(PullFile("b", "new", None, ()), 0) == "b (not text, new)"
+    assert file_label(PullFile("run.sh", "modified", "x\n", ()), 0) == "run.sh (its text is the same)"
     assert draft_on_hunk("a.py", CHANGED) == Draft("a.py", "RIGHT", 3, "", 2)
     assert place_text(draft_on_hunk("a.py", GONE)) == "a.py, removed lines 5 to 6"

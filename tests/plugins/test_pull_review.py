@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from candide.plugins.git import Git
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
     Draft, LineComment, PullCommits, parse_line_comments, parse_pull_commits, review_request,
@@ -52,6 +53,21 @@ def test_the_changes_since_the_branch_started_without_touching_the_users_files(p
     assert files["new.txt"].text == "hello\n" and files["logo.png"].text is None
     assert files["old.txt"].text == "" and files["old.txt"].hunks[0].removed == ("a", "b")
     assert before == (_git_out(env.root, "status", "--porcelain"), _git_out(env.root, "for-each-ref"))
+
+
+def test_no_setting_of_the_project_hides_a_change(pulled):
+    env, now, _start = pulled
+    (env.root / ".gitattributes").write_text("* -diff\n")
+    files = {file.path: file for file in read_pull(GitHub(env.root), 9, now, now.head).files}
+    assert len(files["f.txt"].hunks) == 2
+
+
+def test_a_file_whose_changes_cannot_be_read_stops_the_review(pulled, monkeypatch):
+    env, now, _start = pulled
+    run = Git._run_bytes
+    monkeypatch.setattr(Git, "_run_bytes", lambda git, argv, *a: (128, b"", b"bad object") if "-U0" in argv else run(git, argv, *a))
+    with pytest.raises(RuntimeError, match="bad object"):
+        read_pull(GitHub(env.root), 9, now, now.head)
 
 
 def test_an_older_version_is_read_after_a_force_push(pulled, tmp_path):

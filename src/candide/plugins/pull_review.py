@@ -108,9 +108,11 @@ def _file(git: Git, base: str, head: str, path: str, kind: str) -> PullFile:
     new = "" if kind == "deleted" else _text(git, head, path)
     if old is None or new is None:
         return PullFile(path, kind, None, ())
-    _, diff, _ = git._run_bytes(
-        ["git", "diff", *_NO_PROGRAMS, "--no-color", "--no-renames", "-U0", base, head, "--", f":(top,literal){path}"]
-    )
+    # --text: a .gitattributes can ask git not to show a file's changes
+    plain = [*_NO_PROGRAMS, "--no-color", "--no-renames", "--text", "-U0", "--inter-hunk-context=0"]
+    code, diff, err = git._run_bytes(["git", "diff", *plain, base, head, "--", f":(top,literal){path}"])
+    if code != 0:
+        raise RuntimeError(f"{path}: {err.decode('utf-8', 'replace').strip() or 'git diff failed'}")
     old_lines = old.split("\n")
     return PullFile(path, kind, new, tuple(_hunk(match, old_lines) for match in _HUNK.finditer(diff)))
 

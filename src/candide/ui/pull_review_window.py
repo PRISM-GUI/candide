@@ -51,7 +51,9 @@ class PullReviewSide:
         self._buttons: dict[str, object] = {}  # kept when a tab closes, for when it comes back
         self._asked = 0  # the last reading asked for; ending the review drops the answer
         self._sending = False
-        self._editing: tuple[Draft, Draft | None] | None = None  # the popup's: (its place, the draft it changes)
+        # What the popups are open for: the review shown can change under them.
+        self._editing: tuple[Pull, Draft, Draft | None] | None = None  # (.., place, the draft it changes)
+        self._submitting: tuple[Pull, list[Draft]] | None = None
         window.pv_rows.observe_activate(window.pv_rows_source.activate)
         for button, act in (
             (window.pv_send, self._open_send),
@@ -125,6 +127,7 @@ class PullReviewSide:
         """The drafts stay for the next time."""
         self._asked += 1
         self._pull = None
+        self._close_popups()
         self.w.pv_active.value = False
         names = self.w.open_files.to_list()
         for key in [key for key in reversed(names) if is_pull_key(key)]:
@@ -179,6 +182,7 @@ class PullReviewSide:
         again = self._pull is not None and _place(self._pull) == _place(pull) and self._pull.head == pull.head
         if self._pull is not None and not again:
             self.end()
+        self._close_popups()
         self._pull, self._drafts, self._comments = pull, drafts, comments
         self.w.pv_title.value = f"Review of #{pull.number}"
         self.w.pv_active.value = True
@@ -188,6 +192,10 @@ class PullReviewSide:
         self._show()
         if not again and (first := next((file for file in pull.files if file.text is not None), None)) is not None:
             self._open(first.path)
+
+    def _close_popups(self) -> None:
+        self._editing = self._submitting = None
+        self.w.pv_popup.open = self.w.pv_send_popup.open = False
 
     def _show(self) -> None:
         files = self._pull.files
@@ -242,7 +250,7 @@ class PullReviewSide:
             self._edit(draft_on_hunk(_path_of(key), target))
 
     def _edit(self, place: Draft, changed: Draft | None = None) -> None:
-        self._editing = place, changed
+        self._editing = self._pull, place, changed
         self.w.pv_place.value = place_text(place)
         self.w.pv_text.value = place.body
         self.w.pv_may_delete.value = changed is not None
@@ -253,15 +261,19 @@ class PullReviewSide:
         if not body:
             self.w.status.value = "Write a comment first"
             return
-        place, changed = self._editing
-        self._change_drafts(changed, dataclasses.replace(place, body=body))
+        if self._editing is not None:
+            _pull, place, changed = self._editing
+            self._change_drafts(changed, dataclasses.replace(place, body=body))
 
     def _delete_draft(self) -> None:
-        self._change_drafts(self._editing[1], None)
+        if self._editing is not None:
+            self._change_drafts(self._editing[2], None)
 
     def _change_drafts(self, old: Draft | None, new: Draft | None) -> None:
+        same = self._editing is not None and self._editing[0] is self._pull
+        self._editing = None
         self.w.pv_popup.open = False
-        if self._pull is None:
+        if not same:
             return
         self._drafts = [draft for draft in self._drafts if draft is not old] + ([new] if new else [])
         _keep(self._pull, self._drafts)
@@ -271,20 +283,24 @@ class PullReviewSide:
         if self._sending:
             self.w.status.value = "The review is being sent"
             return
+        self._submitting = self._pull, list(self._drafts)
         count = len(self._drafts)
         self.w.pv_summary.value = f"Review of #{self._pull.number}, {count} comment{'s' if count != 1 else ''}"
         self.w.pv_send_popup.open = True
 
     def _send(self) -> None:
-        w, pull = self.w, self._pull
+        w = self.w
+        if self._submitting is None or self._submitting[0] is not self._pull:
+            return
+        pull, sent = self._submitting
         verdict, body = w.pv_verdict.value, w.pv_body.value.strip()
-        if verdict != "Approve" and not body and not self._drafts:
+        if verdict != "Approve" and not body and not sent:
             w.status.value = "Write something first"
             return
+        self._submitting = None
         w.pv_send_popup.open = False
         w.status.value = "Sending the review…"
         self._sending = True
-        sent = list(self._drafts)
         self._submit(
             self._github.send_review, pull.repository, pull.number, pull.head, verdict, body, sent,
             then=functools.partial(self._sent, pull, sent),

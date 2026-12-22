@@ -49,6 +49,8 @@ def file_label(file: PullFile, comments: int) -> str:
     added = sum(hunk.new_count for hunk in file.hunks)
     removed = sum(hunk.old_count for hunk in file.hunks)
     about = "not text" if file.text is None else f"+{added} −{removed}"
+    if file.kind == "modified" and file.text is not None and not file.hunks:
+        about = "its text is the same"  # its permissions changed
     kind = "" if file.kind == "modified" else f", {file.kind}"
     talk = f", {comments} comment{'s' if comments != 1 else ''}" if comments else ""
     return f"{file.path} ({about}{kind}{talk})"

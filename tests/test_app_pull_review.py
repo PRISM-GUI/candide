@@ -102,7 +102,7 @@ def test_a_refused_review_keeps_its_comments(window, remote):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         side = _review(window, app)
         _write(window, app, side, 3, "Nice")
-        _on_logic_thread(window, app, side._send)
+        _on_logic_thread(window, app, lambda: (side._open_send(), side._send()))
         app.wait_until(lambda: "Can not approve" in window.status.value, 10)
         assert [draft.body for draft in side._drafts] == ["Nice"]
 
@@ -136,3 +136,20 @@ def test_a_review_closed_while_it_is_read_stays_closed(window, remote):  # noqa:
         window._github._worker.submit(lambda: None).result(10)
         _on_logic_thread(window, app, lambda: None)
         assert side._pull is None and not window.pv_active.value
+
+
+def test_a_review_replaced_under_an_open_form_gets_neither_the_verdict_nor_the_comment(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        _on_logic_thread(window, app, lambda: (side._open_send(), side._edit(Draft("a.txt", "RIGHT", 3, "")), side.start(10)))
+        app.wait_until(lambda: side._pull is not None and side._pull.number == 10, 10)
+        assert not window.pv_send_popup.open and not window.pv_popup.open
+
+        def press_anyway():
+            window.pv_text.value, window.pv_verdict.value = "for 9", "Approve"
+            side._save_draft()
+            side._send()
+
+        _on_logic_thread(window, app, press_anyway)
+        window._github._worker.submit(lambda: None).result(10)
+        assert remote.sent == [] and side._drafts == []
