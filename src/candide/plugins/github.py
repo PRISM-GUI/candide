@@ -145,6 +145,16 @@ class GitHub:
             base = opens_in.default_branch
         return pr_target(remote, repository, branch, base)
 
+    def remotes_of(self, target: PrTarget) -> list[str]:
+        """The git remotes a pull request makes its commits public on: the one the branch is pushed
+        to, and those of the repository it opens in."""
+        opens_in = [
+            name
+            for name, url in self._remotes().items()
+            if "/".join(remote_owner(url) or ()).lower() == target.repo.lower()
+        ]
+        return list(dict.fromkeys([target.remote, *opens_in]))
+
     def _repository(self, name: str) -> Repository:
         return parse_repository(self._read("repo", "view", name, "--json", _REPO_FIELDS))
 

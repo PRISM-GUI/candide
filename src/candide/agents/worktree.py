@@ -128,12 +128,12 @@ class Unpublished:
     fingerprint: str  # of the commit checked out and the content of what is not committed
 
 
-def unpublished(wt: AgentWorktree) -> Unpublished:
-    """What pushing the branch with everything committed would publish: the files of the commits no
-    remote has, the user's own included, and those not committed."""
+def unpublished(wt: AgentWorktree, remotes: list[str]) -> Unpublished:
+    """What pushing the branch with everything committed would publish on `remotes`: the files of the
+    commits none of them has, the user's own included, and those not committed."""
     git = Git(wt.path)
-    log = ["git", "log", "-m", "--format=", "--name-only", "-z", "--no-renames", "HEAD", "--not", "--remotes"]
-    code, out, err = git._run(log)
+    log = ["git", "log", "-m", "--format=", "--name-only", "-z", "--no-renames", "HEAD", "--not"]
+    code, out, err = git._run([*log, *(f"--remotes={name}" for name in remotes)])
     head_code, head, head_err = git._run(["git", "rev-parse", "HEAD"])
     if code != 0 or head_code != 0:
         raise RuntimeError(_message(out, err + head_err) or "cannot read the branch's commits")

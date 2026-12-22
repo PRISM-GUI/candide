@@ -220,6 +220,12 @@ def test_without_a_base_the_target_is_the_parents_default_branch(gh_env):
     assert GitHub(gh_env.root).target("").base == "develop"
 
 
+def test_a_pull_request_goes_to_the_fork_and_its_parent(gh_env):
+    _git(gh_env.root, "remote", "add", "private", "https://github.com/alice/secret.git")
+    target = PrTarget("alice", "prism-gui/candide", "alice:b", "main", "")
+    assert GitHub(gh_env.root).remotes_of(target) == ["alice", "origin"]
+
+
 def test_target_on_a_detached_head_raises(gh_env):
     sha = _git_out(gh_env.root, "rev-parse", "HEAD")
     _git(gh_env.root, "checkout", sha)

@@ -88,7 +88,10 @@ def read_pulls(github: GitHub):
 
 def _create(github: GitHub, before, target: PrTarget, title: str, body: str, draft: bool):
     if before is not None:
-        ok, message = before(title)
+        try:
+            ok, message = before(title)
+        except RuntimeError as error:
+            ok, message = False, str(error)
         if not ok:
             return ok, message
     return github.create(target, title, body, draft)

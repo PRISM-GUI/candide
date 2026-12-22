@@ -761,16 +761,23 @@ class AgentsSide:
         if view.busy:
             self.w.status.value = "The agent is still working"
             return
-        self._submit(worktree.unpublished, wt, then=lambda shown: self._pull_request_of(view, wt, shown))
+        github = GitHub(wt.path)
 
-    def _pull_request_of(self, view: SessionView, wt, shown: worktree.Unpublished) -> None:
+        def read() -> worktree.Unpublished:
+            return worktree.unpublished(wt, github.remotes_of(github.target("")))
+
+        self.w.status.value = "Reading what it would publish…"
+        self._submit(read, then=lambda shown: self._pull_request_of(view, wt, shown, read))
+
+    def _pull_request_of(self, view: SessionView, wt, shown: worktree.Unpublished, read) -> None:
         """The form shows what gets published: the agent may have left files nobody asked for."""
         if not shown.files:
             self.w.status.value = "There is nothing to publish"
             return
+        self.w.status.value = ""
 
         def commit(title: str) -> tuple[bool, str]:
-            if view.busy or worktree.unpublished(wt) != shown:
+            if view.busy or read() != shown:
                 return False, "The files changed since the form was opened: open it again"
             return worktree.commit_all(wt, title)
 

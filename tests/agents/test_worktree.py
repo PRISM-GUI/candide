@@ -261,7 +261,7 @@ def test_merge_refused_when_the_user_has_the_same_untracked_file(repo):
     assert (repo / "new.txt").read_text() == "user\n"
 
 
-def test_unpublished_has_the_commits_no_remote_has_and_what_is_not_committed(repo, tmp_path):
+def test_unpublished_has_the_commits_new_to_the_remote_and_what_is_not_committed(repo, tmp_path):
     bare = tmp_path / "remote.git"
     _git(repo, "init", "--bare", str(bare))
     _git(repo, "remote", "add", "origin", str(bare))
@@ -269,10 +269,13 @@ def test_unpublished_has_the_commits_no_remote_has_and_what_is_not_committed(rep
     (repo / "mine.txt").write_text("not pushed\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "mine")
+    _git(repo, "remote", "add", "private", str(tmp_path / "private.git"))
+    _git(repo, "init", "--bare", str(tmp_path / "private.git"))
+    _git(repo, "push", "private", "HEAD:refs/heads/main")  # there, but new to origin
     wt = create(repo, "fake")
     (wt.path / "new.txt").write_text("one\n")
-    before = unpublished(wt)
+    before = unpublished(wt, ["origin"])
     assert before.files == ("mine.txt", "new.txt")
-    assert unpublished(wt) == before
+    assert unpublished(wt, ["origin"]) == before
     (wt.path / "new.txt").write_text("two\n")
-    assert unpublished(wt).files == before.files and unpublished(wt) != before
+    assert unpublished(wt, ["origin"]).files == before.files and unpublished(wt, ["origin"]) != before
