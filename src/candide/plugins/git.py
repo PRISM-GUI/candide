@@ -61,6 +61,11 @@ class Git:
             raise RuntimeError(err.strip() or f"git status exited with code {code}")
         return within(parse_status(out), self._prefix())
 
+    def ignored(self) -> list[str]:
+        """Paths git ignores, from this folder; a whole folder is one, ending in "/"."""
+        code, out, _ = self._run(["git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])
+        return [path for path in out.split("\0") if path] if code == 0 else []
+
     def incoming(self, limit: int = 200) -> list[Commit]:
         """The upstream's commits that are not here yet."""
         return self._log("HEAD..@{u}", limit)

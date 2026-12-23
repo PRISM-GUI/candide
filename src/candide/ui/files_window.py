@@ -73,6 +73,8 @@ class FilesSide:
             copy_text(str(self.w.core.workspace.root / path))
         elif label == "Copy relative path":
             copy_text(path)
+        elif label == "Find in this folder\u2026":
+            self.w._search.show(where=f"./{path}")
         elif label == "Show in module map":
             self.w._show_module_map(path)
         elif label == "History of this file":

@@ -94,6 +94,12 @@ class Documents:
         with self._lock:
             return self._documents.get(key)
 
+    def texts(self) -> dict[str, str]:
+        """Every open file's text now, by path."""
+        with self._lock:
+            documents = dict(self._documents)
+        return {path: document.text for path, document in documents.items()}
+
     def observe(
         self, callback: Callable[[str, Document | None], None]
     ) -> Callable[[], None]:

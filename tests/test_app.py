@@ -1796,28 +1796,7 @@ def test_the_console_shows_an_error_and_up_recalls_the_line(tmp_path):
         window.close()
 
 
-def test_find_in_files_opens_the_match_at_its_place(tmp_path):
-    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
-    (tmp_path / "b.py").write_text("y = 2\nreturn needle\n", encoding="utf-8")
-    window = build_window(open_workspace(tmp_path))
-    try:
-        with prism.headless(window, timeout=10) as app:
-            app.press_keys(["Ctrl+Shift+F"])
-            app.wait_until(lambda: window.quick_open.open, 5)
-            assert window.quick_query.value == "%"
-            app.type_text("needle")
-            app.wait_until(
-                lambda: window.quick_results.to_list() == ["b.py:2  return needle"], 5
-            )
-            app.press_keys(["Enter"])
-            app.wait_until(lambda: window.current_path == "b.py", 5)
-            app.wait_until(lambda: window._documents["b.py"].caret == (1, 7), 5)
-        assert window.quick_open.open is False
-    finally:
-        window.close()
-
-
-def test_find_in_files_sees_unsaved_edits(tmp_path):
+def test_the_palette_searches_the_files_unsaved_edits_too(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     window = build_window(open_workspace(tmp_path))
     try:

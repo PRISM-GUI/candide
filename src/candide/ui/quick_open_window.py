@@ -9,7 +9,7 @@ import logging
 from candide.ui.editor_lsp import answer_of
 from candide.ui.palette import command_query, label, runnable
 from candide.ui.quick_open import displayable, moved, rank
-from candide.ui.search import find, hit_label, text_query, workspace_texts
+from candide.ui.search import Wanted, find, hit_label, pattern_of, text_query
 from candide.ui.symbols import file_query, matching, symbol_label, workspace_query
 
 _LOGGER = logging.getLogger(__name__)
@@ -117,9 +117,7 @@ class QuickOpenSide:
         self._show_rows([], [])
         if self._search is not None:
             self._search.cancel()  # not started yet: the newer query replaces it
-        workspace = self.w.core.workspace
-        texts = workspace_texts(workspace.root, workspace.files(), self.w._open_text)
-        self._search = self._searcher.submit(lambda: find(texts, needle))
+        self._search = self._searcher.submit(lambda: find(self.w._search.texts(), pattern_of(Wanted(needle))))
         self._search.add_done_callback(
             lambda future: self.w._post(lambda: self._searched(query, future))
         )

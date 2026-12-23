@@ -16,6 +16,7 @@ def test_a_folder_offers_the_base_items_and_the_module_map():
         "-",
         "Copy path",
         "Copy relative path",
+        "Find in this folder\u2026",
         "Show in module map",
     ]
 

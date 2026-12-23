@@ -89,6 +89,7 @@ VIEW_MENU = (
     Item("CMake", "view.cmake", needs="panel.cmake"),
     Item("Symbol graph", "view.symbol_graph", needs="panel.symbol_graph"),
     SEPARATOR,
+    Item("Search", "view.search", needs="panel.search"),
     Item("Problems", "view.problems", needs="panel.problems"),
     Item("Build", "view.build", needs="builds"),
     Item("Output", "view.output", needs="no_build"),

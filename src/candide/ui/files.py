@@ -16,7 +16,7 @@ def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
         "Copy relative path",
     ]
     if not is_file:
-        items.append("Show in module map")
+        items += ["Find in this folder\u2026", "Show in module map"]
     else:
         items.append("History of this file")
     if is_file and letter is not None:

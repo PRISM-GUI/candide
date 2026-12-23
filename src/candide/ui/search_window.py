@@ -1,0 +1,201 @@
+"""The Search panel: text searched for in the project's files, as it is typed."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import functools
+import logging
+import threading
+
+from candide.ui import panel_icons
+from candide.ui.clipboard import copy_text
+from candide.ui.context_menus import selected_text
+from candide.core.edits import changed_span
+from candide.ui.search import (
+    BadPattern,
+    Hit,
+    Wanted,
+    files_in,
+    find,
+    pattern_of,
+    replace_on_disk,
+    replaced,
+    replacer_of,
+    workspace_texts,
+)
+from candide.ui.search_view import replace_question, summary
+
+PANEL = "search"
+LIMIT = 5000  # lines
+_LOGGER = logging.getLogger(__name__)
+
+
+class SearchSide:
+    """Held by the window, `w`: its se_* fields."""
+
+    def __init__(self, window):
+        self.w = window
+        self._stop = threading.Event()  # of the search that runs or waits
+        self._worker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-search-panel")
+        window.se_source.open = window._go_to_hit
+        window.se_rows.observe_activate(window.se_source.activate)
+        for field in (window.se_query, window.se_where, window.se_case, window.se_words, window.se_regex):
+            field.observe(lambda _value: self.refresh())
+        window.se_query.on_submit(lambda _text: self.refresh())
+        self._found_with: Wanted | None = None  # what the rows shown were searched with
+        window.se_replace.observe(lambda _clicks: self._ask_replace())
+        window.se_replace_with.on_submit(lambda _text: self._ask_replace())
+        window.se_replace_yes.observe(lambda _clicks: self._replace())
+        window.se_replace_no.observe(lambda _clicks: setattr(window.se_replace_popup, "open", False))
+        window.se_replacing.observe(lambda _clicks: setattr(window.se_replace_row, "value", bool(window.se_replacing.checked)))
+        window.se_menu.on_open(self._menu)
+        window.se_menu.on_choice(self._chosen)
+        window.core.panels.add(PANEL, "Search", self.build, area="bottom", icon=panel_icons.SEARCH)
+
+    def close(self) -> None:
+        self._stop.set()
+        self._worker.shutdown(wait=True, cancel_futures=True)
+
+    def build(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.hstack(
+                    lambda: (
+                        vb.widget(w.se_query), vb.widget(w.se_case), vb.widget(w.se_words), vb.widget(w.se_regex),
+                        vb.widget(w.se_replacing), vb.widget(w.se_where), vb.widget(w.se_summary),
+                    )
+                ),
+                vb.visible_if(
+                    w.se_replace_row, lambda: vb.hstack(lambda: (vb.widget(w.se_replace_with), vb.widget(w.se_replace)))
+                ),
+                vb.tree(w.se_rows, detail=False),
+                vb.context_menu(w.se_menu),
+            )
+        )
+
+    def build_question(self, vb) -> None:
+        w = self.w
+        vb.vstack(lambda: (vb.widget(w.se_replace_text), vb.hstack(w.se_replace_yes, w.se_replace_no)))
+
+    def show(self, where: str | None = None) -> None:
+        """The panel, ready to type in. The text selected in the editor is searched for."""
+        if text := self._selection():
+            self.w.se_query.value = text
+        if where is not None:
+            self.w.se_where.value = where
+        self.w._reveal_panel(PANEL)
+        self.w.se_query.focus()
+
+    def _selection(self) -> str:
+        document = self.w._documents.get(self.w._path)
+        if document is None:
+            return ""
+        text = selected_text(document.text, document.selection)
+        return "" if "\n" in text else text
+
+    def refresh(self) -> None:
+        w = self.w
+        self._stop.set()  # a newer search takes its place
+        wanted = Wanted(w.se_query.value, bool(w.se_case.checked), bool(w.se_words.checked), bool(w.se_regex.checked))
+        self._found_with = None
+        try:
+            pattern = pattern_of(wanted)
+        except BadPattern as error:
+            w.se_summary.value = str(error)
+            return
+        if pattern is None:
+            self._show([], "")
+            return
+        self._stop = stop = threading.Event()
+        where = w.se_where.value
+        w.se_summary.value = "Searching\u2026"
+        search = self._worker.submit(lambda: [] if stop.is_set() else find(self.texts(where), pattern, LIMIT, stop.is_set))
+        search.add_done_callback(lambda future: w._post(functools.partial(self._found, wanted, stop, future)))
+
+    def texts(self, where: str = ""):
+        """The texts of the files `where` asks for. Any thread."""
+        workspace, git = self.w.core.workspace, self.w._git.git
+        ignored = git.ignored() if git is not None else ()
+        return workspace_texts(workspace.root, files_in(workspace.files(), where, ignored), self.w.core.documents.texts().get)
+
+    def _found(self, wanted: Wanted, stop: threading.Event, future) -> None:
+        if stop.is_set():
+            return
+        try:
+            hits = future.result()
+        except BadPattern as error:
+            self._show([], str(error))
+        except Exception as error:
+            _LOGGER.exception("the search failed")
+            self._show([], f"The search failed: {error}")
+        else:
+            self._found_with = wanted
+            self._show(hits, summary(hits, LIMIT))
+
+    def _show(self, hits: list[Hit], said: str) -> None:
+        w = self.w
+        w.se_source.show(hits)
+        w.se_rows.refresh()
+        w.se_rows.expand_all(w.se_source.files())
+        w.se_summary.value = said
+
+    def _ask_replace(self) -> None:
+        w, hits = self.w, self.w.se_source.hits()
+        if self._found_with is None or not hits:
+            w.status.value = "Search for something to replace first"
+        elif len(hits) >= LIMIT:
+            w.status.value = "Too many places to replace at once: ask for something narrower"
+        else:
+            w.se_replace_text.value = replace_question(hits, w._documents)
+            w.se_replace_popup.open = True
+
+    def _replace(self) -> None:
+        """In the open files as an edit, one undo step each; in the others on disk."""
+        w, wanted = self.w, self._found_with
+        w.se_replace_popup.open = False
+        if wanted is None:
+            return
+        try:
+            pattern, new = pattern_of(wanted), replacer_of(wanted, w.se_replace_with.value)
+            lines: dict[str, set[int]] = {}
+            for hit in w.se_source.hits():
+                lines.setdefault(hit.path, set()).add(hit.line)
+            opened = {path: lines.pop(path) for path in list(lines) if path in w._documents}
+            count = sum(self._replace_in(w._documents[path], pattern, wanted_lines, new) for path, wanted_lines in opened.items())
+        except BadPattern as error:
+            w.status.value = str(error)
+            return
+        work = self._worker.submit(replace_on_disk, w.core.workspace.root, lines, pattern, new)
+        work.add_done_callback(lambda future: w._post(functools.partial(self._replaced, count, future)))
+
+    @staticmethod
+    def _replace_in(document, pattern, lines: set[int], new) -> int:
+        old = document.text
+        text, count = replaced(old, pattern, lines, new)
+        if (span := changed_span(old, text)) is not None:
+            document.replace(*span)
+        return count
+
+    def _replaced(self, count: int, future) -> None:
+        on_disk, failed = future.result()
+        said = f"Replaced {count + on_disk}"
+        self.w.status.value = f"{said}; left as they were: {', '.join(failed)}" if failed else said
+        self.refresh()
+
+    def _menu(self) -> list[str] | None:
+        return None if self.w.se_rows.selected is None else ["Copy", "Copy all", "-", "Leave out"]
+
+    def _chosen(self, label: str) -> None:
+        source, selected = self.w.se_source, self.w.se_rows.selected
+        if label == "Copy all":
+            copy_text(source.text())
+        elif selected is None:
+            return
+        elif label == "Copy":
+            copy_text(source.text_of(selected))
+        elif label == "Leave out":
+            source.leave_out(selected)
+            self.w.se_rows.selected = None
+            self.w.se_rows.refresh()
+            self.w.se_summary.value = summary(source.hits(), LIMIT)

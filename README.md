@@ -30,8 +30,11 @@ The book ends with "we must tend our garden": your code is your garden.
 Candide is early, but it is used every day on its own code and on PRISM's.
 
 - **Editing.** Files open in tabs you can move and split. Go to File (Ctrl+P), the command palette
-  (Ctrl+Shift+P), find in files (Ctrl+Shift+F), syntax colouring for 280 languages (KDE's
+  (Ctrl+Shift+P), syntax colouring for 280 languages (KDE's
   definitions), Markdown preview.
+- **Search.** Ctrl+Shift+F searches the project's files as you type: whole words, case, regular
+  expressions, in the folders or file patterns you name. It replaces too, in one go; lines you leave
+  out stay as they are. Files git ignores are skipped unless you give a path to them (`./build`).
 - **Languages.** Python through basedpyright (or ty, pyright, pylsp: "Choose Language Server…"),
   C and C++ through clangd with the active build folder's `compile_commands.json`. Hover, go to
   definition and declaration, references, symbols, rename, problems as you type.

@@ -71,7 +71,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Python subclasses are "not available" (basedpyright has no type hierarchy).
 - A code action that needs a server command, or creates, renames or deletes files, is not applied.
 - Two code actions with the same title apply the first.
-- Search in files: plain text only, no regex nor whole word.
+- Replace in files: files that are not open change on disk, and Undo does not reach them.
+- Search in files: nothing shows before the whole search is done (3 s on PRISM just after the start).
 - Formatting always asks for 4 spaces.
 - The Problems panel shows a file's first 200 problems only.
 

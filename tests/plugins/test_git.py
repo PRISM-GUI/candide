@@ -227,6 +227,15 @@ def test_discard_restores_a_tracked_file(clones):
     assert git.status().files == []
 
 
+def test_ignored_folders_are_one_path_each(clones):
+    root = clones["a"]
+    (root / ".gitignore").write_text("build/\n*.log\n")
+    (root / "build/deep").mkdir(parents=True)
+    (root / "build/deep/x.py").write_text("x\n")
+    (root / "é.log").write_text("x\n")
+    assert sorted(Git(root).ignored()) == ["build/", "é.log"]
+
+
 def test_discard_deletes_an_untracked_file(clones):
     root = clones["a"]
     git = Git(root)

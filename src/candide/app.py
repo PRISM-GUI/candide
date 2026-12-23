@@ -85,7 +85,9 @@ from candide.ui.problems import ProblemsTree, count_text
 from candide.ui.quit_window import QuitSide
 from candide.ui.quick_open_window import QuickOpenSide
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
-from candide.ui.search import PREFIX, Hit, hit_label
+from candide.ui.search import Hit, hit_label
+from candide.ui.search_view import HitsTree
+from candide.ui.search_window import SearchSide
 from candide.ui.symbol_graph_panel import (
     MoreSource,
     SymbolGraphPanel,
@@ -338,6 +340,7 @@ class _Window(prism.Model):
         core.current_line = self._caret_line
         core.panels.add("files", "Files", self._build_files, area="left", icon=panel_icons.FILES)
         core.panels.add("problems", "Problems", self._build_problems, area="bottom", icon=panel_icons.PROBLEMS)
+        self._search = SearchSide(self)
         self._consoles = ConsoleSide(self)
         self._debug = DebugSide(self)
         self._trends = TrendsSide(self)
@@ -468,6 +471,7 @@ class _Window(prism.Model):
                 vb.popup(self.discard_popup, self._git.build_discard),
                 vb.popup(self.file_name_popup, self._files.build_name),
                 vb.popup(self.delete_confirm, self._files.build_delete),
+                vb.popup(self.se_replace_popup, self._search.build_question),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
                 self._github and vb.popup(self.gh_popup, self._github.build_new),
                 self._pulls and vb.popup(self.pv_send_popup, self._pulls.build_send),
@@ -563,7 +567,7 @@ class _Window(prism.Model):
         elif label == "Command Palette\u2026":
             self._quick.show(PROMPT)
         elif label == "Find in Files\u2026":
-            self._quick.show(PREFIX)
+            self._search.show()
         elif label == "Settings\u2026":
             self._settings.show()
 
@@ -635,6 +639,9 @@ class _Window(prism.Model):
         return document.text if document is not None else None
 
     def _go_to_hit(self, hit: Hit) -> None:
+        here = self._caret_location()
+        if here is not None:
+            self._jumps.jumped(here)
         self._open(hit.path)
         document = self._documents.get(hit.path)
         if document is not None:
@@ -886,6 +893,7 @@ class _Window(prism.Model):
             # not waited for: a pip run can take minutes, and closing must not wait for it
             self._installer.shutdown(wait=False, cancel_futures=True)
             self._quick.close()
+            self._search.close()
             if leave:  # a cell that waits for a build ends with it
                 threading.Thread(target=self._consoles.close, name="candide-console-end").start()
             else:
@@ -1967,6 +1975,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     herdr_tree = HerdrTree()
     github = GitHubRows()
     problem_tree = ProblemsTree()
+    hits_tree = HitsTree()
     review_files = ReviewFiles()
     agent_leftovers = ActionRows()
     review_rows = ActionRows()
@@ -2361,6 +2370,26 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tests_idle = prism.field(True)
         tests_by_pytest = prism.field(True)  # else Meson runs them
         tests_busy = prism.field(False)
+        se_source = hits_tree
+        se_rows = prism.tree_field(hits_tree)
+        se_menu = prism.context_menu([])
+        se_query = prism.text_field("", placeholder="Search in the project's files")
+        se_case = prism.button("Aa", checked=False, primary=False, tooltip="Match case")
+        se_words = prism.button("ab", checked=False, primary=False, tooltip="Whole words")
+        se_regex = prism.button(".*", checked=False, primary=False, tooltip="Regular expression")
+        se_where = prism.text_field(
+            "", placeholder="In: src, *.py, !tests",
+            tooltip="Folders, names or patterns. Files git ignores are searched when a path asks for them: ./build",
+        )
+        se_summary = prism.label("")
+        se_replacing = prism.button("Replace", checked=False, primary=False, tooltip="Show or hide the replacement")
+        se_replace_row = prism.field(False)
+        se_replace_with = prism.text_field("", placeholder="Replace with ($1: the first group of a regular expression)")
+        se_replace = prism.button("Replace all\u2026", primary=False)
+        se_replace_popup = prism.popup(modal=True, width=480)
+        se_replace_text = prism.label("", wrap=True)
+        se_replace_yes = prism.button("Replace")
+        se_replace_no = prism.button("Cancel", primary=False)
         problems_source = problem_tree
         problems = prism.tree_field(problem_tree)
         problem_count = prism.label("")
