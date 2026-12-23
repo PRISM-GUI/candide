@@ -6,7 +6,6 @@ stopping and merging run on the window's command worker."""
 from __future__ import annotations
 
 import concurrent.futures
-import difflib
 import logging
 import pathlib
 import time
@@ -19,6 +18,7 @@ from candide.agents import worktree
 from candide.agents.conversation import Waiting
 from candide.agents.history import Past
 from candide.agents.issue_prompt import Task
+from candide.agents.diffs import unified
 from candide.agents.events import (
     Answered,
     ApprovalAsk,
@@ -119,16 +119,7 @@ class ActionRows(Items):
 
 
 def diff_text(diffs: tuple[Diff, ...]) -> str:
-    def one(diff: Diff) -> list[str]:
-        old = diff.old.splitlines(keepends=True) if diff.old is not None else []
-        before = f"a/{diff.path}" if diff.old is not None else "/dev/null"
-        return list(
-            difflib.unified_diff(
-                old, diff.new.splitlines(keepends=True), before, f"b/{diff.path}"
-            )
-        )
-
-    return "".join("".join(one(diff)) for diff in diffs)
+    return "".join(unified(diff.path, diff.old, diff.new) for diff in diffs)
 
 
 def header_text(view: SessionView | None) -> str:

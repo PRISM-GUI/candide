@@ -3,10 +3,10 @@ each behind the user's approval."""
 
 from __future__ import annotations
 
-import difflib
 from collections import Counter
 from collections.abc import Callable, Iterable
 
+from candide.agents.diffs import unified
 from candide.agents.events import ApprovalAsk, Diff, PermissionAsk, ToolCall
 from candide.agents.project_agent import ProjectAgent
 from candide.agents.sessions import Running, Sessions
@@ -103,9 +103,4 @@ def said_changes(events: Iterable[object]) -> dict[str, str]:
         for each in event.diffs if isinstance(event, ToolCall) else ():
             first = ends.get(each.path, each)
             ends[each.path] = Diff(each.path, first.old, each.new)
-    return {path: _unified(change) for path, change in ends.items()}
-
-
-def _unified(change: Diff) -> str:
-    old = (change.old or "").splitlines(keepends=True)
-    return "".join(difflib.unified_diff(old, change.new.splitlines(keepends=True), f"a/{change.path}", f"b/{change.path}"))
+    return {path: unified(path, change.old, change.new) for path, change in ends.items()}
