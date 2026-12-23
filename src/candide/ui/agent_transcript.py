@@ -5,6 +5,7 @@ from candide.agents.events import (
     MessageChunk,
     Notice,
     PermissionAsk,
+    Prompted,
     Plan,
     SessionEnded,
     ThoughtChunk,
@@ -99,7 +100,7 @@ class Transcript:
             self._flush_agent()
             self._thought.append(event.text)
             return
-        if isinstance(event, UserMessage):
+        if isinstance(event, (UserMessage, Prompted)):
             self.add_user(event.text)
             return
         self._flush_agent()

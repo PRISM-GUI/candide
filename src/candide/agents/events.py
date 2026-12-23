@@ -16,6 +16,13 @@ class UserMessage:
 
 
 @dataclass(frozen=True)
+class Prompted:
+    """A prompt sent by Candide itself, for a manager agent: the agent works on it from now on."""
+
+    text: str
+
+
+@dataclass(frozen=True)
 class MessageChunk:
     text: str
 

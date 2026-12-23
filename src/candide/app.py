@@ -2165,7 +2165,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_session = prism.choice([], placeholder="No session")
         ag_plus = prism.button("+", primary=False, tooltip="New agent session")
         ag_header = prism.label(NO_SESSION)
-        ag_auto = prism.checkbox(False, "auto", tooltip="Say yes to everything this session asks")
+        ag_auto = prism.checkbox(False, "Auto-approve", tooltip="Say yes to everything this session asks")
         ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Pull request…", "Discard", "Stop", "Close"])
         ag_transcript = prism.document("")
         ag_left_source = agent_leftovers
@@ -2221,6 +2221,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_is_new = prism.field(True)
         ag_agent = prism.choice([], placeholder="Agent")
         ag_place = prism.choice(["folder", "worktree"], default="folder")
+        ag_project = prism.choice([], tooltip="Another project you trust: the agent gets a worktree there")
+        ag_projects_show = prism.field(False)
         ag_issue = prism.label("")
         ag_issue_show = prism.field(False)
         ag_may_continue = prism.field(True)

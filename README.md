@@ -136,6 +136,12 @@ since. "Rerun failed jobs" asks GitHub to run them again.
 **Releases.** The fourth list: a release opens with its notes, its files and how often each was downloaded, and
 its tag's CI runs.
 
+**A manager and its workers.** Ask an agent to split a job, or to do work in several of your projects: it can
+start other agents (`agents.start`), each in a worktree of its own, wait for them and read what they changed.
+Starting one asks you first. Each worker shows in the panel like any session, asks you its questions, and
+its branch is yours to review and merge; at most four run at once. Another project has to be a folder you
+opened lately and trust. The "+" popup starts a session in such a project too.
+
 **From an issue to a pull request.** "Give to an agent…" on an issue starts an agent in its own worktree with
 the issue as its prompt. Anyone can write an issue, so its text is given as a quote and auto-approve starts
 off: look at what the agent asks to run. When you like the result, "Pull request…" in the session's ⋯ menu

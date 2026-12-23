@@ -190,6 +190,16 @@ class AgentSession:
             except RuntimeError:
                 pass
 
+    @property
+    def working(self) -> bool:
+        """From a prompt until the agent's turn ends."""
+        return self._turn_running
+
+    @property
+    def questions(self) -> list[str]:
+        """What it asks the user now."""
+        return [title for title, _options in list(self._pending_info.values())]
+
     def start(self) -> None:
         if self._stopping or self._thread is not None:
             return
@@ -558,8 +568,13 @@ class AgentSession:
         ]
 
     def prompt(
-        self, text: str, files: list[tuple[Path, str]] = [], images: list[PromptImage] = []
+        self,
+        text: str,
+        files: list[tuple[Path, str]] = [],
+        images: list[PromptImage] = [],
+        accepted: Callable[[], None] = lambda: None,
     ) -> None:
+        """`accepted()` runs once the agent will get it, before anything it answers."""
         loop = self._loop
         if loop is None or loop.is_closed():
             raise RuntimeError("the agent session is not running")
@@ -569,6 +584,7 @@ class AgentSession:
             if self._turn_running:
                 raise RuntimeError("a turn is already running")
             self._turn_running = True
+        accepted()
         try:
             loop.call_soon_threadsafe(self._start_turn, text, list(files), list(images))
         except RuntimeError:

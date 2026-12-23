@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from candide.agents import worktree
-from candide.agents.events import Notice, SessionEnded
+from candide.agents.events import Notice, Prompted, SessionEnded
 from candide.agents.history import History, Past
 from candide.agents.preamble import preamble
 from candide.agents.preferences import Preferences
@@ -23,6 +23,7 @@ from candide.core.agents import (
     resolve_command,
 )
 from candide.core.core import Core, open_workspace
+from candide.core.recent import RecentFolders
 from candide.core.trust import Trust, user_settings
 from candide.mcp_server import start_mcp, stop_mcp
 from candide.plugins.git import inside_repository
@@ -41,6 +42,8 @@ class Running:
     mcp_url: str
     ended: bool = False
     conversation: str = ""  # the agent's id for it, once prompted
+    root: Path | None = None  # the project's folder; the window's own, or another for a worker
+    task: str = ""  # what a manager agent started it for
 
 
 class _Stopped(Exception):
@@ -78,6 +81,7 @@ class Sessions:
             int, list[tuple[str, concurrent.futures.Future]]
         ] = {}
         self._cleanup: dict[int, threading.Thread] = {}
+        self._observers: list[Callable[[int, object], None]] = []
         self._closed = False
         self._lock = threading.RLock()
 
@@ -93,6 +97,36 @@ class Sessions:
             self._on_event = on_event
             self._ask = ask
             self._read_file = read_file
+
+    def observe(self, callback: Callable[[int, object], None]) -> None:
+        """`callback(session_id, event)` too, from any thread, whoever `connect` gave the events to."""
+        with self._lock:
+            self._observers.append(callback)
+
+    def agents(self) -> list[str]:
+        return [spec.name for spec in self._agents]
+
+    def projects(self) -> list[Path]:
+        """Where a session can work: this folder, then the ones opened lately that the user trusts and
+        git knows."""
+        own, trust = Path(self._core.workspace.root).resolve(), Trust()
+        others = dict.fromkeys(folder.resolve() for folder in RecentFolders().folders())
+        return [own, *(path for path in others if path != own and trust.trusts(path) and inside_repository(path))]
+
+    def prompt(self, id: int, text: str) -> None:
+        """A prompt the user did not type: the window learns of it as an event."""
+        session = self.get(id).session
+        if session is None:
+            raise RuntimeError("the agent session is not running")
+        session.prompt(text, accepted=lambda: self._emit(id, Prompted(text)))
+
+    def questions(self, id: int) -> list[str]:
+        """What the session waits for the user to answer."""
+        with self._lock:
+            commands = [name for name, _future in self._approvals.get(id, [])]
+            running = self._running.get(id)
+        asked = running.session.questions if running is not None and running.session is not None else []
+        return [*commands, *asked]
 
     def default_place(self) -> str:
         with self._lock:
@@ -135,11 +169,17 @@ class Sessions:
             raise ValueError(f"the worktree {past.worktree} is gone, or another session has it")
         return found
 
-    def open(self, agent: str, place: str, auto: bool, past: Past | None = None) -> int:
+    def open(
+        self, agent: str, place: str, auto: bool, past: Past | None = None, *, project: Path | None = None, task: str = ""
+    ) -> int:
+        """`project`: another folder the user trusts, for a worktree there; `task` names the session."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("the sessions are closed")
-        root = Path(self._core.workspace.root).resolve()
+        own = Path(self._core.workspace.root).resolve()
+        root = Path(project).expanduser().resolve() if project is not None else own
+        if root != own and (place != "worktree" or past is not None):
+            raise ValueError("in another project, a session has a worktree of its own")
         self._check_root(root, place)
         kept = self._past_worktree(past)
         if past is not None and (place == "worktree") != (kept is not None):
@@ -170,6 +210,7 @@ class Sessions:
             running = Running(
                 session_id, spec, place, wt, session, session_core, url,
                 conversation=past.conversation if past is not None else "",
+                root=root, task=task,
             )
             with self._lock:
                 if self._closed:
@@ -242,7 +283,8 @@ class Sessions:
         """A new worktree, or the `kept` one of a past session, which a failure leaves alone."""
         wt = kept or worktree.create(root, agent)
         if kept is None:
-            self._history.forget_worktree(wt.name)  # an old one had this name
+            if root == Path(self._core.workspace.root).resolve():
+                self._history.forget_worktree(wt.name)  # an old one had this name
         core = None
         try:
             inner = worktree.working_path(root, wt)
@@ -290,6 +332,8 @@ class Sessions:
             if running is None:
                 return
             running.conversation = conversation
+        if running.root is not None and running.root != Path(self._core.workspace.root).resolve():
+            return  # its project's own window may be writing that history
         name = running.worktree.name if running.worktree is not None else ""
         self._history.prompted(running.spec.name, conversation, running.place, name, text)
 
@@ -372,16 +416,17 @@ class Sessions:
         if running.worktree is None:
             return False, "not a worktree session"
         self._wait_cleanup(id)
-        return worktree.merge(
-            self._core.workspace.root, running.worktree, running.worktree.name
-        )
+        return worktree.merge(self._root_of(running), running.worktree, running.worktree.name)
 
     def discard(self, id: int) -> tuple[bool, str]:
         running = self.get(id)
         if running.worktree is None:
             return False, "not a worktree session"
         self.stop(id)
-        return worktree.discard(self._core.workspace.root, running.worktree)
+        return worktree.discard(self._root_of(running), running.worktree)
+
+    def _root_of(self, running: Running) -> Path:
+        return running.root or self._core.workspace.root
 
     def merge_leftover(self, wt: AgentWorktree) -> tuple[bool, str]:
         self._refuse_owned(wt)
@@ -471,11 +516,12 @@ class Sessions:
     def _emit(self, session_id: int, event: object) -> None:
         # Read under the lock: connect() may replace the listener from another thread.
         with self._lock:
-            callback = self._on_event
-        try:
-            callback(session_id, event)
-        except Exception:
-            _LOGGER.exception("agent session event listener failed")
+            callbacks = [self._on_event, *self._observers]
+        for callback in callbacks:
+            try:
+                callback(session_id, event)
+            except Exception:
+                _LOGGER.exception("agent session event listener failed")
 
     def _approve(self, session_id: int, info, arguments: dict) -> bool | str:
         notice_auto = False

@@ -430,7 +430,7 @@ def test_a_session_opening_slowly_does_not_hold_up_palette_commands(window):
     release = threading.Event()
     entered = threading.Event()
 
-    def slow_open(agent, place, auto):
+    def slow_open(agent, place, auto, project=None):
         entered.set()
         release.wait(20)
         raise RuntimeError("never opened")
@@ -685,3 +685,40 @@ def test_a_picture_is_refused_when_the_agent_takes_none(window, monkeypatch):
         _on_logic_thread(window, app, lambda: window._agents._images._pasted("image/png", b"one"))
         assert window.ag_prompt.value == ""
         assert window.status.value == "This agent takes no pictures"
+
+
+def test_a_worker_of_a_manager_shows_like_any_session(window):
+    with prism.headless(window, timeout=30) as app:
+        future = window._run_command("agents.start", task="say hello")
+        app.wait_until(future.done, 20)
+        app.wait_until(lambda: "say hello" in (window.ag_session.value or ""), 10)
+        app.wait_until(lambda: "echo:" in window.ag_transcript.text and window.ag_idle.value, 20)
+        view = window._agents._current_view()
+        assert view.branch == "agent/fake-1" and view.busy is False
+        assert window.ag_transcript.text.count("say hello") >= 2  # the task, then the echo
+
+
+def test_a_session_can_start_in_another_trusted_project(window, tmp_path_factory):
+    from candide.core.recent import RecentFolders
+
+    other = tmp_path_factory.mktemp("other")
+    _git(other, "init", "-b", "main")
+    (other / "b.txt").write_text("b\n")
+    _git(other, "add", "-A")
+    _git(other, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-m", "first")
+    with prism.headless(window, timeout=30) as app:
+        window._agents._plus()
+        app.wait_until(lambda: window.ag_popup.open, 5)
+        assert window.ag_projects_show.value is False  # there is only this one
+        Trust().trust(other)
+        RecentFolders().add(other)
+        window._post(window._agents._plus)
+        app.wait_until(lambda: window.ag_projects_show.value, 5)
+        window._post(lambda: setattr(window.ag_project, "value", window.ag_project.options[1]))
+        app.wait_until(lambda: window.ag_place.options == ["worktree"], 5)
+        window._post(window._agents._start_clicked)
+        app.wait_until(lambda: f"of {other.name}" in window.ag_header.value, 20)
+        (id,) = window._agents._views
+        assert window.core.agents.get(id).worktree.path.is_relative_to(other.resolve())
+        window._post(lambda: window._agents._more_chosen("Review"))
+        app.wait_until(lambda: window.status.value.startswith(f"Open {other.name} to review"), 5)

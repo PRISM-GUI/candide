@@ -2,6 +2,7 @@ from pathlib import Path
 
 from candide.agents.history import History
 from candide.agents.sessions import Sessions
+from candide.agents.workers import Workers
 from candide.core.core import Core
 from candide.core.trust import Trust
 
@@ -20,6 +21,7 @@ def activate(core: Core):
     )
     core.agents = sessions
     core.commands.command("agents.list")(lambda: _list(sessions))
+    Workers(core, sessions)
     return lambda: _teardown(core, sessions)
 
 

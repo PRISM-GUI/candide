@@ -28,6 +28,7 @@ from candide.agents.events import (
     OptionsChanged,
     PermissionAsk,
     PromptImage,
+    Prompted,
     Quota,
     SessionEnded,
     ToolCall,
@@ -44,6 +45,7 @@ from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_
 from candide.ui.agent_transcript import THINKING_LINK, Transcript
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
+from candide.ui.start_window import shown
 
 _LOGGER = logging.getLogger(__name__)
 MORE = "⋯"
@@ -132,6 +134,8 @@ def header_text(view: SessionView | None) -> str:
     if view is None:
         return NO_SESSION
     where = f"worktree {view.branch}" if view.branch else view.place
+    if view.project:
+        where += f" of {view.project}"
     count = len(view.changed)
     changes = f" · {count} file{'s' if count != 1 else ''} changed" if count else ""
     return f"{where}{changes}"
@@ -166,10 +170,13 @@ class SessionView:
     commands: tuple[Command, ...] = ()
     usage: Usage | None = None
     task: Task | None = None  # what it was started for
+    doing: str = ""  # a worker's task, in a few words
+    project: str = ""  # the name of the other project it works in; "" for this one
 
     @property
     def label(self) -> str:
-        return f"{self.id}: {self.title}"
+        doing = f" · {self.doing}" if self.doing else ""
+        return f"{self.id}: {self.title}{doing}"
 
     def apply(self, event: object) -> None:
         if isinstance(event, OptionsChanged):
@@ -183,7 +190,9 @@ class SessionView:
 
     def _chat(self, event: object) -> None:
         self.transcript.add(event)
-        if isinstance(event, ToolCall):
+        if isinstance(event, Prompted):
+            self.busy = True
+        elif isinstance(event, ToolCall):
             self.changed |= {diff.path for diff in event.diffs}
             self.diffs[event.id] = event.diffs
         elif isinstance(event, PermissionAsk):
@@ -243,6 +252,7 @@ class AgentsSide:
         self._quotas: dict[str, Quota] = {}  # by agent: the limits are the account's
         self._agent_names: dict[str, str] = {}
         self._past: dict[str, Past] = {}  # by label, in the new-session popup
+        self._projects: dict[str, pathlib.Path | None] = {}  # by label; None for this one
         self._task: Task | None = None  # what the new-session popup is open for
         self._leftovers: list = []
         self._current: int | None = None
@@ -278,7 +288,8 @@ class AgentsSide:
         w = self.w
         w.ag_session.observe(self._picked)
         w.ag_auto.observe(self._auto_changed)
-        w.ag_past.observe(lambda label: setattr(w.ag_is_new, "value", label not in self._past))
+        w.ag_past.observe(self._past_chosen)
+        w.ag_project.observe(self._project_chosen)
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
         self._images = PastedImages(w, self._completion.insert, self._image_refusal)
@@ -297,6 +308,19 @@ class AgentsSide:
             (w.ag_cancel_new, lambda: setattr(w.ag_popup, "open", False)),
         ):
             button.observe(lambda _clicks, act=act: act())
+
+    def _past_chosen(self, label: str | None) -> None:
+        is_new = label not in self._past
+        self.w.ag_is_new.value = is_new
+        self.w.ag_projects_show.value = is_new and self._task is None and len(self._projects) > 1
+
+    def _project_chosen(self, label: str | None) -> None:
+        elsewhere = self._projects.get(label) is not None
+        self.w.ag_place.options = _PLACES[1:] if elsewhere else self._places()
+        self.w.ag_place.value = "worktree" if elsewhere else self.sessions.default_place()
+
+    def _places(self) -> list[str]:
+        return _PLACES if inside_repository(self.w.core.workspace.root) else _PLACES[:1]
 
     def start(self) -> None:
         if self.sessions is not None:
@@ -369,6 +393,10 @@ class AgentsSide:
                         lambda: (vb.form_row("Agent", w.ag_agent), vb.form_row("Place", w.ag_place))
                     ),
                 ),
+                vb.visible_if(
+                    w.ag_projects_show, lambda: vb.form(lambda: vb.form_row("Project", w.ag_project)
+                    ),
+                ),
                 vb.widget(w.ag_new_auto),
                 vb.hstack(
                     lambda: (vb.spacer(), vb.widget(w.ag_cancel_new), vb.widget(w.ag_start))
@@ -390,7 +418,11 @@ class AgentsSide:
             except KeyError:
                 return None
             branch = running.worktree.branch if running.worktree is not None else ""
-            view = SessionView(session_id, running.spec.title, running.place, branch)
+            elsewhere = running.root is not None and running.root != pathlib.Path(self.w.core.workspace.root).resolve()
+            view = SessionView(
+                session_id, running.spec.title, running.place, branch,
+                doing=running.task, project=running.root.name if elsewhere else "",
+            )
             self._views[session_id] = view
             self._show_choices()
         return view
@@ -651,9 +683,12 @@ class AgentsSide:
         self._past = {past_label(past): past for past in reversed(self.sessions.past())}
         w.ag_past.options = [NEW_SESSION, *reversed(self._past)]
         w.ag_past.value = NEW_SESSION
-        in_repository = inside_repository(w.core.workspace.root)
-        w.ag_place.options = _PLACES if in_repository else _PLACES[:1]
-        w.ag_place.value = self.sessions.default_place()
+        own, *others = self.sessions.projects()
+        self._projects = {shown(own): None, **{shown(path): path for path in others}}
+        w.ag_project.options = list(self._projects)
+        w.ag_project.value = shown(own)
+        self._project_chosen(shown(own))
+        self._past_chosen(NEW_SESSION)
 
     def _start_clicked(self) -> None:
         w = self.w
@@ -673,6 +708,7 @@ class AgentsSide:
             agent,
             w.ag_place.value,
             w.ag_new_auto.value,
+            project=self._projects.get(w.ag_project.value) if self._task is None else None,
             then=functools.partial(self._started, self._task),
             worker=self._opener,
         )
@@ -763,6 +799,8 @@ class AgentsSide:
             return
         if label == "Close":
             self._close(view)
+        elif label == "Review" and view.project:
+            self.w.status.value = f"Open {view.project} to review {view.branch}; here you can merge or discard it"
         elif label == "Review":
             self.w._review.start(view.id)
         elif label == "Pull request…":
@@ -920,9 +958,9 @@ class AgentsSide:
     def stop(self) -> None:
         self._opener.shutdown(wait=False, cancel_futures=True)
 
-    def _submit(self, call, *args, then, worker=None) -> None:
+    def _submit(self, call, *args, then, worker=None, **more) -> None:
         w = self.w
-        future = (worker or w._runner).submit(call, *args)
+        future = (worker or w._runner).submit(call, *args, **more)
         future.add_done_callback(lambda done: w._post(lambda: self._done(done, then)))
 
     def _done(self, future, then) -> None:

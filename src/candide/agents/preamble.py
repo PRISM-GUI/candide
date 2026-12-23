@@ -51,6 +51,11 @@ HINTS = {
         "Run pytest with tests.run, not yourself: the user sees the results too. In a Meson or CMake "
         "project the tests are the build's: run them with meson.test or cmake.test."
     ),
+    "agents": (
+        "To split a large job, or when the user has work for several projects, start workers with "
+        "agents.start, then agents.wait, agents.read and agents.changes. Give each its own files to "
+        "change: the user merges their branches one by one."
+    ),
     "git": "Leave commits to the user unless asked.",
 }
 
