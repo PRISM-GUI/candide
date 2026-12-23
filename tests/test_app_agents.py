@@ -671,7 +671,7 @@ def test_a_prompt_of_several_lines_with_a_pasted_picture(window):
         app.wait_until(lambda: window.ag_prompt.value.endswith("[Image #2] "), 5)
         _set(window, app, window.ag_prompt, "first line\nsee [Image #2]")  # the first tag deleted
         app.press_keys(["Enter"])
-        app.wait_until(lambda: "picture:" in window.ag_transcript.text, 10)
+        app.wait_until(lambda: "picture: image/png" in window.ag_transcript.text, 10)
         assert "picture: image/png dHdv" in window.ag_transcript.text  # "two", and not "one"
         assert "b25l" not in window.ag_transcript.text
         assert window.ag_prompt.value == "" and window._agents._images.named("[Image #2]") == []

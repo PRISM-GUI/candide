@@ -1380,11 +1380,11 @@ class _Window(prism.Model):
 
     def _apply_edits(self, path: str, edits: list) -> None:
         """An open file is edited in place (one undo step); a closed one is rewritten on disk."""
-        if self.core.documents.get(path) is None:
+        source = self._documents.get(path)
+        if source is None:  # also a file only the symbol graph reads now
             file = self.core.workspace.root / path
             save_text(file, apply_edits(file.read_text(encoding="utf-8"), edits))
             return
-        source = self._documents[path]
         uniform = uniform_ranges(source.text, edits)
         if uniform is None:  # the span the edits changed, replaced as one undo step
             span = changed_span(source.text, apply_edits(source.text, edits))

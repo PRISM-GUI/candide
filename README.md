@@ -149,6 +149,10 @@ over ssh. Double-click opens the terminal in a tab. The agent goes on when you c
 laptop; its work comes back through git. These are plain terminals: no Candide tools and no Keep/Drop review.
 No agent can use this panel.
 
+**What agents know of GitHub.** In a trusted folder on GitHub, agents can read the open issues and pull requests, a
+discussion, the CI runs and the log of a failed one. They get it as quoted text, marked as written by others, and
+these tools change nothing on GitHub.
+
 **From an issue to a pull request.** "Give to an agent…" on an issue starts an agent in its own worktree with
 the issue as its prompt. Anyone can write an issue, so its text is given as a quote and auto-approve starts
 off: look at what the agent asks to run. When you like the result, "Pull request…" in the session's ⋯ menu

@@ -2354,6 +2354,21 @@ def test_f2_renames_in_the_open_file_and_on_disk(tmp_path, monkeypatch):
         window.close()
 
 
+def test_a_rename_reaches_a_file_only_a_plugin_holds(tmp_path, monkeypatch):
+    """The symbol graph reads files that have no tab: the rename is written to disk."""
+    from candide.core.code_model import TextEdit
+
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(), _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10):
+            window.core.documents.open("a.py", lease=True)
+            assert "a.py" not in window._documents
+            window._apply_edits("a.py", [TextEdit("a.py", _span("a.py", 0, 4, 5).range, "g")])
+            assert (tmp_path / "a.py").read_text().startswith("def g()")
+    finally:
+        window.close()
+
+
 def test_mixed_edits_to_an_open_file_undo_as_one_step(tmp_path, monkeypatch):
     from candide.core.code_model import TextEdit
 
