@@ -105,10 +105,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## PRISM
 
 - Text: pictures show their alt text; `<details>` is always open.
-- Text: dropped text goes in at the caret; text being composed (input methods) covers what follows it, and does not show
-  in a find box; a long hover card does not scroll; brackets in strings and comments count as brackets.
+- Text: text being composed (input methods) covers what follows it, and does not show in a find box.
+- Text dropped on a name being renamed in a tree is lost.
 - Case is ignored for ASCII letters only (find, completion, menu keys).
-- A popup that holds widgets and is taller than the window hides its last rows (a menu scrolls).
 - Tables: enum columns are not editable.
 - Tables fed by Python: the first key typed in the filter box reads every cell (about half a second for 100,000 rows of 5 columns).
 - One-line editors (rename, cell, filter box): text too long for the box shifts when clicked, and cannot be selected by dragging.
