@@ -141,7 +141,9 @@ class ChangeReview:
         return talk
 
     def _holding(self, talk_id: int) -> tuple[str, _Review]:
-        for key, review in self._reviews.items():
+        """An agent reaches the conversations of its review only: what it reads may have misled it."""
+        reviews = self._reviews if CALLER.get() is None else {self._key(): self._reviewed()}
+        for key, review in reviews.items():
             if talk_id in review.talks:
                 return key, review
         raise ValueError(f"no conversation {talk_id}")

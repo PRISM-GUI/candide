@@ -185,6 +185,10 @@ def test_an_agent_goes_on_with_its_own_review_when_the_user_opens_another(tmp_pa
     as_agent(1, "change.answer", conversation=first.id, text="Because")
     as_agent(1, "change.comment", path="src/a.txt", line=5, text="look")
     assert [len(talk.said) for talk in review.talks()] == [1]
+    for name, more in (("change.answer", {"text": "x"}), ("change.resolve", {})):
+        with pytest.raises(ValueError, match=f"no conversation {second.id}"):
+            as_agent(1, name, conversation=second.id, **more)
+    assert review.talk(second.id) == second
     assert "#10" in as_agent(2, "change.files") and "#9" in as_agent(1, "change.files")
     review.close()
     as_agent(1, "change.resolve", conversation=first.id)  # the tab is closed: it goes on
