@@ -332,7 +332,7 @@ class PullReviewSide:
         if same:
             self._store()
         else:
-            self._agent.about(pull.key, _name_of(pull), own=bool(pull.local))
+            self._agent.about(pull.key, _name_of(pull), local=bool(pull.local))
             self._unsaved = dict(read.kept.typed)
         self.w.pv_title.value = title
         self.w.pv_send_show.value = not pull.local
@@ -790,10 +790,10 @@ def _key_of(place: Draft) -> tuple[str, str, int]:
 
 
 def _name_of(pull: Pull) -> str:
-    """What the agent is told it is."""
+    """What the agent is told it is; a branch's name is its author's words, and stays out."""
     if not pull.local:
         return f"pull request #{pull.number}"
-    return "my uncommitted changes" if pull.local == CHANGES else f"my branch {json.dumps(pull.title)}"
+    return "my uncommitted changes" if pull.local == CHANGES else "the branch checked out here"
 
 
 # On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest},
