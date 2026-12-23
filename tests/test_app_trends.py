@@ -123,7 +123,7 @@ def test_trends_is_a_tab_that_opens_once_and_closes(make):
         window.open_file("a.c")
         app.wait_until(lambda: window.current_path == "a.c", 5)
         for _ in range(2):
-            window._post(lambda: window._build_chosen("Trends"))
+            window._post(lambda: window._menu_bar._view_chosen("Trends"))
         app.wait_until(lambda: window.current_file.value == TRENDS_KEY, 5)
         assert window.open_files.to_list() == ["a.c", TRENDS_KEY]
         assert window.current_path is None  # Save has no file to act on

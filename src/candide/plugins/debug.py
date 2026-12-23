@@ -3,6 +3,7 @@ adapter, or an executable target once its build succeeds. One session at a time;
 output goes to the Run panel."""
 
 import pathlib
+import time
 from collections.abc import Callable
 
 from candide.core import debug_adapters
@@ -15,6 +16,12 @@ from candide.plugins.pytest_tests import refuse_option, reporter_env
 from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env
 
 _EVALUATE_TIMEOUT = 30.0
+# What one debug.state answer holds at most: an agent asks debug.evaluate for the rest.
+_MOST_FRAMES = 30
+_MOST_SCOPES = 2  # locals and arguments; globals and registers are long
+_MOST_VARIABLES = 100
+_MOST_VALUE = 500
+_MOST_WAIT = 60.0
 
 
 class NoDebugger(str):
@@ -51,6 +58,7 @@ class DebugPlugin:
             ("debug.add_logpoint", self.add_logpoint, True),
             ("debug.toggle_breakpoint_enabled", self.toggle_breakpoint_enabled, True),
             ("debug.install_adapter", self.install_adapter, True),
+            ("debug.state", self.state, False),
             ("debug.evaluate", self.evaluate, True),
             ("debug.add_watch", self.add_watch, True),
             ("debug.remove_watch", self.remove_watch, True),
@@ -236,6 +244,51 @@ class DebugPlugin:
             return "No breakpoint on that line"
         self._core.breakpoints.edit(key, line, enabled=not held.enabled)
         return "disabled" if held.enabled else "enabled"
+
+    def state(self, wait: float = 0.0) -> dict:
+        """Where the debugged program is: status ("idle", "starting", "running", "paused" or "ended"),
+        the exception it stopped on, its call stack (1-based lines), the variables of the selected
+        frame, and the breakpoints. `wait`: after debug.continue or a step, the seconds (at most 60)
+        to wait for the program to pause or end."""
+        debugger = self._core.debugger
+        until = time.monotonic() + min(wait, _MOST_WAIT)
+        while debugger.state.status in ("starting", "running") and time.monotonic() < until:
+            time.sleep(0.05)
+        now = debugger.state
+        paused = now.status == "paused"
+        frames = now.frames if paused else ()
+        return {
+            "status": now.status,
+            "text": now.text,
+            "exception": now.exception,
+            "stack": [f"{frame.path}:{frame.line + 1} {frame.name}" for frame in frames[:_MOST_FRAMES]],
+            "variables": self._variables() if frames else {},
+            "breakpoints": self._breakpoint_places(),
+        }
+
+    def _variables(self) -> dict[str, dict[str, str]]:
+        """Scope -> name -> value, of the selected frame; what the adapter is slow to say is left out."""
+        debugger = self._core.debugger
+        frame = debugger.frame_id if debugger.frame_id is not None else debugger.state.frames[0].id
+        try:
+            scopes = debugger.scopes(frame).result(_EVALUATE_TIMEOUT)[:_MOST_SCOPES]
+            return {
+                scope.name: {
+                    variable.name: variable.value[:_MOST_VALUE]
+                    for variable in debugger.variables(scope.ref).result(_EVALUATE_TIMEOUT)[:_MOST_VARIABLES]
+                }
+                for scope in scopes
+            }
+        except Exception as error:
+            return {"unavailable": {"reason": str(error) or type(error).__name__}}
+
+    def _breakpoint_places(self) -> list[str]:
+        held = self._core.breakpoints
+        return [
+            f"{path}:{line + 1}" + (f" ({said})" if (said := held.get(path, line).describe()) else "")
+            for path in held.paths()
+            for line in held.lines(path)
+        ]
 
     def evaluate(self, expression: str) -> str:
         """Evaluate an expression in the paused program's selected frame; its result as text."""

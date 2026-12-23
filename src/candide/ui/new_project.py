@@ -138,7 +138,6 @@ class NewProjectSide:
         self._refreshing = False
         self._listing = False
         self._pending: tuple | None = None  # what the trust question is about
-        window.np_start_button.observe(lambda _clicks: self.show_list())
         window.np_list.observe_selected(self._row_selected)
         window.np_next.observe(lambda _clicks: self._other())
         window.np_create.observe(lambda _clicks: self.create())

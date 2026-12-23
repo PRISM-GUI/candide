@@ -68,9 +68,9 @@ def test_the_test_at_the_caret_runs_alone(window):
         app.wait_until(lambda: window.tests_summary.value == "1 passed, 1 not run" and _done(window), 30)
 
 
-def test_the_build_menus_test_runs_pytest_without_meson_and_the_filter_shows_failures(window):
+def test_run_all_tests_runs_pytest_and_the_filter_shows_failures(window):
     with prism.headless(window, timeout=60) as app:
-        window._post(lambda: window._build_chosen("Test"))
+        window._post(lambda: window._run_chosen("Run All Tests"))
         app.wait_until(lambda: window.tests_summary.value == "1 failed, 1 passed", 30)
         window.tests_failed_only.value = True
         app.wait_until(lambda: window.tests_source.child_count(window.tests_source.root_at(0)) == 1, 5)

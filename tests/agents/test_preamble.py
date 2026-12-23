@@ -93,14 +93,14 @@ def test_the_worktree_sentence_appears_only_for_worktree():
     assert "merge" in worktree.lower()
 
 
-def test_the_preamble_of_the_real_registry_stays_under_6000_characters(tmp_path):
+def test_the_preamble_of_the_real_registry_stays_short(tmp_path):
     core = open_workspace(tmp_path)
     try:
         text = preamble(core.commands.list(), "folder")
     finally:
         core.close()
 
-    assert len(text) < 6000
+    assert len(text) < 7500  # each session pays for it
 
 
 def test_a_worktree_session_is_told_meson_results_come_back_in_the_answer():

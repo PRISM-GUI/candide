@@ -1,0 +1,42 @@
+"""What each project gets in its menus, and what is grey."""
+
+from candide.ui import menus
+
+
+def _texts(menu, *there):
+    return [item if item == "-" else item["text"] for item in menus.prism_items(menu, {}, there)]
+
+
+def _enabled(menu, *there):
+    return {item["text"]: item["enabled"] for item in menus.prism_items(menu, {}, there) if item != "-"}
+
+
+def test_a_project_without_meson_has_nothing_to_build():
+    assert _texts(menus.BUILD_MENU) == []
+    assert "Run Target\u2026" not in _texts(menus.RUN_MENU)
+    assert _texts(menus.BUILD_MENU, "meson")[0] == "Build"
+
+
+def test_c_and_cpp_projects_alone_switch_to_a_header():
+    assert "Switch Header/Source" not in _texts(menus.GO_MENU)
+    assert "Switch Header/Source" in _texts(menus.GO_MENU, "cpp")
+
+
+def test_what_waits_for_a_file_or_a_debugger_is_grey_not_gone():
+    assert _enabled(menus.DEBUG_MENU)["Step Over"] is False
+    assert _enabled(menus.DEBUG_MENU, "debugging")["Step Over"] is True
+    assert _enabled(menus.EDIT_MENU) == dict.fromkeys(_texts(menus.EDIT_MENU), False)
+
+
+def test_no_separator_is_left_alone():
+    for there in ((), ("meson",), ("panel.run",)):
+        for menu in menus.BAR.values():
+            texts = _texts(menu, *there)
+            assert "-" not in (texts[:1] + texts[-1:])
+            assert all(a != "-" or b != "-" for a, b in zip(texts, texts[1:]))
+
+
+def test_every_need_is_known():
+    known = menus.GREYED | {"", "meson", "no_meson", "cpp", "review"}
+    needs = {item.needs for menu in menus.BAR.values() for item in menu if item != "-"}
+    assert {need for need in needs - known if not need.startswith("panel.")} == set()

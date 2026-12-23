@@ -163,7 +163,7 @@ format_on_save = true
 
 [keys]
 "window.go_to_file" = "Ctrl+Shift+J"
-"meson.test" = ""            # no key
+"meson.build" = ""           # no key
 ```
 
 ## Tests

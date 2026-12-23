@@ -775,3 +775,16 @@ def test_restarting_while_a_target_builds_is_refused(tmp_path, log):
     finally:
         release.set()
         worker.join(10)
+
+
+def test_the_state_says_where_the_program_is_and_what_its_variables_hold(tmp_path, log):
+    core = _core(tmp_path)
+    assert core.commands.run("debug.state")["status"] == "idle"
+    _debug(core, tmp_path)
+
+    state = core.commands.run("debug.state", wait=5)
+
+    assert state["status"] == "paused" and state["stack"][0].startswith("a.py:2 ")
+    [locals_] = state["variables"].values()
+    assert set(locals_) == {"x", "point"}
+    assert state["breakpoints"] == ["a.py:2"]

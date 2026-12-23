@@ -55,9 +55,11 @@ def test_the_file_menu_offers_new_project_and_opens_the_list(window):
         assert window.np_list.to_list() == [t.title for t in shipped_templates()]
 
 
-def test_the_start_panel_button_opens_the_list(window):
+def test_the_start_tab_opens_the_list(window):
     with prism.headless(window, timeout=10) as app:
-        window.np_start_button.value += 1
+        rows = window.start_do_rows
+        row = next(row for row in range(rows.root_count()) if rows.label(row) == "New Project")
+        window.start_do.selected = row
         app.wait_until(lambda: window.np_list_popup.open, 5)
 
 

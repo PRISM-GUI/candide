@@ -27,6 +27,18 @@ HINTS = {
         'another, so give yours a distinct name. Link boxes to code with click Id "path#symbol". '
         "Then look at it with diagram.picture and redraw what reads badly."
     ),
+    "code": (
+        "To find where a name is defined or used, and to rename it, ask the code.* tools before "
+        "searching text: they know the language."
+    ),
+    "debug": (
+        "To see why a program goes wrong, set a breakpoint, start it with debug.*, then read "
+        "debug.state(wait=30): the user sees each stop too."
+    ),
+    "window": (
+        "When the user says \"this\" or \"here\", ask window.context. Show them a place you speak of "
+        "with window.show_file."
+    ),
     "graph": (
         "To find callers, callees or a module's dependencies, ask the graph.* tools before "
         "searching text."

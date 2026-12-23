@@ -62,16 +62,17 @@ from candide.ui.tests_panel import NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
+from candide.ui.window_tools import WindowTools
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.diagrams import diagram_key
 from candide.plugins import coverage_model
 from candide.plugins.pytest_tests import has_tests
+from candide.ui.menu_bar import MenuBar
 from candide.ui.meson_panel import Items, OptionsTable
 from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.palette import PROMPT, summary
 from candide.ui.problems import ProblemsTree, count_text
-from candide.ui.quick_open import displayable
 from candide.ui.quit_window import QuitSide
 from candide.ui.quick_open_window import QuickOpenSide
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
@@ -81,6 +82,7 @@ from candide.ui.symbol_graph_panel import (
     SymbolGraphPanel,
     register_commands,
 )
+from candide.ui.start_tab import Rows, StartTab
 from candide.ui.symbols import (
     FILE_PREFIX,
     WORKSPACE_PREFIX,
@@ -90,7 +92,6 @@ _LOGGER = logging.getLogger(__name__)
 _PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
 _MAX_LAYOUT_BYTES = 1_000_000
 _MAX_LIBRARY_BYTES = 20_000_000
-_START_FILES = 10  # recent files on the Start tab
 _LAYOUT_VERSION = 7  # 7: the Agents panel on the right; 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
@@ -386,6 +387,7 @@ class _Window(prism.Model):
         self.calls.observe(lambda _value: self._run_posted())
         self.current_file.observe(self._current_changed)
         self.open_files.observe_remove(self._tab_removed)
+        self._menu_bar = MenuBar(self, self._keys)
         self.file_menu.on_choice(self._menu_chosen)
         self.edit_menu.on_choice(self._edit_chosen)
         self.go_menu.on_choice(self._go_chosen)
@@ -417,7 +419,7 @@ class _Window(prism.Model):
             [fact for fact in core.facts.all("diagnostic") if names_a_project_file(fact.location.path)]
         )
         self._show_problems()
-        self.start_files.observe_selected(self._start_file_chosen)
+        self._start = StartTab(self, self._keys)
         self._show_recent()
         self._reopen_saved_files()
         if initial is not None:
@@ -441,15 +443,10 @@ class _Window(prism.Model):
     def modified(self) -> bool:
         return self._path is not None and self._path in self._modified
 
-    def _build_menu_bar(self, vb) -> None:
-        for menu in menus.BAR:
-            vb.widget(getattr(self, menu))
-        vb.visible_if(self.has_own_keys, lambda: vb.widget(self.keys_menu))
-
     def view(self, vb):
         vb.vstack(
             lambda: (
-                vb.menu_bar(lambda: self._build_menu_bar(vb)),
+                vb.menu_bar(lambda: self._menu_bar.build(vb)),
                 vb.popup(self.quick_open, self._quick.build),
                 vb.popup(self.setup_popup, self._meson.build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
@@ -481,7 +478,7 @@ class _Window(prism.Model):
                     tooltip=self._tab_tooltip,
                     tab_menu=self._tab_menu,
                     on_tab_menu=self._tab_menu_chosen,
-                    start=(_START, "Start", self._build_start),
+                    start=(_START, "Start", self._start.build),
                     current=self.current_file,
                 ),
                 vb.status_bar(
@@ -617,6 +614,7 @@ class _Window(prism.Model):
                 self._posting(action, doc)
             )
         self.core.commands.command("window.stop")(self._stop_everything)
+        WindowTools(self)
 
     def _posting(self, action, doc: str):
         def run() -> None:
@@ -630,14 +628,7 @@ class _Window(prism.Model):
         return self._recent_files.paths()
 
     def _show_recent(self) -> None:
-        paths = self._recent[:_START_FILES]
-        self._start_paths = paths
-        self.start_files.replace_all([displayable(path) for path in paths])
-        self.start_has_files.value = bool(paths)
-
-    def _start_file_chosen(self, index: int | None) -> None:
-        if index is not None and index < len(self._start_paths):
-            self._open(self._start_paths[index])
+        self._start.show_files(self._recent)
 
     def _command_action(self, name: str):
         if name == _CHOOSE_SERVER:
@@ -706,7 +697,7 @@ class _Window(prism.Model):
             document.set_caret(hit.line, hit.byte)
 
     def _run_command(self, name: str, /, *, worker=None, **args):
-        self.status.value = f"{name}\u2026"
+        self.status.value = f"{menus.said(name)}\u2026"
         worker = worker or self._runner
         future = worker.submit(self.core.commands.run, name, **args)
         future.add_done_callback(
@@ -722,7 +713,7 @@ class _Window(prism.Model):
             return
         except Exception as error:
             _LOGGER.exception("command %s failed", name)
-            self.status.value = f"{name} failed: {error}"
+            self.status.value = f"{menus.said(name)} failed: {error}"
             return
         if name in _RUN_COMMANDS:
             self.status.value = summary(result)
@@ -730,7 +721,7 @@ class _Window(prism.Model):
             if isinstance(result, str):
                 self.status.value = result
         elif name not in _SETS_OWN_STATUS:  # a switch sets its own status on the UI thread
-            self.status.value = f"{name}: {summary(result)}"
+            self.status.value = f"{menus.said(name)}: {summary(result)}"
 
     def _go_chosen(self, label: str) -> None:
         action = {
@@ -1111,14 +1102,10 @@ class _Window(prism.Model):
             self._rendered[path].set_text(self._documents[path].text, markdown=True)
 
     def _build_chosen(self, label: str) -> None:
-        if label == "Test" and self._tests is not None and "meson.test" not in {info.name for info in self.core.commands.list()}:
-            self._tests.run()
-        elif label in _BUILD_COMMANDS:
+        if label in _BUILD_COMMANDS:
             self._run_command(_BUILD_COMMANDS[label], worker=self._builder)
         elif label == "Cancel":
             self._cancel_builds()
-        elif label == "Trends":
-            self._show_trends()
         elif label == "Build Target\u2026":
             model = self._meson.model()
             names = [target.name for target in model.targets] if model else []
@@ -1156,10 +1143,6 @@ class _Window(prism.Model):
             self._on_tests(_TEST_ITEMS[label])
         elif label == "Stop":
             self._run_command("window.stop", worker=self._builder)
-        elif label == "Terminal":
-            self._terminals.toggle()
-        elif label == "New Terminal":
-            self._terminals.new()
 
     def _on_tests(self, act) -> None:
         if self._tests is None:
@@ -1500,20 +1483,6 @@ class _Window(prism.Model):
                 lambda: (vb.code_editor(document), vb.context_menu(self.editor_menu))
             )
 
-    def _build_start(self, vb) -> None:
-        vb.vstack(
-            lambda: (
-                vb.widget(self.start_hint),
-                vb.hstack(lambda: (vb.widget(self.np_start_button), vb.spacer())),
-                vb.visible_if(
-                    self.start_has_files,
-                    lambda: vb.vstack(
-                        lambda: (vb.widget(self.start_files_title), vb.list(self.start_files, selectable=True))
-                    ),
-                ),
-            )
-        )
-
     def _build_problems(self, vb):
         vb.vstack(
             lambda: (
@@ -1706,6 +1675,7 @@ class _Window(prism.Model):
 
     def _current_changed(self, path: str) -> None:
         self._path = path if path in self._documents else None  # a diff tab is no file
+        self._menu_bar.refresh()
         self._refresh_status()
         self._refresh_problems()
         self._show_caret(self._path)
@@ -1803,10 +1773,8 @@ class _Window(prism.Model):
         keys, _problems = keys_of(settings)
         if keys != self._keys:
             self._keys = keys
-            for menu, items in menus.BAR.items():
-                getattr(self, menu).items = menus.prism_items(items, keys)
-            self.keys_menu.items = menus.command_items(keys)
-            self.has_own_keys.value = bool(self.keys_menu.items)
+            self._menu_bar.set_keys(keys)
+            self._start.set_keys(keys)
 
     def _workspace_changed(self, paths) -> None:
         self.tree_events.send(1)
@@ -1825,6 +1793,7 @@ class _Window(prism.Model):
     def _apply_workspace_change(self) -> None:
         self.tree_source.set_files(self.core.workspace.files())
         self.files.refresh()
+        self._menu_bar.files_changed()
         self._git.refresh()
 
     def _facts_changed(self, path: str) -> None:
@@ -1958,7 +1927,6 @@ def _is_markdown(path: str) -> bool:
 _REVIEW_COMMANDS = {item.text: item.id for item in menus.REVIEW_MENU}
 _BUILD_COMMANDS = {
     "Build": "meson.build",
-    "Test": "meson.test",
     "Reconfigure": "meson.reconfigure",
     "Wipe and Rebuild": "meson.wipe_rebuild",
 }
@@ -1996,14 +1964,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
         layout = prism.dock_layout(prism.dock_split())
         open_files = prism.list_field([])
         current_file = prism.field("")
-        start_hint = prism.label(
-            "Ctrl+P: open a file \u00b7 Ctrl+Shift+P: commands \u00b7 "
-            "Ctrl+Shift+F: find in files \u00b7 Ctrl+Shift+O: symbols"
-        )
+        start_title = prism.label(core.workspace.root.name, heading=True)
+        start_do_rows = Rows()
+        start_do = prism.tree_field(start_do_rows)
         start_has_files = prism.field(False)
         start_files_title = prism.label("Recent files", heading=True)
-        start_files = prism.list_field([])
-        np_start_button = prism.button("New Project\u2026", primary=False)
+        start_files_rows = Rows()
+        start_files = prism.tree_field(start_files_rows)
         np_list_popup = prism.popup(modal=True, width=520)
         np_list_title = prism.label("New Project", heading=True)
         np_list = prism.list_field([])
@@ -2029,13 +1996,23 @@ def build_window(core: Core, initial=None) -> prism.Model:
         symbol_more = prism.tree_field(more_source)
         symbol_diagram = prism.Diagram()
         symbol_list_shown = prism.field(False)
-        file_menu = prism.menu("&File", menus.prism_items(menus.FILE_MENU, keys))
-        edit_menu = prism.menu("&Edit", menus.prism_items(menus.EDIT_MENU, keys))
-        go_menu = prism.menu("&Go", menus.prism_items(menus.GO_MENU, keys))
-        build_menu = prism.menu("&Build", menus.prism_items(menus.BUILD_MENU, keys))
-        run_menu = prism.menu("&Run", menus.prism_items(menus.RUN_MENU, keys))
-        debug_menu = prism.menu("&Debug", menus.prism_items(menus.DEBUG_MENU, keys))
-        review_menu = prism.menu("Re&view", menus.prism_items(menus.REVIEW_MENU, keys))
+        # MenuBar fills them, and shows those with something in them.
+        file_menu = prism.menu("&File", [])
+        file_menu_there = prism.field(False)
+        edit_menu = prism.menu("&Edit", [])
+        edit_menu_there = prism.field(False)
+        view_menu = prism.menu("&View", [])
+        view_menu_there = prism.field(False)
+        go_menu = prism.menu("&Go", [])
+        go_menu_there = prism.field(False)
+        build_menu = prism.menu("&Build", [])
+        build_menu_there = prism.field(False)
+        run_menu = prism.menu("&Run", [])
+        run_menu_there = prism.field(False)
+        debug_menu = prism.menu("&Debug", [])
+        debug_menu_there = prism.field(False)
+        review_menu = prism.menu("Revie&w", [])
+        review_menu_there = prism.field(False)
         keys_menu = prism.menu("My Keys", menus.command_items(keys))
         has_own_keys = prism.field(bool(menus.command_items(keys)))
         st_popup = prism.popup(modal=True, width=560)

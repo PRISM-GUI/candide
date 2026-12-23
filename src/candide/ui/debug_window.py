@@ -232,6 +232,7 @@ class DebugSide:
         chosen = self._marked if same_stop else None
         opened = [*self._open_threads(), state.thread or 0] if same_stop else [state.thread or 0]
         still_shown = same_stop and self._shown_frame is not None
+        self.w._menu_bar.refresh()
         stack = self.w.debug_stack_source
         stack.show(state, same_stop)
         self._expand_threads(opened)

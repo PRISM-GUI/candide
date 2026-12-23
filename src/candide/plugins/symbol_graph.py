@@ -24,6 +24,7 @@ from candide.core.symbol_graph import (
     answer_to_dict,
     definition_at,
 )
+from candide.plugins.code_tools import CodeTools
 from candide.plugins.git import Git, inside_repository
 from candide.core.trust import Trust
 
@@ -235,6 +236,10 @@ class SymbolGraphPlugin:
         """`path` as the graph names it: relative to the project, else absolute."""
         return self._key(path)
 
+    def indexing(self, path: str) -> bool:
+        """The server of `path` still reads the project: an answer may miss places."""
+        return self._indexing(self._key(path))
+
     def definition(self, path: str, line: int, character: int) -> Location | None:
         """Where the symbol at a position is defined, None when the server knows no symbol there.
         Blocks until the language server is up: call it from a worker thread."""
@@ -361,4 +366,5 @@ def open_git(root: pathlib.Path) -> Git | None:
 def activate(core: Core):
     plugin = SymbolGraphPlugin(core, open_git(core.workspace.root))
     core.symbol_graph = plugin
+    CodeTools(core, plugin)
     return plugin.stop

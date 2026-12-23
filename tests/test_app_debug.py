@@ -369,11 +369,11 @@ def test_the_install_offer_does_not_depend_on_the_wording_of_the_refusal(long_pr
 def test_the_debug_menu_keys_clash_with_no_other_menu():
     others = [
         item.key
-        for menu in (menus.EDIT_MENU, menus.GO_MENU, menus.BUILD_MENU, menus.RUN_MENU)
+        for menu in (menus.EDIT_MENU, menus.VIEW_MENU, menus.GO_MENU, menus.BUILD_MENU, menus.RUN_MENU)
         for item in menu
         if item != menus.SEPARATOR and item.key
     ]
-    keys = {item.text: item.key for item in menus.DEBUG_MENU if item.key}
+    keys = {item.text: item.key for item in menus.DEBUG_MENU if item != menus.SEPARATOR and item.key}
 
     assert keys == {
         "Debug File": "Shift+F9",
@@ -1419,7 +1419,7 @@ def test_the_prompt_starts_with_what_the_breakpoint_holds_and_an_empty_answer_cl
 
 
 def test_the_debug_menu_offers_the_breakpoint_commands():
-    texts = [item.text for item in menus.DEBUG_MENU]
+    texts = [item.text for item in menus.DEBUG_MENU if item != menus.SEPARATOR]
     assert {"Edit Breakpoint…", "Hit Count…", "Add Log Point…", "Toggle Breakpoint Enabled"} <= set(texts)
 
 
@@ -1837,7 +1837,7 @@ def test_an_exception_stop_shows_the_exception_in_the_status_and_on_the_paused_l
 
 
 def test_the_debug_menu_offers_restart_and_run_to_cursor():
-    texts = [item.text for item in menus.DEBUG_MENU]
+    texts = [item.text for item in menus.DEBUG_MENU if item != menus.SEPARATOR]
 
     assert {"Restart", "Run to Cursor"} <= set(texts)
 

@@ -40,7 +40,9 @@ class ConsoleSide:
         window.console_input.on_key(self.key)
         panels = window.core.panels
         panels.add("console", "Console", self._build_console, area="bottom", icon=panel_icons.CONSOLE)
-        panels.add("build", "Build", self._output_panel(window.build_lines, window.build_output_menu), area="bottom", icon=panel_icons.BUILD)
+        by_meson = "meson.model" in {info.name for info in window.core.commands.list()}
+        # Without a build it holds what the tools print: a server's install, a new project's setup.
+        panels.add("build", "Build" if by_meson else "Output", self._output_panel(window.build_lines, window.build_output_menu), area="bottom", icon=panel_icons.BUILD)
         panels.add("run", "Run", self._output_panel(window.run_lines, window.run_output_menu), area="bottom", icon=panel_icons.RUN)
 
     @property

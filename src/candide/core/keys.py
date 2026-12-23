@@ -23,7 +23,7 @@ _EDITING = {
     for key in ("A", "C", "V", "X", "Y", "Z", "Left", "Right", "Up", "Down", "Home", "End", "Backspace", "Delete")
     for shift in ("", "Shift+")
 } | {"Ctrl+F", "Ctrl+H", "Ctrl+Space"}
-_MENU_LETTERS = {f"Alt+{letter}" for letter in "FEGBRDV"}  # Alt+F opens the File menu, and so on
+_MENU_LETTERS = {f"Alt+{letter}" for letter in "FEVGBRDW"}  # Alt+F opens the File menu, and so on
 _FUNCTION_KEYS = {f"F{n}" for n in range(1, 13)}
 
 

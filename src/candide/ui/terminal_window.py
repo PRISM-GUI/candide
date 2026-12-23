@@ -95,6 +95,11 @@ class TerminalSide:
     def busy_names(self) -> list[str]:
         return [name for name, shell in self._shells.items() if shell.term.busy]
 
+    def in_front(self):
+        """The terminal of the shown tab, or None."""
+        shell = self._current()
+        return None if shell is None else shell.term
+
     def terminal(self, name: str):
         return self._shells[name].term
 

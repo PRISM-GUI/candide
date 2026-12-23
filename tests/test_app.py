@@ -1896,7 +1896,10 @@ def _fake_build(window, lines, summary="failed in 1.0 s"):
 
 
 def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
-    window = _window_with_files(tmp_path, ["hello.c"])
+    (tmp_path / "hello.c").write_text("int x;\n")
+    core = open_workspace(tmp_path)
+    core.commands.command("meson.model")(lambda: None)
+    window = build_window(core)
     _fake_build(window, ["[1/1] Compiling", "../hello.c:1:3: error: x"])
     try:
         with prism.headless(window, timeout=10) as app:
@@ -1905,6 +1908,55 @@ def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
             assert window.build_lines.text.splitlines()[0] == "$ meson compile -C builddir"
             assert window.layout.auto_open == "build"  # unfolded over the files
             app.wait_until(lambda: "built" in window.status.value, 5)
+    finally:
+        window.close()
+
+
+def _bar(window):
+    from candide.ui import menus
+
+    return [menu for menu in menus.BAR if getattr(window, f"{menu}_there").value]
+
+
+def _items(window, menu):
+    """What the menu shows, and what can be chosen in it."""
+    return {item["text"]: item["enabled"] for item in window._menu_bar._shown[menu] if item != "-"}
+
+
+def test_a_python_project_has_no_build_menu(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py", "test_a.py"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            assert _bar(window) == ["file_menu", "edit_menu", "view_menu", "go_menu", "run_menu", "debug_menu"]
+            assert _items(window, "run_menu")["Run File"] is False
+            app.wait_until(lambda: window.run_menu.items == list(_items(window, "run_menu")), 5)
+            assert "Meson" not in _items(window, "view_menu") and "Output" in _items(window, "view_menu")
+            window.open_file("a.py")
+            app.wait_until(lambda: _items(window, "run_menu")["Run File"], 5)
+            window._menu_bar._view_chosen("Problems")
+            app.wait_until(lambda: window.layout.auto_open == "problems", 5)
+    finally:
+        window.close()
+
+
+def test_a_first_c_file_brings_switch_header_source(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    try:
+        with prism.headless(window, timeout=20) as app:
+            assert "Switch Header/Source" not in _items(window, "go_menu")
+            (tmp_path / "a.c").write_text("int x;\n")
+            app.wait_until(lambda: "Switch Header/Source" in _items(window, "go_menu"), 15)
+    finally:
+        window.close()
+
+
+def test_every_panel_is_in_the_view_menu(tmp_path):
+    from candide.ui import menus
+
+    window = _window_with_files(tmp_path, ["a.py", "test_a.py", "meson.build"])
+    try:
+        shown = {item.text for item in menus.VIEW_MENU if item != menus.SEPARATOR}
+        assert {title for _name, title, _build in window.core.panels.entries()} <= shown
     finally:
         window.close()
 
@@ -2196,7 +2248,7 @@ def test_find_references_lists_them_and_a_row_opens_its_place(tmp_path, monkeypa
 
 def test_switch_header_source_opens_the_other_file(tmp_path, monkeypatch):
     server = _FakeServer(header="b.py")
-    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    window = _window_with_server(tmp_path, monkeypatch, server, {**_TWO_FILES, "c.h": ""})
     try:
         with prism.headless(window, timeout=10) as app:
             window.open_file("a.py")
@@ -3364,8 +3416,6 @@ def test_the_run_menu_lists_its_entries():
         "Run Failed Tests",
         "Run Test at Cursor",
         "Stop",
-        "Terminal",
-        "New Terminal",
     ]
 
 

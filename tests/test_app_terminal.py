@@ -49,13 +49,13 @@ def _started(app, window, name="sh"):
 def test_opening_a_folder_starts_no_shell_and_the_key_starts_one_there(window, tmp_path):
     with prism.headless(window, timeout=60) as app:
         assert _tabs(window) == []
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         _started(app, window)
         _type(window, "pwd")
         app.wait_until(lambda: str(tmp_path.resolve()) in _shell(window).text.replace("\n", ""), 10)
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         app.wait_until(lambda: window.layout.auto_open == "", 5)
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         app.wait_until(lambda: window.layout.auto_open == "terminal", 5)
         assert _tabs(window) == ["sh"]  # the same shell, still running
         assert _shell(window).running
@@ -63,9 +63,9 @@ def test_opening_a_folder_starts_no_shell_and_the_key_starts_one_there(window, t
 
 def test_a_second_shell_gets_its_own_name_and_can_be_renamed(window):
     with prism.headless(window, timeout=60) as app:
-        window._post(lambda: window._run_chosen("New Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("New Terminal"))
         _started(app, window)
-        window._post(lambda: window._run_chosen("New Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("New Terminal"))
         _started(app, window, "sh 2")
         assert window.tm_current.value == 1
         window._post(lambda: window._terminals.renamed("sh"))  # taken
@@ -76,7 +76,7 @@ def test_a_second_shell_gets_its_own_name_and_can_be_renamed(window):
 
 def test_exit_closes_the_tab(window):
     with prism.headless(window, timeout=60) as app:
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         _started(app, window)
         _type(window, "exit")
         app.wait_until(lambda: _tabs(window) == [], 10)
@@ -84,7 +84,7 @@ def test_exit_closes_the_tab(window):
 
 def test_closing_a_busy_shell_asks_and_an_idle_one_does_not(window):
     with prism.headless(window, timeout=60) as app:
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         _started(app, window)
         _type(window, "sleep 100")
         app.wait_until(lambda: _shell(window).busy, 10)
@@ -100,7 +100,7 @@ def test_closing_a_busy_shell_asks_and_an_idle_one_does_not(window):
         window._post(lambda: window._terminals.answered(True))
         app.wait_until(lambda: _tabs(window) == [], 5)
 
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         _started(app, window)
         assert "sleep" not in _shell(window).text  # nothing left of the one before
         window._post(lambda: window.tm_tabs.erase(0))
@@ -110,7 +110,7 @@ def test_closing_a_busy_shell_asks_and_an_idle_one_does_not(window):
 
 def test_restart_gives_a_fresh_shell_in_the_same_tab(window):
     with prism.headless(window, timeout=60) as app:
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         _started(app, window)
         _type(window, "mark=here; echo first")
         app.wait_until(lambda: "\nfirst" in _shell(window).text, 10)
@@ -123,7 +123,7 @@ def test_restart_gives_a_fresh_shell_in_the_same_tab(window):
 
 def test_a_file_name_opens_at_its_line_and_other_words_do_not(window):
     with prism.headless(window, timeout=60) as app:
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         _started(app, window)
         opened = []
         window._post(lambda: opened.append([window._terminals.link(word) for word in ("a.py:2:", "nothing", "https://a.org")]))
@@ -134,7 +134,7 @@ def test_a_file_name_opens_at_its_line_and_other_words_do_not(window):
 
 def test_a_paste_of_several_lines_asks_and_a_clipboard_write_is_said(window):
     with prism.headless(window, timeout=60) as app:
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         _started(app, window)
         window._post(lambda: window._terminals.risky_paste("echo a\necho b\n"))
         app.wait_until(lambda: window.tm_confirm.open, 5)
@@ -151,7 +151,7 @@ def test_only_a_trusted_folders_environment_is_active(window, tmp_path):
     (tmp_path / ".venv" / "pyvenv.cfg").touch()
     (programs / "python").touch()
     with prism.headless(window, timeout=60) as app:
-        window._post(lambda: window._run_chosen("Terminal"))
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         _started(app, window)
         _type(window, "echo [$VIRTUAL_ENV]")
         app.wait_until(lambda: "\n[]" in _shell(window).text, 10)
@@ -169,4 +169,4 @@ def test_an_agent_must_ask_before_opening_a_shell(window):
 
 def test_no_command_types_in_a_terminal(window):
     names = {info.name for info in window.core.commands.list() if "terminal" in info.name}
-    assert names == {"window.terminal", "window.new_terminal"}
+    assert names == {"window.terminal", "window.new_terminal", "window.terminal_text"}

@@ -105,3 +105,25 @@ def test_cpp_method_callers_callees_and_classes(project):
     assert _names(core, "supertypes", "a.cpp", 4, 7) == ["Base"]
     assert _names(core, "subtypes", "a.cpp", 1, 7) == ["Child"]
     assert _names(core, "members", "a.cpp", 4, 7) == ["go"]
+
+
+@needs_basedpyright
+@pytest.mark.timeout(120)
+def test_the_code_tools_answer_with_no_file_open(project):
+    core, root = project
+    (root / "a.py").write_text(PY)
+    (root / "b.py").write_text("from a import helper\n\nhelper()\n")
+
+    assert core.commands.run("code.definition", path="b.py", line=3, symbol="helper") == "a.py:12: def helper():"
+    assert "def helper() -> " in core.commands.run("code.describe", path="b.py", line=3, symbol="helper")
+    assert "12 function helper" in core.commands.run("code.outline", path="a.py")
+    assert "a.py:12 function helper" in core.commands.run("code.symbols", query="helper")
+    deadline = time.monotonic() + 60
+    used: list[str] = []
+    while len(used) < 4 and time.monotonic() < deadline:  # the server finds b.py while it reads the project
+        used = core.commands.run("code.references", path="a.py", line=12, symbol="helper").splitlines()
+        time.sleep(0.2)
+    assert sorted(used) == ["a.py:12: def helper():", "a.py:3: x = helper()", "b.py:1: from a import helper", "b.py:3: helper()"]
+    said = core.commands.run("code.rename", path="a.py", line=12, symbol="helper", new_name="help_me")
+    assert said.startswith("Renamed 4 places in ")
+    assert (root / "b.py").read_text() == "from a import help_me\n\nhelp_me()\n"
