@@ -17,6 +17,8 @@ def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
     ]
     if not is_file:
         items.append("Show in module map")
+    else:
+        items.append("History of this file")
     if is_file and letter is not None:
         items += ["-", "Open diff", "Stage"]
     return items

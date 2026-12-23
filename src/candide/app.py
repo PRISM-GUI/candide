@@ -58,6 +58,7 @@ from candide.ui.pull_review_window import PullReviewSide, is_pull_key, pull_titl
 from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.release_window import is_release_key, release_title
 from candide.ui.files_window import FilesSide
+from candide.ui.log_window import ChangedFiles, LogTable
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.news import NewsSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
@@ -459,6 +460,7 @@ class _Window(prism.Model):
                 vb.popup(self.quick_open, self._quick.build),
                 vb.popup(self.setup_popup, self._meson.build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
+                vb.popup(self.log_branch_popup, self._git.build_branch),
                 vb.popup(self.breakpoint_popup, self._debug.build_breakpoint),
                 vb.popup(self.trust_popup, self._git.build_trust),
                 vb.popup(self.discard_popup, self._git.build_discard),
@@ -681,9 +683,16 @@ class _Window(prism.Model):
             "Show in symbol graph": self._show_in_symbol_graph,
             "Module map": self._show_module_map_here,
             "Show diagram": self._show_diagram_here,
+            "History of this file": lambda: self._show_history(self._path),
         }.get(label)
         if action is not None:
             action()
+
+    def _show_history(self, path: str | None) -> None:
+        if self._git.git is None:
+            self.status.value = "This project has no git history, or is not trusted"
+        elif path:
+            self._git.log.show(path)
 
     def _caret_location(self):
         current = self.core.documents.get(self._path) if self._path else None
@@ -1947,6 +1956,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
     more_source = MoreSource()
     options, targets, changes, wraps = OptionsTable(), Rows(), ChangeRows(), Items()
+    commits, commit_files = LogTable(), ChangedFiles()
     trends = TrendRows()
     test_tree = TestsTree()
     herdr_tree = HerdrTree()
@@ -2112,6 +2122,20 @@ def build_window(core: Core, initial=None) -> prism.Model:
         quick_results = prism.list_field([])
         status = prism.label("")
         server = prism.label("")
+        log_table = commits
+        log_rows = prism.table_field(commits)
+        log_query = prism.text_field("", placeholder="Search: message, author, hash, branch")
+        log_note = prism.label("")
+        log_menu = prism.context_menu([])
+        log_text = prism.document()
+        log_files_source = commit_files
+        log_files = prism.tree_field(commit_files)
+        log_title = prism.label("")
+        log_one_file = prism.field(False)
+        log_all = prism.button("Show every branch", primary=False)
+        log_branch_popup = prism.popup(modal=True, width=400)
+        log_branch_title = prism.label("")
+        log_branch_name = prism.text_field("", placeholder="Branch name")
         git_branch = prism.label("")
         git_message = prism.text_field("", placeholder="Commit message")
         git_commit = prism.button("Commit", primary=False)

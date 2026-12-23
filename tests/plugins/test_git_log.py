@@ -1,0 +1,101 @@
+"""The history as git tells it."""
+
+import subprocess
+
+import pytest
+
+from candide.plugins.git import Git
+from candide.plugins.git_log import ChangedPath, GitLog, Ref, parse_name_status, parse_refs
+
+
+def git(root, *args):
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """main: first, second, then the merge of `side`, which renamed a.py; tag v1 on the first."""
+    git(tmp_path, "init", "-b", "main")
+    git(tmp_path, "config", "user.name", "Ada")
+    git(tmp_path, "config", "user.email", "ada@example.com")
+    (tmp_path / "a.py").write_text("x = 1\ny = 2\nz = 3\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "first\n\nWhy it is.")
+    git(tmp_path, "tag", "v1")
+    git(tmp_path, "switch", "-c", "side")
+    git(tmp_path, "mv", "a.py", "b.py")
+    git(tmp_path, "commit", "-m", "renamed")
+    git(tmp_path, "switch", "main")
+    (tmp_path / "c.py").write_text("")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-m", "second")
+    git(tmp_path, "merge", "side", "-m", "merged")
+    return tmp_path
+
+
+def test_refs_have_a_name_and_a_kind():
+    raw = "HEAD -> refs/heads/main, tag: refs/tags/v1, refs/remotes/origin/main, refs/remotes/origin/HEAD, refs/stash"
+    assert parse_refs(raw) == (Ref("main", "head"), Ref("v1", "tag"), Ref("origin/main", "remote"))
+    assert parse_refs("HEAD") == (Ref("HEAD", "head"),) and parse_refs("") == ()
+
+
+def test_a_rename_has_its_old_path():
+    assert parse_name_status("M\0a b.py\0R090\0old\0new\0") == (ChangedPath("M", "a b.py"), ChangedPath("R", "new", "old"))
+
+
+def test_the_log_has_every_branch_newest_first_and_comes_by_pages(repo):
+    log = GitLog(Git(repo))
+    every = log.page(0, 100)
+    assert every[0].subject == "merged" and len(every[0].parents) == 2
+    assert {commit.subject for commit in every} == {"merged", "second", "renamed", "first"}
+    assert every[0].refs == (Ref("main", "head"),) and every[-1].refs == (Ref("v1", "tag"),)
+    assert log.page(0, 2) + log.page(2, 2) == every and log.page(4, 2) == []
+
+
+def test_a_files_history_goes_through_its_renames(repo):
+    assert [commit.subject for commit in GitLog(Git(repo)).page(0, 10, "b.py")] == ["renamed", "first"]
+
+
+def test_a_commits_details_are_its_message_and_files_a_merges_what_it_brought(repo):
+    log = GitLog(Git(repo))
+    merge, first = log.page(0, 10)[0], log.page(0, 10)[-1]
+    assert log.details(merge.sha).files == (ChangedPath("R", "b.py", "a.py"),)
+    details = log.details(first.sha)
+    assert "Ada <ada@example.com>" in details.text and "Why it is." in details.text
+    assert "+x = 1" in log.file_diff(first.sha, details.files[0])
+
+
+def test_a_file_named_like_an_option_or_a_pattern_is_only_a_file(repo):
+    (repo / "--all").write_text("1\n")
+    (repo / "[b]*.py").write_text("2\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "odd names")
+    log = GitLog(Git(repo))
+    assert [commit.subject for commit in log.page(0, 10, "--all")] == ["odd names"]
+    sha = log.page(0, 1)[0].sha
+    assert "b.py" not in log.file_diff(sha, ChangedPath("A", "[b]*.py")).replace("[b]*.py", "")
+
+
+def test_heads_change_with_a_branch_a_checkout_and_a_commit(repo):
+    log = GitLog(Git(repo))
+    seen = [log.heads()]
+    for command in (["branch", "other"], ["switch", "side"], ["commit", "--allow-empty", "-m", "more"]):
+        git(repo, *command)
+        seen.append(log.heads())
+    assert len(set(seen)) == 4
+
+
+def test_a_branch_is_made_and_checked_out_and_a_bad_name_is_refused(repo):
+    log = GitLog(Git(repo))
+    first = log.page(0, 10)[-1]
+    assert log.branch("again", first.sha)[0] and Git(repo).status().branch == "again"
+    for bad in ("-f", "a b", ""):
+        assert not log.branch(bad, first.sha)[0]
+    assert log.switch("main")[0] and log.detach(first.sha)[0]
+    with pytest.raises(ValueError):
+        log.switch("--discard-changes")
+
+
+def test_no_commit_yet_is_an_empty_log(tmp_path):
+    git(tmp_path, "init")
+    assert GitLog(Git(tmp_path)).page(0, 10) == []

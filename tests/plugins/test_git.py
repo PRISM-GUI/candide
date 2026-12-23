@@ -356,6 +356,8 @@ def test_a_trusted_repository_registers_the_git_commands(clones):
             "git.unstage_all",
             "git.commit",
             "git.discard",
+            "git.log",
+            "git.commit_details",
         }
         assert core.commands.run("git.status").branch == "main"
     finally:

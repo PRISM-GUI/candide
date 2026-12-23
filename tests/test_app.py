@@ -2751,6 +2751,7 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
                 "-",
                 "Copy path",
                 "Copy relative path",
+                "History of this file",
             ]
             window.tree_source.set_letters({"a.py": "M"})
             assert window._files.menu_items() == [
@@ -2761,6 +2762,7 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
                 "-",
                 "Copy path",
                 "Copy relative path",
+                "History of this file",
                 "-",
                 "Open diff",
                 "Stage",

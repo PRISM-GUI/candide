@@ -890,3 +890,73 @@ def test_the_menu_open_in_browser_opens_the_pull_request_link(tmp_path, monkeypa
         assert opened == ["https://github.com/PRISM-GUI/candide/pull/12"]
     finally:
         window.close()
+
+
+def _history(trusted):
+    _git(trusted, "add", "-A")
+    _git(trusted, "commit", "-m", "second")
+    return build_window(open_workspace(trusted))
+
+
+def test_the_history_panel_lists_the_commits_and_what_the_chosen_one_changed(trusted):
+    window = _history(trusted)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.log_table.row_count() == 2)
+            assert [window.log_table.cell_text(row, 0) for row in (0, 1)] == ["second", "first"]
+            assert window.log_table.cell_graph(0, 0)["labels"] == [("main", 0)]
+            window.log_rows.selection = [0]
+            app.wait_until(lambda: window.log_files_source.root_count() == 2)
+            assert "second" in window.log_text.text
+            assert "Check out this commit" in window._git.log._menu()
+            window.log_files_source.activate(0)
+            app.wait_until(lambda: any(key.endswith(":a.py") for key in window.open_files.to_list()))
+    finally:
+        window.close()
+
+
+def test_one_files_history_then_every_branch_again(trusted):
+    window = _history(trusted)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.log_table.row_count() == 2)
+            window._show_history("new.py")
+            app.wait_until(lambda: window.log_table.row_count() == 1)
+            assert window.log_one_file.value and window.log_title.value == "History of new.py"
+            assert window.log_table.cell_graph(0, 0)["lines"] == ()
+            window._git.log.show("")
+            app.wait_until(lambda: window.log_table.row_count() == 2)
+    finally:
+        window.close()
+
+
+def test_a_branch_made_from_an_old_commit_shows_in_the_history(trusted):
+    window = _history(trusted)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.log_table.row_count() == 2)
+            window.log_rows.selection = [1]
+            app.wait_until(lambda: window._git.log._chosen is not None)
+            window._git.log._choose("New branch here…")
+            assert window.log_branch_popup.open
+            window._git.log._new_branch("retry")
+            app.wait_until(lambda: window.log_table.cell_graph(1, 0)["labels"] == [("retry", 0)])
+    finally:
+        window.close()
+
+
+def test_a_search_in_the_history_reads_the_older_commits_too(trusted, monkeypatch):
+    monkeypatch.setattr("candide.ui.log_window.FIRST_PAGE", 1)
+    monkeypatch.setattr("candide.ui.log_window._NEAR_THE_END", -100)  # nothing is read by scrolling
+    window = _history(trusted)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.log_table.row_count() == 1)
+            window.log_query.value = "FIRST test"
+            app.wait_until(lambda: window.log_note.value == "1 found")
+            assert window.log_table.cell_text(0, 0) == "first"
+            window.log_query.value = ""
+            app.wait_until(lambda: window.log_table.row_count() == 2)
+            assert window.log_note.value == ""
+    finally:
+        window.close()

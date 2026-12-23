@@ -419,13 +419,18 @@ def remote_owner(url: str) -> tuple[str, str] | None:
     return owner, name
 
 
+def _page(remotes: dict[str, str], what: str) -> str | None:
+    """A page of the first GitHub remote; None without one."""
+    owner = next(filter(None, map(remote_owner, remotes.values())), None)
+    return owner and f"https://github.com/{owner[0]}/{owner[1]}/{what}"
+
+
 def pr_link(remotes: dict[str, str], number: int) -> str | None:
-    """The pull request's GitHub URL from the first GitHub remote; None without one."""
-    for url in remotes.values():
-        owner = remote_owner(url)
-        if owner is not None:
-            return f"https://github.com/{owner[0]}/{owner[1]}/pull/{number}"
-    return None
+    return _page(remotes, f"pull/{number}")
+
+
+def commit_link(remotes: dict[str, str], sha: str) -> str | None:
+    return _page(remotes, f"commit/{sha}")
 
 
 def own_remote(remotes: dict[str, str], login: str) -> str | None:

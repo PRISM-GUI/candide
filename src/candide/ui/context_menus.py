@@ -37,6 +37,7 @@ def editor_items(markdown: bool = False) -> list[str]:
         "Find References",
         "Show in symbol graph",
         "Module map",
+        "History of this file",
         *(["Show diagram"] if markdown else []),
         "Rename Symbol…",
         "Quick Fix…",

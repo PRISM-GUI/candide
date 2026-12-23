@@ -75,6 +75,8 @@ class FilesSide:
             copy_text(path)
         elif label == "Show in module map":
             self.w._show_module_map(path)
+        elif label == "History of this file":
+            self.w._show_history(path)
         elif label == "Open diff":
             self.w._git._open_diff(("file", path, False))
         elif label == "Stage":

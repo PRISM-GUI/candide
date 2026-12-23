@@ -138,11 +138,9 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
   - The same for a local branch, uncommitted changes, or what another agent did in its worktree.
   There already: the PR's files and comments (`ui/review_window.py`), Keep/Drop with removed lines shown in the editor, agent sessions.
   PRISM lacks: a widget inside a text view between two lines (a thread one can type in), and a side by side view that scrolls together.
-- Git timeline (user, 2026-12-23): the project's commits as a graph, branches and merges as lanes, with who, when, tags, and where each
-  branch and its upstream are; a click shows the commit's files and diff, right-click: check out, new branch, compare, "ask the agent". The
-  same for one file or one selection (how it became what it is), and a bar over time to jump to a date. Candide has only the incoming and
-  outgoing commits today. It must open at once on a repository of 100,000 commits: read by pages. PRISM needs a list whose rows draw lanes.
-  To design first, with the user: a panel at the side, or a tab.
+- Git timeline (user, 2026-12-23), done the same day: the History panel (lanes, branches and tags, search, the chosen commit's files, check
+  out, new branch, ask an agent, one file's history). Left: the history of a selection, comparing two commits, checking out a branch that is
+  only on the server, a bar over time to jump to a date.
 
 ## Diagrams of algorithms
 

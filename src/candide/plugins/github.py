@@ -31,6 +31,7 @@ from candide.plugins.github_model import (
     parse_repositories,
     parse_repository,
     parse_thread,
+    commit_link,
     pr_link,
     pr_target,
     remote_owner,
@@ -184,6 +185,10 @@ class GitHub:
     def pr_link(self, number: int) -> str | None:
         """The pull request's GitHub URL; None without a GitHub remote."""
         return pr_link(self._remotes(), number)
+
+    def commit_link(self, sha: str) -> str | None:
+        """The commit's GitHub URL; None without a GitHub remote."""
+        return commit_link(self._remotes(), sha)
 
     def target(self, base: str) -> PrTarget:
         """Where a pull request opens; an empty `base` is that repository's default branch."""

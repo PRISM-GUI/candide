@@ -44,6 +44,9 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Run a file or a target from the Run menu. The menus only show what fits the project.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
   Python and gdb or lldb-dap for C and C++.
+- **History.** The project's commits as a graph of its branches, at once on 100,000 commits, with a search over all of them.
+  The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
+  agent about it. Right-click a file for its own history, through its renames.
 - **Git and GitHub.** The Changes panel stages, commits, pulls and pushes, with diffs in tabs and
   change bars in the editor. Pull requests are listed, checked out and created through `gh`.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest) with their last results:

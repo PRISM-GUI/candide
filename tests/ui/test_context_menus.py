@@ -34,6 +34,7 @@ def test_the_editor_offers_its_navigation_and_edit_commands():
         "Find References",
         "Show in symbol graph",
         "Module map",
+        "History of this file",
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",
@@ -64,4 +65,4 @@ def test_editor_items_offer_show_diagram_in_markdown():
     assert "Show diagram" in editor_items(markdown=True)
     assert "Show diagram" not in editor_items()
     items = editor_items(markdown=True)
-    assert items[items.index("Module map") + 1] == "Show diagram"
+    assert items[items.index("History of this file") + 1] == "Show diagram"

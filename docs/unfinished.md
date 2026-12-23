@@ -106,6 +106,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Menus: a submenu opens to the right even past the window's edge; shortcuts say "Ctrl" on macOS.
 - Popups taller than the window hide their last rows.
 - Tables: Space does not toggle a box; enum columns are not editable.
+- Tables fed by Python: each key typed in the filter box holds the window 2 to 3 seconds on 100,000 rows (it reads every cell).
 - Trees: a parent does not show that some of its children are ticked; a click in a rename does not move the caret.
 - Node boards: no height inside a scroll area; Escape during a wire drag loses a wire picked up; two port types with one
   name crash; the port under the pointer ignores which card is in front; every publish lays the whole board out again.

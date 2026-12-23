@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
+from candide.plugins.git_log import GitLog
 from candide.plugins.git_model import line_changes
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
@@ -30,6 +31,7 @@ from candide.ui.git_view import (
     staged_count,
     tree_letters,
 )
+from candide.ui.log_window import LogSide
 from candide.ui.meson_panel import Items
 
 _FETCH_SECONDS = 300.0
@@ -184,6 +186,7 @@ class GitSide:
         self._worker = concurrent.futures.ThreadPoolExecutor(
             1, thread_name_prefix="candide-git"
         )
+        self.log = LogSide(window, self)
         window.core.panels.add("changes", "Changes", self.build_panel, area="right", icon=panel_icons.CHANGES)
         for button, name in (
             (window.git_fetch, "fetch"),
@@ -298,6 +301,9 @@ class GitSide:
             )
         )
 
+    def build_branch(self, vb) -> None:
+        vb.vstack(lambda: (vb.widget(self.w.log_branch_title), vb.widget(self.w.log_branch_name)))
+
     def build_discard(self, vb) -> None:
         w = self.w
         vb.vstack(
@@ -359,12 +365,12 @@ class GitSide:
 
     def _read(self, paths: list[str]):
         heads = {path: self.git.head_text(path) for path in paths}
-        return self.git.status(), self.git.incoming(), heads
+        return self.git.status(), self.git.incoming(), heads, GitLog(self.git).heads()
 
     def _apply(self, future) -> None:
         w = self.w
         try:
-            status, incoming, heads = future.result()
+            status, incoming, heads, refs = future.result()
         except (
             RuntimeError,
             OSError,
@@ -390,6 +396,7 @@ class GitSide:
         w.git_commit.primary = n > 0  # stands out once there is something to commit
         w.git_rows.refresh()
         self._heads.update(heads)
+        self.log.heads(refs, self.git)
         for path in heads:
             self._show_bars(path)
         if w._pulls is not None:
@@ -585,11 +592,15 @@ class GitSide:
             )
         self._submit(read, then=functools.partial(self._show_diff, key))
 
+    def show_diff(self, name: str, read: Callable[[], str]) -> None:
+        """A diff tab named `name` with what `read` gives, on the worker."""
+        self._submit(read, then=functools.partial(self._show_diff, DIFF + name))
+
     def _show_diff(self, key: str, future) -> None:
         w = self.w
         try:
             text = future.result()
-        except OSError as error:
+        except (RuntimeError, OSError) as error:
             w.status.value = f"git: {error}"
             return
         document = self.diffs.get(key)
