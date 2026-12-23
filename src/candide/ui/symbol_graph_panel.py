@@ -11,6 +11,7 @@ import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from candide.core.core import NO_WINDOW
 from candide.core.location import Location, Position, Range
 from candide.core.module_map import FolderView, Node, normalize_folder
 from candide.core.symbol_graph import Answer, Related, SymbolNode, definition_at
@@ -263,6 +264,10 @@ class SymbolGraphPanel:
         """The module map plugin, or None where the entry point is not installed."""
         return getattr(self._core, "module_map", None)
 
+    def _post(self, call: Callable[[], None]) -> None:
+        """On the UI thread, unless the panel has closed by then."""
+        self._core.post(lambda: None if self._closed else call())
+
     def close(self) -> None:
         self._closed = True
         if self._module_unsubscribe is not None:
@@ -369,7 +374,7 @@ class SymbolGraphPanel:
             found = self._plugin.definition(here.path, start.line, start.character)
         except Exception as error:
             found = error
-        self._core.post(lambda: self._located(token, here, found))
+        self._post(lambda: self._located(token, here, found))
 
     def _located(self, token: int, here: Location, found: Location | Exception | None) -> None:
         if token != self._locating:
@@ -386,7 +391,7 @@ class SymbolGraphPanel:
             return
         symbols = self._core.code_model.document_symbols_async(found.path)
         symbols.add_done_callback(
-            lambda done: self._core.post(lambda: self._named(token, found, done))
+            lambda done: self._post(lambda: self._named(token, found, done))
         )
 
     def _show_outside(self, target: Location) -> None:
@@ -434,7 +439,7 @@ class SymbolGraphPanel:
     def _ask(self, epoch: int, node: SymbolNode, relation: str) -> None:
         asked = self._plugin.graph.related_async(node.location, relation)
         asked.add_done_callback(
-            lambda done: self._core.post(lambda: self._arrived(epoch, relation, done))
+            lambda done: self._post(lambda: self._arrived(epoch, relation, done))
         )
 
     def _arrived(self, epoch: int, relation: str, done: concurrent.futures.Future) -> None:
@@ -447,7 +452,7 @@ class SymbolGraphPanel:
             self._say("The language server is still indexing: the graph may be incomplete")
         if not self._redraw_pending:
             self._redraw_pending = True
-            self._core.post(lambda: self._redraw(epoch))
+            self._post(lambda: self._redraw(epoch))
 
     def _redraw(self, epoch: int) -> None:
         """One draw for the answers that came in together; the first one fits the view, the later
@@ -469,7 +474,7 @@ class SymbolGraphPanel:
 
     def _read_changes(self, epoch: int, ref: str) -> None:
         changes = self._plugin.changes(ref, limit=CHANGED_CAP)
-        self._core.post(lambda: self._changes_read(epoch, changes))
+        self._post(lambda: self._changes_read(epoch, changes))
 
     def _changes_read(self, epoch: int, changes: Changes) -> None:
         if epoch != self._epoch:
@@ -502,9 +507,9 @@ class SymbolGraphPanel:
         try:
             view = self._module_map.view(folder)
         except Exception as error:
-            self._core.post(functools.partial(self._modules_failed, epoch, folder, error))
+            self._post(functools.partial(self._modules_failed, epoch, folder, error))
             return
-        self._core.post(lambda: self._modules_read(epoch, folder, view))
+        self._post(lambda: self._modules_read(epoch, folder, view))
 
     def _modules_failed(self, epoch: int, folder: str, error: Exception) -> None:
         self._modules_pending = False
@@ -532,7 +537,7 @@ class SymbolGraphPanel:
     def _modules_updated(self) -> None:  # worker thread
         if self._closed:
             return
-        self._core.post(self._modules_redraw)
+        self._post(self._modules_redraw)
 
     def _modules_redraw(self) -> None:
         if self._closed:
@@ -552,9 +557,9 @@ class SymbolGraphPanel:
         try:
             view = self._module_map.view(folder)
         except Exception as error:
-            self._core.post(functools.partial(self._modules_failed, epoch, folder, error))
+            self._post(functools.partial(self._modules_failed, epoch, folder, error))
             return
-        self._core.post(lambda: self._modules_redrawn(epoch, folder, view))
+        self._post(lambda: self._modules_redrawn(epoch, folder, view))
 
     def _modules_redrawn(self, epoch: int, folder: str, view: FolderView) -> None:
         self._modules_pending = False
@@ -632,40 +637,44 @@ def _changes_message(count: int, deleted: list[str]) -> str:
     return f"{shown}; deleted: {', '.join(deleted)}" if deleted else shown
 
 
-def register_commands(core, panel: SymbolGraphPanel) -> None:
-    """The panel's commands. They run on a command thread, so each posts to the UI thread."""
+def register_commands(core, panel_now: Callable[[], SymbolGraphPanel | None]) -> None:
+    """The commands of the panel there is when they run. They run on a command thread, so each posts
+    to the UI thread."""
 
-    def on_ui(call: Callable[[], None]) -> dict:
-        core.post(call)
+    def on_ui(act: Callable[[SymbolGraphPanel], None]) -> dict | str:
+        panel = panel_now()
+        if panel is None:
+            return NO_WINDOW
+        core.post(lambda: act(panel))
         return {"status": "ok"}
 
     @core.commands.command("graph.show_symbol")
-    def show_symbol() -> dict:
+    def show_symbol() -> dict | str:
         """Shows the symbol at the editor's caret in the Symbol graph panel."""
-        return on_ui(panel.show_symbol)
+        return on_ui(lambda panel: panel.show_symbol())
 
     @core.commands.command("graph.show")
-    def show(path: str, line: int, character: int) -> dict:
+    def show(path: str, line: int, character: int) -> dict | str:
         """Shows the symbol at a position in the Symbol graph panel (0-based line and character)."""
-        return on_ui(lambda: panel.show(path, line, character))
+        return on_ui(lambda panel: panel.show(path, line, character))
 
     @core.commands.command("graph.show_changes")
-    def show_changes(ref: str = "") -> dict:
+    def show_changes(ref: str = "") -> dict | str:
         """Shows the symbols a git diff touches, with their callers, in the Symbol graph panel.
         `ref` "" is the work tree against HEAD, otherwise that commit."""
-        return on_ui(lambda: panel.show_changes(ref))
+        return on_ui(lambda panel: panel.show_changes(ref))
 
     @core.commands.command("graph.show_modules")
-    def show_modules(folder: str = "") -> dict:
+    def show_modules(folder: str = "") -> dict | str:
         """Shows the module map of `folder` ("" is the workspace) in the Symbol graph panel."""
-        return on_ui(lambda: panel.show_modules(folder))
+        return on_ui(lambda panel: panel.show_modules(folder))
 
     @core.commands.command("graph.back")
-    def back() -> dict:
+    def back() -> dict | str:
         """Goes back to the previous view of the Symbol graph panel."""
-        return on_ui(panel.back)
+        return on_ui(lambda panel: panel.back())
 
     @core.commands.command("graph.forward")
-    def forward() -> dict:
+    def forward() -> dict | str:
         """Goes forward again in the Symbol graph panel's history."""
-        return on_ui(panel.forward)
+        return on_ui(lambda panel: panel.forward())

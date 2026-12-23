@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import concurrent.futures
 
+from candide.core.core import NoWindow
 from candide.ui.context_menus import selected_text
 
 _ANSWER_SECONDS = 5.0
@@ -17,11 +18,6 @@ class WindowTools:
 
     def __init__(self, window):
         self.w = window
-        commands = window.core.commands
-        commands.command("window.context")(self.context)
-        commands.command("window.show_file")(self.show_file)
-        commands.command("window.output")(self.output)
-        commands.command("window.terminal_text", mutating=True)(self.terminal_text)
 
     def context(self) -> dict:
         """What the user looks at now: the shown file with the caret's 1-based line, the text they
@@ -74,7 +70,8 @@ class WindowTools:
             except Exception as error:
                 answer.set_exception(error)
 
-        self.w._post(run)
+        if not self.w._post(run, owed=True):
+            raise NoWindow
         return answer.result(_ANSWER_SECONDS)
 
 

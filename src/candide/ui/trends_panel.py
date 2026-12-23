@@ -66,10 +66,6 @@ class TrendsSide:
         window.tr_back.observe(lambda _clicks: self._picked(window.tr_chart.value))
         window.tr_rows.observe_activate(window.tr_rows_source.activate)
         window.tr_plot.observe_point_click(self._open_point)
-        commands = window.core.commands
-        commands.command("trends.charts")(self.names)
-        commands.command("trends.show")(self.show_command)
-        commands.command("trends.plot")(self.plot_command)
         self._unsubscribe = window.core.facts.observe_runs(lambda _run: window._post(self.refresh))
         window.tr_note.value = self._problem or "Pick a chart."
 

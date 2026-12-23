@@ -1,0 +1,157 @@
+"""A window closes and its core lives on for the next one (docs/superpowers/plans/2026-12-23-project-outlives-window.md)."""
+
+import pathlib
+import subprocess
+import sys
+import threading
+import time
+
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.agents import AgentSpec
+from candide.core.core import open_workspace
+from candide.core.trust import Trust
+from candide.ui.window_commands import register_window_commands
+
+pytestmark = pytest.mark.timeout(90)
+
+FAKE_AGENT = pathlib.Path(__file__).parent / "agents" / "fake_agent.py"
+FAKE_SPEC = AgentSpec(name="fake", title="Fake", command=(sys.executable, str(FAKE_AGENT)))
+NO_WINDOW = "no window is open"
+
+
+@pytest.fixture
+def core(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.agents.sessions.load_agents", lambda: [FAKE_SPEC])
+    monkeypatch.setattr("candide.ui.agents_window.load_agents", lambda: [FAKE_SPEC])
+    (tmp_path / "a.txt").write_text("one\n")
+    for args in (["init", "-b", "main"], ["config", "user.name", "T"], ["config", "user.email", "t@example.com"],
+                 ["add", "-A"], ["commit", "-m", "first"]):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+    Trust().trust(tmp_path)
+    core = open_workspace(tmp_path)
+    yield core
+    core.close()
+
+
+def _shown(window, act):
+    """Runs `act(app)` with `window` on screen, then the window leaves."""
+    with prism.headless(window, timeout=30) as app:
+        act(app)
+    window.close(leave=True)
+
+
+def _on_logic_thread(window, app, call):
+    done = threading.Event()
+    window._post(lambda: (call(), done.set()))
+    app.wait_until(done.is_set, 5)
+
+
+def test_a_second_window_opens_on_a_core_the_first_left(core):
+    build_window(core).close(leave=True)
+    assert core.window is None
+    assert core.panels.entries() == []
+
+    def act(app):
+        second._post(lambda: second._open("a.txt"))
+        app.wait_until(lambda: "a.txt" in second.open_files.to_list(), 10)
+
+    second = build_window(core)
+    assert core.window is second
+    _shown(second, act)
+
+
+def test_window_commands_are_offered_without_a_window_and_say_so(core):
+    register_window_commands(core)
+    register_window_commands(core)  # again: nothing
+    names = {info.name for info in core.commands.list()}
+    assert {"window.context", "window.show_file", "window.save", "review.keep", "graph.show", "project.new"} <= names
+    assert core.commands.run("window.context") == NO_WINDOW
+    assert core.commands.run("window.show_file", path="a.txt") == NO_WINDOW
+    assert core.commands.run("window.save") == NO_WINDOW
+    assert core.commands.run("graph.show", path="a.txt", line=0, character=0) == NO_WINDOW
+
+
+def test_window_commands_act_on_the_window_of_the_moment(core):
+    build_window(core).close(leave=True)
+    second = build_window(core)
+
+    def act(app):
+        assert core.commands.run("window.show_file", path="a.txt") == "shown"
+        app.wait_until(lambda: second.current_path == "a.txt", 10)
+        assert core.commands.run("window.context")["file"] == "a.txt"
+
+    _shown(second, act)
+
+
+def test_work_posted_after_a_window_left_still_runs(core):
+    _shown(build_window(core), lambda app: None)
+    ran = []
+    core.post(lambda: ran.append(1))
+    assert ran == [1]
+    assert core.current_line() is None
+
+
+def test_work_with_no_window_runs_one_call_at_a_time(core):
+    inside, most = [], []
+
+    def call():
+        inside.append(1)
+        most.append(len(inside))
+        time.sleep(0.01)
+        inside.pop()
+
+    threads = [threading.Thread(target=core.post, args=(call,)) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert max(most) == 1
+
+
+def test_a_window_command_answers_while_the_window_closes(core):
+    window = build_window(core)
+    answers, stop = [], threading.Event()
+
+    def ask():
+        while not stop.is_set():
+            answers.append(core.commands.run("window.context"))
+
+    thread = threading.Thread(target=ask)
+    with prism.headless(window, timeout=30) as app:
+        thread.start()
+        app.wait_until(lambda: len(answers) > 3, 10)
+    window.close(leave=True)
+    before = time.monotonic()
+    while NO_WINDOW not in answers and time.monotonic() < before + 5:
+        time.sleep(0.02)
+    stop.set()
+    thread.join(5)
+    assert not thread.is_alive()
+    assert answers[-1] == NO_WINDOW
+
+
+def test_unsaved_edits_the_user_left_behind_are_gone_in_the_next_window(core):
+    first = build_window(core)
+
+    def edit(app):
+        _on_logic_thread(first, app, lambda: first._open("a.txt"))
+        _on_logic_thread(first, app, lambda: first._documents["a.txt"].replace((0, 0), (0, 0), "lost "))
+        app.wait_until(lambda: "a.txt" in first._modified, 10)
+
+    _shown(first, edit)
+    second = build_window(core)
+
+    def look(app):
+        _on_logic_thread(second, app, lambda: second._open("a.txt"))
+        assert second._documents["a.txt"].text == "one\n"
+        assert "a.txt" not in second._modified
+
+    _shown(second, look)
+
+
+def test_closing_without_leave_closes_the_core(core):
+    build_window(core).close()
+    assert core._closed

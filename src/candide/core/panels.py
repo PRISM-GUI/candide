@@ -38,6 +38,9 @@ class Panels:
             raise ValueError(f"panel {name!r} is already registered")
         self._panels[name] = _Panel(name, title, build, area, icon)
 
+    def remove(self, name: str) -> None:
+        self._panels.pop(name, None)
+
     def entries(self) -> list[tuple[str, str, Callable]]:
         return [
             (panel.name, panel.title, panel.build) for panel in self._panels.values()

@@ -29,6 +29,16 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+NO_WINDOW = "no window is open"
+
+
+class NoWindow(RuntimeError):
+    """What was asked needs a window, and the project has none now."""
+
+    def __init__(self) -> None:
+        super().__init__(NO_WINDOW)
+
+
 class Core:
     """The services a Candide workspace shares.
 
@@ -73,9 +83,11 @@ class Core:
         self.debugger = Debugger()
         # The window's: (path, 0-based line) of the caret in the shown file, None without one.
         self.current_line: Callable[[], tuple[str, int] | None] = lambda: None
-        # The window's: whether the calling thread is the one that runs posted calls (always, without one).
-        self.on_ui_thread: Callable[[], bool] = lambda: True
+        self.window = None  # the one showing this project now, if any
+        # The window's: whether the calling thread is the one that runs posted calls.
+        self.on_ui_thread: Callable[[], bool] = lambda: False
         self._poster: Callable[[Callable[[], None]], None] | None = None
+        self._alone = threading.RLock()  # without a window, posted calls run one at a time all the same
         commands.command("facts.query")(self._facts_query)
         commands.command("facts.snapshot")(self._facts_snapshot)
 
@@ -83,12 +95,21 @@ class Core:
         """The window's way to run a call on its logic thread."""
         self._poster = poster
 
+    def window_left(self) -> None:
+        """The window gives back what it lent the core: the project goes on without one."""
+        self.window = None
+        self._poster = None
+        self.on_ui_thread = lambda: False
+        self.current_line = lambda: None
+
     def post(self, call: Callable[[], None]) -> None:
-        """Any thread: runs `call` on the UI thread (at once when there is no window)."""
-        if self._poster is None:
-            call()
+        """Any thread: runs `call` on the UI thread (here and at once when there is no window)."""
+        poster = self._poster
+        if poster is None:
+            with self._alone:
+                call()
         else:
-            self._poster(call)
+            poster(call)
 
     def add_teardown(self, teardown: Callable[[], None]) -> None:
         self._teardowns.append(teardown)

@@ -64,6 +64,7 @@ from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
+from candide.ui.window_commands import register_window_commands, stop_running
 from candide.ui.window_tools import WindowTools
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.diagrams import diagram_key
@@ -82,7 +83,6 @@ from candide.ui.search import PREFIX, Hit, hit_label
 from candide.ui.symbol_graph_panel import (
     MoreSource,
     SymbolGraphPanel,
-    register_commands,
 )
 from candide.ui.start_tab import StartTab
 from candide.ui.symbols import (
@@ -116,23 +116,6 @@ _UPDATE_SERVERS = "language.update_servers"
 _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
-_MUTATING_WINDOW_COMMANDS = frozenset(
-    {
-        "window.save",
-        "window.run_file",
-        "window.run_target",
-        "window.debug_file",
-        "window.debug_target",
-        "window.terminal",  # it may start a shell
-        "window.new_terminal",
-        "window.run_test_at_cursor",
-        "window.debug_test_at_cursor",
-        "window.update_syntax",
-        "review.keep",
-        "review.drop",
-        "review.keep_all",
-    }
-)
 _RUN_COMMANDS = (
     "run.file", "run.target", "run.again", "window.stop", "tests.run", "tests.run_failed", "tests.find", "tests.stop",
 )
@@ -326,9 +309,13 @@ class _Window(prism.Model):
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
         self._jumps = navigation.History()
         self._quick = QuickOpenSide(self)
-        core.set_poster(self._post)
+        self._leaving = threading.Lock()  # between a call posted and the window that stops running them
+        core.set_poster(self._post_for_core)
         core.on_ui_thread = lambda: threading.get_ident() == self._logic_thread
-        self._register_commands()
+        register_window_commands(core)
+        core.window = self
+        self._tools = WindowTools(self)
+        others_panels = {name for name, _title, _build in core.panels.entries()}
         core.current_line = self._caret_line
         self._unsubscribers = []
         core.panels.add("files", "Files", self._build_files, area="left", icon=panel_icons.FILES)
@@ -361,8 +348,8 @@ class _Window(prism.Model):
         self._wraps = WrapsSide(self)
         self._new_project = NewProjectSide(self)
         self._settings = SettingsSide(self)
+        self._panels = {name for name, _title, _build in core.panels.entries()} - others_panels
         self._unsubscribers.append(core.settings.observe(self._settings_changed))
-        self.core.commands.command("project.new", mutating=True)(self._new_project.command)
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
         # What F2 renames: where the caret was, and the word there.
@@ -506,18 +493,43 @@ class _Window(prism.Model):
         """Any thread: opens `path` on the logic thread."""
         self._post(lambda: self._open(path))
 
-    def _post(self, call) -> None:
-        self._calls.put(call)
+    def _post(self, call, owed: bool = False) -> bool:
+        """Any thread: runs `call` on the logic thread. An `owed` one, that somebody waits for, runs
+        even if the window closes first. False, and nothing is posted, once the window has closed."""
+        with self._leaving:
+            if self._closed:
+                return False
+            self._calls.put((call, owed))
         self.calls.send(0)
+        return True
+
+    def _post_for_core(self, call) -> None:
+        if not self._post(call, owed=True):
+            self.core.post(call)
 
     def _run_posted(self) -> None:
         self._logic_thread = threading.get_ident()
         while True:
             try:
-                call = self._calls.get_nowait()
+                call, _owed = self._calls.get_nowait()
             except queue.Empty:
                 return
             call()
+
+    def _leave_core(self) -> None:
+        """What the window lent the core goes; what was posted and is owed runs now."""
+        self.core.window_left()
+        with self._leaving:
+            self._closed = True
+        while not self._calls.empty():
+            call, owed = self._calls.get_nowait()
+            if owed:
+                try:
+                    call()
+                except Exception:
+                    _LOGGER.exception("a call failed while the window closed")
+        for name in self._panels:
+            self.core.panels.remove(name)
 
     def _menu_chosen(self, label: str) -> None:
         if label == "Save":
@@ -532,101 +544,6 @@ class _Window(prism.Model):
             self._quick.show(PREFIX)
         elif label == "Settings\u2026":
             self._settings.show()
-
-    def _register_commands(self) -> None:
-        """The window's actions as commands, for the palette, the kernel and agents.
-
-        A command may run on any thread; these hand themselves to the logic thread."""
-        posted = {
-            "window.save": (self._save, "Saves the shown file."),
-            "window.go_to_file": (self._quick.show, "Opens Go to File."),
-            "window.settings": (lambda: self._settings.show(), "Opens the settings and the keys."),
-            "window.go_to_definition": (
-                self._go_to_definition,
-                "Goes to the definition of the symbol at the caret.",
-            ),
-            "window.run_file": (
-                self._run_file,
-                "Runs the shown file with its language's run command.",
-            ),
-            "window.terminal": (lambda: self._terminals.toggle(), "Shows or hides the Terminal panel."),
-            "window.new_terminal": (lambda: self._terminals.new(), "Opens a new shell in the Terminal panel."),
-            "window.reset_layout": (self._reset_layout, "Folds every tool panel away on its side of the window."),
-            "window.trends": (self._show_trends, "Shows the charts of the kept builds, tests and snapshots."),
-            "window.run_target": (
-                self._show_run_targets,
-                "Builds an executable target of the build folder and runs it: picks one.",
-            ),
-            "window.run_test_at_cursor": (
-                lambda: self._on_tests(TestsSide.run_at_caret),
-                "Runs the pytest test the caret is in.",
-            ),
-            "window.debug_test_at_cursor": (
-                lambda: self._on_tests(TestsSide.debug_at_caret),
-                "Debugs the pytest test the caret is in.",
-            ),
-            "window.toggle_breakpoint": (
-                self._toggle_breakpoint,
-                "Toggles a breakpoint on the caret's line.",
-            ),
-            "window.edit_breakpoint": (
-                lambda: self._debug.ask_breakpoint("condition"),
-                "Asks for the condition of the breakpoint on the caret's line (empty clears it); makes the breakpoint when there is none.",
-            ),
-            "window.edit_hit_count": (
-                lambda: self._debug.ask_breakpoint("hit_condition"),
-                "Asks for the hit count of the breakpoint on the caret's line, such as >= 3 (empty clears it).",
-            ),
-            "window.add_logpoint": (
-                lambda: self._debug.ask_breakpoint("log_message"),
-                "Asks for the message a log point on the caret's line prints, with {expression} replaced by its value (empty makes it a plain breakpoint).",
-            ),
-            "window.debug_file": (
-                lambda: self._debug.debug_file(),
-                "Debugs the shown file with its language's debug adapter.",
-            ),
-            "window.debug_target": (
-                lambda: self._debug.show_targets(),
-                "Builds an executable target of the build folder and debugs it: picks one.",
-            ),
-            "window.update_syntax": (
-                self._update_syntax,
-                "Downloads the newest KDE syntax definitions and colors with them.",
-            ),
-            "review.keep": (
-                lambda: self._review.keep_at_caret(),
-                "Keeps the agent's change at the caret of the shown review tab, or the next one below.",
-            ),
-            "review.drop": (
-                lambda: self._review.drop_at_caret(),
-                "Drops the agent's change at the caret of the shown review tab, or the next one below.",
-            ),
-            "review.next": (
-                lambda: self._step_change(True),
-                "Moves the caret of the shown review tab to the next change.",
-            ),
-            "review.previous": (
-                lambda: self._step_change(False),
-                "Moves the caret of the shown review tab to the previous change.",
-            ),
-            "review.keep_all": (
-                lambda: self._review.keep_all(),
-                "Keeps every change of the reviewed agent session that does not conflict with the user's.",
-            ),
-        }
-        for name, (action, doc) in posted.items():
-            self.core.commands.command(name, mutating=name in _MUTATING_WINDOW_COMMANDS)(
-                self._posting(action, doc)
-            )
-        self.core.commands.command("window.stop")(self._stop_everything)
-        WindowTools(self)
-
-    def _posting(self, action, doc: str):
-        def run() -> None:
-            self._post(action)
-
-        run.__doc__ = doc
-        return run
 
     @property
     def _recent(self) -> list[str]:
@@ -912,18 +829,23 @@ class _Window(prism.Model):
         self._jumps.jumped(here)
         self._open(path)
 
-    def close(self) -> None:
+    def close(self, *, leave: bool = False) -> None:
+        """Ends the window, and the core with it; `leave` keeps the core for a next window."""
         if self._closed:
             return
-        self._closed = True
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._debug.close()
+        if self._symbols is not None:
+            self._symbols.close()
+        if self._diagram_tabs is not None:
+            self._diagram_tabs.close()
         try:
             self._save_layout()
         except Exception:
             _LOGGER.exception("cannot save the layout")
         finally:
+            self._leave_core()
             # A running build stops now rather than keep Candide alive until it ends.
             self._cancel_builds()
             self._stop_run()
@@ -944,7 +866,15 @@ class _Window(prism.Model):
                 self._github.stop()
             self._agents.stop()
             self._new_project.stop()
-            self.core.close()
+            if leave:
+                self._forget_documents()
+            else:
+                self.core.close()
+
+    def _forget_documents(self) -> None:
+        """The next window reads the files again: edits not saved went with this one."""
+        for path in self._documents:
+            self.core.documents.close(path)
 
     def _setup_symbol_graph(self) -> None:
         plugin = self.core.symbol_graph
@@ -963,8 +893,6 @@ class _Window(prism.Model):
             reveal=self._reveal_symbol_graph,
         )
         self.symbol_more.observe_activate(self._symbols.more_chosen)
-        register_commands(self.core, self._symbols)
-        self.core.add_teardown(self._symbols.close)
         self.core.panels.add(
             "symbol_graph", "Symbol graph", self._build_symbol_graph, area="bottom", icon=panel_icons.SYMBOLS
         )
@@ -980,7 +908,6 @@ class _Window(prism.Model):
             open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
             new_document=self.new_document,
         )
-        self.core.add_teardown(self._diagram_tabs.close)
 
     def _open_tool_tab(self, key: str) -> None:
         if key in self.open_files.to_list():
@@ -1157,15 +1084,6 @@ class _Window(prism.Model):
             self.status.value = NO_TESTS
         else:
             act(self._tests)
-
-    def _stop_everything(self) -> str:
-        """Stop the running program, the running tests, the debugged program and the build of a
-        target, whichever is there."""
-        names = {info.name for info in self.core.commands.list()}
-        answers = [
-            self.core.commands.run(name) for name in ("run.stop", "tests.stop", "debug.stop") if name in names
-        ]
-        return "stopped" if "stopped" in answers else "Nothing is running"
 
     def _run_file(self) -> None:
         if self._path is None:
@@ -1398,7 +1316,7 @@ class _Window(prism.Model):
 
     def _stop_run(self) -> None:
         """The running program ends now: the shutdown below waits for the task running it."""
-        self._stop_everything()
+        stop_running(self.core)
 
     def _choose(self, labels: list[str], act) -> None:
         """The quick-open popup, picking among `labels`; the chosen one goes to `act`."""

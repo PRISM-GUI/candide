@@ -2769,6 +2769,9 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
 class _RecordingSymbolPanel:
     """Records what the app asks the symbol graph panel to show."""
 
+    def close(self):
+        pass
+
     def __init__(self):
         self.module_folders = []
 

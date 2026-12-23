@@ -1,0 +1,176 @@
+"""What the palette, the kernel and agents can ask of the project's window. Registered once for a project: an
+agent learns its tools when it starts, and windows come and go. Without a window each says so."""
+
+from __future__ import annotations
+
+import inspect
+
+from candide.core.core import NO_WINDOW, Core, NoWindow
+from candide.ui.new_project import NewProjectSide
+from candide.ui.symbol_graph_panel import register_commands
+from candide.ui.tests_panel import TestsSide
+from candide.ui.trends_panel import TrendsSide
+from candide.ui.window_tools import WindowTools
+
+_MUTATING = frozenset(
+    {
+        "window.save",
+        "window.run_file",
+        "window.run_target",
+        "window.debug_file",
+        "window.debug_target",
+        "window.terminal",  # it may start a shell
+        "window.new_terminal",
+        "window.run_test_at_cursor",
+        "window.debug_test_at_cursor",
+        "window.update_syntax",
+        "review.keep",
+        "review.drop",
+        "review.keep_all",
+    }
+)
+
+# Each hands itself to the window's logic thread, and does not wait: what it does, and its doc.
+_POSTED = {
+    "window.save": (lambda w: w._save(), "Saves the shown file."),
+    "window.go_to_file": (lambda w: w._quick.show(), "Opens Go to File."),
+    "window.settings": (lambda w: w._settings.show(), "Opens the settings and the keys."),
+    "window.go_to_definition": (
+        lambda w: w._go_to_definition(),
+        "Goes to the definition of the symbol at the caret.",
+    ),
+    "window.run_file": (
+        lambda w: w._run_file(),
+        "Runs the shown file with its language's run command.",
+    ),
+    "window.terminal": (lambda w: w._terminals.toggle(), "Shows or hides the Terminal panel."),
+    "window.new_terminal": (lambda w: w._terminals.new(), "Opens a new shell in the Terminal panel."),
+    "window.reset_layout": (lambda w: w._reset_layout(), "Folds every tool panel away on its side of the window."),
+    "window.trends": (lambda w: w._show_trends(), "Shows the charts of the kept builds, tests and snapshots."),
+    "window.run_target": (
+        lambda w: w._show_run_targets(),
+        "Builds an executable target of the build folder and runs it: picks one.",
+    ),
+    "window.run_test_at_cursor": (
+        lambda w: w._on_tests(TestsSide.run_at_caret),
+        "Runs the pytest test the caret is in.",
+    ),
+    "window.debug_test_at_cursor": (
+        lambda w: w._on_tests(TestsSide.debug_at_caret),
+        "Debugs the pytest test the caret is in.",
+    ),
+    "window.toggle_breakpoint": (
+        lambda w: w._toggle_breakpoint(),
+        "Toggles a breakpoint on the caret's line.",
+    ),
+    "window.edit_breakpoint": (
+        lambda w: w._debug.ask_breakpoint("condition"),
+        "Asks for the condition of the breakpoint on the caret's line (empty clears it); makes the breakpoint when there is none.",
+    ),
+    "window.edit_hit_count": (
+        lambda w: w._debug.ask_breakpoint("hit_condition"),
+        "Asks for the hit count of the breakpoint on the caret's line, such as >= 3 (empty clears it).",
+    ),
+    "window.add_logpoint": (
+        lambda w: w._debug.ask_breakpoint("log_message"),
+        "Asks for the message a log point on the caret's line prints, with {expression} replaced by its value (empty makes it a plain breakpoint).",
+    ),
+    "window.debug_file": (
+        lambda w: w._debug.debug_file(),
+        "Debugs the shown file with its language's debug adapter.",
+    ),
+    "window.debug_target": (
+        lambda w: w._debug.show_targets(),
+        "Builds an executable target of the build folder and debugs it: picks one.",
+    ),
+    "window.update_syntax": (
+        lambda w: w._update_syntax(),
+        "Downloads the newest KDE syntax definitions and colors with them.",
+    ),
+    "review.keep": (
+        lambda w: w._review.keep_at_caret(),
+        "Keeps the agent's change at the caret of the shown review tab, or the next one below.",
+    ),
+    "review.drop": (
+        lambda w: w._review.drop_at_caret(),
+        "Drops the agent's change at the caret of the shown review tab, or the next one below.",
+    ),
+    "review.next": (
+        lambda w: w._step_change(True),
+        "Moves the caret of the shown review tab to the next change.",
+    ),
+    "review.previous": (
+        lambda w: w._step_change(False),
+        "Moves the caret of the shown review tab to the previous change.",
+    ),
+    "review.keep_all": (
+        lambda w: w._review.keep_all(),
+        "Keeps every change of the reviewed agent session that does not conflict with the user's.",
+    ),
+}
+
+# Each answers: the method, the part of the window it belongs to, and whether the user is asked first.
+_ANSWERING = {
+    "window.context": (WindowTools.context, lambda w: w._tools, False),
+    "window.show_file": (WindowTools.show_file, lambda w: w._tools, False),
+    "window.output": (WindowTools.output, lambda w: w._tools, False),
+    "window.terminal_text": (WindowTools.terminal_text, lambda w: w._tools, True),
+    "trends.charts": (TrendsSide.names, lambda w: w._trends, False),
+    "trends.show": (TrendsSide.show_command, lambda w: w._trends, False),
+    "trends.plot": (TrendsSide.plot_command, lambda w: w._trends, False),
+    "project.new": (NewProjectSide.command, lambda w: w._new_project, True),
+}
+
+
+def register_window_commands(core: Core) -> None:
+    """Once for a core; again does nothing."""
+    if "window.stop" in {info.name for info in core.commands.list()}:
+        return
+    for name, (action, doc) in _POSTED.items():
+        core.commands.command(name, mutating=name in _MUTATING)(_posting(core, action, doc))
+    for name, (method, owner, mutating) in _ANSWERING.items():
+        core.commands.command(name, mutating=mutating)(_answering(core, method, owner))
+    core.commands.command("window.stop")(_stopping(core))
+    if core.symbol_graph is not None:
+        register_commands(core, lambda: core.window._symbols if core.window is not None else None)
+
+
+def _posting(core: Core, action, doc: str):
+    def run() -> str | None:
+        window = core.window
+        if window is None:
+            return NO_WINDOW
+        window._post(lambda: action(window))
+        return None
+
+    run.__doc__ = doc
+    return run
+
+
+def _answering(core: Core, method, owner):
+    def run(**arguments):
+        window = core.window
+        try:
+            return NO_WINDOW if window is None else method(owner(window), **arguments)
+        except NoWindow:  # it left meanwhile
+            return NO_WINDOW
+
+    signature = inspect.signature(method, eval_str=True)
+    run.__signature__ = signature.replace(parameters=list(signature.parameters.values())[1:])
+    run.__doc__ = method.__doc__
+    return run
+
+
+def _stopping(core: Core):
+    def stop() -> str:
+        """Stop the running program, the running tests, the debugged program and the build of a
+        target, whichever is there."""
+        return stop_running(core)
+
+    return stop
+
+
+def stop_running(core: Core, stops: tuple[str, ...] = ("run.stop", "tests.stop", "debug.stop")) -> str:
+    names = {info.name for info in core.commands.list()}
+    answers = [core.commands.run(name) for name in stops if name in names]
+    return "stopped" if "stopped" in answers else "Nothing is running"

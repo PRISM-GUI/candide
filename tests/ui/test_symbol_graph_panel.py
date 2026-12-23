@@ -365,7 +365,7 @@ def test_the_editor_menu_offers_the_graph():
 
 def test_the_commands_are_registered(project):
     env = make(project)
-    register_commands(env.core, env.panel)
+    register_commands(env.core, lambda: env.panel)
     names = {info.name for info in env.core.commands.list()}
     assert {
         "graph.show_symbol",
