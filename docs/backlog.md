@@ -2,13 +2,6 @@
 
 Ideas the user asked to keep, not yet designed. Each needs a short design before it is built.
 
-## Bugs
-
-- Building PHARE with CMake on a MacBook freezes Candide (user, 2026-12-23). Not reproduced yet. PHARE is a big, heavily
-  templated C++ project. To look at: what a flood of long compiler lines costs the Build panel and the problem
-  matcher; what a build writing thousands of files costs the file watcher; reading a big CMake model or
-  `compile_commands.json` on the window's thread; the build taking every core, so that the window gets none.
-
 ## Soon: KDE syntax highlighting
 
 Highlight with KDE's syntax definitions (the KSyntaxHighlighting XML files, MIT licensed, about 300
@@ -147,3 +140,20 @@ Keep the anchors checked against the code: that is what it liked. In order:
 4. Layout: a direction per subgraph, a way to keep boxes on one rank, edge labels always horizontal.
 5. Long labels: the file and line under a box take less room (its tooltip, say), and the check says which labels are
    too long.
+
+## FPGA and microcontrollers
+
+Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run experience and project templates.
+
+- FPGA: LiteX and Amaranth projects; the tools from YosysHQ's
+  [oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build); simulation; flashing a board; and so on.
+- Microcontrollers: Arduino, ESP32 and others.
+- First run: the plugin finds what is missing (toolchain, board support) and offers to install it, then a template
+  gives a project that builds and flashes at once.
+
+To design with the user first. Questions to start from (mine, not decided):
+- Which board and flow first, to have one path that works from New Project to a blinking LED?
+- What the parts share: a target board, build, flash, a serial monitor (PRISM's `io` module has serial ports), a
+  debugger. One "board" idea in the core, with plugins filling it in, or each plugin on its own?
+- Waveforms of a simulation: PRISM's plots, or an outside viewer?
+- What New Project's Copier templates lack for it, and how third parties would ship such a plugin.
