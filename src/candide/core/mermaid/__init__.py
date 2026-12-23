@@ -1,5 +1,5 @@
 """A reader for the Mermaid diagrams agents draw for Candide: flowcharts, class, state and entity
-diagrams, and mindmaps, each in a module of its own. Lines that only change the looks are ignored."""
+diagrams, mindmaps and sequence diagrams, each in a module of its own. Lines that only change the looks are ignored."""
 
 from __future__ import annotations
 
@@ -7,12 +7,12 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-from candide.core.mermaid import classes, entities, flowchart, mindmap, states
+from candide.core.mermaid import classes, entities, flowchart, mindmap, sequence, states
 from candide.core.mermaid.builder import DIRECTIONS, Builder
-from candide.core.mermaid.model import Arrow, Box, Group, Parsed, ParseError
+from candide.core.mermaid.model import Arrow, Box, Group, Parsed, ParseError, Step
 from candide.core.mermaid.text import is_identifier
 
-__all__ = ["Arrow", "Block", "Box", "Group", "ParseError", "Parsed", "block_index_at", "is_identifier", "mermaid_blocks", "parse"]
+__all__ = ["Arrow", "Block", "Box", "Group", "ParseError", "Parsed", "Step", "block_index_at", "is_identifier", "mermaid_blocks", "parse"]
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,8 @@ _TYPES = (
     _Type("state", states.HEADER, states.read, lookup=False),
     _Type("er", entities.HEADER, entities.read, lookup=False),
 )
-_ACCEPTED = "flowchart, graph, classDiagram, stateDiagram-v2, erDiagram, mindmap"
+_BY_LINES = (("mindmap", mindmap), ("sequence", sequence))  # those that read all their lines themselves
+_ACCEPTED = "flowchart, graph, classDiagram, sequenceDiagram, stateDiagram-v2, erDiagram, mindmap"
 _FRONT_MATTER = "---"
 _LONGEST_LABEL = 12  # lines a quoted label may run over
 
@@ -49,10 +50,11 @@ def parse(text: str, first_line: int = 1) -> Parsed:
         return b.result()
     (line, raw), rest = lines[0], lines[1:]
     header = raw.strip().rstrip(";").rstrip()
-    if mindmap.HEADER.match(header):
-        b = Builder(kind="mindmap", direction="left_to_right", lookup=False)
-        mindmap.read(b, rest)
-        return b.result()
+    for kind, module in _BY_LINES:
+        if module.HEADER.match(header):
+            b = Builder(kind=kind, direction="left_to_right", lookup=False)
+            module.read(b, rest)
+            return b.result()
     for type in _TYPES:
         if m := type.header.match(header):
             b = Builder(kind=type.kind, direction=type.direction, lookup=type.lookup)

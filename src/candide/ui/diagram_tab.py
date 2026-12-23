@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from candide.core.diagram_check import ArrowCheck, Resolution
 from candide.core.location import Location
-from candide.core.mermaid import Arrow, Box, Group
+from candide.core.mermaid import Arrow, Box, Group, Step
 from candide.plugins.diagrams import AGENT_DIAGRAM, ArrowKey, Shown
 from candide.ui.symbol_graph_panel import FAMILY_OF_KIND, register_family_colors, where
 
@@ -73,6 +73,8 @@ class DiagramPlan:
     groups: tuple[Group, ...]
     cards: tuple[DiagramCard, ...]
     links: tuple[DiagramLink, ...]
+    sequence: bool = False
+    steps: tuple[Step, ...] = ()  # of a sequence: its messages are the links, in order
 
 
 CARD_EMPHASIS = {"broken": "flagged", "unknown": "muted", "": "muted"}
@@ -136,7 +138,7 @@ def _diagram_link(arrow: Arrow, checked: ArrowCheck | None) -> DiagramLink:
         label,
         arrow.style,
         arrow.head,
-        LINK_EMPHASIS.get(status, "normal"),
+        "normal" if arrow.kind == "link" else LINK_EMPHASIS.get(status, "normal"),  # a link claims no use to doubt
     )
 
 
@@ -149,6 +151,8 @@ def diagram_plan(
         parsed.groups,
         tuple(_diagram_card(b, boxes.get(b.id)) for b in parsed.boxes),
         tuple(_diagram_link(a, arrows.get((a.source, a.target, a.n))) for a in parsed.arrows),
+        parsed.kind == "sequence",
+        parsed.steps,
     )
 
 
@@ -180,11 +184,12 @@ def _not_checked(boxes: int, arrows: int) -> str:
 def paint(diagram, plan: DiagramPlan) -> tuple[dict[str, int], list[int]]:
     """Fills the empty `diagram` with the plan and lays it out: the card of each box, the links in order."""
     diagram.set_direction(plan.direction)
+    diagram.set_sequence(plan.sequence)
     groups: dict[str, int] = {}
     for group in plan.groups:  # the parser lists a subgraph before the ones inside it
         groups[group.id] = diagram.add_group(group.title, groups.get(group.parent, 0))
     cards = {card.box_id: _add_card(diagram, card, groups) for card in plan.cards}
-    links = [_add_link(diagram, link, cards) for link in plan.links]
+    links = _add_steps(diagram, plan, cards) if plan.sequence else [_add_link(diagram, link, cards) for link in plan.links]
     diagram.tidy(pinned={})
     return cards, links
 
@@ -199,6 +204,24 @@ def _add_card(diagram, card: DiagramCard, groups: dict[str, int]) -> int:
         group=groups.get(card.group, 0),
         emphasis=card.emphasis,
     )
+
+
+def _add_steps(diagram, plan: DiagramPlan, cards: dict[str, int]) -> list[int]:
+    """A sequence's rows from the top down; its links are the messages, in order."""
+    messages = iter(plan.links)
+    links = []
+    for step in plan.steps:
+        if step.kind == "message":
+            links.append(_add_link(diagram, next(messages), cards))
+        elif step.kind == "note":
+            diagram.note(step.text, cards[step.source], cards[step.target], side=step.side)
+        elif step.kind == "frame":
+            diagram.open_frame(step.text)
+        elif step.kind == "section":
+            diagram.section(step.text)
+        else:
+            diagram.close_frame()
+    return links
 
 
 def _add_link(diagram, link: DiagramLink, cards: dict[str, int]) -> int:

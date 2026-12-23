@@ -279,10 +279,10 @@ class DiagramsPlugin:
         a box's `click ID "path#symbol"` (workspace-relative path) must name an existing symbol, and an
         arrow must be a real use. `name` titles the tab: showing again under the same name redraws that
         tab (iterate on one diagram), another name opens another tab. Mermaid's `flowchart`/`graph`, `classDiagram`,
-        `stateDiagram-v2`, `erDiagram` and `mindmap` are read, not `sequenceDiagram` nor the charts;
+        `sequenceDiagram`, `stateDiagram-v2`, `erDiagram` and `mindmap` are read, not the charts;
         colours and styles are ignored, and every node shape is a card. In a label, `<br/>` goes between a
         short title and the lines under it; put a decision's Yes and No on its arrows. `-.->` is not
-        checked, nor are states, entities and mindmaps. Boxes without a click are looked up by name when
+        checked, nor are sequences, states, entities and mindmaps. Boxes without a click are looked up by name when
         they are a class or a plain identifier; other labels are not checked. Returns at once, without waiting:
         {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows}.
         On an error nothing is shown. Read the checks with diagram.check, and look at the drawing with

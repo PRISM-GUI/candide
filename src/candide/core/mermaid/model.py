@@ -36,6 +36,17 @@ class Group:
 
 
 @dataclass(frozen=True)
+class Step:
+    """A row of a sequence diagram, from the top down; the messages are its arrows, in order."""
+
+    kind: str  # "message" | "note" | "frame" | "section" | "end" (of a frame)
+    text: str = ""  # a note's, its lines split by "\n", or a title
+    source: str = ""  # a note lies over source to target, or beside source
+    target: str = ""
+    side: str = "over"  # "over" | "left" | "right"
+
+
+@dataclass(frozen=True)
 class ParseError:
     line: int
     message: str
@@ -43,9 +54,10 @@ class ParseError:
 
 @dataclass(frozen=True)
 class Parsed:
-    kind: str  # "flowchart" | "class" | "state" | "er" | "mindmap"
+    kind: str  # "flowchart" | "class" | "state" | "er" | "mindmap" | "sequence"
     direction: str  # "left_to_right" | "top_to_bottom"
     boxes: tuple[Box, ...]
     arrows: tuple[Arrow, ...]
     groups: tuple[Group, ...]
     errors: tuple[ParseError, ...]
+    steps: tuple[Step, ...] = ()  # of a sequence diagram

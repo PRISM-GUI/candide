@@ -157,7 +157,7 @@ def test_a_mindmap_follows_the_indent():
     [
         ("stateDiagram-v2\nA --> B\nwhat is this\n", 3), ("stateDiagram-v2\nstate S {\nA --> B\n", 2),
         ("erDiagram\nA {\nint x\n", 2), ("flowchart LR\nA --> B\nA --> \n", 3), ("classDiagram\nclass A {\n+x\n", 2),
-        ("sequenceDiagram\nA->>B: hi\n", 1), ("---\ntitle: x\n", 1),
+        ("gantt\ntitle A\n", 1), ("---\ntitle: x\n", 1),
     ],
 )
 def test_what_cannot_be_read_is_said_on_its_line(text, line):

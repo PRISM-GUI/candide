@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass, field, replace
 
-from candide.core.mermaid.model import Arrow, Box, Group, Parsed, ParseError
+from candide.core.mermaid.model import Arrow, Box, Group, Parsed, ParseError, Step
 
 # Mermaid's RL and BT only mirror the layout; we draw them as the nearest direction we have.
 DIRECTIONS = {
@@ -29,6 +29,7 @@ class Builder:
     arrows: list[Arrow] = field(default_factory=list)
     groups: list[Group] = field(default_factory=list)
     errors: list[ParseError] = field(default_factory=list)
+    steps: list[Step] = field(default_factory=list)
     open_groups: list[Group] = field(default_factory=list)
     open_block: tuple[str, int] | None = None  # the box whose `{ ... }` lines are being read, its line
 
@@ -73,7 +74,9 @@ class Builder:
             Box(**{k: (tuple(v) if k == "members" else v) for k, v in b.items() if k != "shaped"})
             for b in self.boxes.values()
         )
-        return Parsed(self.kind, self.direction, boxes, tuple(self.arrows), tuple(self.groups), tuple(self.errors))
+        return Parsed(
+            self.kind, self.direction, boxes, tuple(self.arrows), tuple(self.groups), tuple(self.errors), tuple(self.steps)
+        )
 
     # simplify: an arrow of a whole group runs from its last box, or to its first one. Upgrade path:
     # links between groups in PRISM's Diagram.

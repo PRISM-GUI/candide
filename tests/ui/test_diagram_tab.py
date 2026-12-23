@@ -135,6 +135,13 @@ def test_an_unchecked_or_unanswered_arrow_is_not_drawn_like_a_confirmed_one():
     assert plan_of(FLOW).links[0].emphasis == "muted"
 
 
+def test_an_arrow_that_claims_no_use_in_the_code_is_never_drawn_as_doubtful():
+    unchecked = ArrowCheck("unchecked", "a transition or a relation is not a use in the code")
+    source = "stateDiagram-v2\nA --> B\n"
+    assert plan_of(source).links[0].emphasis == "normal"
+    assert plan_of(source, arrows={("A", "B", 0): unchecked}).links[0].emphasis == "normal"
+
+
 def test_an_ambiguous_boxs_tooltip_lists_the_other_candidates():
     boxes = {"A": Resolution("ambiguous", at("a.py", 2), kind="function", others=(at("b.py", 6), at("c.py", 0)))}
     card = card_of(plan_of("flowchart LR\nA[x]\nclick A \"#f\"\n", boxes), "A")
@@ -297,6 +304,24 @@ def test_draw_paints_groups_cards_and_links():
     assert names.index("set_direction") < names.index("tidy")
     assert ("set_direction", ("left_to_right",), {}) in recorder.calls
     assert names.count("fit") == 1
+
+
+def test_draw_paints_a_sequence_row_after_row():
+    env = Env("sequenceDiagram\nA->>B: ask\nalt found\nNote over A,B: both\nB-->>A: yes\nelse\nB->>B: look\nend\n")
+    env.tab.draw()
+    calls = env.recorder.calls
+    a, b = 1, 2  # the cards' ids
+    rows = [c for c in calls if c[0] in ("connect", "note", "open_frame", "section", "close_frame")]
+    assert rows == [
+        ("connect", a, b, "ask", "solid", "arrow", "normal"),
+        ("open_frame", ("alt found",), {}),
+        ("note", ("both", a, b), {"side": "over"}),
+        ("connect", b, a, "yes", "dashed", "arrow", "normal"),
+        ("section", ("else",), {}),
+        ("connect", b, b, "look", "solid", "arrow", "normal"),
+        ("close_frame", (), {}),
+    ]
+    assert ("set_sequence", (True,), {}) in calls and len(env.tab.link_ids()) == 3
 
 
 def test_clicks_select_in_this_diagram_by_mermaid_id():
