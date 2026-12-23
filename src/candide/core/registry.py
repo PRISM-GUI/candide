@@ -1,0 +1,135 @@
+"""Who has which folder open: one Candide per folder. A lock says it, which the system frees when the
+process ends, however it ends; beside it, a small file says who, and how to reach a background one."""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import os
+import pathlib
+import time
+from dataclasses import dataclass, field
+
+from candide.core.files import read_json, write_atomic
+from candide.core.trust import user_state
+
+_MAX_BYTES = 16 * 1024
+_PATIENCE = 0.5  # seconds: `entries` holds a lock for an instant, and a new holder writes its file just after
+
+
+@dataclass(frozen=True)
+class Entry:
+    folder: pathlib.Path
+    pid: int
+    address: str = ""  # of a background Candide's door
+    key: str = field(default="", repr=False)
+
+    @property
+    def background(self) -> bool:
+        return bool(self.address)
+
+
+class Taken(RuntimeError):
+    """Another Candide has the folder: `entry` says which, None when that cannot be read."""
+
+    def __init__(self, folder: pathlib.Path, entry: Entry | None):
+        super().__init__(f"{folder} is open in another Candide")
+        self.entry = entry
+
+
+class Claim:
+    """The folder is this process's until `release`, or its end."""
+
+    def __init__(self, folder: pathlib.Path, lock: int, file: pathlib.Path):
+        self._lock, self._file = lock, file
+        self._entry = Entry(folder, os.getpid())
+        self._write()
+
+    def announce(self, address: str, key: str) -> None:
+        self._entry = dataclasses.replace(self._entry, address=address, key=key)
+        self._write()
+
+    def release(self) -> None:
+        self._file.unlink(missing_ok=True)
+        os.close(self._lock)
+
+    def _write(self) -> None:
+        write_atomic(self._file, json.dumps(dataclasses.asdict(self._entry), default=str))
+
+
+def claim(folder: pathlib.Path) -> Claim:
+    """Raises Taken when another Candide has it."""
+    folder = pathlib.Path(folder).resolve()
+    lock_file, file = _files(folder)
+    lock = _open_lock(lock_file)
+    give_up = time.monotonic() + _PATIENCE
+    while not _lock(lock):
+        if time.monotonic() > give_up:
+            os.close(lock)
+            raise Taken(folder, _read(file))
+        time.sleep(0.02)
+    return Claim(folder, lock, file)
+
+
+def entries() -> list[Entry]:
+    """The folders open now; what a process that died left is removed."""
+    found = [_alive(file) for file in sorted(_folder().glob("*.json"))]
+    return [entry for entry in found if entry is not None]
+
+
+def _alive(file: pathlib.Path) -> Entry | None:
+    lock = _open_lock(file.with_suffix(".lock"))
+    try:
+        if not _lock(lock, shared=True):
+            return _read(file)
+        file.unlink(missing_ok=True)
+        return None
+    finally:
+        os.close(lock)
+
+
+def _read(file: pathlib.Path) -> Entry | None:
+    stored = read_json(file, _MAX_BYTES)
+    try:
+        return Entry(pathlib.Path(stored["folder"]), int(stored["pid"]), str(stored["address"]), str(stored["key"]))
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
+def _folder() -> pathlib.Path:
+    folder = user_state() / "projects"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        folder.chmod(0o700)
+    return folder
+
+
+def _files(folder: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    """The lock file stays when all is over: removing it while another process opens it would give two locks."""
+    name = hashlib.sha256(os.path.normcase(str(folder)).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return _folder() / f"{name}.lock", _folder() / f"{name}.json"
+
+
+def _open_lock(file: pathlib.Path) -> int:
+    return os.open(file, os.O_RDWR | os.O_CREAT, 0o600)  # not inherited: an agent does not keep the folder
+
+
+if os.name == "nt":
+    import msvcrt
+
+    def _lock(descriptor: int, shared: bool = False) -> bool:
+        try:
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            return False
+else:
+    import fcntl
+
+    def _lock(descriptor: int, shared: bool = False) -> bool:
+        try:
+            fcntl.flock(descriptor, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False

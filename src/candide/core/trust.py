@@ -23,6 +23,17 @@ def user_settings() -> pathlib.Path:
     return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "candide"
 
 
+def user_state() -> pathlib.Path:
+    """What says how things are now, which nobody backs up or copies to another machine."""
+    if folder := os.environ.get("CANDIDE_CONFIG_DIR"):
+        return pathlib.Path(folder) / "state"
+    if sys.platform == "darwin":
+        return user_settings()
+    if os.name == "nt":
+        return pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / "candide"
+    return pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state") / "candide"
+
+
 class Trust:
     def __init__(self, file: pathlib.Path | None = None):
         self.file = file or user_settings() / "trusted.json"

@@ -5,6 +5,7 @@ import argparse
 import logging
 import os
 import pathlib
+import sys
 
 import prism
 
@@ -12,6 +13,7 @@ from candide import __version__
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.recent import RecentFolders
+from candide.core.registry import Taken, claim
 from candide.ui.new_project import candide_command
 from candide.ui.start_window import start_window
 
@@ -35,6 +37,22 @@ def main(argv=None):
     target = args.path.resolve()
     workspace = target if target.is_dir() else target.parent
     initial = None if target.is_dir() else target
+    try:
+        held = claim(workspace)
+    except Taken:
+        said = f"{workspace.name} is open in another Candide window"
+        print(said, file=sys.stderr, flush=True)
+        return _start(said)
+    try:
+        reopen = _open(workspace, initial)
+    finally:
+        held.release()
+    if reopen:
+        _replace_process(target)
+
+
+def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:
+    """The folder's window, until it closes. True when it asks to be opened again."""
     _remember(workspace)
     core = open_workspace(workspace)
     window = build_window(core, initial)
@@ -54,13 +72,15 @@ def main(argv=None):
             if not failed:
                 raise
             _LOGGER.exception("window close failed after the run error")
-    if window.reopening:
-        _replace_process(target)
+    return window.reopening
 
 
-def _start() -> None:
-    """The start window; the folder chosen there replaces this process, as a launcher expects one."""
+def _start(said: str = "") -> None:
+    """The start window, saying `said`; the folder chosen there replaces this process, as a launcher
+    expects one."""
     start = start_window(RecentFolders())
+    if said:
+        start.message.value = said
     try:
         prism.run(start, title="Candide")
     finally:

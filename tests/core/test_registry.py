@@ -1,0 +1,112 @@
+import os
+import pathlib
+import signal
+import stat
+import subprocess
+import sys
+
+import pytest
+
+from candide.core import registry
+from candide.core.registry import Taken, claim, entries
+
+_CLAIMS = """
+import sys, time
+from candide.core.registry import Taken, claim
+try:
+    held = claim(sys.argv[1])
+except Taken:
+    print("taken", flush=True)
+else:
+    print("claimed", flush=True)
+    sys.stdin.read()
+"""
+
+
+def _claimer(folder):
+    return subprocess.Popen(
+        [sys.executable, "-c", _CLAIMS, str(folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    )
+
+
+def test_a_folder_is_claimed_once(tmp_path):
+    held = claim(tmp_path)
+    with pytest.raises(Taken) as taken:
+        claim(tmp_path)
+    assert taken.value.entry.pid == os.getpid() and taken.value.entry.folder == tmp_path.resolve()
+    assert [entry.folder for entry in entries()] == [tmp_path.resolve()]
+    held.release()
+
+
+def test_a_released_folder_can_be_claimed(tmp_path):
+    claim(tmp_path).release()
+    assert entries() == []
+    claim(tmp_path).release()
+
+
+def test_what_was_announced_is_read(tmp_path):
+    held = claim(tmp_path)
+    assert not entries()[0].background
+    held.announce("/run/door", "secret")
+    (entry,) = entries()
+    assert entry.background and (entry.address, entry.key) == ("/run/door", "secret")
+    assert "secret" not in repr(entry)
+    held.release()
+
+
+def test_a_killed_process_leaves_nothing(tmp_path):
+    other = _claimer(tmp_path)
+    assert other.stdout.readline() == "claimed\n"
+    assert [entry.pid for entry in entries()] == [other.pid]
+    other.send_signal(signal.SIGKILL if os.name != "nt" else signal.SIGTERM)
+    other.communicate()
+    assert entries() == []
+    claim(tmp_path).release()
+
+
+def test_two_at_once_one_wins(tmp_path):
+    others = [_claimer(tmp_path) for _ in range(8)]
+    said = [other.stdout.readline().strip() for other in others]
+    for other in others:
+        other.communicate()
+    assert sorted(said) == ["claimed"] + ["taken"] * 7
+
+
+def test_looking_does_not_get_in_the_way_of_claiming(tmp_path, monkeypatch):
+    claim(tmp_path).release()
+    looking = registry._open_lock(registry._files(tmp_path.resolve())[0])
+    assert registry._lock(looking, shared=True)
+    import threading
+
+    threading.Timer(0.1, os.close, [looking]).start()
+    claim(tmp_path).release()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_the_files_are_the_users_only(tmp_path):
+    held = claim(tmp_path)
+    held.announce("a", "k")
+    folder = registry._folder()
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    assert {stat.S_IMODE(file.stat().st_mode) for file in folder.iterdir()} == {0o600}
+    held.release()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs symlinks")
+def test_a_symlink_is_the_same_folder(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    held = claim(tmp_path / "real")
+    with pytest.raises(Taken):
+        claim(tmp_path / "link")
+    held.release()
+
+
+def test_an_unreadable_entry_is_no_reason_to_fail(tmp_path):
+    held = claim(tmp_path)
+    next(registry._folder().glob("*.json")).write_text("{")
+    assert entries() == []
+    with pytest.raises(Taken) as taken:
+        claim(pathlib.Path(tmp_path))
+    assert taken.value.entry is None
+    held.release()
