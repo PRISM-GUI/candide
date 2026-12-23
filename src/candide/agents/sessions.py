@@ -14,6 +14,7 @@ from candide.agents.events import (
     Answered,
     ApprovalAsk,
     Notice,
+    PermissionAsk,
     PromptImage,
     Prompted,
     SessionEnded,
@@ -129,10 +130,18 @@ class Sessions:
             self._on_event = None
             self._read_file = None
 
-    def observe(self, callback: Callable[[int, object], None]) -> None:
-        """`callback(session_id, event)` too, from any thread, whoever `connect` gave the events to."""
+    def observe(self, callback: Callable[[int, object], None]) -> Callable[[], None]:
+        """`callback(session_id, event)` too, from any thread, whoever `connect` gave the events to.
+        The answer ends it."""
         with self._lock:
             self._observers.append(callback)
+
+        def unsubscribe() -> None:
+            with self._lock:
+                if callback in self._observers:
+                    self._observers.remove(callback)
+
+        return unsubscribe
 
     def agents(self) -> list[str]:
         return [spec.name for spec in self._agents]
@@ -251,6 +260,11 @@ class Sessions:
             running = self._running.get(id)
         asked = running.session.questions if running is not None and running.session is not None else []
         return [*commands, *asked]
+
+    def open_questions(self) -> list[tuple[int, PermissionAsk | ApprovalAsk]]:
+        """What each session waits for the user to answer, with the session's id."""
+        with self._telling:
+            return [(running.id, each) for running in self.running() for each in running.talk.open_questions()]
 
     def default_place(self) -> str:
         with self._lock:

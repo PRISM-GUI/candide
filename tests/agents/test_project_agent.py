@@ -1,0 +1,101 @@
+"""The one agent of a project that a manager talks to."""
+
+import dataclasses
+
+import pytest
+from agents.test_sessions import wait_for, window  # noqa: F401  (a fixture)
+
+from candide.agents.conversation import Conversation, Waiting
+from candide.agents.events import (
+    Answered, ApprovalAsk, PermissionAsk, SessionEnded, TurnEnded, UserMessage, approval_key, permission_key,
+)
+from candide.agents.history import History
+from candide.agents.project_agent import ProjectAgent
+
+pytestmark = pytest.mark.timeout(30)
+_ALLOW = (("yes", "Allow", "allow_once"),)
+
+
+@pytest.fixture
+def make(window, tmp_path):  # noqa: F811
+    def one(conversation="", ask=None):
+        history = History(tmp_path / "agents.json")
+        if conversation:
+            history.prompted("fake", conversation, "folder", "", "first question")
+        rig = window["make"](history=history, ask=ask)
+        return rig, ProjectAgent(rig.sessions)
+
+    return one
+
+
+def test_it_starts_once(make):
+    rig, agent = make()
+    assert agent.id is None and agent.state() == {"agent": "", "busy": False, "waiting": 0, "auto": False, "ended": True}
+    id = agent.start("fake")
+    assert agent.start("fake") == id and len(rig.sessions.running()) == 1
+    assert agent.state() == {"agent": "Fake", "busy": False, "waiting": 0, "auto": False, "ended": False}
+    assert agent.send("hello")
+    rig.wait_event(id, TurnEnded)
+
+
+def test_it_takes_up_the_last_conversation(make):
+    rig, agent = make("conv-7")
+    id = agent.start("fake")
+    assert rig.sessions.get(id).conversation == "conv-7"
+    assert any(isinstance(event, UserMessage) for _id, event in rig.events)
+
+
+def test_one_that_cannot_continue_begins_anew(make):
+    rig, agent = make("lost")
+    id = agent.start("fake")
+    assert not rig.sessions.get(id).ended and rig.sessions.get(id).conversation == ""
+    assert [running.id for running in rig.sessions.running()] == [id]
+    assert agent.send("hello")
+    rig.wait_event(id, TurnEnded)
+
+
+def test_a_new_one_starts_after_the_first_ended(make):
+    rig, agent = make()
+    first = agent.start("fake")
+    rig.sessions.stop(first)
+    assert agent.state()["ended"]
+    with pytest.raises(RuntimeError, match="no agent"):
+        agent.send("hello")
+    assert agent.start("fake") != first
+
+
+def test_with_no_agent_there_is_nothing_to_send_to(make):
+    _rig, agent = make()
+    with pytest.raises(RuntimeError, match="no agent"):
+        agent.send("hello")
+    agent.stop_turn()
+
+
+def _open(*events):
+    talk = Conversation()
+    for event in events:
+        talk.add(event)
+    return talk.open_questions()
+
+
+def test_open_questions_are_those_not_answered():
+    ask, approval = PermissionAsk(1, "Edit", _ALLOW, False), ApprovalAsk(1, "build", {})
+    chosen = dataclasses.replace(ask, auto=True, chosen="yes")
+    assert _open(ask, approval) == [ask, approval]
+    assert _open(ask, approval, Answered(permission_key(1), "chose Allow")) == [approval]
+    assert _open(ask, approval, Answered(approval_key(1), "allowed")) == [ask]
+    assert _open(chosen) == [] and _open(ask, chosen) == []
+    assert _open(ask, TurnEnded("cancelled")) == []
+    assert _open(ask, approval, SessionEnded("gone")) == []
+
+
+def test_the_questions_of_every_session_are_told(make):
+    rig, agent = make()
+    ids = [agent.start("fake"), rig.sessions.open("fake", "worktree", False)]
+    for id in ids:
+        rig.sessions.submit(id, Waiting("edit"))
+    wait_for(lambda: len(rig.sessions.open_questions()) == 2)
+    questions = dict(rig.sessions.open_questions())
+    assert sorted(questions) == sorted(ids) and all(isinstance(each, PermissionAsk) for each in questions.values())
+    rig.sessions.answer(ids[0], questions[ids[0]].id, questions[ids[0]].options[0][0], "chose")
+    assert [id for id, _question in rig.sessions.open_questions()] == [ids[1]]
