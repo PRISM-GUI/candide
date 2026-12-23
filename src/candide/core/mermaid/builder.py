@@ -48,6 +48,7 @@ class Builder:
                 is_class=self.kind == "class", lookup=self.lookup, shaped=False,
             ),
         )
+        box["group"] = box["group"] or self.group  # named before its group: Mermaid moves it there
         if label is not None and not box["shaped"]:
             box["label"], box["shaped"] = label or id, True
             box["lookup"] = self.lookup and lookup

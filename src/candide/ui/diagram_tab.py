@@ -128,7 +128,13 @@ def _diagram_card(box: Box, found: Resolution | None) -> DiagramCard:
     )
 
 
-def _diagram_link(arrow: Arrow, checked: ArrowCheck | None) -> DiagramLink:
+def _claims_a_use(arrow: Arrow, boxes: dict[str, Resolution]) -> bool:
+    """Whether the arrow says something of the code that may be wrong: not so between a flowchart's steps."""
+    ends = (boxes.get(id) for id in (arrow.source, arrow.target))
+    return arrow.kind != "link" and not any(end is not None and end.status == "unanchored" for end in ends)
+
+
+def _diagram_link(arrow: Arrow, checked: ArrowCheck | None, boxes: dict[str, Resolution]) -> DiagramLink:
     status = checked.status if checked is not None else ""
     label = f"{arrow.label} ?".strip() if status == "unconfirmed" else arrow.label
     ends = (arrow.target, arrow.source) if arrow.kind in DIAMOND_AT_SOURCE else (arrow.source, arrow.target)
@@ -138,7 +144,7 @@ def _diagram_link(arrow: Arrow, checked: ArrowCheck | None) -> DiagramLink:
         label,
         arrow.style,
         arrow.head,
-        "normal" if arrow.kind == "link" else LINK_EMPHASIS.get(status, "normal"),  # a link claims no use to doubt
+        LINK_EMPHASIS.get(status, "normal") if _claims_a_use(arrow, boxes) else "normal",
     )
 
 
@@ -150,7 +156,7 @@ def diagram_plan(
         parsed.direction,
         parsed.groups,
         tuple(_diagram_card(b, boxes.get(b.id)) for b in parsed.boxes),
-        tuple(_diagram_link(a, arrows.get((a.source, a.target, a.n))) for a in parsed.arrows),
+        tuple(_diagram_link(a, arrows.get((a.source, a.target, a.n)), boxes) for a in parsed.arrows),
         parsed.kind == "sequence",
         parsed.steps,
     )

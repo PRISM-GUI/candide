@@ -142,6 +142,14 @@ def test_an_arrow_that_claims_no_use_in_the_code_is_never_drawn_as_doubtful():
     assert plan_of(source, arrows={("A", "B", 0): unchecked}).links[0].emphasis == "normal"
 
 
+def test_an_arrow_between_steps_that_name_no_code_is_drawn_plainly():
+    unchecked = {("A", "B", 0): ArrowCheck("unchecked", "the source box is unanchored")}
+    steps = {"A": Resolution("unanchored"), "B": Resolution("unanchored")}
+    assert plan_of("flowchart TD\nA[Read a line] --> B[Parse it]\n", steps, unchecked).links[0].emphasis == "normal"
+    broken = {"A": Resolution("broken"), "B": found()}
+    assert plan_of("flowchart TD\nA --> B\n", broken, unchecked).links[0].emphasis == "muted"
+
+
 def test_an_ambiguous_boxs_tooltip_lists_the_other_candidates():
     boxes = {"A": Resolution("ambiguous", at("a.py", 2), kind="function", others=(at("b.py", 6), at("c.py", 0)))}
     card = card_of(plan_of("flowchart LR\nA[x]\nclick A \"#f\"\n", boxes), "A")

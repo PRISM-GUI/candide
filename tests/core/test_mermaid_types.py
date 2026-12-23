@@ -78,6 +78,11 @@ def test_an_arrow_to_a_group_goes_to_a_box_in_it():
     assert "S" not in labels(parsed) and [(g.id, g.title) for g in parsed.groups] == [("S", "Steps")]
 
 
+def test_a_box_named_before_its_group_is_in_it_and_stays_in_its_first_one():
+    parsed = read("flowchart TD\nA --> B\nB --> C\nsubgraph one\nB\nend\nsubgraph two\nC --> B\nend\n")
+    assert {b.id: b.group for b in parsed.boxes} == {"A": None, "B": "one", "C": "two"}
+
+
 def test_a_group_with_only_a_title():
     (group,) = read("flowchart LR\nsubgraph Two words\nA\nend\n").groups
     assert group.title == "Two words"
