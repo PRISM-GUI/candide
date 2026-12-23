@@ -53,6 +53,22 @@ Left:
 - Multi-config generators (Ninja Multi-Config, Visual Studio): the first configuration is used.
 - Build and test presets; FetchContent dependencies, as the Wraps tab does for Meson.
 
+## Python environments, with uv
+
+Asked by the user, 2026-12-24. Today Candide uses a virtual environment only if one is already in the project's folder
+(`Workspace`, by its `pyvenv.cfg`). Without one it silently runs on its own Python, so imports, tests and the debugger are wrong.
+
+- A Python project (`pyproject.toml`, `uv.lock`, `requirements.txt`) with no environment: offer to create it, once, without blocking.
+  With uv: `uv sync` when uv manages the project, else `uv venv` and an install of the project, editable, with its extras
+  or groups to choose from. Without uv: `python -m venv` and pip, or offer to get uv (a bundled Candide has its own).
+- The output streams in the Output panel. The language server, tests, runs, debugger and terminals then use the new environment without a restart.
+- The status bar shows the environment and its Python version; a click picks another one, or another Python version (`uv python list`).
+- A panel or menu for packages: list, outdated, add, remove (`uv add`, `uv remove`), `uv lock`, and a sign when the lock file or the
+  environment is behind `pyproject.toml`.
+- Scripts with inline dependencies (PEP 723) run through `uv run`.
+- Commands for agents, so that they use the project's environment rather than make their own.
+- Installing runs the project's build code: only in a trusted folder, and never without being asked.
+
 ## Facts over time
 
 Done 2026-12-22: each Meson build and test run is kept with its date and commit
