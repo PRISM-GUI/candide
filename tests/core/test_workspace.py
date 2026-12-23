@@ -349,3 +349,25 @@ def test_a_folder_that_becomes_a_build_folder_is_told(tmp_path: pathlib.Path):
     assert keeps(None, str(tmp_path / "build" / "CMakeCache.txt"))
     assert not keeps(None, str(tmp_path / "build" / "a.o"))
     assert not keeps(None, str(tmp_path / "build" / "deep" / "CMakeCache.txt"))
+
+
+def test_a_file_made_while_the_watching_starts_is_seen(tmp_path, monkeypatch):
+    import watchfiles
+
+    real = watchfiles.watch
+
+    def late(root, **how):
+        (tmp_path / "late.py").write_text("x\n")
+        yield from real(root, **how)
+
+    monkeypatch.setattr(watchfiles, "watch", late)
+    workspace = Workspace(tmp_path)
+    changed = threading.Event()
+    workspace.observe(lambda paths: changed.set() if "late.py" in paths else None)
+    workspace._files = []  # listed before the file was made
+    workspace.watch()
+    try:
+        assert changed.wait(5)
+        assert workspace.files() == ["late.py"]
+    finally:
+        workspace.stop()

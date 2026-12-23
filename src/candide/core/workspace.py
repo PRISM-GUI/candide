@@ -192,17 +192,28 @@ class Workspace:
 
         return unsubscribe
 
+    def _changed_before_watching(self) -> set[str]:
+        """Files that came or went between the first list and the moment the watching began."""
+        listed = self._files
+        return set() if listed is None else set(listed) ^ set(_tree(self.root))
+
     def _watch(self) -> None:
         changes = watchfiles.watch(
             self.root,
             watch_filter=_Kept(self.root),
             stop_event=self._stop,
+            rust_timeout=1000,
+            yield_on_timeout=True,
         )
+        missed = self._changed_before_watching
         for batch in changes:
             paths = {
                 pathlib.Path(path).relative_to(self.root).as_posix()
                 for _, path in batch
-            }
+            } | missed()
+            missed = set
+            if not paths:
+                continue
             self._files = _tree(self.root)  # here: those told, the window first, must not walk the project
             for callback in list(self._observers):
                 try:

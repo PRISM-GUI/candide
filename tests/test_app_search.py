@@ -10,7 +10,9 @@ from candide.ui.search_view import HitsTree, summary
 
 
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, request):
+    for name, text in getattr(request, "param", {}).items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "src").mkdir()
     (tmp_path / "src/b.py").write_text("y = 2\nreturn needle\nneedles = needle\n", encoding="utf-8")
@@ -71,8 +73,8 @@ def test_the_selected_text_is_searched_for(window):
         app.wait_until(lambda: window.se_query.value == "x = 1" and window.se_summary.value == "1 in 1 file", 5)
 
 
+@pytest.mark.parametrize("window", [{"c.py": "needle needle\nneedle\n"}], indirect=True)
 def test_replacing_edits_the_open_file_and_writes_the_others(window, tmp_path):
-    (tmp_path / "c.py").write_text("needle needle\nneedle\n", encoding="utf-8")
     with prism.headless(window, timeout=10) as app:
         window.open_file("src/b.py")
         app.wait_until(lambda: window.current_path == "src/b.py", 5)
