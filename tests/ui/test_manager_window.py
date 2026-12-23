@@ -291,6 +291,23 @@ def test_a_refusal_is_among_the_answers(rig):
     assert "\n" not in app.window.ask_text.value and len(app.window.ask_text.value) < 400
 
 
+@pytest.mark.parametrize("title", ["echo " + "x" * 500 + "; rm -rf ~", "echo hi\nrm -rf ~", "echo hi" + " " * 80 + "rm -rf ~"])
+def test_nothing_of_a_question_is_hidden(rig, title):
+    """What the user allows is what they could read."""
+    app = rig("prism")
+    app.links["prism"].seen(how="asks you", questions=(_question(title=title),))
+    assert app.window.ask_whole_has.value and app.window.ask_whole.text == title
+    app.links["prism"].seen(questions=(_question(2, title="ls"),))
+    assert not app.window.ask_whole_has.value and app.window.ask_text.value == "prism asks: ls"
+
+
+def test_the_whole_arguments_of_a_command_show(rig):
+    app = rig("prism")
+    asked = {"session": 1, "kind": "approval", "id": 3, "command": "run", "arguments": {"script": "a\n" * 200 + "rm -rf ~"}}
+    app.links["prism"].seen(how="asks you", questions=(asked,))
+    assert "rm -rf ~" in app.window.ask_whole.text and app.window.ask_whole_has.value
+
+
 def test_the_chat_has_what_was_said_and_the_final_answer(rig):
     app = rig("prism", "candide")
     app.join("prism")

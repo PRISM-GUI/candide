@@ -89,10 +89,13 @@ def _choices(question: dict) -> list[tuple[str, str]]:
 
 def _asked(question: dict) -> str:
     if question["kind"] == "permission":
-        asked = question["title"]
-    else:
-        asked = f"Run {question['command']} {question['arguments'] or ''}"
-    line = " ".join(asked.split())
+        return question["title"]
+    return f"Run {question['command']}" + (f" {question['arguments']}" if question["arguments"] else "")
+
+
+def _one_line(text: str) -> str:
+    """Another text than `text` when it does not fit: the whole must then show too."""
+    line = " ".join(text.split())
     return line if len(line) <= _LONGEST_QUESTION else line[:_LONGEST_QUESTION] + "…"
 
 
@@ -177,6 +180,8 @@ class ManagerWindow(prism.Model):
     shown_text = prism.document("")
     ask_has = prism.field(False)
     ask_text = prism.label("", wrap=True)
+    ask_whole = prism.document("")  # what is asked, when it is not all in the line above: nothing is allowed unseen
+    ask_whole_has = prism.field(False)
     ask_0 = prism.button("")
     ask_1 = prism.button("", primary=False)
     ask_2 = prism.button("", primary=False)
@@ -300,7 +305,11 @@ class ManagerWindow(prism.Model):
                 vb.visible_if(show, lambda button=button: vb.widget(button))
             vb.spacer()
 
-        vb.vstack(lambda: (vb.widget(self.ask_text), vb.hstack(buttons)))
+        vb.vstack(lambda: (
+            vb.widget(self.ask_text),
+            vb.visible_if(self.ask_whole_has, lambda: vb.text_view(self.ask_whole, rows=8)),
+            vb.hstack(buttons),
+        ))
 
     def _build_add(self, vb) -> None:
         vb.vstack(lambda: (
@@ -600,7 +609,12 @@ class ManagerWindow(prism.Model):
         if question is None:
             return
         more = f"  ({len(waiting) - 1} more)" if len(waiting) > 1 else ""
-        self.ask_text.value = f"{project.project.name} asks: {_asked(question)}{more}"
+        asked = _asked(question)
+        line = _one_line(asked)
+        self.ask_text.value = f"{project.project.name} asks: {line}{more}"
+        self.ask_whole_has.value = line != asked
+        if self.ask_whole.text != asked:
+            self.ask_whole.set_text(asked)
         choices = _choices(question)
         for index, (button, show) in enumerate(self._ask):
             show.value = index < len(choices)
