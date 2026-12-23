@@ -1,6 +1,7 @@
 # A manager above the projects
 
-Status: draft, for the user to read. Nothing is built.
+Status: approved by the user 2026-12-23, both proposals of "Decided by the user" included. Nothing is built.
+Plan of step 1: `docs/superpowers/plans/2026-12-23-project-outlives-window.md`.
 
 ## What and why
 
@@ -157,7 +158,7 @@ Each step is of use alone, and tested alone.
 
 Later: sharing an ordinary window with the manager; remote projects through Herdr.
 
-## For the user to decide
+## Decided by the user (the proposals)
 
 1. **The manager talks to the listed projects without asking each time** (proposed: you see every message, and the
    project agents still ask for what is risky). Otherwise each message needs a click, as between agents now.

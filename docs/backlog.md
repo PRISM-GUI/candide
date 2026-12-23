@@ -117,5 +117,5 @@ bring questions, diffs and the Keep/Drop review to other machines.
 Keep in mind: core is a preview (0.x, "the API only grows"); a status is only known for programs that
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
 0.9's socket is another protocol: do not build on it.
-- A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (draft, to be approved).
+- A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23).
 - Opening one folder in two Candides crashes the second at start (DuckDB locks `facts.duckdb`); the design above says what it should do.
