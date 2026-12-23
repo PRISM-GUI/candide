@@ -27,6 +27,7 @@ dependencies = [
   "ninja",
   "copier>=9.11.2",
   "psutil>=7",
+  "resvg-py>=0.5",  # an SVG with its text, for Markdown pages: PRISM's decoder draws none
   "regex",  # find in files: a time limit re does not have
   "agent-client-protocol>=1.1",
   "nodejs-wheel-binaries",

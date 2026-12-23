@@ -17,13 +17,6 @@ languages) instead of the few built-in highlighters.
   header. A language plugin's `highlight` setting keeps working as an override.
 - Map KDE's default styles (Keyword, String, Comment, ...) onto the theme's colors.
 
-## Speasy's README, shown right
-
-Asked by the user, 2026-12-23. `speasy/README.md` shown in Candide's Markdown preview should look as it does on GitHub. It has what
-a real README has and ours has not: a centred logo (an SVG, `<img width>` in an `<h1>`), a row of linked badges in one `<p>`,
-long `<!--[[[cog … ]]]-->` comments holding code fences that must not show, pictures on the web, `console` blocks,
-and program output directly after a fence. Keep a copy as a test page.
-
 ## Module map: other views
 
 Asked by the user, 2026-12-23, from Speasy's map, which was a tangle. Done the same night: circles cut at their lightest links,

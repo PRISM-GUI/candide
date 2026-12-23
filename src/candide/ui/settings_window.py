@@ -94,6 +94,7 @@ class SettingsSide:
         window.st_theme.observe(lambda label: self._chosen("theme", THEMES, label))
         window.st_keymap.observe(lambda label: self._chosen("keymap", KEYMAPS, label))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
+        window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
         for name in _NOTIFY:
             getattr(window, f"st_{name}").observe(lambda on, name=name: self._set(name, bool(on)))
         window.st_close.observe(lambda _clicks: setattr(window.st_popup, "open", False))
@@ -104,7 +105,7 @@ class SettingsSide:
             lambda: (
                 vb.widget(w.st_title),
                 vb.hstack(w.st_theme_label, w.st_theme, w.st_keymap_label, w.st_keymap),
-                vb.widget(w.st_format),
+                vb.hstack(w.st_format, w.st_web_pictures),
                 vb.widget(w.st_notify_label),
                 vb.hstack(*(getattr(w, f"st_{name}") for name in _NOTIFY)),
                 vb.table(w.st_keys, filter=True),
@@ -118,6 +119,7 @@ class SettingsSide:
         self.w.st_theme.value = THEMES[settings.theme]
         self.w.st_keymap.value = KEYMAPS[settings.keymap]
         self.w.st_format.value = settings.format_on_save
+        self.w.st_web_pictures.value = settings.web_pictures
         for name in _NOTIFY:
             getattr(self.w, f"st_{name}").value = getattr(settings, name)
         _keys, problems = keys_of(settings)

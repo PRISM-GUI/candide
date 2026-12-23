@@ -80,6 +80,7 @@ from candide.ui.meson_panel import Items, OptionsTable, Rows
 from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_export import ExportMenu
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
+from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
 from candide.ui.problems import ProblemsTree, count_text
 from candide.ui.quit_window import QuitSide
@@ -378,6 +379,7 @@ class _Window(prism.Model):
         self._unsubscribers.append(core.settings.observe(self._settings_changed))
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
+        self._page_pictures = PagePictures(self)
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
         self.layout.value, places = self._initial_layout()
@@ -874,6 +876,7 @@ class _Window(prism.Model):
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._debug.close()
+        self._page_pictures.stop()
         if self._symbols is not None:
             self._symbols.close()
         if self._diagram_tabs is not None:
@@ -1105,6 +1108,7 @@ class _Window(prism.Model):
     def _render(self, path: str) -> None:
         if path in self._rendered:
             self._rendered[path].set_text(self._documents[path].text, markdown=True)
+            self._page_pictures.show(path, self._rendered[path])
 
     def _build_chosen(self, label: str) -> None:
         if label in _BUILD_COMMANDS:
@@ -2050,6 +2054,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_keymap_label = prism.label("Keys of")
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save")
+        st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust")
         st_notify_label = prism.label("When I am in another program, notify me of")
         st_notify_agents = prism.checkbox(True, "Agents")
         st_notify_runs = prism.checkbox(True, "Builds, tests and programs")

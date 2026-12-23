@@ -32,6 +32,7 @@ class Settings(pydantic.BaseModel):
     theme: Theme = "dark"
     format_on_save: bool = False
     keymap: Keymap = "candide"
+    web_pictures: bool = True  # of a Markdown page, in a trusted folder: whoever hosts them sees they are asked for
     # Desktop notifications, while another program is in front.
     notify_agents: bool = True
     notify_runs: bool = True

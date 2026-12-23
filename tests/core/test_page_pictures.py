@@ -1,0 +1,98 @@
+import pathlib
+import struct
+import time
+
+import prism
+import pytest
+
+from candide.core import page_pictures, svg_draw
+from candide.core.page_pictures import load, size_of
+
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><text x="2" y="15">Hi</text></svg>'
+PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", 30, 10)
+
+
+def test_a_picture_of_the_project_is_found_from_the_page_or_from_the_root(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a b.png").write_bytes(PNG)
+    page = tmp_path / "docs" / "page.md"
+    for address in ("a%20b.png", "./a b.png?raw=true", "/docs/a%20b.png"):
+        assert load(address, page, tmp_path) == (PNG, 1.0)
+
+
+def test_nothing_outside_the_project_is_read(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    (tmp_path / "secret.png").write_bytes(PNG)
+    (root / "link.png").symlink_to(tmp_path / "secret.png")
+    for address in ("../secret.png", "link.png", "file:///etc/passwd", "data:image/png;base64,AA", "", "none.png"):
+        with pytest.raises((OSError, ValueError)):
+            load(address, root / "page.md", root)
+
+
+def test_only_a_secure_address_is_asked(tmp_path, monkeypatch):
+    monkeypatch.setattr(page_pictures.urllib.request, "build_opener", lambda *_: pytest.fail("asked"))
+    with pytest.raises(ValueError, match="secure"):
+        load("http://example.org/a.png", tmp_path / "p.md", tmp_path)
+    with pytest.raises(ValueError, match="secure"):
+        page_pictures._OnlyHttps().redirect_request(None, None, 302, "", {}, "http://127.0.0.1/a.png")
+
+
+def test_the_size_comes_from_the_header_and_a_huge_picture_is_refused(tmp_path):
+    assert size_of(PNG) == (30, 10)
+    assert size_of(b"GIF89a" + struct.pack("<HH", 7, 5)) == (7, 5)
+    jpeg = b"\xff\xd8\xff\xe0\x00\x04ab\xff\xff\xc2\x00\x11\x08" + struct.pack(">HH", 11, 22) + b"\0" * 9
+    assert size_of(jpeg) == (22, 11)
+    for bad in (b"", b"\xff\xd8\xff\xe0\x00\x00", b"RIFF....WEBP", b"<html>"):
+        with pytest.raises(ValueError):
+            size_of(bad)
+    (tmp_path / "bomb.png").write_bytes(PNG[:16] + struct.pack(">II", 60000, 60000))
+    with pytest.raises(ValueError, match="pixels"):
+        load("bomb.png", tmp_path / "p.md", tmp_path)
+
+
+def test_an_svg_is_drawn_twice_as_large_with_its_text(tmp_path, monkeypatch):
+    (tmp_path / "a.svg").write_bytes(b"\xef\xbb\xbf<?xml version='1.0'?>\n" + SVG)
+    if not svg_draw.fonts_folder().is_dir():  # a PRISM built here, not its package
+        fonts = pathlib.Path(prism.__file__).parents[3] / "assets" / "fonts"
+        if not fonts.is_dir():
+            pytest.skip("no font to draw with")
+        monkeypatch.setattr(svg_draw, "fonts_folder", lambda: fonts)
+    data, scale = load("a.svg", tmp_path / "p.md", tmp_path)
+    assert (size_of(data), scale) == ((80, 40), 2)
+    empty, _scale = svg_draw.draw_svg(SVG.replace(b">Hi<", b"><"))
+    assert len(data) > len(empty)
+
+
+@pytest.mark.parametrize(
+    "attributes, size",
+    [
+        ('width="115mm" height="50mm"', (434.6, 189.0)),
+        ('viewBox="0 0 30 10"', (30, 10)),
+        ('width="60" viewBox="0,0,30,10"', (60, 20)),
+        ('width="100%" height="100%" viewBox="0 0 30 10"', (30, 10)),
+    ],
+)
+def test_an_svgs_size(attributes, size):
+    assert svg_draw.size_of(f"<svg {attributes}>") == pytest.approx(size, abs=0.1)
+
+
+def test_an_svg_that_is_none_or_enormous():
+    for bad in (b"<svg/>", b"<svg width='-3' height='x'>", b"<svg width='9' height='9'><g></svg>"):
+        with pytest.raises(ValueError):
+            svg_draw.draw_svg(bad)
+    data, scale = svg_draw.draw_svg(b"<svg xmlns='http://www.w3.org/2000/svg' width='100000' height='50000'/>")
+    assert size_of(data) == (4096, 2048) and scale == pytest.approx(0.04096)
+
+
+def test_an_svg_names_no_file_of_this_computer():
+    svg = """<image href="/dev/zero"/><use xlink:href='#a'/><image x:href = "&#47;etc/x"/><image href="data:image/png;base64,A"/>"""
+    assert svg_draw.without_references(svg) == """<image href=""/><use xlink:href='#a'/><image x:href = ""/><image href="data:image/png;base64,A"/>"""
+
+
+def test_an_svg_too_heavy_is_given_up(monkeypatch):
+    monkeypatch.setattr(svg_draw, "_SECONDS", 0.01)
+    start = time.monotonic()
+    with pytest.raises(ValueError, match="too long"):
+        svg_draw.draw_svg(SVG)
+    assert time.monotonic() - start < 5

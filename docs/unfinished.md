@@ -52,6 +52,19 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A dot does not say what is new; new commits on GitHub are only said in the status bar.
 - The list of an agent's sessions has a dot for a question, not for an answer not read.
 
+## Markdown pages
+
+- `<details>` is always open; no line under a first or second level heading; `align="right"` and `align` of one table cell are ignored.
+- A picture in a table's cell does not widen its column: one with short words is drawn small.
+- WebP and AVIF pictures, animated GIFs, `<picture>` with one for dark themes, videos: the words, or the first picture.
+- A picture changed on the disk shows the old one until the file is opened again. A picture that could not be loaded is not said
+  anywhere but in the log, and not tried again.
+- What is above the lines in sight moves them when a picture arrives late.
+- Pictures in issues, pull requests and agents' answers show their words. Those of agents must never load by themselves: an address
+  can carry out what the agent read.
+- The "Preview" button covers the page's top right corner.
+- PRISM's own SVG decoder (nanosvg) draws no text: a C++ program has no badge. Candide draws SVG with resvg.
+
 ## Diagrams
 
 - A label can cover a group's title; three or more parallel links touch each other's wires.
