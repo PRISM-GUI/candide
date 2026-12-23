@@ -1,29 +1,106 @@
 from candide.plugins.github_model import Draft, LineComment
 from candide.plugins.pull_review import PullFile, PullHunk
-from candide.ui.pull_review_view import bars, draft_on_hunk, file_label, place_text, rows_of
+from candide.ui.pull_review_view import (
+    ReviewFiles,
+    block_of,
+    diff_of,
+    digest_of,
+    draft_on_hunk,
+    file_note,
+    folds_of,
+    notes_of,
+    overview_text,
+    place_text,
+    talk_text,
+)
 
-CHANGED, GONE = PullHunk(2, 1, 2, 2, ("old",)), PullHunk(5, 2, 5, 0, ("x", "y"))
-FILE = PullFile("a.py", "modified", "1\n2\n3\n4\n5\n6\n", (CHANGED, GONE))
+TEXT = "".join(f"line {n}\n" for n in range(1, 41))
+CHANGED = PullHunk(10, 1, 10, 2, ("line ten",))
+REMOVED = PullHunk(31, 2, 31, 0, ("gone 1", "gone 2"))
+FILE = PullFile("src/a.txt", "modified", TEXT, (CHANGED, REMOVED))
 
 
-def test_rows_place_changes_and_comments():
-    left = LineComment("eve", "2026-12-01", "why <!-- hidden --> gone?", "a.py", "LEFT", 6)
-    right = Draft("a.py", "RIGHT", 3, "word " * 30)
-    rows = rows_of(FILE, [left], [right])
-    assert rows.targets == [CHANGED, right, GONE, left]
-    assert [(block, kind, tag) for block, kind, _, tag in rows.phantoms] == [
-        (1, "header", 0), (1, "removed", 0),
-        (3, "header", 1), (3, "header", 1), (3, "header", 1),
-        (5, "header", 2), (5, "removed", 2), (5, "header", 3), (5, "header", 3),
-    ]
-    assert rows.phantoms[2][2] == ["You, not sent:"] and rows.phantoms[7][2] == ["eve, 2026-12-01:"]
-    assert "hidden" not in str(rows.phantoms)
+def _comment(line, side="RIGHT", body="why?"):
+    return LineComment("bob", "2026-12-01", body, "src/a.txt", side, line)
 
 
-def test_bars_labels_and_places():
-    assert bars(FILE) == [(1, 2, "modified")]
-    assert file_label(FILE, 1) == "a.py (+2 −3, 1 comment)"
-    assert file_label(PullFile("b", "new", None, ()), 0) == "b (not text, new)"
-    assert file_label(PullFile("run.sh", "modified", "x\n", ()), 0) == "run.sh (its text is the same)"
-    assert draft_on_hunk("a.py", CHANGED) == Draft("a.py", "RIGHT", 3, "", 2)
-    assert place_text(draft_on_hunk("a.py", GONE)) == "a.py, removed lines 5 to 6"
+def test_removed_lines_stand_above_what_replaced_them_and_changed_words_are_marked():
+    diff = diff_of(FILE)
+    assert diff.phantoms == [(9, "removed", ["line ten"], 0), (31, "removed", ["gone 1", "gone 2"], 1)]
+    assert diff.bars == [(9, 2, "added")]
+    assert diff.removed_words == {}  # one line became two: little in common
+    one = PullFile("a", "modified", "a = 2\n", (PullHunk(1, 1, 1, 1, ("a = 1",)),))
+    assert diff_of(one).removed_words == {0: [(0, 4, 5)]} and diff_of(one).added_words == [(0, 4, 5)]
+
+
+def test_lines_away_from_a_change_or_a_comment_are_hidden():
+    assert folds_of(FILE, []) == [(0, 6, "6 unchanged lines"), (14, 14, "14 unchanged lines"), (34, 7, "7 unchanged lines")]
+    assert folds_of(FILE, [_comment(20)])[1:3] == [(14, 4, "4 unchanged lines"), (21, 7, "7 unchanged lines")]
+
+
+def test_nothing_is_hidden_in_a_new_a_deleted_or_a_short_file():
+    assert folds_of(PullFile("a", "new", TEXT, (PullHunk(0, 0, 1, 40, ()),)), []) == []
+    assert folds_of(PullFile("a", "deleted", "", (PullHunk(1, 2, 0, 0, ("a", "b")),)), []) == []
+    assert folds_of(PullFile("a", "modified", TEXT, ()), []) == []
+    assert folds_of(PullFile("a", "modified", None, ()), []) == []
+
+
+def test_a_comment_stands_at_its_line_or_where_its_removed_line_was():
+    assert block_of(FILE, _comment(12)) == 11
+    assert block_of(FILE, _comment(32, "LEFT")) == 31
+    assert block_of(FILE, _comment(900)) == 40  # past the end: a version since replaced
+    assert block_of(FILE, _comment(None)) is None
+
+
+def test_a_note_ends_the_line_and_is_short():
+    draft = Draft("src/a.txt", "RIGHT", 3, "word " * 40)
+    notes = notes_of(FILE, [_comment(12, body="so\n\nwhy?"), draft, _comment(None)])
+    assert notes[0] == (11, "● bob: so why?", "info")
+    assert notes[1][0] == 2 and notes[1][2] == "warning" and notes[1][1].endswith("…") and len(notes[1][1]) < 90
+
+
+def test_what_is_said_is_shown_whole():
+    text = talk_text([_comment(12, body="**so**"), Draft("a", "RIGHT", 12, "because")])
+    assert text == "**bob**, 2026-12-01\n\n**so**\n\n---\n\n**you, not sent**\n\nbecause"
+
+
+def test_the_overview_links_to_each_line():
+    text = overview_text([_comment(12, body="a [b](c) *d*"), Draft("src/b.txt", "RIGHT", 3, "x " * 60)])
+    assert text.splitlines()[2] == "- [a.txt:12](said:0) bob: a \\[b\\](c) \\*d\\*"
+    assert text.splitlines()[3].startswith("- [b.txt:3](said:1) you, not sent: x x") and text.endswith("…")
+
+
+def test_a_deleted_file_is_commented_on_its_old_lines():
+    draft = draft_on_hunk("src/a.txt", REMOVED)
+    assert (draft.side, draft.start, draft.line) == ("LEFT", 31, 32)
+    assert place_text(draft) == "a.txt, removed lines 31 to 32"
+    assert place_text(Draft("src/a.txt", "RIGHT", 3, "")) == "a.txt, line 3"
+
+
+def test_the_digest_follows_the_changes():
+    assert digest_of(FILE) == digest_of(PullFile("src/a.txt", "modified", TEXT, (CHANGED, REMOVED)))
+    assert digest_of(FILE) != digest_of(PullFile("src/a.txt", "modified", TEXT + "x", (CHANGED, REMOVED)))
+    assert digest_of(PullFile("b", "new", None, ())) != digest_of(PullFile("b", "deleted", None, ()))
+
+
+def test_the_files_stand_by_folder_with_a_box_each():
+    files = ReviewFiles()
+    top, b, a = (PullFile(path, "modified", TEXT, (CHANGED,)) for path in ("README", "src/b.py", "src/a.py"))
+    opened, seen = [], []
+    files.open, files.see = opened.append, lambda path, on: seen.append((path, on))
+    files.show([top, b, a], {"src/a.py": 2}, {"src/b.py"})
+    assert files.order() == ["src/a.py", "src/b.py", "README"]
+    folder, readme = files.root_at(0), files.root_at(1)
+    assert [files.label(node) for node in (folder, readme)] == ["src", "README"]
+    assert files.checked(folder) is None and files.note(folder) == "" and files.folders() == [folder]
+    first, second = files.child_at(folder, 0), files.child_at(folder, 1)
+    assert files.note(first) == "+2 −1 ● 2" and files.checked(first) is False and files.checked(second) is True
+    files.activate(folder), files.activate(first), files.set_checked(first, True)
+    assert opened == ["src/a.py"] and seen == [("src/a.py", True)]
+    files.show([a], {}, set())
+    assert files.child_at(files.root_at(0), 0) == first  # what is unfolded stays so
+
+
+def test_what_a_file_has():
+    assert file_note(PullFile("a", "new", None, ()), 0) == "not text"
+    assert file_note(PullFile("a", "modified", TEXT, ()), 1) == "same text ● 1"

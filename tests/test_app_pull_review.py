@@ -13,7 +13,7 @@ from test_app_agents import _on_logic_thread
 from test_app_github import _opened, folder, github, window  # noqa: F401  (fixtures)
 
 pytestmark = pytest.mark.timeout(60)
-KEY = "pull:9:a.txt"
+KEY = "pull:9"
 
 
 class Remote:
@@ -26,7 +26,11 @@ class Remote:
 
     def read(self, _github, number, now, head):
         text = "".join(f"{n}\n" for n in range(1, 31))
-        files = (PullFile("a.txt", "modified", text, (PullHunk(2, 1, 2, 2, ("two",)),)), PullFile("b.png", "new", None, ()))
+        files = (
+            PullFile("a.txt", "modified", text, (PullHunk(2, 1, 2, 2, ("two",)),)),
+            PullFile("b.png", "new", None, ()),
+            PullFile("c.txt", "modified", text, (PullHunk(9, 0, 10, 1, ()), PullHunk(20, 1, 21, 1, ("20",)))),
+        )
         return Pull(now.repository, number, "base", head, files)
 
     def send(self, *args):
@@ -38,7 +42,7 @@ class Remote:
 def remote(monkeypatch):
     remote = Remote()
     monkeypatch.setattr("candide.ui.pull_review_window.read_pull", remote.read)
-    monkeypatch.setattr(GitHub, "pull_commits", lambda hub, number: PullCommits("a/b", "base", remote.head))
+    monkeypatch.setattr(GitHub, "pull_commits", lambda hub, number: PullCommits("a/b", "base", remote.head, "Longer lists"))
     monkeypatch.setattr(GitHub, "line_comments", lambda hub, repository, number: remote.comments)
     monkeypatch.setattr(GitHub, "send_review", remote.send)
     return remote
@@ -47,19 +51,30 @@ def remote(monkeypatch):
 def _review(window, app):
     side = window._github.pulls
     _on_logic_thread(window, app, lambda: side.start(9))
-    app.wait_until(lambda: KEY in side._tabs and window.current_file.value == KEY, 10)
+    app.wait_until(lambda: side.active and window.current_file.value == KEY, 10)
     return side
 
 
-def _write(window, app, side, line, text):
-    def write():
-        side._tabs[KEY].set_caret(line - 1, 0)
-        side.comment_here(KEY)
-        assert window.pv_popup.open, window.status.value
-        window.pv_text.value = text
-        side._save_draft()
+def _at(window, app, line, last=None):
+    """The caret on a line, or a selection down to `last`."""
 
-    _on_logic_thread(window, app, write)
+    def put():
+        window.pv_diff.set_caret(line - 1, 0)
+        if last is not None:
+            window.pv_diff.set_caret(last - 1, 1, extend=True)
+
+    _on_logic_thread(window, app, put)
+    app.wait_until(lambda: window.pv_diff.caret[0] == (last or line) - 1, 5)
+    _on_logic_thread(window, app, lambda: None)
+
+
+def _write(window, app, side, line, text):
+    _at(window, app, line)
+    _on_logic_thread(window, app, lambda: (setattr(window.pv_text, "value", text), side._save_draft()))
+
+
+def _notes(window):
+    return [window.pv_files_source.note(window.pv_files_source.node_of(path)) for path in window.pv_files_source.order()]
 
 
 def test_a_review_is_written_then_sent_in_one_go(window, remote):  # noqa: F811
@@ -67,34 +82,120 @@ def test_a_review_is_written_then_sent_in_one_go(window, remote):  # noqa: F811
         tab = _opened(window, app, "pr", 9)
         assert tab.review is not None
         side = _review(window, app)
-        assert "1 more on GitHub" in window.pv_note.value
-        rows = window.pv_rows_source
-        assert [rows.label(i) for i in range(rows.root_count())] == ["a.txt (+2 −1, 1 comment)", "b.png (not text, new)"]
+        assert "1 more on GitHub" in window.pv_note.value and window.pv_title.value == "#9 Longer lists"
+        assert window.layout.auto_open == ""  # it would lie over the review
+        assert _notes(window) == ["+2 −1 ● 1", "not text", "+2 −1"]
         _write(window, app, side, 3, "Nice")
         assert window.pv_send.text == "Submit (1)…" and remote.sent == []
+        assert _notes(window)[0] == "+2 −1 ● 2"
         _on_logic_thread(window, app, lambda: (side._open_send(), side._send(), side._open_send()))
-        app.wait_until(lambda: side._drafts == [] and not side._sending, 10)
+        app.wait_until(lambda: side.drafts == [] and not side._sending, 10)
         assert remote.sent == [("a/b", 9, "h1", "Comment", "", [Draft("a.txt", "RIGHT", 3, "Nice")])]
-        assert side._drafts == [] and window.current_file.value == KEY
+        assert window.current_file.value == KEY
         _on_logic_thread(window, app, side.end)
-        app.wait_until(lambda: KEY not in window.open_files.to_list() and not window.pv_active.value, 5)
+        app.wait_until(lambda: KEY not in window.open_files.to_list() and not side.active, 5)
 
 
-def test_a_file_opens_on_its_first_change_and_steps_through_them(window, remote):  # noqa: F811
+def test_the_tab_opens_on_the_first_change_with_the_rest_hidden(window, remote):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
-        document = _review(window, app)._tabs[KEY]
-        app.wait_until(lambda: document.caret == (1, 0), 5)
-        _on_logic_thread(window, app, lambda: (document.set_caret(9, 0), window._step_change(False)))
-        app.wait_until(lambda: document.caret == (1, 0), 5)
+        _review(window, app)
+        diff = window.pv_diff
+        app.wait_until(lambda: diff.caret == (1, 0), 5)
+        assert diff.folds == [(6, 25, "25 unchanged lines")]
+        assert diff.phantom_lines == [(1, "removed", ["two"], 0)] and diff.line_changes == [(1, 2, "added")]
+        assert window.pv_place.value == "a.txt, line 2" and "why?" in window.pv_talk.text
+
+
+def test_the_steps_go_through_the_changes_of_a_file(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        _on_logic_thread(window, app, lambda: side._show_file("c.txt"))
+        app.wait_until(lambda: window.pv_diff.caret == (9, 0), 5)
+        _on_logic_thread(window, app, lambda: window._step_change(True))
+        app.wait_until(lambda: window.pv_diff.caret == (20, 0), 5)
         _on_logic_thread(window, app, lambda: window._step_change(True))
         assert "no change below" in window.status.value
+        _on_logic_thread(window, app, lambda: window._step_change(False))
+        app.wait_until(lambda: window.pv_diff.caret == (9, 0), 5)
 
 
 def test_far_from_a_change_takes_no_comment(window, remote):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
+        _review(window, app)
+        _at(window, app, 20)
+        assert not window.pv_may_write.value and "three lines around" in window.pv_talk.text
+
+
+def test_the_overview_leads_to_what_was_said(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
         side = _review(window, app)
-        _on_logic_thread(window, app, lambda: (side._tabs[KEY].set_caret(20, 0), side.comment_here(KEY)))
-        assert not window.pv_popup.open and "three lines around" in window.status.value
+        _on_logic_thread(window, app, lambda: side._show_file("c.txt"))
+        assert "Nothing was said here" in window.pv_talk.text and "bob: why?" in window.pv_talk.text
+        _on_logic_thread(window, app, lambda: (side._follow("said:7"), side._follow("said:0")))
+        app.wait_until(lambda: side._path == "a.txt" and window.pv_diff.caret == (1, 0), 5)
+
+
+def test_lines_selected_are_commented_together(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        _at(window, app, 2, last=3)
+        assert window.pv_place.value == "a.txt, lines 2 to 3"
+        _on_logic_thread(window, app, lambda: (setattr(window.pv_text, "value", "Both"), side._save_draft()))
+        assert side.drafts == [Draft("a.txt", "RIGHT", 3, "Both", 2)]
+
+
+def test_what_was_typed_and_not_added_comes_back_with_its_line(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        _at(window, app, 3)
+        _on_logic_thread(window, app, lambda: setattr(window.pv_text, "value", "half a thou"))
+        _at(window, app, 4)
+        assert window.pv_text.value == "" and side.drafts == []
+        _on_logic_thread(window, app, lambda: side._show_file("c.txt"))
+        assert window.pv_text.value == ""
+        _on_logic_thread(window, app, lambda: side._show_file("a.txt"))
+        _at(window, app, 3)
+        assert window.pv_text.value == "half a thou"
+
+
+def test_a_comment_is_changed_and_deleted_where_it_stands(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        _write(window, app, side, 3, "Nice")
+        assert window.pv_text.value == "Nice" and window.pv_save.text == "Change" and window.pv_may_delete.value
+        _write(window, app, side, 3, "Nicer")
+        assert [draft.body for draft in side.drafts] == ["Nicer"]
+        _on_logic_thread(window, app, side._delete_draft)
+        assert side.drafts == [] and window.pv_text.value == "" and not window.pv_may_delete.value
+
+
+def test_the_files_seen_are_ticked_and_remembered_until_they_change(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        assert window.pv_seen.value == "0 of 3 seen"
+        _on_logic_thread(window, app, side.next_file)
+        assert window.pv_seen.value == "1 of 3 seen" and side._path == "b.png" and "not text" in window.pv_file.value
+        _on_logic_thread(window, app, side.next_file)
+        assert side._path == "c.txt"
+        _on_logic_thread(window, app, lambda: side._see("b.png", False))
+        _on_logic_thread(window, app, side.next_file)
+        assert side._path == "b.png"  # round to the one left
+        _on_logic_thread(window, app, side.next_file)
+        assert "Every file was seen" in window.status.value
+        _on_logic_thread(window, app, lambda: side._see("c.txt", False))
+        _on_logic_thread(window, app, side.end)
+        remote.head = "h2"
+        app.wait_until(lambda: KEY not in window.open_files.to_list(), 5)
+        side = _review(window, app)
+        assert side.pull.head == "h2" and window.pv_seen.value == "2 of 3 seen" and side._path == "c.txt"
+
+
+def test_a_file_picked_in_the_list_is_shown(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        for path in ("c.txt", "a.txt", "c.txt"):
+            _on_logic_thread(window, app, lambda path=path: setattr(window.pv_files, "selected", window.pv_files_source.node_of(path)))
+            app.wait_until(lambda path=path: side._path == path, 5)
 
 
 def test_a_refused_review_keeps_its_comments(window, remote):  # noqa: F811
@@ -104,21 +205,22 @@ def test_a_refused_review_keeps_its_comments(window, remote):  # noqa: F811
         _write(window, app, side, 3, "Nice")
         _on_logic_thread(window, app, lambda: (side._open_send(), side._send()))
         app.wait_until(lambda: "Can not approve" in window.status.value, 10)
-        assert [draft.body for draft in side._drafts] == ["Nice"]
+        assert [draft.body for draft in side.drafts] == ["Nice"]
 
 
 def test_comments_left_come_back_on_the_version_they_are_about(window, remote):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         side = _review(window, app)
         _write(window, app, side, 3, "Later")
-        _on_logic_thread(window, app, side.end)
+        _on_logic_thread(window, app, lambda: window.open_files.erase(window.open_files.to_list().index(KEY)))
+        app.wait_until(lambda: not side.active, 5)
         remote.head = "h2"
-        app.wait_until(lambda: KEY not in window.open_files.to_list(), 5)
         side = _review(window, app)
-        assert side._pull.head == "h1" and [draft.body for draft in side._drafts] == ["Later"]
-        assert side._comments == [] and "It changed since" in window.pv_note.value
-        _on_logic_thread(window, app, lambda: (side._edit(side._drafts[0], side._drafts[0]), side._delete_draft()))
-        assert side._drafts == [] and json.loads((user_settings() / "review_drafts.json").read_text()) == {}
+        assert side.pull.head == "h1" and [draft.body for draft in side.drafts] == ["Later"]
+        assert side._read_one.comments == [] and "It changed since" in window.pv_note.value
+        _at(window, app, 3)
+        _on_logic_thread(window, app, side._delete_draft)
+        assert side.drafts == [] and json.loads((user_settings() / "review_drafts.json").read_text()) == {}
 
 
 def test_a_project_cannot_bring_comments_to_send(folder, window, remote):  # noqa: F811
@@ -126,7 +228,7 @@ def test_a_project_cannot_bring_comments_to_send(folder, window, remote):  # noq
     for name in ("pull_drafts.json", "review_drafts.json"):
         (folder / ".candide" / name).write_text(json.dumps(planted))
     with prism.headless(window, timeout=30) as app:
-        assert _review(window, app)._drafts == []
+        assert _review(window, app).drafts == []
 
 
 def test_a_review_closed_while_it_is_read_stays_closed(window, remote):  # noqa: F811
@@ -135,21 +237,34 @@ def test_a_review_closed_while_it_is_read_stays_closed(window, remote):  # noqa:
         _on_logic_thread(window, app, lambda: (side.start(9), side.end()))
         window._github._worker.submit(lambda: None).result(10)
         _on_logic_thread(window, app, lambda: None)
-        assert side._pull is None and not window.pv_active.value
+        assert not side.active
 
 
 def test_a_review_replaced_under_an_open_form_gets_neither_the_verdict_nor_the_comment(window, remote):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         side = _review(window, app)
-        _on_logic_thread(window, app, lambda: (side._open_send(), side._edit(Draft("a.txt", "RIGHT", 3, "")), side.start(10)))
-        app.wait_until(lambda: side._pull is not None and side._pull.number == 10, 10)
-        assert not window.pv_send_popup.open and not window.pv_popup.open
+        _at(window, app, 3)
+        _on_logic_thread(window, app, lambda: (setattr(window.pv_text, "value", "for 9"), side._open_send(), side.start(10)))
+        app.wait_until(lambda: side.active and side.pull.number == 10, 10)
+        assert not window.pv_send_popup.open
 
         def press_anyway():
-            window.pv_text.value, window.pv_verdict.value = "for 9", "Approve"
-            side._save_draft()
+            window.pv_verdict.value = "Approve"
             side._send()
 
         _on_logic_thread(window, app, press_anyway)
         window._github._worker.submit(lambda: None).result(10)
-        assert remote.sent == [] and side._drafts == []
+        assert remote.sent == [] and side.drafts == []
+        _at(window, app, 3)
+        assert window.pv_text.value == ""
+
+
+def test_the_keys_and_the_menu_know_a_review(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        labels = lambda: [getattr(item, "text", item) for item in window.review_menu.items]
+        assert labels() == []
+        side = _review(window, app)
+        assert any("Next File to Review" in str(label) for label in labels())
+        assert not any("Keep Change" in str(label) for label in labels())
+        _on_logic_thread(window, app, lambda: window.core.commands.run("review.next_file"))
+        app.wait_until(lambda: side._path == "b.png", 5)

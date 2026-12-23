@@ -53,6 +53,7 @@ from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
 from candide.plugins.github_model import VERDICTS
+from candide.ui.pull_review_view import ReviewFiles
 from candide.ui.pull_review_window import is_pull_key, pull_title
 from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.release_window import is_release_key, release_title
@@ -459,7 +460,6 @@ class _Window(prism.Model):
                 vb.popup(self.delete_confirm, self._files.build_delete),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
                 self._github and vb.popup(self.gh_popup, self._github.build_new),
-                self._github and vb.popup(self.pv_popup, self._github.pulls.build_comment),
                 self._github and vb.popup(self.pv_send_popup, self._github.pulls.build_send),
                 vb.popup(self.qt_popup, self._quitting.build),
                 vb.popup(self.tm_name_popup, self._terminals.build_name),
@@ -935,9 +935,13 @@ class _Window(prism.Model):
 
     def _step_change(self, forward: bool) -> None:
         if is_pull_key(self.current_file.value):
-            self._github.pulls.step(self.current_file.value, forward)
+            self._github.pulls.step(forward)
         else:
             self._review.step(forward)
+
+    def _next_review_file(self) -> None:
+        if self._github is not None:
+            self._github.pulls.next_file()
 
     def _reveal_symbol_graph(self) -> None:
         self._reveal_panel("symbol_graph")
@@ -1918,7 +1922,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     herdr_tree = HerdrTree()
     github = GitHubRows()
     problem_tree = ProblemsTree()
-    pull_files = Items()
+    review_files = ReviewFiles()
     agent_leftovers = ActionRows()
     review_rows = ActionRows()
 
@@ -2104,21 +2108,25 @@ def build_window(core: Core, initial=None) -> prism.Model:
         gh_body = prism.text_area("", rows=8, placeholder="Description")
         gh_create = prism.button("Create")
         gh_cancel = prism.button("Cancel", primary=False)
-        pv_active = prism.field(False)
         pv_title = prism.label("")
+        pv_seen = prism.label("")
+        pv_next = prism.button("Next file", primary=False, tooltip="This one was seen: show the next one")
+        pv_send = prism.button("Submit…")
         pv_note = prism.label("")
         pv_note_show = prism.field(False)
-        pv_rows_source = pull_files
-        pv_rows = prism.tree_field(pull_files)
-        pv_send = prism.button("Submit…")
-        pv_end = prism.button("Close", primary=False)
-        pv_popup = prism.popup(modal=True, width=720)
+        pv_files_source = review_files
+        pv_files = prism.tree_field(review_files)
+        pv_file = prism.label("")
+        pv_above = prism.button("↑", primary=False, tooltip="Previous change")
+        pv_below = prism.button("↓", primary=False, tooltip="Next change")
+        pv_diff = prism.document("")
         pv_place = prism.label("")
-        pv_text = prism.text_area("", rows=6, placeholder="Your comment: sent with the review, not before")
+        pv_talk = prism.document("")
+        pv_may_write = prism.field(False)
+        pv_text = prism.text_area("", rows=4, placeholder="Your comment: sent with the review, not before")
         pv_may_delete = prism.field(False)
-        pv_save = prism.button("Keep")
+        pv_save = prism.button("Add to my review", primary=False)
         pv_delete = prism.button("Delete", primary=False)
-        pv_cancel = prism.button("Cancel", primary=False)
         pv_send_popup = prism.popup(modal=True, width=560)
         pv_summary = prism.label("")
         pv_verdict = prism.radio("Comment", list(VERDICTS))

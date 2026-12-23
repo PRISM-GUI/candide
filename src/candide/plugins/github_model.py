@@ -214,6 +214,7 @@ class PullCommits:
     repository: str  # where the pull request is: "SciQLop/speasy"
     base: str  # the last commit of the branch it goes into
     head: str  # its own last commit
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -243,10 +244,10 @@ VERDICTS = {"Comment": "COMMENT", "Approve": "APPROVE", "Request changes": "REQU
 
 
 def parse_pull_commits(text: str) -> PullCommits:
-    """The JSON of `gh pr view --json url,baseRefOid,headRefOid`."""
+    """The JSON of `gh pr view --json url,baseRefOid,headRefOid,title`."""
     data = json.loads(text)
     owner, name = data["url"].split("/")[3:5]
-    return PullCommits(f"{owner}/{name}", data["baseRefOid"], data["headRefOid"])
+    return PullCommits(f"{owner}/{name}", data["baseRefOid"], data["headRefOid"], data.get("title", ""))
 
 
 def parse_line_comments(text: str) -> list[LineComment]:

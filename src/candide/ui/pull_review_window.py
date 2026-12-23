@@ -1,29 +1,41 @@
-"""Reviewing a pull request: its files listed in the GitHub panel, a read-only tab per file with the
-changes and the comments, and the review sent in one go. The window's pv_* fields; the drafts
-are kept in the user's settings until they are sent, never in the project, which could ship its own."""
+"""Reviewing a pull request in one tab: its files on the left, the changes of the one shown in the
+middle, what was said on the caret's line on the right, and the review sent in one go. The window's
+pv_* fields; the drafts are kept in the user's settings until they are sent, never in the project,
+which could ship its own."""
 
 from __future__ import annotations
 
 import dataclasses
 import functools
 import json
-import pathlib
 from collections.abc import Callable
-
-import prism
+from dataclasses import dataclass, field
 
 from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_settings
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import Draft, LineComment
 from candide.plugins.pull_review import Pull, PullFile, commentable, read_pull
-from candide.ui.new_project import _field
+from candide.ui.pull_review_view import (
+    Diff,
+    SAID_LINK,
+    Said,
+    block_of,
+    diff_of,
+    digest_of,
+    draft_on_hunk,
+    folds_of,
+    notes_of,
+    overview_text,
+    place_text,
+    talk_text,
+)
 from candide.ui.review_view import change_block
-from candide.ui.pull_review_view import Rows, bars, draft_on_hunk, file_label, place_text, rows_of
 
 _PREFIX = "pull:"
 _DRAFTS = "review_drafts.json"
 _MAX_DRAFTS_BYTES = 4 * 1024 * 1024
+_FAR = "GitHub takes comments on one change and the three lines around it."
 
 
 def is_pull_key(key: str) -> bool:
@@ -31,70 +43,102 @@ def is_pull_key(key: str) -> bool:
 
 
 def pull_title(key: str) -> str:
-    return "± " + pathlib.PurePosixPath(_path_of(key)).name
+    return f"± #{key.removeprefix(_PREFIX)}"
 
 
-def _path_of(key: str) -> str:
-    return key.split(":", 2)[2]
+@dataclass
+class _Read:
+    """What a pull request's reading gives."""
+
+    pull: Pull
+    title: str
+    diffs: dict[str, Diff]
+    comments: list[LineComment]
+    kept: _Kept
+    note: str  # on what is not shown
+
+
+@dataclass
+class _Kept:
+    """What the user leaves of a review between two sittings."""
+
+    head: str = ""  # the version the drafts are about
+    drafts: list[Draft] = field(default_factory=list)
+    seen: dict[str, str] = field(default_factory=dict)  # path -> digest of the changes seen
 
 
 class PullReviewSide:
-    def __init__(self, window, github: GitHub, submit: Callable, highlight: Callable[[str], str]):
+    def __init__(self, window, github: GitHub, submit: Callable, highlight: Callable[[str], str], open_web: Callable[[str], None]):
         """`submit(call, *args, then=)` runs gh and git work, then `then(future)` here."""
         self.w = window
-        self._github, self._submit, self._highlight = github, submit, highlight
-        self._pull: Pull | None = None
-        self._comments: list[LineComment] = []
-        self._drafts: list[Draft] = []
-        self._tabs: dict[str, object] = {}  # tab key -> its document
-        self._rows: dict[str, Rows] = {}
-        self._buttons: dict[str, object] = {}  # kept when a tab closes, for when it comes back
+        self._github, self._submit, self._highlight, self._open_web = github, submit, highlight, open_web
+        self._read_one: _Read | None = None
+        self._path = ""  # the file shown
+        self._carets: dict[str, tuple[int, int]] = {}  # of the files shown before
+        self._place: Draft | None = None  # where the prompt's text goes; None: nowhere
+        self._unsaved: dict[tuple[str, str, int], str] = {}  # typed at a place, then left
+        self._revealed: list[int] = []  # rows selected from here, not told back yet
         self._asked = 0  # the last reading asked for; ending the review drops the answer
         self._sending = False
-        # What the popups are open for: the review shown can change under them.
-        self._editing: tuple[Pull, Draft, Draft | None] | None = None  # (.., place, the draft it changes)
-        self._submitting: tuple[Pull, list[Draft]] | None = None
-        window.pv_rows.observe_activate(window.pv_rows_source.activate)
+        self._submitting: tuple[Pull, list[Draft]] | None = None  # what the form is open for
+        self._sizes = [20.0, 56.0, 24.0]
+        files = window.pv_files_source
+        files.open, files.see = self._show_file, self._see
+        window.pv_files.observe_activate(files.activate)
+        window.pv_files.observe_selection(self._selected)
+        window.pv_talk.set_link_click(self._follow)
+        window.pv_diff.observe_caret(lambda _at: self._show_place())
         for button, act in (
             (window.pv_send, self._open_send),
-            (window.pv_end, self.end),
+            (window.pv_next, self.next_file),
+            (window.pv_above, lambda: self.step(False)),
+            (window.pv_below, lambda: self.step(True)),
             (window.pv_save, self._save_draft),
             (window.pv_delete, self._delete_draft),
-            (window.pv_cancel, lambda: setattr(window.pv_popup, "open", False)),
             (window.pv_send_now, self._send),
             (window.pv_send_cancel, lambda: setattr(window.pv_send_popup, "open", False)),
         ):
             button.observe(lambda _clicks, act=act: act())
 
-    def build_section(self, vb) -> None:
+    # What it looks like
+
+    def build_tab(self, vb, _key: str) -> None:
         w = self.w
         vb.vstack(
             lambda: (
                 vb.hstack(
                     lambda: (
-                        vb.widget(w.pv_title), vb.spacer(), vb.widget(w.pv_end), vb.widget(w.pv_send),
+                        vb.widget(w.pv_title), vb.spacer(), vb.widget(w.pv_seen), vb.widget(w.pv_next), vb.widget(w.pv_send),
                     )
                 ),
                 vb.visible_if(w.pv_note_show, lambda: vb.widget(w.pv_note)),
-                vb.tree(w.pv_rows, detail=False),
+                vb.split(
+                    [lambda: vb.tree(w.pv_files, detail=False, filter=True), lambda: self._build_diff(vb), lambda: self._build_talk(vb)],
+                    sizes=self._sizes,
+                    on_resize=lambda sizes: setattr(self, "_sizes", sizes),
+                ),
             )
         )
 
-    def build_comment(self, vb) -> None:
+    def _build_diff(self, vb) -> None:
         w = self.w
-        vb.vstack(
+        vb.hstack(lambda: (vb.widget(w.pv_file), vb.spacer(), vb.widget(w.pv_above), vb.widget(w.pv_below)))
+        vb.code_editor(w.pv_diff, read_only=True, minimap=False)
+
+    def _build_talk(self, vb) -> None:
+        w = self.w
+        vb.widget(w.pv_place)
+        vb.text_view(w.pv_talk)
+        vb.visible_if(
+            w.pv_may_write,
             lambda: (
-                vb.widget(w.pv_place),
                 vb.widget(w.pv_text),
                 vb.hstack(
                     lambda: (
-                        vb.visible_if(w.pv_may_delete, lambda: vb.widget(w.pv_delete)),
-                        vb.spacer(),
-                        vb.widget(w.pv_cancel),
-                        vb.widget(w.pv_save),
+                        vb.visible_if(w.pv_may_delete, lambda: vb.widget(w.pv_delete)), vb.spacer(), vb.widget(w.pv_save),
                     )
                 ),
-            )
+            ),
         )
 
     def build_send(self, vb) -> None:
@@ -108,13 +152,19 @@ class PullReviewSide:
             )
         )
 
-    def build_tab(self, vb, key: str) -> None:
-        vb.vstack(
-            lambda: (
-                vb.hstack(lambda: (vb.widget(self._buttons[key]), vb.spacer())),
-                vb.code_editor(self._tabs[key], read_only=True),
-            )
-        )
+    # Beginning and ending
+
+    @property
+    def active(self) -> bool:
+        return self._read_one is not None
+
+    @property
+    def pull(self) -> Pull | None:
+        return self._read_one.pull if self._read_one else None
+
+    @property
+    def drafts(self) -> list[Draft]:
+        return self._read_one.kept.drafts if self._read_one else []
 
     def start(self, number: int) -> None:
         """Reviews the pull request as it is now; with drafts left, as it was when they were written,
@@ -125,172 +175,274 @@ class PullReviewSide:
 
     def end(self) -> None:
         """The drafts stay for the next time."""
-        self._asked += 1
-        self._pull = None
-        self._close_popups()
-        self.w.pv_active.value = False
+        self._forget()
         names = self.w.open_files.to_list()
-        for key in [key for key in reversed(names) if is_pull_key(key)]:
-            self.w.open_files.erase(names.index(key))
-        self._tabs.clear()
+        for index in reversed([index for index, key in enumerate(names) if is_pull_key(key)]):
+            self.w.open_files.erase(index)
 
     def tabs_closed(self, names: set[str]) -> set[str]:
-        for key in [key for key in self._tabs if key not in names]:
-            del self._tabs[key]
+        if self._read_one is not None and self._key() not in names:
+            self._forget()
         return {name for name in names if not is_pull_key(name)}
 
-    def step(self, key: str, forward: bool) -> None:
-        """Moves the caret of a tab to the next change, or the previous one."""
-        document, file = self._tabs[key], self._file(_path_of(key))
-        block = change_block(file, document.caret[0], file.text.count("\n") + 1, forward)
-        if block is None:
-            self.w.status.value = f"no change {'below' if forward else 'above'} the caret"
-        else:
-            document.jump_to(block, 0)
+    def _forget(self) -> None:
+        self._asked += 1
+        self._read_one, self._submitting, self._path, self._place = None, None, "", None
+        self._carets, self._unsaved = {}, {}
+        self.w.pv_text.value = ""
+        self.w.pv_send_popup.open = False
+        self.w._menu_bar.refresh()
 
-    def comment_here(self, key: str) -> None:
-        """A comment on the caret's line, or on the selected lines, of a tab."""
-        file, document = self._file(_path_of(key)), self._tabs[key]
-        (first, _), (last, end) = document.selection
-        if last > first and end == 0:  # a selection of whole lines ends at the start of the next one
-            last -= 1
-        if not commentable(file, first + 1, last + 1):
-            self.w.status.value = "GitHub takes comments on one change and the three lines around it"
-            return
-        self._edit(Draft(file.path, "RIGHT", last + 1, "", first + 1 if first != last else None))
+    def _key(self) -> str:
+        return f"{_PREFIX}{self.pull.number}"
 
-    def _read(self, number: int) -> tuple[Pull, list[Draft], list[LineComment], str]:
-        """And a word on what is not shown."""
+    def _read(self, number: int) -> _Read:
         now = self._github.pull_commits(number)
-        head, drafts = _kept(now.repository, number)
-        pull = read_pull(self._github, number, now, head or now.head)
+        kept = _kept(now.repository, number)
+        pull = read_pull(self._github, number, now, kept.head if kept.drafts else now.head)
+        diffs = {file.path: diff_of(file) for file in pull.files}
         if pull.head != now.head:  # GitHub's line numbers are the newest version's
-            return pull, drafts, [], "It changed since your comments: this is the version they are about"
+            note = "It changed since your comments: this is the version they are about"
+            return _Read(pull, now.title, diffs, [], kept, note)
         comments = self._github.line_comments(now.repository, number)
         placed = [comment for comment in comments if comment.line is not None]
         left = len(comments) - len(placed)
-        return pull, drafts, placed, f"{left} more on GitHub, not on a line shown here" if left else ""
+        note = f"{left} more on GitHub, not on a line shown here" if left else ""
+        return _Read(pull, now.title, diffs, placed, kept, note)
 
     def _started(self, asked: int, future) -> None:
         if asked != self._asked:
             return
         try:
-            pull, drafts, comments, note = future.result()
+            read = future.result()
         except (RuntimeError, OSError) as error:
             self.w.status.value = f"review: {error}"
             return
-        again = self._pull is not None and _place(self._pull) == _place(pull) and self._pull.head == pull.head
-        if self._pull is not None and not again:
+        pull = read.pull
+        again = self.pull is not None and _place(self.pull) == _place(pull) and self.pull.head == pull.head
+        if self.active and not again:
             self.end()
-        self._close_popups()
-        self._pull, self._drafts, self._comments = pull, drafts, comments
-        self.w.pv_title.value = f"Review of #{pull.number}"
-        self.w.pv_active.value = True
-        self.w._reveal_panel("github")
+        self._submitting = None
+        self.w.pv_send_popup.open = False
+        self._read_one = read
+        self.w.pv_title.value = f"#{pull.number} {read.title}".strip()
         self.w.status.value = ""
-        self.w.pv_note.value, self.w.pv_note_show.value = note, bool(note)
-        self._show()
-        if not again and (first := next((file for file in pull.files if file.text is not None), None)) is not None:
-            self._open(first.path)
-
-    def _close_popups(self) -> None:
-        self._editing = self._submitting = None
-        self.w.pv_popup.open = self.w.pv_send_popup.open = False
-
-    def _show(self) -> None:
-        files = self._pull.files
-        talk = [*self._comments, *self._drafts]
-        self.w.pv_rows_source.show(
-            [file_label(file, sum(c.path == file.path for c in talk)) for file in files],
-            [functools.partial(self._open, file.path) for file in files],
-        )
-        self.w.pv_rows.refresh()
-        self.w.pv_send.text = f"Submit ({len(self._drafts)})…" if self._drafts else "Submit…"
-        for key in self._tabs:
-            self._fill(key)
-
-    def _file(self, path: str) -> PullFile:
-        return next(file for file in self._pull.files if file.path == path)
-
-    def _open(self, path: str) -> None:
-        file = self._file(path)
-        if file.text is None:
-            self.w.status.value = f"{path} is not text"
-            return
-        key = f"{_PREFIX}{self._pull.number}:{path}"
-        if key not in self._tabs:
-            document = self._tabs[key] = self.w.new_document(file.text)
-            document.set_language(self._highlight(path))
-            document.set_phantom_click(lambda tag, _word: self._clicked(key, tag))
-            if key not in self._buttons:
-                button = _field(
-                    self.w, prism.button("Comment on this line…", primary=False), f"pv_here_{len(self._buttons)}"
-                )
-                button.observe(lambda _clicks: self.comment_here(key))
-                self._buttons[key] = button
-            self._fill(key)
-            if (first := change_block(file, -1, file.text.count("\n") + 1, True)) is not None:
-                document.jump_to(first, 0)
-        self.w._open_tool_tab(key)
-
-    def _fill(self, key: str) -> None:
-        file = self._file(_path_of(key))
-        on_it = lambda entries: [entry for entry in entries if entry.path == file.path]
-        self._rows[key] = rows_of(file, on_it(self._comments), on_it(self._drafts))
-        self._tabs[key].set_phantom_lines(self._rows[key].phantoms)
-        self._tabs[key].set_line_changes(bars(file), tint=True)
-
-    def _clicked(self, key: str, tag: int) -> None:
-        target = self._rows[key].targets[tag]
-        if isinstance(target, Draft):
-            self._edit(target, target)
-        elif isinstance(target, LineComment):  # GitHub shows a comment on the same line as an answer
-            self._edit(Draft(target.path, target.side, target.line, ""))
+        self.w.pv_note.value, self.w.pv_note_show.value = read.note, bool(read.note)
+        self._show_files()
+        self.w.pv_files.expand_all(self.w.pv_files_source.folders())
+        if again:
+            self._show_said()
         else:
-            self._edit(draft_on_hunk(_path_of(key), target))
+            self._show_file(self._first_file())
+        if self.w.layout.auto_open == "github":
+            self.w.layout.auto_open = ""  # the panel the review was asked from would lie over it
+        self.w._open_tool_tab(self._key())
+        self.w._menu_bar.refresh()
 
-    def _edit(self, place: Draft, changed: Draft | None = None) -> None:
-        self._editing = self._pull, place, changed
-        self.w.pv_place.value = place_text(place)
-        self.w.pv_text.value = place.body
-        self.w.pv_may_delete.value = changed is not None
-        self.w.pv_popup.open = True
+    def _first_file(self) -> str:
+        order = self.w.pv_files_source.order()
+        return next((path for path in order if not self._is_seen(path)), order[0] if order else "")
+
+    # The files
+
+    def _files(self) -> dict[str, PullFile]:
+        return {file.path: file for file in self.pull.files}
+
+    def _show_files(self) -> None:
+        said = [*self._read_one.comments, *self.drafts]
+        talks = {file.path: sum(one.path == file.path for one in said) for file in self.pull.files}
+        seen = {path for path in self._files() if self._is_seen(path)}
+        self.w.pv_files_source.show(self.pull.files, talks, seen)
+        self.w.pv_files.refresh()
+        self.w.pv_seen.value = f"{len(seen)} of {len(self.pull.files)} seen"
+        self.w.pv_send.text = f"Submit ({len(self.drafts)})…" if self.drafts else "Submit…"
+
+    def _is_seen(self, path: str) -> bool:
+        return self._read_one.kept.seen.get(path) == digest_of(self._files()[path])
+
+    def _see(self, path: str, seen: bool) -> None:
+        marks = self._read_one.kept.seen
+        if seen:
+            marks[path] = digest_of(self._files()[path])
+        else:
+            marks.pop(path, None)
+        _keep(self.pull, self._read_one.kept)
+        self._show_files()
+
+    def next_file(self) -> None:
+        """Marks the file shown as seen, and shows the next one that is not."""
+        if not self.active or not self._path:
+            return
+        self._see(self._path, True)
+        order = self.w.pv_files_source.order()
+        at = order.index(self._path)
+        left = [path for path in [*order[at + 1 :], *order[:at]] if not self._is_seen(path)]
+        if left:
+            self._show_file(left[0])
+        else:
+            self.w.status.value = "Every file was seen"
+
+    def _selected(self, nodes: list[int]) -> None:
+        """The arrow keys show the files as they go over them, a click too."""
+        if len(nodes) != 1:
+            return
+        node = nodes[0]
+        if node in self._revealed:  # ours, told late: another file may show by now
+            del self._revealed[: self._revealed.index(node) + 1]
+        elif self.active:
+            self.w.pv_files_source.activate(node)
+
+    def _show_file(self, path: str) -> None:
+        if not self.active or not path or path == self._path:
+            return
+        if self._path:
+            self._carets[self._path] = self.w.pv_diff.caret
+        self._keep_typed()
+        self._path, self._place = path, None
+        file, diff, document = self._files()[path], self._read_one.diffs[path], self.w.pv_diff
+        self.w.pv_file.value = path if file.text is not None else f"{path} is not text, or is too big to show"
+        document.set_folds([])
+        document.set_phantom_lines([])
+        document.set_text(file.text or "")
+        document.set_language(self._highlight(path))
+        document.set_phantom_lines(diff.phantoms, words=diff.removed_words)
+        document.set_line_changes(diff.bars, tint=True)
+        document.set_changed_words(diff.added_words)
+        document.set_folds(folds_of(file, self._said()))
+        self._show_said()
+        node = self.w.pv_files_source.node_of(path)
+        if self._revealed or self.w.pv_files.selected != node:
+            self._revealed.append(node)
+            self.w.pv_files.reveal(node)
+        if path in self._carets:
+            document.set_caret(*self._carets[path])
+        elif (first := change_block(file, -1, len((file.text or "").split("\n")), True)) is not None:
+            document.jump_to(first, 0)
+        self._show_place()
+
+    def step(self, forward: bool) -> None:
+        """Moves the caret to the next change, or the previous one."""
+        file = self._files().get(self._path) if self.active else None
+        if file is None:
+            return
+        block = change_block(file, self.w.pv_diff.caret[0], (file.text or "").count("\n") + 1, forward)
+        if block is None:
+            self.w.status.value = f"no change {'below' if forward else 'above'} the caret"
+        else:
+            self.w.pv_diff.jump_to(block, 0)
+
+    # What is said on a line
+
+    def _said(self) -> list[Said]:
+        return [one for one in [*self._read_one.comments, *self.drafts] if one.path == self._path]
+
+    def _show_said(self) -> None:
+        self.w.pv_diff.set_line_notes(notes_of(self._files()[self._path], self._said()))
+        self._place = None
+        self._show_place()
+
+    def _show_place(self) -> None:
+        """What was said on the caret's line, or on the lines selected, and what the user would add."""
+        if not self.active or not self._path:
+            return
+        file = self._files()[self._path]
+        first, last = self._lines()
+        here = [one for one in self._said() if (block := block_of(file, one)) is not None and first <= block <= last]
+        mine = next((one for one in reversed(here) if isinstance(one, Draft)), None)
+        place = mine or self._place_of(file, first, last)
+        self._keep_typed()
+        w = self.w
+        w.pv_place.value = place_text(place or Draft(file.path, "RIGHT", last + 1, "", first + 1 if first != last else None))
+        w.pv_may_write.value = place is not None
+        w.pv_may_delete.value = mine is not None
+        w.pv_save.text = "Change" if mine else "Add to my review"
+        text = talk_text([one for one in here if one is not mine])
+        text = text or self._overview(place is not None)
+        if text != self._talk:
+            self._talk = text
+            w.pv_talk.set_text(text, markdown=True)
+        if place != self._place:
+            self._place = place
+            w.pv_text.value = self._unsaved.pop(_key_of(place), place.body) if place else ""
+
+    def _overview(self, may_write: bool) -> str:
+        """For a line nothing was said on."""
+        hint = "Nothing was said here yet." if may_write else _FAR
+        said = [*self._read_one.comments, *self.drafts]
+        return f"{hint}\n\n{overview_text(said)}" if said else hint
+
+    def _follow(self, target: str) -> None:
+        """A link of the conversation: a comment of the overview, or what its author linked to."""
+        said = [*self._read_one.comments, *self.drafts] if self.active else []
+        at = target.removeprefix(SAID_LINK)
+        if at == target:
+            self._open_web(target)
+        elif at.isdecimal() and int(at) < len(said):
+            self._go_to(said[int(at)])
+
+    def _go_to(self, one: Said) -> None:
+        self._show_file(one.path)
+        if (block := block_of(self._files()[one.path], one)) is not None:
+            self.w.pv_diff.jump_to(block, 0)
+
+    _talk = ""  # what pv_talk shows
+
+    def _keep_typed(self) -> None:
+        """What was typed at a place and not added comes back with the caret."""
+        if self._place is not None and (typed := self.w.pv_text.value) != self._place.body:
+            self._unsaved[_key_of(self._place)] = typed
+        elif self._place is not None:
+            self._unsaved.pop(_key_of(self._place), None)
+
+    def _lines(self) -> tuple[int, int]:
+        (first, _), (last, end) = self.w.pv_diff.selection
+        if last > first and end == 0:  # a selection of whole lines ends at the start of the next one
+            last -= 1
+        return first, last
+
+    def _place_of(self, file: PullFile, first: int, last: int) -> Draft | None:
+        if file.kind == "deleted" and file.hunks:
+            return draft_on_hunk(file.path, file.hunks[0])
+        if not commentable(file, first + 1, last + 1):
+            return None
+        return Draft(file.path, "RIGHT", last + 1, "", first + 1 if first != last else None)
 
     def _save_draft(self) -> None:
         body = self.w.pv_text.value.strip()
         if not body:
             self.w.status.value = "Write a comment first"
-            return
-        if self._editing is not None:
-            _pull, place, changed = self._editing
-            self._change_drafts(changed, dataclasses.replace(place, body=body))
+        elif self._place is not None:
+            self._change_drafts(self._place, dataclasses.replace(self._place, body=body))
 
     def _delete_draft(self) -> None:
-        if self._editing is not None:
-            self._change_drafts(self._editing[2], None)
+        if self._place is not None:
+            self._change_drafts(self._place, None)
 
-    def _change_drafts(self, old: Draft | None, new: Draft | None) -> None:
-        same = self._editing is not None and self._editing[0] is self._pull
-        self._editing = None
-        self.w.pv_popup.open = False
-        if not same:
-            return
-        self._drafts = [draft for draft in self._drafts if draft is not old] + ([new] if new else [])
-        _keep(self._pull, self._drafts)
-        self._show()
+    def _change_drafts(self, old: Draft, new: Draft | None) -> None:
+        kept = self._read_one.kept
+        kept.drafts = [draft for draft in kept.drafts if draft != old] + ([new] if new else [])
+        kept.head = self.pull.head
+        _keep(self.pull, kept)
+        self._place = None  # what was typed is now a draft, or gone
+        self._show_files()
+        self._show_said()
+
+    # Sending
 
     def _open_send(self) -> None:
+        if not self.active:
+            return
         if self._sending:
             self.w.status.value = "The review is being sent"
             return
-        self._submitting = self._pull, list(self._drafts)
-        count = len(self._drafts)
-        self.w.pv_summary.value = f"Review of #{self._pull.number}, {count} comment{'s' if count != 1 else ''}"
+        self._submitting = self.pull, list(self.drafts)
+        count = len(self.drafts)
+        self.w.pv_summary.value = f"Review of #{self.pull.number}, {count} comment{'s' if count != 1 else ''}"
         self.w.pv_send_popup.open = True
 
     def _send(self) -> None:
         w = self.w
-        if self._submitting is None or self._submitting[0] is not self._pull:
+        if self._submitting is None or self._submitting[0] is not self.pull:
             return
         pull, sent = self._submitting
         verdict, body = w.pv_verdict.value, w.pv_body.value.strip()
@@ -317,21 +469,26 @@ class PullReviewSide:
             return
         self.w.pv_body.value = ""
         self.w.status.value = "Review sent"
-        _head, drafts = _kept(*_place(pull))
-        left = [draft for draft in drafts if draft not in sent]  # one written while it was sent
-        _keep(pull, left)
-        if self._pull is not None and _place(self._pull) == _place(pull):
-            self._drafts = left
-            self._show()
-            if not left:
+        kept = _kept(*_place(pull))
+        kept.drafts = [draft for draft in kept.drafts if draft not in sent]  # one written while it was sent
+        _keep(pull, kept)
+        if self.active and _place(self.pull) == _place(pull):
+            self._read_one.kept = kept
+            self._show_files()
+            self._show_said()
+            if not kept.drafts:
                 self.start(pull.number)  # with the comments as GitHub shows them
+
+
+def _key_of(place: Draft) -> tuple[str, str, int]:
+    return place.path, place.side, place.line
 
 
 def _place(pull: Pull) -> tuple[str, int]:
     return pull.repository, pull.number
 
 
-# The drafts on disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...]}}
+# On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest}}}
 
 
 def _stored() -> dict:
@@ -339,21 +496,22 @@ def _stored() -> dict:
     return stored if isinstance(stored, dict) else {}
 
 
-def _kept(repository: str, number: int) -> tuple[str, list[Draft]]:
-    """The version the drafts left are about, and them."""
+def _kept(repository: str, number: int) -> _Kept:
     entry = _stored().get(f"{repository}#{number}")
     try:
-        return entry["head"], [Draft(**draft) for draft in entry["drafts"]]
-    except (KeyError, TypeError):  # none, or not ours
-        return "", []
+        seen = {str(path): str(digest) for path, digest in entry.get("seen", {}).items()}
+        return _Kept(str(entry["head"]), [Draft(**draft) for draft in entry["drafts"]], seen)
+    except (AttributeError, KeyError, TypeError):  # none, or not ours
+        return _Kept()
 
 
-def _keep(pull: Pull, drafts: list[Draft]) -> None:
+def _keep(pull: Pull, kept: _Kept) -> None:
     # simplify: no lock, so two windows writing in the same instant can lose one's drafts; a file
     # per pull request if that shows.
     name = "{}#{}".format(*_place(pull))
     entries = {key: entry for key, entry in _stored().items() if key != name}
-    if drafts:
-        entries[name] = {"head": pull.head, "drafts": [dataclasses.asdict(draft) for draft in drafts]}
+    if kept.drafts or kept.seen:
+        drafts = [dataclasses.asdict(draft) for draft in kept.drafts]
+        entries[name] = {"head": pull.head, "drafts": drafts, "seen": kept.seen}
     user_settings().mkdir(parents=True, exist_ok=True)
     write_atomic(user_settings() / _DRAFTS, json.dumps(entries, indent=1))

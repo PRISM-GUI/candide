@@ -134,10 +134,12 @@ search them, or type `owner/name` or any git address. The clone opens when it is
 **GitHub panel**, in a trusted folder that has a GitHub remote: the open issues or pull requests. Double-click
 one to read it with its comments, write a comment, or check a pull request out.
 
-**Reviewing a pull request.** "Review…" on its tab lists the files it changes; each opens read-only with the
-removed lines and the comments in place. Click "Comment" above a change, or put the caret on a line near one and
-press "Comment on this line…". Your comments stay on this computer until "Submit…" sends them all at once, with
-a comment, an approval or a request for changes. Nothing is checked out: your own files do not move.
+**Reviewing a pull request.** "Review…" on its tab opens the review: the files on the left, the changes of one
+file in the middle, what was said on the right. Lines that did not change are folded, a click shows them; the words
+that changed in a line stand out. Put the caret on a line, or select several, and write your comment on the right.
+"Next file" (Ctrl+Alt+N) marks the file as seen and opens the next one you have not seen; Alt+F5 goes to the next
+change. Your comments and what you saw stay on this computer until "Submit…" sends the comments all at once, with a
+comment, an approval or a request for changes. Nothing is checked out: your own files do not move.
 
 **CI runs.** The panel's "CI" tab. A run opens with the log of its failed jobs, then its jobs and errors:
 click an error to go to its line. Those errors also show in the Problems panel, for files that have not changed

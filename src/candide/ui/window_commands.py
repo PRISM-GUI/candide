@@ -103,6 +103,10 @@ _POSTED = {
         lambda w: w._step_change(False),
         "Moves the caret of the shown review tab to the previous change.",
     ),
+    "review.next_file": (
+        lambda w: w._next_review_file(),
+        "Marks the file shown in a pull request's review as seen, and shows the next one that is not.",
+    ),
     "review.keep_all": (
         lambda w: w._review.keep_all(),
         "Keeps every change of the reviewed agent session that does not conflict with the user's.",

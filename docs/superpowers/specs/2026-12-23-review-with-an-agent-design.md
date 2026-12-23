@@ -73,7 +73,7 @@ request keeps conversations whose lines are still there, and shows the others as
 
 ## Steps
 
-1. PRISM: a text view that hides ranges of lines; changed words marked in a line.
-2. The review tab for a pull request, without an agent; it replaces the tab per file.
+1. PRISM: a text view that hides ranges of lines; changed words marked in a line. Done 2026-12-23.
+2. The review tab for a pull request, without an agent; it replaces the tab per file. Done 2026-12-23.
 3. Conversations and the agent.
 4. Local branches and uncommitted changes.

@@ -139,7 +139,7 @@ class GitHub:
 
     def pull_commits(self, number: int) -> PullCommits:
         return parse_pull_commits(
-            self._read("pr", "view", str(number), "--json", "url,baseRefOid,headRefOid")
+            self._read("pr", "view", str(number), "--json", "url,baseRefOid,headRefOid,title")
         )
 
     def line_comments(self, repository: str, number: int) -> list[LineComment]:

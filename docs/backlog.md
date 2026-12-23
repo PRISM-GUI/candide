@@ -129,7 +129,8 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
   the most, the curve of a run, its peak), so one can look for a leak or see that a build needs fewer jobs. A notification when one uses
   too much for a while, or the machine is nearly out of memory; limits in the settings. PRISM's `examples/model_system_monitor` has the
   `/proc` part for Linux; macOS and Windows need theirs (psutil does all three). To design first.
-- Reviewing a PR or a patch with an agent (user, 2026-12-23). In the user's words: "looking file per file at the diff (a nice clean diff
+- Reviewing a PR or a patch with an agent (user, 2026-12-23; being built, steps in
+  `superpowers/specs/2026-12-23-review-with-an-agent-design.md`). In the user's words: "looking file per file at the diff (a nice clean diff
   view is mandatory) and the agent highlighting parts that he wants me to focus with comments and being able to respond inside those
   comments and dialog with the agent". The agent annotates while the user reads. First sketch, to design with the user:
   - Left, the files of the change, in the order the agent suggests to read them, each with its open comments and a "seen" mark.

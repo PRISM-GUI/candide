@@ -116,7 +116,7 @@ class GitHubSide:
             window, github, self._submit, _open_web,
             lambda tag: [run for run in self._entries[RUNS] if run.branch == tag],
         )
-        self.pulls = PullReviewSide(window, github, self._submit, highlight)
+        self.pulls = PullReviewSide(window, github, self._submit, highlight, _open_web)
         window.core.panels.add("github", "GitHub", self.build_panel, area="right", icon=panel_icons.GITHUB)
         window.gh_kind.observe(lambda _kind: self._show())
         window.gh_mine.observe(lambda _on: self._show())
@@ -146,7 +146,6 @@ class GitHubSide:
                     )
                 ),
                 vb.visible_if(w.gh_note_show, lambda: vb.widget(w.gh_note)),
-                vb.visible_if(w.pv_active, lambda: self.pulls.build_section(vb)),
                 vb.tree(w.gh_rows, detail=False, filter=True),
             )
         )
