@@ -39,14 +39,19 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   The module map shows which folders and files use which, at the scale of the whole project;
   click a folder to go inside it.
 - **Building and running.** Meson and CMake projects configure, build and test from the Build menu,
-  with errors listed in Problems. Build options, targets, tests and Meson's wraps have their own
-  panel; CMake's configure presets are in the Build menu. Run a file or a target from the Run menu.
+  with errors listed in Problems. Build options, targets and Meson's wraps have their own
+  panel, which also sets up the first build folder; CMake's configure presets are in the Build menu.
+  Run a file or a target from the Run menu. The menus only show what fits the project.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
   Python and gdb or lldb-dap for C and C++.
 - **Git and GitHub.** The Changes panel stages, commits, pulls and pushes, with diffs in tabs and
   change bars in the editor. Pull requests are listed, checked out and created through `gh`.
-- **Tests.** The Tests panel lists the project's pytest tests with their last results: run all,
-  one, or the failed ones, go to the failing line, debug a test.
+- **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest) with their last results:
+  run all, one, or the failed ones, go to the failing line, debug a test.
+- **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
+  sequence, state and entity diagrams, mindmaps. A box linked to code opens it with a double click, and
+  one whose link leads nowhere turns red. Agents draw them too.
+- **Terminals.** Real ones (Ghostty's engine), from View > Terminal, in the project's folder. Not on Windows yet.
 - **Trends.** Every build and test run is kept with its date and commit. "Build > Trends" plots
   them: warnings, compile time per file, time per test, tests that got slower or fail now and then.
 - **A Python console** (IPython) in the bottom panel.
@@ -65,7 +70,8 @@ environment does not have it.
 The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each session is a separate agent
 process.
 
-Candide gives each session its own tools over MCP: build, test, the symbol graph, diagrams, git,
+Candide gives each session its own tools over MCP: build, test, finding and renaming names, the symbol
+graph, the debugger, diagrams, git, GitHub's issues and failed runs, what you are looking at in the window,
 and every other Candide command. A preamble tells the agent what they are for and when to use
 them. A command that changes something asks you first, unless auto mode is on.
 
