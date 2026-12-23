@@ -26,10 +26,16 @@ class Entry:
     pid: int
     address: str = ""  # of a background Candide's door
     key: str = field(default="", repr=False)
+    door: bool = False  # it has one, or will
 
     @property
     def background(self) -> bool:
         return bool(self.address)
+
+    @property
+    def starting(self) -> bool:
+        """A background one that cannot be reached yet."""
+        return self.door and not self.address
 
 
 class Taken(RuntimeError):
@@ -43,9 +49,9 @@ class Taken(RuntimeError):
 class Claim:
     """The folder is this process's until `release`, or its end."""
 
-    def __init__(self, folder: pathlib.Path, lock: int, file: pathlib.Path):
+    def __init__(self, folder: pathlib.Path, lock: int, file: pathlib.Path, background: bool = False):
         self._lock, self._file = lock, file
-        self._entry = Entry(folder, os.getpid())
+        self._entry = Entry(folder, os.getpid(), door=background)
         self._write()
 
     def announce(self, address: str, key: str) -> None:
@@ -60,8 +66,8 @@ class Claim:
         write_atomic(self._file, json.dumps(dataclasses.asdict(self._entry), default=str))
 
 
-def claim(folder: pathlib.Path) -> Claim:
-    """Raises Taken when another Candide has it."""
+def claim(folder: pathlib.Path, background: bool = False) -> Claim:
+    """Raises Taken when another Candide has it. `background`: it will `announce` its door."""
     folder = pathlib.Path(folder).resolve()
     lock_file, file = _files(folder)
     lock = _open_lock(lock_file)
@@ -74,7 +80,7 @@ def claim(folder: pathlib.Path) -> Claim:
             time.sleep(0.02)
     except OSError:  # a disk without locks: opening the folder matters more than who else has it
         _LOGGER.warning("cannot lock %s", lock_file, exc_info=True)
-    return Claim(folder, lock, file)
+    return Claim(folder, lock, file, background)
 
 
 def entries() -> list[Entry]:
@@ -99,7 +105,10 @@ def _alive(file: pathlib.Path) -> Entry | None:
 def _read(file: pathlib.Path) -> Entry | None:
     stored = read_json(file, _MAX_BYTES)
     try:
-        return Entry(pathlib.Path(stored["folder"]), int(stored["pid"]), str(stored["address"]), str(stored["key"]))
+        return Entry(
+            pathlib.Path(stored["folder"]), int(stored["pid"]), str(stored["address"]), str(stored["key"]),
+            bool(stored.get("door", False)),
+        )
     except (TypeError, KeyError, ValueError):
         return None
 

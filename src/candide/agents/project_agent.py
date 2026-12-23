@@ -42,6 +42,11 @@ class ProjectAgent:
     def send(self, text: str) -> bool:
         return self._sessions.submit(self.at_work(), Waiting(text))
 
+    def take_back(self) -> str | None:
+        """The last message that waits for the turn to end, which then does not go."""
+        message = self._sessions.take_back(self.id) if self._running() is not None else None
+        return message.text if message is not None else None
+
     def stop_turn(self) -> None:
         if self._running() is not None:
             self._sessions.cancel(self.id)
@@ -49,12 +54,12 @@ class ProjectAgent:
     def state(self) -> dict:
         running = self._running()
         if running is None:
-            return {"id": None, "agent": "", "busy": False, "waiting": 0, "auto": False, "ended": True}
+            return {"id": None, "agent": "", "busy": False, "waiting": [], "auto": False, "ended": True}
         return {
             "id": running.id,
             "agent": running.spec.title,
             "busy": running.busy,
-            "waiting": len(running.waiting),
+            "waiting": [message.text for message in self._sessions.waiting(running.id)],
             "auto": running.session.auto,
             "ended": False,
         }

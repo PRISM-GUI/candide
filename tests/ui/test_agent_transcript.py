@@ -232,3 +232,10 @@ def test_a_tool_call_with_diffs_links_to_its_diff():
     transcript.add(ToolCall("call-1", "Edit a.txt", "edit", "completed", ("a.txt",), (diff,)))
 
     assert "[Δ diff](<diff:call-1>)" in transcript.markdown()
+
+
+@pytest.mark.parametrize("text", ["```\ncode\n```", "# Title", "- item", "1. one", "| a |\n|---|", "> quote", "<b>x</b>"])
+def test_an_answer_that_begins_with_a_block_keeps_it(text):
+    transcript = Transcript()
+    transcript.add(MessageChunk(text))
+    assert transcript.markdown() == f"**agent:**\n\n{text}"

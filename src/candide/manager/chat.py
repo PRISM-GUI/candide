@@ -3,6 +3,8 @@ one opening of the manager to the next. The steps in between stay in each projec
 
 from __future__ import annotations
 
+import itertools
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,8 +16,9 @@ from candide.agents.events import MessageChunk, Prompted, SessionEnded, ThoughtC
 from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_state
 
-Kind = Literal["you", "agent", "failed"]
-_KEPT = 500
+Kind = Literal["you", "agent", "failed", "waiting", "unsent"]  # the last two: not in the conversation, or not yet
+Words = tuple[Kind, str]
+_KEPT = 200  # of each project
 _LONGEST = 20_000  # characters of one entry
 _MAX_BYTES = 64 * 1024 * 1024
 _ENDINGS = {"cancelled": "stopped", "error": "its turn ended with an error"}
@@ -26,6 +29,8 @@ class Said:
     project: str  # its folder
     kind: Kind
     text: str
+    id: str = ""  # of a message sent from here, until its agent has it
+    why: str = ""  # it was not sent
 
 
 _FILE = pydantic.TypeAdapter(list[Said])
@@ -39,7 +44,7 @@ class Turns:
         self._before = ""  # those before it, for a turn that ends without more
         self._tools: set[str] = set()
 
-    def add(self, event: object) -> list[tuple[Kind, str]]:
+    def add(self, event: object) -> list[Words]:
         if isinstance(event, MessageChunk):
             self._now.append(event.text)
         elif isinstance(event, ThoughtChunk):
@@ -49,37 +54,51 @@ class Turns:
                 self._tools.add(event.id)
                 self._step()
         elif isinstance(event, (Prompted, UserMessage)):
-            return [*self._answer(), ("you", _cut(event.text))]
+            return [*self.rest(), ("you", cut(event.text))]
         elif isinstance(event, TurnEnded):
             failed = _ENDINGS.get(event.stop_reason)
-            return [*self._answer(), *([("failed", failed)] if failed else [])]
+            return [*self.rest(), *([("failed", failed)] if failed else [])]
         elif isinstance(event, SessionEnded):
-            return [*self._answer(), ("failed", _cut(event.message))]
+            return [*self.rest(), ("failed", cut(event.message))]
         return []
 
     def _step(self) -> None:
         self._before = "".join(self._now).strip() or self._before
         self._now = []
 
-    def _answer(self) -> list[tuple[Kind, str]]:
+    def rest(self) -> list[Words]:
+        """The answer so far, taken as final."""
         self._step()
         text, self._before = self._before, ""
         self._tools.clear()
-        return [("agent", _cut(text))] if text else []
+        return [("agent", cut(text))] if text else []
 
 
-def _cut(text: str) -> str:
+def cut(text: str) -> str:
     return text if len(text) <= _LONGEST else text[:_LONGEST] + "…"
 
 
-def unseen[T](saved: Sequence[T], past: Sequence[T]) -> list[T]:
-    """What `past`, a whole conversation, has after the place where `saved` ends. Nothing when they do
-    not meet: a chat missing an answer is better than one told twice."""
-    for end in range(len(past), 0, -1):
-        same = min(end, len(saved))
-        if same and list(saved[-same:]) == list(past[end - same : end]):
-            return list(past[end:])
-    return []
+def unseen(saved: Sequence[Words], past: Sequence[Words], sent: Sequence[str] = ()) -> list[Words]:
+    """What `past`, a whole conversation, has after the place where `saved` ends; else from the first of
+    `sent`, messages nobody heard of since. The user's words say where the two meet: failures are not told
+    again, and an agent may tell an answer otherwise. Nothing when they do not meet: a chat missing an
+    answer is better than one told twice."""
+    ours = [text for kind, text in saved if kind == "you"]
+    theirs = [(index, text) for index, (kind, text) in enumerate(past) if kind == "you"]
+    for end in range(len(theirs), 0, -1):
+        same = min(end, len(ours))
+        if same and ours[-same:] == [text for _index, text in theirs[end - same : end]]:
+            return _after(saved, past, theirs[end - 1][0])
+    begin = next((index for index, text in reversed(theirs) if sent and text == sent[0]), len(past))
+    return list(past[begin:])
+
+
+def _after(saved: Sequence[Words], past: Sequence[Words], last: int) -> list[Words]:
+    """What `past` has after the message at `last`, the last one in `saved` too, and `saved` has not."""
+    told = {kind for kind, _text in itertools.takewhile(lambda words: words[0] != "you", reversed(saved))}
+    turn = list(itertools.takewhile(lambda words: words[0] != "you", past[last + 1 :]))
+    missed = [words for words in turn if words[0] not in told and not (words[0] == "failed" and told)]
+    return [*missed, *past[last + 1 + len(turn) :]]
 
 
 class Chat:
@@ -94,11 +113,28 @@ class Chat:
         return [said for said in self._entries if said.project == project]
 
     def add(self, *said: Said) -> None:
-        if not said:
-            return
-        self._entries = [*self._entries, *said][-_KEPT:]
+        """OSError when it cannot be saved; it is in `entries` all the same."""
+        if said:
+            self._keep([*self._entries, *said])
+
+    def replace(self, id: str, by: Said | None) -> bool:
+        """False without a message of that id."""
+        index = next((index for index, said in enumerate(self._entries) if id and said.id == id), None)
+        if index is None:
+            return False
+        self._keep([*self._entries[:index], *([by] if by is not None else []), *self._entries[index + 1 :]])
+        return True
+
+    def _keep(self, entries: list[Said]) -> None:
+        left = Counter(said.project for said in entries)
+        kept = []
+        for said in entries:
+            if left[said.project] <= _KEPT:
+                kept.append(said)
+            left[said.project] -= 1
+        self._entries = kept
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(self.file, _FILE.dump_json(self._entries).decode())
+        write_atomic(self.file, _FILE.dump_json(kept).decode())
 
     def _read(self) -> list[Said]:
         try:

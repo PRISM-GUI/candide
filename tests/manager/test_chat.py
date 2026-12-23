@@ -46,12 +46,39 @@ def test_a_very_long_answer_is_cut():
     assert len(text) < 30_000 and text.endswith("…")
 
 
+def _words(text):
+    """"a" is said by the user, "A" by the agent, "!" is a failure."""
+    return [("failed", "!") if each == "!" else ("agent" if each.isupper() else "you", each) for each in text]
+
+
 @pytest.mark.parametrize(("saved", "past", "new"), [
-    ("abc", "abc", ""), ("abc", "abcde", "de"), ("bc", "abcd", "d"), ("zabc", "abcd", "d"),
-    ("abab", "abab", ""), ("", "abc", ""), ("xyz", "abc", ""), ("abc", "", ""),
+    ("aAbB", "aAbB", ""), ("aAb", "aAbBcC", "BcC"), ("bB", "aAbBc", "c"), ("zZaAb", "aAbB", "B"),
+    ("aAaA", "aAaA", ""), ("", "aA", ""), ("x", "aA", ""), ("aA", "", ""),
+    ("a!b", "abB", "B"), ("aA!b", "abB", "B"), ("a!", "a!", ""), ("a", "a!", "!"), ("aA", "aX", ""),
 ])
 def test_what_was_said_meanwhile_is_added_once(saved, past, new):
-    assert "".join(unseen(list(saved), list(past))) == new
+    """The user's words say where the two meet: failures are not replayed, answers may be told otherwise."""
+    assert unseen(_words(saved), _words(past)) == _words(new)
+
+
+def test_a_first_message_answered_meanwhile_is_found_by_its_text():
+    assert unseen([], _words("aAbB"), sent=["b"]) == _words("bB")
+
+
+def test_a_busy_project_does_not_push_out_a_quiet_one(tmp_path):
+    chat = Chat(tmp_path / "chat.json")
+    chat.add(Said("/quiet", "you", "a"))
+    chat.add(*(Said("/busy", "you", str(number)) for number in range(1000)))
+    assert len(chat.of("/quiet")) == 1 and len(chat.of("/busy")) == 200 and chat.of("/busy")[-1].text == "999"
+
+
+def test_a_message_changes_state_in_its_place(tmp_path):
+    chat = Chat(tmp_path / "chat.json")
+    chat.add(Said("/p", "waiting", "a", "1"), Said("/p", "you", "b"))
+    chat.replace("1", Said("/p", "unsent", "a", "1", "gone"))
+    assert [said.kind for said in Chat(chat.file).entries()] == ["unsent", "you"]
+    chat.replace("1", None)
+    assert [said.text for said in chat.entries()] == ["b"]
 
 
 def test_the_files_come_back(tmp_path):
@@ -59,7 +86,7 @@ def test_the_files_come_back(tmp_path):
     for number in range(600):
         chat.add(Said("/p" if number % 2 else "/q", "you", str(number)))
     again = Chat(chat.file)
-    assert again.entries() == chat.entries() and len(again.entries()) == 500 and again.entries()[-1].text == "599"
+    assert again.entries() == chat.entries() and len(again.entries()) == 400 and again.entries()[-1].text == "599"
     assert {said.project for said in again.of("/p")} == {"/p"}
 
 

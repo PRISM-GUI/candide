@@ -31,10 +31,10 @@ def make(window, tmp_path):  # noqa: F811
 
 def test_it_starts_once(make):
     rig, agent = make()
-    assert agent.id is None and agent.state() == {"id": None, "agent": "", "busy": False, "waiting": 0, "auto": False, "ended": True}
+    assert agent.id is None and agent.state() == {"id": None, "agent": "", "busy": False, "waiting": [], "auto": False, "ended": True}
     id = agent.start("fake")
     assert agent.start("fake") == id and len(rig.sessions.running()) == 1
-    assert agent.state() == {"id": id, "agent": "Fake", "busy": False, "waiting": 0, "auto": False, "ended": False}
+    assert agent.state() == {"id": id, "agent": "Fake", "busy": False, "waiting": [], "auto": False, "ended": False}
     assert agent.send("hello")
     rig.wait_event(id, TurnEnded)
 
@@ -108,3 +108,14 @@ def test_a_missing_agent_says_so_at_start(make, monkeypatch):
     with pytest.raises(RuntimeError, match="Fake is not installed"):
         agent.start("fake")
     assert agent.id is None and rig.sessions.running() == []
+
+
+def test_a_message_that_waits_is_said_and_taken_back(make):
+    rig, agent = make(ask=lambda *_: None)
+    agent.start("fake")
+    agent.send("edit")
+    wait_for(lambda: rig.sessions.open_questions())
+    agent.send("later")
+    assert agent.state()["waiting"] == ["later"]
+    assert agent.take_back() == "later" and agent.take_back() is None
+    assert agent.state()["waiting"] == []

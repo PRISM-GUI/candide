@@ -52,7 +52,21 @@ def project_calls(core: Core, sessions: Sessions, agent: ProjectAgent) -> dict[s
     def diff(path: str) -> str:
         if path not in {change["path"] for change in changes()}:  # nothing else of the disk is read here
             raise ValueError(f"{path} has not changed")
-        return git.diff(path, staged=True) + git.diff(path) if git.available() else _said()[path]
+        return _diff(path)
+
+    def whole_diff(most_files: int = 200, most_characters: int = 1_000_000) -> str:
+        paths = [change["path"] for change in changes()]
+        parts, left = [], most_characters
+        for path in paths[:most_files]:
+            parts.append(_diff(path)[:left])
+            left -= len(parts[-1])
+            if left <= 0:
+                break
+        more = len(paths) - len(parts)
+        return "\n".join([*parts, *(["… cut here"] if left <= 0 else []), *([f"… and {more} more files"] if more else [])])
+
+    def _diff(path: str) -> str:
+        return git.diff(path, staged=True) + git.diff(path) if git.available() else _said().get(path, "")
 
     def _said() -> dict[str, str]:
         return said_changes(event for running in sessions.running() for event in running.talk.events())
@@ -61,12 +75,14 @@ def project_calls(core: Core, sessions: Sessions, agent: ProjectAgent) -> dict[s
         "state": state,
         "start": agent.start,
         "send": agent.send,
+        "take_back": agent.take_back,
         "stop_turn": agent.stop_turn,
         "set_auto": set_auto,
         "questions": questions,
         "answer": answer,
         "changes": changes,
         "diff": diff,
+        "whole_diff": whole_diff,
     }
 
 

@@ -5,11 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from candide.agents.events import Prompted
-from candide.manager.chat import Kind, Turns, unseen
+from candide.manager.chat import Turns, Words, unseen
 from candide.ui.agents_window import SessionView
-
-Words = tuple[Kind, str]
-
 
 @dataclass
 class _Session:
@@ -24,11 +21,15 @@ class _Session:
 class Talk:
     def __init__(self) -> None:
         self._sessions: dict[int, _Session] = {}
+        self._told = False  # all that was said before
         self._agent: int | None = None  # the project agent's session: the only one the chat tells
 
     def joined(self) -> None:
         """Everything is about to be told again."""
-        self._sessions, self._agent = {}, None
+        self._sessions, self._agent, self._told = {}, None, False
+
+    def followed(self) -> None:
+        self._told = True
 
     @property
     def view(self) -> SessionView | None:
@@ -50,12 +51,15 @@ class Talk:
     def _keep(session: _Session, words: list[Words], past: bool) -> None:
         (session.past if past or not session.prompted else session.live).extend(words)
 
-    def news(self, agent: int | None, saved: list[Words]) -> list[Words]:
-        """What the chat, which has `saved`, does not have yet. `agent`: the project agent's session."""
+    def news(self, agent: int | None, saved: list[Words], sent: list[str]) -> list[Words]:
+        """What the chat, which has `saved`, does not have yet. `agent`: the project agent's session.
+        `sent`: messages the chat does not know the fate of."""
         self._agent = agent if agent is not None else self._agent
         session = self._sessions.get(self._agent)
-        if session is None:
+        if session is None or not self._told:
             return []
-        missed = [] if session.met else unseen(saved, session.past)
+        if not session.met and not session.prompted:
+            session.past += session.turns.rest()  # an agent does not say that its last turn, taken up, ended
+        missed = [] if session.met else unseen(saved, session.past, sent)
         live, session.live, session.met = session.live, [], True
         return [*missed, *live]

@@ -4,11 +4,12 @@ import os
 import pathlib
 import signal
 import sys
+import threading
 import time
 
 import pytest
 
-from candide.agents.door import Client
+from candide.agents.door import Client, DoorError
 from candide.agents.events import MessageChunk, Prompted
 from candide.core.registry import claim, entries
 from candide.core.trust import Trust
@@ -91,34 +92,36 @@ def test_a_message_starts_the_project_and_is_answered(make):
     rig = make()
     _until(lambda: rig.how == "not started")
     assert entries() == []
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     _until(lambda: rig.how == "starting")
     _until(lambda: "hello" in rig.text() and rig.how == "idle")
-    assert rig.prompts() == ["hello"] and not rig.of("unsent")
+    assert rig.prompts() == ["hello"] and not rig.of("unsent") and rig.of("sent") == [["m1"]]
+    said = [about[0] for about in rig.told if about[0] in ("joined", "followed")]
+    assert said == ["joined", "followed"]
     _until(lambda: rig.of("changed"))
 
 
 def test_one_at_work_already_is_joined(make):
     first = make()
-    first.link.send("hello")
+    first.link.send("hello", "m1")
     _until(lambda: "hello" in first.text())
     second = make()
     _until(lambda: "hello" in second.text())
     assert all(past for _id, _event, past in second.of("event"))
-    second.link.send("again")
+    second.link.send("again", "m2")
     _until(lambda: "again" in first.text() and "again" in second.text())
     assert len(entries()) == 1
 
 
 def test_a_killed_project_is_said_and_started_again(make):
     rig = make()
-    rig.link.send("edit")
+    rig.link.send("edit", "m1")
     _until(lambda: rig.how == "asks you")
     (entry,) = entries()
     os.kill(entry.pid, signal.SIGKILL)
     _until(lambda: rig.how == "not started", 10)
     assert rig.of("ended") == [[]]
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     _until(lambda: "hello" in rig.text())
     assert [each.pid for each in entries()] != [entry.pid] and not rig.of("unsent")
 
@@ -128,10 +131,10 @@ def test_in_its_own_window_nothing_starts(make, folder):
     try:
         rig = make()
         _until(lambda: rig.how == "in its own window")
-        rig.link.send("hello")
+        rig.link.send("hello", "m1")
         _until(lambda: rig.of("unsent"))
-        ((text, why),) = rig.of("unsent")
-        assert text == "hello" and "own window" in why
+        ((id, why),) = rig.of("unsent")
+        assert id == "m1" and "own window" in why
         assert [entry.pid for entry in entries()] == [os.getpid()]
     finally:
         held.release()
@@ -141,22 +144,22 @@ def test_an_untrusted_folder_is_not_started(make, folder):
     Trust().ask_about(folder)
     rig = make()
     _until(lambda: rig.how == "not trusted")
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     _until(lambda: rig.of("unsent"))
     assert "trust" in rig.of("unsent")[0][1] and entries() == []
 
 
 def test_an_agent_that_is_not_there_gives_the_message_back(make):
     rig = make(agent="nobody")
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     _until(lambda: rig.of("unsent"))
-    assert rig.of("unsent")[0][0] == "hello" and "nobody" in rig.of("unsent")[0][1]
+    assert rig.of("unsent")[0][0] == "m1" and "nobody" in rig.of("unsent")[0][1]
 
 
 def test_a_process_that_fails_says_why(make, tmp_path):
     (tmp_path / "background.py").write_text("import sys; sys.exit('no such thing')")
     rig = make()
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     _until(lambda: rig.of("unsent"))
     assert "no such thing" in rig.of("unsent")[0][1]
     _until(lambda: rig.how == "not started")
@@ -164,7 +167,7 @@ def test_a_process_that_fails_says_why(make, tmp_path):
 
 def test_a_question_is_told_and_answered(make):
     rig = make()
-    rig.link.send("edit")
+    rig.link.send("edit", "m1")
     _until(lambda: rig.how == "asks you")
     (question,) = rig.link.picture.questions
     rig.link.answer(question, question["options"][0][0])
@@ -174,7 +177,7 @@ def test_a_question_is_told_and_answered(make):
 
 def test_auto_approve_shows_and_is_turned_off(make):
     rig = make()
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     _until(lambda: "hello" in rig.text() and rig.how == "idle")
     assert not rig.link.picture.auto
     rig.link.set_auto(True)
@@ -185,7 +188,7 @@ def test_auto_approve_shows_and_is_turned_off(make):
 
 def test_a_message_sent_just_before_closing_still_goes(make, folder):
     rig = make()
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     rig.link.close()
     second = make()
     _until(lambda: "hello" in second.text())
@@ -194,7 +197,7 @@ def test_a_message_sent_just_before_closing_still_goes(make, folder):
 
 def test_closing_the_link_leaves_the_project_at_work(make):
     rig = make()
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     _until(lambda: "hello" in rig.text())
     rig.link.close()
     time.sleep(1)
@@ -204,7 +207,7 @@ def test_closing_the_link_leaves_the_project_at_work(make):
 
 def test_stop_ends_it(make):
     rig = make()
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     _until(lambda: "hello" in rig.text() and rig.how == "idle")
     rig.link.stop()
     _until(lambda: entries() == [] and rig.how == "not started")
@@ -214,7 +217,7 @@ def test_stop_ends_it(make):
 def test_its_process_does_not_start_in_the_project(make, tmp_path):
     (tmp_path / "background.py").write_text("import os, sys; sys.exit(os.getcwd())")
     rig = make()
-    rig.link.send("hello")
+    rig.link.send("hello", "m1")
     _until(lambda: rig.of("unsent"))
     assert str(tmp_path / "project") not in rig.of("unsent")[0][1]
 
@@ -227,9 +230,83 @@ def test_it_shows_its_window(make):
 
 def test_the_changes_are_read(make, folder):
     rig = make()
-    rig.link.send("edit")
+    rig.link.send("edit", "m1")
     _until(lambda: rig.how == "asks you")
     (question,) = rig.link.picture.questions
     rig.link.answer(question, question["options"][0][0])
     _until(lambda: rig.of("changed"))
     assert "a.txt" in rig.link.changes().result(10)
+
+
+def test_a_message_that_waits_is_in_the_picture_and_comes_back(make):
+    rig = make()
+    rig.link.send("edit", "m1")
+    _until(lambda: rig.how == "asks you")
+    rig.link.send("later", "m2")
+    _until(lambda: rig.link.picture.waiting == ("later",) and rig.link.picture.busy)
+    rig.link.take_back()
+    _until(lambda: rig.of("taken") == [["later"]] and rig.link.picture.waiting == ())
+
+
+def test_reading_the_changes_holds_nothing_back(make, monkeypatch):
+    rig = make()
+    rig.link.send("edit", "m1")
+    _until(lambda: rig.how == "asks you")
+    go = threading.Event()
+    monkeypatch.setattr(rig.link, "_diff", lambda: go.wait(30))
+    rig.link.changes()
+    (question,) = rig.link.picture.questions
+    rig.link.answer(question, question["options"][0][0])
+    _until(lambda: rig.how == "idle", 10)
+    go.set()
+
+
+def test_one_that_starts_elsewhere_is_waited_for(make, folder):
+    held = claim(folder, background=True)
+    rig = make()
+    try:
+        _until(lambda: rig.how == "starting")
+        rig.link.send("hello", "m1")
+        time.sleep(1)
+        assert not rig.of("unsent")
+    finally:
+        held.release()
+    _until(lambda: "hello" in rig.text())
+
+
+def test_one_that_starts_can_be_stopped(make, tmp_path):
+    (tmp_path / "background.py").write_text("import time; time.sleep(60)")
+    rig = make()
+    rig.link.send("hello", "m1")
+    _until(lambda: rig.how == "starting")
+    rig.link.stop()
+    _until(lambda: rig.of("unsent") and rig.how == "not started", 10)
+
+
+def test_a_door_that_does_not_tell_its_past_is_left(make, monkeypatch):
+    first = make()
+    first.link.send("hello", "m1")
+    _until(lambda: "hello" in first.text())
+    left = []
+
+    class Stuck(Client):
+        def follow(self, on_event):
+            raise DoorError("the project does not answer")
+
+        def close(self):
+            left.append(self)
+            super().close()
+
+    monkeypatch.setattr("candide.manager.link.Client", Stuck)
+    make()
+    _until(lambda: left)
+
+
+def test_its_log_is_the_users_only(make):
+    from candide.core.trust import user_state
+
+    rig = make()
+    rig.link.send("hello", "m1")
+    _until(lambda: rig.of("sent"))
+    (log,) = (user_state() / "manager" / "logs").iterdir()
+    assert log.stat().st_mode & 0o077 == 0

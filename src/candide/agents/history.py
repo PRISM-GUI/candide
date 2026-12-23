@@ -11,10 +11,11 @@ from pathlib import Path
 
 import pydantic
 
-from candide.core.files import write_atomic
+from candide.core.files import read_regular, write_atomic
 
 _LOGGER = logging.getLogger(__name__)
 _KEPT = 30
+_MAX_BYTES = 4 * 1024 * 1024
 _TITLE_LENGTH = 60
 
 
@@ -77,7 +78,7 @@ def _read(file: Path | None) -> list[Past]:
     if file is None or file.is_symlink():
         return []
     try:
-        return _FILE.validate_json(file.read_bytes())[:_KEPT]
+        return _FILE.validate_json(read_regular(file, _MAX_BYTES, allow_symlink=False))[:_KEPT]
     except FileNotFoundError:
         return []
     except (OSError, ValueError) as error:

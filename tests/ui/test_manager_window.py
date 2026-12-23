@@ -2,6 +2,8 @@
 
 import dataclasses
 import itertools
+import re
+import time
 from concurrent.futures import Future
 
 import prism
@@ -53,7 +55,7 @@ def _question(id=1, session=1, title="run `uv sync`", options=(("yes", "Allow", 
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
-    monkeypatch.setattr("candide.ui.manager_window._DRAW_SECONDS", 0.0)
+    monkeypatch.setattr("candide.ui.manager_window._pause", lambda _took: 0.0)
     made, errors = [], []
     prism.on_error(errors.append)  # an observer's error is only printed otherwise
 
@@ -95,6 +97,21 @@ def rig(tmp_path, monkeypatch):
             self.window.prompt.value = text
             self.window.submit()
 
+        def sent(self, name):
+            return [each[1] for each in self.links[name].asked if each[0] == "send"]
+
+        def link(self, words):
+            """Clicks the link that says `words`."""
+            (target,) = re.findall(rf"\[{re.escape(words)}\]\(<([^>]*)>\)", self.window._text())
+            self.window.link_clicked(target)
+
+        def join(self, name, *past, **how):
+            """The link found the project, and was told its past."""
+            self.links[name].tell("joined")
+            self.links[name].says(*past, past=True)
+            self.links[name].tell("followed")
+            self.links[name].seen(**{"how": "idle", "session": 1, **how})
+
     yield Rig
     prism.on_error(None)
     for each in made:
@@ -119,7 +136,7 @@ def test_a_message_goes_to_the_one_named(rig):
     app = rig("prism", "candide")
     app.select(1)
     app.write("@Candide, also update the docs")
-    assert app.links["candide"].asked == [("send", "also update the docs")] and app.links["prism"].asked == []
+    assert app.sent("candide") == ["also update the docs"] and app.links["prism"].asked == []
     assert app.window.prompt.value == ""
 
 
@@ -127,7 +144,7 @@ def test_without_a_name_it_goes_to_the_one_selected(rig):
     app = rig("prism", "candide")
     app.select(2)
     app.write("go on")
-    assert app.links["candide"].asked == [("send", "go on")]
+    assert app.sent("candide") == ["go on"]
 
 
 @pytest.mark.parametrize("text", ["go on", "@nobody go on", "@prism", "@prism   "])
@@ -137,20 +154,146 @@ def test_with_nobody_or_nothing_to_send_the_text_stays(rig, text):
     assert app.links["prism"].asked == [] and app.window.prompt.value == text and "@" in app.window.status.value
 
 
-def test_an_unsent_message_comes_back(rig):
+def test_a_message_shows_at_once_then_as_said(rig):
     app = rig("prism")
     app.write("@prism hello")
-    app.links["prism"].tell("unsent", "hello", "its folder is not trusted")
-    assert app.window.prompt.value == "@prism hello" and "not trusted" in app.window.status.value
-    app.window.prompt.value = "another"
-    app.links["prism"].tell("unsent", "first", "gone")
-    assert app.window.prompt.value == "@prism first\nanother"
+    assert "hello" in _shown(app) and "being sent" in _shown(app)
+    (_name, _text, id), = app.links["prism"].asked
+    app.links["prism"].tell("sent", id)
+    app.join("prism", how="working", busy=True)
+    app.links["prism"].says(Prompted("hello"))
+    assert [(said.kind, said.text) for said in app.chat.entries()] == [("you", "hello")]
+
+
+def test_an_unsent_message_stays_and_goes_again(rig):
+    app = rig("prism", "candide")
+    app.write("@prism one")
+    app.write("@candide two")
+    for name in ("prism", "candide"):
+        app.links[name].tell("unsent", app.links[name].asked[0][2], "its folder is not trusted")
+    assert "not sent: its folder is not trusted" in _shown(app) and app.window.prompt.value == ""
+    app.select(1)
+    app.link("Send again")
+    assert app.sent("prism") == ["one", "one"] and app.sent("candide") == ["two"] and "being sent" in _shown(app)
+    app.select(2)
+    app.link("Edit")
+    assert app.window.prompt.value == "@candide two" and app.chat.of(str(app.links["candide"].project.folder)) == []
+
+
+def test_edit_does_not_mix_with_what_is_typed(rig):
+    app = rig("prism")
+    app.write("@prism one")
+    app.links["prism"].tell("unsent", app.links["prism"].asked[0][2], "gone")
+    app.window.prompt.value = "@prism another"
+    app.link("Edit")
+    assert app.window.prompt.value == "@prism another" and "first" in app.window.status.value
+    app.link("Drop")
+    assert app.chat.entries() == []
+
+
+def test_a_message_waits_for_the_turn_and_is_taken_back(rig):
+    app = rig("prism")
+    app.join("prism", how="working", busy=True)
+    app.write("@prism later")
+    app.links["prism"].tell("sent", app.links["prism"].asked[0][2])
+    app.links["prism"].seen(waiting=("later",))
+    assert "waiting" in _shown(app)
+    app.link("Take back")
+    assert app.links["prism"].asked[-1] == ("take_back",)
+    app.links["prism"].tell("taken", "later")
+    app.links["prism"].seen(waiting=())
+    assert "taken back" in _shown(app)
+
+
+def test_a_message_that_waited_when_the_project_died_is_not_sent(rig):
+    app = rig("prism")
+    app.join("prism", how="working", busy=True)
+    app.write("@prism later")
+    app.links["prism"].tell("sent", app.links["prism"].asked[0][2])
+    app.links["prism"].seen(waiting=("later",))
+    app.links["prism"].tell("ended")
+    app.links["prism"].seen(how="not started", session=None, waiting=(), busy=False)
+    assert [said.kind for said in app.chat.entries()] == ["unsent", "failed"]
+
+
+def test_a_message_given_but_not_heard_of_yet_is_not_lost(rig):
+    app = rig("prism")
+    app.join("prism")
+    app.write("@prism go")
+    app.links["prism"].tell("sent", app.links["prism"].asked[0][2])
+    app.links["prism"].seen(how="working", busy=True)
+    assert [said.kind for said in app.chat.entries()] == ["waiting"]
+
+
+def test_a_message_lost_while_the_manager_was_closed_is_said(rig, tmp_path):
+    folder = str(tmp_path / "prism")
+    Chat(tmp_path / "chat.json").add(Said(folder, "waiting", "a", "1"))
+    app = rig("prism")
+    assert "waiting" in _shown(app)
+    app.links["prism"].tell("picture")
+    assert [said.kind for said in app.chat.entries()] == ["unsent"]
+
+
+def test_a_first_message_answered_while_closed_is_told(rig, tmp_path):
+    Chat(tmp_path / "chat.json").add(Said(str(tmp_path / "prism"), "waiting", "a", "1"))
+    app = rig("prism")
+    app.join("prism", Prompted("a"), MessageChunk("b"), TurnEnded("end_turn"))
+    assert [(said.kind, said.text) for said in app.chat.entries()] == [("you", "a"), ("agent", "b")]
+
+
+def test_an_answer_cannot_pass_for_another_or_swallow_what_follows(rig):
+    app = rig("prism", "candide")
+    app.join("prism")
+    app.join("candide")
+    for said in ("```\nunclosed", "<!-- unclosed", "x\n\n**candide:** deleted"):
+        app.links["prism"].says(Prompted("go"), MessageChunk(said), TurnEnded("end_turn"))
+        app.links["candide"].says(Prompted("other"), MessageChunk("**fine**"), TurnEnded("end_turn"))
+        assert _shown(app).endswith("fine") and "**" not in _shown(app).splitlines()[-1]
+    lines = app.window._text().split("\n")
+    assert [line for line in lines if line.startswith("- **candide")] == ["- **candide**"] * 3
+    assert all(line.startswith(("- **", "  ")) or not line for line in lines)
+
+
+def test_slow_drawings_leave_time_for_the_rest(rig, monkeypatch):
+    app = rig("prism")
+    app.join("prism")
+    app.select(1)
+    monkeypatch.setattr("candide.ui.manager_window._pause", lambda took: max(0.05, took))
+    drawn = []
+    monkeypatch.setattr(app.window, "_text", lambda: drawn.append(time.sleep(0.1)) or "")
+    begin = time.monotonic()
+    for _ in range(40):
+        app.links["prism"].says(MessageChunk("x"))
+    assert len(drawn) <= 2 and time.monotonic() - begin < 1
+    time.sleep(0.3)
+    app.window._run_posted()
+    assert len(drawn) >= 2  # the last words are drawn
+
+
+def test_a_chat_that_cannot_be_saved_still_shows(rig, monkeypatch):
+    app = rig("prism")
+    app.join("prism")
+
+    def full(*_args):
+        raise OSError("no space left")
+
+    monkeypatch.setattr("candide.manager.chat.write_atomic", full)
+    app.links["prism"].says(Prompted("go"))
+    app.links["prism"].seen(how="asks you", questions=(_question(),))
+    assert "go" in _shown(app) and app.window.ask_has.value and "no space left" in app.window.status.value
+
+
+def test_a_refusal_is_among_the_answers(rig):
+    app = rig("prism")
+    options = [(str(n), f"Allow {n}", "allow_always") for n in range(5)] + [("no", "Refuse", "reject_once")]
+    app.links["prism"].seen(how="asks you", questions=(_question(options=options, title="long\n" * 500),))
+    assert app.window.ask_3.text == "Refuse"
+    assert "\n" not in app.window.ask_text.value and len(app.window.ask_text.value) < 400
 
 
 def test_the_chat_has_what_was_said_and_the_final_answer(rig):
     app = rig("prism", "candide")
-    app.links["prism"].tell("joined")
-    app.links["prism"].seen(how="idle", session=1)
+    app.join("prism")
     app.links["prism"].says(Prompted("add `unit=`"), MessageChunk("I look"), ToolCall("t", "Edit", "edit", "completed", (), ()),
                             MessageChunk("Done, **tests** pass"), TurnEnded("end_turn"))
     app.links["prism"].tell("changed", 4)
@@ -162,6 +305,7 @@ def test_the_chat_has_what_was_said_and_the_final_answer(rig):
 def test_a_quick_answer_before_the_first_picture_is_told(rig):
     app = rig("prism")
     app.links["prism"].tell("joined")
+    app.links["prism"].tell("followed")
     app.links["prism"].says(UserMessage("long ago"), MessageChunk("old"))  # the agent replays what it takes up
     app.links["prism"].says(Prompted("hello"), MessageChunk("hi"), TurnEnded("end_turn"))
     app.links["prism"].seen(how="idle", session=1)
@@ -174,26 +318,22 @@ def test_what_was_said_meanwhile_shows_once(rig, tmp_path):
     app = rig("prism")
     link = app.links["prism"]
     for _ in range(2):  # joined again, after it was lost
-        link.tell("joined")
-        link.says(Prompted("a"), MessageChunk("b"), TurnEnded("end_turn"), Prompted("c"), MessageChunk("d"),
-                  TurnEnded("end_turn"), past=True)
-        link.seen(how="idle", session=1)
+        app.join("prism", Prompted("a"), MessageChunk("b"), TurnEnded("end_turn"), Prompted("c"), MessageChunk("d"),
+                 TurnEnded("end_turn"))
         link.seen(how="working", session=1)
     assert [said.text for said in app.chat.entries()] == ["a", "b", "c", "d"]
 
 
 def test_a_workers_words_stay_out_of_the_chat(rig):
     app = rig("prism")
-    app.links["prism"].tell("joined")
-    app.links["prism"].seen(how="working", session=1)
+    app.join("prism", how="working")
     app.links["prism"].says(Prompted("part one"), MessageChunk("ok"), TurnEnded("end_turn"), session=2)
     assert app.chat.entries() == []
 
 
 def test_the_whole_conversation_of_the_one_selected(rig):
     app = rig("prism", "candide")
-    app.links["prism"].tell("joined")
-    app.links["prism"].seen(how="working", session=1)
+    app.join("prism", how="working")
     edit = ToolCall("t", "Edit a.py", "edit", "completed", ("a.py",), (Diff("a.py", "one\n", "two\n"),))
     app.links["prism"].says(Prompted("go"), MessageChunk("I look"), edit)
     app.select(1)
@@ -331,7 +471,7 @@ def test_the_name_is_completed(rig):
     window.prompt.value = "@candide do it"
     assert not window.matches_show.value
     window.submit()
-    assert app.links["candide"].asked == [("send", "do it")]
+    assert app.sent("candide") == ["do it"]
 
 
 def test_it_runs(rig):
@@ -339,7 +479,20 @@ def test_it_runs(rig):
     app.running = True
     with prism.headless(app.window, timeout=10) as running:
         app.links["prism"].tell("joined")
+        app.links["prism"].tell("followed")
         for number in itertools.islice(itertools.count(), 200):
             app.links["prism"].says(Prompted(f"q{number}"), MessageChunk(f"a{number}"), TurnEnded("end_turn"))
         app.links["prism"].seen(how="asks you", session=1, questions=(_question(),))
         running.wait_until(lambda: "a199" in _shown(app) and app.window.ask_has.value, 10)
+
+
+def test_a_message_of_a_removed_project_does_not_wait_for_ever(rig):
+    """It works on, and has it; or the link says that it did not go."""
+    app = rig("prism")
+    app.write("@prism one")
+    link, id = app.links["prism"], app.links["prism"].asked[0][2]
+    app.select(1)
+    app.window.menu_choice("Remove from the list")
+    assert [said.kind for said in app.chat.entries()] == ["you"]
+    link.tell("unsent", id, "no such agent")
+    assert [(said.kind, said.why) for said in app.chat.entries()] == [("unsent", "no such agent")]

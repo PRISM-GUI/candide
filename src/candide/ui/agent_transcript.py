@@ -1,3 +1,4 @@
+import re
 import string
 from dataclasses import dataclass
 
@@ -85,6 +86,14 @@ def _blocks_markdown(entries: list, open_thoughts: set[int]) -> list[str]:
     return blocks
 
 
+_BLOCK = re.compile(r"\s*(```|~~~|#{1,6}\s|[-*+]\s|\d+[.)]\s|[|><])")
+
+
+def _answer(text: str) -> str:
+    """A block, code or a list, only begins on a line of its own."""
+    return f"**agent:**\n\n{text}" if _BLOCK.match(text) else f"**agent:** {text}"
+
+
 class Transcript:
     """The chat, in order: text blocks (str), what the agent thought (Thought), and tool, question
     and notice lines (Card)."""
@@ -151,7 +160,7 @@ class Transcript:
     def markdown(self) -> str:
         blocks = _blocks_markdown(self._entries, self._open_thoughts)
         if self._agent:
-            blocks.append(f"**agent:** {''.join(self._agent)}")
+            blocks.append(_answer(''.join(self._agent)))
         if self._thought:
             blocks += _blocks_markdown([self._thinking_now()], self._open_thoughts)
         return "\n\n".join(blocks)
@@ -165,7 +174,7 @@ class Transcript:
 
     def _flush_agent(self) -> None:
         if self._agent:
-            self._entries.append(f"**agent:** {''.join(self._agent)}")
+            self._entries.append(_answer(''.join(self._agent)))
             self._agent.clear()
 
     def _flush_thought(self) -> None:

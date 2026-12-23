@@ -120,3 +120,15 @@ def test_a_disk_without_locks_does_not_prevent_opening(tmp_path, monkeypatch):
     monkeypatch.setattr(registry, "_lock", refuse)
     claim(tmp_path).release()
     assert entries() == []
+
+
+def test_a_background_project_without_its_door_yet_is_starting(tmp_path):
+    held = claim(tmp_path, background=True)
+    (entry,) = entries()
+    assert entry.starting and not entry.background
+    held.announce("/run/door", "secret")
+    assert entries()[0].background and not entries()[0].starting
+    held.release()
+    held = claim(tmp_path)
+    assert not entries()[0].starting
+    held.release()

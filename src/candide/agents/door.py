@@ -71,7 +71,7 @@ def _plain(value: object) -> object:
 
 
 class Door:
-    def __init__(self, calls: Mapping[str, Callable], sessions: Sessions, slow: Collection[str] = ("start",)):
+    def __init__(self, calls: Mapping[str, Callable], sessions: Sessions, slow: Collection[str] = ("start", "changes", "whole_diff")):
         """`calls`: what a client may ask, by name; each runs on that client's thread, a `slow` one on its
         own, so that the client's other calls go on. `follow` is added."""
         self._calls, self._sessions, self._slow = calls, sessions, slow

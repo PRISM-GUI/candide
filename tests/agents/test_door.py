@@ -298,3 +298,13 @@ def test_the_sample_has_every_event():
 @pytest.mark.parametrize("event", _SAID, ids=lambda event: type(event).__name__)
 def test_every_event_comes_back(event):
     assert door_module.event_of(type(event).__name__, json.loads(json.dumps(event_data(event)))) == event
+
+
+def test_the_whole_diff_is_one_call(opened):
+    _rig, _door, client, window = opened  # noqa: F811
+    root = window["core"].workspace.root
+    for number in range(3):
+        (root / f"new{number}.txt").write_text("x\n" * 10)
+    whole = client().call("whole_diff")
+    assert all(f"+++ b/new{number}.txt" in whole for number in range(3))
+    assert "more files" in client().call("whole_diff", most_files=1) and "cut here" in client().call("whole_diff", most_characters=50)

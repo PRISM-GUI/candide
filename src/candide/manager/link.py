@@ -3,7 +3,10 @@ say to it, follows it through its door, and keeps a small picture of how it is. 
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import logging
+import os
 import re
 import subprocess
 import threading
@@ -28,8 +31,7 @@ _LOOKS_SECONDS = 2.0
 _ANSWERS_SECONDS = 5.0
 _DOOR_SECONDS = 30.0  # for a process to have its door
 _AGENT_SECONDS = 600.0  # for an agent to be there: a first time, it is installed
-_MOST_FILES = 200
-_MOST_CHARACTERS = 1_000_000
+_DIFF_SECONDS = 120.0
 _NEWS = (PermissionAsk, ApprovalAsk, Answered, Prompted, TurnEnded, SessionEnded, OptionsChanged)
 _OWN_WINDOW = "in its own window"
 _BUSY = ("working", "asks you")
@@ -38,8 +40,10 @@ _BUSY = ("working", "asks you")
 @dataclass(frozen=True)
 class Picture:
     how: str = "not started"  # or starting, idle, working, asks you, not answering, in its own window, not trusted
-    session: int | None = None  # of the project agent
+    session: int | None = None  # of the project agent, as the next three
     auto: bool = False
+    busy: bool = False
+    waiting: tuple[str, ...] = ()  # messages, for its turn to end
     questions: tuple[dict, ...] = ()  # of every agent there
     window: bool = False
 
@@ -52,8 +56,9 @@ class Link:
         command: Callable[[Path], list[str]] = background_command,
     ):
         """`tell(link, what, *more)`, on this link's threads: "picture" (it changed), "joined" (its
-        conversations follow, from their start), "event" (session, event, whether it is past), "changed" (how
-        many files, after a turn), "ended" (its process, unasked, during a turn), "trouble" (words), "unsent" (a message, why)."""
+        conversations follow, from their start), "event" (session, event, whether it is past), "followed" (the
+        past is told), "changed" (how many files, after a turn), "ended" (its process, unasked, during a turn),
+        "trouble" (words), "sent" (a message's id), "unsent" (a message's id, why), "taken" (back: a message)."""
         self.project = project
         self.picture = Picture()
         self._tell_all, self._command = tell, command
@@ -61,23 +66,32 @@ class Link:
         self._stopping = False  # at the user's word
         self._joining = threading.Lock()  # around the two that follow
         self._client: Client | None = None
+        self._asked_by: Client | None = None  # who gave the picture's questions: another process numbers its own
+        self._left = False
+        self._looked = False
         self._process: subprocess.Popen | None = None
+        self._errors: Path | None = None  # what it says
         self._news = threading.Event()
         self._turn_ended = False
         self._agent: int | None = None  # the project agent's session
         self._quick = ThreadPoolExecutor(1, "candide-manager-quick")
         self._slow = ThreadPoolExecutor(1, "candide-manager-slow")  # what may start a process or an agent
+        self._reading = ThreadPoolExecutor(1, "candide-manager-reading")  # git, in a large project
         threading.Thread(target=self._watch, name="candide-manager-look", daemon=True).start()
 
-    def send(self, text: str) -> None:
-        self._slow.submit(self._send, text)
+    def send(self, text: str, id: str) -> None:
+        self._slow.submit(self._send, text, id)
+
+    def take_back(self) -> None:
+        self._quick.submit(self._try, self._take_back)
 
     def show(self) -> None:
         self._slow.submit(self._try, lambda: self._at_work().call("show"))
 
     def answer(self, question: dict, option: str) -> None:
-        which = {name: question[name] for name in ("session", "kind")}
-        self._ask("answer", **which, question=question["id"], option=option)
+        client, which = self._asked_by, {name: question[name] for name in ("session", "kind")}
+        if client is not None:
+            self._quick.submit(self._try, lambda: client.call("answer", **which, question=question["id"], option=option))
 
     def stop_turn(self) -> None:
         self._ask("stop_turn")
@@ -90,7 +104,7 @@ class Link:
 
     def changes(self) -> Future[str]:
         """The project's changes, as one diff."""
-        return self._quick.submit(self._diff)
+        return self._reading.submit(self._diff)
 
     def close(self) -> None:
         """The project goes on. What was asked before still goes to it."""
@@ -99,16 +113,18 @@ class Link:
         self._closed = True
         self._news.set()
         self._quick.shutdown(wait=False)
+        self._reading.shutdown(wait=False)
         self._slow.submit(self._leave)
         self._slow.shutdown(wait=False)
 
     def _leave(self) -> None:
         with self._joining:
+            self._left = True
             if self._client is not None:
                 self._client.close()
 
     def _tell(self, what: str, *more: object) -> None:
-        if not self._closed:
+        if not self._closed or what in ("sent", "unsent"):
             self._tell_all(self, what, *more)
 
     # What the user asks
@@ -127,22 +143,33 @@ class Link:
         finally:
             self._news.set()
 
-    def _send(self, text: str) -> None:
+    def _take_back(self) -> None:
+        text = self._there().call("take_back")
+        if text is not None:
+            self._tell("taken", text)
+
+    def _send(self, text: str, id: str) -> None:
         try:
             client = self._at_work()
             self._agent = client.call("start", agent=self.project.agent, seconds=_AGENT_SECONDS)
-            if not client.call("send", text=text):
+            if not _given(client, text):
                 raise DoorError("its agent has ended")
+            self._tell("sent", id)
         except (DoorError, OSError) as error:
-            self._tell("unsent", text, str(error))
+            self._tell("unsent", id, str(error))
         except Exception as error:
             _LOGGER.exception("a message was not sent")
-            self._tell("unsent", text, str(error))
+            self._tell("unsent", id, str(error))
         finally:
             self._news.set()
 
     def _stop(self) -> None:
-        client = self._there()
+        client = self._join()
+        if client is None and self._is_alive():
+            self._stopping = True
+            self._process.terminate()
+            return
+        client = client or self._there()
         self._stopping = True
         try:
             if client.call("quit", seconds=2 * _ANSWERS_SECONDS):
@@ -155,16 +182,7 @@ class Link:
                 raise
 
     def _diff(self) -> str:
-        client = self._there()
-        paths = [change["path"] for change in client.call("changes")]
-        parts, left = [], _MOST_CHARACTERS
-        for path in paths[:_MOST_FILES]:
-            parts.append(client.call("diff", path=path)[:left])
-            left -= len(parts[-1])
-            if left <= 0:
-                break
-        more = len(paths) - len(parts)
-        return "\n".join([*parts, *([f"… and {more} more files"] if more else []), *(["… cut here"] if left <= 0 else [])])
+        return self._there().call("whole_diff", seconds=_DIFF_SECONDS)
 
     # Its process
 
@@ -176,37 +194,42 @@ class Link:
 
     def _at_work(self) -> Client:
         """Its door, after its process is started if need be."""
-        client = self._join()
-        if client is not None:
-            return client
-        if self._entry() is not None:
-            raise DoorError("it is open in its own window: close that window first, or write to its agent there")
-        if not Trust().trusts(self.project.folder):
-            raise DoorError("its folder is not trusted: open it in Candide, and trust it there")
-        errors = self._start()
-        give_up = time.monotonic() + _DOOR_SECONDS
+        started, give_up = self._is_alive(), time.monotonic() + _DOOR_SECONDS
         while time.monotonic() < give_up:
-            ended = self._process.poll() is not None
+            ended = started and not self._is_alive()
             if (client := self._join()) is not None:
                 return client
             if ended:
-                raise DoorError(f"it did not start: {_last_line(errors)}")
+                raise DoorError("it was stopped" if self._stopping else f"it did not start: {_last_line(self._errors)}")
+            if not started:
+                entry = self._entry()
+                if entry is not None and not entry.door:
+                    raise DoorError("it is open in its own window: close that window first, or write to its agent there")
+                if entry is None:
+                    self._start()
+                    started, give_up = True, time.monotonic() + _DOOR_SECONDS
             time.sleep(0.1)
         raise Silent("it does not finish starting")
 
-    def _start(self) -> Path:
-        """The file with what it says."""
-        folder = user_state() / "manager" / "logs"
-        folder.mkdir(parents=True, exist_ok=True)
-        errors = folder / f"{re.sub(r'[^\w.-]', '_', self.project.name)}.log"
+    def _is_alive(self) -> bool:
+        """The process started here, if one was."""
+        return self._process is not None and self._process.poll() is None
+
+    def _start(self) -> None:
+        folder = self.project.folder
+        if not Trust().trusts(folder):
+            raise DoorError("its folder is not trusted: open it in Candide, and trust it there")
+        logs = user_state() / "manager" / "logs"
+        logs.mkdir(parents=True, exist_ok=True, mode=0o700)
+        which = hashlib.sha256(str(folder).encode("utf-8", "surrogateescape")).hexdigest()[:8]
+        self._errors = logs / f"{re.sub(r'[^\w.-]', '_', folder.name)}-{which}.log"
         self._stopping = False
-        with errors.open("wb") as file:
+        with open(self._errors, "wb", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
             self._process = subprocess.Popen(
-                self._command(self.project.folder), cwd=folder,  # not the project's: it runs nothing from there
+                self._command(folder), cwd=logs,  # not the project's: it runs nothing from there
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=file, **detached(),
             )
         self._news.set()
-        return errors
 
     def _entry(self) -> Entry | None:
         return next((entry for entry in entries() if entry.folder == self.project.folder), None)
@@ -214,6 +237,8 @@ class Link:
     def _join(self) -> Client | None:
         """Its door, followed; None when it has none now."""
         with self._joining:
+            if self._left:
+                return None
             if self._client is not None and not self._client.gone:
                 return self._client
             self._client = None
@@ -222,7 +247,12 @@ class Link:
                 return None
             client = Client(entry, seconds=_ANSWERS_SECONDS)
             self._tell("joined")
-            client.follow(self._happened)
+            try:
+                client.follow(self._happened)
+            except BaseException:
+                client.close()
+                raise
+            self._tell("followed")
             self._client = client
             self._news.set()
             return client
@@ -249,13 +279,19 @@ class Link:
 
     def _look(self) -> None:
         before, now = self.picture, self._seen()
-        if now != before:
+        if now != before or not self._looked:
+            self._looked = True
             self.picture = now
             if before.how in _BUSY and now.how == "not started" and not self._stopping:
                 self._tell("ended")
             self._tell("picture")
         if self._turn_ended and now.how in (*_BUSY, "idle"):
             self._turn_ended = False
+            with contextlib.suppress(RuntimeError):  # closed meanwhile
+                self._reading.submit(self._count_changes)
+
+    def _count_changes(self) -> None:
+        with contextlib.suppress(DoorError):  # it is asked again after the next turn
             self._tell("changed", len(self._there().call("changes")))
 
     def _seen(self) -> Picture:
@@ -270,16 +306,25 @@ class Link:
         except DoorError:
             return Picture(self._absent())
         agent = state["agent"]
-        self._agent = agent["id"]
-        return Picture(how_it_is(state), agent["id"], agent["auto"], tuple(questions), state["window"])
+        self._agent, self._asked_by = agent["id"], client
+        return Picture(
+            how_it_is(state), agent["id"], agent["auto"], agent["busy"], tuple(agent["waiting"]), tuple(questions), state["window"],
+        )
 
     def _absent(self) -> str:
         entry = self._entry()
-        if self._process is not None and self._process.poll() is None:
+        if self._is_alive():
             return "starting"
         if entry is not None:
-            return "starting" if entry.background else _OWN_WINDOW
+            return "starting" if entry.door else _OWN_WINDOW
         return "not started" if Trust().trusts(self.project.folder) else "not trusted"
+
+
+def _given(client: Client, text: str) -> bool:
+    try:
+        return client.call("send", text=text)
+    except Silent:
+        raise Silent("it did not answer, and may have the message all the same") from None
 
 
 def _last_line(file: Path) -> str:

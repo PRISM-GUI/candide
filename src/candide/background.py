@@ -29,7 +29,7 @@ def run(folder: pathlib.Path) -> int:
     if not Trust().trusts(folder):
         return _refuse(f"{folder} is not trusted: open it once in Candide, and trust it there", REFUSED)
     try:
-        held = claim(folder)
+        held = claim(folder, background=True)
     except Taken as taken:
         return _refuse(str(taken), TAKEN)
     try:

@@ -7,19 +7,21 @@ import functools
 import logging
 import pathlib
 import queue
+import secrets
 import string
+import textwrap
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import Future
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import prism
 
 from candide.agents.history import History
 from candide.core.agents import AgentSpec, load_agents
 from candide.core.recent import RecentFolders
-from candide.manager.chat import Chat, Said
+from candide.manager.chat import Chat, Said, Words, cut
 from candide.manager.link import Link
 from candide.manager.project_list import Project, ProjectList, addressed
 from candide.ui.agent_completion import Match, completed
@@ -34,7 +36,10 @@ _LOGGER = logging.getLogger(__name__)
 _BUTTONS = 4
 _SETTLE_SECONDS = 0.5  # a click sooner after the question changed was meant for another
 _DRAW_SECONDS = 0.1  # between two drawings of a conversation that grows
+_LONGEST_QUESTION = 300  # characters: the buttons stay in sight
 _CHANGES_LINK, _DIFF_LINK = "changes:", "diff:"
+_AGAIN_LINK, _EDIT_LINK, _DROP_LINK, _TAKE_LINK = "again:", "edit:", "drop:", "take:"  # and an id no agent can guess
+_LOST = "its project ended, or was stopped, before its agent had it"
 _AT_WORK = ("starting", "idle", "working", "asks you", "not answering")
 _NOTHING_YET = "Write to a project's agent: *@name*, then what you want."
 _NO_PROJECT = "Add a project with **+**, then write to its agent: *@name*, then what you want."
@@ -51,10 +56,16 @@ class _Followed:
     talk: Talk = field(default_factory=Talk)
     changed: int = 0  # files, after its agent's last turn
     answered: set[tuple] = field(default_factory=set)  # questions answered here, till the project says so
+    sending: dict[str, str] = field(default_factory=dict)  # messages on their way, by id
 
     @property
     def project(self) -> Project:
         return self.link.project
+
+    @property
+    def folder(self) -> str:
+        """As the chat has it."""
+        return str(self.link.project.folder)
 
     def questions(self) -> list[dict]:
         return [each for each in self.link.picture.questions if _key(each) not in self.answered]
@@ -65,34 +76,86 @@ def _key(question: dict) -> tuple:
 
 
 def _choices(question: dict) -> list[tuple[str, str]]:
-    """(what is answered, what the button says) each."""
-    if question["kind"] == "permission":
-        return [(id, name) for id, name, _kind in question["options"]][:_BUTTONS]
-    return [("allow", "Allow"), ("refuse", "Refuse")]
+    """(what is answered, what the button says) each; a refusal among them when the agent offers one."""
+    if question["kind"] != "permission":
+        return [("allow", "Allow"), ("refuse", "Refuse")]
+    options = question["options"]
+    refusals = [each for each in options if str(each[2]).startswith("reject")]
+    offered = options[:_BUTTONS]
+    if refusals and not any(each in refusals for each in offered):
+        offered = [*offered[:-1], refusals[0]]
+    return [(id, name) for id, name, _kind in offered]
 
 
 def _asked(question: dict) -> str:
     if question["kind"] == "permission":
-        return question["title"]
-    arguments = f" {question['arguments']}" if question["arguments"] else ""
-    return f"Run {question['command']}{arguments}"
+        asked = question["title"]
+    else:
+        asked = f"Run {question['command']} {question['arguments'] or ''}"
+    line = " ".join(asked.split())
+    return line if len(line) <= _LONGEST_QUESTION else line[:_LONGEST_QUESTION] + "…"
 
 
-def chat_markdown(entries: list[Said], names: dict[str, str], changed: dict[str, int]) -> str:
-    """`names`: by folder. `changed`: how many files, by folder, said under that project's last answer."""
+def _entry(who: str, *paragraphs: str) -> str:
+    """An item of a list: whatever its text opens, code or a tag, ends with it, and nothing in it looks like
+    someone else's entry."""
+    return "\n\n".join([f"- {who}", *(textwrap.indent(each, "  ") for each in paragraphs if each)])
+
+
+def _link(words: str, target: str) -> str:
+    return f"[{words}](<{target}>)"
+
+
+@dataclass(frozen=True)
+class _About:
+    """What the chat says of a project besides its words."""
+
+    name: str
+    changed: int  # files, said under its last answer
+    sending: Collection[str]  # ids of messages on their way
+    waiting: str | None  # the message that can be taken back
+
+
+def chat_markdown(entries: list[Said], projects: dict[str, _About]) -> str:
+    """`projects`: those listed, by folder."""
     last = {said.project: index for index, said in enumerate(entries) if said.kind == "agent"}
 
     def one(index: int, said: Said) -> str:
-        name = (names.get(said.project) or pathlib.PurePath(said.project).name).translate(_MARKUP)
-        if said.kind == "you":
-            return f"**you → {name}:** " + said.text.replace("\n", "  \n")
+        about = projects.get(said.project)
+        name = (about.name if about is not None else pathlib.PurePath(said.project).name).translate(_MARKUP)
         if said.kind == "failed":
-            return f"*{name}: {said.text.replace(chr(10), ' ').translate(_MARKUP)}*"
-        files = changed.get(said.project, 0) if last[said.project] == index and said.project in names else 0
-        link = f"\n\n[{files} file{'s' if files > 1 else ''} changed](<{_CHANGES_LINK}{names[said.project]}>)" if files else ""
-        return f"**{name}:** {said.text}{link}"
+            return _entry(f"*{name}: {_plain(said.text)}*")
+        if said.kind != "agent":
+            return _entry(f"**you → {name}**", said.text.replace("\n", "  \n"), _fate(said, about))
+        files = about.changed if about is not None and last[said.project] == index else 0
+        changed = _link(f"{files} file{'s' if files > 1 else ''} changed", f"{_CHANGES_LINK}{about.name}") if files else ""
+        return _entry(f"**{name}**", said.text, changed)
 
     return "\n\n".join(one(index, said) for index, said in enumerate(entries))
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.split()).translate(_MARKUP)
+
+
+def _fate(said: Said, about: _About | None) -> str:
+    """Where a message is that its agent does not have yet, and what can be done."""
+    if said.kind == "you":
+        return ""
+    if said.kind == "unsent":
+        acts = [("Send again", _AGAIN_LINK), ("Edit", _EDIT_LINK)] if about is not None else []
+        return " · ".join([
+            f"*not sent: {_plain(said.why)}*", *(_link(words, act + said.id) for words, act in [*acts, ("Drop", _DROP_LINK)]),
+        ])
+    if about is not None and said.id in about.sending:
+        return "*being sent*"
+    back = f" · {_link('Take back', _TAKE_LINK + said.id)}" if about is not None and about.waiting == said.text else ""
+    return f"*waiting*{back}"
+
+
+def _pause(took: float) -> float:
+    """Seconds before the next drawing: other work gets as long as a slow one took."""
+    return max(_DRAW_SECONDS, took)
 
 
 def manager_window(projects: ProjectList, chat: Chat, **how) -> ManagerWindow:
@@ -169,7 +232,7 @@ class ManagerWindow(prism.Model):
         self._question_since = 0.0
         self._stopping = False  # to quit once all are stopped
         self._draw_later: threading.Timer | None = None
-        self._drawn_at = 0.0
+        self._draw_after = 0.0
         self._found: list[str] = []  # names under the prompt
         self._moving = False
         self._closed = False
@@ -307,16 +370,21 @@ class ManagerWindow(prism.Model):
 
     def _told(self, link: Link, what: str, *more: object) -> None:
         project = self._followed.get(link.project.folder)
-        if project is None or project.link is not link:
-            return  # removed meanwhile
+        if project is None or project.link is not link:  # removed meanwhile
+            if what == "unsent":
+                self._not_sent(*more)
+            return
         {
             "joined": project.talk.joined,
             "event": functools.partial(self._happened, project),
+            "followed": project.talk.followed,
             "picture": functools.partial(self._pictured, project),
             "changed": functools.partial(self._changed, project),
-            "ended": functools.partial(self._say, project, [("failed", "it ended unexpectedly")]),
+            "ended": functools.partial(self._ended, project),
             "trouble": functools.partial(self._trouble, project),
+            "sent": functools.partial(self._sent, project),
             "unsent": functools.partial(self._unsent, project),
+            "taken": functools.partial(self._taken, project),
         }[what](*more)
 
     def _happened(self, project: _Followed, session: int, event: object, past: bool) -> None:
@@ -328,24 +396,118 @@ class ManagerWindow(prism.Model):
 
     def _pictured(self, project: _Followed) -> None:
         project.answered &= {_key(each) for each in project.link.picture.questions}
-        self._tell_news(project)
         self._show_rows()
         self._show_question()
+        self._tell_news(project)
+        self._find_lost(project)
+        self._draw_soon()
         if self._stopping and not self._at_work():
             self._quit()
 
     def _tell_news(self, project: _Followed) -> None:
-        folder = str(project.project.folder)
-        self._say(project, project.talk.news(
-            project.link.picture.session, [(said.kind, said.text) for said in self._chat.of(folder)]
-        ))
+        chat = self._chat.of(project.folder)
+        said = [(said.kind, said.text) for said in chat if said.kind in ("you", "agent", "failed")]
+        on_its_way = [*project.sending.values(), *project.link.picture.waiting]
+        sent = [cut(said.text) for said in chat if said.kind == "waiting" and said.text not in on_its_way]
+        self._say(project, project.talk.news(project.link.picture.session, said, sent))
 
-    def _say(self, project: _Followed, words: list[tuple]) -> None:
-        if words:
-            if any(kind == "you" for kind, _text in words):
+    def _say(self, project: _Followed, words: list[Words]) -> None:
+        if not words:
+            return
+        for kind, text in words:
+            if kind == "you":
                 project.changed = 0
-            self._chat.add(*(Said(str(project.project.folder), kind, text) for kind, text in words))
+                self._given(project, text)
+        self._save(lambda: self._chat.add(*(Said(project.folder, kind, text) for kind, text in words)))
+        self._draw_soon()
+
+    def _save(self, change: Callable[[], object]) -> None:
+        """A chat that cannot be saved is still there while the window is."""
+        try:
+            change()
+        except OSError as error:
+            self.status.value = f"The chat is not saved: {error}"
+
+    # The messages, until their agent has them
+
+    def _send(self, project: _Followed, text: str) -> None:
+        id = secrets.token_hex(8)
+        project.sending[id] = text
+        self._save(lambda: self._chat.add(Said(project.folder, "waiting", text, id)))  # first: nothing is lost in silence
+        project.link.send(text, id)
+        self._draw_soon()
+
+    def _sent(self, project: _Followed, id: str) -> None:
+        project.sending.pop(id, None)
+        self._draw_soon()
+
+    def _unsent(self, project: _Followed, id: str, why: str) -> None:
+        project.sending.pop(id, None)
+        self._not_sent(id, why)
+        self.status.value = f"Not sent to {project.project.name}: {why}"
+
+    def _not_sent(self, id: str, why: str) -> None:
+        said = self._message(id)
+        if said is not None:
+            self._save(lambda: self._chat.replace(id, replace(said, kind="unsent", why=why)))
             self._draw_soon()
+
+    def _message(self, id: str) -> Said | None:
+        return next((said for said in self._chat.entries() if id and said.id == id), None)
+
+    def _pending(self, project: _Followed) -> list[Said]:
+        """Messages its agent does not have."""
+        return [said for said in self._chat.of(project.folder) if said.kind in ("waiting", "unsent")]
+
+    def _given(self, project: _Followed, text: str) -> None:
+        """Its agent has it: it is said again where the conversation has it. One taken for lost may arrive too."""
+        same = [said for said in self._pending(project) if cut(said.text) == text]
+        found = next((said for said in same if said.kind == "waiting"), None) or next(iter(same), None)
+        if found is not None:
+            self._save(lambda: self._chat.replace(found.id, None))
+
+    def _find_lost(self, project: _Followed) -> None:
+        """Those that nothing knows of any more. While the agent works, one may just have been given."""
+        picture = project.link.picture
+        if not picture.busy and picture.how not in ("starting", "not answering"):
+            self._give_up(project, picture.waiting)
+
+    def _give_up(self, project: _Followed, but: Collection[str] = ()) -> None:
+        for said in self._pending(project):
+            if said.kind == "waiting" and said.id not in project.sending and said.text not in but:
+                self._not_sent(said.id, _LOST)
+
+    def _ended(self, project: _Followed) -> None:
+        self._give_up(project)
+        self._say(project, [("failed", "it ended unexpectedly")])
+
+    def _taken(self, project: _Followed, text: str) -> None:
+        said = next((said for said in reversed(self._pending(project)) if said.kind == "waiting" and said.text == text), None)
+        if said is not None:
+            self._not_sent(said.id, "taken back")
+
+    def _message_link(self, target: str) -> bool:
+        """What the user does with a message that is not sent, or waits. False for another link."""
+        act, _colon, id = target.partition(":")
+        said = self._message(id)
+        project = self._followed.get(pathlib.Path(said.project)) if said is not None else None
+        if said is None:
+            return False
+        if act == "drop" and said.kind == "unsent":
+            self._save(lambda: self._chat.replace(id, None))
+        elif act == "take" and project is not None:
+            project.link.take_back()
+        elif act == "again" and project is not None and said.kind == "unsent":
+            self._save(lambda: self._chat.replace(id, None))
+            self._send(project, said.text)
+        elif act == "edit" and project is not None and said.kind == "unsent":
+            if self.prompt.value.strip():
+                self.status.value = "Send or clear what you are writing first"
+                return True
+            self._save(lambda: self._chat.replace(id, None))
+            self.prompt.value = f"@{project.project.name} {said.text}"
+        self._draw()
+        return True
 
     def _changed(self, project: _Followed, files: int) -> None:
         project.changed = files
@@ -357,16 +519,11 @@ class ManagerWindow(prism.Model):
         self.status.value = f"{project.project.name}: {words}"
         self._show_question()
 
-    def _unsent(self, project: _Followed, text: str, why: str) -> None:
-        now = self.prompt.value
-        self.prompt.value = f"@{project.project.name} {text}" + (f"\n{now}" if now.strip() else "")
-        self.status.value = f"Not sent to {project.project.name}: {why}"
-
     # The chat, or one conversation
 
     def _draw_soon(self) -> None:
         """An agent's words come one by one: a drawing for several."""
-        left = self._drawn_at + _DRAW_SECONDS - time.monotonic()
+        left = self._draw_after - time.monotonic()
         if left <= 0:
             self._draw()
         elif self._draw_later is None:
@@ -375,20 +532,31 @@ class ManagerWindow(prism.Model):
             self._draw_later.start()
 
     def _draw(self) -> None:
-        self._draw_later, self._drawn_at = None, time.monotonic()
+        if self._draw_later is not None:
+            self._draw_later.cancel()
+        begin = time.monotonic()
         self.shown_text.set_text(self._text(), markdown=prism.has_markdown)
+        end = time.monotonic()
+        self._draw_later, self._draw_after = None, end + _pause(end - begin)
 
     def _text(self) -> str:
         project = self._selected()
+        about = {each.folder: self._about(each) for each in self._followed.values()}
         if project is not None and project.talk.view is not None:
-            return project.talk.view.transcript.markdown()
-        entries = self._chat.entries() if project is None else self._chat.of(str(project.project.folder))
-        names = {str(folder): each.project.name for folder, each in self._followed.items()}
-        changed = {str(folder): each.changed for folder, each in self._followed.items()}
-        return chat_markdown(entries, names, changed) or (_NOTHING_YET if self._followed else _NO_PROJECT)
+            pending = chat_markdown(self._pending(project), about)
+            return project.talk.view.transcript.markdown() + (f"\n\n{pending}" if pending else "")
+        entries = self._chat.entries() if project is None else self._chat.of(project.folder)
+        return chat_markdown(entries, about) or (_NOTHING_YET if self._followed else _NO_PROJECT)
+
+    @staticmethod
+    def _about(project: _Followed) -> _About:
+        waiting = project.link.picture.waiting
+        return _About(project.project.name, project.changed, project.sending.keys(), waiting[-1] if waiting else None)
 
     def link_clicked(self, target: str) -> None:
-        """Only these three do something: an agent can write a link too."""
+        """Only these do something: an agent can write a link too."""
+        if self._message_link(target):
+            return
         project = self._selected()
         view = project.talk.view if project is not None else None
         named = next((each for each in self._followed.values() if target == f"{_CHANGES_LINK}{each.project.name}"), None)
@@ -470,8 +638,8 @@ class ManagerWindow(prism.Model):
             self.status.value = f"Write something after @{name}"
         else:
             self.prompt.value = ""
-            self.status.value = f"Sent to {to.project.name}"
-            to.link.send(message.strip())
+            self.status.value = ""
+            self._send(to, message.strip())
 
     def _typed(self, text: str) -> None:
         names = [each.project.name for each in self._followed.values()]
@@ -536,6 +704,9 @@ class ManagerWindow(prism.Model):
             link.stop()
         elif label == REMOVE:
             goes_on = link.picture.how in _AT_WORK
+            for said in self._pending(project):
+                if said.kind == "waiting":
+                    self._save(lambda said=said: self._chat.replace(said.id, replace(said, kind="you")))
             self._projects.remove(project.project.folder)
             self.status.value = f"{name} works on in the background: the start window can stop it" if goes_on else ""
             self._list_changed()
