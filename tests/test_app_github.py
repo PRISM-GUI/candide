@@ -1,6 +1,7 @@
 """The GitHub panel, its tabs and the way from an issue to a pull request, in a headless window
 with a fake GitHub and the fake agent."""
 
+import dataclasses
 import subprocess
 
 import prism
@@ -260,3 +261,23 @@ def test_a_list_github_refuses_leaves_the_others(folder, github, monkeypatch):
         app.wait_until(lambda: _rows(window) == [("#9 Fix", "bob", "added")] and not window.gh_note_show.value, 5)
         assert window._github.titles() == {9: "Fix"}
     window.close()
+
+
+def test_an_open_menu_keeps_its_pull_request_when_the_list_changes(window, monkeypatch):
+    checked_out = []
+    monkeypatch.setattr(window._git, "check_out", checked_out.append)
+    with prism.headless(window, timeout=20) as app:
+        window.gh_kind.value = KINDS.index("Pull requests")
+        app.wait_until(lambda: _rows(window) == [("#9 Fix", "bob", "added")], 10)
+        side = window._github
+
+        def another_takes_its_row():
+            window.gh_rows.selected = 0
+            side._menu()
+            (old,) = side._entries["Pull requests"]
+            side._entries["Pull requests"] = [dataclasses.replace(old, number=10), old]
+            side._show()
+            side._menu_chosen("Check out")
+
+        _on_logic_thread(window, app, another_takes_its_row)
+        assert checked_out == [9]

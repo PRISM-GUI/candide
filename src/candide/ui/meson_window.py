@@ -19,6 +19,7 @@ class MesonSide:
 
     def __init__(self, window):
         self.w = window
+        self._menu_target: str | None = None  # the one the menu was opened on
         self._shown_targets: tuple = ()  # as shown, for their right-click menu (row index -> target)
         self._buildtype = BUILDTYPES[0]
         window.setup_by_meson.value = self.system != "cmake"
@@ -108,14 +109,14 @@ class MesonSide:
         )
 
     def _targets_menu_items(self) -> list[str] | None:
-        return target_menu(self._shown_targets, self.w.meson_targets.selected)
+        row, targets = self.w.meson_targets.selected, self._shown_targets
+        items = target_menu(targets, row)
+        self._menu_target = targets[row].name if items else None  # the list may change while the menu is open
+        return items
 
     def _targets_menu_choice(self, label: str) -> None:
-        row = self.w.meson_targets.selected
-        if label == RUN_ITEM and row is not None:
-            self.w._run_command(
-                "run.target", worker=self.w.core.builder, target=self._shown_targets[row].name
-            )
+        if label == RUN_ITEM and self._menu_target is not None:
+            self.w._run_command("run.target", worker=self.w.core.builder, target=self._menu_target)
 
     @property
     def system(self) -> str | None:

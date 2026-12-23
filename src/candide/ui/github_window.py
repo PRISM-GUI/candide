@@ -131,6 +131,7 @@ class GitHubSide:
         self._github = github
         self._give = give
         self._entries: dict[str, list[Issue] | list[PullRequest] | list[Run] | list[Release]] = {kind: [] for kind in KINDS}
+        self._menu_pull: int | None = None  # the pull request the menu was opened on
         self._shown: list = []  # of the entries, those in the list now
         self._problems: dict[str, str] = {}
         self._seen: dict[str, list] = {}  # each list as it was read last, once it could be
@@ -307,12 +308,12 @@ class GitHubSide:
         return self._shown[row].number
 
     def _menu(self) -> list[str] | None:
-        return None if self._pull_selected() is None else list(_PULL_MENU)
+        self._menu_pull = self._pull_selected()  # the list may be read again while the menu is open
+        return None if self._menu_pull is None else list(_PULL_MENU)
 
     def _menu_chosen(self, label: str) -> None:
-        number = self._pull_selected()
-        if number is not None and label in _PULL_MENU:
-            _PULL_MENU[label](self, number)
+        if self._menu_pull is not None and label in _PULL_MENU:
+            _PULL_MENU[label](self, self._menu_pull)
 
     def _with_link(self, number: int, use: Callable[[str], object]) -> None:
         link = self._github.pr_link(number)

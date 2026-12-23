@@ -185,6 +185,7 @@ class GitSide:
         window.trust_no.observe(
             lambda _clicks: setattr(window.trust_popup, "open", False)
         )
+        self._menu_row: Row | None = None
         window.git_menu.on_open(self._menu_items)
         window.git_menu.on_choice(self._menu_choice)
         window.discard_yes.observe(lambda _clicks: self._discard())
@@ -421,8 +422,8 @@ class GitSide:
             self._act(self.github.checkout, number, then=self._reread_pulls)
 
     def _menu_items(self) -> list[str] | None:
-        row = self._selected_row()
-        return None if row is None else menu_items(row)
+        self._menu_row = self._selected_row()  # the rows may be read again while the menu is open
+        return None if self._menu_row is None else menu_items(self._menu_row)
 
     def _choose(self, row: Row | None, label: str) -> None:
         """One dispatch for a row's menu item and its button: `row` is the row acted on."""
@@ -443,7 +444,7 @@ class GitSide:
         action(self, *row.target[1:])
 
     def _menu_choice(self, label: str) -> None:
-        self._choose(self._selected_row(), label)
+        self._choose(self._menu_row, label)
 
     def _more_choice(self, label: str) -> None:
         self._choose(None, label)

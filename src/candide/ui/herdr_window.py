@@ -153,6 +153,7 @@ class HerdrSide:
         w = window
         w.hd_message.value = NOT_CONNECTED
         w.hd_rows.observe_activate(self._activated)
+        self._menu_row: Terminal | Machine | None = None
         w.hd_menu.on_open(self._menu)
         w.hd_menu.on_choice(self._chosen)
         w.hd_more.on_choice(self._more)
@@ -269,11 +270,11 @@ class HerdrSide:
             self.open(row.address, row.title)
 
     def _menu(self) -> list[str]:
-        row = self.w.hd_source.at(self.w.hd_rows.selected)
+        self._menu_row = row = self.w.hd_source.at(self.w.hd_rows.selected)  # the rows may change while it is open
         return [] if row is None else MENU if isinstance(row, Terminal) else [START]
 
     def _chosen(self, label: str) -> None:
-        row = self.w.hd_source.at(self.w.hd_rows.selected)
+        row = self._menu_row
         if isinstance(row, Machine):
             self.ask_start(row.name)
         elif row is None:

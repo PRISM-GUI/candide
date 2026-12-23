@@ -44,6 +44,12 @@ def trusted(repo):
     return repo
 
 
+def _choose(window, label):
+    """A right click on the selected row, then the item."""
+    window._git._menu_items()
+    window._git._menu_choice(label)
+
+
 def _labels(window):
     """Each row as it reads: its letter, its text, then what is dimmed after it."""
     source = window.git_rows_source
@@ -674,9 +680,9 @@ def test_the_menu_open_diff_of_a_commit_and_copy_hash(tmp_path, monkeypatch):
             )
             window.git_rows.selected = index
             sha = window._git._rows[index].target[1]
-            window._git._menu_choice("Open diff")
+            _choose(window, "Open diff")
             app.wait_until(lambda: f"diff:{sha}" in window.open_files.to_list(), 5)
-            window._git._menu_choice("Copy hash")
+            _choose(window, "Copy hash")
             assert copied == [sha]
     finally:
         window.close()
@@ -688,7 +694,7 @@ def test_the_menu_stage_item_stages_the_selected_file(trusted):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
-            window._git._menu_choice("Stage")
+            _choose(window, "Stage")
             app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
     finally:
         window.close()
@@ -702,7 +708,7 @@ def test_the_menu_unstage_item_unstages_the_selected_file(trusted):
             window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
             app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
-            window._git._menu_choice("Unstage")
+            _choose(window, "Unstage")
             app.wait_until(
                 lambda: (
                     "  M a.py" in _labels(window)
@@ -720,7 +726,7 @@ def test_the_menu_open_file_item_opens_the_selected_file(trusted):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
-            window._git._menu_choice("Open file")
+            _choose(window, "Open file")
             app.wait_until(lambda: window.current_path == "a.py", 5)
     finally:
         window.close()
@@ -732,7 +738,7 @@ def test_the_menu_open_diff_item_opens_a_diff_tab(trusted):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
-            window._git._menu_choice("Open diff")
+            _choose(window, "Open diff")
             app.wait_until(lambda: "diff:a.py" in window.open_files.to_list(), 5)
     finally:
         window.close()
@@ -744,7 +750,7 @@ def test_the_menu_discard_asks_and_restores_the_changed_file(trusted):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
-            window._git._menu_choice("Discard changes")
+            _choose(window, "Discard changes")
             app.wait_until(lambda: window.discard_popup.open, 5)
             assert (
                 window.discard_text.value
@@ -763,7 +769,7 @@ def test_the_menu_discard_cancel_keeps_the_file(trusted):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
-            window._git._menu_choice("Discard changes")
+            _choose(window, "Discard changes")
             app.wait_until(lambda: window.discard_popup.open, 5)
             window.discard_no.value += 1
             app.wait_until(lambda: not window.discard_popup.open, 5)
@@ -779,7 +785,7 @@ def test_the_menu_discard_deletes_an_untracked_file(trusted):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  ? new.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  ? new.py")
-            window._git._menu_choice("Discard changes")
+            _choose(window, "Discard changes")
             app.wait_until(
                 lambda: (
                     window.discard_text.value
@@ -799,7 +805,7 @@ def test_the_menu_show_in_files_selects_the_file_in_the_tree(trusted):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
-            window._git._menu_choice("Show in Files")
+            _choose(window, "Show in Files")
             app.wait_until(
                 lambda: window.files.selected == window.tree_source.id_of("a.py"), 5
             )
@@ -817,7 +823,7 @@ def test_the_menu_copy_path_copies_the_selected_path(trusted, monkeypatch):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("  M a.py")
-            window._git._menu_choice("Copy path")
+            _choose(window, "Copy path")
             assert copied == ["a.py"]
     finally:
         window.close()
@@ -829,7 +835,7 @@ def test_the_menu_stage_all_on_the_changes_heading_stages_everything(trusted):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("Changes (2)")
-            window._git._menu_choice("Stage all")
+            _choose(window, "Stage all")
             app.wait_until(lambda: "Staged (2)" in _labels(window), 5)
     finally:
         window.close()
@@ -925,5 +931,23 @@ def test_a_search_in_the_history_reads_the_older_commits_too(trusted, monkeypatc
             window.log_query.value = ""
             app.wait_until(lambda: window.log_table.row_count() == 2)
             assert window.log_note.value == ""
+    finally:
+        window.close()
+
+
+def test_an_open_menu_keeps_its_row_when_the_rows_change(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  ? new.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  ? new.py")
+            window._git._menu_items()
+            (trusted / "b.py").write_text("y = 1\n")  # sorts before: another row is under the selection
+            window._post(window._git.refresh)
+            app.wait_until(lambda: "  ? b.py" in _labels(window), 5)
+            window.git_rows.selected = _labels(window).index("  ? b.py")
+            window._git._menu_choice("Stage")
+            app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
+            assert "  A new.py" in _labels(window) and "  ? b.py" in _labels(window)
     finally:
         window.close()
