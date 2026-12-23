@@ -131,9 +131,17 @@ def templates() -> list[str]:
     return [str(each["name"]) for each in found if not each.get("error")]
 
 
+# Only sh reads the command: fish and csh understand quotes in their own way. csh takes no -l with -c.
+_IN_LOGIN_SHELL = """CANDIDE_RUN=$1; export CANDIDE_RUN
+case "${SHELL:=/bin/sh}" in
+*csh) exec "$SHELL" -c 'exec sh -c $CANDIDE_RUN:q';;
+*) exec "$SHELL" -l -c 'exec sh -c "$CANDIDE_RUN"';;
+esac"""
+
+
 def in_login_shell(argv: list[str]) -> list[str]:
     """Over ssh a program gets a bare PATH: the user's own shell knows where the agents are."""
-    return ["sh", "-c", 'exec "${SHELL:-/bin/sh}" -l -c "$1"', "sh", shlex.join(argv)]
+    return ["sh", "-c", _IN_LOGIN_SHELL, "sh", f"unset CANDIDE_RUN; exec {shlex.join(argv)}"]
 
 
 class Follower:

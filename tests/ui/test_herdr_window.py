@@ -1,5 +1,12 @@
 """What the Herdr panel says of machines and terminals."""
 
+import os
+import shlex
+import shutil
+import subprocess
+
+import pytest
+
 from candide.core.herdr import Machine, Snapshot, Terminal
 from candide.ui.herdr_window import AGENTS, SHELL, HerdrTree, command_of, news
 
@@ -44,20 +51,28 @@ def test_a_task_is_one_word_of_the_command():
     task = "it's `rm -rf` $HOME; \"quoted\"\nsecond line"
     for title, (program, *_rest) in AGENTS.items():
         argv = command_of(title, task)
-        assert argv[:2] == ["sh", "-c"] and argv[-1].startswith(program)
+        assert argv[:2] == ["sh", "-c"] and shlex.split(argv[-1])[-1] == task and program in argv[-1]
     assert command_of(SHELL, "") == []  # the machine's own shell
     assert command_of("reviewer", "look at x") == ["reviewer", "look at x"]
 
 
-def test_a_task_reaches_the_program_as_it_was_typed(tmp_path, monkeypatch):
-    import os
-    import subprocess
-
-    import pytest
-
-    if os.name == "nt":
-        pytest.skip("Herdr runs these in a Unix shell")
-    task = "it's `echo no` $HOME; \"quoted\"\nsecond line"
-    monkeypatch.setenv("SHELL", "/bin/sh")
+@pytest.mark.skipif(os.name == "nt", reason="Herdr runs these in a Unix shell")
+@pytest.mark.parametrize("shell", ["sh", "bash", "zsh", "tcsh", "fish"])
+def test_a_task_reaches_the_program_as_it_was_typed(shell, monkeypatch):
+    """fish reads a backslash before a quote its own way: it must not be the one that reads the task."""
+    if shutil.which(shell) is None:
+        pytest.skip(f"no {shell}")
+    task = "it's `echo no` $HOME; \"quoted\"\nsecond line \\'\"; echo injected #"
+    monkeypatch.setenv("SHELL", shutil.which(shell))
     argv = command_of("Fake", task, {"Fake": ["printf", "%s"]})
     assert subprocess.run(argv, capture_output=True, text=True, check=True).stdout == task
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Herdr runs these in a Unix shell")
+def test_the_login_shell_never_reads_the_task(tmp_path, monkeypatch):
+    shell = tmp_path / "shell"
+    shell.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    shell.chmod(0o755)
+    monkeypatch.setenv("SHELL", str(shell))
+    said = [subprocess.run(command_of("Claude Code", task), capture_output=True, text=True).stdout for task in ("a", "\\'; b")]
+    assert said[0] == said[1] == '-l\n-c\nexec sh -c "$CANDIDE_RUN"\n'
