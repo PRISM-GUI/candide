@@ -27,6 +27,7 @@ class Builder:
     lookup: bool = True  # what Box.lookup is for a box of this diagram
     boxes: dict[str, dict] = field(default_factory=dict)
     arrows: list[Arrow] = field(default_factory=list)
+    spacers: list[Arrow] = field(default_factory=list)
     groups: list[Group] = field(default_factory=list)
     errors: list[ParseError] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
@@ -56,9 +57,21 @@ class Builder:
             box["shape"] = shape
         return box
 
-    def connect(self, source: str, target: str, line: int, *, kind="link", style="solid", head="arrow", label="") -> None:
+    def connect(self, source: str, target: str, line: int, *, kind="link", style="solid", head="arrow", label="", span=1) -> None:
         n = sum(1 for a in self.arrows if (a.source, a.target) == (source, target))
-        self.arrows.append(Arrow(source, target, kind, style, head, label, line, n))
+        self.arrows.append(Arrow(source, target, kind, style, head, label, line, n, span))
+
+    def keep_apart(self, source: str, target: str, line: int, span: int) -> None:
+        self.spacers.append(Arrow(source, target, "link", "hidden", "none", "", line, 0, span))
+
+    def turn(self, direction: str) -> None:
+        """`direction LR`, of the innermost open group or of the whole diagram."""
+        if not self.open_groups:
+            self.direction = direction
+            return
+        turned = replace(self.open_groups[-1], direction=direction)
+        self.groups[self.groups.index(self.open_groups[-1])] = turned
+        self.open_groups[-1] = turned
 
     def open_group(self, id: str, title: str, line: int) -> None:
         group = Group(id, title, self.group, line)
@@ -78,7 +91,14 @@ class Builder:
             for b in self.boxes.values()
         )
         return Parsed(
-            self.kind, self.direction, boxes, tuple(self.arrows), tuple(self.groups), tuple(self.errors), tuple(self.steps)
+            self.kind,
+            self.direction,
+            boxes,
+            tuple(self.arrows),
+            tuple(self.groups),
+            tuple(self.errors),
+            tuple(self.steps),
+            tuple(self.spacers),
         )
 
     # simplify: an arrow of a whole group runs from its last box, or to its first one. Upgrade path:
@@ -90,11 +110,12 @@ class Builder:
             return
         for id in stand_ins:
             del self.boxes[id]
-        ends = [
-            (stand_ins.get(a.source, [a.source])[-1], stand_ins.get(a.target, [a.target])[0], a) for a in self.arrows
-        ]
-        self.arrows = []
-        for source, target, a in ends:
+        def ends(arrows: list[Arrow]) -> list[tuple[str, str, Arrow]]:
+            return [(stand_ins.get(a.source, [a.source])[-1], stand_ins.get(a.target, [a.target])[0], a) for a in arrows]
+
+        self.spacers = [replace(a, source=source, target=target) for source, target, a in ends(self.spacers)]
+        moved, self.arrows = ends(self.arrows), []
+        for source, target, a in moved:
             n = sum(1 for b in self.arrows if (b.source, b.target) == (source, target))
             self.arrows.append(replace(a, source=source, target=target, n=n))
 
@@ -117,8 +138,7 @@ def common_line(b: Builder, stmt: str, line: int) -> bool:
     if _LOOKS.match(stmt):
         return True
     if m := _DIRECTION.match(stmt):
-        if not b.open_groups:  # simplify: a group's own direction is not drawn; PRISM lays out a diagram one way
-            b.direction = DIRECTIONS[m["dir"]]
+        b.turn(DIRECTIONS[m["dir"]])
         return True
     if m := _CLICK.match(stmt):
         b.mention(m["id"], line)["anchor"] = m["anchor"]

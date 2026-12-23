@@ -26,6 +26,7 @@ class Arrow:
     label: str
     line: int
     n: int  # order among arrows with the same (source, target), in text order
+    span: int = 1  # ranks from source to target: a longer arrow (`---->`) reaches further
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class Group:
     title: str
     parent: str | None
     line: int
+    direction: str | None = None  # its own ("left_to_right" | "top_to_bottom"); None: as around it
 
 
 @dataclass(frozen=True)
@@ -62,3 +64,4 @@ class Parsed:
     groups: tuple[Group, ...]
     errors: tuple[ParseError, ...]
     steps: tuple[Step, ...] = ()  # of a sequence diagram
+    spacers: tuple[Arrow, ...] = ()  # `A ~~~ B`: not arrows, they only put B after A

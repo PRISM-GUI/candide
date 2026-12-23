@@ -144,8 +144,8 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
 
 From an agent that documented a cache's algorithm with `diagram.show` (added by the user, 2026-12-23):
 `docs/feedback/2026-12-23-diagrams-of-algorithms.md`. Its 29-box diagram, in the appendix, is the test case.
-Shapes, calls the checker cannot see, plain words and long labels are done. Left, the layout: a direction for each
-subgraph, and a way to keep boxes on one rank.
+All done: shapes, calls the checker cannot see, plain words, long labels, and the layout (a direction for each
+subgraph, longer arrows and `~~~` for the ranks).
 
 ## FPGA and microcontrollers
 

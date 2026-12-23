@@ -56,7 +56,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Diagrams
 
 - A label can cover a group's title; three or more parallel links touch each other's wires.
-- A group's own direction is not drawn; an arrow of a whole group runs from one of its boxes.
+- Two arrows cross as they leave a box when one of them goes round a group: their order at the box ignores the detour.
+- An arrow of a whole group runs from one of its boxes.
 - Sequence diagrams: lost, asynchronous and two-way messages have a plain head.
 - Diagram tabs of a Markdown page are keyed by their position: adding one above changes which one shows.
 - A picture of a diagram for an agent has Latin letters only.

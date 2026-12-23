@@ -256,6 +256,7 @@ class Recorder:
 
     def __init__(self):
         self.calls, self.callbacks, self._next = [], {}, 0
+        self.spans, self.directions = [], []
 
     def _id(self):
         self._next += 1
@@ -270,7 +271,8 @@ class Recorder:
     def on_link_click(self, callback):
         self.callbacks["link"] = callback
 
-    def add_group(self, title, parent=0):
+    def add_group(self, title, parent=0, direction=None):
+        self.directions.append(direction)
         self.calls.append(("add_group", title, parent))
         return self._id()
 
@@ -278,7 +280,8 @@ class Recorder:
         self.calls.append(("add", fields))
         return self._id()
 
-    def connect(self, from_, to, label="", style="solid", head="arrow", emphasis="normal"):
+    def connect(self, from_, to, label="", style="solid", head="arrow", emphasis="normal", span=1):
+        self.spans.append(span)
         self.calls.append(("connect", from_, to, label, style, head, emphasis))
         return self._id()
 
@@ -312,6 +315,14 @@ def test_draw_paints_groups_cards_and_links():
     assert names.index("set_direction") < names.index("tidy")
     assert ("set_direction", ("left_to_right",), {}) in recorder.calls
     assert names.count("fit") == 1
+
+
+def test_draw_hands_over_directions_spans_and_spacers():
+    env = Env("flowchart TD\nsubgraph row\ndirection LR\nA --> B\nend\nB ---> C\nA ~~~ C\n")
+    env.tab.draw()
+    assert env.recorder.directions == ["left_to_right"]
+    assert env.recorder.spans == [1, 2, 1]
+    assert env.recorder.named("connect")[-1][4] == "hidden"
 
 
 def test_draw_paints_a_sequence_row_after_row():

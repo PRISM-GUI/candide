@@ -299,7 +299,9 @@ class DiagramsPlugin:
         `sequenceDiagram`, `stateDiagram-v2`, `erDiagram` and `mindmap` are read, not the charts;
         colours and styles are ignored, and a node keeps its shape when it is a decision `{}`, a store `[()]` or a start
         or an end `([])`; any other is a card. In a label, `<br/>` goes between a
-        short title and the lines under it; put a decision's Yes and No on its arrows. `-.->` is not
+        short title and the lines under it; put a decision's Yes and No on its arrows. To shape the drawing:
+        `direction LR` in a subgraph lays that one out its own way (a row of steps in a `TD` diagram), a longer
+        arrow (`--->`, `---->`) reaches one or two ranks further, and `A ~~~ B` keeps B after A with no arrow. `-.->` is not
         checked, nor are sequences, states, entities and mindmaps. A box without a click whose label
         is a symbol's exact name is anchored to it; other labels are prose, not checked. Keep a label within
         4 lines of 44 characters. Draw a real call as `-->` even when it is reported unknown. Returns at once, without waiting:

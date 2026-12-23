@@ -24,6 +24,7 @@ _ARROW = re.compile(
     rf")(?:\s*\|(?P<pipe>\"[^\"]*\"|[^|]*)\|)?\s*",
     re.DOTALL,
 )
+_LONGEST = 10  # ranks: a rule of a hundred dashes is a slip, not a wish
 _STYLES = {"-": ("uses", "solid"), "=": ("uses", "thick"), ".": ("indirect", "dashed")}
 # By the bracket, the longer one first, or by the name in `A@{ shape: diam }`; any other is a card.
 _DRAWN = (("{{", "card"), ("{", "decision"), ("[(", "store"), ("([", "terminal"), ("((", "terminal"))
@@ -108,13 +109,20 @@ def _may_name_code(node: re.Match) -> bool:
     return shape[0] in _PLAIN_SHAPES and shape[1:2] not in ("[", "(", "/", "\\")
 
 
+def _span(drawn: str) -> int:
+    """`-->` and `---` reach the next rank, each sign more one further; in a dotted arrow, each dot more."""
+    return min(drawn.count(".") or len(drawn) - 2, _LONGEST)
+
+
 def _connect(b: Builder, source: str, target: str, arrow: re.Match, line: int) -> None:
     drawn = arrow["line"] or arrow["end_solid"] or arrow["end_thick"] or arrow["end_dots"]
-    if drawn.startswith("~"):  # an invisible link only pushes boxes apart
+    span = _span(drawn)
+    if drawn.startswith("~"):
+        b.keep_apart(source, target, line, span)
         return
     kind, style = _STYLES["." if "." in drawn else drawn[0]]
     label = one_line(arrow["pipe"] or arrow["on_solid"] or arrow["on_thick"] or arrow["on_dots"] or "")
     head = "arrow" if drawn[-1] in ">ox" else "none"
-    b.connect(source, target, line, kind=kind, style=style, head=head, label=label)
+    b.connect(source, target, line, kind=kind, style=style, head=head, label=label, span=span)
     if arrow["tail"] and head == "arrow":
-        b.connect(target, source, line, kind=kind, style=style, head=head)
+        b.connect(target, source, line, kind=kind, style=style, head=head, span=span)

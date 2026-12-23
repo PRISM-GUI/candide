@@ -65,6 +65,7 @@ class DiagramLink:
     style: str
     head: str
     emphasis: str
+    span: int = 1
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ class DiagramPlan:
     links: tuple[DiagramLink, ...]
     sequence: bool = False
     steps: tuple[Step, ...] = ()  # of a sequence: its messages are the links, in order
+    spacers: tuple[Arrow, ...] = ()  # not drawn: each keeps its target after its source
 
 
 CARD_EMPHASIS = {"broken": "flagged", "unknown": "muted", "": "muted"}
@@ -144,6 +146,7 @@ def _diagram_link(arrow: Arrow, checked: ArrowCheck | None, boxes: dict[str, Res
         arrow.style,
         arrow.head,
         LINK_EMPHASIS.get(status, "normal") if _claims_a_use(arrow, boxes) and not _named(checked) else "normal",
+        arrow.span,
     )
 
 
@@ -158,6 +161,7 @@ def diagram_plan(
         tuple(_diagram_link(a, arrows.get((a.source, a.target, a.n)), boxes) for a in parsed.arrows),
         parsed.kind == "sequence",
         parsed.steps,
+        parsed.spacers,
     )
 
 
@@ -192,9 +196,11 @@ def paint(diagram, plan: DiagramPlan) -> tuple[dict[str, int], list[int]]:
     diagram.set_sequence(plan.sequence)
     groups: dict[str, int] = {}
     for group in plan.groups:  # the parser lists a subgraph before the ones inside it
-        groups[group.id] = diagram.add_group(group.title, groups.get(group.parent, 0))
+        groups[group.id] = diagram.add_group(group.title, groups.get(group.parent, 0), direction=group.direction)
     cards = {card.box_id: _add_card(diagram, card, groups) for card in plan.cards}
     links = _add_steps(diagram, plan, cards) if plan.sequence else [_add_link(diagram, link, cards) for link in plan.links]
+    for spacer in plan.spacers:
+        diagram.connect(cards[spacer.source], cards[spacer.target], style="hidden", span=spacer.span)
     diagram.tidy(pinned={})
     return cards, links
 
@@ -238,6 +244,7 @@ def _add_link(diagram, link: DiagramLink, cards: dict[str, int]) -> int:
         style=link.style,
         head=link.head,
         emphasis=link.emphasis,
+        span=link.span,
     )
 
 

@@ -230,3 +230,39 @@ B
 def test_a_states_choice_and_ends_have_their_shapes():
     boxes = parse("stateDiagram-v2\nstate c <<choice>>\n[*] --> Idle\nIdle --> c\nc --> [*]\n").boxes
     assert {box.id: box.shape for box in boxes} == {"c": "decision", "[*]start": "terminal", "Idle": "card", "[*]end": "terminal"}
+
+
+def test_a_subgraph_has_its_own_direction():
+    p = parse(
+        "flowchart TD\nsubgraph row [Row]\ndirection LR\nA --> B\nsubgraph col\ndirection TB\nC\nend\nend\nsubgraph plain\nD\nend\n"
+    )
+    assert p.errors == ()
+    assert p.direction == "top_to_bottom"
+    assert [(g.id, g.parent, g.direction) for g in p.groups] == [
+        ("row", None, "left_to_right"),
+        ("col", "row", "top_to_bottom"),
+        ("plain", None, None),
+    ]
+
+
+def test_a_state_has_its_own_direction():
+    p = parse("stateDiagram-v2\nstate Busy {\n  direction LR\n  a --> b\n}\n")
+    assert [g.direction for g in p.groups] == ["left_to_right"]
+
+
+@pytest.mark.parametrize(
+    "arrow, span",
+    [("-->", 1), ("--->", 2), ("---->", 3), ("---", 1), ("----", 2), ("==>", 1), ("===>", 2), ("-.->", 1),
+     ("-..->", 2), ("-.-", 1), ("-- yes -->", 1), ("-- yes --->", 2), ("-. maybe .->", 1), ("-. maybe ..->", 2),
+     ("<-->", 1), ("--o", 1), ("---o", 2), ("-" * 200 + ">", 10)],
+)  # fmt: skip
+def test_a_longer_arrow_reaches_further(arrow, span):
+    p = parse(f"flowchart LR\nA {arrow} B\n")
+    assert p.errors == ()
+    assert {a.span for a in p.arrows} == {span}
+
+
+def test_an_invisible_link_is_no_arrow_but_keeps_its_boxes_apart():
+    p = parse("flowchart LR\nA ~~~ B\nA ~~~~ g\nsubgraph g\nC\nend\n")
+    assert p.errors == () and p.arrows == ()
+    assert [(s.source, s.target, s.span) for s in p.spacers] == [("A", "B", 1), ("A", "C", 2)]
