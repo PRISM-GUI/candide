@@ -41,7 +41,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - File writes through the client (`fs/write_text_file`) are not supported.
 - An agent that offers more than four answers shows only four.
-- Option menus have no tooltip: `prism.menu(tooltip=)` is refused at run time (PRISM bug).
 - Dropping an image file on the prompt does nothing.
 - Pasted pictures: never tried on a Mac.
 - A folder trusted after it was opened gets the git and GitHub commands only at the next start.
@@ -96,6 +95,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - No pictures; the cursor does not blink; an open terminal keeps the key settings it started with.
 - Background colours in logs are dropped; a colour opened before the kept part of a log is lost.
 
+## History and monitor
+
 - Monitor: memory shared between processes is counted in each (a pytest with many workers reads too high); on macOS and Windows the
   processor time of compilers that live less than 3 seconds is missed.
 - History: a search stops at the newest 200,000 commits, and says so.
@@ -107,9 +108,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Text: dropped text goes in at the caret; text being composed (input methods) covers what follows it, and does not show
   in a find box; a long hover card does not scroll; brackets in strings and comments count as brackets.
 - Case is ignored for ASCII letters only (find, completion, menu keys).
-- Menus: a submenu opens to the right even past the window's edge; shortcuts say "Ctrl" on macOS.
+- Menus: shortcuts say "Ctrl" on macOS.
 - Popups taller than the window hide their last rows.
-- Tables: Space does not toggle a box; enum columns are not editable.
+- Tables: enum columns are not editable.
 - Tables fed by Python: each key typed in the filter box holds the window 2 to 3 seconds on 100,000 rows (it reads every cell).
 - Trees: a parent does not show that some of its children are ticked; a click in a rename does not move the caret.
 - Node boards: no height inside a scroll area; Escape during a wire drag loses a wire picked up; two port types with one
