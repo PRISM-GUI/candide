@@ -61,6 +61,7 @@ from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_ques
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
 from candide.ui.tests_panel import NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
+from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.window_tools import WindowTools
@@ -348,6 +349,7 @@ class _Window(prism.Model):
         if system or by_pytest:
             self._tests = TestsSide(self, copy_text, system, by_pytest)
         self._terminals = TerminalSide(self)
+        self._herdr = HerdrSide(self)
         self._quitting = QuitSide(self)
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
@@ -463,6 +465,8 @@ class _Window(prism.Model):
                 vb.popup(self.qt_popup, self._quitting.build),
                 vb.popup(self.tm_name_popup, self._terminals.build_name),
                 vb.popup(self.tm_confirm, self._terminals.build_confirm),
+                vb.popup(self.hd_popup, self._herdr.build_start),
+                vb.popup(self.hd_target_popup, self._herdr.build_target),
                 vb.popup(self.wraps_confirm, self._wraps.build_confirm),
                 vb.popup(self.ag_popup, self._agents.build_new),
                 vb.popup(self.ag_discard_popup, self._agents.build_discard),
@@ -934,6 +938,7 @@ class _Window(prism.Model):
             self._quick.close()
             self._consoles.close()
             self._terminals.close()
+            self._herdr.close()
             self._trends.stop()
             if self._tests is not None:
                 self._tests.close()
@@ -1955,6 +1960,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     )
     trends = TrendRows()
     test_tree = TestsTree()
+    herdr_tree = HerdrTree()
     github = Items()
     problem_tree = ProblemsTree()
     pull_files = Items()
@@ -2271,6 +2277,23 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tm_confirm_text = prism.label("", wrap=True)
         tm_yes = prism.button("Yes")
         tm_no = prism.button("Cancel", primary=False)
+        hd_source = herdr_tree
+        hd_rows = prism.tree_field(herdr_tree)
+        hd_menu = prism.context_menu([])
+        hd_plus = prism.button("+", primary=False, tooltip="Start an agent or a shell that goes on when Candide closes")
+        hd_more = prism.menu(MORE, HERDR_MORE)
+        hd_message = prism.label("", wrap=True)
+        hd_has_message = prism.field(True)
+        hd_popup = prism.popup(modal=True, width=480)
+        hd_machine = prism.choice([])
+        hd_folder = prism.text_field("", placeholder="Folder there; empty for the home folder")
+        hd_what = prism.choice([])
+        hd_task = prism.text_area("", rows=5, placeholder="What it has to do")
+        hd_start = prism.button("Start")
+        hd_cancel = prism.button("Cancel", primary=False)
+        hd_target_popup = prism.popup(modal=True, width=400)
+        hd_target_title = prism.label("A machine to add, as for ssh")
+        hd_target = prism.text_field("", placeholder="user@host, or a Host of your ssh config")
         tests_source = test_tree
         tests_rows = prism.tree_field(test_tree)
         tests_menu = prism.context_menu([])

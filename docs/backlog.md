@@ -107,15 +107,13 @@ What it adds to the Agents panel (ACP): an agent goes on when Candide closes; an
 only those that speak ACP; agents on another machine. What it does not have: messages, diffs and permission
 questions as data, so the Agents panel stays, and both show in one list.
 
-In steps, each useful alone:
-1. A terminal widget in PRISM (a real emulator: core sends a program's raw output), and a Terminal panel in
-   Candide on a local shell. Candide has none today, and needs one with or without Herdr. Look at an existing
-   emulator library before writing one.
-2. The core's terminals in Candide: those of the open project first, with their status (idle, working,
-   blocked, done), opened in a tab, started from Candide, told when one is blocked or done.
-3. Tied to the rest: a failed test, an issue or a selection sent to a running agent; an agent started in a
-   worktree, its changes through the Keep/Drop review; machines reached by ssh.
+Done: the terminal (2026-12-22), and the Herdr panel (2026-12-23,
+`docs/superpowers/specs/2026-12-23-herdr-client-design.md`): machines, terminals and their status, opened in
+tabs, started with a task.
 
-To check first: core is a preview (0.x, "the API only grows"); a status is only known for programs that
+Left: a failed test, an issue or a selection sent to a running agent; a real ACP agent over ssh, which would
+bring questions, diffs and the Keep/Drop review to other machines.
+
+Keep in mind: core is a preview (0.x, "the API only grows"); a status is only known for programs that
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
 0.9's socket is another protocol: do not build on it.

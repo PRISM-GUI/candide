@@ -64,6 +64,12 @@ class _Shell:
         self.term = term
         self.name = ""
         self.started = 0.0
+        self.program: list[str] = []  # what it runs; none for the user's shell
+
+    @property
+    def busy(self) -> bool:
+        """Closing it would end something: not so for a program that only shows what runs elsewhere."""
+        return self.term.busy and not self.program
 
 
 class TerminalSide:
@@ -93,7 +99,7 @@ class TerminalSide:
         return bool(self.busy_names())
 
     def busy_names(self) -> list[str]:
-        return [name for name, shell in self._shells.items() if shell.term.busy]
+        return [name for name, shell in self._shells.items() if shell.busy]
 
     def in_front(self):
         """The terminal of the shown tab, or None."""
@@ -122,12 +128,24 @@ class TerminalSide:
             self._show()
 
     def new(self) -> None:
+        self._open(pathlib.PurePath(shell_command()[0]).name, [])
+
+    def open_program(self, name: str, argv: list[str]) -> None:
+        """A tab that runs `argv`, or the one that does already."""
+        for shell in self._shells.values():
+            if shell.program == argv:
+                self._select(shell.name)
+                self._show()
+                return
+        self._open(name, argv)
+
+    def _open(self, name: str, argv: list[str]) -> None:
         w = self.w
         if not prism.has_terminal:
             w.status.value = NOT_HERE
             return
         shell = self._spare.pop() if self._spare else _Shell(w.new_terminal(app_keys=self._app_keys()))
-        shell.name = free_name(pathlib.PurePath(shell_command()[0]).name, self._shells)
+        shell.name, shell.program = free_name(name, self._shells), argv
         self._connect(shell)
         self._shells[shell.name] = shell
         self._start(shell)
@@ -140,8 +158,8 @@ class TerminalSide:
         shell = self._current()
         if shell is None:
             self.new()
-        elif shell.term.busy:
-            self._ask(f"A program is still running in \u201c{shell.name}\u201d. End it?", lambda: self._start(shell))
+        elif shell.busy:
+            self.ask(f"A program is still running in \u201c{shell.name}\u201d. End it?", lambda: self._start(shell))
         else:
             self._start(shell)
 
@@ -183,7 +201,7 @@ class TerminalSide:
         if shell is None:
             return
         question = f"The shell runs these lines at once. Paste them?\n\n{paste_preview(text)}"
-        self._ask(question, lambda: shell.term.paste(text))
+        self.ask(question, lambda: shell.term.paste(text))
 
     def _build_panel(self, vb) -> None:
         w = self.w
@@ -220,13 +238,14 @@ class TerminalSide:
         # A folder from elsewhere may ship an environment whose `ls` is not ls.
         trusted = Trust().trusts(root)
         environment = {**python_env(core), **project_environment(project_python(root), os.environ)} if trusted else {}
+        command = shell.program or shell_command()
         shell.term.stop()
         shell.term.feed(_RESET)
         shell.started = time.monotonic()
         try:
-            shell.term.run(shell_command(), cwd=str(root), env=environment)
+            shell.term.run(command, cwd=str(root), env=environment)
         except (OSError, RuntimeError) as error:
-            shell.term.feed(f"cannot start {shell_command()[0]}: {error}\r\n".encode())
+            shell.term.feed(f"cannot start {command[0]}: {error}\r\n".encode())
         self._focus()
 
     def _ended(self, shell: _Shell, code: int) -> None:
@@ -242,7 +261,7 @@ class TerminalSide:
         open_names = self.w.tm_tabs.to_list()
         for name in [name for name in self._shells if name not in open_names]:
             shell = self._shells[name]
-            if shell.term.busy:
+            if shell.busy:
                 self.w._post(lambda shell=shell: self._ask_close(shell))
             else:
                 self._forget(shell)
@@ -261,7 +280,7 @@ class TerminalSide:
             if shell.name in names:
                 self.w.tm_tabs.erase(names.index(shell.name))
 
-        self._ask(f"A program is still running in \u201c{shell.name}\u201d. Close it?", close)
+        self.ask(f"A program is still running in \u201c{shell.name}\u201d. Close it?", close)
 
     def _forget(self, shell: _Shell) -> None:
         if self._shells.pop(shell.name, None) is None:
@@ -270,7 +289,7 @@ class TerminalSide:
         shell.term.feed(_RESET)
         self._spare.append(shell)
 
-    def _ask(self, question: str, act) -> None:
+    def ask(self, question: str, act) -> None:
         self._confirmed = act
         self.w.tm_confirm_text.value = question
         self.w.tm_confirm.open = True

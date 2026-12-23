@@ -142,6 +142,13 @@ Starting one asks you first. Each worker shows in the panel like any session, as
 its branch is yours to review and merge; at most four run at once. Another project has to be a folder you
 opened lately and trust. The "+" popup starts a session in such a project too.
 
+**Agents on other machines.** With [Herdr's core](https://github.com/herdrdev/herdr-core) (`hc`) installed, the
+Herdr panel lists the terminals it keeps, here and on every machine you added, and says which agent needs you.
+"+" starts Claude Code, opencode, Vibe or a shell on one of them, in a folder, with a task; "⋯" adds a machine
+over ssh. Double-click opens the terminal in a tab. The agent goes on when you close the tab, Candide or the
+laptop; its work comes back through git. These are plain terminals: no Candide tools and no Keep/Drop review.
+No agent can use this panel.
+
 **From an issue to a pull request.** "Give to an agent…" on an issue starts an agent in its own worktree with
 the issue as its prompt. Anyone can write an issue, so its text is given as a quote and auto-approve starts
 off: look at what the agent asks to run. When you like the result, "Pull request…" in the session's ⋯ menu

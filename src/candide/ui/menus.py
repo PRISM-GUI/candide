@@ -81,6 +81,7 @@ VIEW_MENU = (
     Item("Changes", "view.changes", needs="panel.changes"),
     Item("GitHub", "view.github", needs="panel.github"),
     Item("Agents", "view.agents", needs="panel.agents"),
+    Item("Herdr", "view.herdr", needs="panel.herdr"),
     Item("Tests", "view.tests", needs="panel.tests"),
     Item("Meson", "view.meson", needs="panel.meson"),
     Item("CMake", "view.cmake", needs="panel.cmake"),

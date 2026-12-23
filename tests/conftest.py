@@ -16,6 +16,14 @@ def _own_user_settings(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_herdr(monkeypatch):
+    """No test talks to the Herdr the user runs; test_herdr_real.py starts one of its own."""
+    from candide.core import herdr
+
+    monkeypatch.setattr(herdr, "program", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_kde_syntax(request, monkeypatch):
     """Without the `syntax` marker the window sees a PRISM with no KDE definitions, so no test
     starts a download; a test with the marker keeps PRISM's own answer."""
