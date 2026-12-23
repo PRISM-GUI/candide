@@ -64,14 +64,13 @@ class ManagerDesk:
             0 if held else len(picture.waiting), held, picture.window, picture.auto,
         )
 
-    def send(self, name: str, text: str) -> None:
+    def send(self, name: str, text: str, approved: bool) -> None:
         if self._window.is_leaving:
             raise RuntimeError("the user is stopping the projects")
         if not self.news.sends():
             self._say_tired("it wrote to the projects many times")
             raise RuntimeError("too many messages without a word from the user: end your turn and tell them where the work is")
-        project = self._window.named(name)
-        self._window.send(project, BY_MANAGER + text, if_it_asks=not project.link.picture.auto)
+        self._window.send(self._window.named(name), BY_MANAGER + text, if_it_asks=not approved)
 
     def said(self, name: str) -> tuple[str, str]:
         return self._window.last_turn(self._window.named(name))

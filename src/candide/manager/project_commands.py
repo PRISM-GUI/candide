@@ -37,7 +37,7 @@ class Desk(Protocol):
 
     def run[T](self, call: Callable[[], T]) -> T: ...
     def projects(self) -> list[Status]: ...
-    def send(self, name: str, text: str) -> None: ...
+    def send(self, name: str, text: str, approved: bool) -> None: ...  # by the user, for one on auto-approve
     def said(self, name: str) -> tuple[str, str]: ...  # in its last turn, and how that went wrong
     def known(self, name: str) -> list[str]: ...  # what was not told yet of its turns, the last one included
     def changes(self, name: str) -> str: ...
@@ -47,6 +47,7 @@ class Desk(Protocol):
 class ProjectCommands:
     def __init__(self, desk: Desk):
         self._desk = desk
+        self._asked: set[tuple[str, str]] = set()  # (project, text) the user is asked about: sent only if they agree
 
     def register(self, core: Core) -> None:
         for call in (self.list, self.wait, self.read, self.changes, self.stop):
@@ -57,7 +58,10 @@ class ProjectCommands:
         """An agent on auto-approve does what it is told: then the user approves what it is told."""
         listed = {each.name: each for each in self._desk.run(self._desk.projects)}
         found = named(str(arguments.get("project", "")).removeprefix("@"), listed)
-        return found is not None and listed[found].auto
+        asks = found is not None and listed[found].auto
+        about = (found or "", str(arguments.get("text", "")))
+        (self._asked.add if asks else self._asked.discard)(about)
+        return asks
 
     def list(self) -> str:
         """The user's projects, and how each one's agent is."""
@@ -72,7 +76,9 @@ class ProjectCommands:
 
         def give() -> str:
             status = self._one(project)
-            self._desk.send(status.name, text.strip())
+            approved = (status.name, text) in self._asked
+            self._asked.discard((status.name, text))
+            self._desk.send(status.name, text.strip(), approved)
             return _line(self._one(status.name))
 
         return self._desk.run(give)

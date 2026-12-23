@@ -92,7 +92,10 @@ def rig(tmp_path, monkeypatch):
             return self._link(project, tell)
 
         def command(self, name, mutating=False, asks=None):  # what the commands are given to
-            return lambda call: self.tools.__setitem__(name, call)
+            def run(call):
+                self.tools[name] = lambda **args: (asks and asks(args), call(**args))[1]
+
+            return run
 
         def tool(self, name, **args):
             """As the agent calls it: from another thread."""
@@ -977,7 +980,7 @@ def test_a_call_nobody_waits_for_any_more_does_nothing(rig, monkeypatch):
     monkeypatch.setattr("candide.ui.manager_desk._RUN_SECONDS", 0.05)
     app = rig("prism")
     with pytest.raises(RuntimeError):
-        app.window.desk.run(lambda: app.window.desk.send("prism", "go"))
+        app.window.desk.run(lambda: app.window.desk.send("prism", "go", False))
     app.window._run_posted()
     assert app.sent("prism") == []
 

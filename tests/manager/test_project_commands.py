@@ -26,8 +26,9 @@ class Desk:
     def projects(self):
         return list(self.how.values())
 
-    def send(self, name, text):
+    def send(self, name, text, approved):
         self.sent.append((name, text))
+        self.approved = approved
         self.put(name, "working")
 
     def put(self, name, how, **more):
@@ -146,6 +147,22 @@ def test_what_is_sent_to_a_project_that_asks_nothing_is_asked_of_the_user(make):
     assert send.needs_approval({"project": "@Candide", "text": "go"})
     assert not send.needs_approval({"project": "prism", "text": "go"})
     assert not send.needs_approval({"project": "nobody", "text": "go"})  # refused by itself
+
+
+def test_only_what_was_asked_of_the_user_is_approved(make):
+    desk, run, core = make(prism="idle")
+    (send,) = [info for info in core.commands.list() if info.name == "projects.send"]
+    given = {"project": "prism", "text": "go"}
+    assert not send.needs_approval(given)
+    desk.put("prism", "idle", auto=True)  # just after it was looked at
+    run("projects.send", **given)
+    assert not desk.approved
+    desk.put("prism", "idle", auto=True)
+    assert send.needs_approval(given)
+    run("projects.send", **given)
+    assert desk.approved
+    run("projects.send", **given)
+    assert not desk.approved  # once
 
 
 def test_nothing_asks_the_user_and_nothing_else_is_offered(make):
