@@ -173,7 +173,7 @@ def test_unstage_all_leaves_the_work_tree_alone(clones):
 
 
 def test_stage_all_and_unstage_all_both_cover_the_whole_repository(tmp_path):
-    """From a workspace inside the repository, both act on every file, as the Changes panel lists them."""
+    """From a workspace inside the repository, both act on every file, as the Changes tab lists them."""
     root = tmp_path / "repo"
     (root / "sub").mkdir(parents=True)
     _git(root, "init", "-b", "main")

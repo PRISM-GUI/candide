@@ -9,6 +9,7 @@ from candide.plugins.git import Git
 from candide.plugins.git_model import log_records, seconds
 
 _FORMAT = "%H%x00%P%x00%an%x00%at%x00%D%x00%s"
+_BRANCH_FORMAT = "%(HEAD)%00%(refname)%00%(symref)%00%(subject)"
 _SECONDS = 60.0  # git walks the whole history before the first line when it has no commit-graph file
 _FIRST_PARENT = "--diff-merges=first-parent"  # a merge shows what it brought in
 _KINDS = (("refs/heads/", "branch"), ("refs/remotes/", "remote"), ("refs/tags/", "tag"))
@@ -39,8 +40,40 @@ class ChangedPath:
 
 @dataclass(frozen=True)
 class CommitDetails:
-    text: str  # who, when and the whole message
+    text: str  # the whole message, then who and when
     files: tuple[ChangedPath, ...]
+
+
+@dataclass(frozen=True)
+class Branch:
+    name: str  # `origin/fix` when only the server has it
+    current: bool
+    remote: bool
+    subject: str
+
+
+def parse_branches(raw: str) -> list[Branch]:
+    """Lines of `_BRANCH_FORMAT`. A server's branch that has a local one of the same name is left out."""
+    rows = [line.split("\0") for line in raw.splitlines()]
+    local = {name.removeprefix("refs/heads/") for _, name, _, _ in rows if name.startswith("refs/heads/")}
+    branches = []
+    for head, name, target, subject in rows:
+        remote = name.startswith("refs/remotes/")
+        short = name.removeprefix("refs/remotes/").removeprefix("refs/heads/")
+        if target or (remote and short.partition("/")[2] in local):  # origin/HEAD points at another one
+            continue
+        branches.append(Branch(short, head == "*", remote, subject))
+    return branches
+
+
+def refusal(output: str) -> str:
+    """Why git kept the branch, on one line: its own last line is only "Aborting"."""
+    lines = output.splitlines()
+    if not any("would be overwritten" in line for line in lines):
+        return output
+    files = [line.strip() for line in lines if line.startswith("\t")]
+    more = f" and {len(files) - 3} more" if len(files) > 3 else ""
+    return f"Commit or discard your changes first: {', '.join(files[:3])}{more}"
 
 
 def parse_refs(raw: str) -> tuple[Ref, ...]:
@@ -103,7 +136,7 @@ class GitLog:
         return parse_commits(out)
 
     def details(self, sha: str) -> CommitDetails:
-        text = self._show(sha, ["-s", "--date=iso-local", "--format=%an <%ae>%n%ad%n%H%n%n%B"])
+        text = self._show(sha, ["-s", "--date=iso-local", "--format=%B%n%an <%ae>%n%ad%n%H"])
         files = self._show(sha, [_FIRST_PARENT, "--name-status", "-z", "-M", "--format="])
         return CommitDetails(text.strip(), parse_name_status(files))
 
@@ -111,18 +144,34 @@ class GitLog:
         paths = [f":(top){path}" for path in (file.old_path, file.path) if path]
         return self._show(sha, ["--no-ext-diff", "--no-textconv", _FIRST_PARENT, "-M", "--format="], paths)
 
+    def branches(self) -> list[Branch]:
+        """The project's branches, then those only a server has; the last worked on first."""
+        refs = ["refs/heads", "refs/remotes"]
+        code, out, err = self._git._run(["git", "for-each-ref", "--sort=-committerdate", f"--format={_BRANCH_FORMAT}", *refs])
+        if code != 0:
+            raise RuntimeError(err.strip() or f"git for-each-ref exited with code {code}")
+        return sorted(parse_branches(out), key=lambda branch: branch.remote)
+
     def switch(self, name: str) -> tuple[bool, str]:
         """Checks out the local branch `name`."""
-        return self._git._action(["git", "switch", "--no-guess", *_named(name)])
+        return self._switch("--no-guess", *_named(name))
+
+    def track(self, name: str) -> tuple[bool, str]:
+        """Makes a local branch of the server's `name` (`origin/fix`) and checks it out."""
+        return self._switch("--track", *_named(name))
 
     def detach(self, sha: str) -> tuple[bool, str]:
-        return self._git._action(["git", "switch", "--detach", *_named(sha)])
+        return self._switch("--detach", *_named(sha))
+
+    def _switch(self, *what: str) -> tuple[bool, str]:
+        ok, output = self._git._action(["git", "switch", *what])
+        return ok, output if ok else refusal(output)
 
     def branch(self, name: str, sha: str) -> tuple[bool, str]:
         """Makes the branch `name` at `sha` and checks it out."""
         if self._git._run(["git", "check-ref-format", "--branch", name])[0] != 0 or name.startswith("-"):
             return False, f"not a branch name: {name!r}"
-        return self._git._action(["git", "switch", "-c", name, *_named(sha)])
+        return self._switch("-c", name, *_named(sha))
 
     def _show(self, sha: str, how: list[str], paths: list[str] = ()) -> str:
         code, out, err = self._git._run(["git", "show", "--no-show-signature", *how, *_named(sha), "--", *paths], _SECONDS)

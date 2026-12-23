@@ -88,6 +88,14 @@ _POSTED = {
         lambda w: w._update_syntax(),
         "Downloads the newest KDE syntax definitions and colors with them.",
     ),
+    "window.switch_branch": (
+        lambda w: w._branches("pick_branch"),
+        "Lists the project's git branches, the server's too: picks one to check out, or makes one.",
+    ),
+    "window.new_branch": (
+        lambda w: w._branches("new_branch"),
+        "Asks for the name of a new git branch, made from where the project is and checked out.",
+    ),
     "review.keep": (
         lambda w: w._review.keep_at_caret(),
         "Keeps the agent's change at the caret of the shown review tab, or the next one below.",

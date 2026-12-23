@@ -1,4 +1,4 @@
-"""The window's git side: branch in the status bar, tree letters, the Changes panel, diff tabs and
+"""The window's git side: branch in the status bar, tree letters, the Git panel, diff tabs and
 the changed-line bars, on real repositories made in tmp_path."""
 
 import os
@@ -65,7 +65,7 @@ def _tree_label(window, path):
 def test_the_window_shows_the_branch_the_letters_and_the_changes(trusted):
     window = build_window(open_workspace(trusted))
     try:
-        assert "changes" in [
+        assert "git" in [
             name for name, _title, _build in window.core.panels.entries()
         ]
         with prism.headless(window, timeout=10) as app:
@@ -81,7 +81,7 @@ def test_no_repository_no_changes_panel(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n")
     window = build_window(open_workspace(tmp_path))
     try:
-        assert "changes" not in [
+        assert "git" not in [
             name for name, _title, _build in window.core.panels.entries()
         ]
     finally:
@@ -898,7 +898,7 @@ def _history(trusted):
     return build_window(open_workspace(trusted))
 
 
-def test_the_history_panel_lists_the_commits_and_what_the_chosen_one_changed(trusted):
+def test_the_history_tab_lists_the_commits_and_what_the_chosen_one_changed(trusted):
     window = _history(trusted)
     try:
         with prism.headless(window, timeout=10) as app:
@@ -922,6 +922,8 @@ def test_one_files_history_then_every_branch_again(trusted):
             app.wait_until(lambda: window.log_table.row_count() == 2)
             window._show_history("new.py")
             app.wait_until(lambda: window.log_table.row_count() == 1)
+            assert window.git_kind.value == 1 and window.layout.auto_open == "git"
+            assert not {"changes", "history"} & {name for name, _title, _build in window.core.panels.entries()}
             assert window.log_one_file.value and window.log_title.value == "History of new.py"
             assert window.log_table.cell_graph(0, 0)["lines"] == ()
             window._git.log.show("")
@@ -941,6 +943,28 @@ def test_a_branch_made_from_an_old_commit_shows_in_the_history(trusted):
             assert window.log_branch_popup.open
             window._git.log._new_branch("retry")
             app.wait_until(lambda: window.log_table.cell_graph(1, 0)["labels"] == [("retry", 0)])
+    finally:
+        window.close()
+
+
+def test_a_branch_is_made_then_left_from_the_branch_list(trusted):
+    window = _history(trusted)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.log_table.row_count() == 2)
+            assert window.git_branches.text.startswith("main")
+            window.core.commands.run("window.switch_branch")
+            app.wait_until(lambda: window.quick_open.open)
+            assert window.quick_results.to_list() == ["New branch…"]  # the one checked out is not offered
+            window._post(lambda: window._quick.open_row(0))
+            app.wait_until(lambda: window.log_branch_popup.open)
+            window._post(lambda: window._git.log._new_branch("idea"))
+            app.wait_until(lambda: window.git_branch.value == "idea")
+            window._post(window._git.log.pick_branch)
+            app.wait_until(lambda: window.quick_open.open)
+            assert window.quick_results.to_list()[1].startswith("main")
+            window._post(lambda: window._quick.open_row(1))
+            app.wait_until(lambda: window.git_branch.value == "main")
     finally:
         window.close()
 

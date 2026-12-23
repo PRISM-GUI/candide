@@ -51,6 +51,8 @@ GO_MENU = (
     Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="file"),
     Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
     Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),
+    Item("Switch Branch\u2026", "window.switch_branch", needs="panel.git"),
+    Item("New Branch\u2026", "window.new_branch", needs="panel.git"),
     Item("Back", "window.back", f"{_ACROSS}Left"),
     Item("Forward", "window.forward", f"{_ACROSS}Right"),
 )
@@ -80,7 +82,7 @@ RUN_MENU = (
 # A panel's item has its title: the window finds it by that.
 VIEW_MENU = (
     Item("Files", "view.files", needs="panel.files"),
-    Item("Changes", "view.changes", needs="panel.changes"),
+    Item("Git", "view.git", needs="panel.git"),
     Item("GitHub", "view.github", needs="panel.github"),
     Item("Agents", "view.agents", needs="panel.agents"),
     Item("Herdr", "view.herdr", needs="panel.herdr"),
@@ -97,7 +99,6 @@ VIEW_MENU = (
     Item("Debug", "view.debug", needs="panel.debug"),
     Item("Debug Console", "view.debug_console", needs="panel.debug_console"),
     Item("Console", "view.console", needs="panel.console"),
-    Item("History", "view.history", needs="panel.history"),
     Item("Monitor", "view.monitor", needs="panel.monitor"),
     Item("Terminal", "window.terminal", "Ctrl+`"),
     Item("New Terminal", "window.new_terminal", "Ctrl+Shift+`"),

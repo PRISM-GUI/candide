@@ -121,3 +121,26 @@ def test_an_incoming_commit_with_control_characters_in_its_name_is_read(repo):
     git(repo, "switch", "main")
     [commit] = Git(repo).incoming()
     assert (commit.author, commit.subject) == ("Eve\x1f0\x1fx", "odd")
+
+
+def test_branches_come_with_those_only_the_server_has(repo, tmp_path_factory):
+    clone = tmp_path_factory.mktemp("clones") / "copy"
+    git(repo, "branch", "team/fix")
+    git(repo, "clone", str(repo), str(clone))
+    log = GitLog(Git(clone))
+    assert {(b.name, b.current, b.remote) for b in log.branches()} == {
+        ("main", True, False), ("origin/side", False, True), ("origin/team/fix", False, True),
+    }
+    assert log.track("origin/team/fix")[0]
+    assert [b.name for b in log.branches()][:2] in (["main", "team/fix"], ["team/fix", "main"])
+    assert "origin/team/fix" not in {b.name for b in log.branches()}
+
+
+def test_a_switch_that_would_lose_changes_names_the_files(repo):
+    git(repo, "switch", "-c", "other")
+    (repo / "c.py").write_text("other\n")
+    git(repo, "commit", "-am", "c changed")
+    git(repo, "switch", "main")
+    (repo / "c.py").write_text("mine\n")
+    assert GitLog(Git(repo)).switch("other") == (False, "Commit or discard your changes first: c.py")
+    assert (repo / "c.py").read_text() == "mine\n"

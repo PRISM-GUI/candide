@@ -299,3 +299,14 @@ def test_a_comment_mark_inside_a_string_hides_nothing():
     text = 'auto glob = "src/*.cpp"; char q = \'"\'; auto s = "\\"/*";\n#include "a.h"\n/* "\n#include "b.h"\n" */\n#include "c.h"\n'
     exists = {"a.h", "b.h", "c.h"}.__contains__
     assert [target for _line, target in include_uses("x.cpp", text, [], exists)] == ["a.h", "c.h"]
+
+
+def test_a_line_made_of_broken_strings_is_read_once():
+    import time
+
+    before = time.monotonic()
+    for piece in ('\\"', '"\\', "'", "\\'"):
+        include_uses("x.cpp", piece * 200_000 + "\n", [], set().__contains__)
+    assert time.monotonic() - before < 3
+    text = "int n = 1'000; /* \n*/\n#include \"a.h\"\n"
+    assert include_uses("x.cpp", text, [], {"a.h"}.__contains__) == [(2, "a.h")]

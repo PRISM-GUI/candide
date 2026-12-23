@@ -17,6 +17,13 @@ languages) instead of the few built-in highlighters.
   header. A language plugin's `highlight` setting keeps working as an override.
 - Map KDE's default styles (Keyword, String, Comment, ...) onto the theme's colors.
 
+## Speasy's README, shown right
+
+Asked by the user, 2026-12-23. `speasy/README.md` shown in Candide's Markdown preview should look as it does on GitHub. It has what
+a real README has and ours has not: a centred logo (an SVG, `<img width>` in an `<h1>`), a row of linked badges in one `<p>`,
+long `<!--[[[cog … ]]]-->` comments holding code fences that must not show, pictures on the web, `console` blocks,
+and program output directly after a fence. Keep a copy as a test page.
+
 ## Project templates with Copier
 
 Done 2026-12-08: "File > New Project…" with PRISM's C++ and Python app templates, online templates,
@@ -24,7 +31,7 @@ the Copier questions as a form, and the command `project.new`.
 
 Left:
 - "Update from Template" runs `copier update` and shows conflicts like any other change in the
-  Changes panel. The command `project.update` does the same for agents.
+  Changes tab. The command `project.update` does the same for agents.
 - Templates for a plain Meson C/C++ library or program, and for a Python package.
 
 ## CMake
@@ -136,9 +143,9 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
   - The same for a local branch, uncommitted changes, or what another agent did in its worktree.
   There already: the PR's files and comments (`ui/review_window.py`), Keep/Drop with removed lines shown in the editor, agent sessions.
   PRISM lacks: a widget inside a text view between two lines (a thread one can type in), and a side by side view that scrolls together.
-- Git timeline (user, 2026-12-23), done the same day: the History panel (lanes, branches and tags, search, the chosen commit's files, check
-  out, new branch, ask an agent, one file's history). Left: the history of a selection, comparing two commits, checking out a branch that is
-  only on the server, a bar over time to jump to a date.
+- Git timeline (user, 2026-12-23), done the same day: the Git panel's History tab (lanes, branches and tags, search, the chosen commit's files, check
+  out, new branch, ask an agent, one file's history). Left: the history of a selection, comparing two commits,
+  a bar over time to jump to a date.
 
 ## Diagrams of algorithms
 

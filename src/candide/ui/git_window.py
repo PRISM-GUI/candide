@@ -1,4 +1,4 @@
-"""The window's git side: the branch in the status bar, the tree's letters, the Changes panel and
+"""The window's git side: the branch in the status bar, the tree's letters, the Git panel and
 its actions, diff tabs, and the changed-line bars beside an open file. Every git call runs on one
 worker; what it read is posted back to the logic thread, where the window's fields are set."""
 
@@ -37,6 +37,8 @@ from candide.ui.meson_panel import Items
 _FETCH_SECONDS = 300.0
 _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
 DIFF = "diff:"
+PANEL = "git"
+_HISTORY_TAB = 1
 TRUST_QUESTION = (
     "Trust this folder? Git runs programs that a repository's own settings name. "
     "Trust it only if you know where it came from."
@@ -103,7 +105,7 @@ def _create(github: GitHub, before, target: PrTarget, title: str, body: str, dra
 
 
 class ChangeRows(Items):
-    """The Changes panel's rows: a flat Items that keeps the Rows so a row button can act on
+    """The Changes tab's rows: a flat Items that keeps the Rows so a row button can act on
     its own row, not the selected one."""
 
     def __init__(self) -> None:
@@ -187,13 +189,14 @@ class GitSide:
             1, thread_name_prefix="candide-git"
         )
         self.log = LogSide(window, self)
-        window.core.panels.add("changes", "Changes", self.build_panel, area="right", icon=panel_icons.CHANGES)
+        window.core.panels.add(PANEL, "Git", self.build_panel, area="right", icon=panel_icons.CHANGES)
         for button, name in (
             (window.git_fetch, "fetch"),
             (window.git_pull, "pull"),
             (window.git_push, "push"),
         ):
             button.observe(lambda _clicks, name=name: self._act_named(name))
+        window.git_branches.observe(lambda _clicks: self.log.pick_branch())
         window.git_more.on_choice(self._more_choice)
         window.git_commit.observe(lambda _clicks: self._commit())
         window.pr_base.observe(lambda _base: self._show_target_text())
@@ -286,7 +289,7 @@ class GitSide:
             lambda: (
                 vb.hstack(
                     lambda: (
-                        vb.widget(w.git_branch),
+                        vb.widget(w.git_branches),
                         vb.spacer(),
                         vb.widget(w.git_fetch),
                         vb.widget(w.git_pull),
@@ -294,12 +297,24 @@ class GitSide:
                         vb.widget(w.git_more),
                     )
                 ),
+                vb.tabs(w.git_kind, [("Changes", self._build_changes), ("History", self.log.build)]),
+            )
+        )
+
+    def _build_changes(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
                 vb.widget(w.git_message),
                 vb.widget(w.git_commit),
                 vb.tree(w.git_rows, detail=False, filter=True),
                 vb.context_menu(w.git_menu),
             )
         )
+
+    def show_history(self) -> None:
+        self.w.git_kind.value = _HISTORY_TAB
+        self.w._reveal_panel(PANEL)
 
     def build_branch(self, vb) -> None:
         vb.vstack(lambda: (vb.widget(self.w.log_branch_title), vb.widget(self.w.log_branch_name)))
@@ -378,6 +393,7 @@ class GitSide:
             w.status.value = f"git: {error}"
             return
         w.git_branch.value = branch_summary(status)
+        w.git_branches.text = f"{w.git_branch.value} \u25be"
         self._letters = tree_letters(status)
         w.tree_source.set_letters(self._letters)
         w.files.refresh()

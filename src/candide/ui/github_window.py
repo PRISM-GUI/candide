@@ -259,7 +259,7 @@ class GitHubSide:
             self.w._news.tell("github", "github", news.title, news.text)
         if read.newest and read.newest != self._told_commit:
             self._told_commit = read.newest
-            self.w._news.mark("changes")
+            self.w._news.mark("git")
             self.w.status.value = "GitHub has commits you do not have yet"
 
     def titles(self) -> dict[int, str]:

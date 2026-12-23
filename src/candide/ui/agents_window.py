@@ -595,7 +595,7 @@ class AgentsSide:
         view = self._current_view()
         names = view.pending[0].names if view is not None and view.pending else ()
         if len(names) > _ASK_BUTTONS and index == _ASK_BUTTONS - 1:
-            asked = view.pending[0].key
+            asked = view.id, view.pending[0].key
             self.w._quick.choose(
                 [(name, functools.partial(self._answer, asked, at)) for at, name in enumerate(distinct(list(names)))]
             )
@@ -603,9 +603,10 @@ class AgentsSide:
             self._answer_pending(index)
 
     def _answer(self, asked, index: int) -> None:
-        """From the list, which stayed open a while: only for the question it was opened on."""
+        """From the list, which stayed open a while: only for the session and the question it was opened
+        on (two agents may name their questions alike)."""
         view = self._current_view()
-        if view is not None and view.pending and view.pending[0].key == asked:
+        if view is not None and view.pending and (view.id, view.pending[0].key) == asked:
             self._answer_pending(index)
 
     def _answer_pending(self, index: int) -> None:

@@ -158,6 +158,6 @@ def test_what_is_new_on_github_is_marked_and_told(folder, github, monkeypatch): 
             app.wait_until(lambda: len(window._news.desktop.told) == 2, 10)
             assert window._news.desktop.told[-1][1] == "CI failed on main: fix"
             github.newest_commit = lambda _hub=None: "f" * 40
-            app.wait_until(lambda: "changes" in window.layout.news, 10)
+            app.wait_until(lambda: "git" in window.layout.news, 10)
     finally:
         window.close()

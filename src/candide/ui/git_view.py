@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
 from candide.plugins.github_model import PullRequest, pr_line
 
-# The Changes panel's glyphs (Nerd Font codicons, present in the PRISM font).
+# The Changes tab's glyphs (Nerd Font codicons, present in the PRISM font).
 ADD = "\U0000EA60"
 REMOVE = "\U0000EB3B"
 DISCARD = "\U0000EAE2"

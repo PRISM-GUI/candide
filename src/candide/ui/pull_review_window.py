@@ -349,7 +349,7 @@ class PullReviewSide:
         if quiet:
             return
         self.w.status.value = ""
-        if self.w.layout.auto_open in ("github", "changes"):
+        if self.w.layout.auto_open in ("github", "git"):
             self.w.layout.auto_open = ""  # the panel the review was asked from would lie over it
         self.w._open_tool_tab(self._key())
         self.w._menu_bar.refresh()

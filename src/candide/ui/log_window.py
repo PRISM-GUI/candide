@@ -1,4 +1,4 @@
-"""The History panel: the project's commits as a graph, or one file's, the chosen commit's message and
+"""The Git panel's History tab: the project's commits as a graph, or one file's, the chosen commit's message and
 files beside it, and what can be done from a commit. Git runs on the git side's worker."""
 
 from __future__ import annotations
@@ -9,13 +9,11 @@ import webbrowser
 
 from candide.agents.issue_prompt import Task
 from candide.core.commit_lanes import CommitLanes, LaneRow
-from candide.plugins.git_log import ChangedPath, GitLog, LoggedCommit
-from candide.ui import panel_icons
+from candide.plugins.git_log import Branch, ChangedPath, GitLog, LoggedCommit
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import letter_tone
 from candide.ui.meson_panel import Items
 
-PANEL = "history"
 FIRST_PAGE, LARGEST_PAGE = 500, 20_000
 MOST_SEARCHED = 200_000  # commits: a search stops reading older ones there
 _NEAR_THE_END = 200  # rows: the next page is asked when one this close to the last is shown
@@ -92,6 +90,11 @@ def day(time: int) -> str:
         return ""
 
 
+def branch_label(branch: Branch) -> str:
+    where = "  (on the server only)" if branch.remote else ""
+    return f"{branch.name}{where}  {branch.subject}"
+
+
 def menu_items(commit: LoggedCommit, on_github: bool) -> list[str]:
     branches = [ref.name for ref in commit.refs if ref.kind == "branch"][:_BRANCH_ITEMS]
     return [
@@ -162,7 +165,6 @@ class LogSide:
         w.log_files.observe_activate(w.log_files_source.activate)
         w.log_all.observe(lambda _clicks: self.show(""))
         w.log_branch_name.on_submit(self._new_branch)
-        w.core.panels.add(PANEL, "History", self.build, area="bottom", icon=panel_icons.HISTORY)
 
     def build(self, vb) -> None:
         w = self.w
@@ -181,7 +183,8 @@ class LogSide:
                         lambda: vb.text_view(w.log_text),
                         lambda: vb.tree(w.log_files, detail=False),
                     ],
-                    sizes=[720, 320, 240],
+                    sizes=[480, 180, 180],
+                    vertical=True,
                 ),
             )
         )
@@ -195,7 +198,7 @@ class LogSide:
             self._read_again()
 
     def show(self, path: str) -> None:
-        """The panel on one file's commits, or on every branch's with an empty path."""
+        """The tab on one file's commits, or on every branch's with an empty path."""
         if self._log is None:
             self.w.status.value = "The history is not read yet"
             return
@@ -205,7 +208,7 @@ class LogSide:
             self.w.log_one_file.value = bool(path)
             self._put([], [], [])
             self._read_again()
-        self.w._reveal_panel(PANEL)
+        self._git.show_history()
 
     def _read_again(self) -> None:
         self._ask(0, max(FIRST_PAGE, min(len(self._commits), LARGEST_PAGE)))
@@ -322,10 +325,39 @@ class LogSide:
             self._git._act(self._log.switch, label.removeprefix("Check out "))
 
     def _ask_branch(self, commit: LoggedCommit) -> None:
-        self._branch_at = commit.sha
-        self.w.log_branch_title.value = f"New branch at {commit.sha[:7]}: {commit.subject}"
+        self._ask_branch_at(commit.sha, f"New branch at {commit.sha[:7]}: {commit.subject}")
+
+    def new_branch(self) -> None:
+        """Asks for the name of a branch that starts where the project is now."""
+        if self._log is not None:
+            self._ask_branch_at("HEAD", "New branch, with your uncommitted changes kept")
+
+    def _ask_branch_at(self, revision: str, title: str) -> None:
+        self._branch_at = revision
+        self.w.log_branch_title.value = title
         self.w.log_branch_name.value = ""
         self.w.log_branch_popup.open = True
+        self.w.log_branch_name.focus()
+
+    def pick_branch(self) -> None:
+        """The branches in the quick list: choosing one checks it out."""
+        if self._log is None:
+            self.w.status.value = "Git is not read yet"
+            return
+        self._git._submit(self._log.branches, then=self._offer_branches)
+
+    def _offer_branches(self, future) -> None:
+        try:
+            branches = future.result()
+        except (RuntimeError, OSError) as error:
+            self.w.status.value = f"git: {error}"
+            return
+        others = [
+            (branch_label(branch), functools.partial(self._git._act, self._log.track if branch.remote else self._log.switch, branch.name))
+            for branch in branches
+            if not branch.current
+        ]
+        self.w._quick.choose([("New branch…", self.new_branch), *others])
 
     def _new_branch(self, name: str) -> None:
         self.w.log_branch_popup.open = False

@@ -100,11 +100,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## PRISM
 
 - Text: pictures show their alt text; `<details>` is always open.
-- Text being composed (input methods) does not show in a rename or a table cell.
-- Text dropped on a name being renamed in a tree is lost.
 - Case is ignored for ASCII letters only (find, completion, menu keys).
 - Tables fed by Python: the first key typed in the filter box reads every cell (about half a second for 100,000 rows of 5 columns).
-- One-line editors (rename, cell, filter box): text too long for the box shifts when clicked, and cannot be selected by dragging.
 - Node boards: no height inside a scroll area; Escape during a wire drag loses a wire picked up; two port types with one
   name crash; the port under the pointer ignores which card is in front; every publish lays the whole board out again.
 - Plots: one hot pixel spoils a spectrogram's colours; a grid zoomed far out reads every cell.

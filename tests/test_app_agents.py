@@ -10,6 +10,8 @@ import subprocess
 import sys
 import threading
 
+import types
+
 import prism
 import pytest
 
@@ -132,6 +134,28 @@ def test_more_answers_than_buttons_are_listed_by_the_last_one(window):
         assert window.quick_results.to_list() == ["Allow once", "Reject once", *(f"Way {n}" for n in range(3, 7))]
         _on_logic_thread(window, app, lambda: window._quick.open_row(5))
         app.wait_until(lambda: "chose: way6" in window.ag_transcript.text, 10)
+
+
+def test_an_answer_from_the_list_never_reaches_another_session(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        _send(window, app, "edit-six")
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        _click(window, app, window.ag_ask_3)
+        app.wait_until(lambda: window.quick_open.open, 5)
+        agents, answered = window._agents, []
+        first = agents._current_view()
+        other = types.SimpleNamespace(id="another", pending=first.pending)  # asks "call-1" too
+        real = agents._current_view
+
+        def answer_on_another():
+            agents._answer_pending = answered.append
+            agents._current_view = lambda: other
+            window._quick.open_row(5)
+            agents._current_view = real
+
+        _on_logic_thread(window, app, answer_on_another)
+        assert answered == []
 
 
 def test_tool_calls_show_in_the_chat_as_plain_text(window):

@@ -989,6 +989,12 @@ class _Window(prism.Model):
         else:
             self.status.value = "Not in a git repository you trust"
 
+    def _branches(self, what: str) -> None:
+        if self._git.git is not None:
+            getattr(self._git.log, what)()
+        else:
+            self.status.value = "Not in a git repository you trust"
+
     def _reveal_symbol_graph(self) -> None:
         self._reveal_panel("symbol_graph")
 
@@ -2156,7 +2162,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         log_branch_popup = prism.popup(modal=True, width=400)
         log_branch_title = prism.label("")
         log_branch_name = prism.text_field("", placeholder="Branch name")
+        git_kind = prism.tabs()
         git_branch = prism.label("")
+        git_branches = prism.button("", primary=False, tooltip="Switch to another branch, or make one")
         git_message = prism.text_field("", placeholder="Commit message")
         git_commit = prism.button("Commit", primary=False)
         git_fetch = prism.button(FETCH, primary=False, tooltip="Fetch")

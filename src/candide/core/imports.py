@@ -18,7 +18,8 @@ CPP_SUFFIXES = frozenset(
 )
 
 _INCLUDE_RE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]')
-_TOKEN_RE = re.compile(r'"(?:\\.|[^"\\])*"|' r"'(?:\\.|[^'\\])*'|//|/\*")
+# A string without its end takes the rest of the line, and a character is short: no line is read twice.
+_TOKEN_RE = re.compile(r'"(?:\\.|[^"\\])*+(?:"|\\?$)|' r"'(?:\\.|[^'\\]){1,8}+'|//|/\*")
 _IF0_RE = re.compile(r"^\s*#\s*if\s+0\s*$")  # comments are already blanked
 _IF_OPEN_RE = re.compile(r"^\s*#\s*if(?:n?def)?\b")
 _ENDIF_RE = re.compile(r"^\s*#\s*endif\b")
