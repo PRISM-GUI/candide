@@ -2175,9 +2175,7 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
             app.wait_until(
                 lambda: window.meson_folder.value == "builddir  ·  native: gcc.ini", 5
             )
-            assert [row.label for row in window.meson_targets.rows()] == [
-                "app  (executable)"
-            ]
+            assert [row.label for row in window.meson_targets.rows()] == ["app"]
             options = window.meson_options_source
             assert options.cell_text(0, 0) == "b_lto"
             window.meson_options.selection = [0]

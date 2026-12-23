@@ -1,7 +1,7 @@
 import pathlib
 
-from candide.plugins.build_model import BuildModel, Option, Target, Test, TestResult
-from candide.ui.meson_panel import Items, OptionsTable, folder_summary, target_labels, result_labels
+from candide.plugins.build_model import BuildModel, Option, Target
+from candide.ui.meson_panel import Items, OptionsTable, folder_summary, target_rows
 
 OPTIONS = (
     Option("prefix", "directory", "string", "/usr/local"),
@@ -89,16 +89,13 @@ def test_items_run_their_action_when_activated():
     assert ran == ["b"]
 
 
-def test_labels_show_the_target_type_and_the_last_result():
+def test_a_target_shows_its_type_beside_its_name():
     model = BuildModel(
         folder=pathlib.Path("/p/builddir"),
         targets=(Target("app", "executable", "app@exe", ("app",)),),
-        tests=(Test("basic", ()), Test("slow", ())),
-        results=(TestResult("basic", "FAIL", 1.25),),
     )
 
-    assert target_labels(model) == ["app  (executable)"]
-    assert result_labels(model) == ["basic  FAIL 1.25 s", "slow"]
+    assert [(name, note) for name, note, _icon in target_rows(model)] == [("app", "executable")]
 
 
 def test_the_summary_names_the_folder_and_its_machine_files():

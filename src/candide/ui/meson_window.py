@@ -1,4 +1,4 @@
-"""The Meson or CMake panel (options, targets, tests, Meson's wraps) and the popup that sets up a build folder."""
+"""The Meson or CMake panel (options, targets, Meson's wraps) and the popup that sets up a build folder."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import functools
 import prism
 
 from candide.core.build_system import NO_BUILD, build_command, build_system
-from candide.ui.meson_panel import RUN_ITEM, folder_summary, result_labels, target_labels, target_menu
+from candide.ui.meson_panel import RUN_ITEM, folder_summary, target_menu, target_rows
 
 BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
 _MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
@@ -27,7 +27,6 @@ class MesonSide:
         window.meson_options_source.configure = self._configure_option
         window.meson_options.observe_selection(self._option_selected)
         window.meson_targets.observe_activate(window.meson_targets_source.activate)
-        window.meson_tests.observe_activate(window.meson_tests_source.activate)
         window.meson_targets_menu.on_open(self._targets_menu_items)
         window.meson_targets_menu.on_choice(self._targets_menu_choice)
         window.setup_buildtype.observe(self._buildtype_changed)
@@ -66,12 +65,6 @@ class MesonSide:
                                 )
                             ),
                         ),
-                        (
-                            "Tests",
-                            lambda vb: vb.tree(
-                                self.w.meson_tests, detail=False, filter=True
-                            ),
-                        ),
                         *([("Wraps", self.w._wraps.build_tab)] if self.system == "meson" else []),
                     ],
                 ),
@@ -84,8 +77,8 @@ class MesonSide:
         self.w.meson_missing.value = model is None and self.system is not None
         self.w.meson_options_source.show(model.options if model else ())
         self._shown_targets = model.targets if model else ()
-        self.w.meson_targets_source.show(
-            target_labels(model) if model else [],
+        self.w.meson_targets_source.show_noted(
+            target_rows(model) if model else [],
             [
                 functools.partial(
                     self.w._run_command,
@@ -96,19 +89,7 @@ class MesonSide:
                 for t in (model.targets if model else ())
             ],
         )
-        self.w.meson_tests_source.show(
-            result_labels(model) if model else [],
-            [
-                functools.partial(
-                    self.w._run_command,
-                    self.command("test_one"),
-                    worker=self.w._builder,
-                    name=t.name,
-                )
-                for t in (model.tests if model else ())
-            ],
-        )
-        for handle in (self.w.meson_options, self.w.meson_targets, self.w.meson_tests):
+        for handle in (self.w.meson_options, self.w.meson_targets):
             handle.refresh()
         self.w._wraps.refresh()
         if self.w._tests is not None:

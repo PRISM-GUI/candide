@@ -13,7 +13,7 @@ from candide.core.recent import RecentFolders
 from candide.plugins.github import GitHub
 from candide.ui.clone_form import CloneForm
 from candide.ui.file_icons import FOLDER
-from candide.ui.start_tab import Rows
+from candide.ui.meson_panel import Rows
 
 
 def shown(folder: pathlib.Path) -> str:

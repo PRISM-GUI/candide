@@ -1,5 +1,5 @@
 """The Meson panel's data: the active build folder's options as an editable table, and its
-targets and tests as rows that build or run when activated. Plain PRISM sources, no window."""
+targets as rows that build when activated. Plain PRISM sources, no window."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ import pathlib
 from collections.abc import Callable, Sequence
 
 from candide.plugins.build_model import BuildModel, Option, Target, option_text
+from candide.ui import panel_icons
 
+LIBRARY = "\U0000EB9C"
 _COLUMNS = ("Option", "Value")  # a side panel has no room for more
 _VALUE = _COLUMNS.index("Value")
 # The project's own options first, then the ones people change most.
@@ -107,6 +109,27 @@ class Items:
             self._actions[node]()
 
 
+class Rows(Items):
+    """`Items` with an icon and a muted note."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._notes: list[str] = []
+        self._icons: list[str] = []
+
+    def show_noted(self, rows, actions) -> None:
+        """`rows`: (label, note, icon) each."""
+        self.show([label for label, _note, _icon in rows], actions)
+        self._notes = [note for _label, note, _icon in rows]
+        self._icons = [icon for _label, _note, icon in rows]
+
+    def note(self, node: int) -> str:
+        return self._notes[node]
+
+    def icon(self, node: int) -> str:
+        return self._icons[node]
+
+
 RUN_ITEM = "Run"
 
 
@@ -117,18 +140,9 @@ def target_menu(targets: Sequence[Target], row: int | None) -> list[str] | None:
     return [RUN_ITEM] if targets[row].type == "executable" else None
 
 
-def target_labels(model: BuildModel) -> list[str]:
-    return [f"{target.name}  ({target.type})" for target in model.targets]
-
-
-def result_labels(model: BuildModel) -> list[str]:
-    results = {result.name: result for result in model.results}
-
-    def label(name: str) -> str:
-        result = results.get(name)
-        return name if result is None else f"{name}  {result.result} {result.duration:.2f} s"
-
-    return [label(test.name) for test in model.tests]
+def target_rows(model: BuildModel) -> list[tuple[str, str, str]]:
+    """Each target's name, its type in muted text, and an icon that tells what can run."""
+    return [(target.name, target.type, panel_icons.RUN if target.type == "executable" else LIBRARY) for target in model.targets]
 
 
 def folder_summary(model: BuildModel | None) -> str:

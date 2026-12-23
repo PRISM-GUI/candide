@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 from candide.ui import panel_icons
 from candide.ui.file_icons import icon_for
-from candide.ui.meson_panel import Items
+from candide.ui.meson_panel import Rows
 from candide.ui.quick_open import displayable
 
 _MOST_FILES = 10
@@ -29,27 +29,6 @@ _DO = (
     _Do("New Project", "window.new_project", panel_icons.NEW_PROJECT),
     _Do("Settings", "window.settings", panel_icons.SETTINGS),
 )
-
-
-class Rows(Items):
-    """`Items` with an icon and a muted note."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._notes: list[str] = []
-        self._icons: list[str] = []
-
-    def show_noted(self, rows, actions) -> None:
-        """`rows`: (label, note, icon) each."""
-        self.show([label for label, _note, _icon in rows], actions)
-        self._notes = [note for _label, note, _icon in rows]
-        self._icons = [icon for _label, _note, icon in rows]
-
-    def note(self, node: int) -> str:
-        return self._notes[node]
-
-    def icon(self, node: int) -> str:
-        return self._icons[node]
 
 
 class StartTab:

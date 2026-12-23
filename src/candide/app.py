@@ -70,7 +70,7 @@ from candide.plugins.diagrams import diagram_key
 from candide.plugins import coverage_model
 from candide.plugins.pytest_tests import has_tests
 from candide.ui.menu_bar import MenuBar
-from candide.ui.meson_panel import Items, OptionsTable
+from candide.ui.meson_panel import Items, OptionsTable, Rows
 from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.palette import PROMPT, summary
@@ -84,7 +84,7 @@ from candide.ui.symbol_graph_panel import (
     SymbolGraphPanel,
     register_commands,
 )
-from candide.ui.start_tab import Rows, StartTab
+from candide.ui.start_tab import StartTab
 from candide.ui.symbols import (
     FILE_PREFIX,
     WORKSPACE_PREFIX,
@@ -1951,13 +1951,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     watches = WatchesSource(core.debugger, core.post, lambda: None)
     exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
     more_source = MoreSource()
-    options, targets, tests, changes, wraps = (
-        OptionsTable(),
-        Items(),
-        Items(),
-        ChangeRows(),
-        Items(),
-    )
+    options, targets, changes, wraps = OptionsTable(), Rows(), ChangeRows(), Items()
     trends = TrendRows()
     test_tree = TestsTree()
     herdr_tree = HerdrTree()
@@ -2067,8 +2061,6 @@ def build_window(core: Core, initial=None) -> prism.Model:
         meson_option_show = prism.field(False)
         meson_targets_source = targets
         meson_targets = prism.tree_field(targets)
-        meson_tests_source = tests
-        meson_tests = prism.tree_field(tests)
         wraps_rows_source = wraps
         wraps_rows = prism.tree_field(wraps)
         wraps_status = prism.button("Status")
