@@ -12,7 +12,7 @@ PRESETS = [name for name in typing.get_args(Keymap) if name != "candide"]
 
 @pytest.mark.parametrize(
     ("typed", "key"),
-    [("ctrl+shift+s", "Ctrl+Shift+S"), ("Shift + Ctrl + s", "Ctrl+Shift+S"), ("cmd+o", "Ctrl+O"),
+    [("ctrl+shift+s", "Ctrl+Shift+S"), ("Shift + Ctrl + s", "Ctrl+Shift+S"), ("cmd+o", "Ctrl+O"), ("Cmd+Option+K", "Ctrl+Alt+K"),
      ("f5", "F5"), ("shift+pagedown", None), ("alt+pagedown", "Alt+PgDown"), ("Ctrl+.", "Ctrl+."), ("  ", ""),
      ("ctrl+k  ctrl + s", "Ctrl+K Ctrl+S"), ("Ctrl+K w", "Ctrl+K W"), ("F5 Enter", "F5 Enter")],
 )

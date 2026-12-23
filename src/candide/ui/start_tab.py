@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple
 
+import prism
+
 from candide.ui import panel_icons
 from candide.ui.file_icons import icon_for
 from candide.ui.meson_panel import Rows
@@ -60,7 +62,7 @@ class StartTab:
         panels = {name for name, _title, _build in self.w.core.panels.entries()}
         there = [do for do in _DO if do.action != "view.agents" or "agents" in panels]
         self.w.start_do_rows.show_noted(
-            [(do.text, keys.get(do.action, ""), do.icon) for do in there], [self._acts[do.action] for do in there]
+            [(do.text, prism.shortcut_text(keys.get(do.action, "")), do.icon) for do in there], [self._acts[do.action] for do in there]
         )
         self.w.start_do.refresh()
 

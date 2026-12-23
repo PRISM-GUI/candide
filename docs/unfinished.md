@@ -109,8 +109,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Text: dropped text goes in at the caret; text being composed (input methods) covers what follows it, and does not show
   in a find box; a long hover card does not scroll; brackets in strings and comments count as brackets.
 - Case is ignored for ASCII letters only (find, completion, menu keys).
-- Menus: shortcuts say "Ctrl" on macOS.
-- Popups taller than the window hide their last rows.
+- A popup that holds widgets and is taller than the window hides its last rows (a menu scrolls).
 - Tables: enum columns are not editable.
 - Tables fed by Python: each key typed in the filter box holds the window 2 to 3 seconds on 100,000 rows (it reads every cell).
 - Trees: a parent does not show that some of its children are ticked; a click in a rename does not move the caret.

@@ -11,7 +11,7 @@ import tomllib
 from collections.abc import Collection, Mapping
 
 _FOLDER = pathlib.Path(__file__).resolve().parent.parent / "keymaps"
-_MODIFIERS = {"ctrl": "Ctrl", "cmd": "Ctrl", "alt": "Alt", "shift": "Shift"}
+_MODIFIERS = {"ctrl": "Ctrl", "cmd": "Ctrl", "alt": "Alt", "option": "Alt", "shift": "Shift"}
 _NAMED = {
     name.lower(): name
     for name in ("Delete", "Backspace", "Enter", "Esc", "Tab", "Space", "Home", "End",

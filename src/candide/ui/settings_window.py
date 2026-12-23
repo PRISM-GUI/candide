@@ -21,7 +21,7 @@ assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing
 DEFAULT = "default"
 _NOTIFY = ("notify_agents", "notify_runs", "notify_github", "notify_monitor")
 KEYS_HINT = (
-    f'Double-click a key to change it. Two keys in a row: "Ctrl+K Ctrl+S". Empty: no key. "{DEFAULT}": the original one.'
+    f'Double-click a key to change it. Two keys in a row: "{prism.shortcut_text("Ctrl+K Ctrl+S")}". Empty: no key. "{DEFAULT}": the original one.'
 )
 _COLUMNS = ("Action", "Key", "Set by", "Name")
 _KEY = _COLUMNS.index("Key")
@@ -48,7 +48,7 @@ def key_rows(settings: Settings, commands: list[str]) -> list[_Row]:
 
     def row(action: str, name: str) -> _Row:
         source = "you" if name in own else KEYMAPS[settings.keymap] if name in theirs else ""
-        return _Row(action, keys.get(name, ""), source, name)
+        return _Row(action, prism.shortcut_text(keys.get(name, "")), source, name)
 
     listed = [row(item.text.replace("&", "").rstrip("\u2026"), item.id) for item in menus.items()]
     shown = {item.name for item in listed}
