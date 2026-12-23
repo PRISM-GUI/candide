@@ -141,6 +141,9 @@ Keep the anchors checked against the code: that is what it liked. In order:
 5. Long labels: the file and line under a box take less room (its tooltip, say), and the check says which labels are
    too long.
 
+Export a diagram to SVG straight from its view (asked by the user, 2026-12-23): in the diagram's right-click menu,
+for the agents' diagrams, the symbol graph and the module map. Whole diagram, not only what is in view.
+
 ## FPGA and microcontrollers
 
 Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run experience and project templates.
