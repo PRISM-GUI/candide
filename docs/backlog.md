@@ -140,6 +140,8 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
   - Agent tools: `review.files`, `review.comment(file, lines, text)`, `review.reply`, `review.resolve`; it is woken by an answer.
   - In the end: the threads the user picked go to GitHub as one review, or to an agent as work to do; the rest stays here.
   - The same for a local branch, uncommitted changes, or what another agent did in its worktree.
+  Left from its review of 2026-12-23: quoted text in a conversation is grey italics, upright would read better (PRISM's quote style); text
+  typed and not sent is lost with the window, not with the tab; an answer given only in the chat is lost while no window is open.
   There already: the PR's files and comments (`ui/review_window.py`), Keep/Drop with removed lines shown in the editor, agent sessions.
   PRISM lacks: a widget inside a text view between two lines (a thread one can type in), and a side by side view that scrolls together.
 - Git timeline (user, 2026-12-23): the project's commits as a graph, branches and merges as lanes, with who, when, tags, and where each

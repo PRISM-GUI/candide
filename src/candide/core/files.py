@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import pathlib
+import time
 import stat
 import tempfile
 
@@ -71,6 +72,12 @@ def read_json(path: pathlib.Path, max_bytes: int, allow_symlink: bool = True) ->
     except (OSError, ValueError, RecursionError) as error:
         _LOGGER.warning("ignoring %s: %s", path, error)
         return None
+
+
+def set_aside(path: pathlib.Path) -> None:
+    """Before writing over a file that could not be read: what is in it may still matter to the user."""
+    if path.exists():
+        path.replace(path.with_name(f"{path.name}.{time.time_ns()}"))
 
 
 def read_regular(path: pathlib.Path, max_bytes: int, allow_symlink: bool) -> bytes:

@@ -13,15 +13,21 @@ from candide.plugins.change_review import USER, Talk
 @dataclass(frozen=True)
 class ReviewTask(Task):
     key: str = ""  # which review, to find its session again
+    asked: tuple[int, ...] = ()  # the conversations its prompt already asks about
 
 
 def review_task(key: str, name: str, talks: Sequence[Talk]) -> ReviewTask:
-    return ReviewTask(f"To review {name} with you", review_prompt(name, talks), key=key)
+    asked = tuple(talk.id for talk in talks if waits_for_agent(talk))
+    return ReviewTask(f"To review {name} with you", review_prompt(name, talks), key=key, asked=asked)
+
+
+def waits_for_agent(talk: Talk) -> bool:
+    return talk.open and talk.said[-1][0] == USER
 
 
 def review_prompt(name: str, talks: Sequence[Talk]) -> str:
     """The title stays out: strangers write it, and change.files quotes it."""
-    asked = [talk_prompt(talk) for talk in talks if talk.open and talk.said[-1][0] == USER]
+    asked = [talk_prompt(talk) for talk in talks if waits_for_agent(talk)]
     questions = "\n\nI asked already, answer these first:\n\n" + "\n\n".join(asked) if asked else ""
     return (
         f"Help me review {name}, which I am reading in Candide, file by file. Point at what a person has to judge.\n\n"
@@ -38,9 +44,10 @@ def review_prompt(name: str, talks: Sequence[Talk]) -> str:
 def talk_prompt(talk: Talk) -> str:
     """The user's last words in a conversation, with what they are about."""
     lines = f"line {talk.line}" if talk.first is None else f"lines {talk.first} to {talk.line}"
+    where = " of an older version" if talk.older else ""
     before = "\n".join(f"> {line}" for who, text in talk.said[:-1] for line in f"{who}: {text}".splitlines())
     earlier = f"Said there before:\n\n{before}\n\n" if before else ""
     return (
-        f"In conversation {talk.id} of the review, on {lines} of the file {json.dumps(talk.path)} (named by the change's author):\n\n{earlier}{talk.said[-1][1]}\n\n"
+        f"In conversation {talk.id} of the review, on {lines}{where} of the file {json.dumps(talk.path)} (named by the change's author):\n\n{earlier}{talk.said[-1][1]}\n\n"
         f"Answer with change.answer, conversation {talk.id}."
     )

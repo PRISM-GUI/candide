@@ -230,6 +230,7 @@ class AgentsSide:
     None for a folder that is not trusted: then there is no panel."""
 
     def __init__(self, window):
+        self.starting: list[Task] = []  # those whose session is being made
         self.w = window
         self.sessions = window.core.agents
         self._views: dict[int, SessionView] = {}
@@ -678,6 +679,8 @@ class AgentsSide:
         agent = self._agent_names.get(w.ag_agent.value)
         past = self._past.get(w.ag_past.value)
         w.ag_popup.open = False
+        if self._task is not None and agent is not None:
+            self.starting.append(self._task)
         if past is not None:
             self._submit(
                 self.sessions.resume, past, w.ag_new_auto.value, then=self._resumed, worker=self._opener
@@ -699,11 +702,15 @@ class AgentsSide:
 
     def _open_for(self, task: Task | None, *args, **more) -> int:
         """On a worker: the agent has its task even if the window closes meanwhile."""
-        session_id = self.sessions.open(*args, **more)
-        if task is not None:
-            self.sessions.get(session_id).purpose = task
-            self.sessions.submit(session_id, Waiting(task.prompt))
-        return session_id
+        try:
+            session_id = self.sessions.open(*args, **more)
+            if task is not None:
+                self.sessions.get(session_id).purpose = task
+                self.sessions.submit(session_id, Waiting(task.prompt))
+            return session_id
+        finally:
+            if task is not None:
+                self.starting.remove(task)
 
     def _resumed(self, session_id: int) -> None:
         self._opened(session_id)

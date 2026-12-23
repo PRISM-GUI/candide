@@ -27,6 +27,7 @@ _MUTATING = frozenset(
         "review.keep",
         "review.drop",
         "review.keep_all",
+        "review.next_file",  # it says the user has seen a file
     }
 )
 

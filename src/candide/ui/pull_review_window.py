@@ -8,11 +8,10 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from candide.core.files import read_json, write_atomic
+from candide.core.files import read_json, set_aside, write_atomic
 from candide.core.trust import user_settings
 from candide.plugins.change_review import USER, ChangeReview, Talk
 from candide.plugins.github import GitHub
@@ -21,6 +20,7 @@ from candide.plugins.pull_review import Pull, PullFile, commentable, read_pull
 from candide.ui.pull_review_view import (
     Diff,
     SAID_LINK,
+    TALK_LINK,
     Said,
     block_of,
     diff_of,
@@ -31,6 +31,7 @@ from candide.ui.pull_review_view import (
     notes_of,
     overview_text,
     place_text,
+    span_of,
     talk_text,
 )
 from candide.ui.review_agent import ReviewAgent
@@ -69,8 +70,6 @@ class _Kept:
     head: str = ""  # the version the drafts are about
     drafts: list[Draft] = field(default_factory=list)
     seen: dict[str, str] = field(default_factory=dict)  # path -> digest of the changes seen
-    talks: tuple[Talk, ...] = ()
-    order: tuple[str, ...] = ()  # the agent's, to read the files in
 
 
 class PullReviewSide:
@@ -86,6 +85,9 @@ class PullReviewSide:
         self._carets: dict[str, tuple[int, int]] = {}  # of the files shown before
         self._place: Draft | None = None  # where the prompt's text goes; None: nowhere
         self._unsaved: dict[tuple[str, str, int], str] = {}  # typed at a place, then left
+        self._left: dict[tuple[str, int], dict] = {}  # the same, of the reviews closed since
+        self._at: tuple[str, int, int] | None = None  # the file and lines the conversation shown is on
+        self._target: int | None = None  # the conversation the prompt would answer
         self._revealed: list[int] = []  # rows selected from here, not told back yet
         self._asked = 0  # the last reading asked for; ending the review drops the answer
         self._sending = False
@@ -209,8 +211,13 @@ class PullReviewSide:
 
     def _forget(self) -> None:
         self._asked += 1
+        if self._read_one is not None:
+            self._keep_typed()
+            self._left[_place(self.pull)] = self._unsaved
         self._read_one, self._submitting, self._path, self._place = None, None, "", None
-        self._carets, self._unsaved = {}, {}
+        self._carets, self._unsaved, self._at, self._target = {}, {}, None, None
+        self._clear_diff()
+        self.w.pv_file.value = ""
         self._review.close()
         self._agent.about("", "")
         self.w.pv_text.value = ""
@@ -243,17 +250,21 @@ class PullReviewSide:
             self.w.status.value = f"review: {error}"
             return
         pull = read.pull
+        read.kept = _kept(*_place(pull))  # as it is now: the reading took a while, and the user went on
+        if read.kept.drafts and read.kept.head != pull.head:  # begun meanwhile, on the version shown
+            self.start(pull.number)
+            return
         again = self.pull is not None and _place(self.pull) == _place(pull) and self.pull.head == pull.head
         if self.active and not again:
             self.end()
         self._submitting = None
         self.w.pv_send_popup.open = False
-        if again:
-            read.kept.talks, read.kept.order = self._review.talks(), self._review.order()
         self._read_one = read
-        self._review.open(f"#{pull.number} {read.title}".strip(), pull.files, read.kept.talks, read.kept.order)
+        key = "{}#{}".format(*_place(pull))
+        self._review.open(key, f"#{pull.number} {read.title}".strip(), pull.files)
         if not again:
-            self._agent.about("{}#{}".format(*_place(pull)), f"pull request #{pull.number}")
+            self._agent.about(key, f"pull request #{pull.number}")
+            self._unsaved = self._left.pop(_place(pull), {})
         self._show_agent()
         self.w.pv_title.value = f"#{pull.number} {read.title}".strip()
         self.w.status.value = ""
@@ -331,8 +342,7 @@ class PullReviewSide:
         self._path, self._place = path, None
         file, diff, document = self._files()[path], self._read_one.diffs[path], self.w.pv_diff
         self.w.pv_file.value = path if file.text is not None else f"{path} is not text, or is too big to show"
-        document.set_folds([])
-        document.set_phantom_lines([])
+        self._clear_diff()
         document.set_text(file.text or "")
         document.set_language(self._highlight(path))
         document.set_phantom_lines(diff.phantoms, words=diff.removed_words)
@@ -349,6 +359,15 @@ class PullReviewSide:
         elif (first := change_block(file, -1, len((file.text or "").split("\n")), True)) is not None:
             document.jump_to(first, 0)
         self._show_place()
+
+    def _clear_diff(self) -> None:
+        document = self.w.pv_diff
+        document.set_folds([])
+        document.set_phantom_lines([])
+        document.set_line_notes([])
+        document.set_line_changes([], tint=True)
+        document.set_changed_words([])
+        document.set_text("")
 
     def step(self, forward: bool) -> None:
         """Moves the caret to the next change, or the previous one."""
@@ -370,9 +389,21 @@ class PullReviewSide:
         return [one for one in self._all_said() if one.path == self._path]
 
     def _show_said(self) -> None:
-        self.w.pv_diff.set_line_notes(notes_of(self._files()[self._path], self._said()))
+        if not self._path:
+            return
+        self._keep_typed()
         self._place = None
+        self._show_notes()
         self._show_place()
+
+    def _show_notes(self) -> None:
+        file, said = self._files()[self._path], self._said()
+        self.w.pv_diff.set_line_notes(notes_of(file, said))
+        blocks = [block for one in said if is_open(one) and (block := block_of(file, one)) is not None]
+        folds = self.w.pv_diff.folds
+        kept = [fold for fold in folds if not any(fold[0] <= block < fold[0] + fold[1] for block in blocks)]
+        if len(kept) != len(folds):
+            self.w.pv_diff.set_folds(kept)
 
     def _show_place(self) -> None:
         """What was said on the caret's line, or on the lines selected, and what the user would add."""
@@ -380,24 +411,30 @@ class PullReviewSide:
             return
         file = self._files()[self._path]
         first, last = self._lines()
-        here = [one for one in self._said() if (block := block_of(file, one)) is not None and first <= block <= last]
-        mine = next((one for one in reversed(here) if isinstance(one, Draft)), None)
-        self._talk_here = next((one for one in reversed(here) if isinstance(one, Talk)), None)
-        sendable = mine or self._place_of(file, first, last)
-        lines = Draft(file.path, "RIGHT", last + 1, "", first + 1 if first != last else None)
-        may_ask = self._agent.available and file.text is not None
-        place = sendable or (lines if may_ask else None)
-        self._keep_typed()
+        spans = [(one, span_of(file, one)) for one in self._said()]
+        here = [one for one, span in spans if span is not None and span[0] <= last and first <= span[1]]
+        talk = self._chosen(here, (self._path, first, last))
+        self._target = talk.id if talk else None
         w = self.w
-        w.pv_place.value = place_text(place or lines)
+        if talk is not None and talk not in here:  # on an older version, picked in the overview
+            sendable, mine, here = None, None, [talk]
+            place = Draft(talk.path, "OLDER", talk.line, "", talk.first)
+            w.pv_place.value = f"{place_text(place)}, on an older version"
+        else:
+            mine = next((one for one in reversed(here) if isinstance(one, Draft)), None)
+            sendable = mine or self._place_of(file, first, last)
+            lines = Draft(file.path, "RIGHT", last + 1, "", first + 1 if first != last else None)
+            place = sendable or (lines if self._agent.available and file.text is not None else None)
+            w.pv_place.value = place_text(place or lines)
+        self._keep_typed()
         w.pv_may_type.value = place is not None
         w.pv_may_write.value = sendable is not None
-        w.pv_may_ask.value = may_ask
-        w.pv_ask.text = "Answer" if self._talk_here else "Ask the agent"
-        w.pv_may_resolve.value = self._talk_here is not None and self._talk_here.open
+        w.pv_may_ask.value = place is not None and self._agent.available
+        w.pv_ask.text = "Answer" if talk else "Ask the agent"
+        w.pv_may_resolve.value = talk is not None and talk.open
         w.pv_may_delete.value = mine is not None
         w.pv_save.text = "Change" if mine else "Add to my review"
-        text = talk_text([one for one in here if one is not mine])
+        text = talk_text([one for one in here if one is not mine], self._target)
         text = text or self._overview(sendable is not None)
         if text != self._talk:
             self._talk = text
@@ -405,6 +442,19 @@ class PullReviewSide:
         if place != self._place:
             self._place = place
             w.pv_text.value = self._unsaved.pop(_key_of(place), place.body) if place else ""
+
+    def _chosen(self, here: list[Said], at: tuple[str, int, int]) -> Talk | None:
+        """The conversation an answer goes to: the one it went to, while the user stays or writes;
+        else the newest open one here."""
+        stayed, self._at = at == self._at, at
+        now = next((talk for talk in self._review.talks() if talk.id == self._target), None)
+        writing = self._place is not None and self.w.pv_text.value.strip() not in ("", self._place.body)
+        if now is not None and (now in here and (now.open or (stayed and writing)) or (stayed and now.older)):
+            return now
+        if stayed and writing and self._target is None:
+            return None  # a new question, whatever begins here meanwhile
+        talks = [one for one in here if isinstance(one, Talk)]
+        return next((talk for talk in reversed(talks) if talk.open), talks[-1] if talks else None)
 
     def _overview(self, may_write: bool) -> str:
         """For a line nothing was said on."""
@@ -416,20 +466,35 @@ class PullReviewSide:
 
     def _follow(self, target: str) -> None:
         """A link of the conversation: a comment of the overview, or what its author linked to."""
-        said = self._all_said() if self.active else []
-        at = target.removeprefix(SAID_LINK)
-        if at == target:
+        if not self.active:
+            return
+        said, at = self._all_said(), target.removeprefix(SAID_LINK)
+        if target.startswith(TALK_LINK):
+            self._pick(target.removeprefix(TALK_LINK))
+        elif at == target:
             self._open_web(target)
         elif at.isdecimal() and int(at) < len(said):
             self._go_to(said[int(at)])
 
+    def _pick(self, number: str) -> None:
+        if number.isdecimal() and any(talk.id == int(number) for talk in self._review.talks()):
+            self._keep_typed()
+            self._target, self._place = int(number), None
+            self._show_place()
+
     def _go_to(self, one: Said) -> None:
-        self._show_file(one.path)
-        if (block := block_of(self._files()[one.path], one)) is not None:
+        file = self._files().get(one.path)
+        block = block_of(file, one) if file is not None else None
+        if isinstance(one, Talk):
+            self._keep_typed()
+            self._target, self._place = one.id, None
+        if block is None:
+            self._show_place()
+        else:
+            self._show_file(one.path)
             self.w.pv_diff.jump_to(block, 0)
 
     _talk = ""  # what pv_talk shows
-    _talk_here: Talk | None = None  # the conversation at the caret
 
     # With the agent
 
@@ -442,13 +507,9 @@ class PullReviewSide:
     def _talks_changed(self) -> None:
         if not self.active:
             return
-        kept = self._read_one.kept
-        kept.talks, kept.order = self._review.talks(), self._review.order()
-        if not _keep(self.pull, kept):
-            self.w.status.value = "The conversations are too long to be kept for the next time"
         self._show_files()
         if self._path:
-            self.w.pv_diff.set_line_notes(notes_of(self._files()[self._path], self._said()))
+            self._show_notes()
             self._show_place()
 
     def _ask(self) -> None:
@@ -459,19 +520,22 @@ class PullReviewSide:
             return
         if self._place is None or not self._agent.available:
             return
-        first, last = self._lines()
-        talk = self._talk_here
-        if talk is None:
-            talk = self._review.begin(self._path, last + 1, first + 1, text, who=USER, kind="question")
-        else:
-            self._review.say(talk.id, USER, text)
-            talk = next(each for each in self._review.talks() if each.id == talk.id)
-        self.w.pv_text.value = self._place.body
+        try:
+            talk = self._review.say(self._target, USER, text) if self._target else self._begun(text)
+        except ValueError as error:
+            self.w.status.value = str(error)
+            return
+        self.w.pv_text.value = self._place.body if self._place else ""
         self._agent.tell(talk)
 
+    def _begun(self, text: str) -> Talk:
+        path, first, last = self._at
+        count = max(1, (self._files()[path].text or "").removesuffix("\n").count("\n") + 1)
+        return self._review.begin(path, min(last + 1, count), min(first + 1, count), text, who=USER, kind="question")
+
     def _resolve(self) -> None:
-        if self._talk_here is not None:
-            self._review.resolve(self._talk_here.id)
+        if self._target is not None:
+            self._review.resolve(self._target)
 
     def _keep_typed(self) -> None:
         """What was typed at a place and not added comes back with the caret."""
@@ -509,6 +573,7 @@ class PullReviewSide:
         kept.drafts = [draft for draft in kept.drafts if draft != old] + ([new] if new else [])
         kept.head = self.pull.head
         _keep(self.pull, kept)
+        self._unsaved.pop(_key_of(old), None)
         self._place = None  # what was typed is now a draft, or gone
         self._show_files()
         self._show_said()
@@ -574,7 +639,7 @@ def _place(pull: Pull) -> tuple[str, int]:
     return pull.repository, pull.number
 
 
-# On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest}, "talks": [...], "order": [...]}}
+# On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest}}}
 
 
 def _stored() -> dict:
@@ -584,37 +649,33 @@ def _stored() -> dict:
 
 def _kept(repository: str, number: int) -> _Kept:
     entry = _stored().get(f"{repository}#{number}")
-    try:
-        seen = {str(path): str(digest) for path, digest in entry.get("seen", {}).items()}
-        talks = tuple(_talk(talk) for talk in entry.get("talks", ()))
-        order = tuple(map(str, entry.get("order", ())))
-        return _Kept(str(entry["head"]), [Draft(**draft) for draft in entry["drafts"]], seen, talks, order)
-    except (AttributeError, KeyError, TypeError, ValueError):  # none, or not ours
+    if not isinstance(entry, dict):
         return _Kept()
+    seen, drafts = entry.get("seen"), entry.get("drafts")
+    return _Kept(
+        str(entry.get("head", "")),
+        [draft for draft in map(_draft, drafts if isinstance(drafts, list) else []) if draft],
+        {str(path): str(digest) for path, digest in seen.items()} if isinstance(seen, dict) else {},
+    )
 
 
-def _talk(entry: dict) -> Talk:
-    return Talk(**{**entry, "said": tuple((str(who), str(text)) for who, text in entry["said"])})
+def _draft(entry: object) -> Draft | None:
+    try:
+        return Draft(**entry)
+    except TypeError:  # not ours
+        return None
 
 
-def _keep(pull: Pull, kept: _Kept) -> bool:
-    """False when the conversations are too long to be kept; the rest is."""
+def _keep(pull: Pull, kept: _Kept) -> None:
     # simplify: no lock, so two windows writing in the same instant can lose one's drafts; a file
     # per pull request if that shows.
     name = "{}#{}".format(*_place(pull))
     entries = {key: entry for key, entry in _stored().items() if key != name}
-    if kept.drafts or kept.seen or kept.talks:
-        entries[name] = {
-            "head": pull.head, "drafts": [dataclasses.asdict(draft) for draft in kept.drafts], "seen": kept.seen,
-            "talks": [dataclasses.asdict(talk) for talk in kept.talks], "order": kept.order,
-        }
-    data = json.dumps(entries, indent=1)
-    if too_long := bool(kept.talks) and len(data) > _MAX_DRAFTS_BYTES:
-        entries[name]["talks"] = []
-        data = json.dumps(entries, indent=1)
+    if kept.drafts or kept.seen:
+        drafts = [dataclasses.asdict(draft) for draft in kept.drafts]
+        entries[name] = {"head": pull.head, "drafts": drafts, "seen": kept.seen}
     path = user_settings() / _DRAFTS
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and not isinstance(read_json(path, _MAX_DRAFTS_BYTES), dict):
-        path.replace(path.with_name(f"{_DRAFTS}.{time.time_ns()}"))  # someone's comments may be in it
-    write_atomic(path, data)
-    return not too_long
+    if not isinstance(read_json(path, _MAX_DRAFTS_BYTES), dict):
+        set_aside(path)
+    write_atomic(path, json.dumps(entries, indent=1))

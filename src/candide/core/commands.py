@@ -1,8 +1,13 @@
+import contextvars
 import inspect
 from dataclasses import dataclass
 from typing import Any, Callable
 
 import pydantic
+
+
+# The agent session that runs a command, for the few whose answer depends on it; None for the user.
+CALLER: contextvars.ContextVar[int | None] = contextvars.ContextVar("caller", default=None)
 
 
 @dataclass(frozen=True)

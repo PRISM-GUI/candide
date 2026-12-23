@@ -471,6 +471,7 @@ class Sessions:
             approve=lambda info, arguments, sid=session_id: self._approve(
                 sid, info, arguments
             ),
+            caller=session_id,
         )
 
     def _make_session(

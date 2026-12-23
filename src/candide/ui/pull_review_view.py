@@ -23,6 +23,7 @@ _KINDS = {"look": "worth a look", "question": "a question", "problem": "a proble
 _LETTERS = {"new": "A", "deleted": "D"}
 Said = LineComment | Draft | Talk
 SAID_LINK = "said:"  # then its place in the review
+TALK_LINK = "talk:"  # then the conversation's number
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,16 @@ def block_of(file: PullFile, one: Said) -> int | None:
     return min(one.line - 1 if one.side == "RIGHT" else _left_anchor(file, one.line), last)
 
 
+def span_of(file: PullFile, one: Said) -> tuple[int, int] | None:
+    """The first and the last line, from 0, of the new text that a comment is about."""
+    last = block_of(file, one)
+    if last is None:
+        return None
+    start = one.first if isinstance(one, Talk) else getattr(one, "start", None)
+    of_new = isinstance(one, Talk) or one.side == "RIGHT"
+    return (min(start - 1, last) if start is not None and of_new else last), last
+
+
 def notes_of(file: PullFile, said: Iterable[Said]) -> list[tuple[int, str, str]]:
     """What was said, at the end of its line."""
     notes = []
@@ -107,18 +118,29 @@ def _body(one: Said) -> str:
     return visible(one.said[-1][1] if isinstance(one, Talk) else one.body)
 
 
-def talk_text(said: Sequence[Said]) -> str:
-    """What was said on a line, as Markdown."""
-    return "\n\n---\n\n".join(_words_of(one) for one in said)
+def talk_text(said: Sequence[Said], target: int | None = None) -> str:
+    """What was said on a line, as Markdown. Each text is quoted, so none can pass as another's name.
+    `target`: the conversation the user would answer, told when there are others."""
+    several = sum(isinstance(one, Talk) for one in said) > 1
+    return "\n\n---\n\n".join(_words_of(one, target if several else None) for one in said)
 
 
-def _words_of(one: Said) -> str:
-    if isinstance(one, Talk):
-        about = [_KINDS.get(one.kind, ""), "" if one.open else "resolved"]
-        first = ", ".join(part for part in about if part)
-        turns = [f"**{name}**\n\n{visible(text)}" for name, text in one.said]
-        return "\n\n".join([f"*{first}*", *turns] if first else turns)
-    return f"**{who(one)}**" + ("" if isinstance(one, Draft) else f", {one.when}") + f"\n\n{visible(one.body)}"
+def _words_of(one: Said, target: int | None) -> str:
+    if not isinstance(one, Talk):
+        when = "" if isinstance(one, Draft) else f", {one.when}"
+        return f"**{_as_written(who(one))}**{when}\n\n{_quoted(one.body)}"
+    about = [_KINDS.get(one.kind, ""), "" if one.open else "resolved", "on an older version" if one.older else ""]
+    head = [f"*{', '.join(filter(None, about))}*"] if any(about) else []
+    turns = [f"**{name}**\n\n{_quoted(text)}" for name, text in one.said]
+    if target is not None and one.id == target:
+        turns.append("*Your answer goes here.*")
+    elif target is not None:
+        turns.append(f"[Answer or resolve this one]({TALK_LINK}{one.id})")
+    return "\n\n".join([*head, *turns])
+
+
+def _quoted(text: str) -> str:
+    return "\n".join(f"> {line}" for line in visible(text).splitlines())
 
 
 def overview_text(said: Sequence[Said]) -> str:

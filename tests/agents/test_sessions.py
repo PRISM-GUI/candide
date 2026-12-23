@@ -391,8 +391,8 @@ def test_close_during_a_slow_open_leaves_nothing_running(window, monkeypatch):
         release.wait(10)
         return real_open(path)
 
-    def recording_start(core, approve=None):
-        url, token = real_start(core, approve=approve)
+    def recording_start(core, approve=None, caller=None):
+        url, token = real_start(core, approve=approve, caller=caller)
         servers.append((url, token))
         return url, token
 

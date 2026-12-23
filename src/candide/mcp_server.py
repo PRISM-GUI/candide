@@ -12,7 +12,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.responses import Response
 
-from candide.core.commands import CommandInfo
+from candide.core.commands import CALLER, CommandInfo
 from candide.core.core import Core
 from candide.core.picture import Picture
 
@@ -32,11 +32,12 @@ def start_mcp(
     core: Core,
     port: int = 0,
     approve: Callable[[CommandInfo, dict], bool | str] | None = None,
+    caller: int | None = None,
 ) -> tuple[str, str]:
     server = MCPServer("candide")
     for info in core.commands.list():
         server.add_tool(
-            _tool(core, info, approve),
+            _tool(core, info, approve, caller),
             name=info.name,
             description=info.doc,
             structured_output=False,
@@ -89,7 +90,7 @@ def _wait_until_started(server: uvicorn.Server, thread: threading.Thread) -> Non
         time.sleep(0.01)
 
 
-def _tool(core: Core, info: CommandInfo, approve):
+def _tool(core: Core, info: CommandInfo, approve, caller: int | None):
     def call(**arguments: Any):
         if info.needs_approval(arguments):
             if approve is None:
@@ -99,10 +100,13 @@ def _tool(core: Core, info: CommandInfo, approve):
                 return f"refused: {verdict}"
             if not verdict:
                 return "refused by the user"
+        before = CALLER.set(caller)
         try:
             answer = core.commands.run(info.name, **arguments)
         except (PermissionError, ValueError, RuntimeError) as error:  # else the agent is not told why
             raise ToolError(str(error)) from error
+        finally:
+            CALLER.reset(before)
         return Image(data=answer.png, format="png") if isinstance(answer, Picture) else answer
 
     call.__signature__ = _signature(info.schema)

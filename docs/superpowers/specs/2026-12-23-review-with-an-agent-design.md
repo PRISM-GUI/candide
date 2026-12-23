@@ -61,8 +61,10 @@ code does. What the user answers is sent to it at once, with the place and the c
 
 ## Kept
 
-In the user's settings, by repository and number (or branch): conversations, files seen, the order, drafts. A new version of the pull
-request keeps conversations whose lines are still there, and shows the others as "on an older version".
+In the user's settings, by repository and number (or branch): drafts and files seen by the window, conversations and the reading order by
+the project itself (`plugins/change_review.py`), since an agent goes on when the tab or the window is closed. Each agent works on the
+review it was started for, whichever is shown. A newer version keeps a conversation whose line, told apart by the two around it, is still
+there; the others are "on an older version", listed and readable.
 
 ## Approaches
 

@@ -1,5 +1,6 @@
 """The everyday git loop: status, fetch, pull, push, stage and commit, through the git command line."""
 
+import functools
 import os
 import pathlib
 import shutil
@@ -7,7 +8,7 @@ import subprocess
 
 from candide.core.changed_symbols import Hunk, parse_hunks
 from candide.core.code_model import Unavailable
-from candide.core.trust import Trust
+from candide.core.trust import Trust, user_settings
 from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
 
 _NETWORK_SECONDS = 60.0
@@ -302,6 +303,14 @@ class GitPlugin:
         return self._git.discard(path)
 
 
+def _review_of(core, session_id: int) -> str:
+    """The review an agent was started for, "" for another agent."""
+    try:
+        return getattr(core.agents.get(session_id).purpose, "key", "")
+    except (AttributeError, KeyError):
+        return ""
+
+
 def activate(core):
     # simplify: a folder trusted after opening gets these commands at the next start.
     root = core.workspace.root
@@ -314,6 +323,6 @@ def activate(core):
     from candide.plugins.github_tools import add_tools
 
     add_tools(core)
-    core.change_review = ChangeReview()
+    core.change_review = ChangeReview(user_settings() / "review_talks", functools.partial(_review_of, core))
     add_commands(core.commands, core.change_review)
     return GitPlugin(core, git).stop
