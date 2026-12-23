@@ -151,14 +151,14 @@ def test_no_argument_shows_the_start_window_and_opens_nothing_when_it_is_closed(
 
 
 def test_a_folder_chosen_in_the_start_window_is_opened_by_this_process(monkeypatch, tmp_path):
-    from candide.ui.new_project import candide_command
+    from candide.core.launch import candide_command
 
     runs, execs = _run_main(monkeypatch, [], on_run=lambda start: setattr(start, "chosen", tmp_path))
     assert execs == [candide_command(tmp_path)]
 
 
 def test_a_window_that_reopens_is_replaced_by_a_new_one_on_the_same_file(monkeypatch, tmp_path):
-    from candide.ui.new_project import candide_command
+    from candide.core.launch import candide_command
 
     path = tmp_path / "a.py"
     path.write_text("x = 1\n")
@@ -3604,6 +3604,7 @@ def test_a_colour_left_open_by_a_cell_does_not_colour_the_next_cell_echo(tmp_pat
     try:
         with prism.headless(window, timeout=30) as app:
             window._consoles.kernel_log.write(["\x1b[31mred left open"])
+            app.wait_until(lambda: "red left open" in window.console_lines.text, 5)  # written from this thread: posted
             _console_run(app, window, "1")
             app.wait_until(lambda: len(window.console_lines.text.splitlines()) >= 3, 20)
             assert window.console_lines.text.splitlines()[1] == ">>> 1"

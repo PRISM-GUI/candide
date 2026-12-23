@@ -9,7 +9,6 @@ import importlib.metadata
 import os
 import pathlib
 import subprocess
-import sys
 
 import prism
 
@@ -22,6 +21,7 @@ from candide.core.copier_form import (
     questions_file,
     visible,
 )
+from candide.core.launch import candide_command
 from candide.core.new_project import (
     NeedsTrust,
     NewProjectError,
@@ -423,12 +423,3 @@ class NewProjectSide:
         self._pending = None
         self.store.trust(template.source)
         self._generate(template, dest, answers, unsafe=True)
-
-
-def candide_command(folder: pathlib.Path) -> list[str]:
-    """How to open `folder` in a new Candide process. Inside an AppImage, the AppImage itself:
-    the python running now lives in its mount, which goes away when this window closes."""
-    appimage = os.environ.get("APPIMAGE")
-    if appimage:
-        return [appimage, str(folder)]
-    return [sys.executable, "-m", "candide", str(folder)]

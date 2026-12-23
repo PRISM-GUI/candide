@@ -70,6 +70,13 @@ def project_calls(core: Core, sessions: Sessions, agent: ProjectAgent) -> dict[s
     }
 
 
+def how_it_is(state: dict) -> str:
+    sessions = state["sessions"]
+    if any(each["questions"] for each in sessions):
+        return "asks you"
+    return "working" if any(each["busy"] for each in sessions) else "idle"
+
+
 def _session(running: Running, questions: int) -> dict:
     return {
         "id": running.id,

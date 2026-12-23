@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.agents.door import Client, DoorError
+from candide.agents.project_calls import how_it_is
 from candide.core.registry import Entry
 from candide.ui import panel_icons
 from candide.ui.file_icons import FOLDER
@@ -47,13 +48,6 @@ class AtWorkRows(Rows):
 
     def run_action(self, node: int, _index: int) -> None:
         self.stop(self._projects[node])
-
-
-def how_it_is(state: dict) -> str:
-    sessions = state["sessions"]
-    if any(each["questions"] for each in sessions):
-        return "asks you"
-    return "working" if any(each["busy"] for each in sessions) else "idle"
 
 
 class AtWorkList:

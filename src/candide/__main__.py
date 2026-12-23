@@ -16,7 +16,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.recent import RecentFolders
 from candide.core.registry import Claim, Taken, claim
-from candide.ui.new_project import candide_command
+from candide.core.launch import candide_command
 from candide.ui.start_window import start_window
 
 _LOGGER = logging.getLogger(__name__)

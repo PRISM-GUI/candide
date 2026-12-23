@@ -1,7 +1,7 @@
 import pathlib
 import sys
 
-from candide.ui.new_project import candide_command
+from candide.core.launch import candide_command
 
 
 def test_a_new_window_runs_this_python_with_candide(monkeypatch):

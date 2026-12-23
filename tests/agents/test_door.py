@@ -16,9 +16,8 @@ from candide.agents import door as door_module
 from candide.agents import events
 from candide.agents.door import Client, Door, DoorError, event_data
 from candide.agents.project_agent import ProjectAgent
-from candide.agents.project_calls import project_calls
+from candide.agents.project_calls import how_it_is, project_calls
 from candide.core.registry import Entry
-from candide.ui.at_work import how_it_is
 
 pytestmark = pytest.mark.timeout(30)
 

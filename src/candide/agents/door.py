@@ -264,6 +264,10 @@ class Client:
         self._on_event = on_event
         self.call("follow")
 
+    @property
+    def gone(self) -> bool:
+        return self._gone
+
     def close(self) -> None:
         _hang_up(self._conn)
 
