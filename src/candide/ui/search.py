@@ -2,6 +2,7 @@
 
 import fnmatch
 import pathlib
+import stat
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass
 
@@ -137,9 +138,12 @@ def replaced(text: str, pattern: regex.Pattern, lines: Collection[int], new: Cal
 
 def replace_on_disk(root: pathlib.Path, lines: dict[str, set[int]], pattern: regex.Pattern, new) -> tuple[int, list[str]]:
     """Replaces in the files of `lines`, by path; how many matches, and the files left as they were
-    because they cannot be read or written, or are not UTF-8."""
-    count, failed = 0, []
+    because they cannot be read or written, are not UTF-8, or are reached through a link."""
+    count, failed, root = 0, [], root.resolve()
     for path, wanted in lines.items():
+        if (root / path).resolve() != root / path:  # a cloned project's link could lead to any file
+            failed.append(path)
+            continue
         try:
             old = _plain_ends((root / path).read_bytes().decode("utf-8"))
             text, here = replaced(old, pattern, wanted, new)
@@ -192,7 +196,7 @@ def workspace_texts(
     root: pathlib.Path, files: Iterable[str], open_text: Callable[[str], str | None]
 ) -> Iterator[tuple[str, str]]:
     """Each file's text: the open buffer's (unsaved edits too), else the file's; binary files,
-    files over MAX_BYTES and unreadable ones are skipped."""
+    files over MAX_BYTES, unreadable ones and links (their file has its own name) are skipped."""
     for path in files:
         text = open_text(path)
         if text is None:
@@ -203,7 +207,8 @@ def workspace_texts(
 
 def _read(path: pathlib.Path) -> str | None:
     try:
-        if path.stat().st_size > MAX_BYTES:
+        found = path.lstat()
+        if stat.S_ISLNK(found.st_mode) or found.st_size > MAX_BYTES:
             return None
         data = path.read_bytes()
     except OSError:

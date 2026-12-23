@@ -136,3 +136,20 @@ def test_files_on_disk_keep_their_endings_and_the_unreadable_are_said(tmp_path):
     assert done == (1, ["latin.txt", "gone.txt"])
     assert (tmp_path / "dos.txt").read_bytes() == b"old\r\nnew\r\n"
     assert (tmp_path / "latin.txt").read_bytes() == b"old \xe9\n"
+
+
+def test_links_are_neither_searched_nor_written_through(tmp_path):
+    outside, root = tmp_path / "outside", tmp_path / "project"
+    outside.mkdir()
+    root.mkdir()
+    (outside / "secret.txt").write_text("old\n")
+    try:
+        (root / "link.txt").symlink_to(outside / "secret.txt")
+        (root / "folder").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("this system lets nobody make links")
+    assert list(search.workspace_texts(root, ["link.txt"], lambda _path: None)) == []
+    wanted, lines = Wanted("old"), {"link.txt": {0}, "folder/secret.txt": {0}}
+    done = search.replace_on_disk(root, lines, pattern_of(wanted), search.replacer_of(wanted, "new"))
+    assert done == (0, ["link.txt", "folder/secret.txt"])
+    assert (outside / "secret.txt").read_text() == "old\n"
