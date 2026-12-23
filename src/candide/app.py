@@ -94,6 +94,7 @@ _LOGGER = logging.getLogger(__name__)
 _PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
 _MAX_LAYOUT_BYTES = 1_000_000
 _MAX_LIBRARY_BYTES = 20_000_000
+_STOP_SECONDS = 5  # for a busy window to say whether it would lose something
 _LAYOUT_VERSION = 7  # 7: the Agents panel on the right; 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
 _START = "start"
@@ -866,7 +867,10 @@ class _Window(prism.Model):
             # not waited for: a pip run can take minutes, and closing must not wait for it
             self._installer.shutdown(wait=False, cancel_futures=True)
             self._quick.close()
-            self._consoles.close()
+            if leave:  # a cell that waits for a build ends with it
+                threading.Thread(target=self._consoles.close, name="candide-console-end").start()
+            else:
+                self._consoles.close()
             self._terminals.close()
             self._herdr.close()
             self._trends.stop()
@@ -1333,6 +1337,24 @@ class _Window(prism.Model):
     def may_close(self) -> bool:
         """Logic thread: the user closes the window. False keeps it open, with a question."""
         return self._quitting.may_close()
+
+    def goes_on(self, stop_project) -> None:
+        """The project outlives this window: closing it says so, and offers `stop_project()` too."""
+        self._quitting.goes_on(stop_project)
+
+    def may_stop(self) -> bool:
+        """Any thread but the logic one: whether the project can stop with nothing lost. False shows the question."""
+        answer: concurrent.futures.Future = concurrent.futures.Future()
+        if not self._post(lambda: answer.set_result(self._quitting.may_stop()), owed=True):
+            return True  # it is gone
+        try:
+            return answer.result(_STOP_SECONDS)
+        except concurrent.futures.TimeoutError:
+            return False
+
+    def unsaved_files(self) -> list[str]:
+        """Any thread."""
+        return list(self._modified)
 
     def reopen(self) -> bool:
         """Closes the window to open the folder again: agents, plugins and GitHub start with the
@@ -2189,6 +2211,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         qt_can_save = prism.field(False)
         qt_save = prism.button("Save all and quit")
         qt_quit = prism.button("Quit anyway", primary=False)
+        qt_can_stop = prism.field(False)
+        qt_stop = prism.button("Stop the project", primary=False)
         qt_cancel = prism.button("Cancel", primary=False)
         tm_tabs = prism.list_field([])
         tm_current = prism.tabs()

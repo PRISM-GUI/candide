@@ -7,6 +7,7 @@ from collections.abc import Collection
 import prism
 
 _SHOWN_NAMES = 8
+_GOES_ON = "The project goes on in the background: its agents, builds and tests are not stopped."
 
 
 def question(files: Collection[str], reviewed: Collection[str], shells: Collection[str]) -> str:
@@ -30,8 +31,10 @@ class QuitSide:
     def __init__(self, window, quit=None):
         self.w = window
         self._quit = quit or prism.quit
+        self._stop_project = None
         window.qt_save.observe(lambda _clicks: self.save_and_quit())
         window.qt_quit.observe(lambda _clicks: self._quit())
+        window.qt_stop.observe(lambda _clicks: self.stop_project())
         window.qt_cancel.observe(lambda _clicks: setattr(window.qt_popup, "open", False))
 
     def build(self, vb) -> None:
@@ -43,21 +46,46 @@ class QuitSide:
                     lambda: (
                         vb.visible_if(w.qt_can_save, lambda: vb.widget(w.qt_save)),
                         vb.widget(w.qt_quit),
+                        vb.visible_if(w.qt_can_stop, lambda: vb.widget(w.qt_stop)),
                         vb.widget(w.qt_cancel),
                     )
                 ),
             )
         )
 
+    def goes_on(self, stop_project) -> None:
+        """A background project's window: closing it always asks, since its agents work on unseen."""
+        self._stop_project = stop_project
+        self.w.qt_can_stop.value = True
+        self.w.qt_save.text = "Save all and close"
+        self.w.qt_quit.text = "Close the window"
+
+    def stop_project(self) -> None:
+        """What it loses was in the question."""
+        self._stop_project()
+
     def may_close(self) -> bool:
-        """The user closes the window: False when something would be lost, and the question shows."""
+        """The user closes the window: False when something would be lost, or when the project goes on,
+        and the question shows."""
+        lost = self._lost()
+        if self._stop_project is not None:
+            return self._ask("\n\n".join(filter(None, [_GOES_ON, lost])))
+        return not lost or self._ask(lost)
+
+    def may_stop(self) -> bool:
+        lost = self._lost()
+        return not lost or self._ask(f"This project was asked to stop.\n\n{lost}")
+
+    def _lost(self) -> str:
         w = self.w
-        text = question(w._modified, w._review.unsaved_paths(), w._terminals.busy_names())
-        if text:
-            w.qt_text.value = text
-            w.qt_can_save.value = bool(w._modified)
-            w.qt_popup.open = True
-        return not text
+        return question(w._modified, w._review.unsaved_paths(), w._terminals.busy_names())
+
+    def _ask(self, text: str) -> bool:
+        w = self.w
+        w.qt_text.value = text
+        w.qt_can_save.value = bool(w._modified)
+        w.qt_popup.open = True
+        return False
 
     def save_and_quit(self) -> None:
         """Quits once every file is saved. A shell was in the question already: not asked again."""

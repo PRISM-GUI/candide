@@ -444,3 +444,18 @@ def test_a_file_that_cannot_be_read_says_so(core, monkeypatch):
         assert "cannot read a.txt" in window.status.value
 
     _shown(window, act)
+
+
+@needs_meson
+def test_a_console_cell_does_not_hold_the_window(building):
+    first = build_window(building)
+
+    def start(app):
+        first._post(lambda: first._consoles.submit("core.commands.run('meson.build')"))
+        app.wait_until(lambda: building.output.running, 20)
+
+    with prism.headless(first, timeout=30) as app:
+        start(app)
+    before = time.monotonic()
+    first.close(leave=True)
+    assert time.monotonic() - before < 1.5 and building.output.running

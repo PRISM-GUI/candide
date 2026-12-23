@@ -1,13 +1,18 @@
 """Candide's processes on one folder: real ones, on SDL's offscreen driver."""
 
 import os
+import pathlib
+import signal
 import subprocess
 import sys
+import textwrap
 import time
 
 import pytest
 
+from candide.agents.door import Client, DoorError
 from candide.core.registry import claim, entries
+from candide.core.trust import Trust
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -76,3 +81,127 @@ def test_a_taken_folder_shows_the_start_window_with_the_reason(folder, monkeypat
     __main__.main([str(folder)])
     assert shown == ["project is open in another Candide window"]
     held.release()
+
+
+_FAKE_AGENT = pathlib.Path(__file__).parent / "agents" / "fake_agent.py"
+_BACKGROUND = """
+import pathlib, sys
+from candide.core import herdr
+from candide.core.agents import AgentSpec
+import candide.agents.sessions, candide.ui.agents_window, prism
+from candide import background
+herdr.program = lambda: None
+prism.has_syntax = False
+spec = AgentSpec(name="fake", title="Fake", command=(sys.executable, {agent!r}))
+candide.agents.sessions.load_agents = candide.ui.agents_window.load_agents = lambda: [spec]
+{more}
+sys.exit(background.run(pathlib.Path(sys.argv[1])))
+"""
+
+
+@pytest.fixture
+def at_work(folder, tmp_path):
+    """A project at work in the background, with a client of its door. `more` runs in it first."""
+    Trust().trust(folder)
+    started = []
+
+    def start(more=""):
+        script = tmp_path / "background.py"
+        script.write_text(_BACKGROUND.format(agent=str(_FAKE_AGENT), more=textwrap.dedent(more)))
+        process = subprocess.Popen(
+            [sys.executable, str(script), str(folder)],
+            env=os.environ | {"SDL_VIDEODRIVER": "offscreen"}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        started.append(process)
+        _until(lambda: process.poll() is not None or any(entry.background for entry in entries()))
+        assert process.poll() is None, process.stderr.read()
+        return process, Client(entries()[0])
+
+    yield start
+    for process in started:
+        process.kill()
+        process.communicate()
+
+
+def _window(client, shown=True):
+    _until(lambda: client.call("state")["window"] is shown)
+
+
+def test_it_works_without_a_window_and_shows_one(folder, at_work):
+    process, client = at_work("""
+        import threading, time
+        def close_when_asked():
+            while True:
+                time.sleep(0.05)
+                if (pathlib.Path(sys.argv[1]) / "close").exists():
+                    (pathlib.Path(sys.argv[1]) / "close").unlink(); prism.quit()
+        threading.Thread(target=close_when_asked, daemon=True).start()
+    """)
+    client.call("start", agent="fake", seconds=60)
+    client.call("send", text="hello")
+    _until(lambda: not client.call("state")["agent"]["busy"])
+    assert client.call("state")["window"] is False
+    for _ in range(2):
+        opening = _candide(folder / "a.txt")
+        assert opening.wait(20) == 0, opening.stderr.read()
+        _window(client)
+        (folder / "close").touch()
+        _window(client, False)
+    told = []
+    client.follow(lambda *about: told.append(about))
+    assert [data["text"] for _id, name, data, _past in told if name == "Prompted"] == ["hello"]
+    assert not client.call("state")["agent"]["ended"] and process.poll() is None
+    client.call("quit")
+    assert process.wait(20) == 0 and entries() == []
+
+
+def test_an_untrusted_folder_is_refused(folder):
+    process = _candide("--background", folder)
+    said = process.communicate(timeout=30)[1]
+    assert process.returncode == 2 and "not trusted" in said and entries() == []
+
+
+def test_a_taken_folder_is_refused_in_the_background(folder):
+    Trust().trust(folder)
+    held = claim(folder)
+    process = _candide("--background", folder)
+    said = process.communicate(timeout=30)[1]
+    assert process.returncode == 1 and "open in another Candide" in said
+    held.release()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGTERM to handle")
+@pytest.mark.parametrize("asked", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("windowed", [False, True])
+def test_a_signal_ends_it_and_frees_the_folder(folder, at_work, asked, windowed):
+    process, client = at_work()
+    client.call("start", agent="fake", seconds=60)
+    if windowed:
+        client.call("show")
+        _window(client)
+    process.send_signal(asked)
+    assert process.wait(20) == 0 and entries() == []
+    assert "Traceback" not in process.stderr.read()
+    with pytest.raises(DoorError):
+        client.call("state")
+
+
+def test_stopping_with_unsaved_edits_asks(folder, at_work):
+    process, client = at_work("""
+        import candide.ui.project_host as host
+        real = host.build_window
+        def edited(core):
+            window = real(core)
+            window._post(lambda: window._open("a.txt"))
+            window._post(lambda: window._documents["a.txt"].set_text("two\\n"))
+            return window
+        host.build_window = edited
+    """)
+    client.call("show")
+    _window(client)
+    _until(lambda: client.call("unsaved") == ["a.txt"])
+    assert client.call("quit") is False
+    time.sleep(0.5)
+    assert process.poll() is None and client.call("state")["window"]
+    assert client.call("quit", ask=False) is True
+    assert process.wait(20) == 0 and (folder / "a.txt").read_text() == "one\n"

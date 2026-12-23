@@ -81,3 +81,17 @@ def test_the_question_names_what_is_lost():
     assert question([], [], []) == ""
     assert question(["b.py", "a.py"], [], ["bash"]) == "Not saved:\na.py\nb.py\n\nStill running in a terminal:\nbash"
     assert question([str(i) for i in range(10)], [], []).endswith("\n7\nand 2 more")
+
+
+def test_in_the_background_closing_says_the_agent_goes_on(tmp_path):
+    stopped = []
+    window = build_window(open_workspace(tmp_path))
+    window.goes_on(lambda: stopped.append(1))
+    try:
+        assert not window.may_close() and window.qt_popup.open
+        assert "goes on" in window.qt_text.value and window.qt_can_stop.value and not window.qt_can_save.value
+        assert window.qt_quit.text == "Close the window"
+        window._quitting.stop_project()
+        assert stopped == [1]
+    finally:
+        window.close()

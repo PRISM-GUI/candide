@@ -11,6 +11,7 @@ import prism
 
 from candide.app import build_window
 from candide.core.core import Core
+from candide.ui.window_commands import register_window_commands
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ class ProjectHost:
 
     def __init__(self, core: Core):
         self._core = core
+        register_window_commands(core)
         self._changed = threading.Condition()  # around what follows
         self._asked: list[pathlib.Path | None] = []  # shows no window has taken yet, each with its file
         self._quitting = False
@@ -39,20 +41,32 @@ class ProjectHost:
             self._core.close()
 
     def show(self, file: pathlib.Path | None = None) -> None:
-        """Any thread: a window on the project, at `file`; the one there is when one is open."""
+        """Any thread: a window on the project, at `file`; the one there is, in front, when one is open."""
         with self._changed:
             self._asked.append(file)
             if self._window is not None:  # one that closes just now leaves it to the next
                 self._window._post(self._take)
+                prism.raise_window()
             self._changed.notify_all()
 
-    def quit(self) -> None:
-        """Any thread: ends the window, if any, then the project."""
+    def unsaved(self) -> list[str]:
+        """The files with edits only the window has."""
+        window = self._window
+        return sorted(window.unsaved_files()) if window is not None else []
+
+    def quit(self, ask: bool = False) -> bool:
+        """Any thread but the window's own: ends the window, if any, then the project. With `ask`, a
+        window that would lose something shows its question instead, and the answer is False."""
+        window = self._window
+        if ask and window is not None and not window.may_stop():
+            prism.raise_window()
+            return False
         with self._changed:
             self._quitting = True
             if self._window is not None:
                 self._window._post(prism.quit)
             self._changed.notify_all()
+        return True
 
     def _next_asked(self) -> bool:
         with self._changed:
@@ -63,6 +77,7 @@ class ProjectHost:
         with self._changed:
             asked, self._asked = self._asked, []
         window = build_window(self._core)
+        window.goes_on(self.quit)
         try:
             with self._changed:
                 self._window = window
