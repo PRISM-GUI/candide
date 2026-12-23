@@ -104,8 +104,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## PRISM
 
-- Text: a code block or table in a list item is not indented; list items have no space between them; a table's row is
-  one line; pictures show their alt text; `<details>` is always open.
+- Text: pictures show their alt text; `<details>` is always open.
 - Text: dropped text goes in at the caret; text being composed (input methods) covers what follows it, and does not show
   in a find box; a long hover card does not scroll; brackets in strings and comments count as brackets.
 - Case is ignored for ASCII letters only (find, completion, menu keys).
