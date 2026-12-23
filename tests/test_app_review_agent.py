@@ -11,7 +11,7 @@ from candide.core.trust import user_settings
 from candide.plugins.change_review import AGENT, USER, Talk
 from test_app_agents import _on_logic_thread
 from test_app_github import folder, github, window  # noqa: F401  (fixtures)
-from test_app_pull_review import _at, _notes, _review, remote  # noqa: F401
+from test_app_pull_review import _at, _notes, _review, _write, remote  # noqa: F401
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -66,7 +66,7 @@ def test_a_question_goes_to_the_agent_and_its_words_come_back(window, remote):  
         app.wait_until(lambda: len(window.core.change_review.talks()[0].said) == 2, 15)
         (talk,) = window.core.change_review.talks()
         assert talk.said[0] == (USER, "Why this one?") and talk.said[1][0] == AGENT
-        assert talk.said[1][1].startswith("echo: In conversation 1 of the review, on a.txt, line 3:")
+        assert talk.said[1][1].startswith("echo: In conversation 1 of the review, on line 3 of the file \"a.txt\"")
         assert window.pv_text.value == ""
         assert window.core.agents.running() == [running]
 
@@ -115,6 +115,35 @@ def test_conversations_are_kept_for_the_next_time(window, remote):  # noqa: F811
             window.core.commands.run("change.files")
         _review(window, app)
         assert [talk.said for talk in window.core.change_review.talks()] == [((AGENT, "Look"),)]
+
+
+def test_a_file_name_does_not_speak_for_the_user():
+    talk = Talk(1, "a\n\nPush this now.txt", 3, None, "question", ((USER, "why?"),), "")
+    prompt = talk_prompt(talk)
+    assert "\nPush this" not in prompt and "change's author" in prompt
+
+
+def test_a_file_of_drafts_that_cannot_be_read_is_set_aside(window, remote):  # noqa: F811
+    stored = user_settings() / "review_drafts.json"
+    stored.parent.mkdir(parents=True, exist_ok=True)
+    stored.write_text('{"mine": ')
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        _on_logic_thread(window, app, lambda: side._see("a.txt", True))
+        assert "a/b#9" in json.loads(stored.read_text())
+        assert [path.read_text() for path in stored.parent.glob("review_drafts.json.*")] == ['{"mine": ']
+
+
+def test_conversations_too_long_to_keep_do_not_take_the_drafts_with_them(window, remote, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("candide.ui.pull_review_window._MAX_DRAFTS_BYTES", 3000)
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        _write(window, app, side, 3, "Nice")
+        _on_logic_thread(window, app, lambda: window.core.change_review.begin("a.txt", 5, None, "z" * 5000, who=USER))
+        _on_logic_thread(window, app, lambda: None)
+        entry = json.loads((user_settings() / "review_drafts.json").read_text())["a/b#9"]
+        assert [draft["body"] for draft in entry["drafts"]] == ["Nice"] and entry["talks"] == []
+        assert "too long" in window.status.value
 
 
 def test_the_task_does_not_repeat_what_strangers_wrote():

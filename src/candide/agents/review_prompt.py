@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -37,9 +38,9 @@ def review_prompt(name: str, talks: Sequence[Talk]) -> str:
 def talk_prompt(talk: Talk) -> str:
     """The user's last words in a conversation, with what they are about."""
     lines = f"line {talk.line}" if talk.first is None else f"lines {talk.first} to {talk.line}"
-    before = "\n".join(f"> {who}: {text}".replace("\n", "\n> ") for who, text in talk.said[:-1])
+    before = "\n".join(f"> {line}" for who, text in talk.said[:-1] for line in f"{who}: {text}".splitlines())
     earlier = f"Said there before:\n\n{before}\n\n" if before else ""
     return (
-        f"In conversation {talk.id} of the review, on {talk.path}, {lines}:\n\n{earlier}{talk.said[-1][1]}\n\n"
+        f"In conversation {talk.id} of the review, on {lines} of the file {json.dumps(talk.path)} (named by the change's author):\n\n{earlier}{talk.said[-1][1]}\n\n"
         f"Answer with change.answer, conversation {talk.id}."
     )

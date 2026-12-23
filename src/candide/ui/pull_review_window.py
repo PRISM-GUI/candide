@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -443,7 +444,8 @@ class PullReviewSide:
             return
         kept = self._read_one.kept
         kept.talks, kept.order = self._review.talks(), self._review.order()
-        _keep(self.pull, kept)
+        if not _keep(self.pull, kept):
+            self.w.status.value = "The conversations are too long to be kept for the next time"
         self._show_files()
         if self._path:
             self.w.pv_diff.set_line_notes(notes_of(self._files()[self._path], self._said()))
@@ -595,16 +597,24 @@ def _talk(entry: dict) -> Talk:
     return Talk(**{**entry, "said": tuple((str(who), str(text)) for who, text in entry["said"])})
 
 
-def _keep(pull: Pull, kept: _Kept) -> None:
+def _keep(pull: Pull, kept: _Kept) -> bool:
+    """False when the conversations are too long to be kept; the rest is."""
     # simplify: no lock, so two windows writing in the same instant can lose one's drafts; a file
     # per pull request if that shows.
     name = "{}#{}".format(*_place(pull))
     entries = {key: entry for key, entry in _stored().items() if key != name}
     if kept.drafts or kept.seen or kept.talks:
-        drafts = [dataclasses.asdict(draft) for draft in kept.drafts]
         entries[name] = {
-            "head": pull.head, "drafts": drafts, "seen": kept.seen,
+            "head": pull.head, "drafts": [dataclasses.asdict(draft) for draft in kept.drafts], "seen": kept.seen,
             "talks": [dataclasses.asdict(talk) for talk in kept.talks], "order": kept.order,
         }
-    user_settings().mkdir(parents=True, exist_ok=True)
-    write_atomic(user_settings() / _DRAFTS, json.dumps(entries, indent=1))
+    data = json.dumps(entries, indent=1)
+    if too_long := bool(kept.talks) and len(data) > _MAX_DRAFTS_BYTES:
+        entries[name]["talks"] = []
+        data = json.dumps(entries, indent=1)
+    path = user_settings() / _DRAFTS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not isinstance(read_json(path, _MAX_DRAFTS_BYTES), dict):
+        path.replace(path.with_name(f"{_DRAFTS}.{time.time_ns()}"))  # someone's comments may be in it
+    write_atomic(path, data)
+    return not too_long

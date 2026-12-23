@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from candide.agents.conversation import Waiting
 from candide.agents.events import MessageChunk, Prompted, SessionEnded, ToolCall, TurnEnded
 from candide.agents.review_prompt import ReviewTask, review_task, talk_prompt
-from candide.plugins.change_review import AGENT, ChangeReview, Talk
+from candide.plugins.change_review import AGENT, MOST_IN_A_MESSAGE, ChangeReview, Talk
 
 
 @dataclass
@@ -100,7 +100,7 @@ class ReviewAgent:
         if turn is None or self._answers(turn.talk_id) > turn.answers:
             return
         if words := "".join(turn.words).strip():
-            self._review.say(turn.talk_id, AGENT, words)
+            self._review.say(turn.talk_id, AGENT, words[-MOST_IN_A_MESSAGE:])
         else:
             self.w.status.value = "The agent stopped without an answer: see the Agents panel"
 
