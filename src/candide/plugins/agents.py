@@ -15,8 +15,6 @@ def activate(core: Core):
         return None
     sessions = Sessions(
         core,
-        lambda session_id, event: None,
-        lambda session_id, command, arguments, answer: answer(False),
         history=History(core.persist_dir / "agents.json" if core.persist_dir else None),
     )
     core.agents = sessions

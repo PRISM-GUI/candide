@@ -14,7 +14,8 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from candide.agents import worktree
-from candide.agents.events import MessageChunk, Notice, SessionEnded, TurnEnded
+from candide.agents.events import Answered, ApprovalAsk, MessageChunk, Notice, Prompted, SessionEnded, TurnEnded
+from candide.agents.conversation import Waiting
 from candide.agents.sessions import Running, Sessions
 from candide.agents.worktree import AgentWorktree
 from candide.core.agents import AgentMissing, AgentSpec
@@ -110,11 +111,16 @@ class Rig:
 
         def receive(session_id, event):
             self.events.append((session_id, event))
+            if isinstance(event, ApprovalAsk):
+                self.ask(
+                    session_id, event.command, event.arguments,
+                    lambda allowed: self.sessions.decide(session_id, event.id, allowed),
+                )
             if on_event is not None:
                 on_event(session_id, event)
 
         self.sessions = Sessions(
-            core, receive, self.ask, agents=agents or [FAKE_SPEC], **sessions_kwargs
+            core, receive, agents=agents or [FAKE_SPEC], **sessions_kwargs
         )
 
     def _default_ask(self, session_id, command, arguments, answer):
@@ -230,7 +236,7 @@ def test_untrusted_folder_refuses(tmp_path):
     core = open_workspace(plain)
     try:
         sessions = Sessions(
-            core, lambda *_: None, lambda *_: True, agents=[FAKE_SPEC]
+            core, agents=[FAKE_SPEC]
         )
         with pytest.raises(PermissionError):
             sessions.open("fake", "folder", False)
@@ -328,8 +334,6 @@ def test_leftovers_survive_close(window):
     assert rig.sessions.leftovers() == [wt]
     fresh = Sessions(
         window["core"],
-        lambda *_: None,
-        lambda session_id, command, arguments, answer: answer(False),
         agents=[FAKE_SPEC],
     )
     assert fresh.leftovers() == [wt]
@@ -498,7 +502,7 @@ def test_discard_leftover_removes_folder_and_branch(window):
     assert rig.sessions.leftovers() == []
 
 
-def test_connect_replaces_listener_and_ask(window):
+def test_connect_replaces_the_listener(window):
     rig = window["make"]()
     session_id = rig.sessions.open("fake", "folder", False)
     running = rig.sessions.get(session_id)
@@ -507,12 +511,11 @@ def test_connect_replaces_listener_and_ask(window):
 
     def on_event(sid, event):
         seen.append((sid, event))
+        if isinstance(event, ApprovalAsk):
+            asked.append((sid, event.command, event.arguments))
+            rig.sessions.decide(sid, event.id, True)
 
-    def ask(sid, command, arguments, answer):
-        asked.append((sid, command, arguments))
-        answer(True)
-
-    rig.sessions.connect(on_event, ask)
+    rig.sessions.connect(on_event)
     running.session.prompt("hello")
     wait_for(lambda: any(isinstance(event, TurnEnded) for _, event in seen))
     assert any(
@@ -601,8 +604,7 @@ def test_set_auto_answers_waiting_approvals(window):
     assert window["called"] == ["a.py"]
     wait_for(
         lambda: any(
-            isinstance(event, Notice)
-            and "auto-approved demo.delete" in event.text
+            isinstance(event, Answered) and event.text == "auto-approved"
             for session, event in rig.events
             if session == session_id
         )
@@ -704,11 +706,11 @@ def test_a_failing_listener_does_not_fail_an_approved_call(window):
     running = rig.sessions.get(session_id)
 
     def broken_listener(session_id, event):
+        if isinstance(event, ApprovalAsk):
+            rig.sessions.decide(session_id, event.id, True)
         raise RuntimeError("listener broken")
 
-    rig.sessions.connect(
-        broken_listener, lambda sid, command, arguments, answer: answer(True)
-    )
+    rig.sessions.connect(broken_listener)
     result = _call(
         running.mcp_url,
         rig.sessions._tokens[session_id],
@@ -864,7 +866,7 @@ def test_a_worktree_session_of_a_subfolder_works_in_the_same_subfolder(tmp_path)
 
 def test_a_folder_session_reads_through_the_given_reader(window):
     rig = window["make"]()
-    rig.sessions.connect(rig.sessions._on_event, rig.sessions._ask, lambda path: "UNSAVED")
+    rig.sessions.connect(rig.sessions._on_event, lambda path: "UNSAVED")
     session_id = rig.sessions.open("fake", "folder", False)
     rig.sessions.get(session_id).session.prompt("read a.txt")
     rig.wait_event(session_id, TurnEnded)
@@ -950,3 +952,108 @@ def test_any_install_exception_ends_the_session_with_its_message(window, monkeyp
 
     assert "disk full" in rig.wait_event(session_id, SessionEnded).message
     assert rig.sessions.get(session_id).ended
+
+
+def test_events_during_a_connect_come_once_and_in_order(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    first = len(rig.sessions.get(id).talk.events())
+
+    def talk():
+        for number in range(2000):
+            rig.sessions.note(id, str(number))
+
+    thread = threading.Thread(target=talk)
+    thread.start()
+    told = []
+    for _ in range(3):
+        wait_for(lambda: len(rig.sessions.get(id).talk.events()) > first + 10)
+        told = []
+        rig.sessions.connect(lambda sid, event, told=told: told.append(event), past=lambda sid, event, told=told: told.append(event))
+        time.sleep(0.005)
+    thread.join(20)
+    numbers = [int(event.text) for event in told if isinstance(event, Notice) and event.text.isdecimal()]
+    assert numbers == list(range(2000))
+
+
+def _delete(rig, id, results):
+    running = rig.sessions.get(id)
+
+    def call():
+        results.append(_call(running.mcp_url, rig.sessions._tokens[id], "demo.delete", {"path": "a.py"}))
+
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_an_approval_raised_with_no_window_waits_for_the_next(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.disconnect()
+    results = []
+    thread = _delete(rig, id, results)
+    wait_for(lambda: rig.sessions.questions(id) == ["demo.delete"])
+    asked = []
+    rig.sessions.connect(lambda *_: None, past=lambda sid, event: asked.append(event) if isinstance(event, ApprovalAsk) else None)
+    assert results == [] and [ask.command for ask in asked] == ["demo.delete"]
+    rig.sessions.decide(id, asked[0].id, True)
+    thread.join(5)
+    assert window["called"] == ["a.py"]
+
+
+def test_an_approval_answered_twice_counts_once(window):
+    asked = []
+    rig = window["make"](ask=lambda sid, command, arguments, answer: asked.append(answer))
+    id = rig.sessions.open("fake", "folder", False)
+    thread = _delete(rig, id, [])
+    wait_for(lambda: asked)
+    asked[0](False)
+    asked[0](True)
+    thread.join(5)
+    assert window["called"] == []
+    assert [event.text for _id, event in rig.events if isinstance(event, Answered)] == ["denied"]
+
+
+def test_a_session_that_ended_with_no_window_still_replays(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.disconnect()
+    rig.sessions.prompt(id, "hello")
+    wait_for(lambda: not rig.sessions.is_busy(id))
+    rig.sessions.stop(id)
+    past = []
+    rig.sessions.connect(lambda *_: None, past=lambda sid, event: past.append(event))
+    kinds = [type(event) for event in past if not isinstance(event, Notice)]
+    assert kinds[0] is Prompted and TurnEnded in kinds and SessionEnded in kinds
+
+
+def test_a_message_submitted_while_the_agent_works_goes_after_its_turn(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    assert rig.sessions.submit(id, Waiting("one"))
+    assert rig.sessions.submit(id, Waiting("two")) and rig.sessions.submit(id, Waiting("three"))
+    assert rig.sessions.take_back(id).text == "three"
+    rig.wait_event(id, TurnEnded, count=2)
+    assert [event.text for _id, event in rig.events if isinstance(event, Prompted)] == ["one", "two"]
+    assert rig.sessions.waiting(id) == ()
+
+
+def test_a_message_waiting_after_a_cancelled_turn_is_not_sent(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.submit(id, Waiting("edit"))
+    wait_for(lambda: rig.sessions.questions(id))
+    rig.sessions.submit(id, Waiting("then this"))
+    rig.sessions.cancel(id)
+    assert rig.wait_event(id, TurnEnded).stop_reason == "cancelled"
+    wait_for(lambda: not rig.sessions.is_busy(id))
+    assert [message.text for message in rig.sessions.waiting(id)] == ["then this"]
+
+
+def test_a_message_to_an_ended_session_is_refused_with_a_notice(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.stop(id)
+    assert not rig.sessions.submit(id, Waiting("hello"))
+    assert "not running" in rig.events[-1][1].text or "ended" in rig.events[-1][1].text

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from candide.agents import worktree
+from candide.agents.conversation import Waiting
 from candide.agents.events import MessageChunk, Prompted, SessionEnded, ToolCall
 from candide.agents.history import title_of
 from candide.agents.sessions import Sessions
@@ -83,9 +84,11 @@ class Workers:
         return self._line(id)
 
     def send(self, id: int, text: str) -> str:
-        """Give a worker that finished its turn more to do, or answer what it asked in its text."""
+        """Give a worker more to do, or answer what it asked in its text. One that still works gets it
+        when its turn ends."""
         self._worker(id)
-        self._sessions.prompt(id, text)
+        if not self._sessions.submit(id, Waiting(text)):
+            raise RuntimeError("the agent session is not running")
         return self._line(id)
 
     def wait(self, ids: list[int], seconds: float = 30.0) -> str:
@@ -159,7 +162,7 @@ class Workers:
             return f"ended: {self._ends[id]}" if id in self._ends else "ended"
         if questions := self._sessions.questions(id):
             return "waits for the user: " + "; ".join(questions)
-        return "working" if running.session.working else "finished its turn"
+        return "working" if running.busy else "finished its turn"
 
     def _busy(self, id: int) -> bool:
         return self._state(id).startswith(("working", "waits"))

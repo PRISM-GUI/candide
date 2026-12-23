@@ -5,11 +5,23 @@ import itertools
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from candide.agents import worktree
-from candide.agents.events import Notice, Prompted, SessionEnded
+from candide.agents.conversation import Conversation, Waiting
+from candide.agents.events import (
+    Answered,
+    ApprovalAsk,
+    Notice,
+    PromptImage,
+    Prompted,
+    SessionEnded,
+    TurnEnded,
+    WaitingChanged,
+    approval_key,
+    permission_key,
+)
 from candide.agents.history import History, Past
 from candide.agents.preamble import preamble
 from candide.agents.preferences import Preferences
@@ -44,6 +56,19 @@ class Running:
     conversation: str = ""  # the agent's id for it, once prompted
     root: Path | None = None  # the project's folder; the window's own, or another for a worker
     task: str = ""  # what a manager agent started it for
+    purpose: object = None  # what the window started it for: an issue, a failed run
+    busy: bool = False  # from a prompt until its turn's end is told
+    stopping: bool = False  # by the user, in this turn: some agents end it as if they were done
+    waiting: list[Waiting] = field(default_factory=list)
+    talk: Conversation = field(default_factory=Conversation)
+
+
+@dataclass
+class _Approval:
+    id: int
+    command: str
+    decided: bool = False  # the first answer counts
+    future: concurrent.futures.Future = field(default_factory=concurrent.futures.Future)
 
 
 class _Stopped(Exception):
@@ -54,20 +79,17 @@ class Sessions:
     def __init__(
         self,
         core: Core,
-        on_event: Callable[[int, object], None],
-        ask: Callable[[int, str, dict, Callable[[bool], None]], None],
+        on_event: Callable[[int, object], None] | None = None,
         *,
         agents: list[AgentSpec] | None = None,
         installer: Callable[[AgentSpec], None] = install_agent,
         read_file: Callable[[Path], str | None] | None = None,
         history: History | None = None,
     ):
-        """`on_event(session_id, event)` may be called from any thread.
-        `ask(session_id, command, arguments, answer)` returns at once; `answer(bool)`
-        may be called later from any thread."""
+        """`on_event(session_id, event)` may be called from any thread, and must not wait."""
         self._core = core
         self._on_event = on_event
-        self._ask = ask
+        self._telling = threading.RLock()  # an event is kept and told as one step; taken before _lock
         self._agents = agents if agents is not None else load_agents()
         self._installer = installer
         self._install_lock = threading.Lock()
@@ -77,9 +99,8 @@ class Sessions:
         self._ids = itertools.count(1)
         self._running: dict[int, Running] = {}
         self._tokens: dict[int, str] = {}
-        self._approvals: dict[
-            int, list[tuple[str, concurrent.futures.Future]]
-        ] = {}
+        self._approvals: dict[int, list[_Approval]] = {}
+        self._approval_ids = itertools.count(1)
         self._cleanup: dict[int, threading.Thread] = {}
         self._observers: list[Callable[[int, object], None]] = []
         self._closed = False
@@ -88,15 +109,25 @@ class Sessions:
     def connect(
         self,
         on_event: Callable[[int, object], None],
-        ask: Callable[[int, str, dict, Callable[[bool], None]], None],
         read_file: Callable[[Path], str | None] | None = None,
+        past: Callable[[int, object], None] | None = None,
     ) -> None:
-        """`read_file(path)` gives the unsaved text of a file or None; folder sessions use
-        it for the agent's file reads, from the agent's thread."""
-        with self._lock:
+        """A window listens. `past` is first told all that each session said before, then `on_event`
+        what comes: nothing is lost or told twice. `read_file(path)` gives the unsaved text of a file
+        or None; folder sessions use it for the agent's file reads, from the agent's thread."""
+        with self._telling:
+            if past is not None:
+                for running in self.running():
+                    for event in running.talk.events():
+                        past(running.id, event)
             self._on_event = on_event
-            self._ask = ask
             self._read_file = read_file
+
+    def disconnect(self) -> None:
+        """The window goes; the agents go on, and what they ask waits for the next one."""
+        with self._telling:
+            self._on_event = None
+            self._read_file = None
 
     def observe(self, callback: Callable[[int, object], None]) -> None:
         """`callback(session_id, event)` too, from any thread, whoever `connect` gave the events to."""
@@ -113,17 +144,96 @@ class Sessions:
         others = dict.fromkeys(folder.resolve() for folder in RecentFolders().folders())
         return [own, *(path for path in others if path != own and trust.trusts(path) and inside_repository(path))]
 
-    def prompt(self, id: int, text: str) -> None:
-        """A prompt the user did not type: the window learns of it as an event."""
-        session = self.get(id).session
-        if session is None:
+    def prompt(
+        self, id: int, text: str, files: list[tuple[Path, str]] = [], images: list[PromptImage] = []
+    ) -> None:
+        """Gives the agent something to do now; RuntimeError when it works or has ended."""
+        running = self.get(id)
+        if running.session is None:
             raise RuntimeError("the agent session is not running")
-        session.prompt(text, accepted=lambda: self._emit(id, Prompted(text)))
+        with self._lock:
+            if running.busy:
+                raise RuntimeError("a turn is already running")
+            running.busy, running.stopping = True, False
+        try:
+            running.session.prompt(text, files, images, accepted=lambda: self._emit(id, Prompted(text)))
+        except RuntimeError:
+            running.busy = False
+            raise
+
+    def submit(self, id: int, message: Waiting) -> bool:
+        """The message goes now, or after the turn when the agent works. False, with a notice in the
+        chat, when it has ended."""
+        with self._lock:
+            running = self._running[id]
+            waits = running.busy
+            if waits:
+                running.waiting.append(message)
+        if waits:
+            self._emit(id, WaitingChanged())
+            return True
+        return self._send(id, message)
+
+    def _send(self, id: int, message: Waiting) -> bool:
+        try:
+            self.prompt(id, message.text, message.files, message.images)
+        except RuntimeError as error:
+            self.note(id, str(error))
+            return False
+        return True
+
+    def waiting(self, id: int) -> tuple[Waiting, ...]:
+        with self._lock:
+            running = self._running.get(id)
+            return tuple(running.waiting) if running is not None else ()
+
+    def take_back(self, id: int) -> Waiting | None:
+        """The last message that waits, which then does not go."""
+        with self._lock:
+            waiting = self._running[id].waiting
+            message = waiting.pop() if waiting else None
+        if message is not None:
+            self._emit(id, WaitingChanged())
+        return message
+
+    def cancel(self, id: int) -> None:
+        """Ends the agent's turn; what waits is not sent."""
+        running = self.get(id)
+        if running.session is not None:
+            running.stopping = True
+            running.session.cancel()
+
+    def is_busy(self, id: int) -> bool:
+        return self.get(id).busy
+
+    def note(self, id: int, text: str) -> None:
+        """A line of Candide's own in the chat."""
+        self._emit(id, Notice(text))
+
+    def answer(self, id: int, ask_id: int, option_id: str, text: str) -> None:
+        """The user's answer to a PermissionAsk; `text` says it in the chat."""
+        session = self.get(id).session
+        if session is not None:
+            session.answer(ask_id, option_id)
+        self._emit(id, Answered(permission_key(ask_id), text))
+
+    def decide(self, id: int, ask_id: int, allowed: bool) -> None:
+        """The user's answer to an ApprovalAsk; the first one counts."""
+        with self._lock:
+            waiting = next((each for each in self._approvals.get(id, []) if each.id == ask_id), None)
+            if waiting is None or waiting.decided or waiting.future.done():
+                return
+            waiting.decided = True
+            # Told first: the command starts as soon as the future holds the answer.
+        self._emit(id, Answered(approval_key(ask_id), "allowed" if allowed else "denied"))
+        with self._lock:
+            if not waiting.future.done():
+                waiting.future.set_result(bool(allowed))
 
     def questions(self, id: int) -> list[str]:
         """What the session waits for the user to answer."""
         with self._lock:
-            commands = [name for name, _future in self._approvals.get(id, [])]
+            commands = [waiting.command for waiting in self._approvals.get(id, [])]
             running = self._running.get(id)
         asked = running.session.questions if running is not None and running.session is not None else []
         return [*commands, *asked]
@@ -309,8 +419,6 @@ class Sessions:
         self, session_id, spec, cwd, auto, url, token, session_core, place, past
     ) -> AgentSession:
         commands = session_core.commands.list()
-        with self._lock:
-            reader = self._read_file if place == "folder" else None
         return AgentSession(
             spec,
             cwd,
@@ -319,12 +427,16 @@ class Sessions:
             mcp=(url, token),
             preamble=preamble(commands, place),
             bare_preamble=preamble(commands, place, tools=False),
-            read_file=reader or (lambda path: None),
+            read_file=self._read_unsaved if place == "folder" else (lambda path: None),
             conversation=past.conversation if past is not None else None,
             on_prompt=lambda conversation, text: self._prompted(session_id, conversation, text),
             preferred=self._preferences.of(spec.name),
             on_picked=functools.partial(self._preferences.picked, spec.name),
         )
+
+    def _read_unsaved(self, path: Path) -> str | None:
+        read = self._read_file  # of the window there is now, if any
+        return read(path) if read is not None else None
 
     def _prompted(self, session_id: int, conversation: str, text: str) -> None:
         with self._lock:
@@ -370,15 +482,12 @@ class Sessions:
         running.session.auto = on
         if not on:
             return
-        notices = []
         with self._lock:
-            waiting = self._approvals.pop(id, [])
-            for command, future in waiting:
-                if not future.done():
-                    future.set_result("auto")
-                    notices.append(command)
-        for command in notices:
-            self._emit(id, Notice(f"auto-approved {command}"))
+            answered = [waiting for waiting in self._approvals.pop(id, []) if not waiting.future.done()]
+            for waiting in answered:
+                waiting.future.set_result("auto")
+        for waiting in answered:
+            self._emit(id, Answered(approval_key(waiting.id), "auto-approved"))
 
     def stop(self, id: int) -> None:
         with self._lock:
@@ -485,7 +594,26 @@ class Sessions:
     def _handle_event(self, session_id: int, event: object) -> None:
         if isinstance(event, SessionEnded):
             self._ended_by_agent(session_id)
-        self._emit(session_id, event)
+        if not isinstance(event, (TurnEnded, SessionEnded)):
+            self._emit(session_id, event)
+            return
+        with self._lock:
+            running = self._running.get(session_id)
+        if isinstance(event, TurnEnded) and running is not None and running.stopping:
+            event = TurnEnded("cancelled")
+        self._tell(session_id, event)
+        following = self._turn_over(running, event) if running is not None else None
+        self._notify(session_id, event)
+        if following is not None and not self._send(session_id, following):
+            with self._lock:
+                running.waiting.insert(0, following)
+
+    def _turn_over(self, running: Running, event: object) -> Waiting | None:
+        """The message to send next; none when the user stopped the agent or it failed: they decide then."""
+        with self._lock:
+            running.busy = False
+            went_well = isinstance(event, TurnEnded) and event.went_well
+            return running.waiting.pop(0) if went_well and running.waiting else None
 
     def _ended_by_agent(self, session_id: int) -> None:
         with self._lock:
@@ -514,19 +642,28 @@ class Sessions:
             running.core.close()
 
     def _emit(self, session_id: int, event: object) -> None:
-        # Read under the lock: connect() may replace the listener from another thread.
+        self._tell(session_id, event)
+        self._notify(session_id, event)
+
+    def _tell(self, session_id: int, event: object) -> None:
+        """Keeps the event for the next window and tells the one there is."""
+        with self._telling:
+            running = self._running.get(session_id)
+            if running is not None and not isinstance(event, WaitingChanged):
+                running.talk.add(event)
+            if self._on_event is not None:
+                _call(self._on_event, session_id, event)
+
+    def _notify(self, session_id: int, event: object) -> None:
         with self._lock:
-            callbacks = [self._on_event, *self._observers]
-        for callback in callbacks:
-            try:
-                callback(session_id, event)
-            except Exception:
-                _LOGGER.exception("agent session event listener failed")
+            observers = list(self._observers)
+        for observer in observers:
+            _call(observer, session_id, event)
 
     def _approve(self, session_id: int, info, arguments: dict) -> bool | str:
         notice_auto = False
         refusal = None
-        future = None
+        waiting = None
         with self._lock:
             running = self._running.get(session_id)
             if running is None or running.ended or running.session is None:
@@ -534,27 +671,17 @@ class Sessions:
             elif running.session.auto:
                 notice_auto = True
             else:
-                future = concurrent.futures.Future()
-                self._approvals.setdefault(session_id, []).append((info.name, future))
-        if future is None:
+                waiting = _Approval(next(self._approval_ids), info.name)
+                self._approvals.setdefault(session_id, []).append(waiting)
+        if waiting is None:
             if notice_auto:
                 self._emit(session_id, Notice(f"auto-approved {info.name}"))
                 return True
             return refusal
 
-        def answer(allowed: bool) -> None:
-            with self._lock:
-                if not future.done():
-                    future.set_result(bool(allowed))
-
-        try:
-            with self._lock:
-                ask = self._ask
-            ask(session_id, info.name, arguments, answer)
-        except Exception:
-            answer(False)
-        result = future.result()
-        self._forget_approval(session_id, future)
+        self._emit(session_id, ApprovalAsk(waiting.id, info.name, arguments))
+        result = waiting.future.result()
+        self._forget_approval(session_id, waiting)
         if result is True:
             self._emit(session_id, Notice(f"allowed {info.name}"))
             return True
@@ -565,20 +692,25 @@ class Sessions:
             return True
         return str(result)
 
-    def _forget_approval(
-        self, session_id: int, future: concurrent.futures.Future
-    ) -> None:
+    def _forget_approval(self, session_id: int, answered: _Approval) -> None:
         with self._lock:
             group = self._approvals.get(session_id)
             if group:
                 self._approvals[session_id] = [
-                    entry for entry in group if entry[1] is not future
+                    entry for entry in group if entry is not answered
                 ]
                 if not self._approvals[session_id]:
                     self._approvals.pop(session_id, None)
 
     def _resolve_approvals(self, approvals, value: str) -> None:
         with self._lock:
-            for _, future in approvals:
-                if not future.done():
-                    future.set_result(value)
+            for waiting in approvals:
+                if not waiting.future.done():
+                    waiting.future.set_result(value)
+
+
+def _call(callback: Callable[[int, object], None], session_id: int, event: object) -> None:
+    try:
+        callback(session_id, event)
+    except Exception:
+        _LOGGER.exception("agent session event listener failed")

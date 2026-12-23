@@ -253,3 +253,102 @@ def _wait(done, seconds):
     while not done():
         assert time.monotonic() < end, "timed out"
         time.sleep(0.02)
+
+
+def _agent(app, window):
+    window._agents._opened(window.core.agents.open("fake", "folder", False))
+    app.wait_until(lambda: window._agents._current is not None, 10)
+    return window._agents._current
+
+
+def _say(app, window, text):
+    _on_logic_thread(window, app, lambda: window._agents.submit(text))
+
+
+def test_what_was_said_is_in_the_next_window_and_looks_the_same(core):
+    first, chats = build_window(core), []
+
+    def talk(app):
+        _agent(app, first)
+        _say(app, first, "hello there")
+        app.wait_until(lambda: "echo:" in first.ag_transcript.text and not first.ag_busy.value, 20)
+        _say(app, first, "edit")
+        app.wait_until(lambda: first.ag_ask_has.value, 20)
+        _on_logic_thread(first, app, lambda: first._agents._answer_pending(0))
+        app.wait_until(lambda: not first.ag_busy.value, 20)
+        chats.append(first._agents._current_view().transcript.markdown())
+
+    _shown(first, talk)
+    second = build_window(core)
+
+    def look(app):
+        app.wait_until(lambda: "hello there" in second.ag_transcript.text, 10)
+        _on_logic_thread(second, app, lambda: None)
+        assert not second.ag_ask_has.value and not second.ag_busy.value
+        assert second._agents._current_view().transcript.markdown() == chats[0]
+
+    _shown(second, look)
+    assert "**you:** hello there" in chats[0]
+
+
+def test_a_question_waits_from_one_window_to_the_next(core):
+    first = build_window(core)
+
+    def ask(app):
+        _agent(app, first)
+        _say(app, first, "edit")
+        app.wait_until(lambda: first.ag_ask_has.value, 20)
+        _say(app, first, "after that")
+        assert first.ag_next.value == "Next: after that"
+
+    _shown(first, ask)
+    second = build_window(core)
+
+    def answer(app):
+        app.wait_until(lambda: second.ag_ask_has.value, 10)
+        assert second.ag_next.value == "Next: after that"
+        _on_logic_thread(second, app, lambda: second._agents._answer_pending(0))
+        app.wait_until(lambda: "echo: after that" in second.ag_transcript.text, 20)
+
+    _shown(second, answer)
+
+
+def test_an_answered_question_is_not_asked_again_while_the_turn_goes_on(core):
+    first = build_window(core)
+
+    def answer(app):
+        id = _agent(app, first)
+        core.agents.get(id).session.prompt("edit")
+        app.wait_until(lambda: first.ag_ask_has.value, 20)
+        view = first._agents._views[id]
+        ask = next(iter(view.asks.values()))
+        # Told, but the agent has not gone on yet: as when the window closes right after the click.
+        core.agents.get(id).session.answer = lambda *_: None
+        _on_logic_thread(first, app, lambda: first._agents._answer_pending(0))
+        assert ask.id
+
+    _shown(first, answer)
+    second = build_window(core)
+
+    def look(app):
+        app.wait_until(lambda: "chose" in second.ag_transcript.text, 10)
+        assert not second.ag_ask_has.value
+
+    _shown(second, look)
+
+
+def test_a_message_waiting_when_the_window_leaves_is_sent_when_the_turn_ends(core):
+    first, ids = build_window(core), []
+
+    def ask(app):
+        ids.append(_agent(app, first))
+        _say(app, first, "edit")
+        app.wait_until(lambda: first.ag_ask_has.value, 20)
+        _say(app, first, "after that")
+
+    _shown(first, ask)
+    agents, id = core.agents, ids[0]
+    permission = next(iter(agents.get(id).session._pending))
+    agents.answer(id, permission, "allow", "chose Allow")
+    _wait(lambda: not agents.waiting(id) and not agents.is_busy(id), 20)
+    assert any("after that" in getattr(event, "text", "") for event in agents.get(id).talk.events())

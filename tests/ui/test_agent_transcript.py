@@ -1,10 +1,13 @@
 import pytest
 
 from candide.agents.events import (
+    Answered,
+    ApprovalAsk,
     Diff,
     MessageChunk,
     Notice,
     PermissionAsk,
+    Prompted,
     SessionEnded,
     ThoughtChunk,
     ToolCall,
@@ -27,9 +30,9 @@ def test_chunks_join_into_one_agent_paragraph():
 def test_user_prompts_and_replies_appear_in_order():
     transcript = Transcript()
 
-    transcript.add_user("first question")
+    transcript.add(Prompted("first question"))
     transcript.add(MessageChunk("first reply"))
-    transcript.add_user("second question")
+    transcript.add(Prompted("second question"))
     transcript.add(MessageChunk("second reply"))
 
     markdown = transcript.markdown()
@@ -165,7 +168,8 @@ def test_a_thought_is_one_line_until_it_is_opened():
 def test_add_approval_and_resolve_by_key():
     transcript = Transcript()
 
-    card = transcript.add_approval("approval-1", "demo.delete", {"path": "a.py"})
+    transcript.add(ApprovalAsk(1, "demo.delete", {"path": "a.py"}))
+    (card,) = transcript.cards()
 
     assert card == Card(
         "approval-1", card.line, ("Allow", "Deny")
@@ -173,7 +177,7 @@ def test_add_approval_and_resolve_by_key():
     assert "demo.delete" in card.line and "a.py" in card.line
     assert transcript.cards() == [card]
 
-    transcript.resolve("approval-1", "Allowed")
+    transcript.add(Answered("approval-1", "Allowed"))
 
     cards = transcript.cards()
     assert len(cards) == 1

@@ -17,9 +17,39 @@ class UserMessage:
 
 @dataclass(frozen=True)
 class Prompted:
-    """A prompt sent by Candide itself, for a manager agent: the agent works on it from now on."""
+    """A prompt the agent got, from the user or from a manager agent: it works on it from now on."""
 
     text: str
+
+
+@dataclass(frozen=True)
+class ApprovalAsk:
+    """The agent wants to run a command that changes something: the user allows it or not."""
+
+    id: int
+    command: str
+    arguments: dict
+
+
+@dataclass(frozen=True)
+class Answered:
+    """A question the user answered. `key`: permission_key or approval_key of its id."""
+
+    key: str
+    text: str  # "chose Allow once", "allowed", "denied"
+
+
+@dataclass(frozen=True)
+class WaitingChanged:
+    """The messages that wait for the end of the turn are not the same any more."""
+
+
+def permission_key(id: int) -> str:
+    return f"permission-{id}"
+
+
+def approval_key(id: int) -> str:
+    return f"approval-{id}"
 
 
 @dataclass(frozen=True)
@@ -54,6 +84,11 @@ class PermissionAsk:
 @dataclass(frozen=True)
 class TurnEnded:
     stop_reason: str
+
+    @property
+    def went_well(self) -> bool:
+        """Neither stopped by the user nor failed."""
+        return self.stop_reason not in ("cancelled", "error")
 
 
 @dataclass(frozen=True)

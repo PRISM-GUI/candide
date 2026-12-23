@@ -2,6 +2,8 @@ import string
 from dataclasses import dataclass
 
 from candide.agents.events import (
+    Answered,
+    ApprovalAsk,
     MessageChunk,
     Notice,
     PermissionAsk,
@@ -12,6 +14,8 @@ from candide.agents.events import (
     ToolCall,
     TurnEnded,
     UserMessage,
+    approval_key,
+    permission_key,
 )
 
 
@@ -29,6 +33,10 @@ _MARKUP = str.maketrans({c: "\\" + c for c in string.punctuation})
 class Thought:
     key: int  # the how manieth of the chat
     text: str
+
+
+def approval_line(ask: ApprovalAsk) -> str:
+    return f"{ask.command} {ask.arguments}" if ask.arguments else ask.command
 
 
 THINKING_LINK = "thinking:"
@@ -101,7 +109,10 @@ class Transcript:
             self._thought.append(event.text)
             return
         if isinstance(event, (UserMessage, Prompted)):
-            self.add_user(event.text)
+            self._add_user(event.text)
+            return
+        if isinstance(event, Answered):
+            self.resolve(event.key, event.text)
             return
         self._flush_agent()
         self._flush_thought()
@@ -113,6 +124,8 @@ class Transcript:
             self._show_plan(event)
         elif isinstance(event, PermissionAsk):
             self._put(self._permission_card(event))
+        elif isinstance(event, ApprovalAsk):
+            self._put(Card(approval_key(event.id), approval_line(event), ("Allow", "Deny")))
         elif isinstance(event, TurnEnded):
             if event.stop_reason in ("error", "cancelled"):
                 self._entries.append(f"*turn ended: {event.stop_reason}*")
@@ -121,18 +134,12 @@ class Transcript:
         elif isinstance(event, SessionEnded):
             self._put(Card("session-ended", event.message, ()))
 
-    def add_user(self, text: str) -> None:
+    def _add_user(self, text: str) -> None:
         self._flush_agent()
         self._flush_thought()
         lines = text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
         self._entries.append(f"**you:** {lines}")
         self._plan = None
-
-    def add_approval(self, key: str, command: str, arguments: dict) -> Card:
-        line = f"{command} {arguments}" if arguments else command
-        card = Card(key, line, ("Allow", "Deny"))
-        self._put(card)
-        return card
 
     def resolve(self, key: str, text: str) -> None:
         index = self._index.get(key)
@@ -194,7 +201,7 @@ class Transcript:
             self._entries[index] = card
 
     def _permission_card(self, event: PermissionAsk) -> Card:
-        key = f"permission-{event.id}"
+        key = permission_key(event.id)
         if event.auto:
             chosen = event.chosen
             name = next(

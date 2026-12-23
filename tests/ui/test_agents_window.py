@@ -2,7 +2,7 @@
 
 import logging
 
-from candide.agents.events import PermissionAsk, SessionEnded, TurnEnded
+from candide.agents.events import ApprovalAsk, PermissionAsk, SessionEnded, TurnEnded
 from candide.ui.agents_window import SessionView
 
 
@@ -21,7 +21,7 @@ def _lines(view):
 def test_a_turn_ending_drops_pending_permission_asks_and_marks_their_cards():
     view = _view()
     view.apply(_ask())
-    view.add_approval("demo.delete", {}, lambda allowed: None)
+    view.apply(ApprovalAsk(1, "demo.delete", {}))
     view.apply(TurnEnded("cancelled"))
 
     assert [item.kind for item in view.pending] == ["approval"]
@@ -31,7 +31,7 @@ def test_a_turn_ending_drops_pending_permission_asks_and_marks_their_cards():
 def test_a_session_ending_drops_everything_pending_and_marks_the_cards():
     view = _view()
     view.apply(_ask())
-    view.add_approval("demo.delete", {}, lambda allowed: None)
+    view.apply(ApprovalAsk(1, "demo.delete", {}))
     view.apply(SessionEnded("bye"))
 
     assert view.pending == []

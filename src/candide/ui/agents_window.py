@@ -7,33 +7,35 @@ from __future__ import annotations
 
 import concurrent.futures
 import difflib
-import functools
 import logging
 import pathlib
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 import prism
 
 from candide.agents import worktree
+from candide.agents.conversation import Waiting
 from candide.agents.history import Past
 from candide.agents.issue_prompt import Task
 from candide.agents.events import (
+    Answered,
+    ApprovalAsk,
     Command,
     Commands,
     Diff,
-    Notice,
     Option,
     OptionsChanged,
     PermissionAsk,
-    PromptImage,
     Prompted,
     Quota,
     SessionEnded,
     ToolCall,
     TurnEnded,
     Usage,
+    approval_key,
+    permission_key,
 )
 from candide.core.agents import load_agents
 from candide.plugins.git import inside_repository
@@ -42,7 +44,7 @@ from candide.ui import panel_icons
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_images import PastedImages
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
-from candide.ui.agent_transcript import THINKING_LINK, Transcript
+from candide.ui.agent_transcript import THINKING_LINK, Transcript, approval_line
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
 from candide.ui.start_window import shown
@@ -63,7 +65,6 @@ _SETTLE_SECONDS = 0.4  # after an answer: a click meant for the old item must no
 _PLACES = ["folder", "worktree"]
 _LEFTOVER_ACTIONS = ("merge", "discard", "review")
 _LEFTOVER_GLYPHS = ("M", "D", "R")
-_AUTO_APPROVED = "auto-approved "
 _UNCOMMITTED = "uncommitted changes in:"  # Merge's refusal, worktree.merge
 _KEEP_ALL_HINT = "; commit them first, or use Keep all to bring the agent's changes in beside them"
 
@@ -149,20 +150,9 @@ class Pending:
     text: str
     names: tuple[str, ...]
     kind: str  # "permission" or "approval"
-    command: str = ""
 
 
-@dataclass(frozen=True)
-class Waiting:
-    """A message written while the agent worked: it goes when the turn ends."""
-
-    text: str
-    files: list[tuple[pathlib.Path, str]]
-    images: list[PromptImage]
-    pasted: list[PromptImage]  # every picture of the prompt, for its tags to hold when it is taken back
-
-
-def waiting_text(waiting: list[Waiting]) -> str:
+def waiting_text(waiting: Sequence[Waiting]) -> str:
     more = f"  (+{len(waiting) - 1})" if len(waiting) > 1 else ""
     return f"Next: {waiting[0].text.partition(chr(10))[0]}{more}" if waiting else ""
 
@@ -175,18 +165,14 @@ class SessionView:
     branch: str
     transcript: Transcript = field(default_factory=Transcript)
     busy: bool = False
-    waiting: list[Waiting] = field(default_factory=list)
-    stopped: bool = False  # by the user, in this turn: some agents end it as if they were done
     changed: set[str] = field(default_factory=set)
     asks: dict[str, PermissionAsk] = field(default_factory=dict)
-    approvals: dict[str, Callable[[bool], None]] = field(default_factory=dict)
+    approvals: dict[str, ApprovalAsk] = field(default_factory=dict)
     diffs: dict[str, tuple[Diff, ...]] = field(default_factory=dict)
     pending: list[Pending] = field(default_factory=list)
-    approval_count: int = 0
     options: tuple[Option, ...] = ()
     commands: tuple[Command, ...] = ()
     usage: Usage | None = None
-    task: Task | None = None  # what it was started for
     doing: str = ""  # a worker's task, in a few words
     project: str = ""  # the name of the other project it works in; "" for this one
 
@@ -214,8 +200,12 @@ class SessionView:
             self.diffs[event.id] = event.diffs
         elif isinstance(event, PermissionAsk):
             self._permission(event)
-        elif isinstance(event, Notice) and event.text.startswith(_AUTO_APPROVED):
-            self._drop_approval(event.text.removeprefix(_AUTO_APPROVED))
+        elif isinstance(event, ApprovalAsk):
+            key = approval_key(event.id)
+            self.approvals[key] = event
+            self.pending.append(Pending(key, f"Run {approval_line(event)}", ("Allow", "Deny"), "approval"))
+        elif isinstance(event, Answered):
+            self.answered(event.key)
         elif isinstance(event, TurnEnded):
             self.busy = False
             self._abandon("permission", "cancelled")
@@ -231,7 +221,7 @@ class SessionView:
             self.answered(item.key)
 
     def _permission(self, event: PermissionAsk) -> None:
-        key = f"permission-{event.id}"
+        key = permission_key(event.id)
         self.asks[key] = event
         self.answered(key)
         if not event.auto:
@@ -240,22 +230,8 @@ class SessionView:
                 _LOGGER.warning("%d options offered, only %d shown", len(names), _ASK_BUTTONS)
             self.pending.append(Pending(key, event.title, names, "permission"))
 
-    def _drop_approval(self, command: str) -> None:
-        for item in self.pending:
-            if item.command == command:
-                self.pending.remove(item)
-                return
-
     def answered(self, key: str) -> None:
         self.pending = [item for item in self.pending if item.key != key]
-
-    def add_approval(self, command: str, arguments: dict, answer) -> str:
-        self.approval_count += 1
-        key = f"approval-{self.approval_count}"
-        self.approvals[key] = answer
-        card = self.transcript.add_approval(key, command, arguments)
-        self.pending.append(Pending(key, f"Run {card.line}", ("Allow", "Deny"), "approval", command))
-        return key
 
 
 class AgentsSide:
@@ -297,9 +273,21 @@ class AgentsSide:
         if self.sessions is None:
             return
         window.core.panels.add("agents", "Agents", self.build_panel, area="right", icon=panel_icons.AGENTS)
-        self.sessions.connect(self._event_from_thread, self._ask_from_thread, self.read_unsaved)
+        self._show_running()
         self._fill_new_popup()
         self._wire()
+
+    def _show_running(self) -> None:
+        """The sessions of the project, with all they said while another window was here, or none."""
+        self.w._post(lambda: [self._view(running.id) for running in self.sessions.running()])
+        self.sessions.connect(self._event_from_thread, self.read_unsaved, past=self._past_from_thread)
+        self.w._post(self._caught_up)
+
+    def _caught_up(self) -> None:
+        if self._current is None and self._views:
+            self._select(next(iter(self._views)))
+        if any(view.pending for view in self._views.values()):
+            self.w._reveal_panel("agents")
 
     def _wire(self) -> None:
         w = self.w
@@ -423,8 +411,8 @@ class AgentsSide:
     def _event_from_thread(self, session_id: int, event: object) -> None:
         self.w._post(lambda: self._event(session_id, event))
 
-    def _ask_from_thread(self, session_id: int, command: str, arguments: dict, answer) -> None:
-        self.w._post(lambda: self._approval(session_id, command, arguments, answer))
+    def _past_from_thread(self, session_id: int, event: object) -> None:
+        self.w._post(lambda: self._told(session_id, event))
 
     def _view(self, session_id: int) -> SessionView | None:
         view = self._views.get(session_id)
@@ -443,20 +431,29 @@ class AgentsSide:
             self._show_choices()
         return view
 
-    def _event(self, session_id: int, event: object) -> None:
+    def _told(self, session_id: int, event: object) -> SessionView | None:
         view = self._view(session_id)
         if view is None:
-            return
+            return None
         view.apply(event)
         if isinstance(event, Quota):
             self._quotas[view.title] = event
+        self._select_if_none(session_id)
+        self._render_soon(session_id)
+        return view
+
+    def _event(self, session_id: int, event: object) -> None:
+        view = self._told(session_id, event)
+        if view is None:
+            return
         if isinstance(event, (TurnEnded, SessionEnded)):
             self.w._review.turn_ended(session_id)
-            self._turn_over(view, event)
-        self._select_if_none(session_id)
-        if isinstance(event, PermissionAsk) and not event.auto:
+            if session_id == self._current and not (isinstance(event, TurnEnded) and event.went_well):
+                self._take_back()
+        elif isinstance(event, ApprovalAsk) or (isinstance(event, PermissionAsk) and not event.auto):
             self.w._reveal_panel("agents")
-        self._render_soon(session_id)
+        elif isinstance(event, Answered) and view.pending:
+            self._settled_at = time.monotonic() + _SETTLE_SECONDS  # the next question takes the buttons' place
 
     def _render_soon(self, session_id: int) -> None:
         """After the events already waiting: drawing the whole chat for each of a replay's
@@ -475,16 +472,6 @@ class AgentsSide:
         """True from a prompt until the agent's turn ends."""
         view = self._views.get(session_id)
         return view is not None and view.busy
-
-    def _approval(self, session_id: int, command: str, arguments: dict, answer) -> None:
-        view = self._view(session_id)
-        if view is None:
-            answer(False)
-            return
-        view.add_approval(command, arguments, answer)
-        self._select_if_none(session_id)
-        self.w._reveal_panel("agents")
-        self._rendered_if_current(session_id)
 
     def _select_if_none(self, session_id: int) -> None:
         if self._current is None:
@@ -544,7 +531,7 @@ class AgentsSide:
         self._show_pending(view.pending[0] if view and view.pending else None)
         busy = view is not None and view.busy
         w.ag_busy.value = busy
-        w.ag_next.value = waiting_text(view.waiting) if view else ""
+        w.ag_next.value = waiting_text(self.sessions.waiting(view.id)) if view else ""
         w.ag_next_show.value = bool(w.ag_next.value)
         self._show_auto(view)
         self._show_options(view.options if view else ())
@@ -620,7 +607,7 @@ class AgentsSide:
         if key in view.asks:
             self._choose_option(view, key, index)
         else:
-            self._decide(view, key, index == 0)
+            self.sessions.decide(view.id, view.approvals[key].id, index == 0)
 
     def _show_auto(self, view: SessionView | None) -> None:
         running = self.sessions.get(view.id) if view is not None else None
@@ -648,22 +635,7 @@ class AgentsSide:
     def _choose_option(self, view: SessionView, key: str, index: int) -> None:
         ask = view.asks[key]
         option_id, name, _kind = ask.options[index]
-        running = self.sessions.get(view.id)
-        if running.session is not None:
-            running.session.answer(ask.id, option_id)
-        view.transcript.resolve(key, f"chose {name}")
-        self._answered(view, key)
-
-    def _decide(self, view: SessionView, key: str, allowed: bool) -> None:
-        view.approvals[key](allowed)
-        view.transcript.resolve(key, "allowed" if allowed else "denied")
-        self._answered(view, key)
-
-    def _answered(self, view: SessionView, key: str) -> None:
-        view.answered(key)
-        if view.pending:
-            self._settled_at = time.monotonic() + _SETTLE_SECONDS
-        self._rendered_if_current(view.id)
+        self.sessions.answer(view.id, ask.id, option_id, f"chose {name}")
 
     def _open_diff(self, call_id: str, diffs: tuple[Diff, ...]) -> None:
         if not diffs:
@@ -722,21 +694,23 @@ class AgentsSide:
             w.status.value = "Choose an agent first"
             return
         self._submit(
-            self.sessions.open,
+            self._open_for,
+            self._task,
             agent,
             w.ag_place.value,
             w.ag_new_auto.value,
             project=self._projects.get(w.ag_project.value) if self._task is None else None,
-            then=functools.partial(self._started, self._task),
+            then=self._opened,
             worker=self._opener,
         )
 
-    def _started(self, task: Task | None, session_id: int) -> None:
-        self._opened(session_id)
-        view = self._views.get(session_id)
-        if task is not None and view is not None:
-            view.task = task
-            self._prompt(view, task.prompt, [])
+    def _open_for(self, task: Task | None, *args, **more) -> int:
+        """On a worker: the agent has its task even if the window closes meanwhile."""
+        session_id = self.sessions.open(*args, **more)
+        if task is not None:
+            self.sessions.get(session_id).purpose = task
+            self.sessions.submit(session_id, Waiting(task.prompt))
+        return session_id
 
     def _resumed(self, session_id: int) -> None:
         self._opened(session_id)
@@ -755,64 +729,31 @@ class AgentsSide:
         text = text.strip()
         if view is None or not text:
             return
-        files, images = self._files_for(text), self._images.named(text)
-        if view.busy:
-            view.waiting.append(Waiting(text, files, images, self._images.take()))
-            self._rendered_if_current(view.id)
-        elif self._prompt(view, text, files, images):
-            self._images.take()
+        message = Waiting(text, self._files_for(text), self._images.named(text), self._images.take())
+        if self.sessions.submit(view.id, message):
+            self.w.ag_prompt.value = ""
         else:
-            return
-        self.w.ag_prompt.value = ""
-
-    def _turn_over(self, view: SessionView, event: object) -> None:
-        """The next message goes, unless the user stopped the agent or it failed: they decide then."""
-        if not view.waiting:
-            return
-        if isinstance(event, TurnEnded) and not view.stopped and event.stop_reason not in ("cancelled", "error"):
-            message = view.waiting.pop(0)
-            if not self._prompt(view, message.text, message.files, message.images):
-                view.waiting.insert(0, message)
-        elif view.id == self._current:
-            self._take_back()
+            self._images.restore(message.pasted)
+        self._rendered_if_current(view.id)
 
     def _take_back(self) -> None:
         """The last message waiting returns to the prompt."""
         view = self._current_view()
-        if view is None or not view.waiting:
+        if view is None or not self.sessions.waiting(view.id):
             return
         if self.w.ag_prompt.value.strip():
             self.w.status.value = "Send or clear what the prompt holds first"
             return
-        message = view.waiting.pop()
-        self._images.restore(message.pasted)
-        self.w.ag_prompt.value = message.text
+        message = self.sessions.take_back(view.id)
+        if message is not None:
+            self._images.restore(message.pasted)
+            self.w.ag_prompt.value = message.text
         self._rendered_if_current(view.id)
 
     def _image_refusal(self) -> str:
         view = self._current_view()
         session = self.sessions.get(view.id).session if view is not None else None
         return "This agent takes no pictures" if session is not None and session.takes_images is False else ""
-
-    def _prompt(
-        self,
-        view: SessionView,
-        text: str,
-        files: list[tuple[pathlib.Path, str]],
-        images: list[PromptImage] = [],
-    ) -> bool:
-        session = self.sessions.get(view.id).session
-        try:
-            if session is None:
-                raise RuntimeError("the agent session is not running")
-            session.prompt(text, files, images)
-        except RuntimeError as error:
-            view.transcript.add(Notice(str(error)))
-        else:
-            view.transcript.add_user(text)
-            view.busy, view.stopped = True, False
-        self._rendered_if_current(view.id)
-        return view.busy
 
     def _files_for(self, text: str) -> list[tuple[pathlib.Path, str]]:
         """The open file with its selection, and the files the prompt names with an @."""
@@ -831,10 +772,8 @@ class AgentsSide:
 
     def _cancel_turn(self) -> None:
         view = self._current_view()
-        session = self.sessions.get(view.id).session if view is not None else None
-        if session is not None:
-            view.stopped = True
-            session.cancel()
+        if view is not None:
+            self.sessions.cancel(view.id)
 
     def _auto_changed(self, on: bool) -> None:
         view = self._current_view()
@@ -889,10 +828,11 @@ class AgentsSide:
                 return False, "The files changed since the form was opened: open it again"
             return worktree.commit_all(wt, title)
 
+        task = self.sessions.get(view.id).purpose
         self.w._git.new_pull_request(
             GitHub(wt.path),
-            title=view.task.pr_title if view.task else "",
-            body=view.task.pr_body if view.task else "",
+            title=task.pr_title if task else "",
+            body=task.pr_body if task else "",
             before=commit,
             files=published_text(shown.files),
         )
@@ -933,7 +873,7 @@ class AgentsSide:
     def _reported(self, session_id: int, result) -> None:
         if isinstance(result, tuple):
             message = merge_message(result[1], self.w._review.reviewing(session_id))
-            self._event(session_id, Notice(message))
+            self.sessions.note(session_id, message)
         self.start()
 
     def _close(self, view: SessionView) -> None:
@@ -955,7 +895,8 @@ class AgentsSide:
         if name not in w._modified:
             return None
         text: concurrent.futures.Future = concurrent.futures.Future()
-        w._post(lambda: text.set_result(self._unsaved_text(name)))
+        if not w._post(lambda: text.set_result(self._unsaved_text(name)), owed=True):
+            return None
         try:
             return text.result(_READ_SECONDS)
         except concurrent.futures.TimeoutError:
@@ -1005,6 +946,8 @@ class AgentsSide:
         self.start()
 
     def stop(self) -> None:
+        if self.sessions is not None:
+            self.sessions.disconnect()
         self._opener.shutdown(wait=False, cancel_futures=True)
 
     def _submit(self, call, *args, then, worker=None, **more) -> None:
