@@ -18,6 +18,7 @@ CPP_SUFFIXES = frozenset(
 )
 
 _INCLUDE_RE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]')
+_TOKEN_RE = re.compile(r'"(?:\\.|[^"\\])*"|' r"'(?:\\.|[^'\\])*'|//|/\*")
 _IF0_RE = re.compile(r"^\s*#\s*if\s+0\s*$")  # comments are already blanked
 _IF_OPEN_RE = re.compile(r"^\s*#\s*if(?:n?def)?\b")
 _ENDIF_RE = re.compile(r"^\s*#\s*endif\b")
@@ -25,30 +26,22 @@ _ELSE_RE = re.compile(r"^\s*#\s*el(if|se)\b")
 
 
 def _strip_block_comment(line: str, in_comment: bool) -> tuple[str, bool]:
-    """The line with its /* ... */ spans and its // tail blanked, and the comment state after it.
-    simplify: string literals are not tokenised, so "/*" inside a string opens a comment;
-    ceiling: such a string on a line before an include hides it; upgrade path: a lexer."""
+    """The line without its /* ... */ spans and its // tail, and the comment state after it.
+    A comment's mark inside a string or a character is text."""
     out: list[str] = []
-    i = 0
+    at = 0
     while True:
         if in_comment:
-            end = line.find("*/", i)
-            if end == -1:
+            end = line.find("*/", at)
+            if end < 0:
                 return "".join(out), True
-            in_comment = False
-            i = end + 2
-        else:
-            start = line.find("/*", i)
-            line_comment = line.find("//", i)
-            if line_comment != -1 and (start == -1 or line_comment < start):
-                out.append(line[i:line_comment])
-                return "".join(out), False
-            if start == -1:
-                out.append(line[i:])
-                return "".join(out), False
-            out.append(line[i:start])
-            in_comment = True
-            i = start + 2
+            at = end + 2
+        opened = next((m for m in _TOKEN_RE.finditer(line, at) if m[0].startswith("/")), None)
+        if opened is None or opened[0] == "//":
+            out.append(line[at : opened.start() if opened else None])
+            return "".join(out), False
+        out.append(line[at : opened.start()])
+        at, in_comment = opened.end(), True
 
 
 def _dead_depth(code: str, depth: int) -> int:

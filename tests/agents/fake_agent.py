@@ -206,7 +206,7 @@ class FakeAgent:
         if keyword.startswith("read "):
             await self._read_turn(session_id, keyword)
         if "edit" in keyword:
-            await self._edit_turn(session_id, "no-allow" in keyword)
+            await self._edit_turn(session_id, "no-allow" in keyword, "six" in keyword)
         return PromptResponse(stop_reason="end_turn")
 
     async def cancel(self, session_id, **kwargs):
@@ -255,7 +255,7 @@ class FakeAgent:
         except acp.RequestError as error:
             await self._chunk(session_id, f"read error: {error}")
 
-    async def _edit_turn(self, session_id, no_allow=False):
+    async def _edit_turn(self, session_id, no_allow=False, six=False):
         await self.conn.session_update(
             session_id=session_id,
             update=ToolCallStart(
@@ -278,6 +278,8 @@ class FakeAgent:
             options = [
                 PermissionOption(option_id="reject", name="Reject once", kind="reject_once")
             ]
+        if six:
+            options += [PermissionOption(option_id=f"way{n}", name=f"Way {n}", kind="allow_once") for n in range(3, 7)]
         response = await self.conn.request_permission(
             session_id=session_id,
             tool_call=ToolCallUpdate(

@@ -116,6 +116,12 @@ def test_replacing_edits_the_open_file_and_writes_the_others(window, tmp_path):
         app.wait_until(lambda: window._documents["src/b.py"].text == "y = 2\nreturn pin\npins = pin\n", 5)
         assert "needle" in (tmp_path / "src/b.py").read_text()  # open: an edit, not saved
         app.wait_until(lambda: window.se_summary.value == "1 in 1 file", 5)
+        assert window.se_can_undo.value
+        window._post(window._search._undo)
+        app.wait_until(lambda: window.status.value == "The replacement is undone", 5)
+        assert (tmp_path / "c.py").read_text() == "needle needle\nneedle\n"
+        assert window._documents["src/b.py"].text == "y = 2\nreturn needle\nneedles = needle\n"
+        assert not window.se_can_undo.value
 
 
 def test_results_say_how_many_and_copy_as_places():

@@ -1,4 +1,4 @@
-from candide.ui.quick_open import moved, rank
+from candide.ui.quick_open import distinct, moved, rank
 
 FILES = ["src/app.py", "src/core/workspace.py", "tests/test_app.py", "README.md"]
 
@@ -102,3 +102,7 @@ def test_hidden_folders_come_last_until_something_is_typed():
     files = [".github/workflows/ci.yml", "README.md", "src/.cache/x", ".gitignore"]
     assert rank(files, "") == ["README.md", ".github/workflows/ci.yml", ".gitignore", "src/.cache/x"]
     assert rank(files, "ci")[0] == ".github/workflows/ci.yml"
+
+
+def test_rows_said_twice_are_numbered():
+    assert distinct(["a", "b", "a", "a (2)", "a"]) == ["a", "b", "a (2)", "a (2) (2)", "a (3)"]

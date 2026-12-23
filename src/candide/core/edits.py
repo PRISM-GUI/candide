@@ -1,5 +1,6 @@
 """Apply a language server's text edits to a file's text."""
 
+import collections
 import itertools
 
 from candide.core.code_model import TextEdit
@@ -25,6 +26,25 @@ def apply_edits(text: str, edits: list[TextEdit]) -> str:
         end = _offset(lines, offsets, edit.range.end)
         text = text[:start] + edit.new_text + text[end:]
     return text
+
+
+def indentation(text: str) -> tuple[int, bool]:
+    """How `text` is indented: the width of a step, and whether with spaces. The most common step in
+    from one line to the next; 4 spaces when nothing tells."""
+    steps, tabs, spaces, before = collections.Counter(), 0, 0, 0
+    for line in text.split("\n"):
+        code = line.lstrip(" \t")
+        if not code:
+            continue
+        margin = line[: len(line) - len(code)]
+        tabs, spaces = tabs + margin.startswith("\t"), spaces + margin.startswith(" ")
+        width = len(margin)
+        if "\t" not in margin and 2 <= width - before <= 8:
+            steps[width - before] += 1
+        before = width
+    if tabs > spaces:
+        return 4, False
+    return (steps.most_common(1)[0][0] if steps else 4), True
 
 
 def changed_span(old: str, new: str):

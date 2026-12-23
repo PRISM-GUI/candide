@@ -5,7 +5,7 @@ import itertools
 import pathlib
 import stat
 from collections.abc import Callable, Collection, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import regex  # unlike re, it has a time limit, and searches without stopping the other threads
 
@@ -128,23 +128,49 @@ def replaced(text: str, pattern: regex.Pattern, lines: Collection[int], new: Cal
     return "".join([*kept, text[end:]]), count
 
 
-def replace_on_disk(root: pathlib.Path, lines: dict[str, set[int]], pattern: regex.Pattern, new) -> tuple[int, list[str]]:
-    """Replaces in the files of `lines`, by path; how many matches, and the files left as they were
-    because they cannot be read or written, are not UTF-8, or are reached through a link."""
-    count, failed, root = 0, [], root.resolve()
+@dataclass
+class Written:
+    """What a replacement did to the files on disk: enough to take it back."""
+
+    count: int = 0
+    files: dict[str, tuple[bytes, bytes]] = field(default_factory=dict)  # by path: what was there, what is
+    failed: list[str] = field(default_factory=list)
+
+
+def replace_on_disk(root: pathlib.Path, lines: dict[str, set[int]], pattern: regex.Pattern, new) -> Written:
+    """Replaces in the files of `lines`, by path. `failed` ones are left as they were: they cannot be
+    read or written, are not UTF-8, or are reached through a link."""
+    done, root = Written(), root.resolve()
     for path, wanted in lines.items():
         if (root / path).resolve() != root / path:  # a cloned project's link could lead to any file
-            failed.append(path)
+            done.failed.append(path)
             continue
         try:
-            old = _plain_ends((root / path).read_bytes().decode("utf-8"))
-            text, here = replaced(old, pattern, wanted, new)
+            before = (root / path).read_bytes()
+            old = _plain_ends(before.decode("utf-8"))
+            text, count = replaced(old, pattern, wanted, new)
             if text != old:
                 save_text(root / path, text)
-            count += here
+                done.files[path] = before, (root / path).read_bytes()
+            done.count += count
         except (OSError, UnicodeDecodeError, BadPattern):
-            failed.append(path)
-    return count, failed
+            done.failed.append(path)
+    return done
+
+
+def put_back(root: pathlib.Path, files: dict[str, tuple[bytes, bytes]]) -> list[str]:
+    """The files of a `Written` as they were before it; those that changed since are left, and told."""
+    kept, root = [], root.resolve()
+    for path, (before, after) in files.items():
+        file = root / path
+        try:
+            if file.resolve() != file or file.read_bytes() != after:
+                kept.append(path)
+            else:
+                file.write_bytes(before)
+        except OSError:
+            kept.append(path)
+    return kept
 
 
 def files_in(files: Iterable[str], where: str, ignored: Iterable[str] = ()) -> list[str]:

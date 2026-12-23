@@ -18,7 +18,7 @@ from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
 from candide.core.files import read_json, read_regular, save_text, write_atomic
-from candide.core.edits import apply_edits, changed_span
+from candide.core.edits import apply_edits, changed_span, indentation
 from candide.core.mermaid import block_index_at
 from candide.core.location import byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
@@ -83,6 +83,7 @@ from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.palette import PROMPT, summary
 from candide.ui.problems import ProblemsTree, count_text
 from candide.ui.quit_window import QuitSide
+from candide.ui.quick_open import distinct
 from candide.ui.quick_open_window import QuickOpenSide
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
 from candide.ui.search import Hit, hit_label
@@ -1219,10 +1220,7 @@ class _Window(prism.Model):
         if not actions:
             self.status.value = "No quick fix here"
             return
-        # simplify: two actions with the same title apply the first; number them if a server does that
-        by_title = {}
-        for action in actions:
-            by_title.setdefault(action.title, action)
+        by_title = dict(zip(distinct([action.title for action in actions]), actions))
         self._choose(list(by_title), lambda title: self._apply_fix(by_title[title]))
 
     def _apply_fix(self, action) -> None:
@@ -1237,9 +1235,7 @@ class _Window(prism.Model):
             self.status.value = "Open a file to format"
             return
         asked_on = self._documents[path].text
-        # simplify: 4 spaces, as PEP 8; clangd reads .clang-format and ignores these. Per-language
-        # editor settings would feed them once Candide has some.
-        self.core.code_model.formatting_async(path, 4, True).add_done_callback(
+        self.core.code_model.formatting_async(path, *indentation(asked_on)).add_done_callback(
             lambda future: self._post(lambda: self._formatted(path, asked_on, future))
         )
 
@@ -2386,6 +2382,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         se_replace_row = prism.field(False)
         se_replace_with = prism.text_field("", placeholder="Replace with ($1: the first group of a regular expression)")
         se_replace = prism.button("Replace all\u2026", primary=False)
+        se_undo = prism.button("Undo", primary=False, tooltip="Take the last replacement back, in every file")
+        se_can_undo = prism.field(False)
         se_replace_popup = prism.popup(modal=True, width=480)
         se_replace_text = prism.label("", wrap=True)
         se_replace_yes = prism.button("Replace")

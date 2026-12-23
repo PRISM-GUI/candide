@@ -121,6 +121,19 @@ def test_allow_button_answers_a_permission_ask_and_the_box_hides(window):
         assert not window.ag_ask_has.value
 
 
+def test_more_answers_than_buttons_are_listed_by_the_last_one(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        _send(window, app, "edit-six")
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        assert [window.ag_ask_2.text, window.ag_ask_3.text] == ["Way 3", "More\u2026"]
+        _click(window, app, window.ag_ask_3)
+        app.wait_until(lambda: window.quick_open.open, 5)
+        assert window.quick_results.to_list() == ["Allow once", "Reject once", *(f"Way {n}" for n in range(3, 7))]
+        _on_logic_thread(window, app, lambda: window._quick.open_row(5))
+        app.wait_until(lambda: "chose: way6" in window.ag_transcript.text, 10)
+
+
 def test_tool_calls_show_in_the_chat_as_plain_text(window):
     with prism.headless(window, timeout=20) as app:
         _start(window, app)

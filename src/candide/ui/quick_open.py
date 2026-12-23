@@ -1,5 +1,7 @@
 """Ranking for the "Go to File" popup."""
 
+import itertools
+
 import prism
 
 LIMIT = 50
@@ -51,3 +53,12 @@ def moved(selected: int | None, key: str, count: int) -> int | None:
     step = _STEPS[key]
     start = -1 if selected is None and step > 0 else (selected or 0)
     return min(max(start + step, 0), count - 1)
+
+
+def distinct(labels: list[str]) -> list[str]:
+    """`labels` with a number added to those already said: each row of a list names one thing."""
+    told: dict[str, None] = {}
+    for label in labels:
+        names = itertools.chain([label], (f"{label} ({n})" for n in itertools.count(2)))
+        told[next(name for name in names if name not in told)] = None
+    return list(told)

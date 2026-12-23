@@ -1,4 +1,5 @@
 import concurrent.futures
+import dataclasses
 import os
 import pathlib
 import subprocess
@@ -2650,6 +2651,23 @@ def test_ctrl_dot_lists_the_quick_fixes_and_enter_applies_the_first(
                 lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5
             )
             assert window.status.value == "Rename f to g everywhere"
+    finally:
+        window.close()
+
+
+def test_two_quick_fixes_of_one_title_are_told_apart(tmp_path, monkeypatch):
+    first, second = _actions()
+    server = _FakeServer(actions=[first, dataclasses.replace(second, title=first.title)])
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            app.press_keys(["Ctrl+."])
+            app.wait_until(lambda: window.quick_open.open, 5)
+            assert window.quick_results.to_list() == ["Add a docstring", "Add a docstring (2)"]
+            app.press_keys(["Down", "Down", "Enter"])
+            app.wait_until(lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5)
     finally:
         window.close()
 

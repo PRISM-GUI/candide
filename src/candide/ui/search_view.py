@@ -118,7 +118,7 @@ def replace_question(hits: list[Hit], opened: Collection[str]) -> str:
     asked = f"Replace {_amount(hits)}?"
     if not closed:
         return asked
-    return f"{asked} {closed} of the files {'is' if closed == 1 else 'are'} not open: changed on disk, where Undo does not reach."
+    return f"{asked} {closed} of the files {'is' if closed == 1 else 'are'} not open and will be written to disk."
 
 
 def summary(hits: list[Hit], limit: int) -> str:

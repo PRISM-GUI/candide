@@ -1,7 +1,7 @@
 import pytest
 
 from candide.core.code_model import TextEdit
-from candide.core.edits import _unit_to_index, apply_edits
+from candide.core.edits import _unit_to_index, apply_edits, indentation
 from candide.core.location import Position, Range
 
 
@@ -95,3 +95,18 @@ def test_no_change_no_span():
 
     assert changed_span("same", "same") is None
     assert changed_span("aa", "aaa") == ((0, 2), (0, 2), "a")  # the common end does not overlap the start
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("", (4, True)),
+        ("a\nb\n", (4, True)),
+        ("if a:\n  b\n  if c:\n    d\n", (2, True)),
+        ("if a:\n    b\nf(a,\n  b)\nif c:\n    d\n", (4, True)),
+        ("f() {\n\tb;\n\n\tc;\n}\n", (4, False)),
+        ("/*\n * a\n * b\n */\nvoid f() {\n  g();\n}\n", (2, True)),
+    ],
+)
+def test_a_text_tells_how_it_is_indented(text, expected):
+    assert indentation(text) == expected

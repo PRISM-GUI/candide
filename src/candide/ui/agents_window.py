@@ -6,6 +6,7 @@ stopping and merging run on the window's command worker."""
 from __future__ import annotations
 
 import concurrent.futures
+import functools
 import logging
 import pathlib
 import time
@@ -47,6 +48,7 @@ from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_
 from candide.ui.agent_transcript import THINKING_LINK, Transcript, approval_line
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
+from candide.ui.quick_open import distinct
 from candide.ui.start_window import shown
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,10 +56,9 @@ MORE = "⋯"
 NEW_SESSION = "New session"
 NO_SESSION = "No agent session: press + to start one"
 _DIFF_LINK = "diff:"
-_ASK_BUTTONS = 4
+_ASK_BUTTONS = 4  # with more answers than that, the last button lists them all
+_MORE_ANSWERS = "More\u2026"
 _FILES_SHOWN = 20
-# simplify: four answer buttons; ACP agents offer two to four options today. More are cut
-# (and logged): add a "More…" button that cycles when an agent sends more.
 # What the ⋯ menu runs on the Sessions object, by item; Close and Review are the panel's own.
 _SESSION_CALLS = {"Merge": "merge", "Discard": "discard", "Stop": "stop"}
 _READ_SECONDS = 2.0
@@ -578,7 +579,9 @@ class AgentsSide:
         w = self.w
         w.ag_ask_has.value = pending is not None
         w.ag_ask_text.value = pending.text if pending is not None else ""
-        names = pending.names[:_ASK_BUTTONS] if pending is not None else ()
+        names = pending.names if pending is not None else ()
+        if len(names) > _ASK_BUTTONS:
+            names = (*names[: _ASK_BUTTONS - 1], _MORE_ANSWERS)
         for index, (button, show) in enumerate(self._ask):
             name = names[index] if index < len(names) else None
             button.text = name or ""
@@ -589,7 +592,21 @@ class AgentsSide:
         if clicks == self._ask_clicks[index]:
             return
         self._ask_clicks[index] = clicks
-        self._answer_pending(index)
+        view = self._current_view()
+        names = view.pending[0].names if view is not None and view.pending else ()
+        if len(names) > _ASK_BUTTONS and index == _ASK_BUTTONS - 1:
+            asked = view.pending[0].key
+            self.w._quick.choose(
+                [(name, functools.partial(self._answer, asked, at)) for at, name in enumerate(distinct(list(names)))]
+            )
+        else:
+            self._answer_pending(index)
+
+    def _answer(self, asked, index: int) -> None:
+        """From the list, which stayed open a while: only for the question it was opened on."""
+        view = self._current_view()
+        if view is not None and view.pending and view.pending[0].key == asked:
+            self._answer_pending(index)
 
     def _answer_pending(self, index: int) -> None:
         view = self._current_view()

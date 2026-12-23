@@ -133,7 +133,7 @@ def test_files_on_disk_keep_their_endings_and_the_unreadable_are_said(tmp_path):
     wanted = Wanted("old")
     lines = {"dos.txt": {1}, "latin.txt": {0}, "gone.txt": {0}}
     done = search.replace_on_disk(tmp_path, lines, pattern_of(wanted), search.replacer_of(wanted, "new"))
-    assert done == (1, ["latin.txt", "gone.txt"])
+    assert (done.count, done.failed) == (1, ["latin.txt", "gone.txt"])
     assert (tmp_path / "dos.txt").read_bytes() == b"old\r\nnew\r\n"
     assert (tmp_path / "latin.txt").read_bytes() == b"old \xe9\n"
 
@@ -151,5 +151,18 @@ def test_links_are_neither_searched_nor_written_through(tmp_path):
     assert list(search.workspace_texts(root, ["link.txt"], lambda _path: None)) == []
     wanted, lines = Wanted("old"), {"link.txt": {0}, "folder/secret.txt": {0}}
     done = search.replace_on_disk(root, lines, pattern_of(wanted), search.replacer_of(wanted, "new"))
-    assert done == (0, ["link.txt", "folder/secret.txt"])
+    assert (done.count, done.failed) == (0, ["link.txt", "folder/secret.txt"])
     assert (outside / "secret.txt").read_text() == "old\n"
+
+
+def test_a_replacement_is_taken_back_where_nothing_changed_since(tmp_path):
+    for name in ("a.txt", "b.txt", "gone.txt"):
+        (tmp_path / name).write_bytes(b"old\r\n")
+    wanted = Wanted("old")
+    lines = {name: {0} for name in ("a.txt", "b.txt", "gone.txt")}
+    done = search.replace_on_disk(tmp_path, lines, pattern_of(wanted), search.replacer_of(wanted, "new"))
+    (tmp_path / "b.txt").write_bytes(b"edited\n")
+    (tmp_path / "gone.txt").unlink()
+    assert search.put_back(tmp_path, done.files) == ["b.txt", "gone.txt"]
+    assert (tmp_path / "a.txt").read_bytes() == b"old\r\n"
+    assert (tmp_path / "b.txt").read_bytes() == b"edited\n"

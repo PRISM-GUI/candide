@@ -293,3 +293,9 @@ def test_if0_joined_to_a_condition_is_live():
     exists = exists_for(["src/a/y.hpp"])
     text = '#if 0 || defined(X)\n#include "y.hpp"\n#endif\n'
     assert include_uses("src/a/x.cpp", text, [], exists) == [(1, "src/a/y.hpp")]
+
+
+def test_a_comment_mark_inside_a_string_hides_nothing():
+    text = 'auto glob = "src/*.cpp"; char q = \'"\'; auto s = "\\"/*";\n#include "a.h"\n/* "\n#include "b.h"\n" */\n#include "c.h"\n'
+    exists = {"a.h", "b.h", "c.h"}.__contains__
+    assert [target for _line, target in include_uses("x.cpp", text, [], exists)] == ["a.h", "c.h"]

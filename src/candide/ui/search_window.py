@@ -20,6 +20,7 @@ from candide.ui.search import (
     files_in,
     hits_in,
     pattern_of,
+    put_back,
     replace_on_disk,
     replaced,
     replacer_of,
@@ -46,6 +47,8 @@ class SearchSide:
             field.observe(lambda _value: self.refresh())
         window.se_query.on_submit(lambda _text: self.refresh())
         self._found_with: Wanted | None = None  # what the rows shown were searched with
+        self._forget_replacement()
+        window.se_undo.observe(lambda _clicks: self._undo())
         window.se_replace.observe(lambda _clicks: self._ask_replace())
         window.se_replace_with.on_submit(lambda _text: self._ask_replace())
         window.se_replace_yes.observe(lambda _clicks: self._replace())
@@ -70,7 +73,10 @@ class SearchSide:
                     )
                 ),
                 vb.visible_if(
-                    w.se_replace_row, lambda: vb.hstack(lambda: (vb.widget(w.se_replace_with), vb.widget(w.se_replace)))
+                    w.se_replace_row, lambda: vb.hstack(lambda: (
+                        vb.widget(w.se_replace_with), vb.widget(w.se_replace),
+                        vb.visible_if(w.se_can_undo, lambda: vb.widget(w.se_undo)),
+                    ))
                 ),
                 vb.tree(w.se_rows, detail=False),
                 vb.context_menu(w.se_menu),
@@ -178,32 +184,56 @@ class SearchSide:
         w.se_replace_popup.open = False
         if wanted is None:
             return
+        self._forget_replacement()
         try:
             pattern, new = pattern_of(wanted), replacer_of(wanted, w.se_replace_with.value)
             lines: dict[str, set[int]] = {}
             for hit in w.se_source.hits():
                 lines.setdefault(hit.path, set()).add(hit.line)
             opened = {path: lines.pop(path) for path in list(lines) if path in w._documents}
-            count = sum(self._replace_in(w._documents[path], pattern, wanted_lines, new) for path, wanted_lines in opened.items())
+            count = sum(self._replace_in(path, pattern, asked, new) for path, asked in opened.items())
         except BadPattern as error:
             w.status.value = str(error)
             return
         work = self._worker.submit(replace_on_disk, w.core.workspace.root, lines, pattern, new)
         work.add_done_callback(lambda future: w._post(functools.partial(self._replaced, count, future)))
 
-    @staticmethod
-    def _replace_in(document, pattern, lines: set[int], new) -> int:
+    def _replace_in(self, path: str, pattern, lines: set[int], new) -> int:
+        document = self.w._documents[path]
         old = document.text
         text, count = replaced(old, pattern, lines, new)
         if (span := changed_span(old, text)) is not None:
             document.replace(*span)
+            self._edited[path] = document.text
         return count
 
     def _replaced(self, count: int, future) -> None:
-        on_disk, failed = future.result()
-        said = f"Replaced {count + on_disk}"
-        self.w.status.value = f"{said}; left as they were: {', '.join(failed)}" if failed else said
+        done = future.result()
+        self._written = done.files
+        self.w.se_can_undo.value = bool(self._edited or done.files)
+        self._say(f"Replaced {count + done.count}", done.failed)
+
+    def _say(self, said: str, left: list[str]) -> None:
+        self.w.status.value = f"{said}; left as they were: {', '.join(left)}" if left else said
         self.refresh()
+
+    def _undo(self) -> None:
+        """Takes the last replacement back, in the files nobody changed since."""
+        w, left = self.w, []
+        for path, text in self._edited.items():
+            document = w._documents.get(path)
+            if document is None or document.text != text or not document.undo():
+                left.append(path)
+        work = self._worker.submit(put_back, w.core.workspace.root, self._written)
+        work.add_done_callback(
+            lambda future: w._post(lambda: self._say("The replacement is undone", left + future.result()))
+        )
+        self._forget_replacement()
+
+    def _forget_replacement(self) -> None:
+        self._edited: dict[str, str] = {}  # the open files' texts just after the replacement
+        self._written: dict[str, tuple[bytes, bytes]] = {}
+        self.w.se_can_undo.value = False
 
     def _menu(self) -> list[str] | None:
         return None if self.w.se_rows.selected is None else ["Copy", "Copy all", "-", "Leave out"]

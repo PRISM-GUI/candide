@@ -40,7 +40,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Agent sessions
 
 - File writes through the client (`fs/write_text_file`) are not supported.
-- An agent that offers more than four answers shows only four.
 - Dropping an image file on the prompt does nothing.
 - Pasted pictures: never tried on a Mac.
 - A folder trusted after it was opened gets the git and GitHub commands only at the next start.
@@ -67,12 +66,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Symbols, search, code
 
-- A "/*" inside a string opens a comment for the include reader.
+- A C++ raw string (R"(...)") holding a "/*" opens a comment for the include reader.
 - Python subclasses are "not available" (basedpyright has no type hierarchy).
 - A code action that needs a server command, or creates, renames or deletes files, is not applied.
-- Two code actions with the same title apply the first.
-- Replace in files: files that are not open change on disk, and Undo does not reach them.
-- Formatting always asks for 4 spaces.
 - The Problems panel shows a file's first 200 problems only.
 
 ## Builds and tests
