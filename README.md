@@ -38,9 +38,9 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Exploring code.** The symbol graph shows who calls what, around the symbol under the caret.
   The module map shows which folders and files use which, at the scale of the whole project;
   click a folder to go inside it.
-- **Building and running.** Meson projects configure, build and test from the Build menu, with
-  errors listed in Problems. Build options, targets, tests and wraps have their own panel. Run a
-  file or a target from the Run menu.
+- **Building and running.** Meson and CMake projects configure, build and test from the Build menu,
+  with errors listed in Problems. Build options, targets, tests and Meson's wraps have their own
+  panel; CMake's configure presets are in the Build menu. Run a file or a target from the Run menu.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
   Python and gdb or lldb-dap for C and C++.
 - **Git and GitHub.** The Changes panel stages, commits, pulls and pushes, with diffs in tabs and
@@ -189,8 +189,8 @@ Once the tests are listed, a saved test file is looked at again by itself, in a 
 
 ## Trends
 
-Candide keeps the result of each Meson build and of each Meson or pytest test run in `.candide/facts.duckdb`. The command
-`facts.snapshot` keeps the current problems too. "Build > Trends" shows a chart; double-click a row
+Candide keeps the result of each Meson or CMake build and of each Meson, CMake or pytest test run in `.candide/facts.duckdb`. The command
+`facts.snapshot` keeps the current problems too. "View > Trends" shows a chart; double-click a row
 to follow one test or one file over time.
 
 Warnings are counted on full builds only: a build of the changed files does not repeat the others'.

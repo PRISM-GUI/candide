@@ -11,10 +11,16 @@ def _enabled(menu, *there):
     return {item["text"]: item["enabled"] for item in menus.prism_items(menu, {}, there) if item != "-"}
 
 
-def test_a_project_without_meson_has_nothing_to_build():
+def test_a_project_without_a_build_has_nothing_to_build():
     assert _texts(menus.BUILD_MENU) == []
     assert "Run Target\u2026" not in _texts(menus.RUN_MENU)
-    assert _texts(menus.BUILD_MENU, "meson")[0] == "Build"
+    assert _texts(menus.BUILD_MENU, "builds")[0] == "Build"
+
+
+def test_the_words_of_a_cmake_command_are_the_menus():
+    assert menus.said("cmake.wipe_rebuild") == menus.said("meson.wipe_rebuild") == "Wipe and Rebuild"
+    assert menus.said("cmake.test") == menus.said("meson.test") == "Run All Tests"
+    assert menus.said("cmake.setup_preset") == "cmake.setup_preset"
 
 
 def test_c_and_cpp_projects_alone_switch_to_a_header():
@@ -29,7 +35,7 @@ def test_what_waits_for_a_file_or_a_debugger_is_grey_not_gone():
 
 
 def test_no_separator_is_left_alone():
-    for there in ((), ("meson",), ("panel.run",)):
+    for there in ((), ("builds",), ("panel.run",)):
         for menu in menus.BAR.values():
             texts = _texts(menu, *there)
             assert "-" not in (texts[:1] + texts[-1:])
@@ -37,6 +43,6 @@ def test_no_separator_is_left_alone():
 
 
 def test_every_need_is_known():
-    known = menus.GREYED | {"", "meson", "no_meson", "cpp", "review"}
+    known = menus.GREYED | {"", "builds", "no_build", "presets", "cpp", "review"}
     needs = {item.needs for menu in menus.BAR.values() for item in menu if item != "-"}
     assert {need for need in needs - known if not need.startswith("panel.")} == set()

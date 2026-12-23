@@ -1,9 +1,9 @@
 """The Tests panel: the project's tests with their last results, run from here or from the Run menu.
-Meson runs them in a Meson project, unless its build folder declares none; else pytest does. The runs go through the window's build worker, one at a time; results are posted back."""
+Meson or CMake runs them in a project of theirs, unless its build folder declares none; else pytest does. The runs go through the window's build worker, one at a time; results are posted back."""
 
 from __future__ import annotations
 
-from candide.plugins.meson_model import MesonModel
+from candide.plugins.build_model import BuildModel
 from candide.plugins.pytest_model import Test, Tests, at_line
 from candide.ui import panel_icons
 from candide.ui.meson_tests import as_tests
@@ -11,11 +11,11 @@ from candide.ui.tests_view import summary
 
 PANEL = "tests"
 MENU = ["Run", "Debug", "Open", "-", "Copy name", "Copy error"]
-MESON_MENU = ["Run", "-", "Copy name", "Copy error"]
+BUILD_MENU = ["Run", "-", "Copy name", "Copy error"]
 NO_TESTS = "This project has no test Candide can run"
 _NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
-_NO_MESON_TEST = "The build folder has no test."
-_NO_PLACE = "Meson does not tell where its tests are written: run this one from the Tests panel"
+_NO_BUILD_TEST = "The build folder has no test."
+_NO_PLACE = "The build does not tell which lines a test is: run it from the Tests panel"
 
 
 class TestsSide:
@@ -23,12 +23,12 @@ class TestsSide:
 
     __test__ = False
 
-    def __init__(self, window, copy, by_meson: bool, by_pytest: bool):
+    def __init__(self, window, copy, system: str | None, by_pytest: bool):
         self.w = window
-        self._meson = by_meson
+        self._system = system
         self._pytest = by_pytest
-        self._model: MesonModel | None = None
-        self._meson_tests: Tests = {}
+        self._model: BuildModel | None = None
+        self._build_tests: Tests = {}
         self._copy = copy
         self._running = 0
         self._unfolded: set[int] = set()  # groups opened for a failure: the user may fold them again
@@ -79,34 +79,37 @@ class TestsSide:
             )
         )
 
-    def meson_changed(self, model: MesonModel | None) -> None:
+    def build_changed(self, model: BuildModel | None) -> None:
         """The active build folder, its tests or their results changed."""
         same_folder = model is not None and self._model is not None and model.folder == self._model.folder
-        self._meson_tests = as_tests(model, self._meson_tests if same_folder else {})
+        self._build_tests = as_tests(model, self._build_tests if same_folder else {})
         self._model = model
         self.refresh()
 
-    def _by_meson(self) -> bool:
+    def _by_build(self) -> bool:
         declares_none = self._model is not None and not self._model.tests
-        return self._meson and not (declares_none and self._pytest)
+        return self._system is not None and not (declares_none and self._pytest)
 
     def _known(self) -> Tests:
-        return self._meson_tests if self._by_meson() else self.w.core.tests.known()
+        return self._build_tests if self._by_build() else self.w.core.tests.known()
 
     def _summary(self, tests: Tests) -> str:
-        if self._by_meson() and not tests:
-            return _NO_BUILD_FOLDER if self._model is None else _NO_MESON_TEST
+        if self._by_build() and not tests:
+            return _NO_BUILD_FOLDER if self._model is None else _NO_BUILD_TEST
         return summary(tests.values(), self._running > 0)
 
     def _menu(self) -> list[str]:
         if self.w.tests_rows.selected is None:
             return []
-        return MESON_MENU if self._by_meson() else MENU
+        if not self._by_build():
+            return MENU
+        test = self.w.tests_source.test_of(self.w.tests_rows.selected)
+        return BUILD_MENU if test is None or not test.path else ["Run", "Open", *BUILD_MENU[1:]]
 
     def refresh(self) -> None:
         w, tests = self.w, self._known()
-        w.tests_by_pytest.value = not self._by_meson()
-        w.tests_source.show(tests, w.tests_failed_only.value, flat=self._by_meson())
+        w.tests_by_pytest.value = not self._by_build()
+        w.tests_source.show(tests, w.tests_failed_only.value, flat=self._by_build())
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
         for node in failed - self._unfolded:
@@ -115,15 +118,15 @@ class TestsSide:
         w.tests_summary.value = self._summary(tests)
 
     def run(self, ids: list[str] | None = None) -> None:
-        if self._by_meson():
-            self._start("meson.test", names=ids)
+        if self._by_build():
+            self._start(f"{self._system}.test", names=ids)
         else:
             self._start("tests.run", ids=ids, coverage=self.w.tests_coverage.value)
 
     def run_failed(self) -> None:
-        if not self._by_meson():
+        if not self._by_build():
             self._start("tests.run_failed")
-        elif failed := [test.id for test in self._meson_tests.values() if test.bad]:
+        elif failed := [test.id for test in self._build_tests.values() if test.bad]:
             self.run(failed)
         else:
             self.w.status.value = "No failed test to run again"
@@ -137,7 +140,7 @@ class TestsSide:
             self._debug(id)
 
     def stop(self) -> None:
-        stop = "meson.cancel" if self._by_meson() else "tests.stop"
+        stop = f"{self._system}.cancel" if self._by_build() else "tests.stop"
         self.w._run_command(stop)  # on the command worker: the build worker is running them
 
     def _debug(self, id: str) -> None:
@@ -159,7 +162,7 @@ class TestsSide:
         self.refresh()
 
     def _at_caret(self) -> str | None:
-        if self._by_meson():
+        if self._by_build():
             self.w.status.value = _NO_PLACE
             return None
         here = self.w._caret_line()
@@ -185,7 +188,7 @@ class TestsSide:
 
     def _open(self, test: Test) -> None:
         """Where it failed, else where it is written; a Meson test tells neither, and runs."""
-        if self._by_meson():
+        if self._by_build():
             self.run([test.id])
             return
         self.w._go_to_line(*(test.failed_at or (test.path, test.line)))

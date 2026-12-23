@@ -4,11 +4,12 @@ or an executable target once its build succeeds. Run Again repeats the last one;
 import os
 import pathlib
 
+from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.core import Core
 from candide.core.languages import Language
 from candide.core.workspace import project_python
 from candide.plugins.meson_jobs import Finished, Jobs
-from candide.plugins.meson_model import MesonModel
+from candide.plugins.build_model import BuildModel
 
 RUN_CHANNEL = "run"
 # One program at a time: a new run cancels the one before it, whatever it was.
@@ -21,7 +22,7 @@ def exit_line(finished: Finished) -> str:
     return "stopped" if finished.cancelled else f"exited with code {finished.exit_code}"
 
 
-def executable_path(model: MesonModel, name: str) -> pathlib.Path | None:
+def executable_path(model: BuildModel, name: str) -> pathlib.Path | None:
     """Where the executable target `name` of the build folder is; None for any other target."""
     for target in model.targets:
         if target.name == name and target.type == "executable" and target.filenames:
@@ -74,11 +75,11 @@ class RunPlugin:
 
     def target(self, target: str) -> str:
         """Build an executable target of the active build folder, then run it there."""
-        if "meson.model" not in {info.name for info in self._core.commands.list()}:
-            return "Not a Meson project"
-        model = self._core.commands.run("meson.model")
+        if build_system(self._core) is None:
+            return NO_BUILD
+        model = self._core.commands.run(build_command(self._core, "model"))
         if model is None:
-            return "No Meson build folder: set one up first"
+            return NO_BUILD_FOLDER
         executable = executable_path(model, target)
         if executable is None:
             return f"{target} is not an executable target"
@@ -86,7 +87,7 @@ class RunPlugin:
         self._stopped = False
         self._building = True
         try:
-            build = self._core.commands.run("meson.build_target", target=target)
+            build = self._core.commands.run(build_command(self._core, "build_target"), target=target)
         finally:
             self._building = False
         if self._stopped:
@@ -110,7 +111,7 @@ class RunPlugin:
         building = self._building
         if building:
             self._stopped = True
-            self._core.commands.run("meson.cancel")
+            self._core.commands.run(build_command(self._core, "cancel"))
         return self._jobs.cancel_all() or building
 
     def _start(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> str:

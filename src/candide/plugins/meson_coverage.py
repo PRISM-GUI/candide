@@ -14,7 +14,7 @@ from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.plugins.coverage_model import coverage_facts, texts_unchanged_since
 from candide.plugins.meson_jobs import Jobs
-from candide.plugins.meson_model import MesonModel
+from candide.plugins.build_model import BuildModel
 
 SOURCE = "meson.coverage"
 CHANNEL = "coverage"  # in no panel: the tests' output stays in sight
@@ -22,7 +22,7 @@ _READER = pathlib.Path(__file__).with_name("gcov_reader.py")
 _CLANG = ("xcrun", "llvm-cov", "gcov") if sys.platform == "darwin" else ("llvm-cov", "gcov")
 
 
-def counts_lines(model: MesonModel) -> bool:
+def counts_lines(model: BuildModel) -> bool:
     return any(option.name == "b_coverage" and option.value is True for option in model.options)
 
 

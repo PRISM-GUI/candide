@@ -3,15 +3,8 @@ import pathlib
 import shutil
 
 from candide.core.runner import LocalRunner
-from candide.plugins.meson_model import (
-    Option,
-    Target,
-    Test,
-    TestResult,
-    option_text,
-    python_paths,
-    read_model,
-)
+from candide.plugins.build_model import Option, Target, Test, TestResult, option_text, python_paths
+from candide.plugins.meson_model import read_model
 
 FIXTURE = pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project" / "builddir"
 
@@ -107,7 +100,7 @@ def test_an_unfinished_folder_gives_an_empty_model(tmp_path):
 
 
 def test_python_paths_are_the_folders_of_extension_modules(monkeypatch):
-    monkeypatch.setattr("candide.plugins.meson_model._EXTENSION_SUFFIXES", (".so",))  # the fixture is a Linux build
+    monkeypatch.setattr("candide.plugins.build_model._EXTENSION_SUFFIXES", (".so",))  # the fixture is a Linux build
     assert python_paths(_model(FIXTURE)) == [FIXTURE / "python"]
 
 

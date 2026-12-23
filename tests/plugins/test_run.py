@@ -10,7 +10,7 @@ from conftest import write_program
 from candide.core.core import open_workspace
 from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
-from candide.plugins.meson_model import MesonModel, Target
+from candide.plugins.build_model import BuildModel, Target
 
 
 _opened = []
@@ -103,7 +103,7 @@ _HELLO = "hello.exe" if os.name == "nt" else "hello"  # as Meson names it
 
 
 def _meson(core, build, exit_code=0, calls=None):
-    model = MesonModel(build, targets=(Target("hello", "executable", "id1", (_HELLO,)),))
+    model = BuildModel(build, targets=(Target("hello", "executable", "id1", (_HELLO,)),))
 
     def build_target(target):
         calls.append(("build", target))
@@ -204,7 +204,7 @@ def test_stop_during_the_build_of_a_target_cancels_it_and_the_program_never_star
     build.mkdir()
     write_program(build, "hello", "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n")
     core = _core(tmp_path)
-    model = MesonModel(build, targets=(Target("hello", "executable", "id1", (_HELLO,)),))
+    model = BuildModel(build, targets=(Target("hello", "executable", "id1", (_HELLO,)),))
     building, cancelled = threading.Event(), threading.Event()
 
     def build_target(target):

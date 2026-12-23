@@ -1,0 +1,127 @@
+"""A build folder whatever made it (Meson, CMake): its targets, tests, options and last results."""
+
+import importlib.machinery
+import json
+import logging
+import os
+import pathlib
+from collections.abc import Callable
+from dataclasses import dataclass
+
+_LOGGER = logging.getLogger(__name__)
+_EXTENSION_SUFFIXES = tuple(importlib.machinery.EXTENSION_SUFFIXES)
+MAX_OUTPUT_CHARS = 4_000  # kept of what a failed test said
+
+ReadText = Callable[[pathlib.Path], str | None]
+
+
+@dataclass(frozen=True)
+class Target:
+    name: str
+    type: str
+    id: str
+    filenames: tuple[str, ...]
+
+
+FAILED = ("FAIL", "TIMEOUT", "ERROR", "UNEXPECTEDPASS")
+
+
+@dataclass(frozen=True)
+class Test:
+    __test__ = False  # a Meson or CMake test, not a pytest class
+    name: str
+    suites: tuple[str, ...] = ()
+    path: str = ""  # where it is declared, relative to the project; CMake alone says it
+    line: int = 0  # 0-based
+
+
+@dataclass(frozen=True)
+class TestResult:
+    __test__ = False
+    name: str  # as Test.name
+    result: str  # OK FAIL SKIP TIMEOUT EXPECTEDFAIL UNEXPECTEDPASS ERROR
+    duration: float
+    output: str = ""  # the end of what a failed test said
+
+
+@dataclass(frozen=True)
+class Option:
+    name: str
+    section: str        # "core", "base", "compiler", "directory", "user", "backend", "test", ...
+    type: str           # "boolean", "combo", "integer", "string", "array", "feature"
+    value: object       # bool, int, str, or a tuple of str for an array (never a list: frozen)
+    choices: tuple[str, ...] = ()   # combo and feature: the allowed values as strings; else ()
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class BuildModel:
+    folder: pathlib.Path
+    targets: tuple[Target, ...] = ()
+    tests: tuple[Test, ...] = ()
+    native_files: tuple[str, ...] = ()
+    cross_files: tuple[str, ...] = ()
+    results: tuple[TestResult, ...] = ()
+    options: tuple[Option, ...] = ()
+
+
+def python_paths(model: BuildModel) -> list[pathlib.Path]:
+    """The folders holding the Python extension modules the build makes."""
+    paths: list[pathlib.Path] = []
+    for target in model.targets:
+        if target.type != "shared module":
+            continue
+        for output in target.filenames:
+            path = pathlib.Path(output)
+            if not path.is_absolute():
+                path = model.folder / path
+            if path.name.endswith(_EXTENSION_SUFFIXES) and path.parent not in paths:
+                paths.append(path.parent)
+    return paths
+
+
+def compiled_files(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText) -> dict[str, str]:
+    """Object file (as ninja names it) -> its source, relative to `root` when it is inside."""
+    return {
+        _in_folder(str(item["output"]), folder): shown_path(folder / item["file"], root)
+        for item in json_list(read_text, folder / "compile_commands.json")
+        if isinstance(item, dict) and "output" in item and "file" in item
+    }
+
+
+def _in_folder(output: str, folder: pathlib.Path) -> str:
+    """As ninja names it: CMake writes the whole path."""
+    path = pathlib.PurePath(output)
+    return path.relative_to(folder).as_posix() if path.is_relative_to(folder) else output
+
+
+def shown_path(path: pathlib.Path, root: pathlib.Path) -> str:
+    whole = pathlib.Path(os.path.normpath(path))
+    return whole.relative_to(root).as_posix() if whole.is_relative_to(root) else whole.as_posix()
+
+
+def option_text(option: Option) -> str:
+    """The value as `meson configure -D` takes it."""
+    if isinstance(option.value, bool):
+        return "true" if option.value else "false"
+    if isinstance(option.value, tuple):
+        return ",".join(option.value)
+    return str(option.value)
+
+
+def json_of(read_text: ReadText, path: pathlib.Path):
+    """The file's JSON, None when it is missing or not (fully) written yet."""
+    text = read_text(path)
+    if text is None:
+        return None
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError) as error:
+        # A build folder not configured yet is normal: one line, no traceback.
+        _LOGGER.warning("cannot read %s: %s", path, error)
+        return None
+
+
+def json_list(read_text: ReadText, path: pathlib.Path) -> list:
+    data = json_of(read_text, path)
+    return data if isinstance(data, list) else []

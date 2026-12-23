@@ -1974,13 +1974,13 @@ def test_wipe_and_rebuild_in_the_build_menu_runs_the_wipe_rebuild(tmp_path):
 
 
 def test_run_test_lists_the_tests_and_runs_the_chosen_one(tmp_path):
-    from candide.plugins.meson_model import MesonModel, Test
+    from candide.plugins.build_model import BuildModel, Test
 
     window = _window_with_files(tmp_path, ["hello.c"])
     ran = []
     commands = window.core.commands
     commands.command("meson.model")(
-        lambda: MesonModel(
+        lambda: BuildModel(
             tmp_path / "builddir", tests=(Test("alpha", ()), Test("beta", ()))
         )
     )
@@ -2131,13 +2131,13 @@ def test_closing_the_window_ends_a_program_that_never_exits(tmp_path):
 
 
 def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
-    from candide.plugins.meson_model import MesonModel, Option, Target
+    from candide.plugins.build_model import BuildModel, Option, Target
 
     window = _window_with_files(tmp_path, ["hello.c"])
     calls = []
     commands = window.core.commands
     commands.command("meson.model")(
-        lambda: MesonModel(
+        lambda: BuildModel(
             tmp_path / "builddir",
             targets=(Target("app", "executable", "app@exe", ("app",)),),
             native_files=("/x/gcc.ini",),

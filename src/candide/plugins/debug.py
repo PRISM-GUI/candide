@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 
 from candide.core import debug_adapters
+from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.core import Core
 from candide.core.debugger import DebugState
 from candide.core.languages import Debugger, Language
@@ -108,11 +109,11 @@ class DebugPlugin:
     def target(self, target: str) -> str | None:
         """Build an executable target of the active build folder, then debug it there."""
         self._again = lambda: self.target(target)
-        if "meson.model" not in {info.name for info in self._core.commands.list()}:
-            return "Not a Meson project"
-        model = self._core.commands.run("meson.model")
+        if build_system(self._core) is None:
+            return NO_BUILD
+        model = self._core.commands.run(build_command(self._core, "model"))
         if model is None:
-            return "No Meson build folder: set one up first"
+            return NO_BUILD_FOLDER
         executable = executable_path(model, target)
         if executable is None:
             return f"{target} is not an executable target"
@@ -182,7 +183,7 @@ class DebugPlugin:
         building = self._building
         if building:
             self._stopped = True
-            self._core.commands.run("meson.cancel")
+            self._core.commands.run(build_command(self._core, "cancel"))
         session = self._live()
         if self._session is not None:
             self._session.stop()
@@ -338,7 +339,7 @@ class DebugPlugin:
         self._stopped = False
         self._building = True
         try:
-            build = self._core.commands.run("meson.build_target", target=target)
+            build = self._core.commands.run(build_command(self._core, "build_target"), target=target)
         finally:
             self._building = False
         if self._stopped:

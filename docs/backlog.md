@@ -25,6 +25,16 @@ Left:
   Changes panel. The command `project.update` does the same for agents.
 - Templates for a plain Meson C/C++ library or program, and for a Python package.
 
+## CMake
+
+Done 2026-12-23: folders, options, targets, tests (ctest) and configure presets, in the panels Meson
+uses (`plugins/cmake.py` over `plugins/build_plugin.py`). With both files in a project, Meson builds it.
+
+Left:
+- Line coverage (gcov) as with Meson.
+- Multi-config generators (Ninja Multi-Config, Visual Studio): the first configuration is used.
+- Build and test presets; FetchContent dependencies, as the Wraps tab does for Meson.
+
 ## Facts over time
 
 Done 2026-12-22: each Meson build and test run is kept with its date and commit

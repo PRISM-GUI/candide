@@ -1,4 +1,4 @@
-"""The Meson panel (options, targets, tests, wraps) and the popup that sets up a build folder."""
+"""The Meson or CMake panel (options, targets, tests, Meson's wraps) and the popup that sets up a build folder."""
 
 from __future__ import annotations
 
@@ -6,10 +6,12 @@ import functools
 
 import prism
 
+from candide.core.build_system import NO_BUILD, build_command, build_system
 from candide.ui.meson_panel import RUN_ITEM, folder_summary, result_labels, target_labels, target_menu
 
 BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
 _MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
+_TOOLCHAIN_FILES = [("Toolchain files", "*.cmake"), ("All files", "*")]
 
 
 class MesonSide:
@@ -19,6 +21,9 @@ class MesonSide:
         self.w = window
         self._shown_targets: tuple = ()  # as shown, for their right-click menu (row index -> target)
         self._buildtype = BUILDTYPES[0]
+        window.setup_by_meson.value = self.system != "cmake"
+        if self.system == "cmake":
+            window.setup_cross_title.value = "Toolchain file"
         window.meson_options_source.configure = self._configure_option
         window.meson_targets.observe_activate(window.meson_targets_source.activate)
         window.meson_tests.observe_activate(window.meson_tests_source.activate)
@@ -59,17 +64,14 @@ class MesonSide:
                                 self.w.meson_tests, detail=False, filter=True
                             ),
                         ),
-                        ("Wraps", self.w._wraps.build_tab),
+                        *([("Wraps", self.w._wraps.build_tab)] if self.system == "meson" else []),
                     ],
                 ),
             )
         )
 
     def refresh(self) -> None:
-        names = {info.name for info in self.w.core.commands.list()}
-        model = (
-            self.w.core.commands.run("meson.model") if "meson.model" in names else None
-        )
+        model = self.w.core.commands.run(self.command("model")) if self.system else None
         self.w.meson_folder.value = folder_summary(model)
         self.w.meson_options_source.show(model.options if model else ())
         self._shown_targets = model.targets if model else ()
@@ -78,7 +80,7 @@ class MesonSide:
             [
                 functools.partial(
                     self.w._run_command,
-                    "meson.build_target",
+                    self.command("build_target"),
                     worker=self.w._builder,
                     target=t.name,
                 )
@@ -90,7 +92,7 @@ class MesonSide:
             [
                 functools.partial(
                     self.w._run_command,
-                    "meson.test_one",
+                    self.command("test_one"),
                     worker=self.w._builder,
                     name=t.name,
                 )
@@ -101,13 +103,13 @@ class MesonSide:
             handle.refresh()
         self.w._wraps.refresh()
         if self.w._tests is not None:
-            self.w._tests.meson_changed(model)
+            self.w._tests.build_changed(model)
 
     def _configure_option(self, name: str, value: str) -> None:
         # Posted: the table is still inside its edit when it calls this.
         self.w._post(
             lambda: self.w._run_command(
-                "meson.configure", worker=self.w._builder, name=name, value=value
+                self.command("configure"), worker=self.w._builder, name=name, value=value
             )
         )
 
@@ -121,29 +123,38 @@ class MesonSide:
                 "run.target", worker=self.w._builder, target=self._shown_targets[row].name
             )
 
-    def call(self, name: str):
-        """A Meson query, or None when the project has no Meson plugin active."""
-        if name not in {info.name for info in self.w.core.commands.list()}:
-            self.w.status.value = "Not a Meson project"
+    @property
+    def system(self) -> str | None:
+        """"meson", "cmake", or None."""
+        return build_system(self.w.core)
+
+    def command(self, action: str) -> str:
+        """The name of the project's own `build`, `test`..."""
+        return build_command(self.w.core, action)
+
+    def call(self, action: str):
+        """What the build system answers, or None when the project has none."""
+        if self.system is None:
+            self.w.status.value = NO_BUILD
             return None
-        return self.w.core.commands.run(name)
+        return self.w.core.commands.run(self.command(action))
 
     def model(self):
-        return self.call("meson.model")
+        return self.call("model")
 
     def build_setup(self, vb):
         vb.vstack(
             lambda: (
                 vb.widget(self.w.setup_title),
                 vb.hstack(self.w.setup_name, self.w.setup_buildtype),
-                vb.hstack(
-                    self.w.setup_native_title, self.w.setup_add_native, self.w.setup_template
-                ),
-                vb.list(self.w.setup_native),
+                vb.visible_if(self.w.setup_by_meson, lambda: (
+                    vb.hstack(self.w.setup_native_title, self.w.setup_add_native, self.w.setup_template),
+                    vb.list(self.w.setup_native),
+                )),
                 vb.hstack(self.w.setup_cross_title, self.w.setup_add_cross),
                 vb.list(self.w.setup_cross),
                 vb.widget(self.w.setup_options),
-                vb.hstack(self.w.setup_cancel, self.w.setup_go),
+                vb.hstack(lambda: (vb.spacer(), vb.widget(self.w.setup_cancel), vb.widget(self.w.setup_go))),
             )
         )
 
@@ -168,15 +179,19 @@ class MesonSide:
             for path in paths:
                 files.push(path)
 
+        by_meson = self.system == "meson"
         prism.choose_files(
-            chosen, kind="open_many", title="Machine files", filters=_MACHINE_FILES
+            chosen,
+            kind="open_many" if by_meson else "open",
+            title="Machine files" if by_meson else "Toolchain file",
+            filters=_MACHINE_FILES if by_meson else _TOOLCHAIN_FILES,
         )
 
     def _new_machine_file(self) -> None:
         if "meson.machine_template" not in {
             info.name for info in self.w.core.commands.list()
         }:
-            self.w.status.value = "Not a Meson project"
+            self.w.status.value = "Only Meson has machine files"
             return
         path = self.w.core.commands.run(
             "meson.machine_template", name=self.w.setup_name.value
@@ -187,7 +202,7 @@ class MesonSide:
     def _submit_setup(self) -> None:
         self.w.setup_popup.open = False
         self.w._run_command(
-            "meson.setup",
+            self.command("setup"),
             worker=self.w._builder,
             name=self.w.setup_name.value.strip(),
             buildtype=self.w.setup_buildtype.value or BUILDTYPES[0],

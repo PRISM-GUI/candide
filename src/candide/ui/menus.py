@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "meson" or "no_meson", "cpp" (C or C++ files), "review" (an agent's changes under review) or
+A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "cpp" (C or C++ files), "review" (an agent's changes under review) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -53,19 +53,20 @@ GO_MENU = (
     Item("Forward", "window.forward", "Alt+Right"),
 )
 BUILD_MENU = (
-    Item("Build", "meson.build", "Ctrl+B", needs="meson"),
-    Item("Build Target\u2026", "window.build_target", needs="meson"),
-    Item("Run Test\u2026", "window.run_test", needs="meson"),
-    Item("Reconfigure", "meson.reconfigure", needs="meson"),
-    Item("Wipe and Rebuild", "meson.wipe_rebuild", needs="meson"),
-    Item("Cancel", "meson.cancel", needs="meson"),
+    Item("Build", "meson.build", "Ctrl+B", needs="builds"),
+    Item("Build Target\u2026", "window.build_target", needs="builds"),
+    Item("Run Test\u2026", "window.run_test", needs="builds"),
+    Item("Reconfigure", "meson.reconfigure", needs="builds"),
+    Item("Wipe and Rebuild", "meson.wipe_rebuild", needs="builds"),
+    Item("Cancel", "meson.cancel", needs="builds"),
     SEPARATOR,
-    Item("New Build Folder\u2026", "window.new_build_folder", needs="meson"),
-    Item("Build Folder\u2026", "window.choose_build_folder", needs="meson"),
+    Item("New Build Folder\u2026", "window.new_build_folder", needs="builds"),
+    Item("Configure Preset\u2026", "window.configure_preset", needs="presets"),
+    Item("Build Folder\u2026", "window.choose_build_folder", needs="builds"),
 )
 RUN_MENU = (
     Item("Run File", "window.run_file", "Ctrl+Shift+F10", needs="file"),
-    Item("Run Target\u2026", "window.run_target", needs="meson"),
+    Item("Run Target\u2026", "window.run_target", needs="builds"),
     Item("Run Again", "run.again", "Shift+F10"),
     SEPARATOR,
     Item("Run All Tests", "tests.run", "Ctrl+T", needs="tests"),
@@ -82,11 +83,12 @@ VIEW_MENU = (
     Item("Agents", "view.agents", needs="panel.agents"),
     Item("Tests", "view.tests", needs="panel.tests"),
     Item("Meson", "view.meson", needs="panel.meson"),
+    Item("CMake", "view.cmake", needs="panel.cmake"),
     Item("Symbol graph", "view.symbol_graph", needs="panel.symbol_graph"),
     SEPARATOR,
     Item("Problems", "view.problems", needs="panel.problems"),
-    Item("Build", "view.build", needs="meson"),
-    Item("Output", "view.output", needs="no_meson"),
+    Item("Build", "view.build", needs="builds"),
+    Item("Output", "view.output", needs="no_build"),
     Item("Run", "view.run", needs="panel.run"),
     Item("Debug", "view.debug", needs="panel.debug"),
     Item("Debug Console", "view.debug_console", needs="panel.debug_console"),
@@ -101,7 +103,7 @@ VIEW_MENU = (
 # With JetBrains' keys. Stop is the Run menu's.
 DEBUG_MENU = (
     Item("Debug File", "window.debug_file", "Shift+F9", needs="file"),
-    Item("Debug Target\u2026", "window.debug_target", needs="meson"),
+    Item("Debug Target\u2026", "window.debug_target", needs="builds"),
     Item("Debug Test at Cursor", "window.debug_test_at_cursor", needs="tests"),
     SEPARATOR,
     Item("Continue", "debug.continue", "F9", needs="debugging"),
@@ -146,9 +148,14 @@ def items() -> list[Item]:
     return [item for menu in BAR.values() for item in menu if item != SEPARATOR and item.id]
 
 
+_SAID_AS = {"test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target"}
+
+
 def said(name: str) -> str:
     """The command `name` in the user's words: its menu item, or the name itself."""
-    return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id == name), name)
+    # The ids are Meson's, whatever builds the project: the users' key files name them.
+    menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(("meson.", "cmake.")) else "", name.replace("cmake.", "meson."))
+    return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id == menu_id), name)
 
 
 def default_keys() -> dict[str, str]:

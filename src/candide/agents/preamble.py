@@ -20,6 +20,10 @@ HINTS = {
         "Configure, build and test with the meson.* tools, not by running meson or ninja "
         "yourself: their results show in the user's Build panel."
     ),
+    "cmake": (
+        "Configure, build and test with the cmake.* tools, not by running cmake or ctest "
+        "yourself: their results show in the user's Build panel."
+    ),
     "diagram": (
         "To show a design, draw it with diagram.show (Mermaid: flowchart, class, state, "
         "entity diagram or mindmap): it opens "
@@ -44,8 +48,8 @@ HINTS = {
         "searching text."
     ),
     "tests": (
-        "Run pytest with tests.run, not yourself: the user sees the results too. In a Meson project "
-        "the tests are Meson's: run them with meson.test."
+        "Run pytest with tests.run, not yourself: the user sees the results too. In a Meson or CMake "
+        "project the tests are the build's: run them with meson.test or cmake.test."
     ),
     "git": "Leave commits to the user unless asked.",
 }
@@ -55,6 +59,10 @@ HINTS = {
 WORKTREE_HINTS = {
     "meson": (
         "Configure, build and test with the meson.* tools, not by running meson or ninja "
+        "yourself: their results come back in the tool's answer."
+    ),
+    "cmake": (
+        "Configure, build and test with the cmake.* tools, not by running cmake or ctest "
         "yourself: their results come back in the tool's answer."
     ),
 }

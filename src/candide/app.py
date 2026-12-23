@@ -12,6 +12,7 @@ import threading
 import prism
 
 from candide.core import navigation, server_choice, tools
+from candide.core.build_system import TITLES
 from candide.core.code_model import RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -340,12 +341,12 @@ class _Window(prism.Model):
         self._setup_diagram_tabs()
         self._tests: TestsSide | None = None
         self._meson = MesonSide(self)
-        by_meson = "meson.model" in {info.name for info in core.commands.list()}
-        if by_meson:
-            core.panels.add("meson", "Meson", self._meson.build_panel, area="right", icon=panel_icons.MESON)
+        system = self._meson.system
+        if system is not None:
+            core.panels.add(system, TITLES[system], self._meson.build_panel, area="right", icon=panel_icons.MESON)
         by_pytest = core.tests is not None and has_tests(core.workspace.files())
-        if by_meson or by_pytest:
-            self._tests = TestsSide(self, copy_text, by_meson, by_pytest)
+        if system or by_pytest:
+            self._tests = TestsSide(self, copy_text, system, by_pytest)
         self._terminals = TerminalSide(self)
         self._quitting = QuitSide(self)
         self._git = GitSide(self, core.workspace.root)
@@ -1103,7 +1104,7 @@ class _Window(prism.Model):
 
     def _build_chosen(self, label: str) -> None:
         if label in _BUILD_COMMANDS:
-            self._run_command(_BUILD_COMMANDS[label], worker=self._builder)
+            self._run_command(self._meson.command(_BUILD_COMMANDS[label]), worker=self._builder)
         elif label == "Cancel":
             self._cancel_builds()
         elif label == "Build Target\u2026":
@@ -1112,7 +1113,7 @@ class _Window(prism.Model):
             self._choose(
                 names,
                 lambda name: self._run_command(
-                    "meson.build_target", worker=self._builder, target=name
+                    self._meson.command("build_target"), worker=self._builder, target=name
                 ),
             )
         elif label == "Run Test\u2026":
@@ -1121,15 +1122,20 @@ class _Window(prism.Model):
             self._choose(
                 names,
                 lambda name: self._run_command(
-                    "meson.test_one", worker=self._builder, name=name
+                    self._meson.command("test_one"), worker=self._builder, name=name
                 ),
             )
         elif label == "New Build Folder\u2026":
             self._meson.show_setup()
-        elif label == "Build Folder\u2026":
-            names = self._meson.call("meson.folders") or []
+        elif label == "Configure Preset\u2026":
             self._choose(
-                names, lambda name: self._run_command("meson.select", name=name)
+                self._meson.call("presets") or [],
+                lambda name: self._run_command("cmake.setup_preset", worker=self._builder, name=name),
+            )
+        elif label == "Build Folder\u2026":
+            names = self._meson.call("folders") or []
+            self._choose(
+                names, lambda name: self._run_command(self._meson.command("select"), name=name)
             )
 
     def _run_chosen(self, label: str) -> None:
@@ -1384,8 +1390,9 @@ class _Window(prism.Model):
             source.replace_each(ranges, new_text)
 
     def _cancel_builds(self) -> None:
-        if "meson.cancel" in {info.name for info in self.core.commands.list()}:
-            self.core.commands.run("meson.cancel")
+        cancel = self._meson.command("cancel")
+        if cancel in {info.name for info in self.core.commands.list()}:
+            self.core.commands.run(cancel)
 
     def _stop_run(self) -> None:
         """The running program ends now: the shutdown below waits for the task running it."""
@@ -1926,9 +1933,9 @@ def _is_markdown(path: str) -> bool:
 
 _REVIEW_COMMANDS = {item.text: item.id for item in menus.REVIEW_MENU}
 _BUILD_COMMANDS = {
-    "Build": "meson.build",
-    "Reconfigure": "meson.reconfigure",
-    "Wipe and Rebuild": "meson.wipe_rebuild",
+    "Build": "build",
+    "Reconfigure": "reconfigure",
+    "Wipe and Rebuild": "wipe_rebuild",
 }
 
 
@@ -2064,7 +2071,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wraps_confirm = prism.popup(modal=True)
         wraps_question = prism.label(REDOWNLOAD_QUESTION, wrap=True)
         wraps_yes = prism.button("Redownload")
-        wraps_no = prism.button("Cancel")
+        wraps_no = prism.button("Cancel", primary=False)
         tr_chart = prism.choice([], placeholder="Chart")
         tr_back = prism.button("Back", primary=False)
         tr_title = prism.label("")
@@ -2076,22 +2083,23 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tr_rows = prism.table_field(trends)
         setup_popup = prism.popup(modal=True, width=480)
         setup_title = prism.label("New build folder")
+        setup_by_meson = prism.field(True)
         setup_name = prism.text_field(
             f"build-{BUILDTYPES[0]}", placeholder="Folder name"
         )
         setup_buildtype = prism.choice(BUILDTYPES, default=BUILDTYPES[0])
         setup_native_title = prism.label("Native files")
         setup_native = prism.list_field([])
-        setup_add_native = prism.button("Add\u2026")
-        setup_template = prism.button("New from template")
+        setup_add_native = prism.button("Add\u2026", primary=False)
+        setup_template = prism.button("New from template", primary=False)
         setup_cross_title = prism.label("Cross files")
         setup_cross = prism.list_field([])
-        setup_add_cross = prism.button("Add\u2026")
+        setup_add_cross = prism.button("Add\u2026", primary=False)
         setup_options = prism.text_field(
             "", placeholder="Options: name=value name=value"
         )
         setup_go = prism.button("Set up")
-        setup_cancel = prism.button("Cancel")
+        setup_cancel = prism.button("Cancel", primary=False)
         rename_popup = prism.popup(modal=True, width=400)
         breakpoint_popup = prism.popup(modal=True, width=480)
         breakpoint_title = prism.label("")
@@ -2243,7 +2251,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         delete_confirm = prism.popup(modal=True)
         delete_text = prism.label("")
         delete_yes = prism.button("Delete")
-        delete_no = prism.button("Cancel")
+        delete_no = prism.button("Cancel", primary=False)
         qt_popup = prism.popup(modal=True, width=480)
         qt_text = prism.label("", wrap=True)
         qt_can_save = prism.field(False)

@@ -16,6 +16,7 @@ class MenuBar:
         self._keys = keys
         self._shown: dict[str, list] = {}
         self._has_cpp = False
+        self._has_presets = False
         self._titles = {title: name for name, title, _build in window.core.panels.entries()}
         window.view_menu.on_choice(self._view_chosen)
         window.rv_active.observe(lambda _on: self.refresh())
@@ -30,6 +31,7 @@ class MenuBar:
         core = self.w.core
         suffixes = {path.rpartition(".")[2] for path in core.workspace.files()}
         languages = (core.languages.for_path(f"a.{suffix}") for suffix in suffixes)
+        self._has_presets = bool({"CMakePresets.json", "CMakeUserPresets.json"} & set(core.workspace.files()))
         self._has_cpp = any(language is not None and language.name == "cpp" for language in languages)
         self.refresh()
 
@@ -53,8 +55,9 @@ class MenuBar:
         w = self.w
         panels = {f"panel.{name}" for name in self._titles.values()}
         now = {
-            "meson": "panel.meson" in panels,
-            "no_meson": "panel.meson" not in panels,
+            "builds": w._meson.system is not None,
+            "no_build": w._meson.system is None,
+            "presets": w._meson.system == "cmake" and self._has_presets,
             "cpp": self._has_cpp,
             "review": w.rv_active.value,
             "file": w.current_path is not None,

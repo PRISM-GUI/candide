@@ -13,7 +13,7 @@ from candide.core.core import open_workspace
 from candide.core.languages import Debugger
 from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
-from candide.plugins.meson_model import MesonModel, Target
+from candide.plugins.build_model import BuildModel, Target
 
 FAKE = str(pathlib.Path(__file__).parent.parent / "dap" / "fake_adapter.py")
 _opened = []
@@ -220,7 +220,7 @@ def test_a_cpp_file_cannot_be_debugged_directly_only_through_its_target(tmp_path
 
 
 def _meson(core, build, exit_code=0, calls=None):
-    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+    model = BuildModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
 
     def build_target(target):
         calls.append(target)
@@ -260,7 +260,7 @@ def test_stop_during_the_build_of_a_target_cancels_it(tmp_path, log):
     build = tmp_path / "builddir"
     build.mkdir()
     core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
-    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+    model = BuildModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
     building, cancelled = threading.Event(), threading.Event()
 
     def build_target(target):
@@ -756,7 +756,7 @@ def test_restarting_while_a_target_builds_is_refused(tmp_path, log):
     build = tmp_path / "builddir"
     build.mkdir()
     core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
-    model = MesonModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
+    model = BuildModel(build, targets=(Target("hello", "executable", "id1", ("hello",)),))
     building, release = threading.Event(), threading.Event()
 
     def build_target(target):

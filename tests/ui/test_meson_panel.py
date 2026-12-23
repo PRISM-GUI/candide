@@ -1,6 +1,6 @@
 import pathlib
 
-from candide.plugins.meson_model import MesonModel, Option, Target, Test, TestResult
+from candide.plugins.build_model import BuildModel, Option, Target, Test, TestResult
 from candide.ui.meson_panel import Items, OptionsTable, folder_summary, target_labels, result_labels
 
 OPTIONS = (
@@ -89,7 +89,7 @@ def test_items_run_their_action_when_activated():
 
 
 def test_labels_show_the_target_type_and_the_last_result():
-    model = MesonModel(
+    model = BuildModel(
         folder=pathlib.Path("/p/builddir"),
         targets=(Target("app", "executable", "app@exe", ("app",)),),
         tests=(Test("basic", ()), Test("slow", ())),
@@ -101,14 +101,14 @@ def test_labels_show_the_target_type_and_the_last_result():
 
 
 def test_the_summary_names_the_folder_and_its_machine_files():
-    model = MesonModel(
+    model = BuildModel(
         folder=pathlib.Path("/p/builddir"),
         native_files=("/x/gcc.ini", "/x/ccache.ini"),
         cross_files=("/x/arm.ini",),
     )
 
     assert folder_summary(model) == "builddir  ·  native: gcc.ini, ccache.ini  ·  cross: arm.ini"
-    assert folder_summary(MesonModel(folder=pathlib.Path("/p/b"))) == "b"
+    assert folder_summary(BuildModel(folder=pathlib.Path("/p/b"))) == "b"
     assert folder_summary(None) == "No Meson build folder"
 
 

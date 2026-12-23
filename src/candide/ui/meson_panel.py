@@ -6,7 +6,7 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Callable, Sequence
 
-from candide.plugins.meson_model import MesonModel, Option, Target, option_text
+from candide.plugins.build_model import BuildModel, Option, Target, option_text
 
 _COLUMNS = ("Option", "Value", "Section", "Description")
 _VALUE = _COLUMNS.index("Value")
@@ -112,11 +112,11 @@ def target_menu(targets: Sequence[Target], row: int | None) -> list[str] | None:
     return [RUN_ITEM] if targets[row].type == "executable" else None
 
 
-def target_labels(model: MesonModel) -> list[str]:
+def target_labels(model: BuildModel) -> list[str]:
     return [f"{target.name}  ({target.type})" for target in model.targets]
 
 
-def result_labels(model: MesonModel) -> list[str]:
+def result_labels(model: BuildModel) -> list[str]:
     results = {result.name: result for result in model.results}
 
     def label(name: str) -> str:
@@ -126,7 +126,7 @@ def result_labels(model: MesonModel) -> list[str]:
     return [label(test.name) for test in model.tests]
 
 
-def folder_summary(model: MesonModel | None) -> str:
+def folder_summary(model: BuildModel | None) -> str:
     if model is None:
         return "No Meson build folder"
     parts = [model.folder.name]

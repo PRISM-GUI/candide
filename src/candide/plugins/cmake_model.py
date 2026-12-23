@@ -1,0 +1,154 @@
+"""A CMake build folder as CMake describes it to IDEs, through its file API
+(https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html), and what ctest says of its tests.
+Pure: files are read through `read_text`."""
+
+from __future__ import annotations
+
+import pathlib
+import xml.etree.ElementTree as ElementTree
+
+from candide.plugins.build_model import (
+    MAX_OUTPUT_CHARS,
+    BuildModel,
+    Option,
+    ReadText,
+    Target,
+    Test,
+    TestResult,
+    json_of,
+    shown_path,
+)
+
+QUERY_FILE = pathlib.PurePath(".cmake/api/v1/query/client-candide/query.json")
+QUERY = {"requests": [{"kind": "codemodel", "version": 2}, {"kind": "cache", "version": 2}]}
+TESTS_FILE = pathlib.PurePath(".cmake/candide-tests.json")  # what `ctest --show-only=json-v1` said
+RESULTS_FILE = pathlib.PurePath(".cmake/candide-results.xml")  # what `ctest --output-junit` wrote
+_REPLY = pathlib.PurePath(".cmake/api/v1/reply")
+
+# In Meson's words, which the window and the run commands know.
+_TYPES = {
+    "EXECUTABLE": "executable",
+    "STATIC_LIBRARY": "static library",
+    "SHARED_LIBRARY": "shared library",
+    "MODULE_LIBRARY": "shared module",
+    "OBJECT_LIBRARY": "object library",
+    "INTERFACE_LIBRARY": "interface library",
+    "UTILITY": "custom",
+}
+_RESULTS = {"run": "OK", "fail": "FAIL", "notrun": "SKIP", "disabled": "SKIP"}
+_HIDDEN = ("INTERNAL", "STATIC", "UNINITIALIZED")  # cache entries nobody sets
+
+
+def read_model(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText) -> BuildModel:
+    """What can be read of `folder`; what CMake or ctest has not written yet counts as empty."""
+    replies = _replies(folder, read_text)
+    return BuildModel(
+        folder=folder,
+        targets=tuple(_targets(folder, replies.get("codemodel"), read_text)),
+        tests=tuple(_tests(json_of(read_text, folder / TESTS_FILE), root)),
+        results=tuple(_results(read_text(folder / RESULTS_FILE))),
+        options=tuple(_options(replies.get("cache"))),
+    )
+
+
+def source_folder(cache: str | None) -> str | None:
+    """The project a CMakeCache.txt was made for."""
+    for line in (cache or "").splitlines():
+        if line.startswith("CMAKE_HOME_DIRECTORY:"):
+            return line.partition("=")[2]
+    return None
+
+
+def has_reply(folder: pathlib.Path) -> bool:
+    """CMake ran there since it was asked."""
+    return any((folder / _REPLY).glob("index-*.json"))
+
+
+def _replies(folder: pathlib.Path, read_text: ReadText) -> dict[str, dict]:
+    """Kind -> its reply. The newest index names the files that belong together."""
+    indexes = sorted((folder / _REPLY).glob("index-*.json"))
+    index = json_of(read_text, indexes[-1]) if indexes else None
+    if not isinstance(index, dict):
+        return {}
+    asked = index.get("reply", {}).get("client-candide", {}).get("query.json", {}).get("responses", [])
+    found = {}
+    for response in asked:
+        if isinstance(response, dict) and "jsonFile" in response:
+            reply = json_of(read_text, folder / _REPLY / str(response["jsonFile"]))
+            if isinstance(reply, dict):
+                found[str(response.get("kind"))] = reply
+    return found
+
+
+def _targets(folder: pathlib.Path, codemodel: dict | None, read_text: ReadText) -> list[Target]:
+    # simplify: the first configuration. Offer the others when someone uses a multi-config generator.
+    configurations = (codemodel or {}).get("configurations") or [{}]
+    targets = []
+    for entry in configurations[0].get("targets", []):
+        said = json_of(read_text, folder / _REPLY / str(entry.get("jsonFile")))
+        if isinstance(said, dict) and not said.get("isGeneratorProvided"):
+            files = tuple(str(artifact["path"]) for artifact in said.get("artifacts", []))
+            targets.append(Target(str(said["name"]), _TYPES.get(said.get("type"), "custom"), str(said.get("id", "")), files))
+    return targets
+
+
+def _options(cache: dict | None) -> list[Option]:
+    options = []
+    for entry in (cache or {}).get("entries", []):
+        kind = entry.get("type")
+        if kind in _HIDDEN:
+            continue
+        said = {item["name"]: item["value"] for item in entry.get("properties", [])}
+        name, value = str(entry["name"]), str(entry.get("value", ""))
+        choices = tuple(said["STRINGS"].split(";")) if said.get("STRINGS") else ()
+        section = "advanced" if said.get("ADVANCED") == "1" else "core" if name.startswith("CMAKE_") else "user"
+        options.append(
+            Option(name, section, "boolean" if kind == "BOOL" else "combo" if choices else "string",
+                   _is_on(value) if kind == "BOOL" else value, choices, said.get("HELPSTRING", ""))
+        )
+    return options
+
+
+def _is_on(value: str) -> bool:
+    return value.upper() in ("ON", "YES", "TRUE", "Y") or (value.isdigit() and int(value) != 0)
+
+
+def _tests(said: object, root: pathlib.Path) -> list[Test]:
+    if not isinstance(said, dict):
+        return []
+    graph = said.get("backtraceGraph", {})
+    files, nodes = graph.get("files", []), graph.get("nodes", [])
+
+    def place(node: object) -> tuple[str, int]:
+        """The add_test() call, 0-based; ("", 0) outside the project (gtest_discover_tests)."""
+        if not isinstance(node, int) or node >= len(nodes) or nodes[node].get("file", len(files)) >= len(files):
+            return "", 0
+        path = shown_path(root / files[nodes[node]["file"]], root)
+        inside = not pathlib.PurePath(path).is_absolute()
+        return (path, max(0, nodes[node].get("line", 1) - 1)) if inside else ("", 0)
+
+    return [Test(str(test["name"]), _labels(test), *place(test.get("backtrace"))) for test in said.get("tests", [])]
+
+
+def _labels(test: dict) -> tuple[str, ...]:
+    found = next((item["value"] for item in test.get("properties", []) if item.get("name") == "LABELS"), ())
+    return tuple(found) if isinstance(found, list) else ()
+
+
+def _results(text: str | None) -> list[TestResult]:
+    """A JUnit file as ctest writes it."""
+    if not text:
+        return []
+    try:
+        suite = ElementTree.fromstring(text)
+    except ElementTree.ParseError:  # half written
+        return []
+    return [_result(case) for case in suite.iter("testcase")]
+
+
+def _result(case: ElementTree.Element) -> TestResult:
+    failure = case.find("failure")
+    why = failure.get("message", "") if failure is not None else ""
+    result = "TIMEOUT" if "timeout" in why.lower() else _RESULTS.get(case.get("status", ""), "FAIL")
+    said = (case.findtext("system-out") or "").strip() if result in ("FAIL", "TIMEOUT") else ""
+    return TestResult(case.get("name", ""), result, float(case.get("time") or 0.0), said[-MAX_OUTPUT_CHARS:])
