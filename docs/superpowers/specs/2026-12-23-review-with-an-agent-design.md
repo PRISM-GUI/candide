@@ -77,5 +77,5 @@ there; the others are "on an older version", listed and readable.
 
 1. PRISM: a text view that hides ranges of lines; changed words marked in a line. Done 2026-12-23.
 2. The review tab for a pull request, without an agent; it replaces the tab per file. Done 2026-12-23.
-3. Conversations and the agent. Built 2026-12-23; left: keys for the next and previous conversation, the layout of narrow windows.
+3. Conversations and the agent. Built 2026-12-23; left: the layout of narrow windows.
 4. Local branches and uncommitted changes.

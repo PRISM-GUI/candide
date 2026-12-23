@@ -63,6 +63,9 @@ class ChangeReview:
     def __init__(self, folder: pathlib.Path | None = None, review_of: Callable[[int], str] = lambda session: "") -> None:
         """Conversations are kept in `folder`; `review_of(session id)` is the key of an agent's review."""
         self.on_change: Callable[[], None] = lambda: None  # on the thread that changed it
+        # what the user said to an agent, by its prompt, until that turn ends: the conversation and how
+        # many answers it had. Here, not in the window: the turn may end when there is none.
+        self.sent: dict[str, tuple[int, int]] = {}
         self._folder, self._review_of = folder, review_of
         self._lock = threading.RLock()
         self._reviews: dict[str, _Review] = {}

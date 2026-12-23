@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -15,6 +16,7 @@ from candide.plugins.change_review import AGENT, MOST_IN_A_MESSAGE, ChangeReview
 class _Turn:
     """A session's running one."""
 
+    prompt: str
     talk_id: int | None  # the conversation whose words began it
     answers: int = 0  # the agent's there at that time
     asked: tuple[int, ...] = ()  # the conversations the review's first prompt asks about
@@ -30,12 +32,11 @@ class ReviewAgent:
         self.w, self._review, self._on_state = window, review, on_state
         self._sessions = window.core.agents
         self._key = self._name = ""
-        self._sent: dict[str, int] = {}  # a prompt's text -> its conversation
         self._turns: dict[int, _Turn] = {}  # by session, from its prompt to its end
         self._later: list[tuple[str, Talk]] = []  # asked while the agent of that review started
         # in the order things happen: `observe` tells a turn's end after the prompt that follows it
         follow = self._sessions.follow if self._sessions is not None else lambda *_: lambda: None
-        self._unfollow = follow(self._from_thread, lambda _id, _event: None)
+        self._unfollow = follow(self._from_thread, functools.partial(self._from_thread, past=True))
 
     @property
     def available(self) -> bool:
@@ -86,14 +87,15 @@ class ReviewAgent:
 
     def _send(self, session_id: int, talk: Talk) -> None:
         text = talk_prompt(talk)
-        self._sent[text] = talk.id
+        self._review.sent[text] = talk.id, self._answers(talk.id)
         self._sessions.submit(session_id, Waiting(text))
 
-    def _from_thread(self, session_id: int, event: object) -> None:
+    def _from_thread(self, session_id: int, event: object, past: bool = False) -> None:
+        """`past`: told again to a new window; the turns that ended with none are not answered yet."""
         if isinstance(event, (Prompted, MessageChunk, ToolCall, TurnEnded, SessionEnded)):
-            self.w._post(lambda: self._event(session_id, event))
+            self.w._post(lambda: self._event(session_id, event, past))
 
-    def _event(self, session_id: int, event: object) -> None:
+    def _event(self, session_id: int, event: object, past: bool = False) -> None:
         try:
             purpose = self._sessions.get(session_id).purpose
         except KeyError:
@@ -102,7 +104,7 @@ class ReviewAgent:
             return
         turn = self._turns.get(session_id)
         if isinstance(event, Prompted):
-            self._turns[session_id] = self._begun(event.text, purpose)
+            self._turns[session_id] = self._begun(event.text, purpose, past)
             self._send_later(session_id, purpose.key)
         elif isinstance(event, MessageChunk) and turn:
             turn.words.append(event.text)
@@ -112,15 +114,20 @@ class ReviewAgent:
         elif isinstance(event, (TurnEnded, SessionEnded)):
             self._turns.pop(session_id, None)
             if turn and isinstance(event, TurnEnded) and event.went_well:
-                self._ended(turn)
+                self._ended(turn, past)
+            if turn:
+                self._review.sent.pop(turn.prompt, None)
         if purpose.key == self._key and not isinstance(event, (MessageChunk, ToolCall)):
             self._on_state()
 
-    def _begun(self, prompt: str, task: ReviewTask) -> _Turn:
-        talk_id = self._sent.pop(prompt, None)
+    def _begun(self, prompt: str, task: ReviewTask, past: bool) -> _Turn:
+        talk_id, answers = self._review.sent.get(prompt, (None, 0))
         if talk_id is not None:
-            return _Turn(talk_id, self._answers(talk_id))
-        return _Turn(None, asked=task.asked if prompt == task.prompt else ())
+            if not past:
+                answers = self._answers(talk_id)
+                self._review.sent[prompt] = talk_id, answers
+            return _Turn(prompt, talk_id, answers)
+        return _Turn(prompt, None, asked=task.asked if prompt == task.prompt else ())
 
     def _send_later(self, session_id: int, key: str) -> None:
         mine = [talk for of, talk in self._later if of == key]
@@ -128,12 +135,12 @@ class ReviewAgent:
         for talk in mine:
             self._send(session_id, talk)
 
-    def _ended(self, turn: _Turn) -> None:
+    def _ended(self, turn: _Turn, past: bool) -> None:
         """An agent may answer in its chat only."""
         words = "".join(turn.words).strip()
         silent = "The agent stopped without an answer: see the Agents panel"
         if turn.talk_id is None:
-            if any(waits_for_agent(self._review.talk(talk_id)) for talk_id in turn.asked):
+            if not past and any(waits_for_agent(self._review.talk(talk_id)) for talk_id in turn.asked):
                 self.w.status.value = silent
         elif self._answers(turn.talk_id) == turn.answers:
             if words:

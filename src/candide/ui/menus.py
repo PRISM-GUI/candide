@@ -129,6 +129,8 @@ REVIEW_MENU = (
     Item("Drop Change", "review.drop", "Ctrl+Alt+R", needs="review"),
     Item("Next Change", "review.next", "Alt+F5", needs="diff"),
     Item("Previous Change", "review.previous", "Shift+Alt+F5", needs="diff"),
+    Item("Next Conversation", "review.next_talk", "Alt+F8", needs="pull"),
+    Item("Previous Conversation", "review.previous_talk", "Shift+Alt+F8", needs="pull"),
     Item("Next File to Review", "review.next_file", "Ctrl+Alt+N", needs="pull"),
     Item("Keep All Changes", "review.keep_all", "Ctrl+Alt+Shift+K", needs="review"),
 )

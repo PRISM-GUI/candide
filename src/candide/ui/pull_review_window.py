@@ -70,6 +70,7 @@ class _Kept:
     head: str = ""  # the version the drafts are about
     drafts: list[Draft] = field(default_factory=list)
     seen: dict[str, str] = field(default_factory=dict)  # path -> digest of the changes seen
+    typed: dict[tuple[str, str, int], str] = field(default_factory=dict)  # at a place, not added
 
 
 class PullReviewSide:
@@ -85,7 +86,6 @@ class PullReviewSide:
         self._carets: dict[str, tuple[int, int]] = {}  # of the files shown before
         self._place: Draft | None = None  # where the prompt's text goes; None: nowhere
         self._unsaved: dict[tuple[str, str, int], str] = {}  # typed at a place, then left
-        self._left: dict[tuple[str, int], dict] = {}  # the same, of the reviews closed since
         self._at: tuple[str, int, int] | None = None  # the file and lines the conversation shown is on
         self._target: int | None = None  # the conversation the prompt would answer
         self._revealed: list[int] = []  # rows selected from here, not told back yet
@@ -194,6 +194,9 @@ class PullReviewSide:
         self._submit(self._read, number, then=functools.partial(self._started, self._asked))
 
     def stop(self) -> None:
+        if self.active:
+            self._keep_typed()
+            self._store()
         self._agent.stop()
         self._review.on_change = lambda: None
 
@@ -213,7 +216,7 @@ class PullReviewSide:
         self._asked += 1
         if self._read_one is not None:
             self._keep_typed()
-            self._left[_place(self.pull)] = self._unsaved
+            self._store()
         self._read_one, self._submitting, self._path, self._place = None, None, "", None
         self._carets, self._unsaved, self._at, self._target = {}, {}, None, None
         self._clear_diff()
@@ -264,7 +267,8 @@ class PullReviewSide:
         self._review.open(key, f"#{pull.number} {read.title}".strip(), pull.files)
         if not again:
             self._agent.about(key, f"pull request #{pull.number}")
-            self._unsaved = self._left.pop(_place(pull), {})
+            read.kept = _kept(*_place(pull))  # with what `end` just left
+            self._unsaved = dict(read.kept.typed)
         self._show_agent()
         self.w.pv_title.value = f"#{pull.number} {read.title}".strip()
         self.w.status.value = ""
@@ -307,7 +311,7 @@ class PullReviewSide:
             marks[path] = digest_of(self._files()[path])
         else:
             marks.pop(path, None)
-        _keep(self.pull, self._read_one.kept)
+        self._store()
         self._show_files()
 
     def next_file(self) -> None:
@@ -482,6 +486,25 @@ class PullReviewSide:
             self._target, self._place = int(number), None
             self._show_place()
 
+    def step_talk(self, forward: bool) -> None:
+        """Goes to the next comment or open conversation, in the files' order; after the last, the first."""
+        if not self.active or not self._path:
+            return
+        order = {path: index for index, path in enumerate(self.w.pv_files_source.order())}
+        files, places = self._files(), {}
+        for one in self._all_said():
+            if is_open(one) and one.path in files and (block := block_of(files[one.path], one)) is not None:
+                places.setdefault((order[one.path], block), one)
+        if not places:
+            self.w.status.value = "Nothing was said in this review yet"
+            return
+        now, ahead = (order[self._path], self.w.pv_diff.caret[0]), sorted(places)
+        if forward:
+            place = next((each for each in ahead if each > now), ahead[0])
+        else:
+            place = next((each for each in reversed(ahead) if each < now), ahead[-1])
+        self._go_to(places[place])
+
     def _go_to(self, one: Said) -> None:
         file = self._files().get(one.path)
         block = block_of(file, one) if file is not None else None
@@ -537,6 +560,10 @@ class PullReviewSide:
         if self._target is not None:
             self._review.resolve(self._target)
 
+    def _store(self) -> None:
+        self._read_one.kept.typed = dict(self._unsaved)
+        _keep(self.pull, self._read_one.kept)
+
     def _keep_typed(self) -> None:
         """What was typed at a place and not added comes back with the caret."""
         if self._place is not None and (typed := self.w.pv_text.value) != self._place.body:
@@ -571,9 +598,8 @@ class PullReviewSide:
     def _change_drafts(self, old: Draft, new: Draft | None) -> None:
         kept = self._read_one.kept
         kept.drafts = [draft for draft in kept.drafts if draft != old] + ([new] if new else [])
-        kept.head = self.pull.head
-        _keep(self.pull, kept)
         self._unsaved.pop(_key_of(old), None)
+        self._store()
         self._place = None  # what was typed is now a draft, or gone
         self._show_files()
         self._show_said()
@@ -639,7 +665,8 @@ def _place(pull: Pull) -> tuple[str, int]:
     return pull.repository, pull.number
 
 
-# On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest}}}
+# On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest},
+# "typed": [[path, side, line, text], ...]}}
 
 
 def _stored() -> dict:
@@ -656,7 +683,15 @@ def _kept(repository: str, number: int) -> _Kept:
         str(entry.get("head", "")),
         [draft for draft in map(_draft, drafts if isinstance(drafts, list) else []) if draft],
         {str(path): str(digest) for path, digest in seen.items()} if isinstance(seen, dict) else {},
+        _typed(entry.get("typed")),
     )
+
+
+def _typed(entries: object) -> dict[tuple[str, str, int], str]:
+    try:
+        return {(str(path), str(side), int(line)): str(text) for path, side, line, text in entries or ()}
+    except (TypeError, ValueError):  # not ours
+        return {}
 
 
 def _draft(entry: object) -> Draft | None:
@@ -671,9 +706,9 @@ def _keep(pull: Pull, kept: _Kept) -> None:
     # per pull request if that shows.
     name = "{}#{}".format(*_place(pull))
     entries = {key: entry for key, entry in _stored().items() if key != name}
-    if kept.drafts or kept.seen:
+    if kept.drafts or kept.seen or kept.typed:
         drafts = [dataclasses.asdict(draft) for draft in kept.drafts]
-        entries[name] = {"head": pull.head, "drafts": drafts, "seen": kept.seen}
+        entries[name] = {"head": pull.head, "drafts": drafts, "seen": kept.seen, "typed": [[*place, text] for place, text in kept.typed.items()]}
     path = user_settings() / _DRAFTS
     path.parent.mkdir(parents=True, exist_ok=True)
     if not isinstance(read_json(path, _MAX_DRAFTS_BYTES), dict):

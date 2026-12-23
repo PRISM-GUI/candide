@@ -10,10 +10,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Reviewing a change with an agent
 
 - Never run with a real agent.
-- No key goes to the next or previous conversation.
-- Text typed and not sent is lost when the window closes.
-- An answer an agent gives only in its chat is lost while no window is open.
-- What is said in a conversation shows in grey italics: hard to read (PRISM's quotes).
 - A narrow window should put the conversation under the diff.
 - Two windows that save drafts at the same instant can lose one's.
 - The files of every review opened stay in memory until the project closes.

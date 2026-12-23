@@ -939,6 +939,10 @@ class _Window(prism.Model):
         else:
             self._review.step(forward)
 
+    def _step_talk(self, forward: bool) -> None:
+        if self._github is not None:
+            self._github.pulls.step_talk(forward)
+
     def _next_review_file(self) -> None:
         if self._github is not None:
             self._github.pulls.next_file()

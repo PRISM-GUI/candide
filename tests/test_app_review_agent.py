@@ -9,7 +9,9 @@ import pytest
 
 from candide.agents.events import MessageChunk, Prompted, ToolCall, TurnEnded
 from candide.agents.review_prompt import review_prompt, talk_prompt
-from candide.core.trust import user_settings
+from candide.app import build_window
+from candide.core.core import open_workspace
+from candide.core.trust import Trust, user_settings
 from candide.plugins.change_review import AGENT, USER, Talk
 from test_app_agents import _on_logic_thread
 from test_app_github import folder, github, window  # noqa: F401  (fixtures)
@@ -83,7 +85,7 @@ def test_the_last_words_are_the_answer_unless_it_answered_already(window, remote
 
         def turn():
             talk = review.begin("a.txt", 3, None, "why?", who=USER)
-            side._agent._sent["the prompt"] = talk.id
+            window.core.change_review.sent["the prompt"] = talk.id, 0
             tell = lambda event: side._agent._event(running.id, event)
             tell(Prompted("the prompt"))
             tell(MessageChunk("I look first. "))
@@ -165,7 +167,7 @@ def test_what_a_stopped_agent_was_saying_is_no_answer(window, remote):  # noqa: 
 
         def turn():
             talk = window.core.change_review.begin("a.txt", 3, None, "why?", who=USER)
-            side._agent._sent["the prompt"] = talk.id
+            window.core.change_review.sent["the prompt"] = talk.id, 0
             for event in (Prompted("the prompt"), MessageChunk("Well, I"), TurnEnded("cancelled")):
                 side._agent._event(running.id, event)
 
@@ -318,3 +320,63 @@ def test_the_agent_goes_on_when_the_tab_is_closed(window, remote):  # noqa: F811
 def test_an_agent_asks_before_it_marks_a_file_as_seen(window):  # noqa: F811
     (info,) = [each for each in window.core.commands.list() if each.name == "review.next_file"]
     assert info.mutating
+
+
+def test_typed_text_is_there_in_the_next_window(folder, github, remote):  # noqa: F811
+    Trust().trust(folder)
+    core = open_workspace(folder)
+    window = build_window(core)
+    with prism.headless(window, timeout=30) as app:
+        _review(window, app)
+        _at(window, app, 3)
+        _on_logic_thread(window, app, lambda: setattr(window.pv_text, "value", "half a"))
+    window.close(leave=True)
+    window = build_window(core)
+    with prism.headless(window, timeout=30) as app:
+        _review(window, app)
+        _at(window, app, 3)
+        app.wait_until(lambda: window.pv_text.value == "half a", 5)
+    window.close()
+
+
+def test_what_the_agent_says_with_no_window_open_is_in_the_next_one(folder, github, remote):  # noqa: F811
+    Trust().trust(folder)
+    core = open_workspace(folder)
+    window = build_window(core)
+    with prism.headless(window, timeout=40) as app:
+        side = _review(window, app)
+        running = _agent(window, app, side)
+        side.stop()  # as when the window goes: nobody listens
+        _ask(window, app, side, 3, "Why?")
+        app.wait_until(lambda: not running.busy, 15)
+    assert _said(window, 1) == ["Why?"]
+    window.close(leave=True)
+    window = build_window(core)
+    with prism.headless(window, timeout=30) as app:
+        app.wait_until(lambda: len(_said(window, 1)) == 2, 10)
+        assert "Why?" in _said(window, 1)[1]
+    window.close(leave=True)
+    window = build_window(core)  # and once only
+    with prism.headless(window, timeout=30) as app:
+        _review(window, app)
+        assert len(_said(window, 1)) == 2
+    window.close()
+
+
+def test_keys_go_from_one_conversation_to_the_next(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        side_at = lambda: (side._path, window.pv_diff.caret[0] + 1)
+        remote.comments.clear()
+        for path, line in (("c.txt", 10), ("a.txt", 3), ("a.txt", 12)):
+            _comment(window, path=path, line=line, text="Look")
+        window.core.commands.run("change.resolve", conversation=3)
+        _on_logic_thread(window, app, lambda: None)
+        seen = []
+        for name in ("next_talk", "next_talk", "previous_talk"):
+            window.core.commands.run(f"review.{name}")
+            _on_logic_thread(window, app, lambda: None)
+            before = seen[-1] if seen else None
+            app.wait_until(lambda before=before: side_at() != before and side_at()[1] in (3, 10), 5)
+            seen.append(side_at())
+        assert seen == [("a.txt", 3), ("c.txt", 10), ("a.txt", 3)]
