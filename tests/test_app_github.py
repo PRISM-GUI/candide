@@ -40,6 +40,9 @@ class FakeGitHub:
     def runs(self, _hub=None):
         return [Run(5, "bundles", "v1", "abc", "release", "passing", "https://github.com/a/b/runs/5")]
 
+    def newest_commit(self, _hub=None):
+        raise RuntimeError("none")
+
     def releases(self, _hub=None):
         return [Release("v1", "First", "2026-12-22", False)]
 
@@ -73,7 +76,7 @@ class FakeGitHub:
 def github(monkeypatch):
     fake = FakeGitHub()
     for name in (
-        "problem", "login", "issues", "pull_requests", "runs", "releases", "release", "thread", "comment", "create_issue", "target", "create",
+        "problem", "login", "issues", "pull_requests", "runs", "newest_commit", "releases", "release", "thread", "comment", "create_issue", "target", "create",
     ):
         monkeypatch.setattr(GitHub, name, lambda hub, *a, name=name: getattr(fake, name)(hub, *a))
     return fake

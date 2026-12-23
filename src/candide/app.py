@@ -59,6 +59,7 @@ from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.release_window import is_release_key, release_title
 from candide.ui.files_window import FilesSide
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
+from candide.ui.news import NewsSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
 from candide.ui.tests_panel import NO_TESTS, TestsSide
@@ -354,6 +355,7 @@ class _Window(prism.Model):
         self._quitting = QuitSide(self)
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
+        self._news = NewsSide(self)
         self._github: GitHubSide | None = None
         self._pulls: PullReviewSide | None = None
         if self._git.git is not None and core.change_review is not None:  # a trusted folder's
@@ -412,7 +414,7 @@ class _Window(prism.Model):
         self._git.start()
         self._agents.start()
         if self._github is not None:
-            self._github.refresh()
+            self._github.start()
         self._start_syntax()
         self._settings_changed(core.settings.current)  # PRISM starts dark, with a page's margins
         for fact in core.facts.all(coverage_model.KIND):
@@ -887,6 +889,7 @@ class _Window(prism.Model):
             if self._pulls is not None:
                 self._pulls.stop()
             self._agents.stop()
+            self._news.close()
             self._new_project.stop()
             if leave:
                 self._forget_documents()
@@ -1802,7 +1805,10 @@ class _Window(prism.Model):
     def _show_facts(self, paths: list[str]) -> None:
         for path in paths:
             self._refresh_marks(path)
-        self.problems_source.set_files(self.core.facts.of_files(paths, "diagnostic"))
+        found = self.core.facts.of_files(paths, "diagnostic")
+        before = self.problems_source.errors(paths)
+        self.problems_source.set_files(found)
+        self._news.problems_changed(before, self.problems_source.errors(paths), self._path)
         self._show_problems()
         ran = self.core.facts.of_files(paths, coverage_model.KIND)
         if any([self.tree_source.set_coverage(path, coverage_model.counts(facts)) for path, facts in ran.items()]):
@@ -2011,6 +2017,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_keymap_label = prism.label("Keys of")
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save")
+        st_notify_label = prism.label("When I am in another program, notify me of")
+        st_notify_agents = prism.checkbox(True, "Agents")
+        st_notify_runs = prism.checkbox(True, "Builds, tests and programs")
+        st_notify_github = prism.checkbox(True, "GitHub")
         st_keys_source = keys_table
         st_keys = prism.table_field(keys_table)
         st_note = prism.label(KEYS_HINT, wrap=True)

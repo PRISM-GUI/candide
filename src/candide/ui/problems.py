@@ -72,6 +72,10 @@ class ProblemsTree:
                 self._facts[path] = self._sorted(facts)
         self._sort()
 
+    def errors(self, paths: list[str]) -> dict[str, int]:
+        """How many each of `paths` has."""
+        return {path: sum(severity(fact) == "error" for fact in self._facts.get(path, [])) for path in paths}
+
     def set_current(self, path: str | None) -> None:
         self._current = path
         self._sort()

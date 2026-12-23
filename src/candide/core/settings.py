@@ -32,6 +32,10 @@ class Settings(pydantic.BaseModel):
     theme: Theme = "dark"
     format_on_save: bool = False
     keymap: Keymap = "candide"
+    # Desktop notifications, while another program is in front.
+    notify_agents: bool = True
+    notify_runs: bool = True
+    notify_github: bool = True
     keys: dict[str, str] = {}  # a menu item's id or a command's name -> its key ("" for none)
 
 

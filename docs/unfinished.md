@@ -46,6 +46,14 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Pasted pictures: never tried on a Mac.
 - A folder trusted after it was opened gets the git and GitHub commands only at the next start.
 
+## Dots and notifications
+
+- Never seen on a real desktop (tests only): Linux's notification and its click, macOS's, the blinking icon.
+- macOS shows the notification as "Script Editor" and a click does not come back to Candide. Windows has none: the
+  window's icon blinks instead.
+- A dot does not say what is new; new commits on GitHub are only said in the status bar.
+- The list of an agent's sessions has a dot for a question, not for an answer not read.
+
 ## Diagrams
 
 - A label can cover a group's title; three or more parallel links touch each other's wires.

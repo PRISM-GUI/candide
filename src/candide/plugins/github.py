@@ -119,6 +119,10 @@ class GitHub:
         fields = "databaseId,workflowName,headBranch,headSha,displayTitle,status,conclusion,url"
         return parse_runs(self._read("run", "list", "--limit", "50", "--json", fields))
 
+    def newest_commit(self) -> str:
+        """The last one of the repository's default branch."""
+        return self._read("api", "repos/{owner}/{repo}/commits/HEAD", "--jq", ".sha").strip()
+
     def jobs(self, run: int) -> list[Job]:
         return parse_jobs(self._read("run", "view", str(run), "--json", "jobs"))
 

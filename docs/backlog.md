@@ -120,9 +120,6 @@ Keep in mind: core is a preview (0.x, "the API only grows"); a status is only kn
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
 0.9's socket is another protocol: do not build on it.
 - A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23). Done 2026-12-23. Left: the manager agent's model and effort are those last chosen for that agent in a project; its past conversations cannot be chosen; a run with a real agent, on macOS and on Windows.
-- Notifications (user, 2026-12-23): a desktop notification when something long ends while Candide is not the window in front: an agent's
-  turn, a question that waits for the user, a build, a test run, a CI run. Clicking it shows the place. Off per kind in the settings;
-  nothing for what ends in a few seconds. PRISM has no desktop notification yet: needs one per system (SDL has none).
 - CPU and memory monitor (user, 2026-12-23): what this project's programs use, the runs, builds, tests, debugged program, agents and
   language servers with their children, as curves over time and a list by program, with "Stop". Tools for agents (`monitor.*`: what uses
   the most, the curve of a run, its peak), so one can look for a leak or see that a build needs fewer jobs. A notification when one uses
@@ -146,9 +143,6 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
   same for one file or one selection (how it became what it is), and a bar over time to jump to a date. Candide has only the incoming and
   outgoing commits today. It must open at once on a repository of 100,000 commits: read by pages. PRISM needs a list whose rows draw lanes.
   To design first, with the user: a panel at the side, or a tab.
-- Unread marks (user, 2026-12-23): a small dot on a tool panel's icon, folded or behind another tab, when it holds news: agent messages not
-  read or a question, new commits, pull requests or issues on GitHub, failed tests, new problems. Showing the panel clears it. PRISM needs a
-  badge on dock panels and side bar icons; GitHub needs a quiet periodic check.
 
 ## Diagrams of algorithms
 

@@ -9,6 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from candide.core.commands import CALLER
+
 KEPT_LINES = 5_000  # of a run, for a window that opens later
 _LOGGER = logging.getLogger(__name__)
 
@@ -23,6 +25,7 @@ class OutputEvent:
     tone: str = "normal"  # a finish line's tone, decided where the command's end is known
     channel: str = "build"  # which panel shows it: "build" or "run"
     cwd: pathlib.Path | None = None  # a start event: where the command runs
+    by_agent: bool = False  # a start event: an agent ran it, not the user
 
 
 class _Kept:
@@ -65,7 +68,7 @@ class Output:
         run = next(self._ids)
         with self._lock:
             self._channels[run] = channel
-        self._emit(OutputEvent(run, "start", title=title, channel=channel, cwd=cwd))
+        self._emit(OutputEvent(run, "start", title=title, channel=channel, cwd=cwd, by_agent=CALLER.get() is not None))
         return run
 
     def write(self, run: int, lines: list[str]) -> None:

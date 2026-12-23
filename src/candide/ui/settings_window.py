@@ -19,6 +19,7 @@ THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
 KEYMAPS = {"candide": "Candide", "vscode": "VS Code", "jetbrains": "JetBrains"}
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
 DEFAULT = "default"
+_NOTIFY = ("notify_agents", "notify_runs", "notify_github")
 KEYS_HINT = (
     f'Double-click a key to change it. Two keys in a row: "Ctrl+K Ctrl+S". Empty: no key. "{DEFAULT}": the original one.'
 )
@@ -93,6 +94,8 @@ class SettingsSide:
         window.st_theme.observe(lambda label: self._chosen("theme", THEMES, label))
         window.st_keymap.observe(lambda label: self._chosen("keymap", KEYMAPS, label))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
+        for name in _NOTIFY:
+            getattr(window, f"st_{name}").observe(lambda on, name=name: self._set(name, bool(on)))
         window.st_close.observe(lambda _clicks: setattr(window.st_popup, "open", False))
 
     def build(self, vb) -> None:
@@ -102,6 +105,8 @@ class SettingsSide:
                 vb.widget(w.st_title),
                 vb.hstack(w.st_theme_label, w.st_theme, w.st_keymap_label, w.st_keymap),
                 vb.widget(w.st_format),
+                vb.widget(w.st_notify_label),
+                vb.hstack(*(getattr(w, f"st_{name}") for name in _NOTIFY)),
                 vb.table(w.st_keys, filter=True),
                 vb.widget(w.st_note),
                 vb.hstack(lambda: (vb.spacer(), vb.widget(w.st_close))),
@@ -113,6 +118,8 @@ class SettingsSide:
         self.w.st_theme.value = THEMES[settings.theme]
         self.w.st_keymap.value = KEYMAPS[settings.keymap]
         self.w.st_format.value = settings.format_on_save
+        for name in _NOTIFY:
+            getattr(self.w, f"st_{name}").value = getattr(settings, name)
         _keys, problems = keys_of(settings)
         self.w.st_note.value = "\n".join([*problems, KEYS_HINT])
         self._refresh_keys()

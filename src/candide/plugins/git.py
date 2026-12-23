@@ -116,6 +116,9 @@ class Git:
         )  # ./: from the workspace
         return None if code != 0 else out
 
+    def has_commit(self, sha: str) -> bool:
+        return self._run(["git", "cat-file", "-e", f"{sha}^{{commit}}"])[0] == 0
+
     def fetch(self) -> tuple[bool, str]:
         return self._action(["git", "fetch"], _NETWORK_SECONDS)
 

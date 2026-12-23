@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import functools
+import threading
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -13,10 +14,12 @@ from dataclasses import dataclass
 import prism
 
 from candide.agents.issue_prompt import Task, issue_task
+from candide.plugins.git import Git
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
     MARKS, Issue, PullRequest, Release, Run, Thread, Line, issue_line, pr_line, release_line, run_line, visible,
 )
+from candide.plugins.github_news import Seen, news_between
 from candide.ui import panel_icons
 from candide.ui.ci_window import CiSide
 from candide.ui.git_view import check_look
@@ -84,6 +87,18 @@ class GitHubRows(Items):
         return check_look(self._lines[node].state)[1]
 
 
+_LOOK_SECONDS = 300  # between two looks at GitHub nobody asked for
+_LOOK_SOON_SECONDS = 60  # while a CI run goes on
+
+
+@dataclass(frozen=True)
+class _Read:
+    login: str
+    entries: dict[str, list]
+    problems: dict[str, str]  # why a list could not be read: a fork has no issues, say
+    newest: str  # the default branch's last commit, when it is not here yet; else ""
+
+
 @dataclass
 class _Tab:
     """An opened issue or pull request: its text, its comment box and its buttons."""
@@ -105,7 +120,10 @@ class GitHubSide:
         self._github = github
         self._give = give
         self._entries: dict[str, list[Issue] | list[PullRequest] | list[Run] | list[Release]] = {kind: [] for kind in KINDS}
-        self._problems: dict[str, str] = {}  # why a list could not be read: a fork has no issues, say
+        self._problems: dict[str, str] = {}
+        self._seen: dict[str, list] = {}  # each list as it was read last, once it could be
+        self._told_commit = ""
+        self._stopping = threading.Event()
         self._login = ""
         self._tabs: dict[str, _Tab] = {}
         self._made: dict[str, _Tab] = {}  # a closed tab's fields, for when it is opened again
@@ -126,8 +144,22 @@ class GitHubSide:
         window.gh_cancel.observe(lambda _clicks: setattr(window.gh_popup, "open", False))
         window.gh_rows.observe_activate(window.gh_rows_source.activate)
 
+    def start(self) -> None:
+        """Reads the lists, then again from time to time for what is new."""
+        self.refresh()
+        threading.Thread(target=self._look, name="candide-github-look", daemon=True).start()
+
+    def _look(self) -> None:
+        while not self._stopping.wait(self._pause()):
+            self.w._post(lambda: self._submit(self._read, then=self._looked))
+
+    def _pause(self) -> float:
+        waits = any(run.state == "pending" for run in self._entries[RUNS])
+        return _LOOK_SOON_SECONDS if waits else _LOOK_SECONDS
+
     def stop(self) -> None:
         self._stopped = True
+        self._stopping.set()
         self._worker.shutdown(wait=False, cancel_futures=True)
 
     def build_panel(self, vb) -> None:
@@ -170,7 +202,7 @@ class GitHubSide:
         self._note("Reading…")
         self._submit(self._read, then=self._read_done)
 
-    def _read(self):
+    def _read(self) -> _Read:
         problem = self._github.problem()
         if problem is not None:
             raise RuntimeError(problem)
@@ -187,15 +219,48 @@ class GitHubSide:
                 entries[kind] = read()
             except RuntimeError as error:
                 entries[kind], problems[kind] = [], str(error)
-        return login, entries, problems
+        return _Read(login, entries, problems, self._not_here())
+
+    def _not_here(self) -> str:
+        try:
+            newest = self._github.newest_commit()
+        except RuntimeError:  # an empty repository
+            return ""
+        return "" if Git(self._github.root).has_commit(newest) else newest
 
     def _read_done(self, future) -> None:
         try:
-            self._login, self._entries, self._problems = future.result()
+            read = future.result()
         except (RuntimeError, OSError) as error:
             self._note(str(error))
             return
+        self._take(read)
         self._show()
+
+    def _looked(self, future) -> None:
+        """Nobody asked: a failure (no network) is not said, and unchanged lists stay as they are."""
+        try:
+            read = future.result()
+        except (RuntimeError, OSError):
+            return
+        same = (read.entries, read.problems) == (self._entries, self._problems)
+        self._take(read)
+        if not same:
+            self._show()
+
+    def _take(self, read: _Read) -> None:
+        self._login, self._entries, self._problems = read.login, read.entries, read.problems
+        known = {kind: entries for kind, entries in read.entries.items() if kind not in read.problems}
+        before = {**known, **self._seen}  # a list read for the first time has no news
+        self._seen.update(known)
+        for news in news_between(_seen(before), _seen(self._seen), read.login):
+            if news.marks:
+                self.w._news.mark("github")
+            self.w._news.tell("github", "github", news.title, news.text)
+        if read.newest and read.newest != self._told_commit:
+            self._told_commit = read.newest
+            self.w._news.mark("changes")
+            self.w.status.value = "GitHub has commits you do not have yet"
 
     def titles(self) -> dict[int, str]:
         """Of the open issues and pull requests, by number."""
@@ -363,6 +428,10 @@ class GitHubSide:
         )
 
 
+
+
+def _seen(lists: dict[str, list]) -> Seen:
+    return Seen(lists.get(ISSUES, []), lists.get(PULLS, []), lists.get(RUNS, []))
 
 
 def open_web(target: str) -> None:

@@ -181,6 +181,17 @@ lists the files, then commits, pushes and opens a pull request that closes the i
 log: the agent looks for the cause in its own worktree. The log is a quote too, since a pull request can print
 anything in it.
 
+## Dots and notifications
+
+A dot on a panel's icon or tab says that something there is new: an agent answered or asks, a build or
+the tests failed, a file that is not open has new errors, GitHub has a new issue, pull request, failed
+CI run or commit. Showing the panel clears it. GitHub is looked at every five minutes, every minute
+while a CI run goes on.
+
+While you are in another program, the desktop tells you when an agent asks or is done, when a build,
+the tests or a program of more than ten seconds ends, and what is new on GitHub. On Linux a click opens
+the panel. "File > Settings…" turns each kind off.
+
 ## Settings and keys
 
 "File > Settings…" (Ctrl+,) sets the theme, format on save and the keys. Keys start from Candide's
