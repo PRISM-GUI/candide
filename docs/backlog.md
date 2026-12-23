@@ -129,6 +129,11 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
   the most, the curve of a run, its peak), so one can look for a leak or see that a build needs fewer jobs. A notification when one uses
   too much for a while, or the machine is nearly out of memory; limits in the settings. PRISM's `examples/model_system_monitor` has the
   `/proc` part for Linux; macOS and Windows need theirs (psutil does all three). To design first.
+- Git timeline (user, 2026-12-23): the project's commits as a graph, branches and merges as lanes, with who, when, tags, and where each
+  branch and its upstream are; a click shows the commit's files and diff, right-click: check out, new branch, compare, "ask the agent". The
+  same for one file or one selection (how it became what it is), and a bar over time to jump to a date. Candide has only the incoming and
+  outgoing commits today. It must open at once on a repository of 100,000 commits: read by pages. PRISM needs a list whose rows draw lanes.
+  To design first, with the user: a panel at the side, or a tab.
 - Unread marks (user, 2026-12-23): a small dot on a tool panel's icon, folded or behind another tab, when it holds news: agent messages not
   read or a question, new commits, pull requests or issues on GitHub, failed tests, new problems. Showing the panel clears it. PRISM needs a
   badge on dock panels and side bar icons; GitHub needs a quiet periodic check.
