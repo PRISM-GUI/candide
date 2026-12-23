@@ -6,6 +6,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable
 
+from candide.core.core import NoWindow
 from candide.core.charts import (
     BUILT_IN, FILE, Chart, ChartsError, Kind, labels, layered, numeric_columns, read_charts,
     series, summary, table,
@@ -98,14 +99,16 @@ class TrendsSide:
         """Show one of the Trends tab's charts (trends.charts lists them)."""
         if name not in self.names():
             raise ValueError(f"no chart named {name!r}; there are: {', '.join(self.names())}")
-        self.w._post(lambda: (self.w._show_trends(), self._pick(name)))
+        if not self.w._post(lambda: (self.w._show_trends(), self._pick(name))):
+            raise NoWindow
 
     def plot_command(self, sql: str, title: str = "Query", kind: Kind = "line") -> int:
         """Plot a read-only SQL query on the facts in the Trends tab, one point (or bar) a row:
         every number column is a line. Returns the number of rows."""
         rows = self.w.core.facts.query(sql)
         chart = Chart(name=title, sql=sql, kind=kind, y=numeric_columns(rows))
-        self.w._post(lambda: (self.w._show_trends(), self._show(chart, None)))
+        if not self.w._post(lambda: (self.w._show_trends(), self._show(chart, None))):
+            raise NoWindow
         return len(rows)
 
     def refresh(self) -> None:

@@ -374,6 +374,11 @@ class DiagramsPlugin:
             if diagram in self._diagrams:
                 self._use(diagram)
 
+    def known(self) -> list[str]:
+        """The keys of the diagrams shown and not forgotten."""
+        with self._cond:
+            return list(self._diagrams)
+
     def forget(self, diagram: str) -> None:
         """Drops the diagram: runs still going for it change nothing."""
         with self._cond:

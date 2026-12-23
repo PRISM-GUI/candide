@@ -70,3 +70,8 @@ def test_pieces_of_a_message_come_joined_and_only_the_last_state_is_kept():
 def test_the_diffs_of_a_tool_call_are_kept_once():
     calls = [ToolCall("t1", "Edit", "edit", status, (), (_DIFF,)) for status in ("pending", "running", "completed")]
     assert [call.diffs for call in _kept(calls)] == [(), (), (_DIFF,)]
+
+
+def test_a_last_state_without_diffs_loses_none():
+    calls = [ToolCall("t1", "Edit", "edit", "running", (), (_DIFF,)), ToolCall("t1", "Edit", "edit", "completed", (), ())]
+    assert _view(_kept(calls)).changed == {"a.txt"}

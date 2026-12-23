@@ -371,3 +371,76 @@ def test_a_window_that_left_is_freed(core):
         del window, act
     gc.collect()
     assert [window() is not None for window in windows[:2]] == [False, False]
+
+
+@needs_meson
+def test_a_build_started_from_the_palette_does_not_hold_the_window(building):
+    first = build_window(building)
+
+    def start(app):
+        first._post(lambda: first._command_action("meson.build")())
+        app.wait_until(lambda: building.output.running, 20)
+
+    with prism.headless(first, timeout=30) as app:
+        start(app)
+    before = time.monotonic()
+    first.close(leave=True)
+    assert time.monotonic() - before < 1.5 and building.output.running
+
+
+def test_what_the_user_asked_just_before_closing_is_still_done(core):
+    first, ids, held = build_window(core), [], threading.Event()
+
+    def ask(app):
+        ids.append(_agent(app, first))
+        first._runner.submit(held.wait, 20)
+        _on_logic_thread(first, app, lambda: first._agents._more_chosen("Stop"))
+
+    _shown(first, ask)
+    held.set()
+    _wait(lambda: core.agents.get(ids[0]).ended, 10)
+
+
+def test_a_window_that_fails_to_build_leaves_the_project_usable(core, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("broken")
+
+    with monkeypatch.context() as patched:
+        patched.setattr("candide.app.SettingsSide", broken)
+        with pytest.raises(RuntimeError, match="broken"):
+            build_window(core)
+    ran = []
+    core.post(lambda: ran.append(1))
+    assert ran and core.window is None and core.commands.run("window.context") == NO_WINDOW
+    build_window(core).close(leave=True)
+
+
+def test_a_command_that_cannot_stop_does_not_keep_the_window_from_leaving(core):
+    core.commands._commands.pop("run.stop", None)
+
+    @core.commands.command("run.stop")
+    def stop():
+        raise RuntimeError("no")
+
+    build_window(core).close(leave=True)
+    build_window(core).close(leave=True)
+
+
+def test_a_diagram_shown_with_no_window_opens_in_the_next(core):
+    assert core.commands.run("diagram.show", source="flowchart LR\n a --> b", name="plan")["status"] == "ok"
+    window = build_window(core)
+    _shown(window, lambda app: app.wait_until(lambda: any("plan" in key for key in window.open_files.to_list()), 10))
+
+
+def test_a_file_that_cannot_be_read_says_so(core, monkeypatch):
+    def refused(*_, **__):
+        raise PermissionError(13, "Permission denied")
+
+    window = build_window(core)
+    monkeypatch.setattr(core.documents, "open", refused)
+
+    def act(app):
+        _on_logic_thread(window, app, lambda: window._open("a.txt"))
+        assert "cannot read a.txt" in window.status.value
+
+    _shown(window, act)

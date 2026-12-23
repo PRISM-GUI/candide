@@ -3,6 +3,14 @@
 Status: approved by the user 2026-12-23, both proposals of "Decided by the user" included. Step 1 is built (2026-12-23), not yet run on macOS or Windows; the rest is not.
 Plan of step 1: `docs/superpowers/plans/2026-12-23-project-outlives-window.md`.
 
+Left for step 2 by the review of step 1:
+
+- A Python console cell that runs a build holds the closing window until the build ends.
+- Registering the window commands before the first window, so that agents started without one know them.
+- `ProjectHost.quit()` drops unsaved edits without asking; `show()` does not raise a window already open.
+- A command that arrives while a window is still being set up; build output that arrives just before it is shown.
+- A real run on macOS and Windows: the main thread waits without handling system events when there is no window.
+
 ## What and why
 
 The user works on several projects at once (PRISM, Candide, SciQLop), with agents in each. They want one

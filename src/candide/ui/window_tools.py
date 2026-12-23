@@ -34,7 +34,8 @@ class WindowTools:
         if not target.is_relative_to(root) or not target.is_file():
             return f"no file {path} in the project"
         key = target.relative_to(root).as_posix()
-        self.w._post(lambda: self.w._go_to_line(key, line - 1) if line > 0 else self.w._open(key))
+        if not self.w._post(lambda: self.w._go_to_line(key, line - 1) if line > 0 else self.w._open(key)):
+            raise NoWindow
         return "shown"
 
     def output(self, panel: str = "run", lines: int = 100) -> str:

@@ -174,7 +174,9 @@ class Workers:
         running = self._sessions.get(id)
         where = f" in {running.root}" if running.root != Path(self._core.workspace.root).resolve() else ""
         branch = f" [{running.worktree.branch}]" if running.worktree is not None else ""
-        return f"{id}: {running.spec.title}{branch}{where}, {self._workers[id].task}: {self._state(id)}"
+        waiting = len(self._sessions.waiting(id))
+        queued = f" ({waiting} message{'s' if waiting > 1 else ''} to it wait)" if waiting else ""
+        return f"{id}: {running.spec.title}{branch}{where}, {self._workers[id].task}: {self._state(id)}{queued}"
 
     def _default_agent(self) -> str:
         """The one the user has open, most likely the manager's own kind."""

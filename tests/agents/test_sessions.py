@@ -1057,3 +1057,54 @@ def test_a_message_to_an_ended_session_is_refused_with_a_notice(window):
     rig.sessions.stop(id)
     assert not rig.sessions.submit(id, Waiting("hello"))
     assert "not running" in rig.events[-1][1].text or "ended" in rig.events[-1][1].text
+
+
+def test_messages_go_in_the_order_they_were_written_after_a_stopped_turn(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.submit(id, Waiting("edit"))
+    wait_for(lambda: rig.sessions.questions(id))
+    rig.sessions.submit(id, Waiting("older"))
+    rig.sessions.cancel(id)
+    wait_for(lambda: not rig.sessions.is_busy(id))
+    rig.sessions.submit(id, Waiting("newer"))
+    wait_for(lambda: rig.sessions.waiting(id) == () and not rig.sessions.is_busy(id))
+    assert [event.text for _id, event in rig.events if isinstance(event, Prompted)] == ["edit", "older", "newer"]
+
+
+def test_nothing_slips_in_before_the_message_that_waits(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    busy = []
+    late = []
+
+    def at_the_end(sid, event):
+        if isinstance(event, TurnEnded) and not late:
+            busy.append(rig.sessions.is_busy(id))
+            late.append(rig.sessions.submit(id, Waiting("late")))
+
+    rig.sessions.observe(at_the_end)
+    rig.sessions.submit(id, Waiting("one"))
+    rig.sessions.submit(id, Waiting("two"))
+    rig.wait_event(id, TurnEnded, count=3)
+    assert busy == [True] and late == [True]
+    assert [event.text for _id, event in rig.events if isinstance(event, Prompted)] == ["one", "two", "late"]
+
+
+def test_an_approval_is_told_before_its_answer_whatever_happens_meanwhile(window):
+    rig = window["make"](ask=lambda *_: None)
+    id = rig.sessions.open("fake", "folder", False)
+    tell, switch = rig.sessions._tell, []
+
+    def slow_tell(sid, event):
+        if isinstance(event, ApprovalAsk):
+            switch.append(threading.Thread(target=rig.sessions.set_auto, args=(id, True)))
+            switch[0].start()
+            time.sleep(0.2)
+        tell(sid, event)
+
+    rig.sessions._tell = slow_tell
+    _delete(rig, id, []).join(10)
+    switch[0].join(5)
+    kinds = [type(event) for _id, event in rig.events if isinstance(event, (ApprovalAsk, Answered))]
+    assert kinds == [ApprovalAsk, Answered]

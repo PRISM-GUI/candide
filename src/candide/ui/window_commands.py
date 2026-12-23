@@ -140,8 +140,7 @@ def _posting(core: Core, action, doc: str):
         window = core.window
         if window is None:
             return NO_WINDOW
-        window._post(lambda: action(window))
-        return None
+        return None if window._post(lambda: action(window)) else NO_WINDOW
 
     run.__doc__ = doc
     return run
@@ -165,12 +164,7 @@ def _stopping(core: Core):
     def stop() -> str:
         """Stop the running program, the running tests, the debugged program and the build of a
         target, whichever is there."""
-        return stop_running(core)
+        answers = core.run_each(("run.stop", "tests.stop", "debug.stop"))
+        return "stopped" if "stopped" in answers else "Nothing is running"
 
     return stop
-
-
-def stop_running(core: Core, stops: tuple[str, ...] = ("run.stop", "tests.stop", "debug.stop")) -> str:
-    names = {info.name for info in core.commands.list()}
-    answers = [core.commands.run(name) for name in stops if name in names]
-    return "stopped" if "stopped" in answers else "Nothing is running"

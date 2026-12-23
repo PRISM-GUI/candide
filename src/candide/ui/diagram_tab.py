@@ -338,6 +338,11 @@ class DiagramTabs:
         for unsubscribe in self._unsubscribes:
             unsubscribe()
 
+    def show_known(self) -> None:
+        """Those of the window before, and those shown while there was none."""
+        for diagram in self._plugin.known():
+            self.show(diagram)
+
     def keys(self) -> set[str]:
         return set(self._tabs)
 

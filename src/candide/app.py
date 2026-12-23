@@ -64,7 +64,7 @@ from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
-from candide.ui.window_commands import register_window_commands, stop_running
+from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tools import WindowTools
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.diagrams import diagram_key
@@ -275,6 +275,24 @@ def _valid_layout(node) -> bool:
 class _Window(prism.Model):
     def __init__(self, core: Core, tree_source: FileTree, initial=None):
         super().__init__()
+        self._unsubscribers = []
+        self._others_panels = {name for name, _title, _build in core.panels.entries()}
+        try:
+            self._set_up(core, tree_source, initial)
+        except Exception:
+            self._leave_half_built()
+            raise
+        core.window = self
+
+    def _leave_half_built(self) -> None:
+        """The core is as before: the next window has a chance."""
+        for unsubscribe in self._unsubscribers:
+            unsubscribe()
+        if self.core.agents is not None:
+            self.core.agents.disconnect()
+        self._leave_core()
+
+    def _set_up(self, core: Core, tree_source: FileTree, initial) -> None:
         self.core = core
         self.tree_source = tree_source
         self._path: str | None = None
@@ -308,11 +326,8 @@ class _Window(prism.Model):
         core.set_poster(self._post_for_core)
         core.on_ui_thread = lambda: threading.get_ident() == self._logic_thread
         register_window_commands(core)
-        core.window = self
         self._tools = WindowTools(self)
-        others_panels = {name for name, _title, _build in core.panels.entries()}
         core.current_line = self._caret_line
-        self._unsubscribers = []
         core.panels.add("files", "Files", self._build_files, area="left", icon=panel_icons.FILES)
         core.panels.add("problems", "Problems", self._build_problems, area="bottom", icon=panel_icons.PROBLEMS)
         self._consoles = ConsoleSide(self)
@@ -343,7 +358,6 @@ class _Window(prism.Model):
         self._wraps = WrapsSide(self)
         self._new_project = NewProjectSide(self)
         self._settings = SettingsSide(self)
-        self._panels = {name for name, _title, _build in core.panels.entries()} - others_panels
         self._unsubscribers.append(core.settings.observe(self._settings_changed))
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
@@ -523,7 +537,7 @@ class _Window(prism.Model):
                     call()
                 except Exception:
                     _LOGGER.exception("a call failed while the window closed")
-        for name in self._panels:
+        for name in {name for name, _title, _build in self.core.panels.entries()} - self._others_panels:
             self.core.panels.remove(name)
 
     def _menu_chosen(self, label: str) -> None:
@@ -843,11 +857,12 @@ class _Window(prism.Model):
         finally:
             self._leave_core()
             if leave:
-                stop_running(self.core, ("run.stop", "debug.stop"))  # builds and tests go on
+                self.core.run_each(("run.stop", "debug.stop"))  # builds and tests go on
+                self._runner.shutdown(wait=False)  # what was asked is still done, a build as well
             else:
                 self.core.stop_work()
-            # A running command still uses the core: it ends first; queued ones never start.
-            self._runner.shutdown(wait=True, cancel_futures=True)
+                # A running command still uses the core: it ends first; queued ones never start.
+                self._runner.shutdown(wait=True, cancel_futures=True)
             # not waited for: a pip run can take minutes, and closing must not wait for it
             self._installer.shutdown(wait=False, cancel_futures=True)
             self._quick.close()
@@ -904,6 +919,7 @@ class _Window(prism.Model):
             open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
             new_document=self.new_document,
         )
+        self._post(self._diagram_tabs.show_known)
 
     def _open_tool_tab(self, key: str) -> None:
         if key in self.open_files.to_list():
@@ -1509,6 +1525,9 @@ class _Window(prism.Model):
             return
         except NotTextError:
             self.status.value = f"{path} is not a text file"
+            return
+        except OSError as error:
+            self.status.value = f"cannot read {path}: {error.strerror}"
             return
         key = document.path
         source = self._documents.get(key)

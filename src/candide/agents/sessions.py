@@ -149,36 +149,50 @@ class Sessions:
     ) -> None:
         """Gives the agent something to do now; RuntimeError when it works or has ended."""
         running = self.get(id)
-        if running.session is None:
-            raise RuntimeError("the agent session is not running")
         with self._lock:
             if running.busy:
                 raise RuntimeError("a turn is already running")
-            running.busy, running.stopping = True, False
+            running.busy = True
+        self._give(running, Waiting(text, files, images))
+
+    def _give(self, running: Running, message: Waiting) -> None:
+        """Whoever calls it made the session busy: nothing slips in before the message."""
+        running.stopping = False
         try:
-            running.session.prompt(text, files, images, accepted=lambda: self._emit(id, Prompted(text)))
+            if running.session is None:
+                raise RuntimeError("the agent session is not running")
+            running.session.prompt(
+                message.text, message.files, message.images,
+                accepted=lambda: self._emit(running.id, Prompted(message.text)),
+            )
         except RuntimeError:
             running.busy = False
             raise
 
     def submit(self, id: int, message: Waiting) -> bool:
-        """The message goes now, or after the turn when the agent works. False, with a notice in the
-        chat, when it has ended."""
+        """The message goes now, or after the turn when the agent works, and after those that wait
+        already. False, with a notice in the chat, when the agent has ended."""
         with self._lock:
             running = self._running[id]
-            waits = running.busy
-            if waits:
-                running.waiting.append(message)
-        if waits:
+            running.waiting.append(message)
+            first = None if running.busy else running.waiting.pop(0)
+            running.busy = True
+        sent = first is None or self._send(running, first)
+        if not sent:
+            with self._lock:
+                running.waiting = [each for each in running.waiting if each is not message]
+        if first is not message:
             self._emit(id, WaitingChanged())
-            return True
-        return self._send(id, message)
+        return sent
 
-    def _send(self, id: int, message: Waiting) -> bool:
+    def _send(self, running: Running, message: Waiting) -> bool:
+        """What does not go waits again, the first."""
         try:
-            self.prompt(id, message.text, message.files, message.images)
+            self._give(running, message)
         except RuntimeError as error:
-            self.note(id, str(error))
+            with self._lock:
+                running.waiting.insert(0, message)
+            self.note(running.id, str(error))
             return False
         return True
 
@@ -482,7 +496,7 @@ class Sessions:
         running.session.auto = on
         if not on:
             return
-        with self._lock:
+        with self._telling, self._lock:  # a question is registered and told in one step
             answered = [waiting for waiting in self._approvals.pop(id, []) if not waiting.future.done()]
             for waiting in answered:
                 waiting.future.set_result("auto")
@@ -490,7 +504,7 @@ class Sessions:
             self._emit(id, Answered(approval_key(waiting.id), "auto-approved"))
 
     def stop(self, id: int) -> None:
-        with self._lock:
+        with self._telling, self._lock:
             running = self._running.get(id)
             if running is None:
                 return
@@ -603,17 +617,17 @@ class Sessions:
             event = TurnEnded("cancelled")
         self._tell(session_id, event)
         following = self._turn_over(running, event) if running is not None else None
-        self._notify(session_id, event)
-        if following is not None and not self._send(session_id, following):
-            with self._lock:
-                running.waiting.insert(0, following)
+        if following is not None:
+            self._send(running, following)
+        self._notify(session_id, event)  # last: who waits for the turn's end sees whether another began
 
     def _turn_over(self, running: Running, event: object) -> Waiting | None:
         """The message to send next; none when the user stopped the agent or it failed: they decide then."""
         with self._lock:
-            running.busy = False
             went_well = isinstance(event, TurnEnded) and event.went_well
-            return running.waiting.pop(0) if went_well and running.waiting else None
+            following = running.waiting.pop(0) if went_well and running.waiting else None
+            running.busy = following is not None
+            return following
 
     def _ended_by_agent(self, session_id: int) -> None:
         with self._lock:
@@ -664,22 +678,26 @@ class Sessions:
         notice_auto = False
         refusal = None
         waiting = None
-        with self._lock:
-            running = self._running.get(session_id)
-            if running is None or running.ended or running.session is None:
-                refusal = "the session ended"
-            elif running.session.auto:
-                notice_auto = True
-            else:
-                waiting = _Approval(next(self._approval_ids), info.name)
-                self._approvals.setdefault(session_id, []).append(waiting)
+        with self._telling:
+            with self._lock:
+                running = self._running.get(session_id)
+                if running is None or running.ended or running.session is None:
+                    refusal = "the session ended"
+                elif running.session.auto:
+                    notice_auto = True
+                else:
+                    waiting = _Approval(next(self._approval_ids), info.name)
+                    self._approvals.setdefault(session_id, []).append(waiting)
+            if waiting is not None:
+                question = ApprovalAsk(waiting.id, info.name, arguments)
+                self._tell(session_id, question)
         if waiting is None:
             if notice_auto:
                 self._emit(session_id, Notice(f"auto-approved {info.name}"))
                 return True
             return refusal
 
-        self._emit(session_id, ApprovalAsk(waiting.id, info.name, arguments))
+        self._notify(session_id, question)
         result = waiting.future.result()
         self._forget_approval(session_id, waiting)
         if result is True:

@@ -38,7 +38,7 @@ class Conversation:
             return
         if isinstance(event, ToolCall):
             older = self._tools.get(event.id)
-            if older is not None:  # its place still matters to the chat; its diffs are heavy, and told again
+            if older is not None and event.diffs:  # its place still matters to the chat; its diffs are heavy, and told again
                 self._events[older] = dataclasses.replace(self._events[older], diffs=())
             self._tools[event.id] = len(self._events)
         self._events.append(event)

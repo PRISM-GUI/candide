@@ -137,15 +137,20 @@ class Core:
 
         return unsubscribe
 
-    def stop_work(self) -> None:
-        """Ends the builds, tests, runs and debug session now rather than live until they do."""
-        names = {info.name for info in self.commands.list()}
-        for name in STOPS:
-            if name in names:
+    def run_each(self, names: tuple[str, ...]) -> list:
+        """The answers of those commands there are; one that fails does not stop the others."""
+        known, answers = {info.name for info in self.commands.list()}, []
+        for name in names:
+            if name in known:
                 try:
-                    self.commands.run(name)
+                    answers.append(self.commands.run(name))
                 except Exception:
                     _LOGGER.exception("%s failed", name)
+        return answers
+
+    def stop_work(self) -> None:
+        """Ends the builds, tests, runs and debug session now rather than live until they do."""
+        self.run_each(STOPS)
         self.builder.shutdown(wait=True, cancel_futures=True)
 
     def close(self) -> None:
