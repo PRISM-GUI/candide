@@ -288,11 +288,6 @@ class _Window(prism.Model):
         self._problem_files: set[int] = set()  # the rows already unfolded once
         # simplify: one command at a time; a second waits for the first. Cancel or run
         # side by side once a command takes long enough for that to matter.
-        # Builds and tests: their own workers, so a second Build runs (and cancels the first,
-        # in the plugin) instead of queueing, and other commands never wait behind a build.
-        self._builder = concurrent.futures.ThreadPoolExecutor(
-            max_workers=4, thread_name_prefix="candide-build"
-        )
         self._runner = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="candide-command"
         )
@@ -365,7 +360,7 @@ class _Window(prism.Model):
         )
         self._unsubscribers.append(core.facts.observe(self._facts_changed))
         self._unsubscribers.append(core.observe_status(self._server_status))
-        self._unsubscribers.append(core.output.observe(self._consoles.output_arrived))
+        self._unsubscribers.append(core.output.observe(self._consoles.output_arrived, past=self._consoles.show_past))
         self._unsubscribers.append(
             core.workspace.observe_build(lambda _folder: self._meson.refresh())
         )
@@ -690,7 +685,8 @@ class _Window(prism.Model):
         if self._logic_thread in (None, threading.get_ident()):
             return self._current_line()
         answer: concurrent.futures.Future = concurrent.futures.Future()
-        self._post(lambda: answer.set_result(self._current_line()))
+        if not self._post(lambda: answer.set_result(self._current_line()), owed=True):
+            return None
         return answer.result(timeout=30)
 
     def _current_line(self) -> tuple[str, int] | None:
@@ -846,10 +842,10 @@ class _Window(prism.Model):
             _LOGGER.exception("cannot save the layout")
         finally:
             self._leave_core()
-            # A running build stops now rather than keep Candide alive until it ends.
-            self._cancel_builds()
-            self._stop_run()
-            self._builder.shutdown(wait=True, cancel_futures=True)
+            if leave:
+                stop_running(self.core, ("run.stop", "debug.stop"))  # builds and tests go on
+            else:
+                self.core.stop_work()
             # A running command still uses the core: it ends first; queued ones never start.
             self._runner.shutdown(wait=True, cancel_futures=True)
             # not waited for: a pip run can take minutes, and closing must not wait for it
@@ -1033,7 +1029,7 @@ class _Window(prism.Model):
 
     def _build_chosen(self, label: str) -> None:
         if label in _BUILD_COMMANDS:
-            self._run_command(self._meson.command(_BUILD_COMMANDS[label]), worker=self._builder)
+            self._run_command(self._meson.command(_BUILD_COMMANDS[label]), worker=self.core.builder)
         elif label == "Cancel":
             self._cancel_builds()
         elif label == "Build Target\u2026":
@@ -1042,7 +1038,7 @@ class _Window(prism.Model):
             self._choose(
                 names,
                 lambda name: self._run_command(
-                    self._meson.command("build_target"), worker=self._builder, target=name
+                    self._meson.command("build_target"), worker=self.core.builder, target=name
                 ),
             )
         elif label == "Run Test\u2026":
@@ -1051,7 +1047,7 @@ class _Window(prism.Model):
             self._choose(
                 names,
                 lambda name: self._run_command(
-                    self._meson.command("test_one"), worker=self._builder, name=name
+                    self._meson.command("test_one"), worker=self.core.builder, name=name
                 ),
             )
         elif label == "New Build Folder\u2026":
@@ -1059,7 +1055,7 @@ class _Window(prism.Model):
         elif label == "Configure Preset\u2026":
             self._choose(
                 self._meson.call("presets") or [],
-                lambda name: self._run_command("cmake.setup_preset", worker=self._builder, name=name),
+                lambda name: self._run_command("cmake.setup_preset", worker=self.core.builder, name=name),
             )
         elif label == "Build Folder\u2026":
             names = self._meson.call("folders") or []
@@ -1073,11 +1069,11 @@ class _Window(prism.Model):
         elif label == "Run Target\u2026":
             self._show_run_targets()
         elif label == "Run Again":
-            self._run_command("run.again", worker=self._builder)
+            self._run_command("run.again", worker=self.core.builder)
         elif label in _TEST_ITEMS:
             self._on_tests(_TEST_ITEMS[label])
         elif label == "Stop":
-            self._run_command("window.stop", worker=self._builder)
+            self._run_command("window.stop", worker=self.core.builder)
 
     def _on_tests(self, act) -> None:
         if self._tests is None:
@@ -1091,14 +1087,14 @@ class _Window(prism.Model):
             return
         if self._refuse_library("run"):
             return
-        self._run_command("run.file", worker=self._builder, path=self._path)
+        self._run_command("run.file", worker=self.core.builder, path=self._path)
 
     def _show_run_targets(self) -> None:
         model = self._meson.model()
         names = [t.name for t in model.targets if t.type == "executable"] if model else []
         self._choose(
             names,
-            lambda name: self._run_command("run.target", worker=self._builder, target=name),
+            lambda name: self._run_command("run.target", worker=self.core.builder, target=name),
         )
 
     def _refuse_library(self, verb: str) -> bool:
@@ -1313,10 +1309,6 @@ class _Window(prism.Model):
         cancel = self._meson.command("cancel")
         if cancel in {info.name for info in self.core.commands.list()}:
             self.core.commands.run(cancel)
-
-    def _stop_run(self) -> None:
-        """The running program ends now: the shutdown below waits for the task running it."""
-        stop_running(self.core)
 
     def _choose(self, labels: list[str], act) -> None:
         """The quick-open popup, picking among `labels`; the chosen one goes to `act`."""

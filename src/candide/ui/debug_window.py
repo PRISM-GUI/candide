@@ -135,7 +135,7 @@ class DebugSide:
             "Stop": "window.stop",
         }
         if label in commands:
-            self.w._run_command(commands[label], worker=self.w._builder)
+            self.w._run_command(commands[label], worker=self.w.core.builder)
         elif label == "Debug File":
             self.debug_file()
         elif label == "Debug Target\u2026":
@@ -173,7 +173,7 @@ class DebugSide:
     def start(self, language, command: str, args: dict) -> None:
         """Runs a debug command; with no debugger installed for the language, offers to install
         one and tries again."""
-        future = self.w._run_command(command, worker=self.w._builder, **args)
+        future = self.w._run_command(command, worker=self.w.core.builder, **args)
         future.add_done_callback(
             lambda done: self.w._post(
                 lambda: self._debugger_missing(done, language, command, args)

@@ -76,6 +76,13 @@ class ConsoleSide:
         if event.kind != "lines" and event.channel != WRAPS_CHANNEL:
             self.w._post(lambda: self._reveal(event))
 
+    def show_past(self, event) -> None:
+        """What was printed before this window opened: shown, without bringing the panel up."""
+        if event.channel in _RUN_CHANNELS and event.kind == "start":
+            self._run_cwd = event.cwd
+        if event.channel != FIND_CHANNEL:
+            self._log_of_channel(event.channel).apply(event)
+
     def _log_of_channel(self, channel: str) -> ConsoleLog:
         logs = {RUN_CHANNEL: self.run_log, TESTS_CHANNEL: self.run_log, WRAPS_CHANNEL: self.wraps_log}
         return logs.get(channel, self.build_log)

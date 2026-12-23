@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from candide.plugins.build_model import BuildModel
 from candide.plugins.pytest_model import Test, Tests, at_line
+from candide.plugins.pytest_tests import CHANNEL
 from candide.ui import panel_icons
 from candide.ui.meson_tests import as_tests
 from candide.ui.tests_view import summary
@@ -46,13 +47,21 @@ class TestsSide:
         ):
             button.observe(lambda _clicks, act=act: act())
         window.core.panels.add(PANEL, "Tests", self.build_panel, area="right", icon=panel_icons.TESTS)
-        self._unsubscribe = lambda: None
+        self._unsubscribers = [window.core.output.observe(self._output_arrived)]
         if by_pytest:
-            self._unsubscribe = window.core.tests.observe(lambda: window._post(self.refresh))
-        self.refresh()
+            self._unsubscribers.append(window.core.tests.observe(lambda: window._post(self.refresh)))
+        self._show_running()
 
     def close(self) -> None:
-        self._unsubscribe()
+        for unsubscribe in self._unsubscribers:
+            unsubscribe()
+
+    def _output_arrived(self, event) -> None:
+        if event.channel == CHANNEL and event.kind != "lines":  # also a run of an agent or another window
+            self.w._post(self._show_running)
+
+    def _is_running(self) -> bool:
+        return self._running > 0 or bool(self.w.core.output.running_on(CHANNEL))
 
     def build_panel(self, vb) -> None:
         w = self.w
@@ -96,7 +105,7 @@ class TestsSide:
     def _summary(self, tests: Tests) -> str:
         if self._by_build() and not tests:
             return _NO_BUILD_FOLDER if self._model is None else _NO_BUILD_TEST
-        return summary(tests.values(), self._running > 0)
+        return summary(tests.values(), self._is_running())
 
     def _menu(self) -> list[str]:
         if self.w.tests_rows.selected is None:
@@ -149,7 +158,7 @@ class TestsSide:
     def _start(self, command: str, **arguments) -> None:
         self._running += 1
         self._show_running()
-        future = self.w._run_command(command, worker=self.w._builder, **arguments)
+        future = self.w._run_command(command, worker=self.w.core.builder, **arguments)
         future.add_done_callback(lambda _future: self.w._post(self._ended))
 
     def _ended(self) -> None:
@@ -157,8 +166,9 @@ class TestsSide:
         self._show_running()
 
     def _show_running(self) -> None:
-        self.w.tests_busy.value = self._running > 0
-        self.w.tests_idle.value = self._running == 0
+        running = self._is_running()
+        self.w.tests_busy.value = running
+        self.w.tests_idle.value = not running
         self.refresh()
 
     def _at_caret(self) -> str | None:

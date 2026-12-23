@@ -1,6 +1,7 @@
 """A window closes and its core lives on for the next one (docs/superpowers/plans/2026-12-23-project-outlives-window.md)."""
 
 import pathlib
+import shutil
 import subprocess
 import sys
 import threading
@@ -155,3 +156,100 @@ def test_unsaved_edits_the_user_left_behind_are_gone_in_the_next_window(core):
 def test_closing_without_leave_closes_the_core(core):
     build_window(core).close()
     assert core._closed
+
+
+_SLOW_BUILD = """project('x', 'c')
+custom_target('slow', output: 'slow.txt', build_by_default: true,
+              command: [find_program('python3'), '-c', 'import time; time.sleep(3); open("slow.txt", "w").close()'])
+executable('x', 'main.c')
+"""
+needs_meson = pytest.mark.skipif(shutil.which("meson") is None or shutil.which("cc") is None, reason="needs meson and cc")
+
+
+@pytest.fixture
+def building(core):
+    root = core.workspace.root
+    (root / "meson.build").write_text(_SLOW_BUILD)
+    (root / "main.c").write_text("int main(void) { return missing; }\n")
+    core.close()
+    core = open_workspace(root)
+    assert core.commands.run("meson.setup", name="builddir").exit_code == 0
+    yield core
+    core.close()
+
+
+@needs_meson
+def test_a_build_that_ends_between_two_windows_shows_in_the_second(building):
+    first = build_window(building)
+
+    def start(app):
+        first._post(lambda: first._build_chosen("Build"))
+        app.wait_until(lambda: building.output.running, 20)
+
+    _shown(first, start)
+    assert building.output.running  # it goes on
+    _wait(lambda: not building.output.running, 40)
+    second = build_window(building)
+
+    def look(app):
+        app.wait_until(lambda: "missing" in second.build_lines.text, 10)
+        app.wait_until(lambda: second.problem_count.value.startswith("1 "), 10)
+
+    _shown(second, look)
+
+
+@needs_meson
+def test_closing_the_core_cancels_the_build(building):
+    future = building.builder.submit(building.commands.run, "meson.build")
+    _wait(lambda: building.output.running, 20)
+    before = time.monotonic()
+    building.close()
+    assert future.done() and time.monotonic() - before < 2.9
+
+
+@pytest.fixture
+def testing(core):
+    (core.workspace.root / "test_slow.py").write_text("import time\n\n\ndef test_slow():\n    time.sleep(3)\n")
+    root = core.workspace.root
+    core.close()
+    core = open_workspace(root)
+    yield core
+    core.close()
+
+
+def test_a_test_run_goes_on_when_the_window_leaves(testing):
+    first = build_window(testing)
+
+    def start(app):
+        first._post(lambda: first._tests.run())
+        app.wait_until(lambda: testing.output.running_on("tests"), 20)
+
+    _shown(first, start)
+    second = build_window(testing)
+
+    def look(app):
+        assert second.tests_busy.value
+        app.wait_until(lambda: not second.tests_busy.value, 30)
+
+    _shown(second, look)
+    assert testing.commands.run("tests.list") == ["test_slow.py::test_slow  OK"]
+
+
+def test_a_run_stops_when_the_window_leaves(core):
+    (core.workspace.root / "long.py").write_text("import time\ntime.sleep(60)\n")
+    first = build_window(core)
+    future = core.builder.submit(core.commands.run, "run.file", path="long.py")
+
+    def start(app):
+        app.wait_until(lambda: core.output.running_on("run"), 20)
+
+    _shown(first, start)
+    future.result(10)
+    assert not core.output.running
+
+
+def _wait(done, seconds):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.02)

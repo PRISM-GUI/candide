@@ -86,3 +86,31 @@ def test_a_run_without_a_channel_is_a_build():
     run = output.start("meson compile")
     output.finish(run, "done")
     assert [event.channel for event in seen] == ["build", "build"]
+
+
+def test_an_observer_that_comes_late_is_told_the_last_run_of_each_channel():
+    output = Output()
+    for title in ("old", "new"):
+        run = output.start(title)
+        output.write(run, [f"{title} line"])
+        output.finish(run, f"{title} done")
+    going = output.start("tests", channel="tests")
+    past, live = [], []
+    output.observe(live.append, past=past.append)
+    output.write(going, ["still"])
+    assert [(event.kind, event.title or event.summary or event.lines) for event in past] == [
+        ("start", "new"), ("lines", ("new line",)), ("finish", "new done"), ("start", "tests"),
+    ]
+    assert [event.lines for event in live] == [("still",)]
+    assert output.running_on("tests") == [going] and output.running_on("build") == []
+
+
+def test_only_the_last_lines_of_a_long_run_are_kept():
+    output = Output()
+    run = output.start("long")
+    for number in range(6000):
+        output.write(run, [str(number)])
+    past = []
+    output.observe(lambda _event: None, past=past.append)
+    lines = [line for event in past for line in event.lines]
+    assert past[0].kind == "start" and len(lines) == 5000 and lines[-1] == "5999"

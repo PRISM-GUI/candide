@@ -1,3 +1,4 @@
+import concurrent.futures
 import logging
 import pathlib
 import threading
@@ -30,6 +31,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 NO_WINDOW = "no window is open"
+STOPS = ("meson.cancel", "cmake.cancel", "run.stop", "tests.stop", "debug.stop")
 
 
 class NoWindow(RuntimeError):
@@ -87,6 +89,10 @@ class Core:
         # The window's: whether the calling thread is the one that runs posted calls.
         self.on_ui_thread: Callable[[], bool] = lambda: False
         self._poster: Callable[[Callable[[], None]], None] | None = None
+        # Builds and tests: their own workers, so a second Build runs (and cancels the first, in the
+        # plugin) instead of queueing, and other commands never wait behind a build. The core's: they
+        # go on when the window leaves.
+        self.builder = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="candide-build")
         self._alone = threading.RLock()  # without a window, posted calls run one at a time all the same
         commands.command("facts.query")(self._facts_query)
         commands.command("facts.snapshot")(self._facts_snapshot)
@@ -131,10 +137,22 @@ class Core:
 
         return unsubscribe
 
+    def stop_work(self) -> None:
+        """Ends the builds, tests, runs and debug session now rather than live until they do."""
+        names = {info.name for info in self.commands.list()}
+        for name in STOPS:
+            if name in names:
+                try:
+                    self.commands.run(name)
+                except Exception:
+                    _LOGGER.exception("%s failed", name)
+        self.builder.shutdown(wait=True, cancel_futures=True)
+
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        self.stop_work()
         for teardown in reversed(self._teardowns):
             try:
                 teardown()

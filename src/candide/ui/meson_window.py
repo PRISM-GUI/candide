@@ -83,7 +83,7 @@ class MesonSide:
                 functools.partial(
                     self.w._run_command,
                     self.command("build_target"),
-                    worker=self.w._builder,
+                    worker=self.w.core.builder,
                     target=t.name,
                 )
                 for t in (model.targets if model else ())
@@ -103,7 +103,7 @@ class MesonSide:
         # Posted: the table is still inside its edit when it calls this.
         self.w._post(
             lambda: self.w._run_command(
-                self.command("configure"), worker=self.w._builder, name=name, value=value
+                self.command("configure"), worker=self.w.core.builder, name=name, value=value
             )
         )
 
@@ -114,7 +114,7 @@ class MesonSide:
         row = self.w.meson_targets.selected
         if label == RUN_ITEM and row is not None:
             self.w._run_command(
-                "run.target", worker=self.w._builder, target=self._shown_targets[row].name
+                "run.target", worker=self.w.core.builder, target=self._shown_targets[row].name
             )
 
     @property
@@ -197,7 +197,7 @@ class MesonSide:
         self.w.setup_popup.open = False
         self.w._run_command(
             self.command("setup"),
-            worker=self.w._builder,
+            worker=self.w.core.builder,
             name=self.w.setup_name.value.strip(),
             buildtype=self.w.setup_buildtype.value or BUILDTYPES[0],
             native_files=self.w.setup_native.to_list(),

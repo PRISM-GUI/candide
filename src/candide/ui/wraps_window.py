@@ -105,7 +105,7 @@ class WrapsSide:
         self._submit(self.w._runner, call, *args, then=then)
 
     def _change(self, call, *args, then) -> None:
-        self._submit(self.w._builder, call, *args, then=then)
+        self._submit(self.w.core.builder, call, *args, then=then)
 
     def _submit(self, worker, call, *args, then, quiet: bool = False) -> None:
         if not quiet:

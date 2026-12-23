@@ -1,12 +1,15 @@
 """What tools print while they run (a build, the tests), for whoever shows it."""
 
+import collections
 import itertools
 import logging
 import pathlib
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+KEPT_LINES = 5_000  # of a run, for a window that opens later
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -22,12 +25,29 @@ class OutputEvent:
     cwd: pathlib.Path | None = None  # a start event: where the command runs
 
 
+class _Kept:
+    """A run as printed so far, without its oldest lines past KEPT_LINES."""
+
+    def __init__(self, start: OutputEvent) -> None:
+        self.start = start
+        self.rest: collections.deque[OutputEvent] = collections.deque()
+        self._lines = 0
+
+    def add(self, event: OutputEvent) -> None:
+        self.rest.append(event)
+        self._lines += len(event.lines)
+        while self._lines - len(self.rest[0].lines) >= KEPT_LINES:
+            self._lines -= len(self.rest.popleft().lines)
+
+
 class Output:
     """Runs, each started, written to and finished; observers see the events in order.
 
     Any thread; an observer showing them posts to the UI thread."""
 
     def __init__(self) -> None:
+        self._lock = threading.RLock()  # an event is kept and told as one step
+        self._kept: dict[str, _Kept] = {}  # channel -> its last run
         self._ids = itertools.count(1)
         self._observers: list[Callable[[OutputEvent], None]] = []
         self._channels: dict[int, str] = {}  # run -> channel, until it finishes
@@ -36,9 +56,15 @@ class Output:
     def running(self) -> bool:
         return bool(self._channels)
 
+    def running_on(self, channel: str) -> list[int]:
+        """The runs of `channel` not finished yet."""
+        with self._lock:
+            return [run for run, on in self._channels.items() if on == channel]
+
     def start(self, title: str, channel: str = "build", cwd: pathlib.Path | None = None) -> int:
         run = next(self._ids)
-        self._channels[run] = channel
+        with self._lock:
+            self._channels[run] = channel
         self._emit(OutputEvent(run, "start", title=title, channel=channel, cwd=cwd))
         return run
 
@@ -47,11 +73,20 @@ class Output:
         self._emit(OutputEvent(run, "lines", lines=tuple(lines), channel=channel))
 
     def finish(self, run: int, summary: str, tone: str = "muted") -> None:
-        channel = self._channels.pop(run, "build")
+        with self._lock:
+            channel = self._channels.pop(run, "build")
         self._emit(OutputEvent(run, "finish", summary=summary, tone=tone, channel=channel))
 
-    def observe(self, callback: Callable[[OutputEvent], None]) -> Callable[[], None]:
-        self._observers.append(callback)
+    def observe(
+        self, callback: Callable[[OutputEvent], None], past: Callable[[OutputEvent], None] | None = None
+    ) -> Callable[[], None]:
+        """`past` is first told each channel's last run, so far; what comes next goes to `callback`."""
+        with self._lock:
+            if past is not None:
+                for kept in sorted(self._kept.values(), key=lambda kept: kept.start.run):
+                    for event in (kept.start, *kept.rest):
+                        past(event)
+            self._observers.append(callback)
 
         def unsubscribe() -> None:
             if callback in self._observers:
@@ -60,8 +95,16 @@ class Output:
         return unsubscribe
 
     def _emit(self, event: OutputEvent) -> None:
-        for callback in list(self._observers):
-            try:
-                callback(event)
-            except Exception:
-                _LOGGER.exception("output observer failed")
+        with self._lock:
+            self._keep(event)
+            for callback in list(self._observers):
+                try:
+                    callback(event)
+                except Exception:
+                    _LOGGER.exception("output observer failed")
+
+    def _keep(self, event: OutputEvent) -> None:
+        if event.kind == "start":
+            self._kept[event.channel] = _Kept(event)
+        elif (kept := self._kept.get(event.channel)) is not None and kept.start.run == event.run:
+            kept.add(event)
