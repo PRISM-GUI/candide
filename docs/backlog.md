@@ -2,6 +2,13 @@
 
 Ideas the user asked to keep, not yet designed. Each needs a short design before it is built.
 
+## Bugs
+
+- Building PHARE with CMake on a MacBook freezes Candide (user, 2026-12-23). Not reproduced yet. PHARE is a big, heavily
+  templated C++ project. To look at: what a flood of long compiler lines costs the Build panel and the problem
+  matcher; what a build writing thousands of files costs the file watcher; reading a big CMake model or
+  `compile_commands.json` on the window's thread; the build taking every core, so that the window gets none.
+
 ## Soon: KDE syntax highlighting
 
 Highlight with KDE's syntax definitions (the KSyntaxHighlighting XML files, MIT licensed, about 300
