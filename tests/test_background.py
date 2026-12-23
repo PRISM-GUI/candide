@@ -231,3 +231,37 @@ def test_it_outlives_its_terminal(folder, at_work):
     process.send_signal(signal.SIGHUP)
     time.sleep(0.5)
     assert process.poll() is None and client.call("state")["window"] is False
+
+
+def test_the_manager_opens_once(folder):
+    first = _candide("--manager")
+    second = None
+    try:
+        _until(lambda: [entry.pid for entry in entries()] == [first.pid])
+        second = _candide("--manager")
+        assert "The manager is open already" in second.stderr.readline()
+        time.sleep(1)
+        assert second.poll() is None and first.poll() is None  # a start window says it too
+    finally:
+        for process in filter(None, (first, second)):
+            process.kill()
+            rest = process.communicate()[1]
+            assert "Traceback" not in rest, rest
+
+
+@pytest.mark.parametrize("args", [["--manager", "--background"], ["--manager", "x"]])
+def test_the_manager_takes_no_folder(args):
+    process = _candide(*args)
+    assert "--manager" in process.communicate(timeout=60)[1] and process.returncode == 2
+
+
+def test_the_start_window_becomes_the_manager(monkeypatch):
+    import prism
+
+    from candide import __main__
+
+    ran = []
+    monkeypatch.setattr(prism, "run", lambda window, **_: setattr(window, "wants_manager", True))
+    monkeypatch.setattr(os, "execv", lambda program, command: ran.append(command))
+    __main__.main([])
+    assert ran[0][-1] == "--manager"

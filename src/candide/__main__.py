@@ -17,6 +17,10 @@ from candide.core.core import open_workspace
 from candide.core.recent import RecentFolders
 from candide.core.registry import Claim, Taken, claim
 from candide.core.launch import candide_command
+from candide.core.trust import user_state
+from candide.manager.chat import Chat
+from candide.manager.project_list import ProjectList
+from candide.ui.manager_window import manager_window
 from candide.ui.start_window import start_window
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,10 +40,15 @@ def main(argv=None):
     parser.add_argument(
         "--background", action="store_true", help="the folder's agents at work with no window, until one is asked for"
     )
+    parser.add_argument("--manager", action="store_true", help="one window to talk to the agents of several projects")
     parser.add_argument("--version", action="version", version=f"candide {__version__}")
     args = parser.parse_args(argv)
     if args.background and (args.path is None or not args.path.is_dir()):
         parser.error("--background needs a folder")
+    if args.manager and (args.path is not None or args.background):
+        parser.error("--manager goes alone: its projects are chosen in its window")
+    if args.manager:
+        return _manage()
     if args.path is None:
         return _start()
     target = args.path.resolve()
@@ -119,9 +128,31 @@ def _start(said: str = "") -> None:
         start.close()
     if start.chosen is not None:
         _replace_process(start.chosen)
+    elif start.wants_manager:
+        _replace_process("--manager")
 
 
-def _replace_process(target: pathlib.Path) -> None:
+def _manage() -> None:
+    """The manager's window; one at a time, since it keeps one list and one chat."""
+    folder = user_state() / "manager"
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        held = claim(folder)
+    except Taken:
+        said = "The manager is open already"
+        print(said, file=sys.stderr, flush=True)
+        return _start(said)
+    window = manager_window(ProjectList(), Chat())
+    try:
+        prism.on_close_request(window.may_close)
+        prism.run(window, title="Candide - Projects")
+    finally:
+        prism.on_close_request(None)
+        window.close()
+        held.release()
+
+
+def _replace_process(target: pathlib.Path | str) -> None:
     command = candide_command(target)
     os.execv(command[0], command)
 

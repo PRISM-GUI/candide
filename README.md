@@ -292,6 +292,18 @@ talk to it. The folder must be one you already trust in Candide.
 
 A folder is open in one Candide at a time: a second one says so.
 
+### Several projects at once
+
+`candide --manager`, or **Several projects…** in the start window, is one window for the agents of several projects.
+
+- **+** adds a project and says which agent works there. It must be a folder you already trust.
+- Write `@project`, then what you want. The project starts in the background with its first message.
+- *All projects* shows what you said and what each agent answered in the end. A click on a project shows its whole
+  conversation, and what you write then goes to it without the `@`.
+- What an agent asks shows above the prompt, whichever project it is in. Only you answer.
+- Right-click a project: open it in Candide, see its changes, stop its turn, auto-approve, stop it.
+- Closing the window asks whether the projects go on. Opened again, it finds them and the chat.
+
 ## Work on Candide
 
 Against a local PRISM build: `pip install -e . --no-deps`, then run with

@@ -1,0 +1,610 @@
+"""`candide --manager`: the user's projects, one chat with their agents, and every question that waits for
+the user (docs/superpowers/specs/2026-12-23-manager-window-design.md, part 3)."""
+
+from __future__ import annotations
+
+import functools
+import logging
+import pathlib
+import queue
+import string
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import Future
+from dataclasses import dataclass, field
+
+import prism
+
+from candide.agents.history import History
+from candide.core.agents import AgentSpec, load_agents
+from candide.core.recent import RecentFolders
+from candide.manager.chat import Chat, Said
+from candide.manager.link import Link
+from candide.manager.project_list import Project, ProjectList, addressed
+from candide.ui.agent_completion import Match, completed
+from candide.ui.agent_transcript import THINKING_LINK
+from candide.ui.agents_window import diff_text
+from candide.ui.manager_rows import ProjectRows
+from candide.ui.manager_talk import Talk
+from candide.ui.quick_open import moved, rank
+from candide.ui.start_window import shown
+
+_LOGGER = logging.getLogger(__name__)
+_BUTTONS = 4
+_SETTLE_SECONDS = 0.5  # a click sooner after the question changed was meant for another
+_DRAW_SECONDS = 0.1  # between two drawings of a conversation that grows
+_CHANGES_LINK, _DIFF_LINK = "changes:", "diff:"
+_AT_WORK = ("starting", "idle", "working", "asks you", "not answering")
+_NOTHING_YET = "Write to a project's agent: *@name*, then what you want."
+_NO_PROJECT = "Add a project with **+**, then write to its agent: *@name*, then what you want."
+_MARKUP = str.maketrans({character: "\\" + character for character in string.punctuation})
+OPEN, CHANGES, STOP_TURN, AUTO = "Open in Candide", "Changes", "Stop its turn", "Auto-approve"
+STOP, REMOVE = "Stop the project", "Remove from the list"
+
+
+@dataclass
+class _Followed:
+    """A project of the list, and what the window knows of it."""
+
+    link: Link
+    talk: Talk = field(default_factory=Talk)
+    changed: int = 0  # files, after its agent's last turn
+    answered: set[tuple] = field(default_factory=set)  # questions answered here, till the project says so
+
+    @property
+    def project(self) -> Project:
+        return self.link.project
+
+    def questions(self) -> list[dict]:
+        return [each for each in self.link.picture.questions if _key(each) not in self.answered]
+
+
+def _key(question: dict) -> tuple:
+    return question["session"], question["kind"], question["id"]
+
+
+def _choices(question: dict) -> list[tuple[str, str]]:
+    """(what is answered, what the button says) each."""
+    if question["kind"] == "permission":
+        return [(id, name) for id, name, _kind in question["options"]][:_BUTTONS]
+    return [("allow", "Allow"), ("refuse", "Refuse")]
+
+
+def _asked(question: dict) -> str:
+    if question["kind"] == "permission":
+        return question["title"]
+    arguments = f" {question['arguments']}" if question["arguments"] else ""
+    return f"Run {question['command']}{arguments}"
+
+
+def chat_markdown(entries: list[Said], names: dict[str, str], changed: dict[str, int]) -> str:
+    """`names`: by folder. `changed`: how many files, by folder, said under that project's last answer."""
+    last = {said.project: index for index, said in enumerate(entries) if said.kind == "agent"}
+
+    def one(index: int, said: Said) -> str:
+        name = (names.get(said.project) or pathlib.PurePath(said.project).name).translate(_MARKUP)
+        if said.kind == "you":
+            return f"**you → {name}:** " + said.text.replace("\n", "  \n")
+        if said.kind == "failed":
+            return f"*{name}: {said.text.replace(chr(10), ' ').translate(_MARKUP)}*"
+        files = changed.get(said.project, 0) if last[said.project] == index and said.project in names else 0
+        link = f"\n\n[{files} file{'s' if files > 1 else ''} changed](<{_CHANGES_LINK}{names[said.project]}>)" if files else ""
+        return f"**{name}:** {said.text}{link}"
+
+    return "\n\n".join(one(index, said) for index, said in enumerate(entries))
+
+
+def manager_window(projects: ProjectList, chat: Chat, **how) -> ManagerWindow:
+    """A window with its own list: PRISM's trees are declared on the class. `how`: ManagerWindow's."""
+
+    class Window(ManagerWindow):
+        rows_source = ProjectRows()
+        rows = prism.tree_field(rows_source)
+
+    return Window(projects, chat, **how)
+
+
+class ManagerWindow(prism.Model):
+    """Made by `manager_window`, which adds `rows` and `rows_source`."""
+
+    layout = prism.dock_layout(prism.dock_split(prism.dock_group("projects"), prism.dock_group("chat"), sizes=[0.24, 0.76]))
+    plus = prism.button("+", primary=False, tooltip="Add a project")
+    menu = prism.context_menu([])
+    shown_text = prism.document("")
+    ask_has = prism.field(False)
+    ask_text = prism.label("", wrap=True)
+    ask_0 = prism.button("")
+    ask_1 = prism.button("", primary=False)
+    ask_2 = prism.button("", primary=False)
+    ask_3 = prism.button("", primary=False)
+    ask_show_0 = prism.field(False)
+    ask_show_1 = prism.field(False)
+    ask_show_2 = prism.field(False)
+    ask_show_3 = prism.field(False)
+    prompt = prism.text_area(
+        "", rows=1, max_rows=10, mono=False, placeholder="@project, then what its agent should do",
+        tooltip="Enter sends, Shift+Enter starts a new line. With a project selected, the @ is not needed.",
+    )
+    matches = prism.list_field([])
+    matches_show = prism.field(False)
+    status = prism.label("")
+    diff_popup = prism.popup(modal=True, width=900)
+    diff_title = prism.label("")
+    diff_text = prism.document("")
+    diff_close = prism.button("Close", primary=False)
+    add_popup = prism.popup(modal=True, width=520)
+    add_folder = prism.choice([], placeholder="A folder")
+    add_other = prism.button("Another folder…", primary=False)
+    add_agent = prism.choice([], placeholder="Agent")
+    add_go = prism.button("Add")
+    add_cancel = prism.button("Cancel", primary=False)
+    leave_popup = prism.popup(modal=True, width=460)
+    leave_text = prism.label("", wrap=True)
+    leave_go = prism.button("Leave them at work")
+    leave_stop = prism.button("Stop them", primary=False)
+    leave_cancel = prism.button("Cancel", primary=False)
+    calls = prism.channel(0)
+
+    def __init__(
+        self,
+        projects: ProjectList,
+        chat: Chat,
+        link: Callable[..., Link] = Link,
+        recent: RecentFolders | None = None,
+        agents: list[AgentSpec] | None = None,
+        choose_files: Callable | None = None,
+        quit: Callable[[], None] | None = None,
+        settle: float = _SETTLE_SECONDS,
+    ):
+        super().__init__()
+        self._projects, self._chat, self._link = projects, chat, link
+        self._recent = recent or RecentFolders()
+        self._agents = agents if agents is not None else load_agents()
+        self._choose_files, self._quit = choose_files or prism.choose_files, quit or prism.quit
+        self.settle = settle
+        self._followed: dict[pathlib.Path, _Followed] = {}
+        self._folders: dict[str, pathlib.Path] = {}  # by label, in the add popup
+        self._question: tuple[pathlib.Path, tuple] | None = None  # the one shown
+        self._question_since = 0.0
+        self._stopping = False  # to quit once all are stopped
+        self._draw_later: threading.Timer | None = None
+        self._drawn_at = 0.0
+        self._found: list[str] = []  # names under the prompt
+        self._moving = False
+        self._closed = False
+        self._posted: queue.SimpleQueue = queue.SimpleQueue()
+        self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
+        self.diff_text.set_language("diff")
+        self.add_agent.options = [spec.title for spec in self._agents]
+        self._wire()
+        self._list_changed()
+
+    def _wire(self) -> None:
+        self.calls.observe(lambda _value: self._run_posted())
+        self.rows.observe_selection(lambda _rows: self._draw())
+        self.menu.on_open(self.menu_items)
+        self.menu.on_choice(self.menu_choice)
+        self.shown_text.set_link_click(self.link_clicked)
+        self.prompt.on_submit(lambda _text: self.submit())
+        self.prompt.observe(self._typed)
+        self.prompt.on_key(self._key)
+        self.matches.observe_selected(lambda row: None if self._moving or row is None else self._complete(row))
+        self.add_folder.observe(self._folder_chosen)
+        for index, (button, _show) in enumerate(self._ask):
+            button.observe(lambda _clicks, index=index: self._answer(index))
+        for button, act in (
+            (self.plus, self._ask_add),
+            (self.add_other, lambda: self._choose_files(self._folder_picked, kind="folder", title="Add a project")),
+            (self.add_go, self._add),
+            (self.add_cancel, lambda: setattr(self.add_popup, "open", False)),
+            (self.diff_close, lambda: setattr(self.diff_popup, "open", False)),
+            (self.leave_go, self._quit),
+            (self.leave_stop, self._stop_all),
+            (self.leave_cancel, lambda: setattr(self.leave_popup, "open", False)),
+        ):
+            button.observe(lambda _clicks, act=act: act())
+
+    # What it looks like
+
+    def view(self, vb) -> None:
+        vb.vstack(lambda: (
+            vb.dock(self.layout, [("projects", "Projects", self._build_list), ("chat", "Chat", self._build_chat)]),
+            vb.status_bar(lambda: vb.widget(self.status)),
+        ))
+        vb.popup(self.add_popup, self._build_add)
+        vb.popup(self.diff_popup, self._build_diff)
+        vb.popup(self.leave_popup, self._build_leave)
+
+    def _build_list(self, vb) -> None:
+        vb.vstack(lambda: (
+            vb.hstack(lambda: (vb.widget(self.plus), vb.spacer())),
+            vb.tree(self.rows, detail=False, filter=True),
+            vb.context_menu(self.menu),
+        ))
+
+    def _build_chat(self, vb) -> None:
+        vb.vstack(lambda: (
+            vb.text_view(self.shown_text, follow_tail=True),
+            vb.visible_if(self.ask_has, lambda: self._build_question(vb)),
+            vb.visible_if(self.matches_show, lambda: vb.list(self.matches, selectable=True)),
+            vb.widget(self.prompt),
+        ))
+
+    def _build_question(self, vb) -> None:
+        def buttons() -> None:
+            for button, show in self._ask:
+                vb.visible_if(show, lambda button=button: vb.widget(button))
+            vb.spacer()
+
+        vb.vstack(lambda: (vb.widget(self.ask_text), vb.hstack(buttons)))
+
+    def _build_add(self, vb) -> None:
+        vb.vstack(lambda: (
+            vb.form(lambda: (vb.form_row("Project", self.add_folder), vb.form_row("Its agent", self.add_agent))),
+            vb.hstack(lambda: (
+                vb.widget(self.add_other), vb.spacer(), vb.widget(self.add_cancel), vb.widget(self.add_go),
+            )),
+        ))
+
+    def _build_diff(self, vb) -> None:
+        vb.vstack(lambda: (
+            vb.widget(self.diff_title),
+            vb.code_editor(self.diff_text, language="diff", rows=28, read_only=True),
+            vb.hstack(lambda: (vb.spacer(), vb.widget(self.diff_close))),
+        ))
+
+    def _build_leave(self, vb) -> None:
+        vb.vstack(lambda: (
+            vb.widget(self.leave_text),
+            vb.hstack(lambda: (
+                vb.spacer(), vb.widget(self.leave_cancel), vb.widget(self.leave_stop), vb.widget(self.leave_go),
+            )),
+        ))
+
+    # The logic thread
+
+    def post(self, call: Callable[[], None]) -> None:
+        """Any thread: runs `call` on the logic thread."""
+        if not self._closed:
+            self._posted.put(call)
+            self.calls.send(0)
+
+    def _run_posted(self) -> None:
+        for _ in range(self._posted.qsize()):  # what comes meanwhile has a call of its own
+            try:
+                call = self._posted.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                call()
+            except Exception:
+                _LOGGER.exception("the manager's window failed")
+
+    # The projects
+
+    def _list_changed(self) -> None:
+        listed = {project.folder: project for project in self._projects.projects()}
+        for folder in [folder for folder in self._followed if folder not in listed]:
+            self._followed.pop(folder).link.close()
+        for folder, project in listed.items():
+            if folder not in self._followed:
+                self._followed[folder] = _Followed(self._link(project, self._told_from_thread))
+            self._followed[folder].link.project = project  # its name, its agent
+        self._show_rows()
+        self._draw()
+
+    def _show_rows(self) -> None:
+        self.rows_source.show([(each.project, each.link.picture) for each in self._followed.values()])
+        self.rows.refresh()
+
+    def _selected(self) -> _Followed | None:
+        project = self.rows_source.at(self.rows.selected)
+        return self._followed.get(project.folder) if project is not None else None
+
+    def _told_from_thread(self, link: Link, what: str, *more: object) -> None:
+        self.post(functools.partial(self._told, link, what, *more))
+
+    def _told(self, link: Link, what: str, *more: object) -> None:
+        project = self._followed.get(link.project.folder)
+        if project is None or project.link is not link:
+            return  # removed meanwhile
+        {
+            "joined": project.talk.joined,
+            "event": functools.partial(self._happened, project),
+            "picture": functools.partial(self._pictured, project),
+            "changed": functools.partial(self._changed, project),
+            "ended": functools.partial(self._say, project, [("failed", "it ended unexpectedly")]),
+            "trouble": functools.partial(self._trouble, project),
+            "unsent": functools.partial(self._unsent, project),
+        }[what](*more)
+
+    def _happened(self, project: _Followed, session: int, event: object, past: bool) -> None:
+        project.talk.add(session, event, past)
+        if not past:
+            self._tell_news(project)
+        if project is self._selected():
+            self._draw_soon()
+
+    def _pictured(self, project: _Followed) -> None:
+        project.answered &= {_key(each) for each in project.link.picture.questions}
+        self._tell_news(project)
+        self._show_rows()
+        self._show_question()
+        if self._stopping and not self._at_work():
+            self._quit()
+
+    def _tell_news(self, project: _Followed) -> None:
+        folder = str(project.project.folder)
+        self._say(project, project.talk.news(
+            project.link.picture.session, [(said.kind, said.text) for said in self._chat.of(folder)]
+        ))
+
+    def _say(self, project: _Followed, words: list[tuple]) -> None:
+        if words:
+            if any(kind == "you" for kind, _text in words):
+                project.changed = 0
+            self._chat.add(*(Said(str(project.project.folder), kind, text) for kind, text in words))
+            self._draw_soon()
+
+    def _changed(self, project: _Followed, files: int) -> None:
+        project.changed = files
+        self._draw()
+
+    def _trouble(self, project: _Followed, words: str) -> None:
+        self._stopping = False
+        project.answered.clear()  # the answer may be what did not go
+        self.status.value = f"{project.project.name}: {words}"
+        self._show_question()
+
+    def _unsent(self, project: _Followed, text: str, why: str) -> None:
+        now = self.prompt.value
+        self.prompt.value = f"@{project.project.name} {text}" + (f"\n{now}" if now.strip() else "")
+        self.status.value = f"Not sent to {project.project.name}: {why}"
+
+    # The chat, or one conversation
+
+    def _draw_soon(self) -> None:
+        """An agent's words come one by one: a drawing for several."""
+        left = self._drawn_at + _DRAW_SECONDS - time.monotonic()
+        if left <= 0:
+            self._draw()
+        elif self._draw_later is None:
+            self._draw_later = threading.Timer(left, lambda: self.post(self._draw))
+            self._draw_later.daemon = True
+            self._draw_later.start()
+
+    def _draw(self) -> None:
+        self._draw_later, self._drawn_at = None, time.monotonic()
+        self.shown_text.set_text(self._text(), markdown=prism.has_markdown)
+
+    def _text(self) -> str:
+        project = self._selected()
+        if project is not None and project.talk.view is not None:
+            return project.talk.view.transcript.markdown()
+        entries = self._chat.entries() if project is None else self._chat.of(str(project.project.folder))
+        names = {str(folder): each.project.name for folder, each in self._followed.items()}
+        changed = {str(folder): each.changed for folder, each in self._followed.items()}
+        return chat_markdown(entries, names, changed) or (_NOTHING_YET if self._followed else _NO_PROJECT)
+
+    def link_clicked(self, target: str) -> None:
+        """Only these three do something: an agent can write a link too."""
+        project = self._selected()
+        view = project.talk.view if project is not None else None
+        named = next((each for each in self._followed.values() if target == f"{_CHANGES_LINK}{each.project.name}"), None)
+        thought, call = target.removeprefix(THINKING_LINK), target.removeprefix(_DIFF_LINK)
+        if named is not None:
+            self._show_changes(named)
+        elif view is not None and target.startswith(_DIFF_LINK) and view.diffs.get(call):
+            self._show_diff(view.diffs[call][0].path, diff_text(view.diffs[call]))
+        elif view is not None and target.startswith(THINKING_LINK) and thought.isdecimal():
+            view.transcript.toggle_thought(int(thought))
+            self._draw()
+
+    def _show_changes(self, project: _Followed) -> None:
+        """The user's own edits are among them."""
+        def read(future: Future[str]) -> None:
+            if future.cancelled():
+                return
+            error = future.exception()
+            if error is None:
+                self.post(lambda: self._show_diff(f"Changes in {project.project.name}", future.result() or "No change"))
+            else:
+                self.post(lambda: self._trouble(project, str(error)))
+
+        project.link.changes().add_done_callback(read)
+
+    def _show_diff(self, title: str, text: str) -> None:
+        self.diff_title.value = title
+        self.diff_text.set_text(text)
+        self.diff_popup.open = True
+
+    # The questions
+
+    def _show_question(self) -> None:
+        waiting = [(project, each) for project in self._followed.values() for each in project.questions()]
+        shown_now = next((each for each in waiting if self._question == (each[0].project.folder, _key(each[1]))), None)
+        project, question = shown_now or (waiting[0] if waiting else (None, None))
+        now = (project.project.folder, _key(question)) if question is not None else None
+        if now != self._question:
+            self._question, self._question_since = now, time.monotonic()
+        self.ask_has.value = question is not None
+        if question is None:
+            return
+        more = f"  ({len(waiting) - 1} more)" if len(waiting) > 1 else ""
+        self.ask_text.value = f"{project.project.name} asks: {_asked(question)}{more}"
+        choices = _choices(question)
+        for index, (button, show) in enumerate(self._ask):
+            show.value = index < len(choices)
+            button.text = choices[index][1] if index < len(choices) else ""
+
+    def _answer(self, index: int) -> None:
+        if self._question is None or time.monotonic() - self._question_since < self.settle:
+            return
+        folder, key = self._question
+        project = self._followed.get(folder)
+        question = next((each for each in project.questions() if _key(each) == key), None) if project is not None else None
+        if question is None or index >= len(_choices(question)):
+            return
+        project.answered.add(key)
+        project.link.answer(question, _choices(question)[index][0])
+        self._show_question()
+
+    # The prompt
+
+    def submit(self) -> None:
+        if self._found and self.matches.selected is not None and self._complete(self.matches.selected):
+            return
+        text = self.prompt.value
+        if not text.strip():
+            return
+        try:
+            name, message = addressed(text, [each.project.name for each in self._followed.values()])
+        except ValueError as error:
+            self.status.value = str(error)
+            return
+        to = next((each for each in self._followed.values() if each.project.name == name), None) or self._selected()
+        if to is None:
+            self.status.value = "Begin with @ and a project's name, or select one: whose agent is it for?"
+        elif not message.strip():
+            self.status.value = f"Write something after @{name}"
+        else:
+            self.prompt.value = ""
+            self.status.value = f"Sent to {to.project.name}"
+            to.link.send(message.strip())
+
+    def _typed(self, text: str) -> None:
+        names = [each.project.name for each in self._followed.values()]
+        typing = text.startswith("@") and not any(character.isspace() for character in text) and text[1:] not in names
+        self._found = rank(names, text[1:]) if typing else []
+        self.matches.replace_all([f"@{name}" for name in self._found])
+        self.matches_show.value = bool(self._found)
+        if self._found:
+            self._select_match(0)
+
+    def _select_match(self, row: int) -> None:
+        self._moving = True  # the list reports this at once; only a click completes
+        try:
+            self.matches.selected = row
+        finally:
+            self._moving = False
+
+    def _key(self, key: str) -> bool:
+        row = moved(self.matches.selected, key, len(self._found))
+        if row is not None:
+            self._select_match(row)
+        return row is not None
+
+    def _complete(self, row: int) -> bool:
+        if row >= len(self._found):
+            return False
+        text = f"@{self._found[row]}"
+        self.prompt.set_text(*completed(self.prompt.value, len(self.prompt.value), Match(text, text)))
+        return True
+
+    # The list's menu
+
+    def menu_items(self) -> list:
+        project = self._selected()
+        if project is None:
+            return []
+        how, items = project.link.picture.how, [OPEN]
+        if how in _AT_WORK:
+            items.append(CHANGES)
+        if how in ("working", "asks you"):
+            items.append(STOP_TURN)
+        if project.link.picture.session is not None:
+            items.append({"text": AUTO, "checked": project.link.picture.auto})
+        items.append("-")
+        return [*items, *([STOP] if how in _AT_WORK else []), REMOVE]
+
+    def menu_choice(self, label: str) -> None:
+        project = self._selected()
+        if project is None:
+            return
+        link, name = project.link, project.project.name
+        if label == OPEN:
+            self.status.value = f"Opening {name}…"
+            link.show()
+        elif label == CHANGES:
+            self._show_changes(project)
+        elif label == STOP_TURN:
+            link.stop_turn()
+        elif label == AUTO:
+            link.set_auto(not link.picture.auto)
+        elif label == STOP:
+            link.stop()
+        elif label == REMOVE:
+            goes_on = link.picture.how in _AT_WORK
+            self._projects.remove(project.project.folder)
+            self.status.value = f"{name} works on in the background: the start window can stop it" if goes_on else ""
+            self._list_changed()
+
+    def _ask_add(self) -> None:
+        listed = set(self._followed)
+        self._offer([folder for folder in self._recent.folders() if folder not in listed])
+        self.add_popup.open = True
+
+    def _offer(self, folders: list[pathlib.Path]) -> None:
+        self._folders = {shown(folder): folder for folder in folders}
+        self.add_folder.options = list(self._folders)
+        self.add_folder.value = next(iter(self._folders), None)
+        self._folder_chosen(self.add_folder.value)
+
+    def _folder_picked(self, paths: list[str], error: str) -> None:
+        if error:
+            self.status.value = error
+        elif paths:
+            picked = pathlib.Path(paths[0]).resolve()
+            self._offer([picked, *(folder for folder in self._folders.values() if folder != picked)])
+
+    def _folder_chosen(self, label: str | None) -> None:
+        """The agent used there last, else the one chosen now, else the first."""
+        folder = self._folders.get(label)
+        past = History(folder / ".candide" / "agents.json").entries() if folder is not None else []
+        titles = {spec.name: spec.title for spec in self._agents}
+        used = next((titles[each.agent] for each in past if each.agent in titles), None)
+        self.add_agent.value = used or self.add_agent.value or next(iter(titles.values()), None)
+
+    def _add(self) -> None:
+        folder = self._folders.get(self.add_folder.value)
+        agent = next((spec.name for spec in self._agents if spec.title == self.add_agent.value), None)
+        if folder is None or agent is None:
+            return
+        self._projects.add(folder, agent)
+        self.add_popup.open = False
+        self._list_changed()
+
+    # Leaving
+
+    def _at_work(self) -> list[_Followed]:
+        return [each for each in self._followed.values() if each.link.picture.how in _AT_WORK]
+
+    def may_close(self) -> bool:
+        """False, and a question, when projects are at work."""
+        names = [each.project.name for each in self._at_work()]
+        if not names:
+            return True
+        one = len(names) == 1
+        self.leave_go.text = "Leave it at work" if one else "Leave them at work"
+        self.leave_stop.text = "Stop it" if one else "Stop them"
+        self.leave_text.value = (
+            f"{', '.join(names)} {'is' if one else 'are'} at work in the background, and can go on without this window."
+        )
+        self.leave_popup.open = True
+        return False
+
+    def _stop_all(self) -> None:
+        self._stopping = True
+        self.leave_popup.open = False
+        for project in self._at_work():
+            self.status.value = f"Stopping {project.project.name}…"
+            project.link.stop()
+
+    def close(self) -> None:
+        """The projects go on."""
+        self._closed = True
+        if self._draw_later is not None:
+            self._draw_later.cancel()
+        for project in self._followed.values():
+            project.link.close()

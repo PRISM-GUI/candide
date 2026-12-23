@@ -44,6 +44,7 @@ class StartWindow(prism.Model):
 
     heading = prism.label("Candide", heading=True)
     open_button = prism.button("Open Folder…")
+    several = prism.button("Several projects…", primary=False, tooltip="One window to talk to the agents of several projects")
     recent_title = prism.label("Recent folders")
     has_recent = prism.field(False)
     message = prism.label("")
@@ -76,6 +77,7 @@ class StartWindow(prism.Model):
     ):
         super().__init__()
         self.chosen: pathlib.Path | None = None
+        self.wants_manager = False
         self._folders = recent.folders()
         self.choose_files = choose_files or prism.choose_files
         self._quit = quit or prism.quit
@@ -87,6 +89,7 @@ class StartWindow(prism.Model):
         self.has_recent.value = bool(self._folders)
         self.message.value = "" if self._folders else "No recent folders yet"
         self.open_button.observe(lambda _clicks: self.choose_files(self.picked, kind="folder", title="Open Folder"))
+        self.several.observe(lambda _clicks: self._several())
         self.recent.observe_selection(lambda rows: rows and self.recent_rows.activate(rows[0]))
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self.calls.observe(lambda _value: self._run_posted())
@@ -107,7 +110,7 @@ class StartWindow(prism.Model):
 
     def _column(self, vb) -> None:
         vb.widget(self.heading)
-        vb.hstack(lambda: (vb.widget(self.open_button), vb.widget(self.cl_open), vb.spacer()))
+        vb.hstack(lambda: (vb.widget(self.open_button), vb.widget(self.cl_open), vb.widget(self.several), vb.spacer()))
         vb.visible_if(
             self.has_at_work,
             lambda: vb.vstack(lambda: (vb.widget(self.at_work_title), vb.tree(self.at_work, detail=False))),
@@ -140,6 +143,10 @@ class StartWindow(prism.Model):
             self.message.value = error
         elif paths:
             self.open(pathlib.Path(paths[0]))
+
+    def _several(self) -> None:
+        self.wants_manager = True
+        self._quit()
 
     def open(self, folder: pathlib.Path) -> None:
         self.chosen = folder

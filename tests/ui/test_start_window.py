@@ -315,3 +315,10 @@ def test_one_that_does_not_answer_does_not_hold_the_window(at_work):
 def test_with_none_at_work_there_is_no_list(folders):
     window, _ = _window(folders[0])
     assert not window.has_at_work.value
+
+
+def test_the_start_window_leads_to_the_manager(folders):
+    recent, _ = folders
+    window, fakes = _window(recent)
+    window.several.value += 1
+    assert window.wants_manager and window.chosen is None and fakes.quits == 1
