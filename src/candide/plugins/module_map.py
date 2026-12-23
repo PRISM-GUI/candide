@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import json
 import logging
 import pathlib
 import queue
 import shlex
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from candide.core.core import Core
 from candide.core.facts import Fact
@@ -24,6 +25,7 @@ from candide.core.location import Location, Position, Range
 from candide.core.module_map import FolderView, folder_view, normalize_folder
 
 MAX_BYTES = 2 * 1024 * 1024
+_AT_ONCE = 200  # files whose uses are stored in one step
 _STOP = object()
 
 
@@ -40,6 +42,15 @@ def _include_flags(tokens: list[str]) -> list[str]:
             elif token.startswith(prefix) and len(token) > len(prefix):
                 names.append(token[len(prefix) :])
     return names
+
+
+def _dirs_of(include_dirs: tuple[dict[str, list[str]], list[str]], path: str) -> list[str]:
+    per_entry, union = include_dirs
+    return per_entry.get(path, union)
+
+
+def _keys(facts: list[Fact]) -> list[tuple[int, str]]:
+    return sorted((fact.location.range.start.line, fact.data["target"]) for fact in facts if fact.source == "imports")
 
 
 class ModuleMapPlugin:
@@ -130,13 +141,7 @@ class ModuleMapPlugin:
         self._known = frozenset(paths)
         self._scannable_set = frozenset(paths)
         try:
-            for path in paths:
-                if self._stopping.is_set():
-                    break
-                try:
-                    self._scan_file(path)
-                except Exception:
-                    _log.exception("scanning %s failed", path)
+            self._scan_files(paths)
         finally:
             self._scannable_set = None
             self.partial = False
@@ -147,31 +152,37 @@ class ModuleMapPlugin:
         return [path for path in self._core.workspace.files() if self._suffix(path) in wanted]
 
     def _scan_file(self, path: str) -> bool:
-        """Scans one file; True when its facts were replaced."""
-        with self._lock:
-            if self._stopping.is_set():
-                return False
-            full = self._root / path
-            try:
-                if full.stat().st_size > MAX_BYTES:
-                    text = None
-                else:
-                    text = full.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                text = None  # deleted in the meantime: its facts go away
-            facts, unresolved = self._facts_for(path, text or "")
-            self._unresolved[path] = unresolved
-            if self._unchanged(path, facts):
-                return False  # no new information: do not fire the facts observers
-            self._core.facts.replace("imports", path, facts)
-            return True
+        return self._scan_files([path])
 
-    def _unchanged(self, path: str, facts: list[Fact]) -> bool:
-        def key(fact: Fact) -> tuple[int, str | None]:
-            return (fact.location.range.start.line, fact.data.get("target"))
+    def _scan_files(self, paths: Sequence[str]) -> bool:
+        """True when some of the files' facts were replaced."""
+        changed = False
+        for at_once in itertools.batched(paths, _AT_ONCE):
+            with self._lock:
+                read = dict(filter(None, map(self._read, at_once)))
+                if self._stopping.is_set():
+                    return changed
+                stored = self._core.facts.of_files(read, "uses")
+                news = {path: facts for path, facts in read.items() if _keys(facts) != _keys(stored[path])}
+                self._core.facts.replace_files("imports", news)  # nothing new tells no observer
+                changed = changed or bool(news)
+        return changed
 
-        current = [key(f) for f in self._core.facts.of(path, "uses") if f.source == "imports"]
-        return sorted(current) == sorted(key(f) for f in facts)
+    def _read(self, path: str) -> tuple[str, list[Fact]] | None:
+        """The file and what it uses; None when it cannot be told."""
+        if self._stopping.is_set():
+            return None
+        full = self._root / path
+        try:
+            text = full.read_text(encoding="utf-8", errors="replace") if full.stat().st_size <= MAX_BYTES else ""
+        except OSError:
+            text = ""  # deleted in the meantime: its facts go away
+        try:
+            facts, self._unresolved[path] = self._facts_for(path, text)
+        except Exception:
+            _log.exception("scanning %s failed", path)
+            return None
+        return path, facts
 
     def _facts_for(self, path: str, text: str) -> tuple[list[Fact], frozenset[str]]:
         suffix = self._suffix(path)
@@ -254,20 +265,19 @@ class ModuleMapPlugin:
         self._put(self._rescan_cpp)  # the cache is the worker's: clearing it here would wait for a scan
 
     def _rescan_cpp(self) -> None:
-        self._include_dirs_cache = None
+        """The build changed: the files it gives other include folders than before are read again."""
+        before, self._include_dirs_cache = self._include_dirs_cache, self._compute_include_dirs()
         known = self._scannable()
         previous, self._known = self._known, frozenset(known)
         self._drop_gone(previous, self._known)
-        paths = [path for path in known if self._suffix(path) in CPP_SUFFIXES]
-        self._scannable_set = frozenset(paths)
+        code = [path for path in known if self._suffix(path) in CPP_SUFFIXES]
+        paths = [
+            path for path in code
+            if before is None or path not in previous or _dirs_of(before, path) != _dirs_of(self._include_dirs_cache, path)
+        ]
+        self._scannable_set = self._known
         try:
-            for path in paths:
-                if self._stopping.is_set():
-                    break
-                try:
-                    self._scan_file(path)
-                except Exception:
-                    _log.exception("scanning %s failed", path)
+            self._scan_files(paths)
         finally:
             self._scannable_set = None
             self._notify()
@@ -294,8 +304,7 @@ class ModuleMapPlugin:
         """The -I dirs that resolve `path`'s includes: its own entry's, or the first-seen union."""
         if self._include_dirs_cache is None:
             self._include_dirs_cache = self._compute_include_dirs()
-        per_entry, union = self._include_dirs_cache
-        return per_entry.get(path, union)
+        return _dirs_of(self._include_dirs_cache, path)
 
     def _compute_include_dirs(self) -> tuple[dict[str, list[str]], list[str]]:
         build = self._core.workspace.active_build

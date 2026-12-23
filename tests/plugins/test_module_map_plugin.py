@@ -645,3 +645,51 @@ def test_a_file_deleted_before_a_build_change_loses_its_uses(tmp_path):
     core.workspace.set_active_build(None)
     _told(told, 1)
     assert ("a.cpp", "b.hpp") not in core.module_map.uses()
+
+
+def _with_build(tmp_path, folders: dict[str, str]) -> BuildFolder:
+    """A build whose compile commands give each file its include folder."""
+    commands = [
+        {"directory": str(tmp_path), "file": file, "arguments": ["c++", f"-I{folder}", "-c", file]}
+        for file, folder in folders.items()
+    ]
+    path = tmp_path / "compile_commands.json"
+    path.write_text(json.dumps(commands), encoding="utf-8")
+    return BuildFolder(tmp_path / "build", "build", path, [])
+
+
+@pytest.mark.timeout(60)
+def test_a_build_told_again_reads_only_the_files_it_changes_something_for(tmp_path, monkeypatch):
+    for path in ("one/x.hpp", "two/x.hpp"):
+        _write(tmp_path, path, "")
+    for path in ("a.cpp", "b.cpp"):
+        _write(tmp_path, path, "#include <x.hpp>\n")
+    core = _core(tmp_path)
+    core.workspace.active_build = _with_build(tmp_path, {"a.cpp": "one", "b.cpp": "one"})
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    read = []
+    real = pathlib.Path.read_text
+    monkeypatch.setattr(pathlib.Path, "read_text", lambda self, *a, **k: read.append(self.name) or real(self, *a, **k))
+    told: list = []
+    core.module_map.observe(lambda: told.append(None))
+    core.workspace.set_active_build(core.workspace.active_build)
+    core.workspace.set_active_build(_with_build(tmp_path, {"a.cpp": "one", "b.cpp": "two"}))
+    _told(told, 1)
+    assert "a.cpp" not in read and "b.cpp" in read
+    assert ("b.cpp", "two/x.hpp") in core.module_map.uses()
+    core.module_map.stop()
+
+
+@pytest.mark.timeout(60)
+def test_a_scan_stores_many_files_at_once(tmp_path, monkeypatch):
+    for i in range(300):
+        _write(tmp_path, f"m{i}.py", "import m0\n")
+    core = _core(tmp_path)
+    stored = []
+    real = core.facts.replace_files
+    monkeypatch.setattr(core.facts, "replace_files", lambda source, files: stored.append(len(files)) or real(source, files))
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    assert len(core.module_map.uses()) == 299 and len(stored) <= 3
+    core.module_map.stop()

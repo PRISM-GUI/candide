@@ -4,7 +4,7 @@ import json
 import logging
 import pathlib
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 import duckdb
@@ -100,24 +100,19 @@ class Facts:
         for statement in (_SCHEMA, *HISTORY_SCHEMA):
             self._connection.execute(statement)
         self._lock = threading.Lock()
-        self._observers: list[Callable[[str], None]] = []
+        # The window reads through its own: a write to the disk by a background job does not hold it.
+        self._reader = self._connection.cursor()
+        self._reading = threading.Lock()
+        self._observers: list[tuple[Callable[[str], None], frozenset[str] | None]] = []  # and the kinds it wants
         self._run_observers: list[Callable[[int], None]] = []
 
     def close(self) -> None:
-        with self._lock:
+        with self._reading, self._lock:
+            self._reader.close()
             self._connection.close()
 
     def replace(self, source: str, path: str, facts: list[Fact]) -> None:
-        with self._lock:
-            self._connection.execute(
-                "delete from facts where source = ? and path = ?", [source, path]
-            )
-            self._insert("facts", _COLUMNS, [_row(fact) for fact in facts])
-        for callback in list(self._observers):
-            try:
-                callback(path)
-            except Exception:
-                _LOGGER.exception("facts observer failed")
+        self.replace_files(source, {path: facts})
 
     def replace_source(self, source: str, facts_by_path: dict[str, list[Fact]]) -> None:
         """All of `source`'s facts at once (a whole build's errors): each file that had some
@@ -132,9 +127,29 @@ class Facts:
         self.replace_files(source, {path: facts_by_path.get(path, []) for path in sorted(old | set(facts_by_path))})
 
     def replace_files(self, source: str, facts_by_path: dict[str, list[Fact]]) -> None:
-        """`replace` for several files."""
-        for path, facts in facts_by_path.items():
-            self.replace(source, path, facts)
+        """`replace` for several files, in one step: a query a file would take minutes for a big project's."""
+        if not facts_by_path:
+            return
+        kinds = {path: {fact.kind for fact in facts} for path, facts in facts_by_path.items()}
+        with self._lock, self._transaction():
+            gone = self._connection.execute(
+                "delete from facts where source = ? and path in (select unnest(?)) returning path, kind",
+                [source, list(facts_by_path)],
+            ).fetchall()
+            self._insert("facts", _COLUMNS, [_row(fact) for facts in facts_by_path.values() for fact in facts])
+        for path, kind in gone:
+            kinds[path].add(kind)
+        for callback, wanted in list(self._observers):
+            for path in facts_by_path:
+                if wanted is None or not wanted.isdisjoint(kinds[path]):
+                    self._tell(callback, path)
+
+    @staticmethod
+    def _tell(callback: Callable[[str], None], path: str) -> None:
+        try:
+            callback(path)
+        except Exception:
+            _LOGGER.exception("facts observer failed")
 
     def clear(self, source: str) -> None:
         with self._lock:
@@ -182,9 +197,20 @@ class Facts:
         if kind is not None:
             sql += " and kind = ?"
             parameters.append(kind)
-        with self._lock:
-            rows = self._connection.execute(sql, parameters).fetchall()
+        with self._reading:
+            rows = self._reader.execute(sql, parameters).fetchall()
         return [_fact(row) for row in rows]
+
+    def of_files(self, paths: Iterable[str], kind: str) -> dict[str, list[Fact]]:
+        """Path -> its facts of `kind`, for each of `paths`."""
+        found: dict[str, list[Fact]] = {path: [] for path in paths}
+        if found:
+            sql = f"select {', '.join(_COLUMNS)} from facts where kind = ? and path in (select unnest(?))"
+            with self._reading:
+                rows = self._reader.execute(sql, [kind, list(found)]).fetchall()
+            for row in rows:
+                found[row[1]].append(_fact(row))
+        return found
 
     def all(self, kind: str) -> list[Fact]:
         with self._lock:
@@ -203,12 +229,15 @@ class Facts:
         with self._lock:
             return self._connection.execute(_checked(sql)).df()
 
-    def observe(self, callback: Callable[[str], None]) -> Callable[[], None]:
-        self._observers.append(callback)
+    def observe(self, callback: Callable[[str], None], kinds: Iterable[str] | None = None) -> Callable[[], None]:
+        """`callback(path)` when a file's facts are replaced, on the thread that did it; with `kinds`, only
+        when some of those came or went."""
+        observer = (callback, frozenset(kinds) if kinds is not None else None)
+        self._observers.append(observer)
 
         def unsubscribe() -> None:
-            if callback in self._observers:
-                self._observers.remove(callback)
+            if observer in self._observers:
+                self._observers.remove(observer)
 
         return unsubscribe
 

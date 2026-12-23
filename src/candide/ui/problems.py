@@ -63,9 +63,13 @@ class ProblemsTree:
         self._sort()
 
     def set_file(self, path: str, facts: list[Fact]) -> None:
-        self._facts.pop(path, None)
-        if facts:
-            self._facts[path] = self._sorted(facts)
+        self.set_files({path: facts})
+
+    def set_files(self, facts_by_path: dict[str, list[Fact]]) -> None:
+        for path, facts in facts_by_path.items():
+            self._facts.pop(path, None)
+            if facts:
+                self._facts[path] = self._sorted(facts)
         self._sort()
 
     def set_current(self, path: str | None) -> None:
@@ -120,6 +124,10 @@ class ProblemsTree:
 
     def child_at(self, node: int, index: int) -> int:
         return self._id(self._keys[node][0], index)
+
+    def parent(self, node: int) -> int | None:
+        path, index = self._keys[node]
+        return None if index < 0 else self._id(path, -1)
 
     def has_children(self, node: int) -> bool:
         return self.child_count(node) > 0

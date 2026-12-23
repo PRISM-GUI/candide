@@ -121,8 +121,8 @@ class TestsSide:
         w.tests_source.show(tests, w.tests_failed_only.value, flat=self._by_build())
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
-        for node in failed - self._unfolded:
-            w.tests_rows.expand(node)
+        if failed - self._unfolded:
+            w.tests_rows.expand_all(sorted(failed - self._unfolded))
         self._unfolded = failed
         w.tests_summary.value = self._summary(tests)
 

@@ -266,3 +266,46 @@ def test_observers_hear_of_each_run():
     facts.record("build", [])
 
     assert told == [1, 2]
+
+
+def test_an_observer_hears_only_of_the_kinds_it_asks_for():
+    facts, told = Facts(None), []
+    facts.observe(told.append, kinds=("diagnostic",))
+    facts.replace("imports", "a.py", [fact(source="imports", kind="uses")])
+    assert told == []
+    facts.replace("lsp", "a.py", [fact()])
+    facts.replace("lsp", "a.py", [])  # one that is gone is news too
+    assert told == ["a.py", "a.py"]
+    facts.replace("lsp", "a.py", [])
+    assert told == ["a.py", "a.py"]
+
+
+def test_the_facts_of_many_files_are_read_at_once():
+    facts = Facts(None)
+    facts.replace_files("lsp", {name: [fact(path=name, message=name)] for name in ("a.py", "b.py", "c.py")})
+    facts.replace("imports", "a.py", [fact(source="imports", kind="uses")])
+    found = facts.of_files(["a.py", "b.py", "d.py"], "diagnostic")
+    assert {path: [f.message for f in each] for path, each in found.items()} == {"a.py": ["a.py"], "b.py": ["b.py"], "d.py": []}
+    assert facts.of_files([], "diagnostic") == {}
+
+
+def test_thousands_of_files_are_replaced_in_no_time():
+    facts, names = Facts(None), [f"src/{i}.hpp" for i in range(5000)]
+    began = time.monotonic()
+    facts.replace_files("imports", {name: [fact("imports", name, "uses")] * 5 for name in names})
+    facts.replace_files("imports", {name: [fact("imports", name, "uses")] for name in names})
+    assert time.monotonic() - began < 3
+    assert facts.query("select count(*) as n from facts") == [{"n": 5000}]
+
+
+def test_a_file_is_read_while_another_thread_writes():
+    facts = Facts(None)
+    facts.replace("lsp", "a.py", [fact(message="old")])
+    with facts._lock, facts._transaction():  # as a write in progress holds them
+        facts._connection.execute("delete from facts")
+        found = []
+        reader = threading.Thread(target=lambda: found.extend([*facts.of("a.py"), *facts.of_files(["a.py"], "diagnostic")["a.py"]]))
+        reader.start()
+        reader.join(5)
+        assert [each.message for each in found] == ["old", "old"]
+    assert facts.of("a.py") == []

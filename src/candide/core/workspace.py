@@ -3,6 +3,7 @@ import os
 import pathlib
 import sys
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -74,34 +75,54 @@ def names_a_project_file(path: str) -> bool:
     return bool(path) and not windows.anchor and ".." not in windows.parts and "\0" not in path
 
 
-def _skipped(folder: pathlib.Path) -> bool:
-    return (
-        folder.name in _SKIPPED
-        or (folder / "meson-info").is_dir()  # a Meson build folder, whatever its name
-        or (folder / "pyvenv.cfg").is_file()  # a virtualenv, whatever its name
-        or (folder / "CACHEDIR.TAG").is_file()  # a cache, as pytest, ruff and cargo mark theirs
-    )
+# In a folder nobody looks into: a Meson build folder, a CMake one, a virtualenv, whatever their names, and
+# a cache as pytest, ruff and cargo mark theirs.
+_MARKS = ("meson-info", "CMakeCache.txt", "pyvenv.cfg", "CACHEDIR.TAG")
 
 
-def _ignored(root: pathlib.Path, path: str) -> bool:
-    try:
-        relative = pathlib.Path(path).resolve().relative_to(root)
-    except ValueError:
-        return True
-    directory = root
-    for part in relative.parts:
-        directory = directory / part
-        if _skipped(directory):
+class _Kept:
+    """The watcher's filter: a build writes thousands of files, each folder is looked at once."""
+
+    _SECONDS = 2.0  # a folder may become a build folder
+
+    def __init__(self, root: pathlib.Path):
+        self._root = root
+        self._known: dict[str, bool] = {}
+        self._since = time.monotonic()
+
+    def __call__(self, _change: object, path: str) -> bool:
+        if time.monotonic() - self._since > self._SECONDS:
+            self._known, self._since = {}, time.monotonic()
+        folder, name = os.path.split(path)
+        if folder not in self._known:
+            self._known[folder] = self._keeps(pathlib.Path(folder).resolve())
+        return self._known[folder] and name not in _SKIPPED and not _marked(path)
+
+    def _keeps(self, folder: pathlib.Path) -> bool:
+        if folder == self._root:
             return True
-    return False
+        if not folder.is_relative_to(self._root):
+            return False
+        key = str(folder)
+        if key not in self._known:
+            self._known[key] = folder.name not in _SKIPPED and not _marked(key) and self._keeps(folder.parent)
+        return self._known[key]
+
+
+def _marked(folder: str) -> bool:
+    return os.path.isdir(folder) and any(os.path.exists(os.path.join(folder, mark)) for mark in _MARKS)
 
 
 def _tree(root: pathlib.Path) -> list[str]:
     found = []
-    for directory, folders, names in os.walk(root):
-        base = pathlib.Path(directory)
-        folders[:] = [name for name in folders if not _skipped(base / name)]
-        found.extend((base / name).relative_to(root).as_posix() for name in names)
+    top = str(root)
+    for directory, folders, names in os.walk(top):
+        if directory != top and any(mark in names or mark in folders for mark in _MARKS):
+            folders.clear()
+            continue
+        folders[:] = [name for name in folders if name not in _SKIPPED]
+        base = pathlib.PurePath(directory[len(top) :].lstrip(os.sep)).as_posix() if directory != top else ""
+        found.extend(f"{base}/{name}" if base else name for name in names)
     return sorted(found)
 
 
@@ -166,7 +187,7 @@ class Workspace:
     def _watch(self) -> None:
         changes = watchfiles.watch(
             self.root,
-            watch_filter=lambda _, path: not _ignored(self.root, path),
+            watch_filter=_Kept(self.root),
             stop_event=self._stop,
         )
         for batch in changes:
@@ -174,7 +195,7 @@ class Workspace:
                 pathlib.Path(path).relative_to(self.root).as_posix()
                 for _, path in batch
             }
-            self._files = None
+            self._files = _tree(self.root)  # here: those told, the window first, must not walk the project
             for callback in list(self._observers):
                 try:
                     callback(paths)

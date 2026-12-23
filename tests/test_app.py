@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import time
 import warnings
 from dataclasses import replace
 
@@ -20,6 +21,8 @@ prism = pytest.importorskip("prism")
 from candide.app import _LAYOUT_VERSION, _panel_names, build_window
 from candide.core import server_choice, tools
 from candide.core.core import open_workspace
+from candide.core.facts import Fact
+from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
 from candide.core.syntax_download import INDEX_URL
 from candide.ui.files import FileTree
@@ -3942,5 +3945,34 @@ def test_a_broken_diagram_puts_its_first_error_in_the_status(tmp_path):
             # posted open, and waiting for "anything but the file name" stopped on it.
             app.wait_until(lambda: window.status.value.startswith("line "), 10)
             assert window.status.value.startswith("line 1: unknown diagram type")
+    finally:
+        window.close()
+
+
+def _answers_within(window, seconds: float, until, timeout: float = 20) -> None:
+    """The window goes on answering while `until` is not yet true."""
+    deadline = time.monotonic() + timeout
+    while not until():
+        assert time.monotonic() < deadline
+        answered, asked = threading.Event(), time.monotonic()
+        window._post(answered.set)
+        assert answered.wait(timeout) and time.monotonic() - asked < seconds
+        time.sleep(0.01)
+
+
+def test_the_facts_of_thousands_of_files_do_not_hold_the_window(tmp_path):
+    """What configuring a big C++ project does: every file's includes, then a flood of warnings."""
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    names = [f"src/{i}.hpp" for i in range(3000)]
+    place = Range(Position(0, 0), Position(0, 1))
+    try:
+        with prism.headless(window, timeout=60):
+            applied, real = [], window._apply_facts_changes
+            window._apply_facts_changes = lambda: applied.append(1) or real()
+            core.facts.replace_files("imports", {name: [Fact("uses", Location(name, place), "imports", None)] for name in names})
+            assert applied == [] and not window._facts_waiting
+            core.facts.replace_files("build", {name: [Fact("diagnostic", Location(name, place), "build", 1, "w")] for name in names})
+            _answers_within(window, 1.0, lambda: len(window.problems_source.files()) == 3000)
     finally:
         window.close()

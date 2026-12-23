@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import functools
+import itertools
 import json
 import logging
 import pathlib
@@ -94,6 +95,7 @@ _LOGGER = logging.getLogger(__name__)
 _PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
 _MAX_LAYOUT_BYTES = 1_000_000
 _MAX_LIBRARY_BYTES = 20_000_000
+_FACTS_AT_ONCE = 200  # files whose new problems and coverage are shown in one go
 _STOP_SECONDS = 5  # for a busy window to say whether it would lose something
 _LAYOUT_VERSION = 7  # 7: the Agents panel on the right; 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
@@ -373,7 +375,9 @@ class _Window(prism.Model):
                 lambda path, _lines: self._post(lambda: self._show_breakpoints(path))
             )
         )
-        self._unsubscribers.append(core.facts.observe(self._facts_changed))
+        self._facts_waiting: dict[str, None] = {}  # files with new facts, in the order they came
+        self._facts_lock = threading.Lock()
+        self._unsubscribers.append(core.facts.observe(self._facts_changed, kinds=("diagnostic", coverage_model.KIND)))
         self._unsubscribers.append(core.observe_status(self._server_status))
         self._unsubscribers.append(core.output.observe(self._consoles.output_arrived, past=self._consoles.show_past))
         self._unsubscribers.append(
@@ -382,7 +386,6 @@ class _Window(prism.Model):
         self.wraps_rows.observe_activate(self.wraps_rows_source.activate)
         self._meson.refresh()
         self.tree_events.observe(lambda _value: self._apply_workspace_change())
-        self.facts_events.observe(self._apply_facts_change)
         self.status_events.observe(self._apply_status)
         self.calls.observe(lambda _value: self._run_posted())
         self.current_file.observe(self._current_changed)
@@ -410,7 +413,6 @@ class _Window(prism.Model):
         self._settings_changed(core.settings.current)  # PRISM starts dark, with a page's margins
         for fact in core.facts.all(coverage_model.KIND):
             self.tree_source.set_coverage(fact.location.path, coverage_model.counts([fact]))
-        self._tree_refresh_waits = False
         self.files.expand(self.tree_source.root_at(0))
         self.problems_source.open = self._open_problem
         self.problems.observe_activate(self.problems_source.activate)
@@ -519,7 +521,7 @@ class _Window(prism.Model):
 
     def _run_posted(self) -> None:
         self._logic_thread = threading.get_ident()
-        while True:
+        for _ in range(self._calls.qsize()):  # what these post comes after the user's clicks
             try:
                 call, _owed = self._calls.get_nowait()
             except queue.Empty:
@@ -1757,20 +1759,28 @@ class _Window(prism.Model):
         self._git.refresh()
 
     def _facts_changed(self, path: str) -> None:
-        self.facts_events.send(path)
+        with self._facts_lock:
+            first = not self._facts_waiting
+            self._facts_waiting[path] = None
+        if first:
+            self._post(self._apply_facts_changes)
 
-    def _apply_facts_change(self, path: str) -> None:
-        self._refresh_marks(path)
-        self.problems_source.set_file(path, self.core.facts.of(path, "diagnostic"))
+    def _apply_facts_changes(self) -> None:
+        """A part of the files at a time: the window answers between two."""
+        with self._facts_lock:
+            paths = list(itertools.islice(self._facts_waiting, _FACTS_AT_ONCE))
+            for path in paths:
+                del self._facts_waiting[path]
+            more = bool(self._facts_waiting)
+        for path in paths:
+            self._refresh_marks(path)
+        self.problems_source.set_files(self.core.facts.of_files(paths, "diagnostic"))
         self._show_problems()
-        counts = coverage_model.counts(self.core.facts.of(path, coverage_model.KIND))
-        if self.tree_source.set_coverage(path, counts) and not self._tree_refresh_waits:
-            self._tree_refresh_waits = True  # once for the many files of a run
-            self._post(self._refresh_tree)
-
-    def _refresh_tree(self) -> None:
-        self._tree_refresh_waits = False
-        self.files.refresh()
+        ran = self.core.facts.of_files(paths, coverage_model.KIND)
+        if any([self.tree_source.set_coverage(path, coverage_model.counts(facts)) for path, facts in ran.items()]):
+            self.files.refresh()
+        if more:
+            self._post(self._apply_facts_changes)
 
     def _refresh_marks(self, path: str) -> None:
         document = self._documents.get(path)
@@ -1850,11 +1860,9 @@ class _Window(prism.Model):
         self._show_problems()
 
     def _show_problems(self) -> None:
-        self.problems.refresh()
-        for node in self.problems_source.files():
-            if node not in self._problem_files:  # new here: unfolded, once
-                self._problem_files.add(node)
-                self.problems.expand(node)
+        new = [node for node in self.problems_source.files() if node not in self._problem_files]
+        self._problem_files.update(new)  # unfolded, once
+        self.problems.expand_all(new)  # reads the rows again, new ones or not
         self.problem_count.value = count_text(self.problems_source.all())
 
     def _go_to_line(self, path: str, line: int) -> None:
@@ -2264,7 +2272,6 @@ def build_window(core: Core, initial=None) -> prism.Model:
         console_lines = prism.document()
         console_input = prism.text_field("", placeholder='Python: core, run("command")')
         tree_events = prism.channel(0)
-        facts_events = prism.channel("")
         status_events = prism.channel("")
         calls = prism.channel(0)
 

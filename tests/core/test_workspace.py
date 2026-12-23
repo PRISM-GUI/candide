@@ -1,5 +1,6 @@
 import pathlib
 import sys
+import threading
 import time
 
 import pytest
@@ -279,3 +280,49 @@ def test_an_agents_worktree_uses_its_projects_virtualenv(tmp_path: pathlib.Path)
     assert project_python(worktree) == python
     own = _venv(worktree, "env")
     assert project_python(worktree) == own
+
+
+def test_a_cmake_build_folder_is_skipped_whatever_its_name(tmp_path: pathlib.Path):
+    (tmp_path / "CMakeLists.txt").write_text("")
+    (tmp_path / "out" / "src").mkdir(parents=True)
+    (tmp_path / "out" / "CMakeCache.txt").write_text("")
+    (tmp_path / "out" / "src" / "a.o").write_text("")
+    assert Workspace(tmp_path).files() == ["CMakeLists.txt"]
+
+
+def test_many_files_written_to_a_build_folder_cost_the_watcher_little(tmp_path, monkeypatch):
+    from candide.core import workspace as module
+
+    build = tmp_path / "build" / "src" / "deep"
+    build.mkdir(parents=True)
+    (tmp_path / "build" / "CMakeCache.txt").write_text("")
+    looked = []
+    is_file = pathlib.Path.is_file
+    monkeypatch.setattr(pathlib.Path, "is_file", lambda self: looked.append(self) or is_file(self))
+    keeps = module._Kept(tmp_path.resolve())
+    assert not any(keeps(None, str(build / f"{i}.o")) for i in range(1000))
+    assert keeps(None, str(tmp_path / "a.py")) and not keeps(None, str(tmp_path.parent / "b.py"))
+    assert len(looked) < 50
+
+
+@pytest.mark.timeout(10)
+def test_the_files_are_ready_when_a_change_is_told(tmp_path, monkeypatch):
+    """Whoever is told, the window, does not walk the project itself."""
+    from candide.core import workspace as module
+
+    walkers, tree = [], module._tree
+    monkeypatch.setattr(module, "_tree", lambda root: walkers.append(threading.current_thread()) or tree(root))
+    workspace = Workspace(tmp_path)
+    seen: list[set[str]] = []
+    workspace.observe(seen.append)
+    workspace.watch()
+    try:
+        workspace.files()
+        deadline = time.monotonic() + 8
+        while not seen and time.monotonic() < deadline:
+            (tmp_path / "b.py").write_text("")
+            time.sleep(0.1)
+        workspace.files()
+        assert threading.current_thread() not in walkers[1:]
+    finally:
+        workspace.stop()
