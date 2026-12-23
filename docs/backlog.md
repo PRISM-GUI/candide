@@ -125,3 +125,19 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
 - Unread marks (user, 2026-12-23): a small dot on a tool panel's icon, folded or behind another tab, when it holds news: agent messages not
   read or a question, new commits, pull requests or issues on GitHub, failed tests, new problems. Showing the panel clears it. PRISM needs a
   badge on dock panels and side bar icons; GitHub needs a quiet periodic check.
+
+## Diagrams of algorithms
+
+From an agent that documented a cache's algorithm with `diagram.show` (added by the user, 2026-12-23):
+`docs/feedback/2026-12-23-diagrams-of-algorithms.md`. Its 29-box diagram, in the appendix, is the test case.
+Keep the anchors checked against the code: that is what it liked. In order:
+
+1. Decisions and data stores look like themselves: every Mermaid shape is drawn as the same card today. PRISM's
+   `Diagram` needs shapes.
+2. An arrow the checker cannot see (a call through a template parameter) is told apart from one the code
+   contradicts: confirmed, contradicted, unknown. An agent should never have to dot a real call.
+3. A box without `click` whose label is a plain word ("miss", "COMMIT") is not "broken": looked up only when a symbol
+   has exactly that name, left without an anchor otherwise.
+4. Layout: a direction per subgraph, a way to keep boxes on one rank, edge labels always horizontal.
+5. Long labels: the file and line under a box take less room (its tooltip, say), and the check says which labels are
+   too long.
