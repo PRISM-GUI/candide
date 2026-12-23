@@ -117,7 +117,7 @@ bring questions, diffs and the Keep/Drop review to other machines.
 Keep in mind: core is a preview (0.x, "the API only grows"); a status is only known for programs that
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
 0.9's socket is another protocol: do not build on it.
-- A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23).
+- A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23). Steps 1 and 2, the project in the background, are done; next: the manager window (step 3).
 - Notifications (user, 2026-12-23): a desktop notification when something long ends while Candide is not the window in front: an agent's
   turn, a question that waits for the user, a build, a test run, a CI run. Clicking it shows the place. Off per kind in the settings;
   nothing for what ends in a few seconds. PRISM has no desktop notification yet: needs one per system (SDL has none).

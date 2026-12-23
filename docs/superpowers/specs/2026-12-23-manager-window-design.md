@@ -1,15 +1,13 @@
 # A manager above the projects
 
-Status: approved by the user 2026-12-23, both proposals of "Decided by the user" included. Step 1 is built (2026-12-23), not yet run on macOS or Windows; the rest is not.
-Plan of step 1: `docs/superpowers/plans/2026-12-23-project-outlives-window.md`.
+Status: approved by the user 2026-12-23, both proposals of "Decided by the user" included. Steps 1 and 2 are built (2026-12-23), not yet run on macOS or Windows; the rest is not.
+Plans: `docs/superpowers/plans/2026-12-23-project-outlives-window.md`, `docs/superpowers/plans/2026-12-23-project-process.md`.
 
-Left for step 2 by the review of step 1:
+Left for later by steps 1 and 2:
 
-- A Python console cell that runs a build holds the closing window until the build ends.
-- Registering the window commands before the first window, so that agents started without one know them.
-- `ProjectHost.quit()` drops unsaved edits without asking; `show()` does not raise a window already open.
+- A real run on macOS and Windows: with no window, the main thread waits without handling system events; whether
+  `raise_window` brings the window in front there; signals on Windows, which has no SIGTERM.
 - A command that arrives while a window is still being set up; build output that arrives just before it is shown.
-- A real run on macOS and Windows: the main thread waits without handling system events when there is no window.
 
 ## What and why
 

@@ -281,6 +281,17 @@ candide ~/my/project
 
 PRISM comes as a dependency (`prism-gui` on PyPI).
 
+### A project in the background
+
+`candide --background FOLDER` works on a folder with no window: its agents run, and other programs of yours can
+talk to it. The folder must be one you already trust in Candide.
+
+- `candide FOLDER` then shows its window, with the conversation going on.
+- Closing that window asks whether to close the window only, or to stop the project too.
+- The start window lists the projects at work: working, asks you, or idle. A click opens one, the button on its row stops it.
+
+A folder is open in one Candide at a time: a second one says so.
+
 ## Work on Candide
 
 Against a local PRISM build: `pip install -e . --no-deps`, then run with
