@@ -6,6 +6,7 @@ import logging
 import os
 import pathlib
 import threading
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -33,6 +34,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _REQUEST_TIMEOUT = 10.0
 _KILL_SECONDS = 2.0
+_FIRST_LOOK_SECONDS = 120.0  # a server has read a large project by then
 # prepare and relation are two requests; the headless commands wait 20 s at most
 _HIERARCHY_TIMEOUT = 20.0
 _INDEX_PROGRESS_TOKEN = "backgroundIndexProgress"
@@ -120,6 +122,7 @@ class LspSession:
         self._hierarchy_timeout = _HIERARCHY_TIMEOUT
         self._started = threading.Event()
         self._connected = threading.Event()
+        self._started_at = 0.0  # when the running server was started
         self._indexing = False
         self._connect_future: asyncio.Task | None = None
         self._status_reported = False
@@ -215,6 +218,11 @@ class LspSession:
                 )
             )
         )
+        # pyright drops a file closed before its first look at the project ended, and never finds a
+        # reference in it again. A created file makes it look again.
+        starting = time.monotonic() - self._started_at < _FIRST_LOOK_SECONDS
+        if starting and (self._root / path).is_file():
+            self.files_changed({path: types.FileChangeType.Created})
 
     def files_changed(self, kinds: dict[str, types.FileChangeType]) -> None:
         """Files changed on disk: servers read a file that is not open once, then wait for this."""
@@ -654,6 +662,7 @@ class LspSession:
         self._generation += 1
         self._capabilities = None
         self._indexing = False
+        self._started_at = time.monotonic()
         client = _Client(self, self._generation)
         self._connecting = client
         task = asyncio.ensure_future(self._connect(client))
