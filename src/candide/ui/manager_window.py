@@ -18,15 +18,20 @@ from dataclasses import dataclass, field, replace
 
 import prism
 
+from candide.agents.events import Prompted
 from candide.agents.history import History
 from candide.core.agents import AgentSpec, load_agents
 from candide.core.recent import RecentFolders
 from candide.manager.chat import Chat, Said, Words, cut
 from candide.manager.link import Link
-from candide.manager.project_list import Project, ProjectList, addressed
+from candide.manager.manager_agent import Manager, manager_project
+from candide.manager.news import BY_MANAGER, said_by_user
+from candide.manager.project_commands import ProjectCommands
+from candide.manager.project_list import MANAGER, ManagerChoice, Project, ProjectList, addressed
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_transcript import THINKING_LINK
 from candide.ui.agents_window import diff_text
+from candide.ui.manager_desk import ManagerDesk
 from candide.ui.manager_rows import ProjectRows
 from candide.ui.manager_talk import Talk
 from candide.ui.quick_open import moved, rank
@@ -41,10 +46,14 @@ _CHANGES_LINK, _DIFF_LINK = "changes:", "diff:"
 _AGAIN_LINK, _EDIT_LINK, _DROP_LINK, _TAKE_LINK = "again:", "edit:", "drop:", "take:"  # and an id no agent can guess
 _LOST = "its project ended, or was stopped, before its agent had it"
 _AT_WORK = ("starting", "idle", "working", "asks you", "not answering")
-_NOTHING_YET = "Write to a project's agent: *@name*, then what you want."
-_NO_PROJECT = "Add a project with **+**, then write to its agent: *@name*, then what you want."
+_NOTHING_YET = (
+    "Write what you want: the **manager**, an agent, gives the work to your projects' agents and follows it.\n\n"
+    "To write to one project's agent yourself, begin with *@* and its name, or click it in the list."
+)
+_NO_PROJECT = f"Add your projects with **+**.\n\n{_NOTHING_YET}"
 _MARKUP = str.maketrans({character: "\\" + character for character in string.punctuation})
 OPEN, CHANGES, STOP_TURN, AUTO = "Open in Candide", "Changes", "Stop its turn", "Auto-approve"
+ITS_AGENT = "Its agent…"
 STOP, REMOVE = "Stop the project", "Remove from the list"
 
 
@@ -52,11 +61,14 @@ STOP, REMOVE = "Stop the project", "Remove from the list"
 class _Followed:
     """A project of the list, and what the window knows of it."""
 
-    link: Link
+    link: Link | Manager
     talk: Talk = field(default_factory=Talk)
     changed: int = 0  # files, after its agent's last turn
     answered: set[tuple] = field(default_factory=set)  # questions answered here, till the project says so
     sending: dict[str, str] = field(default_factory=dict)  # messages on their way, by id
+    work: int | None = None  # the session whose turn was given from this window
+    over: str | None = None  # why that turn ended, "" when well, until the manager agent is told
+    asked: set[tuple] = field(default_factory=set)  # questions the manager agent was told of
 
     @property
     def project(self) -> Project:
@@ -129,7 +141,8 @@ def chat_markdown(entries: list[Said], projects: dict[str, _About]) -> str:
         if said.kind == "failed":
             return _entry(f"*{name}: {_plain(said.text)}*")
         if said.kind != "agent":
-            return _entry(f"**you → {name}**", said.text.replace("\n", "  \n"), _fate(said, about))
+            who = MANAGER if said.text.startswith(BY_MANAGER) else "you"
+            return _entry(f"**{who} → {name}**", said.text.removeprefix(BY_MANAGER).replace("\n", "  \n"), _fate(said, about))
         files = about.changed if about is not None and last[said.project] == index else 0
         changed = _link(f"{files} file{'s' if files > 1 else ''} changed", f"{_CHANGES_LINK}{about.name}") if files else ""
         return _entry(f"**{name}**", said.text, changed)
@@ -191,8 +204,8 @@ class ManagerWindow(prism.Model):
     ask_show_2 = prism.field(False)
     ask_show_3 = prism.field(False)
     prompt = prism.text_area(
-        "", rows=1, max_rows=10, mono=False, placeholder="@project, then what its agent should do",
-        tooltip="Enter sends, Shift+Enter starts a new line. With a project selected, the @ is not needed.",
+        "", rows=1, max_rows=10, mono=False, placeholder="To the manager, or @project",
+        tooltip="Enter sends, Shift+Enter starts a new line. With a project selected, it goes to that project's agent.",
     )
     matches = prism.list_field([])
     matches_show = prism.field(False)
@@ -207,6 +220,11 @@ class ManagerWindow(prism.Model):
     add_agent = prism.choice([], placeholder="Agent")
     add_go = prism.button("Add")
     add_cancel = prism.button("Cancel", primary=False)
+    agent_popup = prism.popup(modal=True, width=460)
+    agent_text = prism.label("The manager is an agent of its own. Which one?", wrap=True)
+    agent_choice = prism.choice([], placeholder="Agent")
+    agent_go = prism.button("Use it")
+    agent_cancel = prism.button("Cancel", primary=False)
     leave_popup = prism.popup(modal=True, width=460)
     leave_text = prism.label("", wrap=True)
     leave_go = prism.button("Leave them at work")
@@ -219,6 +237,7 @@ class ManagerWindow(prism.Model):
         projects: ProjectList,
         chat: Chat,
         link: Callable[..., Link] = Link,
+        manager: Callable[..., Manager] = Manager,
         recent: RecentFolders | None = None,
         agents: list[AgentSpec] | None = None,
         choose_files: Callable | None = None,
@@ -244,6 +263,13 @@ class ManagerWindow(prism.Model):
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
         self.diff_text.set_language("diff")
+        self._choice = ManagerChoice(projects.file.with_name("manager.json"))
+        self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
+        self.desk = ManagerDesk(self)
+        self.manager = _Followed(manager(
+            manager_project(self._choice.agent), self._told_from_thread, ProjectCommands(self.desk).register, self._agents,
+        ))
+        self.agent_choice.options = [spec.title for spec in self._agents]
         self.add_agent.options = [spec.title for spec in self._agents]
         self._wire()
         self._list_changed()
@@ -267,6 +293,8 @@ class ManagerWindow(prism.Model):
             (self.add_go, self._add),
             (self.add_cancel, lambda: setattr(self.add_popup, "open", False)),
             (self.diff_close, lambda: setattr(self.diff_popup, "open", False)),
+            (self.agent_go, self._agent_chosen),
+            (self.agent_cancel, lambda: setattr(self.agent_popup, "open", False)),
             (self.leave_go, self._quit),
             (self.leave_stop, self._stop_all),
             (self.leave_cancel, lambda: setattr(self.leave_popup, "open", False)),
@@ -282,6 +310,7 @@ class ManagerWindow(prism.Model):
         ))
         vb.popup(self.add_popup, self._build_add)
         vb.popup(self.diff_popup, self._build_diff)
+        vb.popup(self.agent_popup, self._build_agent)
         vb.popup(self.leave_popup, self._build_leave)
 
     def _build_list(self, vb) -> None:
@@ -317,6 +346,13 @@ class ManagerWindow(prism.Model):
             vb.hstack(lambda: (
                 vb.widget(self.add_other), vb.spacer(), vb.widget(self.add_cancel), vb.widget(self.add_go),
             )),
+        ))
+
+    def _build_agent(self, vb) -> None:
+        vb.vstack(lambda: (
+            vb.widget(self.agent_text),
+            vb.form(lambda: vb.form_row("Its agent", self.agent_choice)),
+            vb.hstack(lambda: (vb.spacer(), vb.widget(self.agent_cancel), vb.widget(self.agent_go))),
         ))
 
     def _build_diff(self, vb) -> None:
@@ -367,19 +403,48 @@ class ManagerWindow(prism.Model):
         self._draw()
 
     def _show_rows(self) -> None:
-        self.rows_source.show([(each.project, each.link.picture) for each in self._followed.values()])
+        self.rows_source.show([(each.project, each.link.picture) for each in self._everyone()])
         self.rows.refresh()
 
     def _selected(self) -> _Followed | None:
         project = self.rows_source.at(self.rows.selected)
-        return self._followed.get(project.folder) if project is not None else None
+        return next((each for each in self._everyone() if project is not None and each.project.folder == project.folder), None)
+
+    def _everyone(self) -> list[_Followed]:
+        """Who can be written to."""
+        return [self.manager, *self._followed.values()]
+
+    # What the manager agent's desk needs
+
+    def followed(self) -> list[_Followed]:
+        return list(self._followed.values())
+
+    def named(self, name: str) -> _Followed:
+        return next(each for each in self._followed.values() if each.project.name == name)
+
+    def is_waiting(self, project: _Followed) -> bool:
+        return any(said.kind == "waiting" for said in self._pending(project))
+
+    def last_answer(self, project: _Followed) -> str:
+        return next((said.text for said in reversed(self._chat.of(project.folder)) if said.kind == "agent"), "")
+
+    @staticmethod
+    def asked_by(question: dict) -> str:
+        return _asked(question)
+
+    @property
+    def is_leaving(self) -> bool:
+        return self._stopping or self._closed
+
+    def say_of_manager(self, words: str) -> None:
+        self._say(self.manager, [("failed", words)])
 
     def _told_from_thread(self, link: Link, what: str, *more: object) -> None:
         self.post(functools.partial(self._told, link, what, *more))
 
     def _told(self, link: Link, what: str, *more: object) -> None:
-        project = self._followed.get(link.project.folder)
-        if project is None or project.link is not link:  # removed meanwhile
+        project = next((each for each in self._everyone() if each.link is link), None)
+        if project is None:  # removed meanwhile
             if what == "unsent":
                 self._not_sent(*more)
             return
@@ -399,6 +464,9 @@ class ManagerWindow(prism.Model):
     def _happened(self, project: _Followed, session: int, event: object, past: bool) -> None:
         project.talk.add(session, event, past)
         if not past:
+            if project is not self.manager:
+                ours = isinstance(event, Prompted) and self._pending_as(project, cut(said_by_user(event.text))) is not None
+                self.desk.happened(project, session, event, ours)
             self._tell_news(project)
         if project is self._selected():
             self._draw_soon()
@@ -409,6 +477,7 @@ class ManagerWindow(prism.Model):
         self._show_question()
         self._tell_news(project)
         self._find_lost(project)
+        self.desk.wake_soon()
         self._draw_soon()
         if self._stopping and not self._at_work():
             self._quit()
@@ -419,6 +488,8 @@ class ManagerWindow(prism.Model):
         on_its_way = [*project.sending.values(), *project.link.picture.waiting]
         sent = [cut(said.text) for said in chat if said.kind == "waiting" and said.text not in on_its_way]
         self._say(project, project.talk.news(project.link.picture.session, said, sent))
+        if project is not self.manager:
+            self.desk.told(project)
 
     def _say(self, project: _Followed, words: list[Words]) -> None:
         if not words:
@@ -439,11 +510,12 @@ class ManagerWindow(prism.Model):
 
     # The messages, until their agent has them
 
-    def _send(self, project: _Followed, text: str) -> None:
+    def send(self, project: _Followed, text: str) -> None:
+        """What the user, or the manager agent, says."""
         id = secrets.token_hex(8)
         project.sending[id] = text
         self._save(lambda: self._chat.add(Said(project.folder, "waiting", text, id)))  # first: nothing is lost in silence
-        project.link.send(text, id)
+        project.link.send(self.desk.news.take(text) if project is self.manager else text, id)
         self._draw_soon()
 
     def _sent(self, project: _Followed, id: str) -> None:
@@ -453,6 +525,7 @@ class ManagerWindow(prism.Model):
     def _unsent(self, project: _Followed, id: str, why: str) -> None:
         project.sending.pop(id, None)
         self._not_sent(id, why)
+        self._tell_lost(project, why)
         self.status.value = f"Not sent to {project.project.name}: {why}"
 
     def _not_sent(self, id: str, why: str) -> None:
@@ -460,6 +533,10 @@ class ManagerWindow(prism.Model):
         if said is not None:
             self._save(lambda: self._chat.replace(id, replace(said, kind="unsent", why=why)))
             self._draw_soon()
+
+    def _tell_lost(self, project: _Followed, why: str) -> None:
+        if project is not self.manager:
+            self.desk.lost(project, why)
 
     def _message(self, id: str) -> Said | None:
         return next((said for said in self._chat.entries() if id and said.id == id), None)
@@ -470,10 +547,13 @@ class ManagerWindow(prism.Model):
 
     def _given(self, project: _Followed, text: str) -> None:
         """Its agent has it: it is said again where the conversation has it. One taken for lost may arrive too."""
-        same = [said for said in self._pending(project) if cut(said.text) == text]
-        found = next((said for said in same if said.kind == "waiting"), None) or next(iter(same), None)
+        found = self._pending_as(project, text)
         if found is not None:
             self._save(lambda: self._chat.replace(found.id, None))
+
+    def _pending_as(self, project: _Followed, text: str) -> Said | None:
+        same = [said for said in self._pending(project) if cut(said.text) == text]
+        return next((said for said in same if said.kind == "waiting"), None) or next(iter(same), None)
 
     def _find_lost(self, project: _Followed) -> None:
         """Those that nothing knows of any more. While the agent works, one may just have been given."""
@@ -485,10 +565,13 @@ class ManagerWindow(prism.Model):
         for said in self._pending(project):
             if said.kind == "waiting" and said.id not in project.sending and said.text not in but:
                 self._not_sent(said.id, _LOST)
+                self._tell_lost(project, _LOST)
 
     def _ended(self, project: _Followed) -> None:
         self._give_up(project)
         self._say(project, [("failed", "it ended unexpectedly")])
+        if project.work is not None:
+            self._tell_lost(project, "it ended unexpectedly")
 
     def _taken(self, project: _Followed, text: str) -> None:
         said = next((said for said in reversed(self._pending(project)) if said.kind == "waiting" and said.text == text), None)
@@ -499,22 +582,22 @@ class ManagerWindow(prism.Model):
         """What the user does with a message that is not sent, or waits. False for another link."""
         act, _colon, id = target.partition(":")
         said = self._message(id)
-        project = self._followed.get(pathlib.Path(said.project)) if said is not None else None
         if said is None:
             return False
+        project = next((each for each in self._everyone() if each.folder == said.project), None)
         if act == "drop" and said.kind == "unsent":
             self._save(lambda: self._chat.replace(id, None))
         elif act == "take" and project is not None:
             project.link.take_back()
         elif act == "again" and project is not None and said.kind == "unsent":
             self._save(lambda: self._chat.replace(id, None))
-            self._send(project, said.text)
+            self.send(project, said.text)
         elif act == "edit" and project is not None and said.kind == "unsent":
             if self.prompt.value.strip():
                 self.status.value = "Send or clear what you are writing first"
                 return True
             self._save(lambda: self._chat.replace(id, None))
-            self.prompt.value = f"@{project.project.name} {said.text}"
+            self.prompt.value = f"@{project.project.name} {said.text.removeprefix(BY_MANAGER)}"
         self._draw()
         return True
 
@@ -550,7 +633,7 @@ class ManagerWindow(prism.Model):
 
     def _text(self) -> str:
         project = self._selected()
-        about = {each.folder: self._about(each) for each in self._followed.values()}
+        about = {each.folder: self._about(each) for each in self._everyone()}
         if project is not None and project.talk.view is not None:
             pending = chat_markdown(self._pending(project), about)
             return project.talk.view.transcript.markdown() + (f"\n\n{pending}" if pending else "")
@@ -599,7 +682,7 @@ class ManagerWindow(prism.Model):
     # The questions
 
     def _show_question(self) -> None:
-        waiting = [(project, each) for project in self._followed.values() for each in project.questions()]
+        waiting = [(project, each) for project in self._everyone() for each in project.questions()]
         shown_now = next((each for each in waiting if self._question == (each[0].project.folder, _key(each[1]))), None)
         project, question = shown_now or (waiting[0] if waiting else (None, None))
         now = (project.project.folder, _key(question)) if question is not None else None
@@ -624,7 +707,7 @@ class ManagerWindow(prism.Model):
         if self._question is None or time.monotonic() - self._question_since < self.settle:
             return
         folder, key = self._question
-        project = self._followed.get(folder)
+        project = next((each for each in self._everyone() if each.project.folder == folder), None)
         question = next((each for each in project.questions() if _key(each) == key), None) if project is not None else None
         if question is None or index >= len(_choices(question)):
             return
@@ -641,22 +724,52 @@ class ManagerWindow(prism.Model):
         if not text.strip():
             return
         try:
-            name, message = addressed(text, [each.project.name for each in self._followed.values()])
+            name, message = addressed(text, [each.project.name for each in self._everyone()])
         except ValueError as error:
             self.status.value = str(error)
             return
-        to = next((each for each in self._followed.values() if each.project.name == name), None) or self._selected()
-        if to is None:
-            self.status.value = "Begin with @ and a project's name, or select one: whose agent is it for?"
-        elif not message.strip():
+        to = next((each for each in self._everyone() if each.project.name == name), None) or self._selected() or self.manager
+        if not message.strip():
             self.status.value = f"Write something after @{name}"
+        elif to is self.manager and not self._has_agent():
+            self._ask_agent(submit_after=True)
         else:
             self.prompt.value = ""
             self.status.value = ""
-            self._send(to, message.strip())
+            self.desk.user_wrote(to if to is not self.manager else None, message.strip())
+            self.send(to, message.strip())
+
+    # The manager's agent
+
+    def _has_agent(self) -> bool:
+        """With one agent only there is nothing to ask."""
+        if self._choice.agent not in [spec.name for spec in self._agents] and len(self._agents) == 1:
+            self._use(self._agents[0].name)
+        return self._choice.agent in [spec.name for spec in self._agents]
+
+    def _ask_agent(self, submit_after: bool = False) -> None:
+        self._submit_after = submit_after
+        now = next((spec.title for spec in self._agents if spec.name == self._choice.agent), None)
+        self.agent_choice.value = now or next((spec.title for spec in self._agents), None)
+        self.agent_popup.open = True
+
+    def _agent_chosen(self) -> None:
+        agent = next((spec.name for spec in self._agents if spec.title == self.agent_choice.value), None)
+        if agent is None:
+            return
+        self.agent_popup.open = False
+        if agent != self._choice.agent:
+            self._use(agent)
+        if self._submit_after:
+            self._submit_after = False
+            self.submit()
+
+    def _use(self, agent: str) -> None:
+        self._save(lambda: self._choice.choose(agent))
+        self.manager.link.use(agent)
 
     def _typed(self, text: str) -> None:
-        names = [each.project.name for each in self._followed.values()]
+        names = [each.project.name for each in self._everyone()]
         typing = text.startswith("@") and not any(character.isspace() for character in text) and text[1:] not in names
         self._found = rank(names, text[1:]) if typing else []
         self.matches.replace_all([f"@{name}" for name in self._found])
@@ -690,6 +803,13 @@ class ManagerWindow(prism.Model):
         project = self._selected()
         if project is None:
             return []
+        if project is self.manager:
+            picture = project.link.picture
+            return [
+                *([STOP_TURN] if picture.busy else []),
+                *([{"text": AUTO, "checked": picture.auto}] if picture.session is not None else []),
+                ITS_AGENT,
+            ]
         how, items = project.link.picture.how, [OPEN]
         if how in _AT_WORK:
             items.append(CHANGES)
@@ -708,6 +828,8 @@ class ManagerWindow(prism.Model):
         if label == OPEN:
             self.status.value = f"Opening {name}…"
             link.show()
+        elif label == ITS_AGENT:
+            self._ask_agent()
         elif label == CHANGES:
             self._show_changes(project)
         elif label == STOP_TURN:
@@ -775,6 +897,7 @@ class ManagerWindow(prism.Model):
         self.leave_stop.text = "Stop it" if one else "Stop them"
         self.leave_text.value = (
             f"{', '.join(names)} {'is' if one else 'are'} at work in the background, and can go on without this window."
+            + (" The manager is at work too, and stops with it." if self.manager.link.picture.busy else "")
         )
         self.leave_popup.open = True
         return False
@@ -782,6 +905,7 @@ class ManagerWindow(prism.Model):
     def _stop_all(self) -> None:
         self._stopping = True
         self.leave_popup.open = False
+        self.manager.link.stop_turn()  # else it might start one again
         for project in self._at_work():
             self.status.value = f"Stopping {project.project.name}…"
             project.link.stop()
@@ -791,5 +915,6 @@ class ManagerWindow(prism.Model):
         self._closed = True
         if self._draw_later is not None:
             self._draw_later.cancel()
-        for project in self._followed.values():
+        self.desk.close()
+        for project in self._everyone():
             project.link.close()

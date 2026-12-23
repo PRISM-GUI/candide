@@ -93,3 +93,14 @@ def test_the_files_come_back(tmp_path):
 def test_a_broken_file_is_an_empty_chat(tmp_path):
     (tmp_path / "chat.json").write_text('[{"project": 1}]')
     assert Chat(tmp_path / "chat.json").entries() == []
+
+
+def test_what_candide_added_to_a_prompt_is_not_the_users():
+    from candide.manager.news import News
+
+    news, turns = News(), Turns()
+    news.ended("prism", "ok")
+    assert turns.add(Prompted(news.take("go"))) == [("you", "go")]
+    turns.add(MessageChunk("fine"))
+    news.ended("prism", "ok")
+    assert turns.add(Prompted(news.wake())) == [("agent", "fine")]

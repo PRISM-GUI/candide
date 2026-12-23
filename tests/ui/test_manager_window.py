@@ -3,6 +3,7 @@
 import dataclasses
 import itertools
 import re
+import threading
 import time
 from concurrent.futures import Future
 
@@ -14,6 +15,7 @@ from candide.core.agents import AgentSpec
 from candide.core.recent import RecentFolders
 from candide.manager.chat import Chat, Said
 from candide.manager.link import Picture
+from candide.manager.news import BY_MANAGER, said_by_user
 from candide.manager.project_list import ProjectList
 from candide.ui.manager_window import manager_window
 
@@ -24,6 +26,7 @@ class FakeLink:
     def __init__(self, project, tell):
         self.project, self._tell, self.picture = project, tell, Picture()
         self.asked: list[tuple] = []
+        self.began = False  # as the manager agent's
         self.run = lambda: None  # what was posted: with no app running, nothing else does
 
     def __getattr__(self, name):
@@ -56,6 +59,7 @@ def _question(id=1, session=1, title="run `uv sync`", options=(("yes", "Allow", 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
     monkeypatch.setattr("candide.ui.manager_window._pause", lambda _took: 0.0)
+    monkeypatch.setattr("candide.ui.manager_desk._WAKE_SECONDS", 0.05)
     made, errors = [], []
     prism.on_error(errors.append)  # an observer's error is only printed otherwise
 
@@ -63,6 +67,7 @@ def rig(tmp_path, monkeypatch):
         def __init__(self, *names):
             self.links: dict[str, FakeLink] = {}
             self.quits = 0
+            self.tools, self.commands = {}, self
             self.running = False
             self.dialogs = []
             self.projects = ProjectList(tmp_path / "projects.json")
@@ -72,7 +77,7 @@ def rig(tmp_path, monkeypatch):
                 self.projects.add(tmp_path / name, "claude")
             self.chat = Chat(tmp_path / "chat.json")
             self.window = manager_window(
-                self.projects, self.chat, link=self._link, recent=self.recent, agents=_SPECS,
+                self.projects, self.chat, link=self._link, manager=self._manager, recent=self.recent, agents=_SPECS,
                 choose_files=lambda on_done, **how: self.dialogs.append(on_done), quit=self._quit, settle=0.0,
             )
             made.append(self)
@@ -82,16 +87,64 @@ def rig(tmp_path, monkeypatch):
             self.links[project.name].run = lambda: None if self.running else self.window._run_posted()
             return self.links[project.name]
 
+        def _manager(self, project, tell, commands, _agents):
+            commands(self)
+            return self._link(project, tell)
+
+        def command(self, name, mutating=False):  # what the commands are given to
+            return lambda call: self.tools.__setitem__(name, call)
+
+        def tool(self, name, **args):
+            """As the agent calls it: from another thread."""
+            done = []
+
+            def call():
+                try:
+                    done.append(self.tools[f"projects.{name}"](**args))
+                except Exception as error:
+                    done.append(error)
+
+            thread = threading.Thread(target=call)
+            thread.start()
+            while thread.is_alive():
+                self.window._run_posted()
+                thread.join(0.01)
+            return done[0]
+
+        def manager(self):
+            """It runs, and waits for nothing."""
+            self.window.agent_choice.value = "Claude Code"
+            self.window._agent_chosen()
+            self.join("manager")
+            self.links["manager"].began = True
+            self.links["manager"].asked.clear()
+            return self.links["manager"]
+
+        def woken(self, seconds=2.0):
+            """What the manager agent was woken with, one text each time."""
+            end = time.monotonic() + seconds
+            while not (found := [each[1] for each in self.links["manager"].asked if each[0] == "wake"]) and time.monotonic() < end:
+                time.sleep(0.01)
+                self.window._run_posted()
+            return found
+
+        def pass_time(self, seconds):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                time.sleep(0.01)
+                self.window._run_posted()
+
         def _quit(self):
             self.quits += 1
 
         def rows(self):
             rows = self.window.rows_source
-            nodes = [rows.root_at(index) for index in range(rows.root_count())]
+            nodes = [rows.root_at(index) for index in range(rows.root_count()) if index != 1]  # without the manager
             return [(rows.label(node), rows.note(node)) for node in nodes]
 
         def select(self, index):
-            self.window.rows.selected = self.window.rows_source.root_at(index)
+            """0 for all, then the projects."""
+            self.window.rows.selected = self.window.rows_source.root_at(index + 1 if index else 0)
 
         def write(self, text):
             self.window.prompt.value = text
@@ -147,7 +200,7 @@ def test_without_a_name_it_goes_to_the_one_selected(rig):
     assert app.sent("candide") == ["go on"]
 
 
-@pytest.mark.parametrize("text", ["go on", "@nobody go on", "@prism", "@prism   "])
+@pytest.mark.parametrize("text", ["@nobody go on", "@prism", "@prism   "])
 def test_with_nobody_or_nothing_to_send_the_text_stays(rig, text):
     app = rig("prism")
     app.write(text)
@@ -460,7 +513,7 @@ def test_stop_them_waits_for_each_and_quits(rig):
     app.links["candide"].seen(how="idle")
     app.window.may_close()
     app.window.leave_stop.value += 1
-    assert app.quits == 0 and [link.asked for link in app.links.values()] == [[("stop",)], [("stop",)]]
+    assert app.quits == 0 and [app.links[name].asked for name in ("prism", "candide")] == [[("stop",)], [("stop",)]]
     app.links["prism"].seen(how="not started")
     app.links["candide"].tell("trouble", "it has something to lose")
     app.links["candide"].seen(how="not started")
@@ -513,3 +566,171 @@ def test_a_message_of_a_removed_project_does_not_wait_for_ever(rig):
     assert [said.kind for said in app.chat.entries()] == ["you"]
     link.tell("unsent", id, "no such agent")
     assert [(said.kind, said.why) for said in app.chat.entries()] == [("unsent", "no such agent")]
+
+
+# The manager agent
+
+
+def _work(app, name, text, answer, session=1):
+    """What was sent to `name` is done."""
+    app.links[name].tell("sent", app.links[name].asked[-1][2])
+    app.links[name].says(Prompted(text), session=session)
+    app.links[name].seen(how="working", busy=True)
+    app.links[name].says(MessageChunk(answer), TurnEnded("end_turn"), session=session)
+    app.links[name].seen(how="idle", busy=False)
+
+
+def test_the_first_message_to_the_manager_asks_which_agent(rig, tmp_path):
+    app = rig("prism")
+    app.write("fix the axis everywhere")
+    assert app.window.agent_popup.open and app.window.prompt.value and not app.sent("manager")
+    app.window.agent_choice.value = "Vibe"
+    app.window.agent_go.value += 1
+    assert app.sent("manager") == ["fix the axis everywhere"] and app.window.prompt.value == ""
+    assert ("use", "vibe") in app.links["manager"].asked and not app.window.agent_popup.open
+    app.write("@manager and the ticks")
+    assert app.sent("manager")[1:] == ["and the ticks"]
+    again = rig("prism")
+    again.write("go")
+    assert again.sent("manager") == ["go"] and not again.window.agent_popup.open
+
+
+def test_the_manager_gives_work_and_is_woken_with_the_answer(rig):
+    app = rig("prism")
+    manager = app.manager()
+    app.join("prism")
+    assert "prism: working" in app.tool("send", project="prism", text="add unit=")
+    assert "manager → prism" in _shown(app) and "add unit=" in _shown(app)
+    assert "working" in app.tool("list")
+    (sent,) = app.sent("prism")
+    assert sent.startswith(BY_MANAGER)
+    _work(app, "prism", sent, "Done")
+    (told,) = app.woken()
+    assert "> Done" in told and "prism" in told and said_by_user(told) == ""
+    assert "> Done" in app.tool("read", project="prism") and "prism: idle" in app.tool("list")
+    manager.says(Prompted(told), MessageChunk("All is done"), TurnEnded("end_turn"))
+    assert _shown(app).endswith("All is done") and "From Candide" not in _shown(app)
+
+
+def test_two_that_end_together_wake_it_once(rig):
+    app = rig("prism", "candide")
+    app.manager()
+    for name in ("prism", "candide"):
+        app.join(name)
+        app.write(f"@{name} go")
+        _work(app, name, "go", f"{name} did it")
+    (told,) = app.woken()
+    assert "prism did it" in told and "candide did it" in told
+
+
+def test_an_answer_it_read_does_not_wake_it(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.tool("send", project="prism", text="go")
+    _work(app, "prism", app.sent("prism")[0], "Done")
+    app.tool("read", project="prism")
+    assert app.woken(0.3) == []
+
+
+def test_turns_in_the_projects_own_window_do_not_wake_it(rig):
+    app = rig("prism")
+    manager = app.manager()
+    app.join("prism")
+    app.links["prism"].says(Prompted("by hand"), MessageChunk("ok"), TurnEnded("end_turn"))
+    assert app.woken(0.3) == []
+    app.write("what now?")
+    assert "by hand" in manager.asked[-1][1] and said_by_user(manager.asked[-1][1]) == "what now?"
+
+
+def test_it_is_told_of_a_question_and_of_a_failure(rig):
+    app = rig("prism", "candide")
+    app.manager()
+    app.join("prism")
+    app.write("@prism go")
+    app.links["prism"].tell("sent", app.links["prism"].asked[-1][2])
+    app.links["prism"].says(Prompted("go"))
+    app.links["prism"].seen(how="asks you", busy=True, questions=(_question(),))
+    app.write("@candide go")
+    app.links["candide"].tell("unsent", app.links["candide"].asked[-1][2], "its folder is not trusted")
+    (told,) = app.woken()
+    assert "uv sync" in told and "not trusted" in told
+    assert "waits for the user" in app.tool("wait", projects=["prism"], seconds=5)
+
+
+def test_the_manager_that_was_never_written_to_is_not_woken(rig):
+    app = rig("prism")
+    app.join("prism")
+    app.write("@prism go")
+    _work(app, "prism", "go", "Done")
+    assert app.woken(0.3) == []
+
+
+def test_it_waits_for_its_own_turn_to_end(rig):
+    app = rig("prism")
+    manager = app.manager()
+    app.join("prism")
+    manager.seen(how="working", busy=True)
+    app.write("@prism go")
+    _work(app, "prism", "go", "Done")
+    assert app.woken(0.3) == []
+    manager.seen(how="idle", busy=False)
+    assert len(app.woken()) == 1
+
+
+def test_it_stops_when_nobody_is_there(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.window.desk.news.__init__(most_wakes=1)
+    for _ in range(3):
+        app.tool("send", project="prism", text="go")
+        _work(app, "prism", app.sent("prism")[-1], "Done")
+        app.pass_time(0.2)
+    assert len(app.woken()) == 1 and _shown(app).count("write to it to go on") == 1
+    app.write("go on")
+    assert "> Done" in app.links["manager"].asked[-1][1]
+
+
+def test_stopping_all_starts_nothing_again(rig):
+    app = rig("prism")
+    manager = app.manager()
+    app.join("prism", how="working")
+    app.window.leave_stop.value += 1
+    assert ("stop_turn",) in manager.asked
+    assert "stopping" in str(app.tool("send", project="prism", text="go"))
+    assert not app.sent("prism")
+
+
+def test_what_the_manager_asks_shows_too(rig):
+    app = rig("prism")
+    manager = app.manager()
+    manager.seen(how="asks you", questions=(_question(),))
+    assert "manager asks" in app.window.ask_text.value
+    app.window.ask_0.value += 1
+    assert manager.asked[-1] == ("answer", _question(), "yes")
+
+
+def test_the_menu_of_the_manager(rig):
+    app = rig("prism")
+    window, manager = app.window, app.links["manager"]
+    window.rows.selected = window.rows_source.root_at(1)
+    assert window.menu_items() == ["Its agent…"]
+    app.manager()
+    manager.seen(how="working", busy=True)
+    assert [each if isinstance(each, str) else each["text"] for each in window.menu_items()] == [
+        "Stop its turn", "Auto-approve", "Its agent…"]
+    window.menu_choice("Its agent…")
+    assert window.agent_popup.open and window.agent_choice.value == "Claude Code"
+    window.agent_choice.value = "Vibe"
+    window.agent_go.value += 1
+    assert manager.asked[-1] == ("use", "vibe")
+
+
+def test_a_message_of_the_manager_goes_again_as_its_own(rig):
+    app = rig("prism")
+    app.manager()
+    app.tool("send", project="prism", text="go")
+    app.links["prism"].tell("unsent", app.links["prism"].asked[-1][2], "gone")
+    app.link("Edit")
+    assert app.window.prompt.value == "@prism go"

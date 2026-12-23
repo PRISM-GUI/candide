@@ -88,3 +88,8 @@ def test_an_accent_is_one_letter_or_two():
 def test_an_unknown_name_is_said():
     with pytest.raises(ValueError, match="@candid"):
         addressed("@candid go", ["candide"])
+
+
+def test_no_project_is_called_the_manager(listed):
+    _projects, add = listed
+    assert add("a/Manager") == ["a-Manager"]

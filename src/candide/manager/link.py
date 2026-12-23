@@ -48,6 +48,14 @@ class Picture:
     window: bool = False
 
 
+def picture_of(state: dict, questions: list[dict]) -> Picture:
+    """What a project's `state` and `questions` calls answered."""
+    agent = state["agent"]
+    return Picture(
+        how_it_is(state), agent["id"], agent["auto"], agent["busy"], tuple(agent["waiting"]), tuple(questions), state["window"],
+    )
+
+
 class Link:
     def __init__(
         self,
@@ -305,11 +313,8 @@ class Link:
             return Picture("not answering")
         except DoorError:
             return Picture(self._absent())
-        agent = state["agent"]
-        self._agent, self._asked_by = agent["id"], client
-        return Picture(
-            how_it_is(state), agent["id"], agent["auto"], agent["busy"], tuple(agent["waiting"]), tuple(questions), state["window"],
-        )
+        self._agent, self._asked_by = state["agent"]["id"], client
+        return picture_of(state, questions)
 
     def _absent(self) -> str:
         entry = self._entry()

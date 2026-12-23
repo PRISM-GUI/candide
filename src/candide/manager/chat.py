@@ -15,6 +15,7 @@ import pydantic
 from candide.agents.events import MessageChunk, Prompted, SessionEnded, ThoughtChunk, ToolCall, TurnEnded, UserMessage
 from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_state
+from candide.manager.news import said_by_user
 
 Kind = Literal["you", "agent", "failed", "waiting", "unsent"]  # the last two: not in the conversation, or not yet
 Words = tuple[Kind, str]
@@ -54,7 +55,8 @@ class Turns:
                 self._tools.add(event.id)
                 self._step()
         elif isinstance(event, (Prompted, UserMessage)):
-            return [*self.rest(), ("you", cut(event.text))]
+            text = said_by_user(event.text)  # nothing when Candide woke the agent
+            return [*self.rest(), *([("you", cut(text))] if text else [])]
         elif isinstance(event, TurnEnded):
             failed = _ENDINGS.get(event.stop_reason)
             return [*self.rest(), *([("failed", failed)] if failed else [])]

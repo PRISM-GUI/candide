@@ -54,25 +54,24 @@ class Workers:
             core.commands.command(name, mutating=mutating)(function)
 
     def choices(self) -> dict[str, list[str]]:
-        """The agents and the projects agents.start can take."""
-        return {"agents": self._sessions.agents(), "projects": [str(path) for path in self._sessions.projects()]}
+        """The agents agents.start can take."""
+        return {"agents": self._sessions.agents()}
 
-    def start(self, task: str, agent: str = "", project: str = "") -> str:
+    def start(self, task: str, agent: str = "") -> str:
         """Start a worker: another agent that does `task` in a git worktree of its own. It knows nothing
-        of this conversation, so the task says all it needs. `project`: another of agents.choices'
-        projects. The user answers its questions, reviews and merges its work."""
+        of this conversation, so the task says all it needs. The user answers its questions, reviews and
+        merges its work."""
         if not task.strip():
             raise ValueError("say what the worker has to do")
         known = self._sessions.agents()
         if agent and agent not in known:
             raise ValueError(f"unknown agent {agent!r}: one of {', '.join(known)}")
-        place = Path(project).expanduser() if project else Path(self._core.workspace.root)
         with self._changed:
             if self._alive() + self._starting >= MAX_WORKERS:
                 raise RuntimeError(f"{MAX_WORKERS} workers are running already: stop one that is done")
             self._starting += 1
         try:
-            id = self._sessions.open(agent or self._default_agent(), "worktree", False, project=place, task=title_of(task))
+            id = self._sessions.open(agent or self._default_agent(), "worktree", False, task=title_of(task))
             with self._changed:
                 self._workers[id] = _Worker(title_of(task))
         finally:

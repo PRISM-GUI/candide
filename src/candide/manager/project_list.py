@@ -4,6 +4,7 @@ the manager start and talk to that project's agent."""
 from __future__ import annotations
 
 import itertools
+import json
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -16,6 +17,7 @@ from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_state
 
 _MAX_BYTES = 256 * 1024
+MANAGER = "manager"  # what follows the @ for the manager agent: no project has it
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,7 @@ class ProjectList:
         if any(kept.folder == folder for kept in self._kept):
             self._write([replace(kept, agent=agent) if kept.folder == folder else kept for kept in self._kept])
         else:
-            self._write([*self._kept, _Kept(folder, agent, _free(folder, {_same(kept.name) for kept in self._kept}))])
+            self._write([*self._kept, _Kept(folder, agent, _free(folder, {MANAGER, *(_same(kept.name) for kept in self._kept)}))])
 
     def remove(self, folder: Path) -> None:
         self._write([kept for kept in self._kept if kept.folder != Path(folder).resolve()])
@@ -64,6 +66,20 @@ class ProjectList:
             return _FILE.validate_python(read_json(self.file, _MAX_BYTES) or [])
         except pydantic.ValidationError:
             return []
+
+
+class ManagerChoice:
+    """Which agent is the manager; "" until the user said."""
+
+    def __init__(self, file: Path):
+        self._file = file
+        kept = read_json(file, _MAX_BYTES)
+        self.agent = kept["agent"] if isinstance(kept, dict) and isinstance(kept.get("agent"), str) else ""
+
+    def choose(self, agent: str) -> None:
+        self.agent = agent
+        self._file.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(self._file, json.dumps({"agent": agent}))
 
 
 def _free(folder: Path, taken: set[str]) -> str:
@@ -83,6 +99,11 @@ def _same(name: str) -> str:
     return unicodedata.normalize("NFC", name).casefold()
 
 
+def named(asked: str, names: Iterable[str]) -> str | None:
+    """The one of `names` that `asked` means."""
+    return next((name for name in names if _same(name) == _same(asked)), None)
+
+
 def addressed(text: str, names: Iterable[str]) -> tuple[str, str]:
     """Who `@name …` is for, and the rest; ("", text) without a name at the start. ValueError for a
     name nobody has: sent to someone else, it would be worse than not sent."""
@@ -90,7 +111,7 @@ def addressed(text: str, names: Iterable[str]) -> tuple[str, str]:
     if found is None:
         return "", text
     asked = found[1].rstrip(",:;")
-    name = next((name for name in names if _same(name) == _same(asked)), None)
+    name = named(asked, names)
     if name is None:
         raise ValueError(f"No project is called @{asked}")
     return name, found[2]

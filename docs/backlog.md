@@ -117,13 +117,18 @@ bring questions, diffs and the Keep/Drop review to other machines.
 Keep in mind: core is a preview (0.x, "the API only grows"); a status is only known for programs that
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
 0.9's socket is another protocol: do not build on it.
-- A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23). Steps 1 to 3, the project in the background and the manager window, are done; next: the manager agent (step 4).
+- A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23). Done 2026-12-23. Left: the manager agent's model and effort are those last chosen for that agent in a project; its past conversations cannot be chosen; a run with a real agent, on macOS and on Windows.
 - Manager window, left from its review (2026-12-23): the `@` completion takes half of the chat's height; the add popup
   reads the project's `agents.json` on the logic thread (a dead network disk would hold the window); the chat is written
   there too. In PRISM: code and tables of a list item are not indented, and list items have no space between them.
 - Notifications (user, 2026-12-23): a desktop notification when something long ends while Candide is not the window in front: an agent's
   turn, a question that waits for the user, a build, a test run, a CI run. Clicking it shows the place. Off per kind in the settings;
   nothing for what ends in a few seconds. PRISM has no desktop notification yet: needs one per system (SDL has none).
+- CPU and memory monitor (user, 2026-12-23): what this project's programs use, the runs, builds, tests, debugged program, agents and
+  language servers with their children, as curves over time and a list by program, with "Stop". Tools for agents (`monitor.*`: what uses
+  the most, the curve of a run, its peak), so one can look for a leak or see that a build needs fewer jobs. A notification when one uses
+  too much for a while, or the machine is nearly out of memory; limits in the settings. PRISM's `examples/model_system_monitor` has the
+  `/proc` part for Linux; macOS and Windows need theirs (psutil does all three). To design first.
 - Unread marks (user, 2026-12-23): a small dot on a tool panel's icon, folded or behind another tab, when it holds news: agent messages not
   read or a question, new commits, pull requests or issues on GitHub, failed tests, new problems. Showing the panel clears it. PRISM needs a
   badge on dock panels and side bar icons; GitHub needs a quiet periodic check.

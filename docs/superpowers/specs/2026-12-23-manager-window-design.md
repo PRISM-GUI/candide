@@ -1,7 +1,7 @@
 # A manager above the projects
 
-Status: approved by the user 2026-12-23, both proposals of "Decided by the user" included. Steps 1 to 3 are built (2026-12-23), not yet run on macOS or Windows, nor with a real agent; the manager agent is not.
-Plans: `docs/superpowers/plans/2026-12-23-project-outlives-window.md`, `docs/superpowers/plans/2026-12-23-project-process.md`, `docs/superpowers/plans/2026-12-23-manager-window.md`.
+Status: approved by the user 2026-12-23, both proposals of "Decided by the user" included. All four steps are built (2026-12-23), not yet run on macOS or Windows, nor with a real agent.
+Plans: `docs/superpowers/plans/2026-12-23-project-outlives-window.md`, `docs/superpowers/plans/2026-12-23-project-process.md`, `docs/superpowers/plans/2026-12-23-manager-window.md`, `docs/superpowers/plans/2026-12-23-manager-agent.md`.
 
 Left for later by steps 1 and 2:
 

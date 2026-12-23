@@ -146,11 +146,12 @@ since. "Rerun failed jobs" asks GitHub to run them again.
 **Releases.** The fourth list: a release opens with its notes, its files and how often each was downloaded, and
 its tag's CI runs.
 
-**A manager and its workers.** Ask an agent to split a job, or to do work in several of your projects: it can
+**A manager and its workers.** Ask an agent to split a job: it can
 start other agents (`agents.start`), each in a worktree of its own, wait for them and read what they changed.
 Starting one asks you first. Each worker shows in the panel like any session, asks you its questions, and
-its branch is yours to review and merge; at most four run at once. Another project has to be a folder you
-opened lately and trust. The "+" popup starts a session in such a project too.
+its branch is yours to review and merge; at most four run at once. The "+" popup also starts a
+session of yours in another project you opened lately and trust. For work in several projects, see
+[Several projects at once](#several-projects-at-once).
 
 **Agents on other machines.** With [Herdr's core](https://github.com/herdrdev/herdr-core) (`hc`) installed, the
 Herdr panel lists the terminals it keeps, here and on every machine you added, and says which agent needs you.
@@ -297,7 +298,10 @@ A folder is open in one Candide at a time: a second one says so.
 `candide --manager`, or **Several projects…** in the start window, is one window for the agents of several projects.
 
 - **+** adds a project and says which agent works there. It must be a folder you already trust.
-- Write `@project`, then what you want. The project starts in the background with its first message.
+- Write what you want: it goes to the **manager**, an agent of its own that gives the work to the projects' agents,
+  waits for them and tells you. The first message asks which agent it is. You see all it writes to them; it reaches only
+  the projects of the list, cannot answer their questions, and stops after 20 rounds without a word from you.
+- Write `@project` first to speak to that project's agent yourself. It starts in the background with its first message.
 - *All projects* shows what you said and what each agent answered in the end. A click on a project shows its whole
   conversation, and what you write then goes to it without the `@`.
 - A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**), or *not

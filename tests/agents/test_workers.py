@@ -109,24 +109,27 @@ def test_there_is_a_limit_and_a_stopped_worker_makes_room(team):
     team.run("agents.start", task="one more")
 
 
-def test_a_worker_in_another_project(team, tmp_path):
+def test_a_worker_works_in_this_project_only(team, tmp_path):
+    """Other projects are the manager's (`candide --manager`)."""
+    assert list(team.run("agents.choices")) == ["agents"]
+    with pytest.raises(ValueError, match="project"):
+        team.run("agents.start", task="work", project=str(tmp_path))
+
+
+def test_a_session_of_the_user_in_another_project(team, tmp_path):
     other = tmp_path / "elsewhere"
     other.mkdir()
     other = _repo(other)
-    assert team.run("agents.choices")["projects"] == [str(team.root.resolve())]
     with pytest.raises(PermissionError, match="not trusted"):
-        team.run("agents.start", task="work", project=str(other))
+        team.sessions.open(FAKE_SPEC.name, "worktree", False, project=other)
     Trust().trust(other)
     RecentFolders().add(other)
-    assert team.run("agents.choices")["projects"] == [str(team.root.resolve()), str(other.resolve())]
-    line = team.run("agents.start", task="work", project=str(other))
-    id = _id(line)
-    team.run("agents.wait", ids=[id])
+    assert team.sessions.projects() == [team.root.resolve(), other.resolve()]
+    id = team.sessions.open(FAKE_SPEC.name, "worktree", False, project=other)
     wt = team.sessions.get(id).worktree
-    assert wt.path.is_relative_to(other.resolve()) and str(other.resolve()) in line
+    assert wt.path.is_relative_to(other.resolve())
     assert team.sessions.past() == []  # not one of this project's conversations
     (wt.path / "b.txt").write_text("b\n")
-    assert "b.txt" in team.run("agents.changes", id=id)
     done, message = team.sessions.merge(id)
     assert done, message
     assert (other / "b.txt").is_file() and not (team.root / "b.txt").exists()
