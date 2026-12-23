@@ -70,7 +70,8 @@ class ManagerDesk:
         if not self.news.sends():
             self._say_tired("it wrote to the projects many times")
             raise RuntimeError("too many messages without a word from the user: end your turn and tell them where the work is")
-        self._window.send(self._window.named(name), BY_MANAGER + text)
+        project = self._window.named(name)
+        self._window.send(project, BY_MANAGER + text, if_it_asks=not project.link.picture.auto)
 
     def said(self, name: str) -> tuple[str, str]:
         return self._window.last_turn(self._window.named(name))

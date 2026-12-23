@@ -32,7 +32,7 @@ class FakeLink:
     def __getattr__(self, name):
         if name.startswith("_"):
             raise AttributeError(name)
-        return lambda *args: self.asked.append((name, *args))
+        return lambda *args, **how: self.asked.append((name, *args, *how.items()))
 
     def changes(self):
         done = Future()
@@ -211,7 +211,7 @@ def test_a_message_shows_at_once_then_as_said(rig):
     app = rig("prism")
     app.write("@prism hello")
     assert "hello" in _shown(app) and "being sent" in _shown(app)
-    (_name, _text, id), = app.links["prism"].asked
+    (_name, _text, id, _how), = app.links["prism"].asked
     app.links["prism"].tell("sent", id)
     app.join("prism", how="working", busy=True)
     app.links["prism"].says(Prompted("hello"))
@@ -990,3 +990,16 @@ def test_sent_again_is_the_users_word(rig):
     app.window.desk.news.hold()
     app.link("Send again")
     assert not app.window.desk.news.held
+
+
+def test_only_what_the_user_said_or_approved_goes_to_one_on_auto_approve(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.tool("send", project="prism", text="a")
+    assert app.links["prism"].asked[-1][-1] == ("if_it_asks", True)
+    app.links["prism"].seen(auto=True)  # then the command itself asked
+    app.tool("send", project="prism", text="b")
+    assert app.links["prism"].asked[-1][-1] == ("if_it_asks", False)
+    app.write("@prism c")
+    assert app.links["prism"].asked[-1][-1] == ("if_it_asks", False)

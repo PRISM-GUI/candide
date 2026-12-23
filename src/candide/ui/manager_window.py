@@ -532,12 +532,15 @@ class ManagerWindow(prism.Model):
 
     # The messages, until their agent has them
 
-    def send(self, project: _Followed, text: str) -> None:
+    def send(self, project: _Followed, text: str, if_it_asks: bool = False) -> None:
         """What the user, or the manager agent, says."""
         id = secrets.token_hex(8)
         project.sending[id] = text
         self._save(lambda: self._chat.add(Said(project.folder, "waiting", text, id)))  # first: nothing is lost in silence
-        project.link.send(self.desk.news.take(text, id) if project is self.manager else text, id)
+        if project is self.manager:
+            project.link.send(self.desk.news.take(text, id), id)
+        else:
+            project.link.send(text, id, if_it_asks=if_it_asks)
         self._draw_soon()
 
     def _sent(self, project: _Followed, id: str) -> None:

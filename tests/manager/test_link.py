@@ -186,6 +186,19 @@ def test_auto_approve_shows_and_is_turned_off(make):
     _until(lambda: not rig.link.picture.auto)
 
 
+def test_a_message_for_one_that_asks_does_not_go_to_one_on_auto_approve(make):
+    rig = make()
+    rig.link.send("hello", "m1", if_it_asks=True)
+    _until(lambda: "hello" in rig.text() and rig.how == "idle")
+    rig.link.set_auto(True)
+    rig.link.send("secretly", "m2", if_it_asks=True)
+    _until(lambda: rig.of("unsent"))
+    assert rig.of("unsent")[0][0] == "m2" and "auto-approve" in rig.of("unsent")[0][1]
+    rig.link.send("openly", "m3")
+    _until(lambda: "openly" in rig.text())
+    assert "secretly" not in rig.text()
+
+
 def test_a_message_sent_just_before_closing_still_goes(make, folder):
     rig = make()
     rig.link.send("hello", "m1")
