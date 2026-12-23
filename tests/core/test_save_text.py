@@ -22,3 +22,12 @@ def test_text_already_holding_dos_endings_is_not_doubled(tmp_path):
     path.write_bytes(b"one\r\n")
     save_text(path, "one\r\ntwo\n")
     assert path.read_bytes() == b"one\r\ntwo\r\n"
+
+
+def test_a_file_mixing_both_endings_keeps_each_lines_own(tmp_path):
+    path = tmp_path / "mixed.txt"
+    path.write_bytes(b"one\ntwo\r\nthree\nfour\r\nlast")
+    save_text(path, "one\nTWO\nnew\nthree\nfour\nlast\nmore")
+    assert path.read_bytes() == b"one\nTWO\r\nnew\nthree\nfour\r\nlast\nmore"
+    save_text(path, "four\n")
+    assert path.read_bytes() == b"four\r\n"

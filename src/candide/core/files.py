@@ -1,15 +1,18 @@
 """Writing a file so that a reader sees the old one or the new one, and nothing else."""
 
+import difflib
 import errno
 import json
 import logging
 import os
 import pathlib
+import re
 import time
 import stat
 import tempfile
 
 _LOGGER = logging.getLogger(__name__)
+_ENDINGS = re.compile(r"(\r\n|\r|\n)")
 
 
 def write_atomic(path: pathlib.Path, text: str) -> None:
@@ -19,21 +22,30 @@ def write_atomic(path: pathlib.Path, text: str) -> None:
 
 
 def save_text(path: pathlib.Path, text: str) -> None:
-    """Writes a source file with the line endings it has on disk (a new one gets "\\n"). Text is
-    read with every ending turned into "\\n", so writing it back as is would change each line."""
-    ending = _line_ending(path)
-    if ending == "\r\n":
-        text = text.replace("\r\n", "\n")
-    path.write_text(text, encoding="utf-8", newline=ending)
-
-
-def _line_ending(path: pathlib.Path) -> str:
-    """simplify: a file mixing both gets the first line's; keep each line's own if that matters."""
+    """Writes a source file with the line endings it has on disk, each line its own (a new one gets
+    "\\n"). Text is read with every ending turned into "\\n", so writing it back as is would change
+    each line."""
     try:
-        with path.open("rb") as file:
-            return "\r\n" if file.readline().endswith(b"\r\n") else "\n"
+        old = path.read_bytes().decode("utf-8", errors="replace")
     except FileNotFoundError:
-        return "\n"
+        old = ""
+    path.write_bytes(with_endings(old, text.replace("\r\n", "\n")).encode("utf-8"))
+
+
+def with_endings(old: str, text: str) -> str:
+    """`text`, whose lines end in "\\n", with the endings of `old`: a line `old` has too keeps its
+    own (a changed one that of the line it replaces), a new one gets the first line's."""
+    pieces = _ENDINGS.split(old)
+    old_lines, endings = pieces[::2], [*pieces[1::2], ""]
+    kinds = set(endings[:-1])
+    if len(kinds) <= 1:
+        return text.replace("\n", next(iter(kinds), "\n"))
+    lines, kept = text.split("\n"), []
+    for _kind, first, last, start, end in difflib.SequenceMatcher(None, old_lines, lines).get_opcodes():
+        own = endings[first:last][: end - start]
+        kept += own + [endings[0]] * (end - start - len(own))
+    # The last line ends nothing; one that was last and no longer is has no ending of its own.
+    return "".join(line + (ending or endings[0]) for line, ending in zip(lines, kept[:-1])) + lines[-1]
 
 
 def write_bytes_atomic(path: pathlib.Path, data: bytes, permissions: int) -> None:

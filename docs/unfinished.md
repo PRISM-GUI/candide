@@ -74,7 +74,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Search in files: plain text only, no regex nor whole word.
 - Formatting always asks for 4 spaces.
 - The Problems panel shows a file's first 200 problems only.
-- A file that mixes line ends is saved with its first line's.
 
 ## Builds and tests
 
