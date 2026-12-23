@@ -1,5 +1,7 @@
 # Backlog
 
+New features and ideas. What is built but unfinished or wrong is in `unfinished.md`, and is fixed first.
+
 Ideas the user asked to keep, not yet designed. Each needs a short design before it is built.
 
 ## Soon: KDE syntax highlighting
@@ -118,9 +120,6 @@ Keep in mind: core is a preview (0.x, "the API only grows"); a status is only kn
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
 0.9's socket is another protocol: do not build on it.
 - A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23). Done 2026-12-23. Left: the manager agent's model and effort are those last chosen for that agent in a project; its past conversations cannot be chosen; a run with a real agent, on macOS and on Windows.
-- Manager window, left from its review (2026-12-23): the `@` completion takes half of the chat's height; the add popup
-  reads the project's `agents.json` on the logic thread (a dead network disk would hold the window); the chat is written
-  there too. In PRISM: code and tables of a list item are not indented, and list items have no space between them.
 - Notifications (user, 2026-12-23): a desktop notification when something long ends while Candide is not the window in front: an agent's
   turn, a question that waits for the user, a build, a test run, a CI run. Clicking it shows the place. Off per kind in the settings;
   nothing for what ends in a few seconds. PRISM has no desktop notification yet: needs one per system (SDL has none).
@@ -140,8 +139,6 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
   - Agent tools: `review.files`, `review.comment(file, lines, text)`, `review.reply`, `review.resolve`; it is woken by an answer.
   - In the end: the threads the user picked go to GitHub as one review, or to an agent as work to do; the rest stays here.
   - The same for a local branch, uncommitted changes, or what another agent did in its worktree.
-  Left from its review of 2026-12-23: quoted text in a conversation is grey italics, upright would read better (PRISM's quote style); text
-  typed and not sent is lost with the window, not with the tab; an answer given only in the chat is lost while no window is open.
   There already: the PR's files and comments (`ui/review_window.py`), Keep/Drop with removed lines shown in the editor, agent sessions.
   PRISM lacks: a widget inside a text view between two lines (a thread one can type in), and a side by side view that scrolls together.
 - Git timeline (user, 2026-12-23): the project's commits as a graph, branches and merges as lanes, with who, when, tags, and where each
@@ -188,12 +185,3 @@ To design with the user first. Questions to start from (mine, not decided):
   debugger. One "board" idea in the core, with plugins filling it in, or each plugin on its own?
 - Waveforms of a simulation: PRISM's plots, or an outside viewer?
 - What New Project's Copier templates lack for it, and how third parties would ship such a plugin.
-
-## Projects in the background: left by the review of 2026-12-23
-
-- Stop from the start window gives up after 2 s while a busy project may take 5: it says "Cannot stop", then the
-  project stops. "Busy" and "asks you in its window" are told apart nowhere.
-- `candide FOLDER` while the folder's background project is still starting says it is open in another window.
-- The door takes a full CPU if the system refuses it new connections (no file descriptors left).
-- macOS: a folder written in two cases (`Prog`, `prog`) is probably two folders for the lock.
-- Windows: replacing a project's entry file while a start window reads it may fail; a short retry would do.
