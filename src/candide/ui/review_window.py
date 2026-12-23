@@ -234,7 +234,7 @@ class ReviewSide:
         document, file = shown
         block = change_block(file, document.caret[0], _block_count(document), forward)
         if block is not None:
-            document.set_caret(block, 0)
+            document.jump_to(block, 0)
         elif (neighbour := self._neighbour(file.path, forward)) is not None:
             self._open(neighbour)
             self._caret_on_first_change(neighbour, forward)
@@ -273,7 +273,7 @@ class ReviewSide:
         count = _block_count(document)
         block = change_block(file, -1 if forward else count, count, forward)
         if block is not None:
-            document.set_caret(block, 0)
+            document.jump_to(block, 0)
 
     def _at_caret(self, act: Callable[[str, int], None]) -> None:
         if (shown := self._shown_file()) is None:

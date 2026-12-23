@@ -699,7 +699,7 @@ class _Window(prism.Model):
         self._open(hit.path)
         document = self._documents.get(hit.path)
         if document is not None:
-            document.set_caret(hit.line, hit.byte)
+            document.jump_to(hit.line, hit.byte)
 
     def _run_command(self, name: str, /, *, worker=None, **args):
         self.status.value = f"{menus.said(name)}\u2026"
@@ -849,10 +849,7 @@ class _Window(prism.Model):
             self._select(opened.path, opened.text, target.range)
 
     def _select(self, path: str, text: str, span) -> None:
-        # From the end back to the start: the name shows selected, the caret sits at its start.
-        document = self._documents[path]
-        document.set_caret(*byte_position(text, span.end))
-        document.set_caret(*byte_position(text, span.start), extend=True)
+        self._documents[path].jump_to(*byte_position(text, span.start), end=byte_position(text, span.end))
 
     def _go_back(self) -> None:
         here = self._caret_location()
@@ -1436,7 +1433,7 @@ class _Window(prism.Model):
         document = self._documents.get(path)
         if document is not None:
             text = self.core.documents.get(path).text
-            document.set_caret(int(line), utf16_to_byte(line_of(text, int(line)), int(column)))
+            document.jump_to(int(line), utf16_to_byte(line_of(text, int(line)), int(column)))
 
     def _build_files(self, vb):
         vb.vstack(
@@ -1913,14 +1910,14 @@ class _Window(prism.Model):
         self._open(path)
         document = self._documents.get(path)
         if document is not None:
-            document.set_caret(line, 0)
+            document.jump_to(line, 0)
 
     def _open_problem(self, fact) -> None:
         path, start = fact.location.path, fact.location.range.start
         self._open(path)
         document = self._documents.get(path)
         if document is not None:
-            document.set_caret(start.line, utf16_to_byte(line_of(document.text, start.line), start.character))
+            document.jump_to(start.line, utf16_to_byte(line_of(document.text, start.line), start.character))
 
     def _show_caret(self, path: str | None) -> None:
         document = self._documents.get(path) if path == self._path else None

@@ -146,7 +146,7 @@ class PullReviewSide:
         if block is None:
             self.w.status.value = f"no change {'below' if forward else 'above'} the caret"
         else:
-            document.set_caret(block, 0)
+            document.jump_to(block, 0)
 
     def comment_here(self, key: str) -> None:
         """A comment on the caret's line, or on the selected lines, of a tab."""
@@ -230,7 +230,7 @@ class PullReviewSide:
                 self._buttons[key] = button
             self._fill(key)
             if (first := change_block(file, -1, file.text.count("\n") + 1, True)) is not None:
-                document.set_caret(first, 0)
+                document.jump_to(first, 0)
         self.w._open_tool_tab(key)
 
     def _fill(self, key: str) -> None:
