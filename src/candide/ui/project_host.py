@@ -43,6 +43,8 @@ class ProjectHost:
     def show(self, file: pathlib.Path | None = None) -> None:
         """Any thread: a window on the project, at `file`; the one there is, in front, when one is open."""
         with self._changed:
+            if self._quitting:
+                raise RuntimeError("the project is stopping")
             self._asked.append(file)
             if self._window is not None:  # one that closes just now leaves it to the next
                 self._window._post(self._take)

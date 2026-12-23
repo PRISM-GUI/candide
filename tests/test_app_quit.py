@@ -95,3 +95,21 @@ def test_in_the_background_closing_says_the_agent_goes_on(tmp_path):
         assert stopped == [1]
     finally:
         window.close()
+
+
+def test_a_project_asked_to_stop_can_be_saved_then_stopped(tmp_path):
+    (tmp_path / "a.txt").write_text("one\n", encoding="utf-8")
+    stopped = []
+    window = build_window(open_workspace(tmp_path))
+    window.goes_on(lambda: stopped.append(1))
+    try:
+        window._open("a.txt")
+        window._documents["a.txt"].set_text("two\n")
+        window._modified.add("a.txt") if hasattr(window._modified, "add") else None
+        assert not window._quitting.may_stop() and window.qt_save.text == "Save all and stop"
+        window._quitting.save_and_quit()
+        assert stopped == [1] and (tmp_path / "a.txt").read_text() == "two\n"
+        window.may_close()
+        assert window.qt_save.text == "Save all and close"
+    finally:
+        window.close()

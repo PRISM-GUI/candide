@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import logging
 import os
 import pathlib
 import time
@@ -14,6 +15,7 @@ from dataclasses import dataclass, field
 from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_state
 
+_LOGGER = logging.getLogger(__name__)
 _MAX_BYTES = 16 * 1024
 _PATIENCE = 0.5  # seconds: `entries` holds a lock for an instant, and a new holder writes its file just after
 
@@ -64,11 +66,14 @@ def claim(folder: pathlib.Path) -> Claim:
     lock_file, file = _files(folder)
     lock = _open_lock(lock_file)
     give_up = time.monotonic() + _PATIENCE
-    while not _lock(lock):
-        if time.monotonic() > give_up:
-            os.close(lock)
-            raise Taken(folder, _read(file))
-        time.sleep(0.02)
+    try:
+        while not _lock(lock):
+            if time.monotonic() > give_up:
+                os.close(lock)
+                raise Taken(folder, _read(file))
+            time.sleep(0.02)
+    except OSError:  # a disk without locks: opening the folder matters more than who else has it
+        _LOGGER.warning("cannot lock %s", lock_file, exc_info=True)
     return Claim(folder, lock, file)
 
 
@@ -84,6 +89,8 @@ def _alive(file: pathlib.Path) -> Entry | None:
         if not _lock(lock, shared=True):
             return _read(file)
         file.unlink(missing_ok=True)
+        return None
+    except OSError:  # cannot tell
         return None
     finally:
         os.close(lock)

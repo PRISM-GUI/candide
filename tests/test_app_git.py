@@ -119,6 +119,22 @@ def test_stage_then_commit_empties_the_changes(trusted):
         window.close()
 
 
+def test_staging_with_a_message_written_commits_nothing(trusted):
+    """The button says how many files are staged: a change of its text is no click."""
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_message.value = "not yet"
+            window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
+            app.wait_until(lambda: window.git_commit.text == "Commit (1 staged)", 5)
+            with pytest.raises(TimeoutError):
+                app.wait_until(lambda: "Staged (1)" not in _labels(window), 1)
+            assert window.git_message.value == "not yet"
+    finally:
+        window.close()
+
+
 def test_a_row_button_unstages_its_row_while_another_is_selected(trusted):
     window = build_window(open_workspace(trusted))
     try:

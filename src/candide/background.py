@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import pathlib
 import signal
 import socket
@@ -74,18 +75,30 @@ def _window_calls(core: Core, host: ProjectHost) -> dict[str, Callable]:
     return {"show": show, "quit": quit, "unsaved": host.unsaved}
 
 
+def _leave_terminal() -> None:
+    """It is gone: what is printed from now on would fail."""
+    nowhere = os.open(os.devnull, os.O_RDWR)
+    for descriptor in (0, 1, 2):
+        os.dup2(nowhere, descriptor)
+    os.close(nowhere)
+
+
 @contextlib.contextmanager
 def _signals(call: Callable[[], object]) -> Iterator[None]:
-    """`call` on SIGTERM or Ctrl+C. A Python handler alone would wait for the main thread, which is
+    """`call` on SIGTERM or Ctrl+C; the end of its terminal does not end the project. A Python handler alone would wait for the main thread, which is
     in the window's own loop: the wake-up socket is written to at once."""
     heard, told = socket.socketpair()
     told.setblocking(False)
     asked = [signal.SIGINT, signal.SIGTERM]
-    before = {each: signal.signal(each, lambda *_: None) for each in asked}
+    hangup = getattr(signal, "SIGHUP", None)  # Windows has none
+    handled = [each for each in (*asked, hangup) if each is not None]
+    before = {each: signal.signal(each, lambda *_: None) for each in handled}
     wakeup = signal.set_wakeup_fd(told.fileno(), warn_on_full_buffer=False)
 
     def listen() -> None:
         while numbers := heard.recv(16):
+            if hangup in numbers:
+                _leave_terminal()
             if any(number in asked for number in numbers):
                 call()
 

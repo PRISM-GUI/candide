@@ -3976,3 +3976,19 @@ def test_the_facts_of_thousands_of_files_do_not_hold_the_window(tmp_path):
             _answers_within(window, 1.0, lambda: len(window.problems_source.files()) == 3000)
     finally:
         window.close()
+
+
+def test_a_failure_while_showing_facts_does_not_stop_the_rest(tmp_path, monkeypatch):
+    window = build_window(open_workspace(tmp_path))
+    try:
+        monkeypatch.setattr("candide.app._FACTS_AT_ONCE", 1)
+        posted = []
+        monkeypatch.setattr(window, "_post", lambda call, **_: posted.append(call) or True)
+        window._facts_changed("a.py")
+        window._facts_changed("b.py")
+        monkeypatch.setattr(window, "_show_problems", lambda: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            window._apply_facts_changes()
+        assert len(posted) == 2 and list(window._facts_waiting) == ["b.py"]
+    finally:
+        window.close()

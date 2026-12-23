@@ -44,6 +44,15 @@ def _include_flags(tokens: list[str]) -> list[str]:
     return names
 
 
+def _is_text(path: str) -> bool:
+    """A file's name may be any bytes on Linux: the database takes text only."""
+    try:
+        path.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _dirs_of(include_dirs: tuple[dict[str, list[str]], list[str]], path: str) -> list[str]:
     per_entry, union = include_dirs
     return per_entry.get(path, union)
@@ -149,7 +158,7 @@ class ModuleMapPlugin:
 
     def _scannable(self) -> list[str]:
         wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
-        return [path for path in self._core.workspace.files() if self._suffix(path) in wanted]
+        return [path for path in self._core.workspace.files() if self._suffix(path) in wanted and _is_text(path)]
 
     def _scan_file(self, path: str) -> bool:
         return self._scan_files([path])
@@ -170,7 +179,7 @@ class ModuleMapPlugin:
 
     def _read(self, path: str) -> tuple[str, list[Fact]] | None:
         """The file and what it uses; None when it cannot be told."""
-        if self._stopping.is_set():
+        if self._stopping.is_set() or not _is_text(path):
             return None
         full = self._root / path
         try:
@@ -278,6 +287,8 @@ class ModuleMapPlugin:
         self._scannable_set = self._known
         try:
             self._scan_files(paths)
+            if new := self._known - previous:  # the watcher's job, which comes next, will not see them as new
+                self._rescan_unresolved(new)
         finally:
             self._scannable_set = None
             self._notify()

@@ -18,6 +18,7 @@ from candide.agents.door import Client, Door, DoorError, event_data
 from candide.agents.project_agent import ProjectAgent
 from candide.agents.project_calls import project_calls
 from candide.core.registry import Entry
+from candide.ui.at_work import how_it_is
 
 pytestmark = pytest.mark.timeout(30)
 
@@ -143,6 +144,7 @@ def test_an_approval_answered_twice_counts_once(opened):
     asking.call("send", text="edit")
     wait_for(lambda: asking.call("questions"))
     (question,) = asking.call("questions")
+    assert how_it_is(asking.call("state")) == "asks you"
     assert question["session"] == id and question["kind"] == "permission"
     how = {"session": id, "kind": "permission", "question": question["id"]}
     with pytest.raises(DoorError, match="no such answer"):
@@ -152,6 +154,7 @@ def test_an_approval_answered_twice_counts_once(opened):
     assert client().call("answer", **how, option=option) is False
     wait_for(lambda: not rig.sessions.is_busy(id))
     time.sleep(0.1)
+    assert how_it_is(asking.call("state")) == "idle"
     assert [name for _id, name, _data, _past in told].count("Answered") == 1 and asking.call("questions") == []
 
 

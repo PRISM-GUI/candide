@@ -229,7 +229,7 @@ class FakeProject:
         if name == "quit":
             self.stopped = self.stops
             return self.stops
-        return {"agent": self.agent, "sessions": [{"busy": self.agent["busy"], "waiting": self.agent["waiting"], "ended": False}]}
+        return {"agent": self.agent, "sessions": [{"busy": self.agent["busy"], "waiting": 1, "questions": self.agent["waiting"], "ended": False}]}
 
     def close(self):
         pass

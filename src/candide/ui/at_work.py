@@ -51,7 +51,7 @@ class AtWorkRows(Rows):
 
 def how_it_is(state: dict) -> str:
     sessions = state["sessions"]
-    if any(each["waiting"] for each in sessions):
+    if any(each["questions"] for each in sessions):
         return "asks you"
     return "working" if any(each["busy"] for each in sessions) else "idle"
 

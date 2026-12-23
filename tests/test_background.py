@@ -205,3 +205,29 @@ def test_stopping_with_unsaved_edits_asks(folder, at_work):
     assert process.poll() is None and client.call("state")["window"]
     assert client.call("quit", ask=False) is True
     assert process.wait(20) == 0 and (folder / "a.txt").read_text() == "one\n"
+
+
+def test_a_folder_whose_project_is_stopping_is_opened_once_it_has(folder, at_work):
+    _process, client = at_work("""
+        import time
+        from candide.core.core import Core
+        real = Core.close
+        Core.close = lambda self: (time.sleep(3), real(self))
+    """)
+    assert client.call("quit") is True
+    with pytest.raises(DoorError, match="is stopping"):
+        client.call("show")
+    opening = _candide(folder)
+    try:
+        _until(lambda: [entry.pid for entry in entries()] == [opening.pid])
+    finally:
+        opening.kill()
+        opening.communicate()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGHUP")
+def test_it_outlives_its_terminal(folder, at_work):
+    process, client = at_work()
+    process.send_signal(signal.SIGHUP)
+    time.sleep(0.5)
+    assert process.poll() is None and client.call("state")["window"] is False

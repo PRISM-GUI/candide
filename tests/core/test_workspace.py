@@ -326,3 +326,26 @@ def test_the_files_are_ready_when_a_change_is_told(tmp_path, monkeypatch):
         assert threading.current_thread() not in walkers[1:]
     finally:
         workspace.stop()
+
+
+def test_sources_built_in_place_stay_in_the_project(tmp_path: pathlib.Path):
+    from candide.core import workspace as module
+
+    (tmp_path / "x").mkdir()
+    for name in ("CMakeLists.txt", "CMakeCache.txt", "a.cpp"):
+        (tmp_path / "x" / name).write_text("")
+    assert "x/a.cpp" in Workspace(tmp_path).files()
+    assert module._Kept(tmp_path.resolve())(None, str(tmp_path / "x" / "a.cpp"))
+
+
+def test_a_folder_that_becomes_a_build_folder_is_told(tmp_path: pathlib.Path):
+    """Else the files listed before stay in the project for ever."""
+    from candide.core import workspace as module
+
+    (tmp_path / "build" / "deep").mkdir(parents=True)
+    keeps = module._Kept(tmp_path.resolve())
+    for name in ("build/CMakeCache.txt", "build/deep/CMakeCache.txt", "build/a.o"):
+        (tmp_path / name).write_text("")
+    assert keeps(None, str(tmp_path / "build" / "CMakeCache.txt"))
+    assert not keeps(None, str(tmp_path / "build" / "a.o"))
+    assert not keeps(None, str(tmp_path / "build" / "deep" / "CMakeCache.txt"))

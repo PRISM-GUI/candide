@@ -6,20 +6,21 @@ import logging
 import os
 import pathlib
 import sys
+import time
 
 import prism
 
 from candide import __version__
-from candide.agents.door import Client, DoorError
+from candide.agents.door import Client, DoorError, Silent
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.recent import RecentFolders
-from candide.core.registry import Entry, Taken, claim
+from candide.core.registry import Claim, Taken, claim
 from candide.ui.new_project import candide_command
 from candide.ui.start_window import start_window
 
 _LOGGER = logging.getLogger(__name__)
-_SHOWN = "shown"
+_STOPPING_SECONDS = 15.0  # a project that closes its agents and tools
 
 
 def main(argv=None):
@@ -48,11 +49,9 @@ def main(argv=None):
         sys.exit(background.run(target))
     workspace = target if target.is_dir() else target.parent
     initial = None if target.is_dir() else target
-    try:
-        held = claim(workspace)
-    except Taken as taken:
-        said = _shown_by(taken.entry, initial) or f"{workspace.name} is open in another Candide window"
-        if said == _SHOWN:
+    held, said = _claim_or_show(workspace, initial)
+    if held is None:
+        if not said:
             return _remember(workspace)
         print(said, file=sys.stderr, flush=True)
         return _start(said)
@@ -64,15 +63,24 @@ def main(argv=None):
         _replace_process(target)
 
 
-def _shown_by(entry: Entry | None, initial: pathlib.Path | None) -> str:
-    """Asks a project at work in the background for its window: _SHOWN, or why not; "" for another kind."""
-    if entry is None or not entry.background:
-        return ""
-    try:
-        Client(entry).call("show", file=str(initial) if initial is not None else None)
-    except DoorError as error:
-        return f"{entry.folder.name} works in the background, but shows no window: {error}"
-    return _SHOWN
+def _claim_or_show(workspace: pathlib.Path, initial: pathlib.Path | None) -> tuple[Claim | None, str]:
+    """The folder, for this process; else "" once the background project that has it shows its window, or
+    why nothing shows. One that is stopping is waited for."""
+    give_up = time.monotonic() + _STOPPING_SECONDS
+    while True:
+        try:
+            return claim(workspace), ""
+        except Taken as taken:
+            entry = taken.entry
+        if entry is None or not entry.background:
+            return None, f"{workspace.name} is open in another Candide window"
+        try:
+            Client(entry).call("show", file=str(initial) if initial is not None else None)
+            return None, ""
+        except DoorError as error:
+            if isinstance(error, Silent) or time.monotonic() > give_up:
+                return None, f"{workspace.name} works in the background, but shows no window: {error}"
+        time.sleep(0.2)
 
 
 def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:

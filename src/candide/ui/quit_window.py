@@ -32,6 +32,7 @@ class QuitSide:
         self.w = window
         self._quit = quit or prism.quit
         self._stop_project = None
+        self._saved = self._quit
         window.qt_save.observe(lambda _clicks: self.save_and_quit())
         window.qt_quit.observe(lambda _clicks: self._quit())
         window.qt_stop.observe(lambda _clicks: self.stop_project())
@@ -57,7 +58,6 @@ class QuitSide:
         """A background project's window: closing it always asks, since its agents work on unseen."""
         self._stop_project = stop_project
         self.w.qt_can_stop.value = True
-        self.w.qt_save.text = "Save all and close"
         self.w.qt_quit.text = "Close the window"
 
     def stop_project(self) -> None:
@@ -68,13 +68,21 @@ class QuitSide:
         """The user closes the window: False when something would be lost, or when the project goes on,
         and the question shows."""
         lost = self._lost()
+        self._then(self._quit, "close")
         if self._stop_project is not None:
             return self._ask("\n\n".join(filter(None, [_GOES_ON, lost])))
         return not lost or self._ask(lost)
 
     def may_stop(self) -> bool:
         lost = self._lost()
+        self._then(self._stop_project, "stop")
         return not lost or self._ask(f"This project was asked to stop.\n\n{lost}")
+
+    def _then(self, call, what: str) -> None:
+        """What "Save all" does once all is saved."""
+        self._saved = call
+        if self._stop_project is not None:
+            self.w.qt_save.text = f"Save all and {what}"
 
     def _lost(self) -> str:
         w = self.w
@@ -100,4 +108,4 @@ class QuitSide:
         if w._review.unsaved_paths():
             self.may_close()
         else:
-            self._quit()
+            self._saved()

@@ -31,6 +31,10 @@ class DoorError(RuntimeError):
     """What the project answered instead of doing it, or why it cannot be reached."""
 
 
+class Silent(DoorError):
+    """It is there, but stuck or busy."""
+
+
 def event_data(event: object) -> dict:
     return {field.name: _plain(getattr(event, field.name)) for field in dataclasses.fields(event)}
 
@@ -223,7 +227,7 @@ class Client:
         try:
             return future.result(seconds)
         except concurrent.futures.TimeoutError:
-            raise DoorError("the project does not answer") from None
+            raise Silent("the project does not answer") from None
         finally:
             with self._lock:
                 self._waiting.pop(number, None)
@@ -287,6 +291,6 @@ def _reach(entry: Entry, seconds: float) -> connection.Connection:
         return reached.result(seconds)
     except concurrent.futures.TimeoutError:
         reached.cancel()
-        raise DoorError(f"{entry.folder.name} does not answer") from None
+        raise Silent(f"{entry.folder.name} does not answer") from None
     except (OSError, EOFError, ValueError, connection.AuthenticationError) as error:
         raise DoorError(f"{entry.folder.name} cannot be reached") from error

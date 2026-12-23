@@ -1772,6 +1772,13 @@ class _Window(prism.Model):
             for path in paths:
                 del self._facts_waiting[path]
             more = bool(self._facts_waiting)
+        try:
+            self._show_facts(paths)
+        finally:
+            if more:
+                self._post(self._apply_facts_changes)
+
+    def _show_facts(self, paths: list[str]) -> None:
         for path in paths:
             self._refresh_marks(path)
         self.problems_source.set_files(self.core.facts.of_files(paths, "diagnostic"))
@@ -1779,8 +1786,6 @@ class _Window(prism.Model):
         ran = self.core.facts.of_files(paths, coverage_model.KIND)
         if any([self.tree_source.set_coverage(path, coverage_model.counts(facts)) for path, facts in ran.items()]):
             self.files.refresh()
-        if more:
-            self._post(self._apply_facts_changes)
 
     def _refresh_marks(self, path: str) -> None:
         document = self._documents.get(path)

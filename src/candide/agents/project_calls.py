@@ -4,6 +4,7 @@ each behind the user's approval."""
 from __future__ import annotations
 
 import difflib
+from collections import Counter
 from collections.abc import Callable, Iterable
 
 from candide.agents.events import ApprovalAsk, Diff, PermissionAsk, ToolCall
@@ -19,11 +20,12 @@ def project_calls(core: Core, sessions: Sessions, agent: ProjectAgent) -> dict[s
     git = Git(core.workspace.root)
 
     def state() -> dict:
+        asked = Counter(id for id, _question in sessions.open_questions())
         return {
             "folder": str(core.workspace.root),
             "window": core.window is not None,
             "agent": agent.state(),
-            "sessions": [_session(running) for running in sessions.running()],
+            "sessions": [_session(running, asked[running.id]) for running in sessions.running()],
         }
 
     def set_auto(on: bool) -> None:
@@ -68,7 +70,7 @@ def project_calls(core: Core, sessions: Sessions, agent: ProjectAgent) -> dict[s
     }
 
 
-def _session(running: Running) -> dict:
+def _session(running: Running, questions: int) -> dict:
     return {
         "id": running.id,
         "agent": running.spec.title,
@@ -76,7 +78,7 @@ def _session(running: Running) -> dict:
         "branch": running.worktree.branch if running.worktree is not None else "",
         "task": running.task,
         "busy": running.busy,
-        "waiting": len(running.waiting),
+        "questions": questions,  # that wait for the user
         "ended": running.ended,
     }
 

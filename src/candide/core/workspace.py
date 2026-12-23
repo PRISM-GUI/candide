@@ -78,6 +78,7 @@ def names_a_project_file(path: str) -> bool:
 # In a folder nobody looks into: a Meson build folder, a CMake one, a virtualenv, whatever their names, and
 # a cache as pytest, ruff and cargo mark theirs.
 _MARKS = ("meson-info", "CMakeCache.txt", "pyvenv.cfg", "CACHEDIR.TAG")
+_CMAKE_SOURCES = "CMakeLists.txt"  # beside its cache: sources built in place, which stay in the project
 
 
 class _Kept:
@@ -94,9 +95,11 @@ class _Kept:
         if time.monotonic() - self._since > self._SECONDS:
             self._known, self._since = {}, time.monotonic()
         folder, name = os.path.split(path)
+        if name in _MARKS:  # the folder's files leave the project now: news to the folder above
+            folder = os.path.dirname(folder)
         if folder not in self._known:
             self._known[folder] = self._keeps(pathlib.Path(folder).resolve())
-        return self._known[folder] and name not in _SKIPPED and not _marked(path)
+        return self._known[folder] and name not in _SKIPPED and (name in _MARKS or not _marked(path))
 
     def _keeps(self, folder: pathlib.Path) -> bool:
         if folder == self._root:
@@ -110,14 +113,19 @@ class _Kept:
 
 
 def _marked(folder: str) -> bool:
-    return os.path.isdir(folder) and any(os.path.exists(os.path.join(folder, mark)) for mark in _MARKS)
+    return os.path.isdir(folder) and _is_skipped(lambda name: os.path.exists(os.path.join(folder, name)))
+
+
+def _is_skipped(has: Callable[[str], bool]) -> bool:
+    """Whether a folder that `has` these names is one nobody looks into."""
+    return any(has(mark) for mark in _MARKS if mark != "CMakeCache.txt" or not has(_CMAKE_SOURCES))
 
 
 def _tree(root: pathlib.Path) -> list[str]:
     found = []
     top = str(root)
     for directory, folders, names in os.walk(top):
-        if directory != top and any(mark in names or mark in folders for mark in _MARKS):
+        if directory != top and _is_skipped({*names, *folders}.__contains__):
             folders.clear()
             continue
         folders[:] = [name for name in folders if name not in _SKIPPED]

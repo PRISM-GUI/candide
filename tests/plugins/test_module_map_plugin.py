@@ -1,7 +1,9 @@
 """The module map plugin: uses from imports, kept current, graph.modules."""
 
 import json
+import os
 import pathlib
+import sys
 import threading
 import time
 
@@ -692,4 +694,33 @@ def test_a_scan_stores_many_files_at_once(tmp_path, monkeypatch):
     module_map.activate(core)
     _wait(core.module_map, 1)
     assert len(core.module_map.uses()) == 299 and len(stored) <= 3
+    core.module_map.stop()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only there may a name be no text")
+@pytest.mark.timeout(60)
+def test_a_file_whose_name_is_no_text_is_left_out(tmp_path):
+    _write(tmp_path, "c.h", "")
+    _write(tmp_path, "a.cpp", '#include "c.h"\n')
+    with open(os.fsencode(tmp_path) + b"/b\xe9.h", "w"):
+        pass
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    assert core.module_map.uses() == [("a.cpp", "c.h")]
+    core.module_map.stop()
+
+
+@pytest.mark.timeout(60)
+def test_a_header_found_by_a_build_change_is_linked(tmp_path):
+    _write(tmp_path, "a.cpp", '#include "new.h"\n')
+    core = _core(tmp_path)
+    module_map.activate(core)
+    _wait(core.module_map, 1)
+    told: list = []
+    core.module_map.observe(lambda: told.append(None))
+    _write(tmp_path, "new.h", "")
+    core.workspace.set_active_build(None)
+    _told(told, 1)
+    assert core.module_map.uses() == [("a.cpp", "new.h")]
     core.module_map.stop()

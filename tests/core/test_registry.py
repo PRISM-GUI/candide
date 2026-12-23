@@ -1,3 +1,4 @@
+import errno
 import os
 import pathlib
 import signal
@@ -110,3 +111,12 @@ def test_an_unreadable_entry_is_no_reason_to_fail(tmp_path):
         claim(pathlib.Path(tmp_path))
     assert taken.value.entry is None
     held.release()
+
+
+def test_a_disk_without_locks_does_not_prevent_opening(tmp_path, monkeypatch):
+    def refuse(*_args, **_how):
+        raise OSError(errno.ENOLCK, "no locks available")
+
+    monkeypatch.setattr(registry, "_lock", refuse)
+    claim(tmp_path).release()
+    assert entries() == []
