@@ -1,10 +1,13 @@
 """The Search panel of the window."""
 
+import threading
+
 import prism
 import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.ui import search_window
 from candide.ui.search import Hit
 from candide.ui.search_view import HitsTree, summary
 
@@ -51,6 +54,25 @@ def test_the_options_and_the_files_asked_for_narrow_the_search(window):
         app.wait_until(lambda: "Not a regular expression" in window.se_summary.value, 5)
         window.se_query.value = ""
         app.wait_until(lambda: window.se_summary.value == "" and _rows(window) == [], 5)
+
+
+def test_lines_show_before_the_search_is_over(window, monkeypatch):
+    go_on = threading.Event()
+
+    def texts(_where):
+        yield "a.py", "needle\n"
+        yield "a.py", ""
+        go_on.wait(5)
+        yield "b.py", "needle\n"
+
+    monkeypatch.setattr(window._search, "texts", texts)
+    monkeypatch.setattr(search_window, "_SHOW_EVERY", 0)
+    with prism.headless(window, timeout=10) as app:
+        window.se_query.value = "needle"
+        app.wait_until(lambda: window.se_summary.value == "1 in 1 file, searching\u2026", 5)
+        assert _rows(window) == ["a.py", "1  needle"]
+        go_on.set()
+        app.wait_until(lambda: window.se_summary.value == "2 in 2 files", 5)
 
 
 def test_a_click_on_an_option_searches_again(window):

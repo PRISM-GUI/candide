@@ -1,6 +1,7 @@
 """Find in files: what is searched for, where, and the lines found. No window here."""
 
 import fnmatch
+import itertools
 import pathlib
 import stat
 from collections.abc import Callable, Collection, Iterable, Iterator
@@ -68,24 +69,15 @@ def matches(text: str, pattern: regex.Pattern) -> Iterator[regex.Match]:
         raise BadPattern("This regular expression takes too long") from error
 
 
-def find(
-    texts: Iterable[tuple[str, str]],
-    pattern: regex.Pattern | None,
-    limit: int = LIMIT,
-    stopped: Callable[[], bool] = lambda: False,
-) -> list[Hit]:
-    """Lines with a match, in the order given: one hit per line. `stopped` is asked before each file."""
-    hits: list[Hit] = []
-    if pattern is None:
-        return hits
+def find(texts: Iterable[tuple[str, str]], pattern: regex.Pattern | None, limit: int = LIMIT) -> list[Hit]:
+    """The first `limit` lines with a match, in the order given: one hit per line."""
+    return [] if pattern is None else list(itertools.islice(hits_in(texts, pattern), limit))
+
+
+def hits_in(texts: Iterable[tuple[str, str]], pattern: regex.Pattern) -> Iterator[Hit]:
+    """The lines with a match, as they are found."""
     for path, text in texts:
-        if stopped():
-            break
-        for hit in _hits(path, text, pattern):
-            hits.append(hit)
-            if len(hits) >= limit:
-                return hits
-    return hits
+        yield from _hits(path, text, pattern)
 
 
 def _hits(path: str, text: str, pattern: regex.Pattern) -> Iterator[Hit]:

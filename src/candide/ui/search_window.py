@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import concurrent.futures
 import functools
+import itertools
 import logging
 import threading
+import time
 
 from candide.ui import panel_icons
 from candide.ui.clipboard import copy_text
@@ -16,7 +18,7 @@ from candide.ui.search import (
     Hit,
     Wanted,
     files_in,
-    find,
+    hits_in,
     pattern_of,
     replace_on_disk,
     replaced,
@@ -27,6 +29,7 @@ from candide.ui.search_view import replace_question, summary
 
 PANEL = "search"
 LIMIT = 5000  # lines
+_SHOW_EVERY = 0.3  # seconds
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -110,8 +113,27 @@ class SearchSide:
         self._stop = stop = threading.Event()
         where = w.se_where.value
         w.se_summary.value = "Searching\u2026"
-        search = self._worker.submit(lambda: [] if stop.is_set() else find(self.texts(where), pattern, LIMIT, stop.is_set))
+        search = self._worker.submit(self._look, pattern, where, stop)
         search.add_done_callback(lambda future: w._post(functools.partial(self._found, wanted, stop, future)))
+
+    def _look(self, pattern, where: str, stop: threading.Event) -> list[Hit]:
+        """On the worker: every hit, those found so far shown now and then."""
+        hits: list[Hit] = []
+        shown = time.monotonic()
+        for path, text in self.texts(where):
+            if stop.is_set():
+                break
+            hits += itertools.islice(hits_in([(path, text)], pattern), LIMIT - len(hits))
+            if len(hits) >= LIMIT:
+                break
+            if hits and time.monotonic() - shown > _SHOW_EVERY:
+                self.w._post(functools.partial(self._found_so_far, stop, list(hits)))
+                shown = time.monotonic()
+        return hits
+
+    def _found_so_far(self, stop: threading.Event, hits: list[Hit]) -> None:
+        if not stop.is_set():
+            self._show(hits, f"{summary(hits, LIMIT)}, searching\u2026")
 
     def texts(self, where: str = ""):
         """The texts of the files `where` asks for. Any thread."""
