@@ -8,6 +8,7 @@ empty is not in the bar. Those of GREYED come and go as one works: without them 
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Collection, Iterable, Mapping
 from typing import NamedTuple
 
@@ -20,6 +21,7 @@ class Item(NamedTuple):
 
 
 SEPARATOR = "-"
+_ACROSS = "Ctrl+Alt+" if sys.platform == "darwin" else "Alt+"  # Option+Left moves by word in a Mac's text
 GREYED = frozenset({"file", "tests", "debugging"})
 
 FILE_MENU = (
@@ -49,8 +51,8 @@ GO_MENU = (
     Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="file"),
     Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
     Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),
-    Item("Back", "window.back", "Alt+Left"),
-    Item("Forward", "window.forward", "Alt+Right"),
+    Item("Back", "window.back", f"{_ACROSS}Left"),
+    Item("Forward", "window.forward", f"{_ACROSS}Right"),
 )
 BUILD_MENU = (
     Item("Build", "meson.build", "Ctrl+B", needs="builds"),
