@@ -676,8 +676,9 @@ def test_a_build_told_again_reads_only_the_files_it_changes_something_for(tmp_pa
     told: list = []
     core.module_map.observe(lambda: told.append(None))
     core.workspace.set_active_build(core.workspace.active_build)
+    _told(told, 1)  # else it reads the file that is written over next
     core.workspace.set_active_build(_with_build(tmp_path, {"a.cpp": "one", "b.cpp": "two"}))
-    _told(told, 1)
+    _told(told, 2)
     assert "a.cpp" not in read and "b.cpp" in read
     assert ("b.cpp", "two/x.hpp") in core.module_map.uses()
     core.module_map.stop()
