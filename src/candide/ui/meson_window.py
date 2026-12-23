@@ -34,6 +34,7 @@ class MesonSide:
         window.setup_add_native.observe(lambda _clicks: self._add_machine_files(window.setup_native))
         window.setup_add_cross.observe(lambda _clicks: self._add_machine_files(window.setup_cross))
         window.setup_template.observe(lambda _clicks: self._new_machine_file())
+        window.meson_setup.observe(lambda _clicks: self.show_setup())
         window.setup_go.observe(lambda _clicks: self._submit_setup())
         window.setup_cancel.observe(lambda _clicks: setattr(window.setup_popup, "open", False))
 
@@ -41,6 +42,7 @@ class MesonSide:
         vb.vstack(
             lambda: (
                 vb.widget(self.w.meson_folder),
+                vb.visible_if(self.w.meson_missing, lambda: vb.hstack(lambda: (vb.widget(self.w.meson_setup), vb.spacer()))),
                 vb.tabs(
                     self.w.meson_tabs,
                     [
@@ -79,6 +81,7 @@ class MesonSide:
     def refresh(self) -> None:
         model = self.w.core.commands.run(self.command("model")) if self.system else None
         self.w.meson_folder.value = folder_summary(model)
+        self.w.meson_missing.value = model is None and self.system is not None
         self.w.meson_options_source.show(model.options if model else ())
         self._shown_targets = model.targets if model else ()
         self.w.meson_targets_source.show(

@@ -143,7 +143,7 @@ def test_no_argument_shows_the_start_window_and_opens_nothing_when_it_is_closed(
     from candide.ui.start_window import StartWindow
 
     runs, execs = _run_main(monkeypatch, [])
-    assert [type(model) for model in runs] == [StartWindow]
+    assert [isinstance(model, StartWindow) for model in runs] == [True]
     assert execs == []
 
 
@@ -2128,6 +2128,25 @@ def test_closing_the_window_ends_a_program_that_never_exits(tmp_path):
     assert time.monotonic() - start < 5
     time.sleep(0.3)
     assert not process_alive(pid)
+
+
+def test_the_build_panel_offers_to_set_up_a_folder_until_there_is_one(tmp_path):
+    from candide.plugins.build_model import BuildModel
+
+    window = _window_with_files(tmp_path, ["hello.c"])
+    models = [None]
+    window.core.commands.command("meson.model")(lambda: models[-1])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window._post(window._meson.refresh)
+            app.wait_until(lambda: window.meson_missing.value, 5)
+            window.meson_setup.value += 1  # a click
+            app.wait_until(lambda: window.setup_popup.open, 5)
+            models.append(BuildModel(tmp_path / "builddir"))
+            window._post(window._meson.refresh)
+            app.wait_until(lambda: not window.meson_missing.value, 5)
+    finally:
+        window.close()
 
 
 def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):

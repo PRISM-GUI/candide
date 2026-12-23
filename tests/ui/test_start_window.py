@@ -10,7 +10,7 @@ import pytest
 from candide.core.recent import RecentFolders
 from candide.plugins.clone import CloneError
 from candide.plugins.github_model import RemoteRepository
-from candide.ui.start_window import StartWindow, shown
+from candide.ui.start_window import shown, start_window
 
 
 @pytest.fixture
@@ -40,13 +40,14 @@ class Fakes:
 
 def _window(recent):
     fakes = Fakes()
-    return StartWindow(recent, choose_files=fakes.choose_files, quit=fakes.quit), fakes
+    return start_window(recent, choose_files=fakes.choose_files, quit=fakes.quit), fakes
 
 
 def test_the_recent_folders_are_listed_newest_first(folders):
     recent, (one, two) = folders
     window, _ = _window(recent)
-    assert window.recent.to_list() == [shown(two), shown(one)]
+    rows = window.recent_rows
+    assert [(rows.label(n), rows.note(n)) for n in range(2)] == [("two", shown(two.parent)), ("one", shown(one.parent))]
 
 
 def test_a_folder_under_home_shows_with_a_tilde(monkeypatch, tmp_path):
@@ -97,7 +98,7 @@ def test_a_dialog_error_is_shown_and_opens_nothing(folders):
 
 def test_with_no_recent_folder_it_says_so(tmp_path):
     window, _ = _window(RecentFolders(tmp_path / "none.json"))
-    assert window.recent.to_list() == []
+    assert not window.has_recent.value
     assert window.message.value == "No recent folders yet"
 
 
@@ -142,7 +143,7 @@ def cloning(folders, monkeypatch):
     monkeypatch.setattr("candide.ui.clone_form.Clone", FakeClone)
     FakeClone.made = []
     fakes = Fakes()
-    window = StartWindow(folders[0], choose_files=fakes.choose_files, quit=fakes.quit, github=FakeGitHub())
+    window = start_window(folders[0], choose_files=fakes.choose_files, quit=fakes.quit, github=FakeGitHub())
     yield window, fakes
     window.close()
 
@@ -201,7 +202,7 @@ def test_a_cancelled_clone_opens_nothing_and_another_can_start(cloning):
 def test_without_gh_an_address_can_still_be_cloned(folders, monkeypatch):
     monkeypatch.setattr("candide.ui.clone_form.Clone", FakeClone)
     FakeClone.made = []
-    window = StartWindow(folders[0], quit=lambda: None, github=FakeGitHub("gh is not installed"))
+    window = start_window(folders[0], quit=lambda: None, github=FakeGitHub("gh is not installed"))
     with prism.headless(window, timeout=20) as app:
         window.cl_open.value += 1
         app.wait_until(lambda: "gh is not installed" in window.cl_message.value, 5)

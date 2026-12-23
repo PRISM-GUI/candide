@@ -12,6 +12,8 @@ import prism
 from candide.core.recent import RecentFolders
 from candide.plugins.github import GitHub
 from candide.ui.clone_form import CloneForm
+from candide.ui.file_icons import FOLDER
+from candide.ui.start_tab import Rows
 
 
 def shown(folder: pathlib.Path) -> str:
@@ -22,11 +24,23 @@ def shown(folder: pathlib.Path) -> str:
     return f"~/{folder.relative_to(home).as_posix()}" if folder.is_relative_to(home) else str(folder)
 
 
+def start_window(recent: RecentFolders, **how) -> StartWindow:
+    """A window with its own list of folders: PRISM's trees are declared on the class. `how`: StartWindow's."""
+
+    class Window(StartWindow):
+        recent_rows = Rows()
+        recent = prism.tree_field(recent_rows)
+
+    return Window(recent, **how)
+
+
 class StartWindow(prism.Model):
+    """Made by `start_window`, which adds `recent` and `recent_rows`."""
+
     heading = prism.label("Candide", heading=True)
     open_button = prism.button("Open Folder…")
     recent_title = prism.label("Recent folders")
-    recent = prism.list_field([])
+    has_recent = prism.field(False)
     message = prism.label("")
     cl_open = prism.button("Clone from GitHub…", primary=False)
     cl_popup = prism.popup(modal=True, width=560)
@@ -52,26 +66,32 @@ class StartWindow(prism.Model):
         self._folders = recent.folders()
         self.choose_files = choose_files or prism.choose_files
         self._quit = quit or prism.quit
-        self.recent.replace_all([shown(folder) for folder in self._folders])
+        self.recent_rows.show_noted(
+            [(folder.name or str(folder), shown(folder.parent), FOLDER) for folder in self._folders],
+            [lambda folder=folder: self.open(folder) for folder in self._folders],
+        )
+        self.recent.refresh()
+        self.has_recent.value = bool(self._folders)
         self.message.value = "" if self._folders else "No recent folders yet"
         self.open_button.observe(lambda _clicks: self.choose_files(self.picked, kind="folder", title="Open Folder"))
-        self.recent.observe_selected(self._recent_selected)
+        self.recent.observe_selection(lambda rows: rows and self.recent_rows.activate(rows[0]))
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self.calls.observe(lambda _value: self._run_posted())
         parent = self._folders[0].parent if self._folders else pathlib.Path.home()
         self._clone = CloneForm(self, parent, github)
 
     def view(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.widget(self.heading),
-                vb.hstack(lambda: (vb.widget(self.open_button), vb.widget(self.cl_open), vb.spacer())),
-                vb.widget(self.recent_title),
-                vb.list(self.recent, selectable=True),
-                vb.widget(self.message),
-                vb.popup(self.cl_popup, self._clone.build),
-            )
+        vb.hstack(lambda: (vb.spacer(), vb.vstack(lambda: self._column(vb)), vb.spacer()))
+        vb.popup(self.cl_popup, self._clone.build)
+
+    def _column(self, vb) -> None:
+        vb.widget(self.heading)
+        vb.hstack(lambda: (vb.widget(self.open_button), vb.widget(self.cl_open), vb.spacer()))
+        vb.visible_if(
+            self.has_recent,
+            lambda: vb.vstack(lambda: (vb.widget(self.recent_title), vb.tree(self.recent, detail=False, filter=True))),
         )
+        vb.widget(self.message)
 
     def shown(self, folder: pathlib.Path) -> str:
         return shown(folder)
@@ -98,7 +118,3 @@ class StartWindow(prism.Model):
     def open(self, folder: pathlib.Path) -> None:
         self.chosen = folder
         self._quit()
-
-    def _recent_selected(self, index: int | None) -> None:
-        if index is not None and index < len(self._folders):
-            self.open(self._folders[index])

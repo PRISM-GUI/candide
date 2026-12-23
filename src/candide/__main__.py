@@ -13,7 +13,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.recent import RecentFolders
 from candide.ui.new_project import candide_command
-from candide.ui.start_window import StartWindow
+from candide.ui.start_window import start_window
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ def main(argv=None):
 
 def _start() -> None:
     """The start window; the folder chosen there replaces this process, as a launcher expects one."""
-    start = StartWindow(RecentFolders())
+    start = start_window(RecentFolders())
     try:
         prism.run(start, title="Candide")
     finally:

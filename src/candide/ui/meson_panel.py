@@ -133,7 +133,7 @@ def result_labels(model: BuildModel) -> list[str]:
 
 def folder_summary(model: BuildModel | None) -> str:
     if model is None:
-        return "No Meson build folder"
+        return "No build folder yet"
     parts = [model.folder.name]
     for kind, files in (("native", model.native_files), ("cross", model.cross_files)):
         if files:
