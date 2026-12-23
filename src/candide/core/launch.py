@@ -14,7 +14,7 @@ def candide_command(*args: object) -> list[str]:
     appimage = os.environ.get("APPIMAGE")
     if appimage:
         return [appimage, *map(str, args)]
-    return [sys.executable, "-m", "candide", *map(str, args)]
+    return [sys.executable, "-P", "-m", "candide", *map(str, args)]  # -P: no module from the folder it starts in
 
 
 def background_command(folder: pathlib.Path) -> list[str]:

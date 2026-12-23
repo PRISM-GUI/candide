@@ -117,7 +117,7 @@ def test_a_killed_project_is_said_and_started_again(make):
     (entry,) = entries()
     os.kill(entry.pid, signal.SIGKILL)
     _until(lambda: rig.how == "not started", 10)
-    assert "ended unexpectedly" in rig.of("trouble")[0][0]
+    assert rig.of("ended") == [[]]
     rig.link.send("hello")
     _until(lambda: "hello" in rig.text())
     assert [each.pid for each in entries()] != [entry.pid] and not rig.of("unsent")
@@ -209,6 +209,14 @@ def test_stop_ends_it(make):
     rig.link.stop()
     _until(lambda: entries() == [] and rig.how == "not started")
     assert not rig.of("trouble")
+
+
+def test_its_process_does_not_start_in_the_project(make, tmp_path):
+    (tmp_path / "background.py").write_text("import os, sys; sys.exit(os.getcwd())")
+    rig = make()
+    rig.link.send("hello")
+    _until(lambda: rig.of("unsent"))
+    assert str(tmp_path / "project") not in rig.of("unsent")[0][1]
 
 
 def test_it_shows_its_window(make):

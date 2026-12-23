@@ -53,7 +53,7 @@ class Link:
     ):
         """`tell(link, what, *more)`, on this link's threads: "picture" (it changed), "joined" (its
         conversations follow, from their start), "event" (session, event, whether it is past), "changed" (how
-        many files, after a turn), "trouble" (words), "unsent" (a message, why)."""
+        many files, after a turn), "ended" (its process, unasked, during a turn), "trouble" (words), "unsent" (a message, why)."""
         self.project = project
         self.picture = Picture()
         self._tell_all, self._command = tell, command
@@ -202,7 +202,7 @@ class Link:
         self._stopping = False
         with errors.open("wb") as file:
             self._process = subprocess.Popen(
-                self._command(self.project.folder), cwd=self.project.folder,
+                self._command(self.project.folder), cwd=folder,  # not the project's: it runs nothing from there
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=file, **detached(),
             )
         self._news.set()
@@ -252,7 +252,7 @@ class Link:
         if now != before:
             self.picture = now
             if before.how in _BUSY and now.how == "not started" and not self._stopping:
-                self._tell("trouble", "it ended unexpectedly")
+                self._tell("ended")
             self._tell("picture")
         if self._turn_ended and now.how in (*_BUSY, "idle"):
             self._turn_ended = False
