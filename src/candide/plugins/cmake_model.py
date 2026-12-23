@@ -36,6 +36,7 @@ _TYPES = {
     "UTILITY": "custom",
 }
 _RESULTS = {"run": "OK", "fail": "FAIL", "notrun": "SKIP", "disabled": "SKIP"}
+_BUILD_TYPES = ("Debug", "Release", "RelWithDebInfo", "MinSizeRel")
 _HIDDEN = ("INTERNAL", "STATIC", "UNINITIALIZED")  # cache entries nobody sets
 
 
@@ -100,13 +101,20 @@ def _options(cache: dict | None) -> list[Option]:
             continue
         said = {item["name"]: item["value"] for item in entry.get("properties", [])}
         name, value = str(entry["name"]), str(entry.get("value", ""))
-        choices = tuple(said["STRINGS"].split(";")) if said.get("STRINGS") else ()
+        choices = _choices(name, value, said.get("STRINGS", ""))
         section = "advanced" if said.get("ADVANCED") == "1" else "core" if name.startswith("CMAKE_") else "user"
         options.append(
             Option(name, section, "boolean" if kind == "BOOL" else "combo" if choices else "string",
                    _is_on(value) if kind == "BOOL" else value, choices, said.get("HELPSTRING", ""))
         )
     return options
+
+
+def _choices(name: str, value: str, strings: str) -> tuple[str, ...]:
+    """What the project says the option takes; CMake's build types, unless the project made one of its own."""
+    if strings:
+        return tuple(strings.split(";"))
+    return _BUILD_TYPES if name == "CMAKE_BUILD_TYPE" and value in ("", *_BUILD_TYPES) else ()
 
 
 def _is_on(value: str) -> bool:

@@ -7,7 +7,7 @@ from candide.plugins.github_model import (
     own_remote,
     parse_pull_requests,
     parse_repository,
-    pr_label,
+    pr_line,
     pr_link,
     pr_target,
     remote_owner,
@@ -139,17 +139,17 @@ def test_a_draft_pr_parses():
 
 def test_label_of_a_passing_pr():
     pr = PullRequest(12, "Fix the parser", "alice", "b", False, "passing")
-    assert pr_label(pr) == "#12 Fix the parser — alice ✓"
+    assert pr_line(pr) == ("#12 Fix the parser", "alice", "passing")
 
 
 def test_label_of_a_failing_draft():
     pr = PullRequest(12, "Fix the parser", "alice", "b", True, "failing")
-    assert pr_label(pr) == "#12 Fix the parser — alice (draft) ✗"
+    assert pr_line(pr) == ("#12 Fix the parser", "alice, draft", "failing")
 
 
 def test_label_of_a_pending_pr_and_of_one_with_no_checks():
-    assert pr_label(PullRequest(1, "T", "a", "b", False, "pending")) == "#1 T — a …"
-    assert pr_label(PullRequest(1, "T", "a", "b", False, "none")) == "#1 T — a"
+    assert pr_line(PullRequest(1, "T", "a", "b", False, "pending")) == ("#1 T", "a", "pending")
+    assert pr_line(PullRequest(1, "T", "a", "b", False, "none")) == ("#1 T", "a", "none")
 
 
 def test_a_fork_repository():

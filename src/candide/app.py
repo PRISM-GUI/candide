@@ -50,7 +50,7 @@ from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
-from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubSide, is_github_key, thread_title
+from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
 from candide.plugins.github_model import VERDICTS
 from candide.ui.pull_review_window import is_pull_key, pull_title
 from candide.ui.ci_window import is_run_key, run_title
@@ -1961,7 +1961,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     trends = TrendRows()
     test_tree = TestsTree()
     herdr_tree = HerdrTree()
-    github = Items()
+    github = GitHubRows()
     problem_tree = ProblemsTree()
     pull_files = Items()
     agent_leftovers = ActionRows()
@@ -2061,6 +2061,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         meson_tabs = prism.tabs()
         meson_options_source = options
         meson_options = prism.table_field(options)
+        meson_option = prism.label("", wrap=True)  # what the selected one is for
+        meson_option_show = prism.field(False)
         meson_targets_source = targets
         meson_targets = prism.tree_field(targets)
         meson_tests_source = tests
@@ -2136,7 +2138,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pr_cancel = prism.button("Cancel", primary=False)
         gh_kind = prism.tabs()
         gh_mine = prism.checkbox(False, "Mine", tooltip="Only what you wrote or are assigned to")
-        gh_refresh = prism.button("Refresh", primary=False)
+        gh_refresh = prism.button(FETCH, primary=False, tooltip="Read the lists again")
         gh_new = prism.button("+", primary=False, tooltip="New issue…")
         gh_note = prism.label("")
         gh_note_show = prism.field(False)

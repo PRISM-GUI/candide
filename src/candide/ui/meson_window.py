@@ -25,6 +25,7 @@ class MesonSide:
         if self.system == "cmake":
             window.setup_cross_title.value = "Toolchain file"
         window.meson_options_source.configure = self._configure_option
+        window.meson_options.observe_selection(self._option_selected)
         window.meson_targets.observe_activate(window.meson_targets_source.activate)
         window.meson_tests.observe_activate(window.meson_tests_source.activate)
         window.meson_targets_menu.on_open(self._targets_menu_items)
@@ -45,7 +46,12 @@ class MesonSide:
                     [
                         (
                             "Options",
-                            lambda vb: vb.table(self.w.meson_options, filter=True),
+                            lambda vb: vb.vstack(
+                                lambda: (
+                                    vb.table(self.w.meson_options, filter=True, stretch=0),
+                                    vb.visible_if(self.w.meson_option_show, lambda: vb.widget(self.w.meson_option)),
+                                )
+                            ),
                         ),
                         (
                             "Targets",
@@ -104,6 +110,10 @@ class MesonSide:
         self.w._wraps.refresh()
         if self.w._tests is not None:
             self.w._tests.build_changed(model)
+
+    def _option_selected(self, rows: list[int]) -> None:
+        about = self.w.meson_options_source.about(rows[0]) if rows else ""
+        self.w.meson_option.value, self.w.meson_option_show.value = about, bool(about)
 
     def _configure_option(self, name: str, value: str) -> None:
         # Posted: the table is still inside its edit when it calls this.

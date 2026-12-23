@@ -384,18 +384,13 @@ class AgentsSide:
         vb.vstack(
             lambda: (
                 vb.visible_if(w.ag_issue_show, lambda: vb.widget(w.ag_issue)),
-                vb.visible_if(
-                    w.ag_may_continue, lambda: vb.form(lambda: vb.form_row("Continue", w.ag_past))
-                ),
-                vb.visible_if(
-                    w.ag_is_new,
-                    lambda: vb.form(
-                        lambda: (vb.form_row("Agent", w.ag_agent), vb.form_row("Place", w.ag_place))
-                    ),
-                ),
-                vb.visible_if(
-                    w.ag_projects_show, lambda: vb.form(lambda: vb.form_row("Project", w.ag_project)
-                    ),
+                vb.form(
+                    lambda: (
+                        vb.visible_if(w.ag_may_continue, lambda: vb.form_row("Session", w.ag_past)),
+                        vb.visible_if(w.ag_is_new, lambda: vb.form_row("Agent", w.ag_agent)),
+                        vb.visible_if(w.ag_projects_show, lambda: vb.form_row("Project", w.ag_project)),
+                        vb.visible_if(w.ag_is_new, lambda: vb.form_row("Works in", w.ag_place)),
+                    )
                 ),
                 vb.widget(w.ag_new_auto),
                 vb.hstack(

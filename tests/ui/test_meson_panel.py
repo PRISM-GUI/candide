@@ -33,7 +33,8 @@ def test_options_are_listed_by_section_the_project_s_own_first():
 
     assert _rows(table, "Option") == ["docs", "buildtype", "b_lto", "cpp_args", "prefix"]
     assert _rows(table, "Value") == ["auto", "debug", "false", "-O1,-g", "/usr/local"]
-    assert _rows(table, "Description")[0] == "Build the docs"
+    assert table.about(0) == "docs: Build the docs"
+    assert table.about(1) == "" and table.about(99) == ""
 
 
 def test_only_the_value_is_editable():
@@ -153,7 +154,7 @@ def test_only_the_value_column_has_a_list():
     table, _ = _table()
     row = _rows(table, "Option").index("buildtype")
 
-    assert table.cell_choices(row, _column(table, "Description")) is None
+    assert table.cell_choices(row, _column(table, "Option")) is None
 
 
 def test_an_executable_target_gets_a_run_item_and_the_others_none():

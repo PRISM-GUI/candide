@@ -1,7 +1,7 @@
 import json
 
 from candide.plugins.ci_log import SOURCE, diagnostics, failure_lines
-from candide.plugins.github_model import Job, Run, parse_jobs, parse_runs, run_label
+from candide.plugins.github_model import Job, Run, parse_jobs, parse_runs, run_line
 
 
 def _raw(*lines, job="tsan"):
@@ -72,7 +72,7 @@ def test_runs_and_jobs_are_parsed():
     first, second, third = parse_runs(json.dumps([run, waiting, cancelled]))
     assert first == Run(5, "CI", "main", "abc", "fix", "failing", run["url"])
     assert (second.state, third.state) == ("pending", "")
-    assert run_label(first) == "✗ CI — main  fix" and run_label(third).startswith("– ")
+    assert run_line(first) == ("fix", "CI, main", "failing") and run_line(third).state == ""
     steps = [{"name": "Set up", "conclusion": "success"}, {"name": "Test", "conclusion": "failure"}]
     job = {"databaseId": 7, "name": "linux", "status": "completed", "conclusion": "failure", "steps": steps}
     assert parse_jobs(json.dumps({"jobs": [job]})) == [Job(7, "linux", "failing", ("Test",))]

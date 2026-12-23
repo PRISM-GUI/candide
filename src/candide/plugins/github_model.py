@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import dataclass
+from typing import NamedTuple
 
 _FAILING = {
     "FAILURE",
@@ -140,8 +141,16 @@ def parse_jobs(text: str) -> list[Job]:
     ]
 
 
-def run_label(run: Run) -> str:
-    return f"{MARKS.get(run.state, '–')} {run.workflow} — {run.branch}  {run.title}"
+class Line(NamedTuple):
+    """A row of a list: its text, what is dimmed after it, and how it stands (as a check)."""
+
+    text: str
+    note: str
+    state: str
+
+
+def run_line(run: Run) -> Line:
+    return Line(run.title, f"{run.workflow}, {run.branch}", run.state)
 
 
 @dataclass(frozen=True)
@@ -184,9 +193,9 @@ def _release(item: dict) -> Release:
     )
 
 
-def release_label(release: Release) -> str:
-    name = "" if release.name in ("", release.tag) else f"  {release.name}"
-    return f"{release.tag}{name} — {'draft' if release.draft else release.when}"
+def release_line(release: Release) -> Line:
+    name = "" if release.name in ("", release.tag) else release.name
+    return Line(release.tag, "  ".join(filter(None, [name, "draft" if release.draft else release.when])), "none")
 
 
 MARKS = {"passing": "✓", "failing": "✗", "pending": "…"}
@@ -324,9 +333,8 @@ def parse_repositories(text: str) -> list[RemoteRepository]:
     ]
 
 
-def issue_label(issue: Issue) -> str:
-    labels = f"  [{', '.join(issue.labels)}]" if issue.labels else ""
-    return f"#{issue.number} {issue.title} — {issue.author}{labels}"
+def issue_line(issue: Issue) -> Line:
+    return Line(f"#{issue.number} {issue.title}", ", ".join([issue.author, *issue.labels]), "none")
 
 
 def parse_pull_requests(text: str) -> list[PullRequest]:
@@ -368,14 +376,8 @@ def _checks(rollup) -> str:
     return "passing"
 
 
-def pr_label(pr: PullRequest) -> str:
-    label = f"#{pr.number} {pr.title} — {pr.author}"
-    if pr.draft:
-        label += " (draft)"
-    mark = {"passing": " ✓", "failing": " ✗", "pending": " …"}.get(pr.checks)
-    if mark:
-        label += mark
-    return label
+def pr_line(pr: PullRequest) -> Line:
+    return Line(f"#{pr.number} {pr.title}", f"{pr.author}, draft" if pr.draft else pr.author, pr.checks)
 
 
 def parse_repository(text: str) -> Repository:

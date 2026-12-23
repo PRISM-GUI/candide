@@ -51,6 +51,7 @@ def test_a_folder_is_set_up_built_and_tested(opened, project):
     options = {option.name: option for option in model.options}
     assert options["WITH_X"].value is False and options["WITH_X"].description == "Use X"
     assert options["MODE"].choices == ("fast", "slow")
+    assert "Release" in options["CMAKE_BUILD_TYPE"].choices
 
     assert run("cmake.build").exit_code == 0
     assert run("cmake.tests") == ["good", "bad (1)"]

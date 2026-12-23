@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
-from candide.plugins.github_model import PullRequest, pr_label
+from candide.plugins.github_model import PullRequest, pr_line
 
 # The Changes panel's glyphs (Nerd Font codicons, present in the PRISM font).
 ADD = "\U0000EA60"
@@ -28,9 +28,23 @@ class Row:
     target: tuple | None
     note: str = ""  # dimmed after the label
     letter: str = ""  # git's status letter, in its colour before the label
+    checks: str = "none"  # a pull request's: "passing", "failing"...
 
 
 _TONES = {"A": "added", "?": "added", "M": "modified", "R": "modified", "C": "added", "D": "deleted"}
+
+# How a check or a CI run stands; "none", for one without any, has no icon.
+_CHECKS = {
+    "passing": ("\uf058", "added"),
+    "failing": ("\uf057", "error"),
+    "pending": ("\uf110", "info"),
+    "": ("\uf056", "muted"),  # skipped or cancelled
+}
+
+
+def check_look(state: str) -> tuple[str | None, str | None]:
+    """Its icon and its tone."""
+    return _CHECKS.get(state, (None, None))
 
 
 def letter_tone(letter: str) -> str | None:
@@ -84,7 +98,7 @@ def _pull_rows(pulls: list[PullRequest] | str | None) -> list[Row]:
         return [Row("Pull Requests", None), Row(f"  {pulls}", None)]
     return _section(
         "Pull Requests",
-        [Row(f"  {pr_label(pr)}", ("pr", pr.number)) for pr in pulls or []],
+        [Row(line.text, ("pr", pr.number), line.note, checks=pr.checks) for pr in pulls or [] for line in [pr_line(pr)]],
     )
 
 

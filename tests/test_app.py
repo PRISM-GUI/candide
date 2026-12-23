@@ -2141,7 +2141,7 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
             tmp_path / "builddir",
             targets=(Target("app", "executable", "app@exe", ("app",)),),
             native_files=("/x/gcc.ini",),
-            options=(Option("b_lto", "base", "boolean", False),),
+            options=(Option("b_lto", "base", "boolean", False, description="Optimize at link time"),),
         )
     )
     commands.command("meson.configure")(
@@ -2161,6 +2161,9 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
             ]
             options = window.meson_options_source
             assert options.cell_text(0, 0) == "b_lto"
+            window.meson_options.selection = [0]
+            app.wait_until(lambda: window.meson_option_show.value, 5)
+            assert window.meson_option.value == "b_lto: Optimize at link time"
 
             assert options.set_cell(0, 1, "true")  # the checkbox, clicked
             app.wait_until(lambda: ("configure", "b_lto", "true") in calls, 5)

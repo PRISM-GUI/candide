@@ -90,9 +90,9 @@ def test_pull_requests_come_last_each_row_naming_its_number():
     rows = change_rows(_status(), [], pulls)
     assert [row.label for row in rows] == [
         "Pull Requests (1)",
-        "  #12 Fix the parser — alice ✓",
+        "#12 Fix the parser",
     ]
-    assert rows[1].target == ("pr", 12)
+    assert (rows[1].target, rows[1].note, rows[1].checks) == (("pr", 12), "alice", "passing")
 
 
 def test_a_gh_problem_shows_in_the_pull_requests_section():
@@ -127,7 +127,7 @@ def test_the_menu_of_a_staged_file_says_unstage():
 
 
 def test_the_menu_of_a_pull_request():
-    assert menu_items(Row("  #12 Fix — bob", ("pr", 12))) == [
+    assert menu_items(Row("#12 Fix", ("pr", 12))) == [
         "Check out",
         "Open in browser",
         "Copy link",
@@ -165,7 +165,7 @@ def test_the_actions_of_a_staged_file_row():
 
 
 def test_the_actions_of_a_pull_request_row():
-    assert row_actions(Row("  #12 Fix — bob", ("pr", 12))) == [("Check out", CHECK_OUT)]
+    assert row_actions(Row("#12 Fix", ("pr", 12))) == [("Check out", CHECK_OUT)]
 
 
 def test_the_heading_rows_offer_their_actions():

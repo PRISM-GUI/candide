@@ -20,6 +20,7 @@ from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import (
+    check_look,
     Row,
     branch_summary,
     change_rows,
@@ -115,10 +116,12 @@ class ChangeRows(Items):
         return self._rows[node].note
 
     def icon(self, node) -> str | None:
-        return self._rows[node].letter or None
+        row = self._rows[node]
+        return row.letter or check_look(row.checks)[0]
 
     def tone(self, node) -> str | None:
-        return letter_tone(self._rows[node].letter)
+        row = self._rows[node]
+        return letter_tone(row.letter) if row.letter else check_look(row.checks)[1]
 
     def actions(self, node) -> list[str] | None:
         glyphs = [glyph for _label, glyph in row_actions(self._rows[node])]

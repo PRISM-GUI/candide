@@ -383,7 +383,7 @@ def _on_github(tmp_path, monkeypatch, outputs=_GH_OUTPUTS):
     return root
 
 
-_PR_ROW = "  #12 Fix the parser — bob ✓"
+_PR_ROW = "  \uf058 #12 Fix the parser — bob"
 
 
 def test_the_open_pull_requests_show_in_changes(tmp_path, monkeypatch):

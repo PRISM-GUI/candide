@@ -8,7 +8,7 @@ from collections.abc import Callable, Sequence
 
 from candide.plugins.build_model import BuildModel, Option, Target, option_text
 
-_COLUMNS = ("Option", "Value", "Section", "Description")
+_COLUMNS = ("Option", "Value")  # a side panel has no room for more
 _VALUE = _COLUMNS.index("Value")
 # The project's own options first, then the ones people change most.
 _SECTIONS = ("user", "core", "base", "compiler", "backend", "test", "directory")
@@ -48,7 +48,12 @@ class OptionsTable:
 
     def cell_text(self, row: int, col: int) -> str:
         option = self._options[row]
-        return (option.name, option_text(option), option.section, option.description)[col]
+        return (option.name, option_text(option))[col]
+
+    def about(self, row: int) -> str:
+        """What the option is for, as the project says it."""
+        option = self._options[row] if row < len(self._options) else None
+        return f"{option.name}: {option.description}" if option is not None and option.description else ""
 
     def editable(self, col: int) -> bool:
         return col == _VALUE

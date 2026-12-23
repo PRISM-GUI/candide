@@ -15,10 +15,12 @@ import prism
 from candide.agents.issue_prompt import Task, issue_task
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
-    MARKS, Issue, PullRequest, Release, Run, Thread, issue_label, pr_label, release_label, run_label, visible,
+    MARKS, Issue, PullRequest, Release, Run, Thread, Line, issue_line, pr_line, release_line, run_line, visible,
 )
 from candide.ui import panel_icons
 from candide.ui.ci_window import CiSide
+from candide.ui.git_view import check_look
+from candide.ui.meson_panel import Items
 from candide.ui.new_project import _field
 from candide.ui.pull_review_window import PullReviewSide
 from candide.ui.release_window import ReleaseSide
@@ -27,7 +29,7 @@ ISSUES, PULLS, RUNS, RELEASES = KINDS = ("Issues", "Pull requests", "CI runs", "
 _TABS = ("Issues", "PRs", "CI", "Releases")  # short: a side panel is narrow
 _KIND = {ISSUES: "issue", PULLS: "pr"}
 _PREFIX = "github:"
-_LABEL = {ISSUES: issue_label, PULLS: pr_label, RUNS: run_label, RELEASES: release_label}
+_LINE = {ISSUES: issue_line, PULLS: pr_line, RUNS: run_line, RELEASES: release_line}
 
 
 def is_github_key(key: str) -> bool:
@@ -61,6 +63,27 @@ def is_mine(entry: Issue | PullRequest, login: str) -> bool:
     return login in (entry.author, *getattr(entry, "assignees", ()))
 
 
+class GitHubRows(Items):
+    """A PRISM TreeSource of the shown list."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._lines: list[Line] = []
+
+    def show_lines(self, lines: list[Line], actions: list[Callable[[], None]]) -> None:
+        self._lines = lines
+        self.show([line.text for line in lines], actions)
+
+    def note(self, node: int) -> str:
+        return self._lines[node].note
+
+    def icon(self, node: int) -> str | None:
+        return check_look(self._lines[node].state)[0]
+
+    def tone(self, node: int) -> str | None:
+        return check_look(self._lines[node].state)[1]
+
+
 @dataclass
 class _Tab:
     """An opened issue or pull request: its text, its comment box and its buttons."""
@@ -81,7 +104,7 @@ class GitHubSide:
         self.w = window
         self._github = github
         self._give = give
-        self._entries: dict[str, list[Issue] | list[PullRequest] | list[Run] | list[Release]] = {kind: [] for kind in _LABEL}
+        self._entries: dict[str, list[Issue] | list[PullRequest] | list[Run] | list[Release]] = {kind: [] for kind in KINDS}
         self._problems: dict[str, str] = {}  # why a list could not be read: a fork has no issues, say
         self._login = ""
         self._tabs: dict[str, _Tab] = {}
@@ -188,9 +211,8 @@ class GitHubSide:
         self._note(self._problems.get(kind, ""))
         mine_only = self.w.gh_mine.value and kind in _KIND
         entries = [e for e in self._entries[kind] if not mine_only or is_mine(e, self._login)]
-        self.w.gh_rows_source.show(
-            [_LABEL[kind](entry) for entry in entries],
-            [self._opener(kind, entry) for entry in entries],
+        self.w.gh_rows_source.show_lines(
+            [_LINE[kind](entry) for entry in entries], [self._opener(kind, entry) for entry in entries]
         )
         self.w.gh_rows.refresh()
 

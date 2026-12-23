@@ -37,7 +37,7 @@ def _open(window, app, run):
 def test_a_failed_run_shows_its_log_and_its_errors_join_the_problems(ci, window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         window.gh_kind.value = KINDS.index("CI runs")
-        app.wait_until(lambda: _rows(window) == ["✗ tests — main  first"], 10)
+        app.wait_until(lambda: _rows(window) == [("first", "tests, main", "error")], 10)
         key, tab = _open(window, app, ci["run"])
         app.wait_until(lambda: "##[error]exit 1" in tab.document.text, 5)
         lines = tab.document.text.splitlines()
