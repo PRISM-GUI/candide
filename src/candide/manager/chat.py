@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import itertools
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -15,7 +15,6 @@ import pydantic
 from candide.agents.events import MessageChunk, Prompted, SessionEnded, ThoughtChunk, ToolCall, TurnEnded, UserMessage
 from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_state
-from candide.manager.news import said_by_user
 
 Kind = Literal["you", "agent", "failed", "waiting", "unsent"]  # the last two: not in the conversation, or not yet
 Words = tuple[Kind, str]
@@ -30,7 +29,7 @@ class Said:
     project: str  # its folder
     kind: Kind
     text: str
-    id: str = ""  # of a message sent from here, until its agent has it
+    id: str = ""  # of a message sent from here
     why: str = ""  # it was not sent
 
 
@@ -40,7 +39,9 @@ _FILE = pydantic.TypeAdapter(list[Said])
 class Turns:
     """Folds one conversation's events into what the chat shows."""
 
-    def __init__(self) -> None:
+    def __init__(self, read: Callable[[str], str] = str) -> None:
+        """`read`: what the user wrote of a prompt."""
+        self._read = read
         self._now: list[str] = []  # the words since the last tool call or thought
         self._before = ""  # those before it, for a turn that ends without more
         self._tools: set[str] = set()
@@ -55,7 +56,7 @@ class Turns:
                 self._tools.add(event.id)
                 self._step()
         elif isinstance(event, (Prompted, UserMessage)):
-            text = said_by_user(event.text)  # nothing when Candide woke the agent
+            text = self._read(event.text)  # nothing when Candide woke the agent
             return [*self.rest(), *([("you", cut(text))] if text else [])]
         elif isinstance(event, TurnEnded):
             failed = _ENDINGS.get(event.stop_reason)

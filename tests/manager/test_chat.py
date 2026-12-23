@@ -5,6 +5,7 @@ import pytest
 from candide.agents.events import (
     MessageChunk, Notice, Prompted, SessionEnded, ThoughtChunk, ToolCall, TurnEnded, UserMessage,
 )
+from candide.manager.news import said_by_user
 from candide.manager.chat import Chat, Said, Turns, unseen
 
 
@@ -98,7 +99,7 @@ def test_a_broken_file_is_an_empty_chat(tmp_path):
 def test_what_candide_added_to_a_prompt_is_not_the_users():
     from candide.manager.news import News
 
-    news, turns = News(), Turns()
+    news, turns = News(), Turns(said_by_user)
     news.ended("prism", "ok")
     assert turns.add(Prompted(news.take("go"))) == [("you", "go")]
     turns.add(MessageChunk("fine"))

@@ -107,6 +107,33 @@ def test_tools_list_the_commands(server):
     assert schema["required"] == ["a"]
 
 
+def test_the_agent_is_told_why_a_command_was_refused(server):
+    core, url, token, _ = server
+
+    def refuse(kind: str) -> str:
+        raise {"value": ValueError, "runtime": RuntimeError, "rights": PermissionError}[kind](f"no project is called {kind}")
+
+    core.commands.command("demo.refuse")(refuse)
+    url, token = start_mcp(core)
+    try:
+        for kind in ("value", "runtime", "rights"):
+            assert f"no project is called {kind}" in _text(_call(url, token, "demo.refuse", {"kind": kind}))
+    finally:
+        stop_mcp(url)
+
+
+def test_a_command_asks_for_some_arguments_only(server):
+    core, *_ = server
+    asked = []
+    core.commands.command("demo.give", asks=lambda arguments: arguments["to"] == "auto")(lambda to: f"given to {to}")
+    url, token = start_mcp(core, approve=lambda info, arguments: asked.append(arguments) or False)
+    try:
+        assert "given to me" in _text(_call(url, token, "demo.give", {"to": "me"})) and asked == []
+        assert "refused" in _text(_call(url, token, "demo.give", {"to": "auto"})) and asked == [{"to": "auto"}]
+    finally:
+        stop_mcp(url)
+
+
 def test_a_request_without_a_token_is_refused(server):
     _, url, _, _ = server
 

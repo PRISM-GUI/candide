@@ -91,7 +91,7 @@ def _wait_until_started(server: uvicorn.Server, thread: threading.Thread) -> Non
 
 def _tool(core: Core, info: CommandInfo, approve):
     def call(**arguments: Any):
-        if info.mutating:
+        if info.needs_approval(arguments):
             if approve is None:
                 return "refused: needs the user's approval"
             verdict = approve(info, arguments)
@@ -101,7 +101,7 @@ def _tool(core: Core, info: CommandInfo, approve):
                 return "refused by the user"
         try:
             answer = core.commands.run(info.name, **arguments)
-        except PermissionError as error:
+        except (PermissionError, ValueError, RuntimeError) as error:  # else the agent is not told why
             raise ToolError(str(error)) from error
         return Image(data=answer.png, format="png") if isinstance(answer, Picture) else answer
 

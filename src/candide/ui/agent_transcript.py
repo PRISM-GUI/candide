@@ -18,6 +18,7 @@ from candide.agents.events import (
     approval_key,
     permission_key,
 )
+from candide.manager.news import FROM_CANDIDE
 
 
 @dataclass
@@ -147,7 +148,7 @@ class Transcript:
         self._flush_agent()
         self._flush_thought()
         lines = text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
-        self._entries.append(f"**you:** {lines}")
+        self._entries.append(f"**{'Candide' if text.lstrip('- \n').startswith(FROM_CANDIDE) else 'you'}:** {lines}")
         self._plan = None
 
     def resolve(self, key: str, text: str) -> None:

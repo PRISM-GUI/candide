@@ -4,6 +4,7 @@ the user (docs/superpowers/specs/2026-12-23-manager-window-design.md, part 3).""
 from __future__ import annotations
 
 import functools
+import itertools
 import logging
 import pathlib
 import queue
@@ -25,7 +26,7 @@ from candide.core.recent import RecentFolders
 from candide.manager.chat import Chat, Said, Words, cut
 from candide.manager.link import Link
 from candide.manager.manager_agent import Manager, manager_project
-from candide.manager.news import BY_MANAGER, said_by_user
+from candide.manager.news import BY_MANAGER, WAKE, said_by_user
 from candide.manager.project_commands import ProjectCommands
 from candide.manager.project_list import MANAGER, ManagerChoice, Project, ProjectList, addressed
 from candide.ui.agent_completion import Match, completed
@@ -69,6 +70,8 @@ class _Followed:
     work: int | None = None  # the session whose turn was given from this window
     over: str | None = None  # why that turn ended, "" when well, until the manager agent is told
     asked: set[tuple] = field(default_factory=set)  # questions the manager agent was told of
+    before: dict[int, object] = field(default_factory=dict)  # by session, its last prompt told again, or how it ended
+    how: str = "not started"  # its picture's, when last looked at
 
     @property
     def project(self) -> Project:
@@ -268,10 +271,11 @@ class ManagerWindow(prism.Model):
         self.desk = ManagerDesk(self)
         self.manager = _Followed(manager(
             manager_project(self._choice.agent), self._told_from_thread, ProjectCommands(self.desk).register, self._agents,
-        ))
+        ), Talk(said_by_user))
         self.agent_choice.options = [spec.title for spec in self._agents]
         self.add_agent.options = [spec.title for spec in self._agents]
         self._wire()
+        self._find_lost(self.manager)  # it does not run: what waited for it is not sent
         self._list_changed()
 
     def _wire(self) -> None:
@@ -425,12 +429,23 @@ class ManagerWindow(prism.Model):
     def is_waiting(self, project: _Followed) -> bool:
         return any(said.kind == "waiting" for said in self._pending(project))
 
-    def last_answer(self, project: _Followed) -> str:
-        return next((said.text for said in reversed(self._chat.of(project.folder)) if said.kind == "agent"), "")
+    def last_turn(self, project: _Followed) -> tuple[str, str]:
+        """What its agent said in it, and how it went wrong."""
+        turn = list(itertools.takewhile(lambda said: said.kind != "you", reversed(self._chat.of(project.folder))))
+        of = {kind: "\n".join(said.text for said in reversed(turn) if said.kind == kind) for kind in ("agent", "failed")}
+        return of["agent"], of["failed"]
+
+    def sent_from_here(self, project: _Followed, text: str) -> bool:
+        said = next((said for said in reversed(self._chat.of(project.folder)) if said.kind == "you"), None)
+        return self._pending_as(project, cut(text)) is not None or (said is not None and bool(said.id) and said.text == cut(text))
 
     @staticmethod
     def asked_by(question: dict) -> str:
         return _asked(question)
+
+    @property
+    def is_closed(self) -> bool:
+        return self._closed
 
     @property
     def is_leaving(self) -> bool:
@@ -459,20 +474,26 @@ class ManagerWindow(prism.Model):
             "sent": functools.partial(self._sent, project),
             "unsent": functools.partial(self._unsent, project),
             "taken": functools.partial(self._taken, project),
+            "unwoken": lambda: self.desk.news.back(WAKE),
         }[what](*more)
 
     def _happened(self, project: _Followed, session: int, event: object, past: bool) -> None:
         project.talk.add(session, event, past)
+        if project is not self.manager:
+            ours = not past and isinstance(event, Prompted) and self._pending_as(project, cut(event.text)) is not None
+            self.desk.happened(project, session, event, ours, past)
+        elif isinstance(event, Prompted) and not said_by_user(event.text):
+            self.desk.news.arrived(WAKE)
         if not past:
-            if project is not self.manager:
-                ours = isinstance(event, Prompted) and self._pending_as(project, cut(said_by_user(event.text))) is not None
-                self.desk.happened(project, session, event, ours)
             self._tell_news(project)
         if project is self._selected():
             self._draw_soon()
 
     def _pictured(self, project: _Followed) -> None:
         project.answered &= {_key(each) for each in project.link.picture.questions}
+        if project.link.picture.how == "not started" != project.how and project.work is not None:
+            self._gone(project)
+        project.how = project.link.picture.how
         self._show_rows()
         self._show_question()
         self._tell_news(project)
@@ -494,11 +515,12 @@ class ManagerWindow(prism.Model):
     def _say(self, project: _Followed, words: list[Words]) -> None:
         if not words:
             return
+        given = []
         for kind, text in words:
             if kind == "you":
                 project.changed = 0
-                self._given(project, text)
-        self._save(lambda: self._chat.add(*(Said(project.folder, kind, text) for kind, text in words)))
+            given.append(Said(project.folder, kind, text, self._given(project, text) if kind == "you" else ""))
+        self._save(lambda: self._chat.add(*given))
         self._draw_soon()
 
     def _save(self, change: Callable[[], object]) -> None:
@@ -515,7 +537,7 @@ class ManagerWindow(prism.Model):
         id = secrets.token_hex(8)
         project.sending[id] = text
         self._save(lambda: self._chat.add(Said(project.folder, "waiting", text, id)))  # first: nothing is lost in silence
-        project.link.send(self.desk.news.take(text) if project is self.manager else text, id)
+        project.link.send(self.desk.news.take(text, id) if project is self.manager else text, id)
         self._draw_soon()
 
     def _sent(self, project: _Followed, id: str) -> None:
@@ -530,6 +552,7 @@ class ManagerWindow(prism.Model):
 
     def _not_sent(self, id: str, why: str) -> None:
         said = self._message(id)
+        self.desk.news.back(id)
         if said is not None:
             self._save(lambda: self._chat.replace(id, replace(said, kind="unsent", why=why)))
             self._draw_soon()
@@ -545,11 +568,15 @@ class ManagerWindow(prism.Model):
         """Messages its agent does not have."""
         return [said for said in self._chat.of(project.folder) if said.kind in ("waiting", "unsent")]
 
-    def _given(self, project: _Followed, text: str) -> None:
-        """Its agent has it: it is said again where the conversation has it. One taken for lost may arrive too."""
+    def _given(self, project: _Followed, text: str) -> str:
+        """Its agent has it: it is said again where the conversation has it. One taken for lost may arrive too.
+        Its id, "" when it was not sent from here."""
         found = self._pending_as(project, text)
-        if found is not None:
-            self._save(lambda: self._chat.replace(found.id, None))
+        if found is None:
+            return ""
+        self.desk.news.arrived(found.id)
+        self._save(lambda: self._chat.replace(found.id, None))
+        return found.id
 
     def _pending_as(self, project: _Followed, text: str) -> Said | None:
         same = [said for said in self._pending(project) if cut(said.text) == text]
@@ -571,12 +598,19 @@ class ManagerWindow(prism.Model):
         self._give_up(project)
         self._say(project, [("failed", "it ended unexpectedly")])
         if project.work is not None:
-            self._tell_lost(project, "it ended unexpectedly")
+            self._gone(project)
+
+    def _gone(self, project: _Followed) -> None:
+        """With the work it was given here."""
+        project.work = project.over = None
+        self._tell_lost(project, "it ended before its turn did")
 
     def _taken(self, project: _Followed, text: str) -> None:
         said = next((said for said in reversed(self._pending(project)) if said.kind == "waiting" and said.text == text), None)
         if said is not None:
             self._not_sent(said.id, "taken back")
+        elif project is self.manager and not text:
+            self.desk.news.back(WAKE)
 
     def _message_link(self, target: str) -> bool:
         """What the user does with a message that is not sent, or waits. False for another link."""
@@ -587,10 +621,11 @@ class ManagerWindow(prism.Model):
         project = next((each for each in self._everyone() if each.folder == said.project), None)
         if act == "drop" and said.kind == "unsent":
             self._save(lambda: self._chat.replace(id, None))
-        elif act == "take" and project is not None:
+        elif act == "take" and project is not None and said.kind == "waiting":
             project.link.take_back()
         elif act == "again" and project is not None and said.kind == "unsent":
             self._save(lambda: self._chat.replace(id, None))
+            self.desk.user_wrote()
             self.send(project, said.text)
         elif act == "edit" and project is not None and said.kind == "unsent":
             if self.prompt.value.strip():
@@ -833,6 +868,8 @@ class ManagerWindow(prism.Model):
         elif label == CHANGES:
             self._show_changes(project)
         elif label == STOP_TURN:
+            if project is self.manager:
+                self.desk.news.hold()
             link.stop_turn()
         elif label == AUTO:
             link.set_auto(not link.picture.auto)

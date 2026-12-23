@@ -34,10 +34,11 @@ class Desk:
         self.how[name] = Status(name, f"/home/me/{name}", "claude", how, **more)
 
     def said(self, name):
-        return self.answers.get(name, "")
+        return self.answers.get(name, ""), ""
 
     def known(self, name):
         self.read.append(name)
+        return []
 
     def changes(self, name):
         return "+two\n" * 100_000
@@ -118,7 +119,8 @@ def test_what_was_read_is_known(make):
 def test_a_large_diff_is_cut(make):
     _desk, run, _core = make(prism="idle")
     text = run("projects.changes", project="prism")
-    assert len(text) < 70_000 and "cut" in text
+    assert len(text) < 150_000 and "cut" in text
+    assert "not the user" in text and "\n> +two" in text
 
 
 def test_one_with_a_window_is_not_stopped(make):
@@ -128,6 +130,22 @@ def test_one_with_a_window_is_not_stopped(make):
     desk.put("prism", "idle")
     run("projects.stop", project="prism")
     assert desk.stopped == ["prism"]
+
+
+def test_only_an_idle_one_is_stopped(make):
+    desk, run, _core = make(prism="idle")
+    for how, says in (("working", "at work"), ("asks you", "at work"), ("not started", "not started"), ("in its own window", "window")):
+        desk.put("prism", how)
+        assert says in run("projects.stop", project="prism") and desk.stopped == []
+
+
+def test_what_is_sent_to_a_project_that_asks_nothing_is_asked_of_the_user(make):
+    desk, _run, core = make(prism="idle", candide="idle")
+    desk.put("candide", "idle", auto=True)
+    (send,) = [info for info in core.commands.list() if info.name == "projects.send"]
+    assert send.needs_approval({"project": "@Candide", "text": "go"})
+    assert not send.needs_approval({"project": "prism", "text": "go"})
+    assert not send.needs_approval({"project": "nobody", "text": "go"})  # refused by itself
 
 
 def test_nothing_asks_the_user_and_nothing_else_is_offered(make):

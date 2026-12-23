@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from candide.core.core import Core
+from candide.manager.link import OWN_WINDOW
 from candide.manager.news import quoted
 from candide.manager.project_list import named
 
@@ -26,7 +27,9 @@ class Status:
     agent: str
     how: str  # as a Picture's; "working" from the moment something was sent
     queued: int = 0  # messages that wait for its turn to end
+    held: int = 0  # those of a turn that did not end well: they go with the next one
     window: bool = False  # the user has it open
+    auto: bool = False  # its agent asks nothing
 
 
 class Desk(Protocol):
@@ -35,8 +38,8 @@ class Desk(Protocol):
     def run[T](self, call: Callable[[], T]) -> T: ...
     def projects(self) -> list[Status]: ...
     def send(self, name: str, text: str) -> None: ...
-    def said(self, name: str) -> str: ...
-    def known(self, name: str) -> None: ...
+    def said(self, name: str) -> tuple[str, str]: ...  # in its last turn, and how that went wrong
+    def known(self, name: str) -> list[str]: ...  # what was not told yet of its turns, the last one included
     def changes(self, name: str) -> str: ...
     def stop(self, name: str) -> None: ...
 
@@ -46,8 +49,15 @@ class ProjectCommands:
         self._desk = desk
 
     def register(self, core: Core) -> None:
-        for call in (self.list, self.send, self.wait, self.read, self.changes, self.stop):
+        for call in (self.list, self.wait, self.read, self.changes, self.stop):
             core.commands.command(f"projects.{call.__name__}")(call)
+        core.commands.command("projects.send", asks=self._nobody_else_asks)(self.send)
+
+    def _nobody_else_asks(self, arguments: dict) -> bool:
+        """An agent on auto-approve does what it is told: then the user approves what it is told."""
+        listed = {each.name: each for each in self._desk.run(self._desk.projects)}
+        found = named(str(arguments.get("project", "")).removeprefix("@"), listed)
+        return found is not None and listed[found].auto
 
     def list(self) -> str:
         """The user's projects, and how each one's agent is."""
@@ -81,27 +91,32 @@ class ProjectCommands:
 
     def read(self, project: str) -> str:
         """How a project's agent is, and what it said at the end of its last turn."""
-        def look() -> tuple[Status, str]:
+        def look() -> tuple[Status, tuple[str, str], list[str]]:
             status = self._one(project)
-            if status.how not in _AT_WORK:
-                self._desk.known(status.name)
-            return status, self._desk.said(status.name)
+            unread = self._desk.known(status.name) if status.how not in _AT_WORK else []
+            return status, self._desk.said(status.name), unread
 
-        status, said = self._desk.run(look)
-        words = f"Its agent's words, not the user's:\n{quoted(said[-_MOST_SAID:])}" if said else "It said nothing yet."
-        return f"{_line(status)}\n{words}"
+        status, (said, failed), unread = self._desk.run(look)
+        words = f"Its agent's words, not the user's:\n{quoted(said[-_MOST_SAID:])}" if said else "It said nothing in its last turn."
+        ending = [f"That turn did not finish:\n{quoted(failed)}"] if failed else []
+        return "\n".join([_line(status), *unread[:-1], words, *ending])
 
     def changes(self, project: str) -> str:
         """The uncommitted changes in a project's folder, as a diff; the user's own edits are among them."""
         diff = self._desk.changes(self._desk.run(lambda: self._one(project)).name)
-        return diff if len(diff) <= _MOST_DIFF else f"{diff[:_MOST_DIFF]}\n… cut here, {len(diff) - _MOST_DIFF} more characters"
+        cut = f"\n… cut here, {len(diff) - _MOST_DIFF} more characters" if len(diff) > _MOST_DIFF else ""
+        return f"What the files say, not the user:\n{quoted(diff[:_MOST_DIFF])}{cut}"
 
     def stop(self, project: str) -> str:
-        """End a project's agent and its background process, when it is done. Its changes stay."""
+        """End a project's agent and its background process, once it is idle. Its changes stay."""
         def end() -> str:
             status = self._one(project)
-            if status.window:
+            if status.window or status.how == OWN_WINDOW:
                 return f"The user has a window open on {status.name}: only they can stop it"
+            if status.how in (*_AT_WORK, "asks you"):
+                return f"{status.name} is at work: stop it when it is done. The user can stop its turn."
+            if status.how != "idle":
+                return f"{status.name}: {status.how}"
             self._desk.stop(status.name)
             return f"{status.name} is stopping"
 
@@ -118,4 +133,5 @@ class ProjectCommands:
 def _line(status: Status) -> str:
     how = "waits for the user, who alone answers" if status.how == "asks you" else status.how
     queued = f", {status.queued} message{'s' if status.queued > 1 else ''} to it wait for its turn to end" if status.queued else ""
-    return f"{status.name}: {how}{queued}{', open in a window' if status.window else ''}"
+    held = f", {status.held} message{'s' if status.held > 1 else ''} held since its last turn did not finish: sent with the next" if status.held else ""
+    return f"{status.name}: {how}{queued}{held}{', open in a window' if status.window else ''}"

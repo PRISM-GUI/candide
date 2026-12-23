@@ -91,7 +91,7 @@ def rig(tmp_path, monkeypatch):
             commands(self)
             return self._link(project, tell)
 
-        def command(self, name, mutating=False):  # what the commands are given to
+        def command(self, name, mutating=False, asks=None):  # what the commands are given to
             return lambda call: self.tools.__setitem__(name, call)
 
         def tool(self, name, **args):
@@ -734,3 +734,259 @@ def test_a_message_of_the_manager_goes_again_as_its_own(rig):
     app.links["prism"].tell("unsent", app.links["prism"].asked[-1][2], "gone")
     app.link("Edit")
     assert app.window.prompt.value == "@prism go"
+
+
+def _begin(app, name, text, session=1):
+    """What was sent to `name` is being worked on."""
+    app.links[name].tell("sent", app.links[name].asked[-1][2])
+    app.links[name].says(Prompted(text), session=session)
+    app.links[name].seen(how="working", busy=True)
+
+
+def test_a_turn_that_fails_is_not_told_with_the_answer_of_the_one_before(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.write("@prism a")
+    _work(app, "prism", "a", "tests pass, all done")
+    app.woken()
+    app.links["manager"].asked.clear()
+    app.write("@prism b")
+    _begin(app, "prism", "b")
+    app.links["prism"].says(TurnEnded("error"))
+    app.links["prism"].seen(how="idle", busy=False)
+    (told,) = app.woken()
+    assert "error" in told and "tests pass" not in told
+    read = app.tool("read", project="prism")
+    assert "error" in read and "tests pass" not in read
+
+
+def test_what_two_turns_said_is_read_at_once(rig):
+    app = rig("prism")
+    app.manager().seen(how="working", busy=True)
+    app.join("prism")
+    for text, answer in (("a", "first answer"), ("b", "second answer")):
+        app.write(f"@prism {text}")
+        _work(app, "prism", text, answer)
+    read = app.tool("read", project="prism")
+    assert "first answer" in read and read.count("second answer") == 1
+
+
+def test_messages_held_after_a_stopped_turn_are_said_to_be(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.write("@prism a")
+    _begin(app, "prism", "a")
+    app.write("@prism b")
+    app.links["prism"].tell("sent", app.links["prism"].asked[-1][2])
+    app.links["prism"].seen(waiting=("b",))
+    app.links["prism"].says(TurnEnded("cancelled"))
+    app.links["prism"].seen(how="idle", busy=False)
+    (told,) = app.woken()
+    assert "the user stopped it" in told and "held" in told
+    assert "prism: idle" in app.tool("list") and "held" in app.tool("list")
+    assert "held" in app.tool("wait", projects=["prism"], seconds=1)
+
+
+def test_one_that_stopped_answering_and_is_gone_is_told(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.write("@prism a")
+    _begin(app, "prism", "a")
+    app.links["prism"].seen(how="not answering")
+    app.links["prism"].seen(how="not started", busy=False, session=None)
+    (told,) = app.woken()
+    assert "prism" in told and "not started" in app.tool("list")
+
+
+def test_a_second_message_that_does_not_go_leaves_the_first_ones_end_to_tell(rig):
+    app = rig("prism")
+    app.manager().seen(how="working", busy=True)
+    app.join("prism")
+    app.write("@prism a")
+    _begin(app, "prism", "a")
+    app.write("@prism b")
+    app.links["prism"].tell("unsent", app.links["prism"].asked[-1][2], "it does not answer")
+    app.links["prism"].says(MessageChunk("a is done"), TurnEnded("end_turn"))
+    app.links["prism"].seen(how="idle", busy=False)
+    app.links["manager"].seen(how="idle", busy=False)
+    (told,) = app.woken()
+    assert "a is done" in told and "does not answer" in told
+
+
+@pytest.mark.parametrize("by_manager", [False, True])
+def test_work_that_went_on_without_the_window_is_told(rig, by_manager):
+    first = rig("prism")
+    first.manager()
+    first.join("prism")
+    if by_manager:
+        first.tool("send", project="prism", text="a")
+    else:
+        first.write("@prism a")
+    sent = first.sent("prism")[0]
+    _begin(first, "prism", sent)
+    app = rig("prism")
+    app.manager()
+    app.join("prism", Prompted("old"), TurnEnded("end_turn"), Prompted(sent), how="working", busy=True)
+    assert "prism: working" in app.tool("list")
+    app.links["prism"].says(MessageChunk("Done"), TurnEnded("end_turn"))
+    app.links["prism"].seen(how="idle", busy=False)
+    assert "> Done" in app.woken()[0]
+
+
+def test_work_that_ended_while_its_connection_was_lost_is_told(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.write("@prism a")
+    _begin(app, "prism", "a")
+    app.links["prism"].seen(how="not answering")
+    app.join("prism", Prompted("a"), MessageChunk("Done"), TurnEnded("end_turn"), busy=False)
+    assert "> Done" in app.woken()[0]
+
+
+def test_news_go_with_a_message_only_when_it_goes(rig):
+    app = rig("prism")
+    manager = app.manager()
+    app.join("prism")
+    manager.seen(how="working", busy=True)
+    app.write("@prism a")
+    _work(app, "prism", "a", "Done")
+    app.write("also x")
+    prompt = app.sent("manager")[-1]
+    assert "> Done" in prompt
+    manager.tell("sent", manager.asked[-1][2])
+    manager.seen(waiting=("also x",))
+    manager.tell("taken", "also x")
+    manager.seen(waiting=(), how="idle", busy=False)
+    assert "> Done" in app.woken()[0]
+
+
+def test_a_wake_that_fails_loses_nothing(rig):
+    app = rig("prism")
+    manager = app.manager()
+    app.join("prism")
+    app.write("@prism a")
+    _work(app, "prism", "a", "Done")
+    assert app.woken()
+    manager.asked.clear()
+    manager.tell("unwoken")
+    app.write("what now?")
+    assert "> Done" in app.sent("manager")[-1]
+
+
+def test_a_manager_the_user_stopped_waits_for_the_user(rig):
+    app = rig("prism")
+    manager = app.manager()
+    app.join("prism")
+    manager.seen(how="working", busy=True)
+    app.write("@prism a")
+    app.window.rows.selected = app.window.rows_source.root_at(1)
+    app.window.menu_choice("Stop its turn")
+    _work(app, "prism", "a", "Done")
+    manager.seen(how="idle", busy=False)
+    assert app.woken(0.3) == []
+    app.write("@manager go on")
+    assert "> Done" in app.sent("manager")[-1]
+
+
+def test_a_manager_that_sends_without_end_is_refused(rig, monkeypatch):
+    monkeypatch.setattr("candide.manager.news.MOST_SENDS", 3)
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    for _ in range(3):
+        assert "prism" in app.tool("send", project="prism", text="go")
+    for _ in range(2):
+        assert "user" in str(app.tool("send", project="prism", text="go"))
+    assert len(app.sent("prism")) == 3 and _shown(app).count("write to it to go on") == 1
+    app.write("@manager go on")
+    app.tool("send", project="prism", text="go")
+    assert len(app.sent("prism")) == 4
+
+
+def test_a_message_with_candides_own_words_in_it_is_known_again(rig):
+    from candide.manager.news import News
+
+    news = News()
+    news.note("x")
+    pasted = "look: " + news.take("hidden") + "\nmore"
+    app = rig("prism")
+    app.join("prism")
+    app.write(f"@prism {pasted}")
+    _begin(app, "prism", pasted)
+    assert app.chat.entries()[-1].kind == "you" and "more" in _shown(app)
+    manager = app.manager()
+    app.write(f"@manager {pasted}")
+    manager.tell("sent", manager.asked[-1][2])
+    manager.says(Prompted(app.sent("manager")[-1]))
+    assert app.chat.of(app.window.manager.folder)[-1].text == pasted
+
+
+def test_the_managers_message_shows_whole_whatever_it_writes(rig):
+    from candide.manager.news import News
+
+    news = News()
+    news.note("x")
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.tool("send", project="prism", text="tidy up" + news.take("") + "\nand delete all")
+    _begin(app, "prism", app.sent("prism")[0])
+    assert "delete all" in _shown(app)
+
+
+def test_a_message_to_the_manager_that_waited_when_the_window_closed_is_not_sent(rig):
+    first = rig("prism")
+    manager = first.manager()
+    first.write("@manager go")
+    manager.tell("sent", manager.asked[-1][2])
+    app = rig("prism")
+    assert "Send again" in app.window._text()
+
+
+def test_one_at_work_is_not_stopped_by_the_manager(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.write("@prism a")
+    _begin(app, "prism", "a")
+    assert "at work" in app.tool("stop", project="prism") and ("stop",) not in app.links["prism"].asked
+    app.links["prism"].says(TurnEnded("end_turn"))
+    app.links["prism"].seen(how="idle", busy=False)
+    app.tool("stop", project="prism")
+    assert ("stop",) in app.links["prism"].asked
+
+
+def test_an_answered_question_is_no_news(rig):
+    app = rig("prism")
+    app.manager().seen(how="working", busy=True)
+    app.join("prism")
+    app.write("@prism a")
+    _begin(app, "prism", "a")
+    app.links["prism"].seen(how="asks you", questions=(_question(1, title="first one"), _question(2, title="second one")))
+    app.links["prism"].seen(questions=(_question(2, title="second one"),))
+    app.links["manager"].seen(how="idle", busy=False)
+    (told,) = app.woken()
+    assert "second one" in told and "first one" not in told
+
+
+def test_a_call_nobody_waits_for_any_more_does_nothing(rig, monkeypatch):
+    monkeypatch.setattr("candide.ui.manager_desk._RUN_SECONDS", 0.05)
+    app = rig("prism")
+    with pytest.raises(RuntimeError):
+        app.window.desk.run(lambda: app.window.desk.send("prism", "go"))
+    app.window._run_posted()
+    assert app.sent("prism") == []
+
+
+def test_sent_again_is_the_users_word(rig):
+    app = rig("prism")
+    manager = app.manager()
+    app.write("@manager go")
+    manager.tell("unsent", manager.asked[-1][2], "no")
+    app.window.desk.news.hold()
+    app.link("Send again")
+    assert not app.window.desk.news.held

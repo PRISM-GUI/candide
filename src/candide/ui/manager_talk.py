@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from candide.agents.events import Prompted
@@ -11,7 +12,7 @@ from candide.ui.agents_window import SessionView
 @dataclass
 class _Session:
     view: SessionView
-    turns: Turns = field(default_factory=Turns)
+    turns: Turns
     prompted: bool = False  # before that, the agent replays what it takes up
     past: list[Words] = field(default_factory=list)
     live: list[Words] = field(default_factory=list)
@@ -19,7 +20,9 @@ class _Session:
 
 
 class Talk:
-    def __init__(self) -> None:
+    def __init__(self, read: Callable[[str], str] = str) -> None:
+        """`read`: what the user wrote of a prompt, nothing when Candide wrote it."""
+        self._read = read
         self._sessions: dict[int, _Session] = {}
         self._told = False  # all that was said before
         self._agent: int | None = None  # the project agent's session: the only one the chat tells
@@ -38,7 +41,7 @@ class Talk:
         return session.view if session is not None else None
 
     def add(self, id: int, event: object, past: bool) -> None:
-        session = self._sessions.setdefault(id, _Session(SessionView(id, "", "folder", "")))
+        session = self._sessions.setdefault(id, _Session(SessionView(id, "", "folder", ""), Turns(self._read)))
         session.view.apply(event)
         words = session.turns.add(event)
         if isinstance(event, Prompted):

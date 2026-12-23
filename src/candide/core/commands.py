@@ -11,6 +11,10 @@ class CommandInfo:
     doc: str
     mutating: bool
     schema: dict
+    asks: Callable[[dict], bool] | None = None  # whether these arguments need the user's approval
+
+    def needs_approval(self, arguments: dict) -> bool:
+        return self.mutating or (self.asks is not None and self.asks(arguments))
 
 
 @dataclass(frozen=True)
@@ -45,7 +49,7 @@ class Commands:
     def __init__(self) -> None:
         self._commands: dict[str, _Command] = {}
 
-    def command(self, name: str, *, mutating: bool = False) -> Callable:
+    def command(self, name: str, *, mutating: bool = False, asks: Callable[[dict], bool] | None = None) -> Callable:
         def register(function: Callable) -> Callable:
             if name in self._commands:
                 raise ValueError(f"command {name!r} is already registered")
@@ -54,7 +58,7 @@ class Commands:
                 function,
                 model,
                 CommandInfo(
-                    name, function.__doc__ or "", mutating, model.model_json_schema()
+                    name, function.__doc__ or "", mutating, model.model_json_schema(), asks
                 ),
             )
             return function

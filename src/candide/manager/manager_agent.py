@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
+from candide.agents.events import WaitingChanged
 from candide.agents.history import History
 from candide.agents.project_agent import ProjectAgent
 from candide.agents.project_calls import project_calls
@@ -18,7 +19,7 @@ from candide.core.agents import AgentSpec
 from candide.core.commands import Commands
 from candide.core.core import CodeModel, Core, Documents, Facts, Languages, Panels, Workspace
 from candide.core.trust import Trust, user_state
-from candide.manager.link import Picture, picture_of
+from candide.manager.link import NEWS, Picture, picture_of
 from candide.manager.news import said_by_user
 from candide.manager.project_list import MANAGER, Project
 
@@ -55,14 +56,24 @@ class Manager:
         self._quick = ThreadPoolExecutor(1, "candide-manager-agent-quick")
         self._joined = False
         self._sessions.follow(self._happened, self._happened)
-        self._sessions.observe(lambda _id, _event: self._look())
+        self._sessions.observe(lambda _id, event: isinstance(event, (*NEWS, WaitingChanged)) and self._look())
 
     def send(self, text: str, id: str) -> None:
         self._work.submit(self._send, text, id)
 
     def wake(self, prompt: str) -> None:
         """Nothing when it does not run: only the user starts it."""
-        self._quick.submit(self._try, lambda: self.began and self._agent.state()["id"] is not None and self._calls["send"](prompt))
+        self._quick.submit(self._wake, prompt)
+
+    def _wake(self, prompt: str) -> None:
+        try:
+            woken = self.began and self._agent.state()["id"] is not None and self._calls["send"](prompt)
+        except Exception:
+            _LOGGER.info("the manager agent was not woken", exc_info=True)
+            woken = False
+        if not woken:
+            self._tell("unwoken")
+        self._look()
 
     def take_back(self) -> None:
         self._quick.submit(self._try, self._take_back)
@@ -106,7 +117,12 @@ class Manager:
                 self._joined = True
                 self._tell("joined")
                 self._tell("followed")
-            self._agent.start(self.project.agent)
+            agent = ""
+            while agent != self.project.agent:  # the user took another while this one started
+                if agent:
+                    self._end()
+                agent = self.project.agent
+                self._agent.start(agent)
             self.began = True
             if not self._calls["send"](text):
                 raise RuntimeError("its agent has ended")
@@ -163,7 +179,8 @@ def _bare_core(folder: Path) -> Core:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / ".candide").mkdir(exist_ok=True)
     folder.chmod(0o700)
-    Trust().trust(folder)
+    if not Trust().trusts(folder):
+        Trust().trust(folder)
     languages, workspace = Languages.load_builtin(), Workspace(folder)
     documents = Documents(languages, workspace)
     return Core(workspace, documents, CodeModel(documents), Facts(None), Panels(), Commands(), languages)

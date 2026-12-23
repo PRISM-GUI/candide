@@ -3,7 +3,9 @@ and what of the projects the agent is told, and woken for. All on the logic thre
 
 from __future__ import annotations
 
+import contextlib
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
@@ -33,38 +35,48 @@ class ManagerDesk:
         done: Future[T] = Future()
 
         def on_logic_thread() -> None:
+            if not done.set_running_or_notify_cancel():
+                return  # nobody waits for it: it is asked again, and must not be done twice
             try:
                 done.set_result(call())
             except Exception as error:
                 done.set_exception(error)
 
         self._window.post(on_logic_thread)
-        try:
-            return done.result(_RUN_SECONDS)
-        except TimeoutError:
-            raise RuntimeError("the manager's window does not answer: it may be closing") from None
+        end = time.monotonic() + _RUN_SECONDS
+        while not self._window.is_closed and time.monotonic() < end:
+            with contextlib.suppress(TimeoutError):
+                return done.result(min(0.5, _RUN_SECONDS))
+        if done.cancel():
+            raise RuntimeError("the manager's window does not answer: it may be closing")
+        return done.result()
 
     def projects(self) -> list[Status]:
         return [self._status(each) for each in self._window.followed()]
 
     def _status(self, project: _Followed) -> Status:
         picture = project.link.picture
-        given = project.work is not None or project.over is not None or project.sending or self._window.is_waiting(project)
+        held = len(picture.waiting) if picture.how == "idle" and project.work is None else 0
+        given = project.work is not None or project.over is not None or project.sending or (not held and self._window.is_waiting(project))
         how = "working" if given and picture.how in ("not started", "idle", "starting", "not trusted") else picture.how
         return Status(
-            project.project.name, project.folder, project.project.agent, how, len(picture.waiting), picture.window,
+            project.project.name, project.folder, project.project.agent, how,
+            0 if held else len(picture.waiting), held, picture.window, picture.auto,
         )
 
     def send(self, name: str, text: str) -> None:
         if self._window.is_leaving:
             raise RuntimeError("the user is stopping the projects")
+        if not self.news.sends():
+            self._say_tired("it wrote to the projects many times")
+            raise RuntimeError("too many messages without a word from the user: end your turn and tell them where the work is")
         self._window.send(self._window.named(name), BY_MANAGER + text)
 
-    def said(self, name: str) -> str:
-        return self._window.last_answer(self._window.named(name))
+    def said(self, name: str) -> tuple[str, str]:
+        return self._window.last_turn(self._window.named(name))
 
-    def known(self, name: str) -> None:
-        self.news.known(name)
+    def known(self, name: str) -> list[str]:
+        return self.news.known(name)
 
     def changes(self, name: str) -> str:
         """Not on the logic thread: it waits for the project."""
@@ -82,8 +94,15 @@ class ManagerDesk:
         if project is not None:
             self.news.note(f"the user wrote to {project.project.name}: {text}")
 
-    def happened(self, project: _Followed, session: int, event: object, ours: bool) -> None:
-        """`ours`: a prompt that was sent from this window."""
+    def happened(self, project: _Followed, session: int, event: object, ours: bool, past: bool) -> None:
+        """`ours`: a prompt that was sent from this window. `past`: it is told again."""
+        if past:
+            if isinstance(event, Prompted):
+                project.before[session] = event.text
+            elif isinstance(event, (TurnEnded, SessionEnded)):
+                project.before[session] = event
+            return
+        self._take_up(project)
         if isinstance(event, Prompted):
             if ours:
                 project.work = session
@@ -92,24 +111,39 @@ class ManagerDesk:
         elif isinstance(event, (TurnEnded, SessionEnded)) and session == project.work:
             project.work, project.over = None, _failure(event)
 
+    def _take_up(self, project: _Followed) -> None:
+        """What went on, or ended, while this window was closed or its connection lost."""
+        before, project.before = project.before, {}
+        if project.work is not None:
+            last = before.get(project.work)
+            if isinstance(last, (TurnEnded, SessionEnded)):
+                project.work, project.over = None, _failure(last)
+            return
+        last = before.get(project.link.picture.session)
+        if isinstance(last, str) and (last.startswith(BY_MANAGER) or self._window.sent_from_here(project, last)):
+            project.work = project.link.picture.session
+
     def told(self, project: _Followed) -> None:
         """The chat has all that is known of `project`."""
+        if project.link.picture.session is not None and project.link.picture.how != "not answering":
+            self._take_up(project)
         name, questions = project.project.name, project.link.picture.questions
         if project.over is not None and project.link.picture.session is not None:
-            self.news.ended(name, self._window.last_answer(project), project.over)
+            held = len(project.link.picture.waiting) if project.over else 0
+            more = f"; {held} more message{'s' if held > 1 else ''} to it held until something is sent" if held else ""
+            self.news.ended(name, self._window.last_turn(project)[0], f"{project.over}{more}")
             project.over = None
-        if not questions:
-            project.asked.clear()
-            self.news.answered(name)
-        for question in questions if project.work is not None else ():
-            key = (question["session"], question["kind"], question["id"])
+        keyed = {(each["session"], each["kind"], each["id"]): each for each in questions}
+        project.asked &= keyed.keys()
+        self.news.answered(name, but=keyed.keys())
+        for key, question in keyed.items() if project.work is not None else ():
             if key not in project.asked:
                 project.asked.add(key)
-                self.news.asks(name, self._window.asked_by(question))
+                self.news.asks(name, self._window.asked_by(question), key)
         self.wake_soon()
 
     def lost(self, project: _Followed, why: str) -> None:
-        project.work = project.over = None
+        """A message to it, or itself."""
         self.news.lost(project.project.name, why)
         self.wake_soon()
 
@@ -130,11 +164,13 @@ class ManagerDesk:
         if not self._can_wake() or not self.news.pressing:
             return
         if self.news.tired:
-            if not self._said_tired:
-                self._said_tired = True
-                self._window.say_of_manager("it was woken many times in a row, and stops: write to it to go on")
-            return
+            return self._say_tired("it was woken many times in a row")
         self._window.manager.link.wake(self.news.wake())
+
+    def _say_tired(self, why: str) -> None:
+        if not self._said_tired:
+            self._said_tired = True
+            self._window.say_of_manager(f"{why}, and stops: write to it to go on")
 
     def close(self) -> None:
         if self._wake_later is not None:
@@ -144,4 +180,4 @@ class ManagerDesk:
 def _failure(event: TurnEnded | SessionEnded) -> str:
     if isinstance(event, SessionEnded):
         return event.message or "its agent ended"
-    return "" if event.went_well else f"it was {event.stop_reason}" if event.stop_reason == "cancelled" else "with an error"
+    return "" if event.went_well else "the user stopped it" if event.stop_reason == "cancelled" else "it ended with an error"

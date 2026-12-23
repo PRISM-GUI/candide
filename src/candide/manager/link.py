@@ -32,8 +32,8 @@ _ANSWERS_SECONDS = 5.0
 _DOOR_SECONDS = 30.0  # for a process to have its door
 _AGENT_SECONDS = 600.0  # for an agent to be there: a first time, it is installed
 _DIFF_SECONDS = 120.0
-_NEWS = (PermissionAsk, ApprovalAsk, Answered, Prompted, TurnEnded, SessionEnded, OptionsChanged)
-_OWN_WINDOW = "in its own window"
+NEWS = (PermissionAsk, ApprovalAsk, Answered, Prompted, TurnEnded, SessionEnded, OptionsChanged)
+OWN_WINDOW = "in its own window"
 _BUSY = ("working", "asks you")
 
 
@@ -272,7 +272,7 @@ class Link:
         if event is None:
             return
         self._tell("event", session, event, past)
-        if not past and isinstance(event, _NEWS):
+        if not past and isinstance(event, NEWS):
             self._turn_ended |= isinstance(event, TurnEnded) and session == self._agent
             self._news.set()
 
@@ -321,7 +321,7 @@ class Link:
         if self._is_alive():
             return "starting"
         if entry is not None:
-            return "starting" if entry.door else _OWN_WINDOW
+            return "starting" if entry.door else OWN_WINDOW
         return "not started" if Trust().trusts(self.project.folder) else "not trusted"
 
 
