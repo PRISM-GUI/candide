@@ -150,5 +150,5 @@ def test_a_message_to_a_worker_that_works_goes_after_its_turn(team):
     assert "waits for the user" in team.run("agents.send", id=id, text="and then this")
     session = team.sessions.get(id).session
     ask, allow = next(iter(session._pending_allow_once.items()))
-    team.sessions.answer(id, ask, allow, "chose Allow once")
+    team.sessions.choose(id, ask, allow)
     wait_for(lambda: "and then this" in team.run("agents.read", id=id))

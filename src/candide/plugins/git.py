@@ -96,7 +96,7 @@ class Git:
             )
         tracked = self._hunks(["git", "diff", *_DIFF_ARGS, self._base(), "--"])
         return tracked + [
-            hunk for path in self._untracked() if (hunk := self._whole_file(path))
+            hunk for path in self.untracked() if (hunk := self._whole_file(path))
         ]
 
     def show(self, sha: str) -> str:
@@ -184,7 +184,7 @@ class Git:
             raise Unavailable(err.strip() or "git failed")
         return parse_hunks(out)
 
-    def _untracked(self) -> list[str]:
+    def untracked(self) -> list[str]:
         _, out, _ = self._run(
             ["git", "ls-files", "-z", "--others", "--exclude-standard"]
         )

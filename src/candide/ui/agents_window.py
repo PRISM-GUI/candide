@@ -634,8 +634,8 @@ class AgentsSide:
 
     def _choose_option(self, view: SessionView, key: str, index: int) -> None:
         ask = view.asks[key]
-        option_id, name, _kind = ask.options[index]
-        self.sessions.answer(view.id, ask.id, option_id, f"chose {name}")
+        option_id, _name, _kind = ask.options[index]
+        self.sessions.choose(view.id, ask.id, option_id)
 
     def _open_diff(self, call_id: str, diffs: tuple[Diff, ...]) -> None:
         if not diffs:

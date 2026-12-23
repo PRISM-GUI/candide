@@ -97,5 +97,5 @@ def test_the_questions_of_every_session_are_told(make):
     wait_for(lambda: len(rig.sessions.open_questions()) == 2)
     questions = dict(rig.sessions.open_questions())
     assert sorted(questions) == sorted(ids) and all(isinstance(each, PermissionAsk) for each in questions.values())
-    rig.sessions.answer(ids[0], questions[ids[0]].id, questions[ids[0]].options[0][0], "chose")
+    assert rig.sessions.choose(ids[0], questions[ids[0]].id, questions[ids[0]].options[0][0])
     assert [id for id, _question in rig.sessions.open_questions()] == [ids[1]]

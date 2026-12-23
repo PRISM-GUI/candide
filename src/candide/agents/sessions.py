@@ -104,6 +104,7 @@ class Sessions:
         self._approval_ids = itertools.count(1)
         self._cleanup: dict[int, threading.Thread] = {}
         self._observers: list[Callable[[int, object], None]] = []
+        self._followers: list[Callable[[int, object], None]] = []
         self._closed = False
         self._lock = threading.RLock()
 
@@ -118,11 +119,29 @@ class Sessions:
         or None; folder sessions use it for the agent's file reads, from the agent's thread."""
         with self._telling:
             if past is not None:
-                for running in self.running():
-                    for event in running.talk.events():
-                        past(running.id, event)
+                self._tell_past(past)
             self._on_event = on_event
             self._read_file = read_file
+
+    def follow(
+        self, on_event: Callable[[int, object], None], past: Callable[[int, object], None]
+    ) -> Callable[[], None]:
+        """As `connect`, for any number of listeners beside the window; the answer ends it."""
+        with self._telling:
+            self._tell_past(past)
+            self._followers.append(on_event)
+
+        def unfollow() -> None:
+            with self._telling:
+                if on_event in self._followers:
+                    self._followers.remove(on_event)
+
+        return unfollow
+
+    def _tell_past(self, past: Callable[[int, object], None]) -> None:
+        for running in self.running():
+            for event in running.talk.events():
+                past(running.id, event)
 
     def disconnect(self) -> None:
         """The window goes; the agents go on, and what they ask waits for the next one."""
@@ -233,25 +252,36 @@ class Sessions:
         """A line of Candide's own in the chat."""
         self._emit(id, Notice(text))
 
-    def answer(self, id: int, ask_id: int, option_id: str, text: str) -> None:
-        """The user's answer to a PermissionAsk; `text` says it in the chat."""
-        session = self.get(id).session
-        if session is not None:
-            session.answer(ask_id, option_id)
-        self._emit(id, Answered(permission_key(ask_id), text))
+    def choose(self, id: int, ask_id: int, option_id: str) -> bool:
+        """The user's answer to a PermissionAsk. The first one counts: False for a later one."""
+        with self._telling:
+            running = self.get(id)
+            open_ones = [each for each in running.talk.open_questions() if isinstance(each, PermissionAsk)]
+            asked = next((each for each in open_ones if each.id == ask_id), None)
+            if asked is None or running.session is None:
+                return False
+            name = next((name for option, name, _kind in asked.options if option == option_id), None)
+            if name is None:
+                raise ValueError(f"no such answer: {option_id!r}")
+            running.session.answer(ask_id, option_id)
+            answered = Answered(permission_key(ask_id), f"chose {name}")
+            self._tell(id, answered)
+        self._notify(id, answered)
+        return True
 
-    def decide(self, id: int, ask_id: int, allowed: bool) -> None:
-        """The user's answer to an ApprovalAsk; the first one counts."""
+    def decide(self, id: int, ask_id: int, allowed: bool) -> bool:
+        """The user's answer to an ApprovalAsk; the first one counts, False for a later one."""
         with self._lock:
             waiting = next((each for each in self._approvals.get(id, []) if each.id == ask_id), None)
             if waiting is None or waiting.decided or waiting.future.done():
-                return
+                return False
             waiting.decided = True
             # Told first: the command starts as soon as the future holds the answer.
         self._emit(id, Answered(approval_key(ask_id), "allowed" if allowed else "denied"))
         with self._lock:
             if not waiting.future.done():
                 waiting.future.set_result(bool(allowed))
+        return True
 
     def questions(self, id: int) -> list[str]:
         """What the session waits for the user to answer."""
@@ -679,8 +709,9 @@ class Sessions:
             running = self._running.get(session_id)
             if running is not None and not isinstance(event, WaitingChanged):
                 running.talk.add(event)
-            if self._on_event is not None:
-                _call(self._on_event, session_id, event)
+            for listener in (self._on_event, *self._followers):
+                if listener is not None:
+                    _call(listener, session_id, event)
 
     def _notify(self, session_id: int, event: object) -> None:
         with self._lock:

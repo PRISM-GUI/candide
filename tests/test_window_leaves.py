@@ -351,7 +351,7 @@ def test_a_message_waiting_when_the_window_leaves_is_sent_when_the_turn_ends(cor
     _shown(first, ask)
     agents, id = core.agents, ids[0]
     permission = next(iter(agents.get(id).session._pending))
-    agents.answer(id, permission, "allow", "chose Allow")
+    agents.choose(id, permission, "allow")
     _wait(lambda: not agents.waiting(id) and not agents.is_busy(id), 20)
     assert any("after that" in getattr(event, "text", "") for event in agents.get(id).talk.events())
 
