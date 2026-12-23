@@ -72,6 +72,7 @@ class Core:
         self.diagrams: "DiagramsPlugin | None" = None
         self.tests = None  # the pytest plugin, once loaded
         self.agents = None
+        self.change_review = None  # what an agent and the user review together, in a trusted repository
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False
         self._status = ""

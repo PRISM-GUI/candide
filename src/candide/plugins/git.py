@@ -310,7 +310,10 @@ def activate(core):
     git = Git(root)
     if not git.available():
         return None
-    from candide.plugins.github_tools import add_tools  # it runs git through this module
+    from candide.plugins.change_review import ChangeReview, add_commands  # they run git through this module
+    from candide.plugins.github_tools import add_tools
 
     add_tools(core)
+    core.change_review = ChangeReview()
+    add_commands(core.commands, core.change_review)
     return GitPlugin(core, git).stop

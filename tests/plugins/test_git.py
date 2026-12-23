@@ -344,7 +344,8 @@ def test_a_trusted_repository_registers_the_git_commands(clones):
     stop = activate(core)
     try:
         names = {info.name for info in core.commands.list()}
-        assert names == {
+        change = {f"change.{name}" for name in ("files", "diff", "text", "order", "comment", "answer", "resolve")}
+        assert names == change | {
             "git.status",
             "git.fetch",
             "git.pull",

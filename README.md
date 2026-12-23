@@ -141,6 +141,11 @@ that changed in a line stand out. Put the caret on a line, or select several, an
 change. Your comments and what you saw stay on this computer until "Submit…" sends the comments all at once, with a
 comment, an approval or a request for changes. Nothing is checked out: your own files do not move.
 
+"Ask an agent" in the review starts an agent that reads the change, orders its files and points at the lines that
+deserve your attention. Its remarks show on their lines, and on the right with a box to answer; "Ask the agent" begins
+a conversation on any line of the file. "Resolve" closes one. The conversations stay on this computer: only what you
+"Add to my review" goes to GitHub.
+
 **CI runs.** The panel's "CI" tab. A run opens with the log of its failed jobs, then its jobs and errors:
 click an error to go to its line. Those errors also show in the Problems panel, for files that have not changed
 since. "Rerun failed jobs" asks GitHub to run them again.

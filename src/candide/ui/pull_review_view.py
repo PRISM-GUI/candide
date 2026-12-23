@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from candide.core.changed_words import Word, changed_words
+from candide.plugins.change_review import Talk
 from candide.plugins.github_model import Draft, LineComment, visible
 from candide.plugins.pull_review import PullFile, PullHunk
 from candide.ui.file_icons import FOLDER, icon_for
@@ -18,8 +19,9 @@ from candide.ui.git_view import letter_tone
 _AROUND = 3  # unchanged lines shown on each side of a change
 _FEWEST = 4  # hiding less than that saves nothing
 _NOTE = 60
+_KINDS = {"look": "worth a look", "question": "a question", "problem": "a problem"}
 _LETTERS = {"new": "A", "deleted": "D"}
-Said = LineComment | Draft
+Said = LineComment | Draft | Talk
 SAID_LINK = "said:"  # then its place in the review
 
 
@@ -70,9 +72,11 @@ def folds_of(file: PullFile, said: Iterable[Said]) -> list[tuple[int, int, str]]
 
 def block_of(file: PullFile, one: Said) -> int | None:
     """Where a comment stands in the new text: its line, or where the line it is about was."""
-    if one.line is None:
+    if one.line is None or (isinstance(one, Talk) and one.older):
         return None
     last = (file.text or "").count("\n")
+    if isinstance(one, Talk):
+        return min(one.line - 1, last)
     return min(one.line - 1 if one.side == "RIGHT" else _left_anchor(file, one.line), last)
 
 
@@ -80,33 +84,55 @@ def notes_of(file: PullFile, said: Iterable[Said]) -> list[tuple[int, str, str]]
     """What was said, at the end of its line."""
     notes = []
     for one in said:
-        if (block := block_of(file, one)) is not None:
-            notes.append((block, f"● {who(one)}: {_short(one)}", "warning" if isinstance(one, Draft) else "info"))
+        if is_open(one) and (block := block_of(file, one)) is not None:
+            notes.append((block, f"● {who(one)}: {_short(one)}", _tone(one)))
     return notes
 
 
+def _tone(one: Said) -> str:
+    return "warning" if isinstance(one, Draft) or (isinstance(one, Talk) and one.kind == "problem") else "info"
+
+
+def is_open(one: Said) -> bool:
+    return not isinstance(one, Talk) or one.open
+
+
 def who(one: Said) -> str:
+    if isinstance(one, Talk):
+        return one.said[-1][0]
     return "you, not sent" if isinstance(one, Draft) else one.author
+
+
+def _body(one: Said) -> str:
+    return visible(one.said[-1][1] if isinstance(one, Talk) else one.body)
 
 
 def talk_text(said: Sequence[Said]) -> str:
     """What was said on a line, as Markdown."""
-    return "\n\n---\n\n".join(
-        f"**{who(one)}**" + ("" if isinstance(one, Draft) else f", {one.when}") + f"\n\n{visible(one.body)}"
-        for one in said
-    )
+    return "\n\n---\n\n".join(_words_of(one) for one in said)
+
+
+def _words_of(one: Said) -> str:
+    if isinstance(one, Talk):
+        about = [_KINDS.get(one.kind, ""), "" if one.open else "resolved"]
+        first = ", ".join(part for part in about if part)
+        turns = [f"**{name}**\n\n{visible(text)}" for name, text in one.said]
+        return "\n\n".join([f"*{first}*", *turns] if first else turns)
+    return f"**{who(one)}**" + ("" if isinstance(one, Draft) else f", {one.when}") + f"\n\n{visible(one.body)}"
 
 
 def overview_text(said: Sequence[Said]) -> str:
     """Everything said in the review, each with a link to its line, as Markdown."""
     return "In this review:\n\n" + "\n".join(
         f"- [{pathlib.PurePosixPath(one.path).name}:{one.line}]({SAID_LINK}{index}) {who(one)}: {_as_written(_short(one))}"
+        + (" (on an older version)" if isinstance(one, Talk) and one.older else "")
         for index, one in enumerate(said)
+        if is_open(one)
     )
 
 
 def _short(one: Said) -> str:
-    words = " ".join(visible(one.body).split())
+    words = " ".join(_body(one).split())
     return words if len(words) <= _NOTE else words[: _NOTE - 1].rstrip() + "…"
 
 
@@ -155,12 +181,20 @@ class ReviewFiles:
         self._ids: dict[str, int] = {}
         self._keys: list[str] = []  # a folder's ends with "/"
 
-    def show(self, files: Sequence[PullFile], talks: dict[str, int], seen: set[str]) -> None:
+    def show(self, files: Sequence[PullFile], talks: dict[str, int], seen: set[str], order: Sequence[str] = ()) -> None:
+        """`order`: the files to read first; their folders come first with them."""
         self._files = {file.path: file for file in files}
         self._talks, self._seen = talks, seen
         self._folders = {}
-        for path in sorted(self._files, key=lambda path: (path.rpartition("/")[0], path)):
+        rank = {path: index for index, path in enumerate(order)}
+        last = len(rank)
+        first_of: dict[str, int] = {}
+        for path in self._files:
+            folder = path.rpartition("/")[0]
+            first_of[folder] = min(first_of.get(folder, last), rank.get(path, last))
+        for path in sorted(self._files, key=lambda path: (rank.get(path, last), path)):
             self._folders.setdefault(path.rpartition("/")[0], []).append(path)
+        self._folders = dict(sorted(self._folders.items(), key=lambda each: (first_of[each[0]], each[0])))
 
     def folders(self) -> list[int]:
         return [self._id(f"{folder}/") for folder in self._folders if folder]

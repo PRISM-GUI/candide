@@ -128,6 +128,7 @@ class GitHubSide:
 
     def stop(self) -> None:
         self._stopped = True
+        self.pulls.stop()
         self._worker.shutdown(wait=False, cancel_futures=True)
 
     def build_panel(self, vb) -> None:

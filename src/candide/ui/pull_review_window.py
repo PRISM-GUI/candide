@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_settings
+from candide.plugins.change_review import USER, ChangeReview, Talk
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import Draft, LineComment
 from candide.plugins.pull_review import Pull, PullFile, commentable, read_pull
@@ -25,11 +26,13 @@ from candide.ui.pull_review_view import (
     digest_of,
     draft_on_hunk,
     folds_of,
+    is_open,
     notes_of,
     overview_text,
     place_text,
     talk_text,
 )
+from candide.ui.review_agent import ReviewAgent
 from candide.ui.review_view import change_block
 
 _PREFIX = "pull:"
@@ -65,6 +68,8 @@ class _Kept:
     head: str = ""  # the version the drafts are about
     drafts: list[Draft] = field(default_factory=list)
     seen: dict[str, str] = field(default_factory=dict)  # path -> digest of the changes seen
+    talks: tuple[Talk, ...] = ()
+    order: tuple[str, ...] = ()  # the agent's, to read the files in
 
 
 class PullReviewSide:
@@ -72,6 +77,9 @@ class PullReviewSide:
         """`submit(call, *args, then=)` runs gh and git work, then `then(future)` here."""
         self.w = window
         self._github, self._submit, self._highlight, self._open_web = github, submit, highlight, open_web
+        self._review: ChangeReview = window.core.change_review
+        self._review.on_change = lambda: window._post(self._talks_changed)
+        self._agent = ReviewAgent(window, self._review, self._show_agent)
         self._read_one: _Read | None = None
         self._path = ""  # the file shown
         self._carets: dict[str, tuple[int, int]] = {}  # of the files shown before
@@ -95,6 +103,9 @@ class PullReviewSide:
             (window.pv_below, lambda: self.step(True)),
             (window.pv_save, self._save_draft),
             (window.pv_delete, self._delete_draft),
+            (window.pv_agent, self._agent.open),
+            (window.pv_ask, self._ask),
+            (window.pv_resolve, self._resolve),
             (window.pv_send_now, self._send),
             (window.pv_send_cancel, lambda: setattr(window.pv_send_popup, "open", False)),
         ):
@@ -108,7 +119,9 @@ class PullReviewSide:
             lambda: (
                 vb.hstack(
                     lambda: (
-                        vb.widget(w.pv_title), vb.spacer(), vb.widget(w.pv_seen), vb.widget(w.pv_next), vb.widget(w.pv_send),
+                        vb.widget(w.pv_title), vb.spacer(), vb.widget(w.pv_seen),
+                        vb.visible_if(w.pv_agent_show, lambda: vb.widget(w.pv_agent)),
+                        vb.widget(w.pv_next), vb.widget(w.pv_send),
                     )
                 ),
                 vb.visible_if(w.pv_note_show, lambda: vb.widget(w.pv_note)),
@@ -130,12 +143,16 @@ class PullReviewSide:
         vb.widget(w.pv_place)
         vb.text_view(w.pv_talk)
         vb.visible_if(
-            w.pv_may_write,
+            w.pv_may_type,
             lambda: (
                 vb.widget(w.pv_text),
                 vb.hstack(
                     lambda: (
-                        vb.visible_if(w.pv_may_delete, lambda: vb.widget(w.pv_delete)), vb.spacer(), vb.widget(w.pv_save),
+                        vb.visible_if(w.pv_may_delete, lambda: vb.widget(w.pv_delete)),
+                        vb.visible_if(w.pv_may_resolve, lambda: vb.widget(w.pv_resolve)),
+                        vb.spacer(),
+                        vb.visible_if(w.pv_may_ask, lambda: vb.widget(w.pv_ask)),
+                        vb.visible_if(w.pv_may_write, lambda: vb.widget(w.pv_save)),
                     )
                 ),
             ),
@@ -173,6 +190,10 @@ class PullReviewSide:
         self._asked += 1
         self._submit(self._read, number, then=functools.partial(self._started, self._asked))
 
+    def stop(self) -> None:
+        self._agent.stop()
+        self._review.on_change = lambda: None
+
     def end(self) -> None:
         """The drafts stay for the next time."""
         self._forget()
@@ -189,6 +210,8 @@ class PullReviewSide:
         self._asked += 1
         self._read_one, self._submitting, self._path, self._place = None, None, "", None
         self._carets, self._unsaved = {}, {}
+        self._review.close()
+        self._agent.about("", "")
         self.w.pv_text.value = ""
         self.w.pv_send_popup.open = False
         self.w._menu_bar.refresh()
@@ -224,7 +247,13 @@ class PullReviewSide:
             self.end()
         self._submitting = None
         self.w.pv_send_popup.open = False
+        if again:
+            read.kept.talks, read.kept.order = self._review.talks(), self._review.order()
         self._read_one = read
+        self._review.open(f"#{pull.number} {read.title}".strip(), pull.files, read.kept.talks, read.kept.order)
+        if not again:
+            self._agent.about("{}#{}".format(*_place(pull)), f"pull request #{pull.number}")
+        self._show_agent()
         self.w.pv_title.value = f"#{pull.number} {read.title}".strip()
         self.w.status.value = ""
         self.w.pv_note.value, self.w.pv_note_show.value = read.note, bool(read.note)
@@ -249,10 +278,10 @@ class PullReviewSide:
         return {file.path: file for file in self.pull.files}
 
     def _show_files(self) -> None:
-        said = [*self._read_one.comments, *self.drafts]
-        talks = {file.path: sum(one.path == file.path for one in said) for file in self.pull.files}
+        talks = {file.path: sum(one.path == file.path and is_open(one) for one in self._all_said()) for file in self.pull.files}
         seen = {path for path in self._files() if self._is_seen(path)}
-        self.w.pv_files_source.show(self.pull.files, talks, seen)
+        self._review.set_seen(seen)
+        self.w.pv_files_source.show(self.pull.files, talks, seen, self._review.order())
         self.w.pv_files.refresh()
         self.w.pv_seen.value = f"{len(seen)} of {len(self.pull.files)} seen"
         self.w.pv_send.text = f"Submit ({len(self.drafts)})…" if self.drafts else "Submit…"
@@ -333,8 +362,11 @@ class PullReviewSide:
 
     # What is said on a line
 
+    def _all_said(self) -> list[Said]:
+        return [*self._read_one.comments, *self._review.talks(), *self.drafts]
+
     def _said(self) -> list[Said]:
-        return [one for one in [*self._read_one.comments, *self.drafts] if one.path == self._path]
+        return [one for one in self._all_said() if one.path == self._path]
 
     def _show_said(self) -> None:
         self.w.pv_diff.set_line_notes(notes_of(self._files()[self._path], self._said()))
@@ -349,15 +381,23 @@ class PullReviewSide:
         first, last = self._lines()
         here = [one for one in self._said() if (block := block_of(file, one)) is not None and first <= block <= last]
         mine = next((one for one in reversed(here) if isinstance(one, Draft)), None)
-        place = mine or self._place_of(file, first, last)
+        self._talk_here = next((one for one in reversed(here) if isinstance(one, Talk)), None)
+        sendable = mine or self._place_of(file, first, last)
+        lines = Draft(file.path, "RIGHT", last + 1, "", first + 1 if first != last else None)
+        may_ask = self._agent.available and file.text is not None
+        place = sendable or (lines if may_ask else None)
         self._keep_typed()
         w = self.w
-        w.pv_place.value = place_text(place or Draft(file.path, "RIGHT", last + 1, "", first + 1 if first != last else None))
-        w.pv_may_write.value = place is not None
+        w.pv_place.value = place_text(place or lines)
+        w.pv_may_type.value = place is not None
+        w.pv_may_write.value = sendable is not None
+        w.pv_may_ask.value = may_ask
+        w.pv_ask.text = "Answer" if self._talk_here else "Ask the agent"
+        w.pv_may_resolve.value = self._talk_here is not None and self._talk_here.open
         w.pv_may_delete.value = mine is not None
         w.pv_save.text = "Change" if mine else "Add to my review"
         text = talk_text([one for one in here if one is not mine])
-        text = text or self._overview(place is not None)
+        text = text or self._overview(sendable is not None)
         if text != self._talk:
             self._talk = text
             w.pv_talk.set_text(text, markdown=True)
@@ -368,12 +408,14 @@ class PullReviewSide:
     def _overview(self, may_write: bool) -> str:
         """For a line nothing was said on."""
         hint = "Nothing was said here yet." if may_write else _FAR
-        said = [*self._read_one.comments, *self.drafts]
-        return f"{hint}\n\n{overview_text(said)}" if said else hint
+        if self._agent.state() == "working":
+            hint = "The agent is reading the change: what it points at shows here."
+        said = self._all_said()
+        return f"{hint}\n\n{overview_text(said)}" if any(map(is_open, said)) else hint
 
     def _follow(self, target: str) -> None:
         """A link of the conversation: a comment of the overview, or what its author linked to."""
-        said = [*self._read_one.comments, *self.drafts] if self.active else []
+        said = self._all_said() if self.active else []
         at = target.removeprefix(SAID_LINK)
         if at == target:
             self._open_web(target)
@@ -386,6 +428,48 @@ class PullReviewSide:
             self.w.pv_diff.jump_to(block, 0)
 
     _talk = ""  # what pv_talk shows
+    _talk_here: Talk | None = None  # the conversation at the caret
+
+    # With the agent
+
+    def _show_agent(self) -> None:
+        w, state = self.w, self._agent.state()
+        w.pv_agent_show.value = self._agent.available
+        w.pv_agent.text = {"": "Ask an agent", "working": "Agent working…", "ready": "Agent"}[state]
+        self._show_place()
+
+    def _talks_changed(self) -> None:
+        if not self.active:
+            return
+        kept = self._read_one.kept
+        kept.talks, kept.order = self._review.talks(), self._review.order()
+        _keep(self.pull, kept)
+        self._show_files()
+        if self._path:
+            self.w.pv_diff.set_line_notes(notes_of(self._files()[self._path], self._said()))
+            self._show_place()
+
+    def _ask(self) -> None:
+        """The typed text goes to the agent: in the conversation here, or in a new one."""
+        text = self.w.pv_text.value.strip()
+        if not text:
+            self.w.status.value = "Write your question first"
+            return
+        if self._place is None or not self._agent.available:
+            return
+        first, last = self._lines()
+        talk = self._talk_here
+        if talk is None:
+            talk = self._review.begin(self._path, last + 1, first + 1, text, who=USER, kind="question")
+        else:
+            self._review.say(talk.id, USER, text)
+            talk = next(each for each in self._review.talks() if each.id == talk.id)
+        self.w.pv_text.value = self._place.body
+        self._agent.tell(talk)
+
+    def _resolve(self) -> None:
+        if self._talk_here is not None:
+            self._review.resolve(self._talk_here.id)
 
     def _keep_typed(self) -> None:
         """What was typed at a place and not added comes back with the caret."""
@@ -411,7 +495,7 @@ class PullReviewSide:
         body = self.w.pv_text.value.strip()
         if not body:
             self.w.status.value = "Write a comment first"
-        elif self._place is not None:
+        elif self._place is not None and self.w.pv_may_write.value:
             self._change_drafts(self._place, dataclasses.replace(self._place, body=body))
 
     def _delete_draft(self) -> None:
@@ -488,7 +572,7 @@ def _place(pull: Pull) -> tuple[str, int]:
     return pull.repository, pull.number
 
 
-# On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest}}}
+# On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest}, "talks": [...], "order": [...]}}
 
 
 def _stored() -> dict:
@@ -500,9 +584,15 @@ def _kept(repository: str, number: int) -> _Kept:
     entry = _stored().get(f"{repository}#{number}")
     try:
         seen = {str(path): str(digest) for path, digest in entry.get("seen", {}).items()}
-        return _Kept(str(entry["head"]), [Draft(**draft) for draft in entry["drafts"]], seen)
-    except (AttributeError, KeyError, TypeError):  # none, or not ours
+        talks = tuple(_talk(talk) for talk in entry.get("talks", ()))
+        order = tuple(map(str, entry.get("order", ())))
+        return _Kept(str(entry["head"]), [Draft(**draft) for draft in entry["drafts"]], seen, talks, order)
+    except (AttributeError, KeyError, TypeError, ValueError):  # none, or not ours
         return _Kept()
+
+
+def _talk(entry: dict) -> Talk:
+    return Talk(**{**entry, "said": tuple((str(who), str(text)) for who, text in entry["said"])})
 
 
 def _keep(pull: Pull, kept: _Kept) -> None:
@@ -510,8 +600,11 @@ def _keep(pull: Pull, kept: _Kept) -> None:
     # per pull request if that shows.
     name = "{}#{}".format(*_place(pull))
     entries = {key: entry for key, entry in _stored().items() if key != name}
-    if kept.drafts or kept.seen:
+    if kept.drafts or kept.seen or kept.talks:
         drafts = [dataclasses.asdict(draft) for draft in kept.drafts]
-        entries[name] = {"head": pull.head, "drafts": drafts, "seen": kept.seen}
+        entries[name] = {
+            "head": pull.head, "drafts": drafts, "seen": kept.seen,
+            "talks": [dataclasses.asdict(talk) for talk in kept.talks], "order": kept.order,
+        }
     user_settings().mkdir(parents=True, exist_ok=True)
     write_atomic(user_settings() / _DRAFTS, json.dumps(entries, indent=1))

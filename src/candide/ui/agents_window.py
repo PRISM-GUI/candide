@@ -638,12 +638,14 @@ class AgentsSide:
     def _plus(self) -> None:
         self._open_new_popup(None)
 
-    def start_for(self, task: Task) -> None:
-        """Asks which agent takes `task`, then starts it in a worktree with the task's prompt."""
+    def start_for(self, task: Task, place: str = "worktree") -> None:
+        """Asks which agent takes `task`, then starts it there with the task's prompt."""
         self._open_new_popup(task)
         self.w.ag_new_auto.value = False  # strangers write issues and logs: the user looks at each command
-        if "worktree" in self.w.ag_place.options:
-            self.w.ag_place.value = "worktree"
+        if place == "folder":  # the task is about what this window shows, which a worktree has not
+            self.w.ag_place.options = [place]
+        if place in self.w.ag_place.options:
+            self.w.ag_place.value = place
 
     def _open_new_popup(self, task: Task | None) -> None:
         w = self.w
