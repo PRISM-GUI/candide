@@ -1,11 +1,13 @@
 """A window closes and its core lives on for the next one (docs/superpowers/plans/2026-12-23-project-outlives-window.md)."""
 
+import gc
 import pathlib
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import weakref
 
 import prism
 import pytest
@@ -352,3 +354,20 @@ def test_a_message_waiting_when_the_window_leaves_is_sent_when_the_turn_ends(cor
     agents.answer(id, permission, "allow", "chose Allow")
     _wait(lambda: not agents.waiting(id) and not agents.is_busy(id), 20)
     assert any("after that" in getattr(event, "text", "") for event in agents.get(id).talk.events())
+
+
+def test_a_window_that_left_is_freed(core):
+    """Each holds its documents, its chats and its drawings: megabytes a window."""
+    windows = []
+    for _ in range(3):
+        window = build_window(core)
+
+        def act(app, window=window):
+            _on_logic_thread(window, app, lambda: window._open("a.txt"))
+            _agent(app, window)
+
+        _shown(window, act)
+        windows.append(weakref.ref(window))
+        del window, act
+    gc.collect()
+    assert [window() is not None for window in windows[:2]] == [False, False]
