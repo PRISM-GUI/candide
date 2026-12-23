@@ -175,6 +175,19 @@ def place_text(draft: Draft) -> str:
     return f"{pathlib.PurePosixPath(draft.path).name}, {'removed ' if draft.side == 'LEFT' else ''}{lines}"
 
 
+def moved_line(old: str, new: str, line: int) -> int:
+    """Where a line, from 0, stands in a newer text: as if one block of it had changed."""
+    before, after = old.split("\n"), new.split("\n")
+    least = min(len(before), len(after))
+    head = next((at for at in range(least) if before[at] != after[at]), least)
+    tail = next((at for at in range(least - head) if before[-1 - at] != after[-1 - at]), least - head)
+    if line < head:
+        return line
+    if line >= len(before) - tail:
+        return line + len(after) - len(before)
+    return max(0, min(line, len(after) - tail - 1))
+
+
 def digest_of(file: PullFile) -> str:
     """The same for the same changes: a file seen stays seen until they are others."""
     return hashlib.sha256(repr((file.kind, file.text, file.hunks)).encode("utf-8", "surrogatepass")).hexdigest()[:16]

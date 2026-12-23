@@ -6,6 +6,7 @@ from candide.ui.git_view import (
     DISCARD,
     NEW_PR,
     REMOVE,
+    REVIEW,
     Row,
     branch_summary,
     change_rows,
@@ -144,8 +145,8 @@ def test_the_menu_of_a_commit():
 
 
 def test_the_headings_offer_their_actions_in_the_menu():
-    assert menu_items(Row("Changes (2)", None)) == ["Stage all"]
-    assert menu_items(Row("Staged (1)", None)) == ["Unstage all"]
+    assert menu_items(Row("Changes (2)", None)) == ["Review changes", "Stage all"]
+    assert menu_items(Row("Staged (1)", None)) == ["Review changes", "Unstage all"]
     assert menu_items(Row("Incoming (1)", None)) == []
     assert menu_items(Row("Conflicts (1)", None)) == []
     assert menu_items(Row("No changes", None)) == []
@@ -169,8 +170,8 @@ def test_the_actions_of_a_pull_request_row():
 
 
 def test_the_heading_rows_offer_their_actions():
-    assert row_actions(Row("Changes (2)", None)) == [("Stage all", ADD)]
-    assert row_actions(Row("Staged (1)", None)) == [("Unstage all", REMOVE)]
+    assert row_actions(Row("Changes (2)", None)) == [("Review changes", REVIEW), ("Stage all", ADD)]
+    assert row_actions(Row("Staged (1)", None)) == [("Review changes", REVIEW), ("Unstage all", REMOVE)]
     assert row_actions(Row("Pull Requests (1)", None)) == [
         ("New pull request…", NEW_PR)
     ]

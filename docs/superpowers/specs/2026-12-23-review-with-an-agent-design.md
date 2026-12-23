@@ -78,4 +78,6 @@ there; the others are "on an older version", listed and readable.
 1. PRISM: a text view that hides ranges of lines; changed words marked in a line. Done 2026-12-23.
 2. The review tab for a pull request, without an agent; it replaces the tab per file. Done 2026-12-23.
 3. Conversations and the agent. Built 2026-12-23; left: the layout of narrow windows.
-4. Local branches and uncommitted changes.
+4. Local branches and uncommitted changes. Done 2026-12-23: Review > Review Uncommitted Changes (Ctrl+Alt+G) and Review Branch, also in the
+   Changes panel. The review follows the files as they are saved and the user stays at their line; no GitHub needed. The agent may edit
+   there when asked to in a conversation.

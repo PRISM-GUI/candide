@@ -54,13 +54,14 @@ class MenuBar:
         """The needs met now (see menus.py)."""
         w = self.w
         panels = {f"panel.{name}" for name in self._titles.values()}
-        pull = w._github is not None and w._github.pulls.active
+        pull = w._pulls is not None and w._pulls.active
         now = {
             "builds": w._meson.system is not None,
             "no_build": w._meson.system is None,
             "presets": w._meson.system == "cmake" and self._has_presets,
             "cpp": self._has_cpp,
             "review": w.rv_active.value,
+            "git": w._pulls is not None,
             "pull": pull,
             "diff": pull or w.rv_active.value,
             "file": w.current_path is not None,

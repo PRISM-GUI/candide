@@ -18,6 +18,7 @@ PUSH = "\U0000EB41"
 MORE = "\U0000EA7C"
 NEW_PR = "\U0000EBBC"
 CHECK_OUT = "\U0000EA64"
+REVIEW = "\U0000EA70"
 
 
 @dataclass(frozen=True)
@@ -107,9 +108,9 @@ def row_actions(row: Row) -> list[tuple[str, str]]:
     dispatch serves both."""
     if row.target is None:
         if row.label.startswith("Changes"):
-            return [("Stage all", ADD)]
+            return [("Review changes", REVIEW), ("Stage all", ADD)]
         if row.label.startswith("Staged"):
-            return [("Unstage all", REMOVE)]
+            return [("Review changes", REVIEW), ("Unstage all", REMOVE)]
         if row.label.startswith("Pull Requests"):
             return [("New pull request…", NEW_PR)]
         return []

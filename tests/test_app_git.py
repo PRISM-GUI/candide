@@ -637,7 +637,7 @@ def test_the_menu_of_the_changes_heading_offers_stage_all(trusted):
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
             window.git_rows.selected = _labels(window).index("Changes (2)")
-            assert window._git._menu_items() == ["Stage all"]
+            assert window._git._menu_items() == ["Review changes", "Stage all"]
     finally:
         window.close()
 

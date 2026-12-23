@@ -99,7 +99,7 @@ class _Tab:
 
 
 class GitHubSide:
-    def __init__(self, window, github: GitHub, *, give: Callable[[Task], None] | None, highlight: Callable[[str], str]):
+    def __init__(self, window, github: GitHub, pulls: PullReviewSide, *, give: Callable[[Task], None] | None):
         """`give` starts an agent on an issue or a failed CI run; None without agents."""
         self.w = window
         self._github = github
@@ -111,12 +111,12 @@ class GitHubSide:
         self._made: dict[str, _Tab] = {}  # a closed tab's fields, for when it is opened again
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-github")
         self._stopped = False
-        self.ci = CiSide(window, github, self._submit, _open_web, give)
+        self.ci = CiSide(window, github, self._submit, open_web, give)
         self.releases = ReleaseSide(
-            window, github, self._submit, _open_web,
+            window, github, self._submit, open_web,
             lambda tag: [run for run in self._entries[RUNS] if run.branch == tag],
         )
-        self.pulls = PullReviewSide(window, github, self._submit, highlight, _open_web)
+        self.pulls = pulls
         window.core.panels.add("github", "GitHub", self.build_panel, area="right", icon=panel_icons.GITHUB)
         window.gh_kind.observe(lambda _kind: self._show())
         window.gh_mine.observe(lambda _on: self._show())
@@ -128,7 +128,6 @@ class GitHubSide:
 
     def stop(self) -> None:
         self._stopped = True
-        self.pulls.stop()
         self._worker.shutdown(wait=False, cancel_futures=True)
 
     def build_panel(self, vb) -> None:
@@ -256,7 +255,7 @@ class GitHubSide:
         for key in [key for key in self._tabs if key not in names]:
             del self._tabs[key]
         names = self.ci.tabs_closed({name for name in names if not is_github_key(name)})
-        return self.pulls.tabs_closed(self.releases.tabs_closed(names))
+        return self.releases.tabs_closed(names)
 
     def _tab(self, key: str) -> _Tab:
         if key not in self._tabs:
@@ -278,9 +277,9 @@ class GitHubSide:
         )
         number = int(key.rpartition(":")[2])
         tab.review.observe(lambda _clicks: self.pulls.start(number))
-        tab.document.set_link_click(_open_web)
+        tab.document.set_link_click(open_web)
         tab.send.observe(lambda _clicks: self._send_comment(key))
-        tab.browser.observe(lambda _clicks: _open_web(tab.thread.url if tab.thread else ""))
+        tab.browser.observe(lambda _clicks: open_web(tab.thread.url if tab.thread else ""))
         tab.refresh.observe(lambda _clicks: self._read_thread(key))
         tab.act.observe(lambda _clicks: self._act(tab))
         return tab
@@ -366,7 +365,7 @@ class GitHubSide:
 
 
 
-def _open_web(target: str) -> None:
+def open_web(target: str) -> None:
     """Anyone writes in an issue: only a web address opens, never a file or a program's own link."""
     if target.startswith(("https://", "http://")):
         webbrowser.open(target)

@@ -13,7 +13,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A narrow window should put the conversation under the diff.
 - Two windows that save drafts at the same instant can lose one's.
 - The files of every review opened stay in memory until the project closes.
-- A pull request of hundreds of files is read with three git runs a file.
+- A picture or another file that is not text shows no change when it changes again; up to 2000 new files of 5 MB each are
+  read whole into memory.
+- What is kept of a branch's review stays in the user's settings after the branch is gone.
 
 ## Projects in the background
 

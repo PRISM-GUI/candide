@@ -219,16 +219,18 @@ class Git:
         return result.returncode, result.stdout, result.stderr
 
     def _run_bytes(
-        self, argv: list[str], timeout: float = _SECONDS
+        self, argv: list[str], timeout: float = _SECONDS, given: bytes | None = None
     ) -> tuple[int, bytes, bytes]:
-        """The same, with output as git wrote it: file contents and `-z` names stay exact."""
+        """The same, with output as git wrote it: file contents and `-z` names stay exact.
+        `given` is what git reads."""
+        reads = {} if given is None else {"input": given}
         try:
-            result = self._subprocess(argv, timeout)
+            result = self._subprocess(argv, timeout, **reads)
         except subprocess.TimeoutExpired:
             return -1, b"", b"timed out"
         return result.returncode, result.stdout, result.stderr
 
-    def _subprocess(self, argv: list[str], timeout: float, **decoding):
+    def _subprocess(self, argv: list[str], timeout: float, **more):
         return subprocess.run(
             [argv[0], *_SAFE, *argv[1:]],
             check=False,
@@ -236,7 +238,7 @@ class Git:
             env=_environment(),
             capture_output=True,
             timeout=timeout,
-            **decoding,
+            **more,
         )
 
 

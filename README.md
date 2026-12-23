@@ -138,7 +138,8 @@ one to read it with its comments, write a comment, or check a pull request out.
 file in the middle, what was said on the right. Lines that did not change are folded, a click shows them; the words
 that changed in a line stand out. Put the caret on a line, or select several, and write your comment on the right.
 "Next file" (Ctrl+Alt+N) marks the file as seen and opens the next one you have not seen; Alt+F5 goes to the next
-change, Alt+F8 to the next conversation. Your comments and what you saw stay on this computer until "Submit…" sends the comments all at once, with a
+change, Alt+F8 to the next conversation. "Review > Review Uncommitted Changes" (Ctrl+Alt+G) and "Review Branch" show your own
+changes the same way, and follow the files as you or an agent save them. Your comments and what you saw stay on this computer until "Submit…" sends the comments all at once, with a
 comment, an approval or a request for changes. Nothing is checked out: your own files do not move.
 
 "Ask an agent" in the review starts an agent that reads the change, orders its files and points at the lines that

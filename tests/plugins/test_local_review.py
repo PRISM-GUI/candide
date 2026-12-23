@@ -1,0 +1,178 @@
+"""What is not committed, and what a branch changes, read for the review tab."""
+
+import os
+
+import pytest
+
+from candide.plugins.changed_files import PullHunk
+from candide.plugins.git import Git
+from candide.plugins.local_review import BRANCH, CHANGES, read_local
+from test_github import _git, _git_out
+
+NUMBERS = [f"{n}\n" for n in range(1, 21)]
+
+
+@pytest.fixture
+def root(tmp_path):
+    root = tmp_path / "proj"
+    (root / "sub").mkdir(parents=True)
+    _git(root, "init", "-b", "main")
+    for name, value in (("user.name", "me"), ("user.email", "me@example.org"), ("commit.gpgsign", "false")):
+        _git(root, "config", name, value)
+    (root / "f.txt").write_text("".join(NUMBERS))
+    (root / "old.txt").write_text("a\nb\n")
+    (root / "sub" / "g.txt").write_text("g\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "first")
+    return root
+
+
+def _files(root, what=CHANGES):
+    return {file.path: file for file in read_local(root, what).files}
+
+
+def test_what_is_not_committed_staged_or_not_and_new_files(root):
+    (root / "f.txt").write_text("".join(NUMBERS).replace("3\n", "three\n", 1))
+    _git(root, "add", "f.txt")
+    (root / "f.txt").write_text((root / "f.txt").read_text().replace("15\n", ""))
+    (root / "old.txt").unlink()
+    (root / "new é.txt").write_text("hello\r\nthere")
+    (root / "logo.png").write_bytes(b"\x89PNG\0\1")
+    (root / "empty").touch()
+    (root / ".gitignore").write_text("ignored\n")
+    (root / "ignored").write_text("x")
+    before = _git_out(root, "status", "--porcelain")
+    files = _files(root)
+    assert {path: file.kind for path, file in files.items()} == {
+        ".gitignore": "new", "empty": "new", "f.txt": "modified", "logo.png": "new", "new é.txt": "new", "old.txt": "deleted",
+    }
+    assert files["f.txt"].hunks == (PullHunk(3, 1, 3, 1, ("3",)), PullHunk(15, 1, 14, 0, ("15",)))
+    assert "15\n" not in files["f.txt"].text and files["old.txt"].hunks[0].removed == ("a", "b")
+    assert files["new é.txt"].text == "hello\nthere" and files["new é.txt"].hunks == (PullHunk(0, 0, 1, 2, ()),)
+    assert files["logo.png"].text is None and files["empty"].hunks == ()
+    assert _git_out(root, "status", "--porcelain") == before
+
+
+def test_the_version_tells_whether_anything_changed(root):
+    (root / "f.txt").write_text("x\n")
+    first = read_local(root, CHANGES)
+    assert read_local(root, CHANGES).head == first.head
+    (root / "f.txt").write_text("y\n")
+    newer = read_local(root, CHANGES)
+    assert newer.head != first.head and newer.key == first.key and newer.title == "Uncommitted changes"
+
+
+def test_a_link_is_read_as_what_it_points_to_never_the_file_there(root, tmp_path):
+    (tmp_path / "secret").write_text("password\n")
+    os.symlink(tmp_path / "secret", root / "new-link")
+    (root / "f.txt").unlink()
+    os.symlink(tmp_path / "secret", root / "f.txt")
+    files = _files(root)
+    assert "password" not in str(files) and files["new-link"].text == str(tmp_path / "secret")
+
+
+def test_a_project_in_a_folder_of_its_repository_sees_its_own_files(root):
+    (root / "f.txt").write_text("x\n")
+    (root / "sub" / "g.txt").write_text("x\n")
+    (root / "sub" / "h.txt").write_text("x\n")
+    assert list(_files(root / "sub")) == ["g.txt", "h.txt"]
+
+
+def test_before_the_first_commit_every_file_is_new(tmp_path):
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / "a").write_text("a\n")
+    _git(tmp_path, "add", "a")
+    assert _files(tmp_path)["a"].hunks == (PullHunk(0, 0, 1, 1, ()),)
+    with pytest.raises(RuntimeError, match="no commit"):
+        read_local(tmp_path, BRANCH)
+
+
+def test_a_branch_is_read_since_it_left_the_main_one(root):
+    _git(root, "checkout", "-b", "feature")
+    (root / "f.txt").write_text("".join(NUMBERS[1:]))
+    _git(root, "commit", "-am", "less")
+    (root / "old.txt").write_text("not committed\n")
+    _git(root, "stash")
+    _git(root, "checkout", "main")
+    (root / "sub" / "g.txt").write_text("moved on\n")
+    _git(root, "commit", "-am", "moved on")
+    _git(root, "checkout", "feature")
+    _git(root, "stash", "pop")
+    pull = read_local(root, BRANCH)
+    assert [file.path for file in pull.files] == ["f.txt"] and pull.title == "feature, since main"
+    assert pull.head == _git_out(root, "rev-parse", "HEAD") and pull.key.endswith("#branch feature")
+
+
+def test_on_the_main_branch_it_is_what_was_not_pushed(root, tmp_path):
+    with pytest.raises(RuntimeError, match="no other branch"):
+        read_local(root, BRANCH)
+    _git(tmp_path, "init", "--bare", "-b", "main", "remote.git")
+    _git(root, "remote", "add", "origin", str(tmp_path / "remote.git"))
+    _git(root, "push", "origin", "main")
+    assert read_local(root, BRANCH).files == ()
+    (root / "f.txt").write_text("x\n")
+    _git(root, "commit", "-am", "mine")
+    pull = read_local(root, BRANCH)
+    assert len(pull.files) == 1 and pull.title == "main, since origin/main"
+
+
+def test_many_files_take_few_runs_of_git(root, monkeypatch):
+    for n in range(150):
+        (root / f"n{n:03}.txt").write_text("a\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "many")
+    for n in range(150):
+        (root / f"n{n:03}.txt").write_text(f"{n}\n")
+    runs, run = [], Git._subprocess
+    monkeypatch.setattr(Git, "_subprocess", lambda git, argv, *a, **k: runs.append(argv) or run(git, argv, *a, **k))
+    files = _files(root)
+    assert files["n149.txt"].text == "149\n" and files["n149.txt"].hunks == (PullHunk(1, 1, 1, 1, ("a",)),)
+    assert len(files) == 150 and len(runs) < 12
+
+
+def test_a_line_like_a_diffs_header_is_text(root):
+    (root / "f.txt").write_text("diff --git a/x b/x\n@@ -1 +1 @@\n")
+    (root / "old.txt").write_text("a\n")
+    files = _files(root)
+    assert files["f.txt"].hunks == (PullHunk(1, 20, 1, 2, tuple(str(n) for n in range(1, 21))),)
+    assert files["old.txt"].hunks == (PullHunk(2, 1, 1, 0, ("b",)),)
+
+
+def test_a_file_that_becomes_a_link_shows_both(root):
+    (root / "f.txt").unlink()
+    os.symlink("old.txt", root / "f.txt")
+    (root / "old.txt").write_text("a\n")
+    files = _files(root)
+    assert files["f.txt"].text == "old.txt" and files["f.txt"].hunks[0].removed[0] == "1"
+    assert files["old.txt"].hunks == (PullHunk(2, 1, 1, 0, ("b",)),)
+
+
+def test_too_many_files_are_refused_with_the_likely_reason(root, monkeypatch):
+    monkeypatch.setattr("candide.plugins.local_review.MOST_FILES", 3)
+    for n in range(4):
+        (root / f"n{n}").touch()
+    with pytest.raises(RuntimeError, match="4 files .*gitignore"):
+        read_local(root, CHANGES)
+
+
+def test_a_file_that_changes_back_while_it_is_read_does_not_stop_the_review(root, monkeypatch):
+    kept = (root / "f.txt").read_text()
+    (root / "f.txt").write_text("x\n")
+    (root / "old.txt").write_text("a\n")
+    run = Git._subprocess
+
+    def meanwhile(git, argv, *a, **k):
+        if "-U0" in argv:
+            (root / "f.txt").write_text(kept)
+        return run(git, argv, *a, **k)
+
+    monkeypatch.setattr(Git, "_subprocess", meanwhile)
+    assert _files(root)["old.txt"].hunks == (PullHunk(2, 1, 1, 0, ("b",)),)
+
+
+def test_a_file_saved_as_it_was_is_no_change(root):
+    _git(root, "config", "core.autocrlf", "true")
+    (root / "old.txt").write_bytes(b"a\r\nb\r\n")
+    (root / "f.txt").write_text((root / "f.txt").read_text())
+    (root / "sub" / "g.txt").write_text("x\n")
+    assert [path for path, file in _files(root).items() if file.hunks] == ["sub/g.txt"]

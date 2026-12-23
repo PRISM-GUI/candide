@@ -392,6 +392,8 @@ class GitSide:
         self._heads.update(heads)
         for path in heads:
             self._show_bars(path)
+        if w._pulls is not None:
+            w._pulls.changed()
 
     def _act_named(self, name: str, *args, then=None) -> None:
         if self.git is None:
@@ -436,6 +438,9 @@ class GitSide:
             return
         if label == "Unstage all":
             self._act_named("unstage_all")
+            return
+        if label in ("Review changes", "Review branch"):
+            self.w._review_own(label.removeprefix("Review "))
             return
         if label == "New pull request…":
             self._new_pull_request()

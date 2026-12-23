@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "cpp" (C or C++ files), "review" (an agent's changes under review), "pull" (a pull request under review), "diff" (either) or
+A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "pull" (a pull request or the user's changes under review), "diff" (either) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -125,6 +125,8 @@ DEBUG_MENU = (
 # The text editor keeps Ctrl+arrows and Ctrl+Z, and F7/F8 are the debugger's; Alt+F5 steps through
 # changes as in VS Code.
 REVIEW_MENU = (
+    Item("Review Uncommitted Changes", "review.changes", "Ctrl+Alt+G", needs="git"),
+    Item("Review Branch", "review.branch", needs="git"),
     Item("Keep Change", "review.keep", "Ctrl+Alt+K", needs="review"),
     Item("Drop Change", "review.drop", "Ctrl+Alt+R", needs="review"),
     Item("Next Change", "review.next", "Alt+F5", needs="diff"),

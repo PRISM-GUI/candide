@@ -168,7 +168,7 @@ def test_only_web_links_open(monkeypatch):
     opened = []
     monkeypatch.setattr(github_window.webbrowser, "open", opened.append)
     for target in ("file:///etc/passwd", "vscode://x", "https://example.org"):
-        github_window._open_web(target)
+        github_window.open_web(target)
     assert opened == ["https://example.org"]
 
 

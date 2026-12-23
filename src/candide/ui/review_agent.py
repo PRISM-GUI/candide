@@ -32,6 +32,7 @@ class ReviewAgent:
         self.w, self._review, self._on_state = window, review, on_state
         self._sessions = window.core.agents
         self._key = self._name = ""
+        self._own = False
         self._turns: dict[int, _Turn] = {}  # by session, from its prompt to its end
         self._later: list[tuple[str, Talk]] = []  # asked while the agent of that review started
         # in the order things happen: `observe` tells a turn's end after the prompt that follows it
@@ -45,8 +46,9 @@ class ReviewAgent:
     def stop(self) -> None:
         self._unfollow()
 
-    def about(self, key: str, name: str) -> None:
-        self._key, self._name = key, name
+    def about(self, key: str, name: str, own: bool = False) -> None:
+        """`own`: the user's changes, which the agent may be asked to fix."""
+        self._key, self._name, self._own = key, name, own
 
     def _running(self, key: str):
         if self._sessions is None or not key:
@@ -73,7 +75,7 @@ class ReviewAgent:
         elif self._starting():
             self.w.status.value = "The agent is starting"
         else:
-            self.w._agents.start_for(review_task(self._key, self._name, self._review.talks()), place="folder")
+            self.w._agents.start_for(review_task(self._key, self._name, self._review.talks(), own=self._own), place="folder")
 
     def tell(self, talk: Talk) -> None:
         """What the user just said in `talk`; without an agent, one is asked for: it is told at its start."""

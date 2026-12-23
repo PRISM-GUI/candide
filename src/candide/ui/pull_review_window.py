@@ -1,10 +1,11 @@
-"""Reviewing a pull request in one tab: its files on the left, the changes of the one shown in the
+"""Reviewing a pull request, or the user's own changes, in one tab: its files on the left, the changes of the one shown in the
 middle, what was said on the caret's line on the right, and the review sent in one go. The window's
 pv_* fields; the drafts are kept in the user's settings until they are sent, never in the project,
 which could ship its own."""
 
 from __future__ import annotations
 
+import concurrent.futures
 import dataclasses
 import functools
 import json
@@ -16,6 +17,7 @@ from candide.core.trust import user_settings
 from candide.plugins.change_review import USER, ChangeReview, Talk
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import Draft, LineComment
+from candide.plugins.local_review import CHANGES, NoOtherBranch, read_local
 from candide.plugins.pull_review import Pull, PullFile, commentable, read_pull
 from candide.ui.pull_review_view import (
     Diff,
@@ -28,6 +30,7 @@ from candide.ui.pull_review_view import (
     draft_on_hunk,
     folds_of,
     is_open,
+    moved_line,
     notes_of,
     overview_text,
     place_text,
@@ -48,7 +51,8 @@ def is_pull_key(key: str) -> bool:
 
 
 def pull_title(key: str) -> str:
-    return f"± #{key.removeprefix(_PREFIX)}"
+    what = key.removeprefix(_PREFIX)
+    return f"± #{what}" if what.isdecimal() else f"± {what.capitalize()}"
 
 
 @dataclass
@@ -74,10 +78,12 @@ class _Kept:
 
 
 class PullReviewSide:
-    def __init__(self, window, github: GitHub, submit: Callable, highlight: Callable[[str], str], open_web: Callable[[str], None]):
-        """`submit(call, *args, then=)` runs gh and git work, then `then(future)` here."""
+    def __init__(self, window, github: GitHub, highlight: Callable[[str], str], open_web: Callable[[str], None]):
         self.w = window
-        self._github, self._submit, self._highlight, self._open_web = github, submit, highlight, open_web
+        self._github, self._highlight, self._open_web = github, highlight, open_web
+        # two: files on disk do not wait for GitHub
+        self._worker = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-review")
+        self._stopped = False
         self._review: ChangeReview = window.core.change_review
         self._review.on_change = lambda: window._post(self._talks_changed)
         self._agent = ReviewAgent(window, self._review, self._show_agent)
@@ -90,6 +96,8 @@ class PullReviewSide:
         self._target: int | None = None  # the conversation the prompt would answer
         self._revealed: list[int] = []  # rows selected from here, not told back yet
         self._asked = 0  # the last reading asked for; ending the review drops the answer
+        self._following = False  # the user's files are being read again
+        self._stale = False  # and they changed meanwhile
         self._sending = False
         self._submitting: tuple[Pull, list[Draft]] | None = None  # what the form is open for
         self._sizes = [20.0, 56.0, 24.0]
@@ -102,6 +110,7 @@ class PullReviewSide:
         for button, act in (
             (window.pv_send, self._open_send),
             (window.pv_next, self.next_file),
+            (window.pv_open, self.open_file),
             (window.pv_above, lambda: self.step(False)),
             (window.pv_below, lambda: self.step(True)),
             (window.pv_save, self._save_draft),
@@ -124,7 +133,7 @@ class PullReviewSide:
                     lambda: (
                         vb.widget(w.pv_title), vb.spacer(), vb.widget(w.pv_seen),
                         vb.visible_if(w.pv_agent_show, lambda: vb.widget(w.pv_agent)),
-                        vb.widget(w.pv_next), vb.widget(w.pv_send),
+                        vb.widget(w.pv_next), vb.visible_if(w.pv_send_show, lambda: vb.widget(w.pv_send)),
                     )
                 ),
                 vb.visible_if(w.pv_note_show, lambda: vb.widget(w.pv_note)),
@@ -138,7 +147,13 @@ class PullReviewSide:
 
     def _build_diff(self, vb) -> None:
         w = self.w
-        vb.hstack(lambda: (vb.widget(w.pv_file), vb.spacer(), vb.widget(w.pv_above), vb.widget(w.pv_below)))
+        vb.hstack(
+            lambda: (
+                vb.widget(w.pv_file), vb.spacer(),
+                vb.visible_if(w.pv_open_show, lambda: vb.widget(w.pv_open)),
+                vb.widget(w.pv_above), vb.widget(w.pv_below),
+            )
+        )
         vb.code_editor(w.pv_diff, read_only=True, minimap=False)
 
     def _build_talk(self, vb) -> None:
@@ -186,14 +201,43 @@ class PullReviewSide:
     def drafts(self) -> list[Draft]:
         return self._read_one.kept.drafts if self._read_one else []
 
-    def start(self, number: int) -> None:
-        """Reviews the pull request as it is now; with drafts left, as it was when they were written,
-        since that is what their lines are about."""
-        self.w.status.value = f"Reading #{number}…"
+    def start(self, what: int | str) -> None:
+        """Reviews the pull request of this number as it is now; with drafts left, as it was when they
+        were written, since that is what their lines are about. Or the user's own changes (CHANGES, BRANCH)."""
+        self.w.status.value = f"Reading #{what}…" if isinstance(what, int) else "Reading the changes…"
+        self._start(what, quiet=False)
+
+    def changed(self) -> None:
+        """The user's files or commits may be others now: a review of them follows."""
+        if not self.active or not self.pull.local:
+            return
+        if self._following:
+            self._stale = True
+        else:
+            self._following = True
+            self._start(self.pull.local, quiet=True)
+
+    def _start(self, what: int | str, quiet: bool) -> None:
         self._asked += 1
-        self._submit(self._read, number, then=functools.partial(self._started, self._asked))
+        self._submit(self._read, what, then=functools.partial(self._read_done, self._asked, quiet))
+
+    def _submit(self, call, *args, then) -> None:
+        if self._stopped:
+            return
+        future = self._worker.submit(call, *args)
+        future.add_done_callback(lambda done: None if done.cancelled() else self.w._post(lambda: then(done)))
+
+    def _read_done(self, asked: int, quiet: bool, future) -> None:
+        stale = quiet and self._stale
+        if quiet:
+            self._following = self._stale = False
+        self._started(asked, quiet, future)
+        if stale:
+            self.changed()
 
     def stop(self) -> None:
+        self._stopped = True
+        self._worker.shutdown(wait=False, cancel_futures=True)
         if self.active:
             self._keep_typed()
             self._store()
@@ -214,6 +258,7 @@ class PullReviewSide:
 
     def _forget(self) -> None:
         self._asked += 1
+        self._following = self._stale = False
         if self._read_one is not None:
             self._keep_typed()
             self._store()
@@ -228,11 +273,15 @@ class PullReviewSide:
         self.w._menu_bar.refresh()
 
     def _key(self) -> str:
-        return f"{_PREFIX}{self.pull.number}"
+        return f"{_PREFIX}{self.pull.local or self.pull.number}"
 
-    def _read(self, number: int) -> _Read:
+    def _read(self, what: int | str) -> _Read:
+        if isinstance(what, str):
+            pull = read_local(self._github.root, what)
+            return _Read(pull, pull.title, {file.path: diff_of(file) for file in pull.files}, [], _Kept(), "")
+        number = what
         now = self._github.pull_commits(number)
-        kept = _kept(now.repository, number)
+        kept = _kept(f"{now.repository}#{number}")
         pull = read_pull(self._github, number, now, kept.head if kept.drafts else now.head)
         diffs = {file.path: diff_of(file) for file in pull.files}
         if pull.head != now.head:  # GitHub's line numbers are the newest version's
@@ -244,45 +293,113 @@ class PullReviewSide:
         note = f"{left} more on GitHub, not on a line shown here" if left else ""
         return _Read(pull, now.title, diffs, placed, kept, note)
 
-    def _started(self, asked: int, future) -> None:
+    def _started(self, asked: int, quiet: bool, future) -> None:
         if asked != self._asked:
             return
         try:
             read = future.result()
         except (RuntimeError, OSError) as error:
-            self.w.status.value = f"review: {error}"
+            if quiet and isinstance(error, NoOtherBranch):
+                self._left_branch()
+            else:
+                self.w.status.value = f"review: {error}"
             return
-        pull = read.pull
-        read.kept = _kept(*_place(pull))  # as it is now: the reading took a while, and the user went on
+        before, pull = self._read_one, read.pull
+        same = before is not None and before.pull.key == pull.key
+        if quiet and not same:
+            self._left_branch()
+            return
+        if quiet and before.pull.head == pull.head:
+            return
+        if pull.local and not pull.files and not same:
+            every = "every change is committed" if pull.local == CHANGES else f"no commit in {pull.title}"
+            self.w.status.value = f"Nothing to review: {every}"
+            return
+        read.kept = _kept(pull.key)  # as it is now: the reading took a while, and the user went on
         if read.kept.drafts and read.kept.head != pull.head:  # begun meanwhile, on the version shown
             self.start(pull.number)
             return
-        again = self.pull is not None and _place(self.pull) == _place(pull) and self.pull.head == pull.head
-        if self.active and not again:
+        if same:
+            self._keep_typed()
+            self._follow_lines(before.pull, pull)
+        elif self.active:
             self.end()
         self._submitting = None
         self.w.pv_send_popup.open = False
         self._read_one = read
-        key = "{}#{}".format(*_place(pull))
-        self._review.open(key, f"#{pull.number} {read.title}".strip(), pull.files)
-        if not again:
-            self._agent.about(key, f"pull request #{pull.number}")
-            read.kept = _kept(*_place(pull))  # with what `end` just left
-            self._unsaved = dict(read.kept.typed)
-        self._show_agent()
-        self.w.pv_title.value = f"#{pull.number} {read.title}".strip()
-        self.w.status.value = ""
-        self.w.pv_note.value, self.w.pv_note_show.value = read.note, bool(read.note)
-        self._show_files()
-        self.w.pv_files.expand_all(self.w.pv_files_source.folders())
-        if again:
-            self._show_said()
+        title = pull.title or f"#{pull.number} {read.title}".strip()
+        self._review.open(pull.key, title, pull.files)
+        if same:
+            self._store()
         else:
-            self._show_file(self._first_file())
-        if self.w.layout.auto_open == "github":
+            self._agent.about(pull.key, _name_of(pull), own=bool(pull.local))
+            self._unsaved = dict(read.kept.typed)
+        self.w.pv_title.value = title
+        self.w.pv_send_show.value = not pull.local
+        self.w.pv_open_show.value = bool(pull.local)
+        self.w.pv_note.value, self.w.pv_note_show.value = read.note, bool(read.note)
+        folders = set(self.w.pv_files_source.folders()) if same else set()
+        self._show_files()
+        self.w.pv_files.expand_all([node for node in self.w.pv_files_source.folders() if node not in folders])
+        if same:
+            self._show_again(before.pull)
+        else:
+            self._show_first()
+        self._show_agent()  # last: it asks for the file shown
+        if quiet:
+            return
+        self.w.status.value = ""
+        if self.w.layout.auto_open in ("github", "changes"):
             self.w.layout.auto_open = ""  # the panel the review was asked from would lie over it
         self.w._open_tool_tab(self._key())
         self.w._menu_bar.refresh()
+
+    def _left_branch(self) -> None:
+        self.end()
+        self.w.status.value = "Another branch is checked out: the review was closed"
+
+    def _show_first(self) -> None:
+        self._path = ""
+        first = self._first_file()
+        if first:
+            self._show_file(first)
+            return
+        self._place, self._talk = None, "Nothing left to review."
+        self._clear_diff()
+        for label in (self.w.pv_file, self.w.pv_place):
+            label.value = ""
+        for shown in (self.w.pv_may_type, self.w.pv_may_resolve, self.w.pv_may_delete):
+            shown.value = False
+        self.w.pv_talk.set_text(self._talk, markdown=True)
+
+    def _show_again(self, before: Pull) -> None:
+        """A newer version: the same place of the same file, with what the user had opened there."""
+        path = self._path
+        old, new = next((file for file in before.files if file.path == path), None), self._files().get(path)
+        if new is None or old is None:
+            self._show_first()
+        elif new == old:
+            self._show_said()
+        else:
+            folded = {fold[:2] for fold in self.w.pv_diff.folds}
+            opened = [fold for fold in folds_of(old, self._said()) if fold[:2] not in folded]
+            lines = {moved_line(old.text or "", new.text or "", line) for first, count, _ in opened for line in range(first, first + count)}
+            self._path, self._place = "", None
+            self._show_file(path)
+            self.w.pv_diff.set_folds([fold for fold in self.w.pv_diff.folds if lines.isdisjoint(range(fold[0], fold[0] + fold[1]))])
+
+    def _follow_lines(self, before: Pull, now: Pull) -> None:
+        """What was typed, and the carets, go with their lines to a newer version."""
+        if self._path:
+            self._carets[self._path] = self.w.pv_diff.caret
+        old, new = ({file.path: file.text or "" for file in pull.files} for pull in (before, now))
+        moved = {path for path in old.keys() & new.keys() if old[path] != new[path]}
+        line_of = lambda path, line: moved_line(old[path], new[path], line) if path in moved else line
+        self._carets = {path: (line_of(path, line), byte) for path, (line, byte) in self._carets.items()}
+        self._unsaved = {
+            (path, side, line_of(path, line - 1) + 1 if side == "RIGHT" else line): text
+            for (path, side, line), text in self._unsaved.items()
+        }
 
     def _first_file(self) -> str:
         order = self.w.pv_files_source.order()
@@ -326,6 +443,14 @@ class PullReviewSide:
             self._show_file(left[0])
         else:
             self.w.status.value = "Every file was seen"
+
+    def open_file(self) -> None:
+        """The file itself, at the line shown: to change it."""
+        file = self._files().get(self._path) if self.active else None
+        if file is None or file.kind == "deleted":
+            self.w.status.value = "This file is gone" if file else "No file is shown"
+        else:
+            self.w._go_to_line(file.path, self.w.pv_diff.caret[0])
 
     def _selected(self, nodes: list[int]) -> None:
         """The arrow keys show the files as they go over them, a click too."""
@@ -462,7 +587,7 @@ class PullReviewSide:
 
     def _overview(self, may_write: bool) -> str:
         """For a line nothing was said on."""
-        hint = "Nothing was said here yet." if may_write else _FAR
+        hint = "Nothing was said here yet." if may_write or self.pull.local else _FAR
         if self._agent.state() == "working":
             hint = "The agent is reading the change: what it points at shows here."
         said = self._all_said()
@@ -578,6 +703,9 @@ class PullReviewSide:
         return first, last
 
     def _place_of(self, file: PullFile, first: int, last: int) -> Draft | None:
+        """Where a comment for GitHub would go."""
+        if self.pull.local:
+            return None
         if file.kind == "deleted" and file.hunks:
             return draft_on_hunk(file.path, file.hunks[0])
         if not commentable(file, first + 1, last + 1):
@@ -607,7 +735,7 @@ class PullReviewSide:
     # Sending
 
     def _open_send(self) -> None:
-        if not self.active:
+        if not self.active or self.pull.local:
             return
         if self._sending:
             self.w.status.value = "The review is being sent"
@@ -646,10 +774,10 @@ class PullReviewSide:
             return
         self.w.pv_body.value = ""
         self.w.status.value = "Review sent"
-        kept = _kept(*_place(pull))
+        kept = _kept(pull.key)
         kept.drafts = [draft for draft in kept.drafts if draft not in sent]  # one written while it was sent
         _keep(pull, kept)
-        if self.active and _place(self.pull) == _place(pull):
+        if self.active and self.pull.key == pull.key:
             self._read_one.kept = kept
             self._show_files()
             self._show_said()
@@ -661,8 +789,11 @@ def _key_of(place: Draft) -> tuple[str, str, int]:
     return place.path, place.side, place.line
 
 
-def _place(pull: Pull) -> tuple[str, int]:
-    return pull.repository, pull.number
+def _name_of(pull: Pull) -> str:
+    """What the agent is told it is."""
+    if not pull.local:
+        return f"pull request #{pull.number}"
+    return "my uncommitted changes" if pull.local == CHANGES else f"my branch {json.dumps(pull.title)}"
 
 
 # On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest},
@@ -674,8 +805,8 @@ def _stored() -> dict:
     return stored if isinstance(stored, dict) else {}
 
 
-def _kept(repository: str, number: int) -> _Kept:
-    entry = _stored().get(f"{repository}#{number}")
+def _kept(key: str) -> _Kept:
+    entry = _stored().get(key)
     if not isinstance(entry, dict):
         return _Kept()
     seen, drafts = entry.get("seen"), entry.get("drafts")
@@ -704,11 +835,10 @@ def _draft(entry: object) -> Draft | None:
 def _keep(pull: Pull, kept: _Kept) -> None:
     # simplify: no lock, so two windows writing in the same instant can lose one's drafts; a file
     # per pull request if that shows.
-    name = "{}#{}".format(*_place(pull))
-    entries = {key: entry for key, entry in _stored().items() if key != name}
+    entries = {key: entry for key, entry in _stored().items() if key != pull.key}
     if kept.drafts or kept.seen or kept.typed:
         drafts = [dataclasses.asdict(draft) for draft in kept.drafts]
-        entries[name] = {"head": pull.head, "drafts": drafts, "seen": kept.seen, "typed": [[*place, text] for place, text in kept.typed.items()]}
+        entries[pull.key] = {"head": pull.head, "drafts": drafts, "seen": kept.seen, "typed": [[*place, text] for place, text in kept.typed.items()]}
     path = user_settings() / _DRAFTS
     path.parent.mkdir(parents=True, exist_ok=True)
     if not isinstance(read_json(path, _MAX_DRAFTS_BYTES), dict):

@@ -104,6 +104,14 @@ _POSTED = {
         lambda w: w._step_change(False),
         "Moves the caret of the shown review tab to the previous change.",
     ),
+    "review.changes": (
+        lambda w: w._review_own("changes"),
+        "Shows what is not committed in the review tab, file by file.",
+    ),
+    "review.branch": (
+        lambda w: w._review_own("branch"),
+        "Shows what the branch changes since the main one in the review tab, file by file.",
+    ),
     "review.next_talk": (
         lambda w: w._step_talk(True),
         "Goes to the next comment or open conversation of a pull request's review.",

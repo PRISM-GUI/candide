@@ -1,0 +1,193 @@
+"""The files that differ between two versions of a repository, with their text and what changed in
+them: two commits, or a commit and the files on disk. Few runs of git, however many files."""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import re
+import stat
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from candide.plugins.git import _NO_PROGRAMS, Git
+
+_SECONDS = 60.0
+_MAX_BYTES = 5 * 1024 * 1024
+_AT_ONCE = 100  # files named to one run of git
+_TRIES = 3
+_HUNK = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+_SECTION = re.compile(rb"^diff --git ", re.MULTILINE)  # a line of a file begins with +, - or \
+_KINDS = {"A": "new", "D": "deleted"}
+_FILES = ("100644", "100755", "120000")  # not another repository in this one
+
+
+@dataclass(frozen=True)
+class PullHunk:
+    """Numbered like git's `@@` line: 1-based, and for a count of 0 the line before."""
+
+    old_start: int
+    old_count: int
+    new_start: int
+    new_count: int
+    removed: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PullFile:
+    path: str
+    kind: str  # "modified" | "new" | "deleted"
+    text: str | None  # the new version, "" once deleted; None: not text, or too big
+    hunks: tuple[PullHunk, ...]
+
+
+@dataclass(frozen=True)
+class _Entry:
+    path: bytes
+    status: str  # git's letter
+    old: str  # the blobs, "" for none
+    new: str
+
+    @property
+    def kind(self) -> str:
+        return _KINDS.get(self.status, "modified")
+
+
+def changed_files(git: Git, base: str, head: str | None = None, *, here: bool = False) -> tuple[PullFile, ...]:
+    """From the commit `base` to `head`, or to the files on disk. `here`: only those under the
+    folder of `git`, named from there; else all of the repository, named from its top."""
+    for _ in range(_TRIES):
+        files = _read(git, base, head, here)
+        if files is not None:
+            return files
+    raise RuntimeError("the files keep changing: try again in a moment")
+
+
+def disk_text(root: pathlib.Path, path: str) -> str | None:
+    """A link's text is where it points, as git keeps it: never what is there."""
+    file = root / path
+    try:
+        found = os.lstat(file)
+        if stat.S_ISLNK(found.st_mode):
+            return os.readlink(file)
+        if not stat.S_ISREG(found.st_mode) or found.st_size > _MAX_BYTES:
+            return None
+        return _decoded(file.read_bytes())
+    except OSError:
+        return None
+
+
+def whole(path: str, text: str | None) -> PullFile:
+    """A new file."""
+    count = text.count("\n") + (not text.endswith("\n")) if text else 0
+    return PullFile(path, "new", text, (PullHunk(0, 0, 1, count, ()),) if count else ())
+
+
+def _read(git: Git, base: str, head: str | None, here: bool) -> tuple[PullFile, ...] | None:
+    """None: a file on disk changed meanwhile, so its text and its changes may not agree."""
+    span = [base] if head is None else [base, head]
+    entries = _entries(git, span, here)
+    blobs = _blobs(git, [blob for entry in entries for blob in (entry.old, entry.new if head else "") if blob])
+    texts = {}
+    for entry in entries:
+        old = blobs.get(entry.old) if entry.kind != "new" else ""
+        if entry.kind == "deleted":
+            new = ""
+        else:
+            new = blobs.get(entry.new) if head else _on_disk(git, entry.path)
+        texts[entry] = old, new
+    readable = [entry for entry, (old, new) in texts.items() if old is not None and new is not None and _utf8(entry.path)]
+    hunks = _hunks(git, span, readable, {entry: texts[entry][0] for entry in readable}, here)
+    if head is None and any(entry.kind != "deleted" and _on_disk(git, entry.path) != texts[entry][1] for entry in readable):
+        return None
+    return tuple(
+        PullFile(entry.path.decode("utf-8", "replace"), entry.kind, texts[entry][1] if entry in hunks else None, hunks.get(entry, ()))
+        for entry in entries
+    )
+
+
+def _entries(git: Git, span: Sequence[str], here: bool) -> list[_Entry]:
+    out = _run(git, ["git", "diff", *_NO_PROGRAMS, "--raw", "--no-abbrev", "--no-renames", "-z", *_relative(here), *span, "--"])
+    fields = out.split(b"\0")
+    entries = []
+    for about, path in zip(fields[::2], fields[1::2]):
+        old_mode, new_mode, old, new, status = about.decode().removeprefix(":").split(" ")
+        entries.append(_Entry(path, status[:1], old if old_mode in _FILES else "", new if new_mode in _FILES else ""))
+    return entries
+
+
+def _blobs(git: Git, names: Sequence[str]) -> dict[str, str | None]:
+    """The texts of these blobs; one that is not text, or is too big, is left out."""
+    sizes = _run(git, ["git", "cat-file", "--batch-check"], "".join(f"{name}\n" for name in names).encode())
+    rows = (row.split() for row in sizes.decode().splitlines())
+    wanted = {row[0] for row in rows if len(row) == 3 and row[1] == "blob" and int(row[2]) <= _MAX_BYTES}
+    out = _run(git, ["git", "cat-file", "--batch"], "".join(f"{name}\n" for name in wanted).encode())
+    texts, at = {}, 0
+    while at < len(out):
+        end = out.index(b"\n", at)
+        name, _kind, size = out[at:end].decode().split()
+        at = end + 1 + int(size)
+        texts[name] = _decoded(out[end + 1 : at])
+        at += 1
+    return texts
+
+
+def _hunks(git: Git, span, entries: Sequence[_Entry], old: dict[_Entry, str], here: bool) -> dict[_Entry, tuple[PullHunk, ...]]:
+    sections: dict[_Entry, bytes] = {}
+    rest = [entry for entry in entries if entry.status != "T"]
+    for some in (rest[at : at + _AT_ONCE] for at in range(0, len(rest), _AT_ONCE)):
+        told = [part for part in _SECTION.split(_diff(git, span, some, here)) if part]
+        if len(told) == len(some):  # else one is as it was again
+            sections.update(zip(some, told))
+    for entry in entries:
+        if entry not in sections:  # or it has two sections: a file that becomes a link
+            sections[entry] = _diff(git, span, [entry], here)
+    return {entry: _hunks_of(section, old[entry].split("\n")) for entry, section in sections.items()}
+
+
+def _diff(git: Git, span, entries: Sequence[_Entry], here: bool) -> bytes:
+    # --text: a .gitattributes can ask git not to show a file's changes
+    plain = [*_NO_PROGRAMS, "--no-color", "--no-renames", "--text", "-U0", "--inter-hunk-context=0", *_relative(here)]
+    where = b":(literal)" if here else b":(top,literal)"
+    return _run(git, ["git", "diff", *plain, *span, "--", *(where + entry.path for entry in entries)])
+
+
+def _hunks_of(section: bytes, old_lines: list[str]) -> tuple[PullHunk, ...]:
+    return tuple(_hunk(match, old_lines) for match in _HUNK.finditer(section))
+
+
+def _hunk(match: re.Match, old_lines: list[str]) -> PullHunk:
+    old_start, old_count, new_start, new_count = (1 if g is None else int(g) for g in match.groups())
+    removed = old_lines[old_start - 1 : old_start - 1 + old_count] if old_count else []
+    return PullHunk(old_start, old_count, new_start, new_count, tuple(removed))
+
+
+def _relative(here: bool) -> list[str]:
+    return ["--relative"] if here else ["--no-relative"]  # a setting asks for it too
+
+
+def _run(git: Git, argv: list, given: bytes | None = None) -> bytes:
+    code, out, err = git._run_bytes(argv, _SECONDS, given)
+    if code != 0:
+        raise RuntimeError(err.decode("utf-8", "replace").strip() or f"git {argv[1]} failed")
+    return out
+
+
+def _on_disk(git: Git, path: bytes) -> str | None:
+    return disk_text(git.root, os.fsdecode(path))
+
+
+def _utf8(path: bytes) -> bool:
+    try:
+        return bool(path.decode("utf-8"))
+    except UnicodeDecodeError:
+        return False
+
+
+def _decoded(data: bytes) -> str | None:
+    if len(data) > _MAX_BYTES or b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        return None

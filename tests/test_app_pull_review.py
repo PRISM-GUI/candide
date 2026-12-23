@@ -262,7 +262,7 @@ def test_a_review_replaced_under_an_open_form_gets_neither_the_verdict_nor_the_c
 def test_the_keys_and_the_menu_know_a_review(window, remote):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         labels = lambda: [getattr(item, "text", item) for item in window.review_menu.items]
-        assert labels() == []
+        assert len(labels()) == 2  # those that begin one
         side = _review(window, app)
         assert any("Next File to Review" in str(label) for label in labels())
         assert not any("Keep Change" in str(label) for label in labels())

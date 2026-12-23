@@ -51,10 +51,10 @@ from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
-from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
+from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, open_web, thread_title
 from candide.plugins.github_model import VERDICTS
 from candide.ui.pull_review_view import ReviewFiles
-from candide.ui.pull_review_window import is_pull_key, pull_title
+from candide.ui.pull_review_window import PullReviewSide, is_pull_key, pull_title
 from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.release_window import is_release_key, release_title
 from candide.ui.files_window import FilesSide
@@ -355,9 +355,12 @@ class _Window(prism.Model):
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
         self._github: GitHubSide | None = None
-        if self._git.git is not None and self._git.github.on_github():  # a trusted folder's
+        self._pulls: PullReviewSide | None = None
+        if self._git.git is not None and core.change_review is not None:  # a trusted folder's
+            self._pulls = PullReviewSide(self, self._git.github, lambda path: highlight_of(core, path), open_web)
+        if self._pulls is not None and self._git.github.on_github():
             give = self._agents.start_for if core.agents is not None else None
-            self._github = GitHubSide(self, self._git.github, give=give, highlight=lambda path: highlight_of(core, path))
+            self._github = GitHubSide(self, self._git.github, self._pulls, give=give)
         self._review = ReviewSide(self, lambda path: highlight_of(core, path))
         self._wraps = WrapsSide(self)
         self._new_project = NewProjectSide(self)
@@ -460,7 +463,7 @@ class _Window(prism.Model):
                 vb.popup(self.delete_confirm, self._files.build_delete),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
                 self._github and vb.popup(self.gh_popup, self._github.build_new),
-                self._github and vb.popup(self.pv_send_popup, self._github.pulls.build_send),
+                self._pulls and vb.popup(self.pv_send_popup, self._pulls.build_send),
                 vb.popup(self.qt_popup, self._quitting.build),
                 vb.popup(self.tm_name_popup, self._terminals.build_name),
                 vb.popup(self.tm_confirm, self._terminals.build_confirm),
@@ -881,6 +884,8 @@ class _Window(prism.Model):
             self._git.stop()
             if self._github is not None:
                 self._github.stop()
+            if self._pulls is not None:
+                self._pulls.stop()
             self._agents.stop()
             self._new_project.stop()
             if leave:
@@ -935,17 +940,23 @@ class _Window(prism.Model):
 
     def _step_change(self, forward: bool) -> None:
         if is_pull_key(self.current_file.value):
-            self._github.pulls.step(forward)
+            self._pulls.step(forward)
         else:
             self._review.step(forward)
 
     def _step_talk(self, forward: bool) -> None:
-        if self._github is not None:
-            self._github.pulls.step_talk(forward)
+        if self._pulls is not None:
+            self._pulls.step_talk(forward)
 
     def _next_review_file(self) -> None:
-        if self._github is not None:
-            self._github.pulls.next_file()
+        if self._pulls is not None:
+            self._pulls.next_file()
+
+    def _review_own(self, what: str) -> None:
+        if self._pulls is not None:
+            self._pulls.start(what)
+        else:
+            self.status.value = "Not in a git repository you trust"
 
     def _reveal_symbol_graph(self) -> None:
         self._reveal_panel("symbol_graph")
@@ -1418,7 +1429,7 @@ class _Window(prism.Model):
             self._github.build_tab(vb, path)
             return
         if is_pull_key(path):
-            self._github.pulls.build_tab(vb, path)
+            self._pulls.build_tab(vb, path)
             return
         if is_run_key(path):
             self._github.ci.build_tab(vb, path)
@@ -1668,6 +1679,8 @@ class _Window(prism.Model):
         names = self._review.tabs_closed(names)
         if self._github is not None:
             names = self._github.tabs_closed(names)
+        if self._pulls is not None:
+            names = self._pulls.tabs_closed(names)
         names = self._without_diagram_tabs(names) - {TRENDS_KEY}
         for key in self._library - names:
             self._library.discard(key)
@@ -2088,7 +2101,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         git_fetch = prism.button(FETCH, primary=False, tooltip="Fetch")
         git_pull = prism.button(PULL, primary=False, tooltip="Pull")
         git_push = prism.button(PUSH, primary=False, tooltip="Push")
-        git_more = prism.menu(MORE, ["Stage all", "Unstage all", "New pull request…"])
+        git_more = prism.menu(MORE, ["Review changes", "Review branch", "Stage all", "Unstage all", "New pull request…"])
         pr_popup = prism.popup(modal=True, width=600)
         pr_target = prism.label("")
         pr_files = prism.label("")
@@ -2118,11 +2131,14 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pv_agent_show = prism.field(False)
         pv_next = prism.button("Next file", primary=False, tooltip="This one was seen: show the next one")
         pv_send = prism.button("Submit…")
+        pv_send_show = prism.field(True)
         pv_note = prism.label("")
         pv_note_show = prism.field(False)
         pv_files_source = review_files
         pv_files = prism.tree_field(review_files)
         pv_file = prism.label("")
+        pv_open = prism.button("Open file", primary=False, tooltip="The file itself, at this line")
+        pv_open_show = prism.field(False)
         pv_above = prism.button("↑", primary=False, tooltip="Previous change")
         pv_below = prism.button("↓", primary=False, tooltip="Next change")
         pv_diff = prism.document("")
