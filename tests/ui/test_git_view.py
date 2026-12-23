@@ -1,10 +1,7 @@
 from candide.plugins.git_model import Commit, FileChange, GitStatus
-from candide.plugins.github_model import PullRequest
 from candide.ui.git_view import (
     ADD,
-    CHECK_OUT,
     DISCARD,
-    NEW_PR,
     REMOVE,
     REVIEW,
     Row,
@@ -86,29 +83,6 @@ def test_an_empty_section_is_left_out():
     assert change_rows(_status(), []) == [Row("No changes", None)]
 
 
-def test_pull_requests_come_last_each_row_naming_its_number():
-    pulls = [PullRequest(12, "Fix the parser", "alice", "fix", False, "passing")]
-    rows = change_rows(_status(), [], pulls)
-    assert [row.label for row in rows] == [
-        "Pull Requests (1)",
-        "#12 Fix the parser",
-    ]
-    assert (rows[1].target, rows[1].note, rows[1].checks) == (("pr", 12), "alice", "passing")
-
-
-def test_a_gh_problem_shows_in_the_pull_requests_section():
-    rows = change_rows(_status(), [], "gh is not logged in: run gh auth login")
-    assert rows == [
-        Row("Pull Requests", None),
-        Row("  gh is not logged in: run gh auth login", None),
-    ]
-
-
-def test_no_pull_requests_read_no_section():
-    assert change_rows(_status(), [], None) == [Row("No changes", None)]
-    assert change_rows(_status(), [], []) == [Row("No changes", None)]
-
-
 def test_the_menu_of_an_unstaged_file():
     row = Row("  M a.py", ("file", "a.py", False))
     assert menu_items(row) == [
@@ -127,14 +101,6 @@ def test_the_menu_of_a_staged_file_says_unstage():
     assert menu_items(row)[2] == "Unstage"
 
 
-def test_the_menu_of_a_pull_request():
-    assert menu_items(Row("#12 Fix", ("pr", 12))) == [
-        "Check out",
-        "Open in browser",
-        "Copy link",
-    ]
-
-
 def test_the_menu_of_a_commit():
     assert menu_items(
         Row("  0123456 fix it — Ann", ("commit", "0123456789abcdef"))
@@ -150,8 +116,6 @@ def test_the_headings_offer_their_actions_in_the_menu():
     assert menu_items(Row("Incoming (1)", None)) == []
     assert menu_items(Row("Conflicts (1)", None)) == []
     assert menu_items(Row("No changes", None)) == []
-    assert menu_items(Row("Pull Requests (1)", None)) == ["New pull request…"]
-    assert menu_items(Row("Pull Requests", None)) == ["New pull request…"]
 
 
 def test_the_actions_of_an_unstaged_file_row():
@@ -165,24 +129,15 @@ def test_the_actions_of_a_staged_file_row():
     assert row_actions(Row("  M a.py", ("file", "a.py", True))) == [("Unstage", REMOVE)]
 
 
-def test_the_actions_of_a_pull_request_row():
-    assert row_actions(Row("#12 Fix", ("pr", 12))) == [("Check out", CHECK_OUT)]
-
-
 def test_the_heading_rows_offer_their_actions():
     assert row_actions(Row("Changes (2)", None)) == [("Review changes", REVIEW), ("Stage all", ADD)]
     assert row_actions(Row("Staged (1)", None)) == [("Review changes", REVIEW), ("Unstage all", REMOVE)]
-    assert row_actions(Row("Pull Requests (1)", None)) == [
-        ("New pull request…", NEW_PR)
-    ]
-    assert row_actions(Row("Pull Requests", None)) == [("New pull request…", NEW_PR)]
 
 
 def test_other_rows_have_no_actions():
     assert row_actions(Row("Conflicts (1)", None)) == []
     assert row_actions(Row("Incoming (1)", None)) == []
     assert row_actions(Row("No changes", None)) == []
-    assert row_actions(Row("  gh is not logged in: run gh auth login", None)) == []
     assert (
         row_actions(Row("  0123456 fix it — Ann", ("commit", "0123456789abcdef"))) == []
     )

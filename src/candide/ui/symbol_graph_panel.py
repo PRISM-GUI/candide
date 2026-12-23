@@ -64,6 +64,7 @@ class Plan:
     links: tuple[tuple[int, int], ...] = ()
     pinned: tuple[int, ...] = ()
     weights: tuple[int, ...] = ()  # one per link; empty means all 1
+    dependencies: bool = False  # what uses what: circles are cut at their lightest links
 
 
 def family_of(node: SymbolNode) -> str:
@@ -169,6 +170,7 @@ def module_plan(view: FolderView) -> Plan:
         tuple((source, target) for source, target, _ in view.links),
         (),
         tuple(weight for _, _, weight in view.links),
+        dependencies=True,
     )
 
 
@@ -528,7 +530,8 @@ class SymbolGraphPanel:
 
     def _say_modules(self, folder: str, view: FolderView) -> None:
         partial = "; reading imports… the map is partial" if self._module_map.partial else ""
-        self._say(f"Module map: {folder or 'workspace'} — {len(view.nodes)} modules{partial}")
+        legend = "; red: closes a circle, faint: implied by others" if len(view.links) > 2 else ""
+        self._say(f"Module map: {folder or 'workspace'} — {len(view.nodes)} modules{legend}{partial}")
 
     def _observe_modules(self) -> None:
         if self._module_unsubscribe is None and self._module_map is not None:
@@ -608,6 +611,7 @@ class SymbolGraphPanel:
         self.plan = plan
         self._diagram.clear()
         self._diagram.set_direction("left_to_right")
+        self._diagram.set_dependencies(plan.dependencies)
         self._ids = [
             self._diagram.add(title=c.title, subtitle=c.subtitle, family=c.family, tooltip=c.tooltip)
             for c in plan.cards

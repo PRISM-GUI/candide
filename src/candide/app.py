@@ -2170,7 +2170,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         git_fetch = prism.button(FETCH, primary=False, tooltip="Fetch")
         git_pull = prism.button(PULL, primary=False, tooltip="Pull")
         git_push = prism.button(PUSH, primary=False, tooltip="Push")
-        git_more = prism.menu(MORE, ["Review changes", "Review branch", "Stage all", "Unstage all", "New pull request…"], tooltip="More")
+        git_more = prism.menu(MORE, ["Review changes", "Review branch", "Stage all", "Unstage all"], tooltip="More")
         pr_popup = prism.popup(modal=True, width=600)
         pr_target = prism.label("")
         pr_files = prism.label("")
@@ -2185,6 +2185,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         gh_mine = prism.checkbox(False, "Mine", tooltip="Only what you wrote or are assigned to")
         gh_refresh = prism.button(FETCH, primary=False, tooltip="Read the lists again")
         gh_new = prism.button("+", primary=False, tooltip="New issue…")
+        gh_new_pull = prism.button("+", primary=False, tooltip="New pull request, from the branch checked out…")
+        gh_menu = prism.context_menu([])
         gh_note = prism.label("")
         gh_note_show = prism.field(False)
         gh_rows_source = github

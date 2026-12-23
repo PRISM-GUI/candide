@@ -39,7 +39,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   C and C++ through clangd with the active build folder's `compile_commands.json`. Hover, go to
   definition and declaration, references, symbols, rename, problems as you type.
 - **Exploring code.** The symbol graph shows who calls what, around the symbol under the caret.
-  The module map shows which folders and files use which, at the scale of the whole project;
+  The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
+  close a circle, faint ones repeat what others say, and a click on a box shows its own links;
   click a folder to go inside it.
 - **Building and running.** Meson and CMake projects configure, build and test from the Build menu,
   with errors listed in Problems. Build options, targets and Meson's wraps have their own
@@ -54,7 +55,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   the last hour, peaks, and Stop. A notification when one takes half of the machine's memory or keeps a core busy for 30
   minutes (`memory_alert_percent` and `cpu_alert_minutes` in the settings file). Agents can read all of it.
 - **Git and GitHub.** The Git panel stages, commits, pulls, pushes, switches and makes branches, with diffs in tabs and
-  change bars in the editor. Pull requests are listed, checked out and created through `gh`.
+  change bars in the editor. The GitHub panel lists, checks out and opens pull requests, through `gh`.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
@@ -142,7 +143,7 @@ once. Candide never sees your password or token.
 search them, or type `owner/name` or any git address. The clone opens when it is done, and Candide asks whether you trust it, even inside a folder you trust.
 
 **GitHub panel**, in a trusted folder that has a GitHub remote: the open issues or pull requests. Double-click
-one to read it with its comments, write a comment, or check a pull request out.
+one to read it with its comments, write a comment, or check a pull request out. The + makes a new issue or a new pull request.
 
 **Reviewing a pull request.** "Review…" on its tab opens the review: the files on the left, the changes of one
 file in the middle, what was said on the right. Lines that did not change are folded, a click shows them; the words

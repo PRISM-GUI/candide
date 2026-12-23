@@ -22,6 +22,7 @@ from candide.plugins.github_model import (
 from candide.plugins.github_news import Seen, news_between
 from candide.ui import panel_icons
 from candide.ui.ci_window import CiSide
+from candide.ui.clipboard import copy_text
 from candide.ui.git_view import check_look
 from candide.ui.meson_panel import Items
 from candide.ui.new_project import _field
@@ -113,6 +114,16 @@ class _Tab:
     thread: Thread | None = None
 
 
+# What a pull request's right-click item does, by its label: (the side, its number).
+_PULL_MENU = {
+    "Open": lambda s, number: s.open("pr", number),
+    "Review…": lambda s, number: s.pulls.start(number),
+    "Check out": lambda s, number: s.w._git.check_out(number),
+    "Open in browser": lambda s, number: s._with_link(number, open_web),
+    "Copy link": lambda s, number: s._with_link(number, copy_text),
+}
+
+
 class GitHubSide:
     def __init__(self, window, github: GitHub, pulls: PullReviewSide, *, give: Callable[[Task], None] | None):
         """`give` starts an agent on an issue or a failed CI run; None without agents."""
@@ -120,6 +131,7 @@ class GitHubSide:
         self._github = github
         self._give = give
         self._entries: dict[str, list[Issue] | list[PullRequest] | list[Run] | list[Release]] = {kind: [] for kind in KINDS}
+        self._shown: list = []  # of the entries, those in the list now
         self._problems: dict[str, str] = {}
         self._seen: dict[str, list] = {}  # each list as it was read last, once it could be
         self._told_commit = ""
@@ -140,6 +152,9 @@ class GitHubSide:
         window.gh_mine.observe(lambda _on: self._show())
         window.gh_refresh.observe(lambda _clicks: self.refresh())
         window.gh_new.observe(lambda _clicks: setattr(window.gh_popup, "open", True))
+        window.gh_new_pull.observe(lambda _clicks: window._git.new_pull_request(github))
+        window.gh_menu.on_open(self._menu)
+        window.gh_menu.on_choice(self._menu_chosen)
         window.gh_create.observe(lambda _clicks: self._create())
         window.gh_cancel.observe(lambda _clicks: setattr(window.gh_popup, "open", False))
         window.gh_rows.observe_activate(window.gh_rows_source.activate)
@@ -175,10 +190,12 @@ class GitHubSide:
                         vb.spacer(),
                         vb.widget(w.gh_refresh),
                         vb.widget(w.gh_new) if kind == ISSUES else None,
+                        vb.widget(w.gh_new_pull) if kind == PULLS else None,
                     )
                 ),
                 vb.visible_if(w.gh_note_show, lambda: vb.widget(w.gh_note)),
                 vb.tree(w.gh_rows, detail=False, filter=True),
+                vb.context_menu(w.gh_menu),
             )
         )
 
@@ -219,6 +236,8 @@ class GitHubSide:
                 entries[kind] = read()
             except RuntimeError as error:
                 entries[kind], problems[kind] = [], str(error)
+            except ValueError as error:  # not the JSON it should be: the other lists still show
+                entries[kind], problems[kind] = [], f"GitHub's answer could not be read: {error}"
         return _Read(login, entries, problems, self._not_here())
 
     def _not_here(self) -> str:
@@ -275,10 +294,30 @@ class GitHubSide:
         self._note(self._problems.get(kind, ""))
         mine_only = self.w.gh_mine.value and kind in _KIND
         entries = [e for e in self._entries[kind] if not mine_only or is_mine(e, self._login)]
+        self._shown = entries
         self.w.gh_rows_source.show_lines(
             [_LINE[kind](entry) for entry in entries], [self._opener(kind, entry) for entry in entries]
         )
         self.w.gh_rows.refresh()
+
+    def _pull_selected(self) -> int | None:
+        row = self.w.gh_rows.selected
+        if KINDS[self.w.gh_kind.value] != PULLS or row is None or row >= len(self._shown):
+            return None
+        return self._shown[row].number
+
+    def _menu(self) -> list[str] | None:
+        return None if self._pull_selected() is None else list(_PULL_MENU)
+
+    def _menu_chosen(self, label: str) -> None:
+        number = self._pull_selected()
+        if number is not None and label in _PULL_MENU:
+            _PULL_MENU[label](self, number)
+
+    def _with_link(self, number: int, use: Callable[[str], object]) -> None:
+        link = self._github.pr_link(number)
+        if link:
+            use(link)
 
     def _opener(self, kind: str, entry) -> Callable[[], None]:
         if kind == RUNS:
@@ -372,7 +411,7 @@ class GitHubSide:
         if tab.thread is None:
             return
         if tab.thread.kind == "pr":
-            self.w._git._check_out(tab.thread.number)
+            self.w._git.check_out(tab.thread.number)
         elif self._give is not None:
             self._give(issue_task(tab.thread, tab.document.text))
 

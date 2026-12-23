@@ -24,6 +24,15 @@ a real README has and ours has not: a centred logo (an SVG, `<img width>` in an 
 long `<!--[[[cog … ]]]-->` comments holding code fences that must not show, pictures on the web, `console` blocks,
 and program output directly after a fence. Keep a copy as a test page.
 
+## Module map: other views
+
+Asked by the user, 2026-12-23, from Speasy's map, which was a tangle. Done the same night: circles cut at their lightest links,
+implied links thin and faint, circles in red, a click shows one box's links. Left:
+- A matrix: the folders as rows and as columns, how much one uses the other in the cell. In the map's order, everything on the wrong
+  side of the diagonal closes a circle. It stays readable where a drawing does not (30 folders that all know each other).
+- Hide what is outside the folder (tests, docs), and top to bottom as a choice in the map's right-click menu.
+- The map in a tab of its own: at the bottom of the window it is small.
+
 ## Project templates with Copier
 
 Done 2026-12-08: "File > New Project…" with PRISM's C++ and Python app templates, online templates,

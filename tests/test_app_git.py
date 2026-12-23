@@ -399,42 +399,42 @@ def _on_github(tmp_path, monkeypatch, outputs=_GH_OUTPUTS):
     return root
 
 
-_PR_ROW = "  \uf058 #12 Fix the parser — bob"
+def _pulls(window, app):
+    """The GitHub panel's list of pull requests, its row chosen."""
+    window._post(lambda: setattr(window.gh_kind, "value", 1))
+    source = window.gh_rows_source
+    app.wait_until(lambda: source.root_count() == 1 and source.label(0) == "#12 Fix the parser", 5)
+    window._post(lambda: setattr(window.gh_rows, "selected", 0))
+    app.wait_until(lambda: window.gh_rows.selected == 0, 5)
 
 
-def test_the_open_pull_requests_show_in_changes(tmp_path, monkeypatch):
+def _on_a_pull(tmp_path, monkeypatch, label, done):
     window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
     try:
         with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
-            assert "Pull Requests (1)" in _labels(window)
+            _pulls(window, app)
+            assert window._github._menu() == ["Open", "Review…", "Check out", "Open in browser", "Copy link"]
+            assert not any("Pull" in row or "#12" in row for row in _labels(window))  # not among the changes
+            window._post(lambda: window._github._menu_chosen(label))
+            app.wait_until(done, 5)
     finally:
         window.close()
 
 
-def test_gh_logged_out_says_what_to_run(tmp_path, monkeypatch):
-    outputs = {**_GH_OUTPUTS, "auth status": {"code": 1}}
-    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch, outputs)))
-    try:
-        with prism.headless(window, timeout=10) as app:
-            app.wait_until(
-                lambda: "  gh is not logged in: run gh auth login" in _labels(window), 5
-            )
-    finally:
-        window.close()
+def test_the_menu_of_a_pull_request_checks_it_out(tmp_path, monkeypatch):
+    _on_a_pull(tmp_path, monkeypatch, "Check out", lambda: ["pr", "checkout", "12"] in _gh_calls(tmp_path))
 
 
-def test_check_out_runs_gh_pr_checkout_on_the_selected_pull_request(
-    tmp_path, monkeypatch
-):
-    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
-    try:
-        with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
-            window.git_rows_source.run_action(_labels(window).index(_PR_ROW), 0)
-            app.wait_until(lambda: ["pr", "checkout", "12"] in _gh_calls(tmp_path), 5)
-    finally:
-        window.close()
+def test_the_menu_of_a_pull_request_copies_its_link(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr("candide.ui.github_window.copy_text", copied.append)
+    _on_a_pull(tmp_path, monkeypatch, "Copy link", lambda: copied == ["https://github.com/PRISM-GUI/candide/pull/12"])
+
+
+def test_the_menu_of_a_pull_request_opens_it_in_the_browser(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
+    _on_a_pull(tmp_path, monkeypatch, "Open in browser", lambda: opened == ["https://github.com/PRISM-GUI/candide/pull/12"])
 
 
 def test_a_new_pull_request_shows_its_target_then_pushes_and_opens_it_there(
@@ -445,7 +445,7 @@ def test_a_new_pull_request_shows_its_target_then_pushes_and_opens_it_there(
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value.startswith("main"), 5)
-            window._git._more_choice("New pull request…")
+            window.gh_new_pull.value += 1
             app.wait_until(
                 lambda: window.pr_target.value == "alice:main → PRISM-GUI/candide:main",
                 5,
@@ -496,7 +496,7 @@ def test_a_new_pull_request_without_gh_says_how_to_get_it(tmp_path, monkeypatch)
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.git_branch.value.startswith("main"), 5)
-            window._git._more_choice("New pull request…")
+            window.gh_new_pull.value += 1
             app.wait_until(
                 lambda: (
                     window.pr_target.value
@@ -611,21 +611,6 @@ def test_the_menu_of_a_staged_file_row_offers_unstage(trusted):
                 "-",
                 "Copy path",
                 "Show in Files",
-            ]
-    finally:
-        window.close()
-
-
-def test_the_menu_of_a_pull_request_row_offers_its_items(tmp_path, monkeypatch):
-    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
-    try:
-        with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
-            window.git_rows.selected = _labels(window).index(_PR_ROW)
-            assert window._git._menu_items() == [
-                "Check out",
-                "Open in browser",
-                "Copy link",
             ]
     finally:
         window.close()
@@ -846,48 +831,6 @@ def test_the_menu_stage_all_on_the_changes_heading_stages_everything(trusted):
             window.git_rows.selected = _labels(window).index("Changes (2)")
             window._git._menu_choice("Stage all")
             app.wait_until(lambda: "Staged (2)" in _labels(window), 5)
-    finally:
-        window.close()
-
-
-def test_the_menu_check_out_checks_out_the_selected_pull_request(tmp_path, monkeypatch):
-    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
-    try:
-        with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
-            window.git_rows.selected = _labels(window).index(_PR_ROW)
-            window._git._menu_choice("Check out")
-            app.wait_until(lambda: ["pr", "checkout", "12"] in _gh_calls(tmp_path), 5)
-    finally:
-        window.close()
-
-
-def test_the_menu_copy_link_copies_the_pull_request_link(tmp_path, monkeypatch):
-    copied = []
-    monkeypatch.setattr(
-        "candide.ui.git_window.copy_text", lambda text: copied.append(text) or True
-    )
-    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
-    try:
-        with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
-            window.git_rows.selected = _labels(window).index(_PR_ROW)
-            window._git._menu_choice("Copy link")
-        assert copied == ["https://github.com/PRISM-GUI/candide/pull/12"]
-    finally:
-        window.close()
-
-
-def test_the_menu_open_in_browser_opens_the_pull_request_link(tmp_path, monkeypatch):
-    opened = []
-    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
-    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
-    try:
-        with prism.headless(window, timeout=10) as app:
-            app.wait_until(lambda: _PR_ROW in _labels(window), 5)
-            window.git_rows.selected = _labels(window).index(_PR_ROW)
-            window._git._menu_choice("Open in browser")
-        assert opened == ["https://github.com/PRISM-GUI/candide/pull/12"]
     finally:
         window.close()
 

@@ -9,7 +9,6 @@ import dataclasses
 import functools
 import pathlib
 import threading
-import webbrowser
 from collections.abc import Callable
 
 from candide.core.trust import Trust
@@ -21,7 +20,6 @@ from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import (
-    check_look,
     Row,
     branch_summary,
     change_rows,
@@ -80,19 +78,6 @@ def target_text(target: PrTarget, base: str) -> str:
     return f"{target.head} → {target.repo}:{base}"
 
 
-def read_pulls(github: GitHub):
-    """The open pull requests; why gh cannot list them; None without a GitHub remote."""
-    if not github.on_github():
-        return None
-    problem = github.problem()
-    if problem is not None:
-        return problem
-    try:
-        return github.pull_requests()
-    except (RuntimeError, OSError) as error:
-        return f"gh: {error}"
-
-
 def _create(github: GitHub, before, target: PrTarget, title: str, body: str, draft: bool):
     if before is not None:
         try:
@@ -120,12 +105,10 @@ class ChangeRows(Items):
         return self._rows[node].note
 
     def icon(self, node) -> str | None:
-        row = self._rows[node]
-        return row.letter or check_look(row.checks)[0]
+        return self._rows[node].letter or None
 
     def tone(self, node) -> str | None:
-        row = self._rows[node]
-        return letter_tone(row.letter) if row.letter else check_look(row.checks)[1]
+        return letter_tone(self._rows[node].letter)
 
     def actions(self, node) -> list[str] | None:
         glyphs = [glyph for _label, glyph in row_actions(self._rows[node])]
@@ -147,11 +130,6 @@ _CHOOSE = {
         "Copy path": lambda s, path, _staged: copy_text(path),
         "Show in Files": lambda s, path, _staged: s._show_in_files(path),
     },
-    "pr": {
-        "Check out": lambda s, number: s._check_out(number),
-        "Open in browser": lambda s, number: s._open_in_browser(number),
-        "Copy link": lambda s, number: s._copy_link(number),
-    },
     "commit": {
         "Open diff": lambda s, sha: s._open_diff(("commit", sha)),
         "Copy hash": lambda s, sha: copy_text(sha),
@@ -171,7 +149,6 @@ class GitSide:
         self.github = GitHub(root)
         self._pr_github = self.github  # the folder the pull request form is for
         self._pr_before: Callable[[str], tuple[bool, str]] | None = None
-        self._pulls = None  # what read_pulls last gave
         self._target: PrTarget | None = (
             None  # where the pull request being written opens
         )
@@ -362,21 +339,14 @@ class GitSide:
 
     def _fetch_now_and_then(self) -> None:
         # The upstream's new commits show in Incoming without anyone pressing Fetch.
-        # The open pull requests are read along, as they change on GitHub too.
         while not self._stopped.is_set():
             self.git.fetch()
-            pulls = read_pulls(self.github)
-            self.w._post(lambda pulls=pulls: self._show_pulls(pulls))
+            self.w._post(self.refresh)
             self._stopped.wait(_FETCH_SECONDS)
 
-    def _show_pulls(self, pulls) -> None:
-        self._pulls = pulls
-        self.refresh()
-
     def _reread_pulls(self) -> None:
-        self._submit(
-            read_pulls, self.github, then=lambda done: self._show_pulls(done.result())
-        )
+        if self.w._github is not None:
+            self.w._github.refresh()
 
     def _read(self, paths: list[str]):
         heads = {path: self.git.head_text(path) for path in paths}
@@ -397,12 +367,12 @@ class GitSide:
         self._letters = tree_letters(status)
         w.tree_source.set_letters(self._letters)
         w.files.refresh()
-        self._rows = change_rows(status, incoming, self._pulls)
+        self._rows = change_rows(status, incoming)
         w.git_rows_source.show(
             self._rows,
             [
                 functools.partial(self._open_diff, row.target)
-                if row.target and row.target[0] != "pr"
+                if row.target
                 else _nothing
                 for row in self._rows
             ],
@@ -446,7 +416,7 @@ class GitSide:
             else None
         )
 
-    def _check_out(self, number: int) -> None:
+    def check_out(self, number: int) -> None:
         if self.git is not None:
             self._act(self.github.checkout, number, then=self._reread_pulls)
 
@@ -465,9 +435,6 @@ class GitSide:
         if label in ("Review changes", "Review branch"):
             self.w._review_own(label.removeprefix("Review "))
             return
-        if label == "New pull request…":
-            self._new_pull_request()
-            return
         if row is None or row.target is None:
             return
         action = _CHOOSE.get(row.target[0], {}).get(label)
@@ -480,20 +447,6 @@ class GitSide:
 
     def _more_choice(self, label: str) -> None:
         self._choose(None, label)
-
-    def _open_in_browser(self, number: int) -> None:
-        link = self.github.pr_link(number)
-        if link:
-            webbrowser.open(link)
-        else:
-            self.w.status.value = "No GitHub remote found"
-
-    def _copy_link(self, number: int) -> None:
-        link = self.github.pr_link(number)
-        if link:
-            copy_text(link)
-        else:
-            self.w.status.value = "No GitHub remote found"
 
     def _show_in_files(self, path: str) -> None:
         node = self.w.tree_source.id_of(path)
@@ -513,12 +466,6 @@ class GitSide:
         if self._discard_path is not None:
             self._act_named("discard", self._discard_path)
             self._discard_path = None
-
-    def _new_pull_request(self) -> None:
-        if self.git is None:
-            self.w.status.value = "Trust this folder first"
-            return
-        self.new_pull_request(self.github)
 
     def new_pull_request(
         self,

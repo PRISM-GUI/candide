@@ -6,7 +6,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
-from candide.plugins.github_model import PullRequest, pr_line
 
 # The Changes tab's glyphs (Nerd Font codicons, present in the PRISM font).
 ADD = "\U0000EA60"
@@ -16,20 +15,16 @@ FETCH = "\U0000EA77"
 PULL = "\U0000EB40"
 PUSH = "\U0000EB41"
 MORE = "\U0000EA7C"
-NEW_PR = "\U0000EBBC"
-CHECK_OUT = "\U0000EA64"
 REVIEW = "\U0000EA70"
 
 
 @dataclass(frozen=True)
 class Row:
     label: str
-    # ("file", path, staged) opens the file's diff; ("commit", sha) the commit's; ("pr", number)
-    # is a pull request (Check out acts on it); None: a heading or a message.
+    # ("file", path, staged) opens the file's diff; ("commit", sha) the commit's; None: a heading or a message.
     target: tuple | None
     note: str = ""  # dimmed after the label
     letter: str = ""  # git's status letter, in its colour before the label
-    checks: str = "none"  # a pull request's: "passing", "failing"...
 
 
 _TONES = {"A": "added", "?": "added", "M": "modified", "R": "modified", "C": "added", "D": "deleted"}
@@ -93,16 +88,6 @@ def _file_row(change: FileChange, staged: bool) -> Row:
     return Row(name, ("file", change.path, staged), folder, status_letter(change))
 
 
-def _pull_rows(pulls: list[PullRequest] | str | None) -> list[Row]:
-    """The open pull requests; a str is why gh could not list them; None: not read (no GitHub)."""
-    if isinstance(pulls, str):
-        return [Row("Pull Requests", None), Row(f"  {pulls}", None)]
-    return _section(
-        "Pull Requests",
-        [Row(line.text, ("pr", pr.number), line.note, checks=pr.checks) for pr in pulls or [] for line in [pr_line(pr)]],
-    )
-
-
 def row_actions(row: Row) -> list[tuple[str, str]]:
     """The row's buttons as (label, glyph) pairs. The label is the row's menu item too, so one
     dispatch serves both."""
@@ -111,16 +96,12 @@ def row_actions(row: Row) -> list[tuple[str, str]]:
             return [("Review changes", REVIEW), ("Stage all", ADD)]
         if row.label.startswith("Staged"):
             return [("Review changes", REVIEW), ("Unstage all", REMOVE)]
-        if row.label.startswith("Pull Requests"):
-            return [("New pull request…", NEW_PR)]
         return []
     kind = row.target[0]
     if kind == "file":
         if row.target[2]:
             return [("Unstage", REMOVE)]
         return [("Discard changes", DISCARD), ("Stage", ADD)]
-    if kind == "pr":
-        return [("Check out", CHECK_OUT)]
     return []
 
 
@@ -140,15 +121,12 @@ def menu_items(row: Row) -> list[str]:
             "Copy path",
             "Show in Files",
         ]
-    if kind == "pr":
-        return ["Check out", "Open in browser", "Copy link"]
     return ["Open diff", "Copy hash"]
 
 
 def change_rows(
     status: GitStatus,
     incoming: list[Commit],
-    pulls: list[PullRequest] | str | None = None,
 ) -> list[Row]:
     conflicts = [c for c in status.files if c.kind == "conflicted"]
     others = [c for c in status.files if c.kind != "conflicted"]
@@ -163,6 +141,5 @@ def change_rows(
                 for c in incoming
             ],
         ),
-        *_pull_rows(pulls),
     ]
     return rows or [Row("No changes", None)]
