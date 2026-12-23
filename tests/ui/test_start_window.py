@@ -7,7 +7,9 @@ import threading
 import prism
 import pytest
 
+from candide.agents.door import DoorError
 from candide.core.recent import RecentFolders
+from candide.core.registry import Entry
 from candide.plugins.clone import CloneError
 from candide.plugins.github_model import RemoteRepository
 from candide.ui.start_window import shown, start_window
@@ -40,7 +42,7 @@ class Fakes:
 
 def _window(recent):
     fakes = Fakes()
-    return start_window(recent, choose_files=fakes.choose_files, quit=fakes.quit), fakes
+    return start_window(recent, choose_files=fakes.choose_files, quit=fakes.quit, entries=lambda: []), fakes
 
 
 def test_the_recent_folders_are_listed_newest_first(folders):
@@ -210,3 +212,106 @@ def test_without_gh_an_address_can_still_be_cloned(folders, monkeypatch):
         window.cl_go.value += 1
         app.wait_until(lambda: FakeClone.made, 5)
     window.close()
+
+
+class FakeProject:
+    """A background project's door: `state` as project_calls answers it."""
+
+    def __init__(self, folder, waiting=0, busy=False, stops=True):
+        self.entry = Entry(folder, 1, "address", "00")
+        self.agent = {"agent": "Fake", "busy": busy, "waiting": waiting, "auto": False, "ended": False}
+        self.stops, self.stopped, self.silent = stops, False, threading.Event()
+
+    def call(self, name, *, seconds=30.0):
+        if self.silent.is_set():
+            threading.Event().wait(min(seconds, 2))
+            raise DoorError("the project does not answer")
+        if name == "quit":
+            self.stopped = self.stops
+            return self.stops
+        return {"agent": self.agent, "sessions": [{"busy": self.agent["busy"], "waiting": self.agent["waiting"], "ended": False}]}
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def at_work(folders, tmp_path):
+    projects = [
+        FakeProject(tmp_path / "asks", waiting=1, busy=True),
+        FakeProject(tmp_path / "idle"),
+        FakeProject(tmp_path / "works", busy=True),
+    ]
+    in_window = Entry(tmp_path / "in-a-window", 2)
+    made = []
+
+    def make(recent=folders[0]):
+        fakes = Fakes()
+        window = start_window(
+            recent, choose_files=fakes.choose_files, quit=fakes.quit,
+            entries=lambda: [in_window, *(each.entry for each in projects if not each.stopped)],
+            client=lambda entry, seconds: next(each for each in projects if each.entry == entry),
+        )
+        made.append(window)
+        return window, fakes
+
+    yield make, projects
+    for window in made:
+        window.close()
+
+
+def _at_work(window):
+    rows = window.at_work_rows
+    return [(rows.label(n), rows.note(n).partition("  ")[0]) for n in range(rows.root_count())]
+
+
+def test_projects_at_work_are_listed(at_work):
+    make, projects = at_work
+    window, fakes = make()
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: _at_work(window) == [("asks", "asks you"), ("idle", "idle"), ("works", "working")], 5)
+        assert window.has_at_work.value
+        projects[1].agent["busy"] = True
+        app.wait_until(lambda: _at_work(window)[1] == ("idle", "working"), 10)  # looked at again
+        window.at_work.selected = 1
+        app.wait_until(lambda: fakes.quits == 1, 5)
+    assert window.chosen == projects[1].entry.folder
+
+
+def test_stopping_one_asks_then_takes_it_off_the_list(at_work):
+    make, projects = at_work
+    window, fakes = make()
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: len(_at_work(window)) == 3, 5)
+        window.at_work_rows.run_action(2, 0)
+        app.wait_until(lambda: window.stop_popup.open, 5)
+        assert "works" in window.stop_text.value and not projects[2].stopped
+        window.stop_go.value += 1
+        app.wait_until(lambda: [name for name, _ in _at_work(window)] == ["asks", "idle"], 5)
+        assert projects[2].stopped and not window.stop_popup.open and fakes.quits == 0
+
+
+def test_one_that_would_lose_something_is_not_stopped_from_here(at_work):
+    make, projects = at_work
+    projects[1].stops = False
+    window, _ = make()
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: len(_at_work(window)) == 3, 5)
+        window.at_work_rows.run_action(1, 0)
+        window.stop_go.value += 1
+        app.wait_until(lambda: "in its window" in window.message.value, 5)
+        assert len(_at_work(window)) == 3
+
+
+def test_one_that_does_not_answer_does_not_hold_the_window(at_work):
+    make, projects = at_work
+    projects[0].silent.set()
+    window, _ = make()
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: [note for _, note in _at_work(window)] == ["not answering", "idle", "working"], 5)
+        assert window.at_work_rows.actions(0) == [] and window.at_work_rows.actions(1) != []
+
+
+def test_with_none_at_work_there_is_no_list(folders):
+    window, _ = _window(folders[0])
+    assert not window.has_at_work.value

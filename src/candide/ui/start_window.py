@@ -9,8 +9,11 @@ from collections.abc import Callable
 
 import prism
 
+from candide.agents.door import Client
 from candide.core.recent import RecentFolders
+from candide.core.registry import Entry, entries
 from candide.plugins.github import GitHub
+from candide.ui.at_work import AtWorkList, AtWorkRows
 from candide.ui.clone_form import CloneForm
 from candide.ui.file_icons import FOLDER
 from candide.ui.meson_panel import Rows
@@ -28,6 +31,8 @@ def start_window(recent: RecentFolders, **how) -> StartWindow:
     """A window with its own list of folders: PRISM's trees are declared on the class. `how`: StartWindow's."""
 
     class Window(StartWindow):
+        at_work_rows = AtWorkRows()
+        at_work = prism.tree_field(at_work_rows)
         recent_rows = Rows()
         recent = prism.tree_field(recent_rows)
 
@@ -35,13 +40,19 @@ def start_window(recent: RecentFolders, **how) -> StartWindow:
 
 
 class StartWindow(prism.Model):
-    """Made by `start_window`, which adds `recent` and `recent_rows`."""
+    """Made by `start_window`, which adds `recent`, `recent_rows`, `at_work` and `at_work_rows`."""
 
     heading = prism.label("Candide", heading=True)
     open_button = prism.button("Open Folder…")
     recent_title = prism.label("Recent folders")
     has_recent = prism.field(False)
     message = prism.label("")
+    at_work_title = prism.label("At work in the background")
+    has_at_work = prism.field(False)
+    stop_popup = prism.popup(modal=True, width=360)
+    stop_text = prism.label("")
+    stop_go = prism.button("Stop")
+    stop_cancel = prism.button("Cancel", primary=False)
     cl_open = prism.button("Clone from GitHub…", primary=False)
     cl_popup = prism.popup(modal=True, width=560)
     cl_query = prism.text_field("", placeholder="Search your repositories, or type an address")
@@ -60,6 +71,8 @@ class StartWindow(prism.Model):
         choose_files: Callable | None = None,
         quit: Callable[[], None] | None = None,
         github: GitHub | None = None,
+        entries: Callable[[], list[Entry]] = entries,
+        client: Callable[..., Client] = Client,
     ):
         super().__init__()
         self.chosen: pathlib.Path | None = None
@@ -79,14 +92,26 @@ class StartWindow(prism.Model):
         self.calls.observe(lambda _value: self._run_posted())
         parent = self._folders[0].parent if self._folders else pathlib.Path.home()
         self._clone = CloneForm(self, parent, github)
+        self._at_work = AtWorkList(self, entries, client)
 
     def view(self, vb):
         vb.hstack(lambda: (vb.spacer(), vb.vstack(lambda: self._column(vb)), vb.spacer()))
         vb.popup(self.cl_popup, self._clone.build)
+        vb.popup(self.stop_popup, self._stop_question)
+
+    def _stop_question(self, vb) -> None:
+        vb.vstack(lambda: (
+            vb.widget(self.stop_text),
+            vb.hstack(lambda: (vb.spacer(), vb.widget(self.stop_go), vb.widget(self.stop_cancel))),
+        ))
 
     def _column(self, vb) -> None:
         vb.widget(self.heading)
         vb.hstack(lambda: (vb.widget(self.open_button), vb.widget(self.cl_open), vb.spacer()))
+        vb.visible_if(
+            self.has_at_work,
+            lambda: vb.vstack(lambda: (vb.widget(self.at_work_title), vb.tree(self.at_work, detail=False))),
+        )
         vb.visible_if(
             self.has_recent,
             lambda: vb.vstack(lambda: (vb.widget(self.recent_title), vb.tree(self.recent, detail=False, filter=True))),
@@ -106,6 +131,7 @@ class StartWindow(prism.Model):
             self._posted.get()()
 
     def close(self) -> None:
+        self._at_work.close()
         self._clone.close()
 
     def picked(self, paths: list[str], error: str) -> None:

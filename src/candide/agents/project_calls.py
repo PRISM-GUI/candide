@@ -76,6 +76,7 @@ def _session(running: Running) -> dict:
         "branch": running.worktree.branch if running.worktree is not None else "",
         "task": running.task,
         "busy": running.busy,
+        "waiting": len(running.waiting),
         "ended": running.ended,
     }
 
