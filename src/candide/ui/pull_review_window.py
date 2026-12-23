@@ -422,12 +422,13 @@ class PullReviewSide:
     def _is_seen(self, path: str) -> bool:
         return self._read_one.kept.seen.get(path) == digest_of(self._files()[path])
 
-    def _see(self, path: str, seen: bool) -> None:
-        marks = self._read_one.kept.seen
-        if seen:
-            marks[path] = digest_of(self._files()[path])
-        else:
-            marks.pop(path, None)
+    def _see(self, paths: list[str], seen: bool) -> None:
+        marks, files = self._read_one.kept.seen, self._files()
+        for path in paths:
+            if seen:
+                marks[path] = digest_of(files[path])
+            else:
+                marks.pop(path, None)
         self._store()
         self._show_files()
 
@@ -435,7 +436,7 @@ class PullReviewSide:
         """Marks the file shown as seen, and shows the next one that is not."""
         if not self.active or not self._path:
             return
-        self._see(self._path, True)
+        self._see([self._path], True)
         order = self.w.pv_files_source.order()
         at = order.index(self._path)
         left = [path for path in [*order[at + 1 :], *order[:at]] if not self._is_seen(path)]

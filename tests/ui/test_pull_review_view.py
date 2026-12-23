@@ -100,16 +100,23 @@ def test_the_files_stand_by_folder_with_a_box_each():
     files = ReviewFiles()
     top, b, a = (PullFile(path, "modified", TEXT, (CHANGED,)) for path in ("README", "src/b.py", "src/a.py"))
     opened, seen = [], []
-    files.open, files.see = opened.append, lambda path, on: seen.append((path, on))
+    files.open, files.see = opened.append, lambda paths, on: seen.append((paths, on))
     files.show([top, b, a], {"src/a.py": 2}, {"src/b.py"})
     assert files.order() == ["src/a.py", "src/b.py", "README"]
     folder, readme = files.root_at(0), files.root_at(1)
     assert [files.label(node) for node in (folder, readme)] == ["src", "README"]
-    assert files.checked(folder) is None and files.note(folder) == "" and files.folders() == [folder]
+    assert files.checked(folder) is False and files.note(folder) == "" and files.folders() == [folder]
     first, second = files.child_at(folder, 0), files.child_at(folder, 1)
     assert files.note(first) == "+2 −1 ● 2" and files.checked(first) is False and files.checked(second) is True
     files.activate(folder), files.activate(first), files.set_checked(first, True)
-    assert opened == ["src/a.py"] and seen == [("src/a.py", True)]
+    assert opened == ["src/a.py"] and seen == [(["src/a.py"], True)]
+    assert files.partly_checked(folder) and not files.partly_checked(first)  # one of its two files was seen
+    files.set_checked(folder, True)
+    assert seen[1:] == [(["src/a.py", "src/b.py"], True)]
+    files.show([top, b, a], {}, {"src/a.py", "src/b.py"})
+    assert files.checked(folder) is True
+    files.show([top, b, a], {}, set())
+    assert files.checked(folder) is False and not files.partly_checked(folder)
     files.show([a], {}, set())
     assert files.child_at(files.root_at(0), 0) == first  # what is unfolded stays so
 

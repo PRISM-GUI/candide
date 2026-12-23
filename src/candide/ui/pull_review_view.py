@@ -208,7 +208,7 @@ class ReviewFiles:
 
     def __init__(self) -> None:
         self.open: Callable[[str], None] = lambda path: None
-        self.see: Callable[[str, bool], None] = lambda path, seen: None
+        self.see: Callable[[list[str], bool], None] = lambda paths, seen: None
         self._files: dict[str, PullFile] = {}
         self._talks: dict[str, int] = {}
         self._seen: set[str] = set()
@@ -286,13 +286,21 @@ class ReviewFiles:
         file = self._file(node)
         return file_note(file, self._talks.get(file.path, 0)) if file else ""
 
+    def _under(self, node: int) -> list[str]:
+        """The file, or those of the folder."""
+        key = self._keys[node]
+        return list(self._folders.get(key[:-1], ())) if key.endswith("/") else [key] if key in self._files else []
+
     def checked(self, node: int) -> bool | None:
-        file = self._file(node)
-        return file.path in self._seen if file else None
+        under = self._under(node)
+        return self._seen.issuperset(under) if under else None
+
+    def partly_checked(self, node: int) -> bool:
+        return not self._seen.isdisjoint(self._under(node))
 
     def set_checked(self, node: int, on: bool) -> None:
-        if (file := self._file(node)) is not None:
-            self.see(file.path, on)
+        if under := self._under(node):
+            self.see(under, on)
 
     def activate(self, node: int) -> None:
         if (file := self._file(node)) is not None:

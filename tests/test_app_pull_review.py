@@ -177,12 +177,12 @@ def test_the_files_seen_are_ticked_and_remembered_until_they_change(window, remo
         assert window.pv_seen.value == "1 of 3 seen" and side._path == "b.png" and "not text" in window.pv_file.value
         _on_logic_thread(window, app, side.next_file)
         assert side._path == "c.txt"
-        _on_logic_thread(window, app, lambda: side._see("b.png", False))
+        _on_logic_thread(window, app, lambda: side._see(["b.png"], False))
         _on_logic_thread(window, app, side.next_file)
         assert side._path == "b.png"  # round to the one left
         _on_logic_thread(window, app, side.next_file)
         assert "Every file was seen" in window.status.value
-        _on_logic_thread(window, app, lambda: side._see("c.txt", False))
+        _on_logic_thread(window, app, lambda: side._see(["c.txt"], False))
         _on_logic_thread(window, app, side.end)
         remote.head = "h2"
         app.wait_until(lambda: KEY not in window.open_files.to_list(), 5)

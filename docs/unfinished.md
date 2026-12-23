@@ -111,7 +111,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A popup that holds widgets and is taller than the window hides its last rows (a menu scrolls).
 - Tables: enum columns are not editable.
 - Tables fed by Python: the first key typed in the filter box reads every cell (about half a second for 100,000 rows of 5 columns).
-- Trees: a parent does not show that some of its children are ticked; a click in a rename does not move the caret.
+- Trees: a click in a rename does not move the caret.
 - Node boards: no height inside a scroll area; Escape during a wire drag loses a wire picked up; two port types with one
   name crash; the port under the pointer ignores which card is in front; every publish lays the whole board out again.
 - Plots: one hot pixel spoils a spectrogram's colours; a grid zoomed far out reads every cell.

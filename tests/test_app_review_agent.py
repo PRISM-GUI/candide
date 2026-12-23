@@ -132,7 +132,7 @@ def test_a_file_of_drafts_that_cannot_be_read_is_set_aside(window, remote):  # n
     stored.write_text('{"mine": ')
     with prism.headless(window, timeout=30) as app:
         side = _review(window, app)
-        _on_logic_thread(window, app, lambda: side._see("a.txt", True))
+        _on_logic_thread(window, app, lambda: side._see(["a.txt"], True))
         assert "a/b#9" in json.loads(stored.read_text())
         assert [path.read_text() for path in stored.parent.glob("review_drafts.json.*")] == ['{"mine": ']
 
@@ -185,7 +185,7 @@ def test_what_is_done_while_the_review_is_read_again_stays(window, remote, monke
         _on_logic_thread(window, app, lambda: side.start(9))
         assert reading.wait(5)
         _write(window, app, side, 3, "Nice")
-        _on_logic_thread(window, app, lambda: side._see("c.txt", True))
+        _on_logic_thread(window, app, lambda: side._see(["c.txt"], True))
         _comment(window, path="a.txt", line=4, text="Look")
         before = side._read_one
         go_on.set()
