@@ -60,6 +60,7 @@ from candide.ui.release_window import is_release_key, release_title
 from candide.ui.files_window import FilesSide
 from candide.ui.log_window import ChangedFiles, LogTable
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
+from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
@@ -358,6 +359,7 @@ class _Window(prism.Model):
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
+        self._monitor = MonitorSide(self, core.monitor) if core.monitor is not None else None
         self._github: GitHubSide | None = None
         self._pulls: PullReviewSide | None = None
         if self._git.git is not None and core.change_review is not None:  # a trusted folder's
@@ -900,6 +902,8 @@ class _Window(prism.Model):
                 self._pulls.stop()
             self._agents.stop()
             self._news.close()
+            if self._monitor is not None:
+                self._monitor.close()
             self._new_project.stop()
             if leave:
                 self._forget_documents()
@@ -1957,6 +1961,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     more_source = MoreSource()
     options, targets, changes, wraps = OptionsTable(), Rows(), ChangeRows(), Items()
     commits, commit_files = LogTable(), ChangedFiles()
+    used = ProgramTable()
     trends = TrendRows()
     test_tree = TestsTree()
     herdr_tree = HerdrTree()
@@ -2038,6 +2043,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_notify_agents = prism.checkbox(True, "Agents")
         st_notify_runs = prism.checkbox(True, "Builds, tests and programs")
         st_notify_github = prism.checkbox(True, "GitHub")
+        st_notify_monitor = prism.checkbox(True, "Programs using too much")
         st_keys_source = keys_table
         st_keys = prism.table_field(keys_table)
         st_note = prism.label(KEYS_HINT, wrap=True)
@@ -2088,6 +2094,15 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tr_title = prism.label("")
         tr_note = prism.label("", wrap=True)
         tr_in_detail = prism.field(False)
+        mo_source = used
+        mo_rows = prism.table_field(used)
+        mo_menu = prism.context_menu([])
+        mo_title = prism.label("")
+        mo_one = prism.field(False)
+        mo_all = prism.button("Show all together", primary=False)
+        mo_machine = prism.label("")
+        mo_cpu = prism.plot_field()
+        mo_memory = prism.plot_field()
         tr_has_plot = prism.field(False)
         tr_plot = prism.plot_field()
         tr_rows_source = trends

@@ -1,11 +1,13 @@
 """The history as git tells it."""
 
+import os
 import subprocess
 
 import pytest
 
 from candide.plugins.git import Git
 from candide.plugins.git_log import ChangedPath, GitLog, Ref, parse_name_status, parse_refs
+from candide.ui.log_window import day
 
 
 def git(root, *args):
@@ -99,3 +101,23 @@ def test_a_branch_is_made_and_checked_out_and_a_bad_name_is_refused(repo):
 def test_no_commit_yet_is_an_empty_log(tmp_path):
     git(tmp_path, "init")
     assert GitLog(Git(tmp_path)).page(0, 10) == []
+
+
+def test_a_name_with_control_characters_and_an_absurd_date_are_only_shown(repo):
+    env = {"GIT_AUTHOR_NAME": "Eve\x1f0\x1fx", "GIT_AUTHOR_EMAIL": "e@e", "GIT_AUTHOR_DATE": "@99999999999999 +0000"}
+    subprocess.run(["git", "commit", "--allow-empty", "-m", "odd\x1fone"], cwd=repo, check=True, capture_output=True, env={**os.environ, **env})
+    [newest] = GitLog(Git(repo)).page(0, 1)
+    assert (newest.author, newest.subject, newest.refs) == ("Eve\x1f0\x1fx", "odd\x1fone", (Ref("main", "head"),))
+    assert day(newest.time) == ""
+    assert len(GitLog(Git(repo)).page(0, 10)) == 5
+
+
+def test_an_incoming_commit_with_control_characters_in_its_name_is_read(repo):
+    git(repo, "branch", "ahead")
+    git(repo, "branch", "-u", "ahead")
+    git(repo, "switch", "ahead")
+    env = {"GIT_AUTHOR_NAME": "Eve\x1f0\x1fx", "GIT_AUTHOR_EMAIL": "e@e"}
+    subprocess.run(["git", "commit", "--allow-empty", "-m", "odd"], cwd=repo, check=True, capture_output=True, env={**os.environ, **env})
+    git(repo, "switch", "main")
+    [commit] = Git(repo).incoming()
+    assert (commit.author, commit.subject) == ("Eve\x1f0\x1fx", "odd")

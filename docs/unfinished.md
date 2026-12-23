@@ -96,6 +96,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - No pictures; the cursor does not blink; an open terminal keeps the key settings it started with.
 - Background colours in logs are dropped; a colour opened before the kept part of a log is lost.
 
+- Monitor: memory shared between processes is counted in each (a pytest with many workers reads too high); on macOS and Windows the
+  processor time of compilers that live less than 3 seconds is missed.
+- History: a search stops at the newest 200,000 commits, and says so.
+
 ## PRISM
 
 - Text: a code block or table in a list item is not indented; list items have no space between them; a table's row is

@@ -13,7 +13,7 @@ from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status
 
 _NETWORK_SECONDS = 60.0
 _SECONDS = 10.0
-_LOG_FORMAT = "%H%x1f%an%x1f%at%x1f%s"
+_LOG_FORMAT = "%H%x00%an%x00%at%x00%s"
 # Candide runs status and diffs by itself, on opening a folder: a .git/config that came with the
 # folder (an unpacked archive) must not run its programs through them. simplify: filter drivers
 # (.gitattributes + filter.*.clean) still run; a workspace-trust prompt is the complete answer.

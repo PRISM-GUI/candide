@@ -40,6 +40,9 @@ class LogTable:
     def header(self, col: int) -> str:
         return ("Commit", "Author", "Date", "Hash")[col]
 
+    def column_width(self, col: int) -> float:
+        return (280, 120, 124, 64)[col]
+
     def cell_text(self, row: int, col: int) -> str:
         if row >= len(self.commits):
             return ""
@@ -83,7 +86,10 @@ class ChangedFiles(Items):
 
 
 def day(time: int) -> str:
-    return datetime.datetime.fromtimestamp(time).strftime("%Y-%m-%d %H:%M")
+    try:
+        return datetime.datetime.fromtimestamp(time).strftime("%Y-%m-%d %H:%M")
+    except (OverflowError, ValueError, OSError):  # a commit may hold any number
+        return ""
 
 
 def menu_items(commit: LoggedCommit, on_github: bool) -> list[str]:

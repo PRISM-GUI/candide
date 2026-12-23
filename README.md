@@ -47,6 +47,9 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **History.** The project's commits as a graph of its branches, at once on 100,000 commits, with a search over all of them.
   The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
   agent about it. Right-click a file for its own history, through its renames.
+- **Monitor.** What each program started here uses, with its children: builds, tests, runs, agents, language servers. Curves of
+  the last hour, peaks, and Stop. A notification when one takes half of the machine's memory or keeps a core busy for 30
+  minutes (`memory_alert_percent` and `cpu_alert_minutes` in the settings file). Agents can read all of it.
 - **Git and GitHub.** The Changes panel stages, commits, pulls and pushes, with diffs in tabs and
   change bars in the editor. Pull requests are listed, checked out and created through `gh`.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest) with their last results:

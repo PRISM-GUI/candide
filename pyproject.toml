@@ -26,6 +26,7 @@ dependencies = [
   "meson>=1.5",  # used when no meson is on PATH (a macOS app from the Dock)
   "ninja",
   "copier>=9.11.2",
+  "psutil>=7",
   "agent-client-protocol>=1.1",
   "nodejs-wheel-binaries",
 ]
@@ -47,6 +48,7 @@ pytest = "candide.plugins.pytest_tests:activate"
 debug = "candide.plugins.debug:activate"
 symbol_graph = "candide.plugins.symbol_graph:activate"
 module_map = "candide.plugins.module_map:activate"
+monitor = "candide.plugins.monitor:activate"
 diagrams = "candide.plugins.diagrams:activate"
 agents = "candide.plugins.agents:activate"
 

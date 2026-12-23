@@ -120,11 +120,9 @@ Keep in mind: core is a preview (0.x, "the API only grows"); a status is only kn
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
 0.9's socket is another protocol: do not build on it.
 - A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23). Done 2026-12-23. Left: the manager agent's model and effort are those last chosen for that agent in a project; its past conversations cannot be chosen; a run with a real agent, on macOS and on Windows.
-- CPU and memory monitor (user, 2026-12-23): what this project's programs use, the runs, builds, tests, debugged program, agents and
-  language servers with their children, as curves over time and a list by program, with "Stop". Tools for agents (`monitor.*`: what uses
-  the most, the curve of a run, its peak), so one can look for a leak or see that a build needs fewer jobs. A notification when one uses
-  too much for a while, or the machine is nearly out of memory; limits in the settings. PRISM's `examples/model_system_monitor` has the
-  `/proc` part for Linux; macOS and Windows need theirs (psutil does all three). To design first.
+- CPU and memory monitor (user, 2026-12-23), done the same day: the Monitor panel (each program with its children, curves, peaks, Stop),
+  `monitor.programs` and `monitor.history` for agents, a notification for too much memory or a core kept busy. Left: the limits in the
+  Settings window (only in the file today), the peaks kept over days with the other facts, disk and network.
 - Reviewing a PR or a patch with an agent (user, 2026-12-23; being built, steps in
   `superpowers/specs/2026-12-23-review-with-an-agent-design.md`). In the user's words: "looking file per file at the diff (a nice clean diff
   view is mandatory) and the agent highlighting parts that he wants me to focus with comments and being able to respond inside those

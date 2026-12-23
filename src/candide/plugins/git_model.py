@@ -111,14 +111,19 @@ def _kind(code: str, xy: str) -> str:
 
 
 def parse_log(raw: str) -> list[Commit]:
-    """The NUL-separated records of `git log -z --format=%H%x1f%an%x1f%at%x1f%s`."""
-    commits = []
-    for record in raw.split("\0"):
-        if not record:
-            continue
-        sha, author, time, subject = record.split("\x1f", 3)
-        commits.append(Commit(sha, author, int(time), subject))
-    return commits
+    """The records of `git log -z --format=%H%x00%an%x00%at%x00%s`."""
+    return [Commit(sha, author, seconds(time), subject) for sha, author, time, subject in log_records(raw, 4)]
+
+
+def log_records(raw: str, fields: int) -> list[tuple[str, ...]]:
+    """The records of a `git log -z` whose format has `fields` fields, `%x00` between them: the one
+    byte a commit cannot hold, so nobody's name or message shifts the others."""
+    values = raw.split("\0")
+    return list(zip(*(iter(values[: len(values) // fields * fields]),) * fields))
+
+
+def seconds(time: str) -> int:
+    return int(time) if time.isdecimal() else 0  # a broken commit has none
 
 
 def line_changes(old: str, new: str) -> list[LineChange]:

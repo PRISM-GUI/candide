@@ -128,9 +128,9 @@ def test_a_repository_without_commits():
 
 def test_parse_log_splits_on_the_field_separator_not_on_pipes():
     raw = (
-        "31f1f5e8c0d0b1a2c3d4e5f6a7b8c9d0e1f2a3b4\x1fAda\x1f1700000000\x1ffix the | pipe"
+        "31f1f5e8c0d0b1a2c3d4e5f6a7b8c9d0e1f2a3b4\x00Ada\x001700000000\x00fix the | pipe"
         "\x00"
-        "018cd46cbe2ac625d787734ea417519e4c7809cd\x1fBob\x1f1700000100\x1fadd a thing"
+        "018cd46cbe2ac625d787734ea417519e4c7809cd\x00Bob\x001700000100\x00add a thing"
         "\x00"
     )
     assert parse_log(raw) == [

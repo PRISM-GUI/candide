@@ -94,6 +94,8 @@ VIEW_MENU = (
     Item("Debug", "view.debug", needs="panel.debug"),
     Item("Debug Console", "view.debug_console", needs="panel.debug_console"),
     Item("Console", "view.console", needs="panel.console"),
+    Item("History", "view.history", needs="panel.history"),
+    Item("Monitor", "view.monitor", needs="panel.monitor"),
     Item("Terminal", "window.terminal", "Ctrl+`"),
     Item("New Terminal", "window.new_terminal", "Ctrl+Shift+`"),
     SEPARATOR,

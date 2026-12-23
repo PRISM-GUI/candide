@@ -19,7 +19,7 @@ THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
 KEYMAPS = {"candide": "Candide", "vscode": "VS Code", "jetbrains": "JetBrains"}
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
 DEFAULT = "default"
-_NOTIFY = ("notify_agents", "notify_runs", "notify_github")
+_NOTIFY = ("notify_agents", "notify_runs", "notify_github", "notify_monitor")
 KEYS_HINT = (
     f'Double-click a key to change it. Two keys in a row: "Ctrl+K Ctrl+S". Empty: no key. "{DEFAULT}": the original one.'
 )
