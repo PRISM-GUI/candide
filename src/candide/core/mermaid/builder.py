@@ -40,18 +40,20 @@ class Builder:
     def group(self) -> str | None:
         return self.open_groups[-1].id if self.open_groups else None
 
-    def mention(self, id: str, line: int, label: str | None = None, *, lookup: bool = True) -> dict:
+    def mention(self, id: str, line: int, label: str | None = None, *, lookup: bool = True, shape: str = "card") -> dict:
         box = self.boxes.setdefault(
             id,
             dict(
                 id=id, label=id, line=line, anchor=None, members=[], group=self.group,
-                is_class=self.kind == "class", lookup=self.lookup, shaped=False,
+                is_class=self.kind == "class", lookup=self.lookup, shaped=False, shape="card",
             ),
         )
         box["group"] = box["group"] or self.group  # named before its group: Mermaid moves it there
         if label is not None and not box["shaped"]:
             box["label"], box["shaped"] = label or id, True
             box["lookup"] = self.lookup and lookup
+        if shape != "card":  # a later plain mention of the box says nothing of its shape
+            box["shape"] = shape
         return box
 
     def connect(self, source: str, target: str, line: int, *, kind="link", style="solid", head="arrow", label="") -> None:

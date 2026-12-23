@@ -35,7 +35,7 @@ def _end(b: Builder, name: str, line: int, *, starts: bool) -> str:
     if id != "[*]":
         return b.mention(id, line)["id"]
     word = "start" if starts else "end"
-    return b.mention(f"{b.group or ''}[*]{word}", line, word)["id"]
+    return b.mention(f"{b.group or ''}[*]{word}", line, word, shape="terminal")["id"]
 
 
 def _transition(b: Builder, stmt: str, line: int) -> bool:
@@ -55,7 +55,7 @@ def _state(b: Builder, stmt: str, line: int) -> bool:
         b.open_group(m["id"], one_line(m["title"] or m["id"]), line)
         return True
     label = text(m["title"]) if m["title"] else m["mark"]  # <<choice>>, <<fork>>, <<join>>
-    b.mention(m["id"], line, label)
+    b.mention(m["id"], line, label, shape="decision" if m["mark"] == "choice" else "card")
     return True
 
 

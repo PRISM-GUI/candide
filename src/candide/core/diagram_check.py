@@ -28,6 +28,7 @@ class Lsp(Protocol):
     def supertypes(self, at: Location) -> list[HierarchyItem]: ...
     def definition(self, at: Location) -> list[Location]: ...
     def imports(self, path: str) -> set[str]: ...
+    def text(self, path: str) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class ArrowCheck:
     status: str  # "confirmed" | "unconfirmed" | "unknown" | "unchecked"
     reason: str = ""
     partial: bool = False
+    named: bool = False  # unknown, but the source's code does name the target
 
 
 def _failure_reason(error: Exception) -> str:
@@ -147,12 +149,18 @@ def _resolve_anchor(anchor: str, lsp: Lsp) -> Resolution:
     return _in_file(path, name, lsp) if path else _in_workspace(name, lsp)
 
 
+def _named_by_label(box: Box, lsp: Lsp) -> Resolution:
+    """A class of a class diagram is one of the code; a word in a step ("miss") only when a symbol has that name."""
+    found = _in_workspace(box.label, lsp)
+    return found if box.is_class or found.status != "broken" else Resolution("unanchored")
+
+
 def resolve(box: Box, lsp: Lsp) -> Resolution:
     try:
         if box.anchor is not None:
             return _resolve_anchor(box.anchor, lsp)
         if box.is_class or (box.lookup and is_identifier(box.label)):
-            return _in_workspace(box.label, lsp)
+            return _named_by_label(box, lsp)
         return Resolution("unanchored")
     except FAILURES as e:
         return Resolution("unknown", reason=_failure_reason(e))
@@ -183,6 +191,26 @@ def _relation_holds(arrow: Arrow, source: Resolution, target: Resolution, lsp: L
     return _references(source, target, lsp)
 
 
+def _names(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
+    """Whether the source's code has the target's name in it: a call a language server cannot tie to
+    the target, such as one through a template parameter."""
+    # simplify: text only, so a comment naming the target counts; upgrade with the server's semantic tokens.
+    if not target.name:
+        return False
+    word = re.compile(rf"(?<!\w){re.escape(target.name)}(?!\w)")
+    declared = (target.location.path, target.location.range.start.line)
+    return any(
+        word.search(line) and (part.path, number) != declared
+        for part in source.ranges
+        for number, line in _lines(part, lsp)
+    )
+
+
+def _lines(part: Location, lsp: Lsp):
+    first, last = part.range.start.line, part.range.end.line
+    return enumerate(lsp.text(part.path).split("\n")[first : last + 1], first)
+
+
 def _still_indexing(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
     return lsp.indexing(source.location.path) or lsp.indexing(target.location.path)
 
@@ -211,6 +239,8 @@ def check(arrow: Arrow, source: Resolution, target: Resolution, lsp: Lsp) -> Arr
             return ArrowCheck("unknown", "a language server is still indexing", partial=True)
         if source.partial or target.partial:
             return ArrowCheck("unknown", "a box's definitions could not all be looked up", partial=True)
+        if arrow.kind != "extends" and target.kind != "file" and _names(source, target, lsp):
+            return ArrowCheck("unknown", f"the code names {target.name}, but the language server cannot tell which one", named=True)
         return ArrowCheck("unconfirmed")
     except FAILURES as e:
         return ArrowCheck("unknown", _failure_reason(e))

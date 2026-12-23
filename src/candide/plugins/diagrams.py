@@ -16,7 +16,7 @@ from candide.core.code_model import HierarchyItem, Symbol, Unavailable
 from candide.core.core import Core
 from candide.core.diagram_check import FAILURES, ArrowCheck, Lsp, Resolution, check, resolve
 from candide.core.location import Location
-from candide.core.mermaid import Box, Parsed, mermaid_blocks, parse
+from candide.core.mermaid import CARD_LINES, Box, Parsed, card_lines, mermaid_blocks, parse
 from candide.core.picture import Picture
 from candide.plugins.symbol_graph import WAIT_SECONDS
 
@@ -184,6 +184,23 @@ class CoreLsp:
         key = self._key(path)
         return {target for source, target in module_map.uses() if source == key}
 
+    def text(self, path: str) -> str:
+        try:
+            return _text_of(self._core, self._root, self._key(path))
+        except LookupError as error:
+            raise Unavailable(str(error)) from error
+
+
+def _text_of(core: Core, root: pathlib.Path, key: str) -> str:
+    """The file's text, an open editor's over the disk's; LookupError when it cannot be read."""
+    document = core.documents.get(key)
+    if document is not None:
+        return document.text
+    try:
+        return (root / key).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise LookupError(f"cannot read {key}: {error}") from error
+
 
 def _anchor_path(box: Box) -> str:
     return (box.anchor or "").partition("#")[0]
@@ -280,10 +297,12 @@ class DiagramsPlugin:
         arrow must be a real use. `name` titles the tab: showing again under the same name redraws that
         tab (iterate on one diagram), another name opens another tab. Mermaid's `flowchart`/`graph`, `classDiagram`,
         `sequenceDiagram`, `stateDiagram-v2`, `erDiagram` and `mindmap` are read, not the charts;
-        colours and styles are ignored, and every node shape is a card. In a label, `<br/>` goes between a
+        colours and styles are ignored, and a node keeps its shape when it is a decision `{}`, a store `[()]` or a start
+        or an end `([])`; any other is a card. In a label, `<br/>` goes between a
         short title and the lines under it; put a decision's Yes and No on its arrows. `-.->` is not
-        checked, nor are sequences, states, entities and mindmaps. Boxes without a click are looked up by name when
-        they are a class or a plain identifier; other labels are not checked. Returns at once, without waiting:
+        checked, nor are sequences, states, entities and mindmaps. A box without a click whose label
+        is a symbol's exact name is anchored to it; other labels are prose, not checked. Keep a label within
+        4 lines of 44 characters. Draw a real call as `-->` even when it is reported unknown. Returns at once, without waiting:
         {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows}.
         On an error nothing is shown. Read the checks with diagram.check, and look at the drawing with
         diagram.picture."""
@@ -323,8 +342,10 @@ class DiagramsPlugin:
         {status "ok" or "none" (no diagram), partial (checks still running or a language server still
         indexing: check again), broken [{id, line, anchor, reason}] (the anchor names nothing, or lies
         outside the workspace), ambiguous [{id, line, anchor, others ["path:line"]}] (several symbols
-        match), unconfirmed [{from, to, n, line, kind}] (the code has no such use; n numbers parallel
-        arrows), unknown [{id, line, reason} or {from, to, n, line, reason}] (could not be checked),
+        match), unconfirmed [{from, to, n, line, kind}] (the code has no such use, nor the target's
+        name in the source; n numbers parallel arrows), unknown [{id, line, reason} or {from, to, n, line,
+        reason}] (could not be checked: a call through a template, say; nothing to change),
+        long_labels [{id, line, lines}] (cards too tall to read: shorten them),
         unanchored [{id, line}] (boxes with no code anchor: not checked), unchecked [{from, to, n, line,
         reason}] (arrows not checked: a box is broken, unanchored or unknown, a dotted arrow, or a symbol
         to a file)}. A box or arrow in no list was confirmed. Lines are lines of the file the diagram came
@@ -449,13 +470,7 @@ class DiagramsPlugin:
         return text, 1
 
     def _text_of(self, key: str) -> str:
-        document = self._core.documents.get(key)
-        if document is not None:
-            return document.text
-        try:
-            return (self._root / key).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as error:
-            raise LookupError(f"cannot read {key}: {error}") from error
+        return _text_of(self._core, self._root, key)
 
     def _show(self, source: str, diagram: str, path: str | None, index: int, first_line: int, reshow: bool = False) -> dict:
         parsed = parse(source, first_line)
@@ -662,7 +677,7 @@ class DiagramsPlugin:
 
     def _report_checks(self, state: _State | None) -> dict:
         if state is None:
-            return _checks("none", [], [], [], [], [], [], False)
+            return _checks("none", [], [], [], [], [], [], False, [])
         shown = state.shown
         boxes = [(b, state.boxes[b.id]) for b in shown.parsed.boxes if b.id in state.boxes]
         arrows = [(a, state.arrows[(a.source, a.target, a.n)]) for a in shown.parsed.arrows if (a.source, a.target, a.n) in state.arrows]
@@ -677,6 +692,7 @@ class DiagramsPlugin:
             [{"id": b.id, "line": b.line} for b, r in boxes if r.status == "unanchored"],
             [_unchecked(a, r) for a, r in arrows if r.status == "unchecked"],
             partial,
+            _long_labels(shown.parsed.boxes),
         )
 
     def _box_selection(self, state: _State, box: Box) -> dict:
@@ -715,7 +731,7 @@ def _kept_selection(selection: tuple[str, object], parsed: Parsed) -> tuple[str,
     return "none", None
 
 
-def _checks(status, broken, ambiguous, unconfirmed, unknown, unanchored, unchecked, partial) -> dict:
+def _checks(status, broken, ambiguous, unconfirmed, unknown, unanchored, unchecked, partial, long_labels) -> dict:
     return {
         "status": status,
         "broken": broken,
@@ -725,7 +741,13 @@ def _checks(status, broken, ambiguous, unconfirmed, unknown, unanchored, uncheck
         "unanchored": unanchored,
         "unchecked": unchecked,
         "partial": partial,
+        "long_labels": long_labels,
     }
+
+
+def _long_labels(boxes: tuple[Box, ...]) -> list[dict]:
+    counted = ((box, len(card_lines(box.label))) for box in boxes)
+    return [{"id": box.id, "line": box.line, "lines": n} for box, n in counted if n > CARD_LINES]
 
 
 def _broken(box: Box, r: Resolution) -> dict:

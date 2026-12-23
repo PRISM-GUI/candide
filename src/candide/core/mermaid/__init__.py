@@ -10,9 +10,12 @@ from dataclasses import dataclass
 from candide.core.mermaid import classes, entities, flowchart, mindmap, sequence, states
 from candide.core.mermaid.builder import DIRECTIONS, Builder
 from candide.core.mermaid.model import Arrow, Box, Group, Parsed, ParseError, Step
-from candide.core.mermaid.text import is_identifier
+from candide.core.mermaid.text import CARD_LINES, card_lines, is_identifier
 
-__all__ = ["Arrow", "Block", "Box", "Group", "ParseError", "Parsed", "Step", "block_index_at", "is_identifier", "mermaid_blocks", "parse"]
+__all__ = [
+    "CARD_LINES", "Arrow", "Block", "Box", "Group", "ParseError", "Parsed", "Step", "block_index_at", "card_lines",
+    "is_identifier", "mermaid_blocks", "parse",
+]
 
 
 @dataclass(frozen=True)

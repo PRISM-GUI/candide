@@ -50,7 +50,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
   sequence, state and entity diagrams, mindmaps. A box linked to code opens it with a double click, and
-  one whose link leads nowhere turns red. Agents draw them too.
+  one whose link leads nowhere turns red. Agents draw them too. A right click saves the whole of a
+  diagram, or of the symbol graph and the module map, as SVG or PNG.
 - **Terminals.** Real ones (Ghostty's engine), from View > Terminal, in the project's folder. Not on Windows yet.
 - **Trends.** Every build and test run is kept with its date and commit. "Build > Trends" plots
   them: warnings, compile time per file, time per test, tests that got slower or fail now and then.

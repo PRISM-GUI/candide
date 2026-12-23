@@ -76,6 +76,7 @@ from candide.plugins.pytest_tests import has_tests
 from candide.ui.menu_bar import MenuBar
 from candide.ui.meson_panel import Items, OptionsTable, Rows
 from candide.ui.meson_window import BUILDTYPES, MesonSide
+from candide.ui.diagram_export import ExportMenu
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.palette import PROMPT, summary
 from candide.ui.problems import ProblemsTree, count_text
@@ -918,6 +919,7 @@ class _Window(prism.Model):
             reveal=self._reveal_symbol_graph,
         )
         self.symbol_more.observe_activate(self._symbols.more_chosen)
+        self._symbol_menu = self._diagram_menu(lambda: self.symbol_diagram, "symbol graph")
         self.core.panels.add(
             "symbol_graph", "Symbol graph", self._build_symbol_graph, area="bottom", icon=panel_icons.SYMBOLS
         )
@@ -932,8 +934,12 @@ class _Window(prism.Model):
             open_tab=self._open_tool_tab,
             open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
             new_document=self.new_document,
+            menu_for=self._diagram_menu,
         )
         self._post(self._diagram_tabs.show_known)
+
+    def _diagram_menu(self, diagram_of, title: str) -> ExportMenu:
+        return ExportMenu(diagram_of, title, self.core.workspace.root, lambda text: setattr(self.status, "value", text))
 
     def _open_tool_tab(self, key: str) -> None:
         if key in self.open_files.to_list():
@@ -1056,6 +1062,7 @@ class _Window(prism.Model):
         vb.vstack(
             lambda: (
                 vb.diagram(self.symbol_diagram),
+                vb.context_menu(self._symbol_menu.menu),
                 vb.visible_if(
                     self.symbol_list_shown,
                     lambda: vb.tree(self.symbol_more, detail=False, filter=True),

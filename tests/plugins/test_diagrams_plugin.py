@@ -84,6 +84,9 @@ class FakeLsp:
     def imports(self, path):
         return set()
 
+    def text(self, path):
+        return ""
+
 
 def plugin_with(tmp_path, lsp=None):
     core = _core(tmp_path)
@@ -301,6 +304,7 @@ def test_check_without_a_diagram(tmp_path):
         "unanchored": [],
         "unchecked": [],
         "partial": False,
+        "long_labels": [],
     }
     plugin.stop()
 
@@ -923,3 +927,10 @@ def test_the_picture_of_a_diagram_by_its_name_or_the_focused_one(tmp_path):
         assert core.commands.run("diagram.picture", name="gone") == "No diagram named 'gone'"
     finally:
         plugin.stop()
+
+
+def test_the_check_says_which_labels_are_too_long(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    source = "flowchart TD\nA[short]\nB[\"" + "<br/>".join("one two three four five".split()) + "\"]\n"
+    assert plugin.show(source)["status"] == "ok"
+    assert plugin.check(wait_seconds=5)["long_labels"] == [{"id": "B", "line": 3, "lines": 5}]

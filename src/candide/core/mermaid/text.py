@@ -2,6 +2,10 @@
 
 import html
 import re
+import textwrap
+
+CARD_WIDTH = 44  # characters: a longer line of a label goes on under it
+CARD_LINES = 4  # a label of more makes a card too tall for the diagram to stay readable
 
 IDENT = r"[A-Za-z_]\w*"
 
@@ -48,6 +52,12 @@ def one_line(raw: str) -> str:
 def shape_label(shape: str, shapes=SHAPES) -> str:
     start, end = next(s for s in shapes if shape.startswith(s[0]) and shape.endswith(s[1]))
     return text(shape[len(start) : -len(end)])
+
+
+def card_lines(label: str) -> list[str]:
+    """A label's lines as its card shows them: the title, then the lines under it."""
+    lines = [part for line in label.split("\n") for part in textwrap.wrap(line, CARD_WIDTH, break_long_words=False)]
+    return lines or [label]
 
 
 def is_identifier(label: str) -> bool:

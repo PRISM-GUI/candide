@@ -4,13 +4,12 @@ Diagram with the checks' results, plus the registry that opens, focuses and clos
 from __future__ import annotations
 
 import pathlib
-import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.diagram_check import ArrowCheck, Resolution
 from candide.core.location import Location
-from candide.core.mermaid import Arrow, Box, Group, Step
+from candide.core.mermaid import Arrow, Box, Group, Step, card_lines
 from candide.plugins.diagrams import AGENT_DIAGRAM, ArrowKey, Shown
 from candide.ui.symbol_graph_panel import FAMILY_OF_KIND, register_family_colors, where
 
@@ -54,6 +53,7 @@ class DiagramCard:
     group: str | None
     emphasis: str
     location: Location | None  # where a double click goes
+    shape: str = "card"
 
 
 @dataclass(frozen=True)
@@ -83,14 +83,6 @@ DIAMOND_AT_SOURCE = ("owns", "has")  # `A *-- B` draws B to A, the diamond sits 
 RESOLVED = ("ok", "ambiguous")
 
 
-CARD_WIDTH = 44  # characters: a longer line of a label goes on under it
-
-
-def _card_lines(label: str) -> list[str]:
-    lines = [part for line in label.split("\n") for part in textwrap.wrap(line, CARD_WIDTH, break_long_words=False)]
-    return lines or [label]
-
-
 def _card_family(found: Resolution | None) -> str:
     """No family for a box that names no code: a step, an idea, or an anchor that leads nowhere."""
     if found is None or found.status not in RESOLVED:
@@ -113,18 +105,21 @@ def _card_location(found: Resolution | None) -> Location | None:
 def _diagram_card(box: Box, found: Resolution | None) -> DiagramCard:
     reason = found.reason if found is not None else ""
     also = ", ".join(where(o) for o in found.others) if found is not None else ""
-    tooltip = "\n".join(part for part in (box.anchor, reason, f"also: {also}" if also else "") if part)
-    title, *more = _card_lines(box.label)
+    title, *more = card_lines(box.label)
+    place = _card_subtitle(box, found)
+    hidden = place if more and place != box.anchor else ""  # a line fewer on a card that has several
+    tooltip = "\n".join(part for part in (box.anchor, hidden, reason, f"also: {also}" if also else "") if part)
     return DiagramCard(
         box.id,
         title,
-        _card_subtitle(box, found),
+        "" if more else place,
         _card_family(found),
         tooltip,
         (*more, *box.members),
         box.group,
         CARD_EMPHASIS.get(found.status if found else "", "normal"),
         _card_location(found),
+        box.shape,
     )
 
 
@@ -132,6 +127,10 @@ def _claims_a_use(arrow: Arrow, boxes: dict[str, Resolution]) -> bool:
     """Whether the arrow says something of the code that may be wrong: not so between a flowchart's steps."""
     ends = (boxes.get(id) for id in (arrow.source, arrow.target))
     return arrow.kind != "link" and not any(end is not None and end.status == "unanchored" for end in ends)
+
+
+def _named(checked: ArrowCheck | None) -> bool:
+    return checked is not None and checked.named
 
 
 def _diagram_link(arrow: Arrow, checked: ArrowCheck | None, boxes: dict[str, Resolution]) -> DiagramLink:
@@ -144,7 +143,7 @@ def _diagram_link(arrow: Arrow, checked: ArrowCheck | None, boxes: dict[str, Res
         label,
         arrow.style,
         arrow.head,
-        LINK_EMPHASIS.get(status, "normal") if _claims_a_use(arrow, boxes) else "normal",
+        LINK_EMPHASIS.get(status, "normal") if _claims_a_use(arrow, boxes) and not _named(checked) else "normal",
     )
 
 
@@ -209,6 +208,7 @@ def _add_card(diagram, card: DiagramCard, groups: dict[str, int]) -> int:
         lines=list(card.lines),
         group=groups.get(card.group, 0),
         emphasis=card.emphasis,
+        shape=card.shape,
     )
 
 
@@ -323,10 +323,12 @@ class DiagramTabs:
     `open_tab(key)` puts a tab in the dock and brings it forward. A tab's status line is a one-line
     document made by `new_document(text)`, shown above its board."""
 
-    def __init__(self, plugin, *, post, open_tab, open_at, new_document, new_diagram=None):
+    def __init__(self, plugin, *, post, open_tab, open_at, new_document, new_diagram=None, menu_for=None):
         self._plugin, self._post = plugin, post
         self._open_tab, self._open_at, self._new_document = open_tab, open_at, new_document
         self._new_diagram = new_diagram or _prism_diagram
+        self._menu_for = menu_for  # (diagram getter, title) -> the ExportMenu of its board
+        self._menus: dict[str, object] = {}  # kept past the tab: a board may still show it, and a new tab uses it
         self._tabs: dict[str, DiagramTab] = {}
         self._statuses: dict[str, object] = {}
         self._pending: set[str] = set()
@@ -365,7 +367,15 @@ class DiagramTabs:
 
     def build(self, vb, key: str) -> None:
         tab = self.tab(key)
-        vb.vstack(lambda: (vb.text_view(self._statuses[key], rows=1), vb.diagram(tab.diagram)))
+        vb.vstack(lambda: (vb.text_view(self._statuses[key], rows=1), self._board(vb, tab.diagram, key)))
+
+    def _board(self, vb, diagram, key: str) -> None:
+        vb.diagram(diagram)
+        if self._menu_for is None:
+            return
+        if key not in self._menus:
+            self._menus[key] = self._menu_for(lambda: self.tab(key).diagram, diagram_title(key))
+        vb.context_menu(self._menus[key].menu)
 
     def focused(self, key: str) -> None:
         self._plugin.focus(diagram_of(key))

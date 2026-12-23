@@ -2,7 +2,7 @@
 
 import re
 
-from candide.core.mermaid.builder import DIRECTION, DIRECTIONS, Builder, common_line
+from candide.core.mermaid.builder import DIRECTION, Builder, common_line
 from candide.core.mermaid.text import one_line, shape_label, shape_pattern, text
 
 HEADER = re.compile(rf"^(?:flowchart|graph)(?:-elk)?(?:\s+{DIRECTION})?$")
@@ -25,6 +25,14 @@ _ARROW = re.compile(
     re.DOTALL,
 )
 _STYLES = {"-": ("uses", "solid"), "=": ("uses", "thick"), ".": ("indirect", "dashed")}
+# By the bracket, the longer one first, or by the name in `A@{ shape: diam }`; any other is a card.
+_DRAWN = (("{{", "card"), ("{", "decision"), ("[(", "store"), ("([", "terminal"), ("((", "terminal"))
+_NAMED = {
+    **dict.fromkeys(("diam", "diamond", "decision", "question"), "decision"),
+    **dict.fromkeys(("cyl", "cylinder", "database", "db"), "store"),
+    **dict.fromkeys(("stadium", "terminal", "pill", "circle", "circ", "start", "stop"), "terminal"),
+}
+_DATA_SHAPE = re.compile(r"\bshape:\s*\"?([\w-]+)")
 _PLAIN_SHAPES = ("[", "(")  # what may name a symbol; `{ok?}`, `([start])` or `[(db)]` do not
 
 
@@ -56,7 +64,7 @@ def _chain(b: Builder, stmt: str, line: int) -> bool:
         return False
     steps, arrows = chain
     for node in (node for step in steps for node in step):
-        b.mention(node["id"], line, _label(node), lookup=_may_name_code(node))
+        b.mention(node["id"], line, _label(node), lookup=_may_name_code(node), shape=_drawn_as(node))
     for before, after, arrow in zip(steps, steps[1:], arrows):
         for source in before:
             for target in after:
@@ -87,6 +95,12 @@ def _label(node: re.Match) -> str | None:
         return shape_label(node["shape"])
     label = _DATA_LABEL.search(node["data"] or "")
     return text(label[1]) if label else None
+
+
+def _drawn_as(node: re.Match) -> str:
+    if named := _DATA_SHAPE.search(node["data"] or ""):
+        return _NAMED.get(named[1], "card")
+    return next((drawn for bracket, drawn in _DRAWN if (node["shape"] or "").startswith(bracket)), "card")
 
 
 def _may_name_code(node: re.Match) -> bool:

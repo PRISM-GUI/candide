@@ -61,6 +61,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Sequence diagrams: lost, asynchronous and two-way messages have a plain head.
 - Diagram tabs of a Markdown page are keyed by their position: adding one above changes which one shows.
 - A picture of a diagram for an agent has Latin letters only.
+- A call the language server cannot see is told from the name in the source's text: a comment naming the target counts.
+- An SVG names its font (Noto Sans) and does not carry it: another font shows where it is not installed.
 - Mermaid: one-line class blocks, `;` line ends, charts; the error shown again lacks its line number.
 
 ## Symbols, search, code

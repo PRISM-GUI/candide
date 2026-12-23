@@ -492,3 +492,21 @@ def test_a_closed_registry_ignores_the_plugin():
     env = Tabs()
     env.tabs.close()
     assert env.plugin.observers == []
+
+
+def test_a_card_keeps_the_shape_of_its_box():
+    plan = plan_of('flowchart TD\nA([start]) --> B{ok?}\nB --> C[("rows")]\nB --> D[work]\n')
+    assert [card.shape for card in plan.cards] == ["terminal", "decision", "store", "card"]
+
+
+def test_a_card_of_several_lines_says_where_its_code_is_in_its_tooltip():
+    plan = plan_of('flowchart TD\nA["load file<br/>mmap above 20 KB"]\nclick A "a.py#f"\n', {"A": found()})
+    card = card_of(plan, "A")
+    assert (card.subtitle, card.tooltip, card.lines) == ("", "a.py#f\na.py:3", ("mmap above 20 KB",))
+
+
+def test_a_call_the_checker_cannot_see_is_drawn_like_any_other():
+    arrows = {("A", "C", 0): ArrowCheck("unknown", "the code names f", named=True), ("A", "C", 1): ArrowCheck("unknown", "timeout")}
+    boxes = {"A": found(), "C": found()}
+    plan = plan_of("flowchart LR\nA --> C\nA --> C\n", boxes, arrows)
+    assert [link.emphasis for link in plan.links] == ["normal", "muted"]

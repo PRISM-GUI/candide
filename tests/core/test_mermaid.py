@@ -208,3 +208,25 @@ def test_a_label_reads_as_mermaid_shows_it(node, label):
 def test_an_arrows_label_loses_its_quotes_and_stays_on_one_line():
     p = parse('flowchart TD\nA -->|"Yes<br/>go"| B\nA -- "No" --> C\nA -. "later" .-> D\n')
     assert [a.label for a in p.arrows] == ["Yes go", "No", "later"]
+
+
+def test_a_node_keeps_the_shapes_that_mean_something():
+    source = """flowchart TD
+A([start]) --> B{"row found?"}
+B --> C[(rows)]
+B --> D((end))
+B --> E{{prepare}}
+B --> F@{ shape: diam, label: "ok?" }
+B --> G@{ shape: "cyl" }
+B --> H(round)
+B
+"""
+    shapes = {box.id: box.shape for box in parse(source).boxes}
+    assert shapes == {
+        "A": "terminal", "B": "decision", "C": "store", "D": "terminal", "E": "card", "F": "decision", "G": "store", "H": "card",
+    }
+
+
+def test_a_states_choice_and_ends_have_their_shapes():
+    boxes = parse("stateDiagram-v2\nstate c <<choice>>\n[*] --> Idle\nIdle --> c\nc --> [*]\n").boxes
+    assert {box.id: box.shape for box in boxes} == {"c": "decision", "[*]start": "terminal", "Idle": "card", "[*]end": "terminal"}

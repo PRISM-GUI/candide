@@ -12,7 +12,8 @@ class Box:
     members: tuple[str, ...] = ()  # class diagram member lines, in order
     group: str | None = None  # innermost subgraph id
     is_class: bool = False  # declared in a classDiagram
-    lookup: bool = True  # a label that is a plain identifier names a symbol; not so for a state, a step in a (round) shape...
+    lookup: bool = True  # a label that is a plain identifier may name a symbol; not so for a state, a step in a (round) shape...
+    shape: str = "card"  # "card", "decision", "store" or "terminal" (where something starts or ends)
 
 
 @dataclass(frozen=True)

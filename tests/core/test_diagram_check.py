@@ -17,6 +17,7 @@ DEFAULTS = {
     "supertypes": [],
     "definition": [],
     "imports": set(),
+    "text": "",
 }
 
 
@@ -62,6 +63,9 @@ class FakeLsp:
 
     def imports(self, path):
         return self._ask("imports", path)
+
+    def text(self, path):
+        return self._ask("text", path)
 
 
 def rng(l0, c0, l1, c1):
@@ -293,3 +297,31 @@ def test_inside_bounds_start_counts_end_does_not():
     assert check(arrow(), source, DST, lsp(at("s.py", 6, 0))).status == "unconfirmed"
     assert check(arrow(), source, DST, lsp(at("s.py", 5, 99))).status == "confirmed"
     assert check(arrow(), source, DST, lsp(at("other.py", 3, 0))).status == "unconfirmed"
+
+
+CALLER = ok(loc("s.hpp", 0), (Location("s.hpp", rng(0, 0, 3, 0)),), "function", "_get_impl")
+CALLED = ok(loc("d.hpp", 5), (Location("d.hpp", rng(5, 0, 9, 0)),), "method", "load")
+
+
+def test_a_use_the_server_cannot_tie_to_its_target_is_unknown_when_the_code_names_it():
+    through_a_template = FakeLsp(text={"s.hpp": "auto _get_impl() {\n  return storage->load(path);\n}\nvoid other();"})
+    r = check(arrow(), CALLER, CALLED, through_a_template)
+    assert (r.status, r.named, r.partial) == ("unknown", True, False)
+    assert "load" in r.reason
+
+
+@pytest.mark.parametrize("code", ["preload(path); loader();", "", "x();\n\n\n\nload();"])
+def test_a_longer_word_or_one_outside_the_source_is_not_the_targets_name(code):
+    assert check(arrow(), CALLER, CALLED, FakeLsp(text={"s.hpp": code})).status == "unconfirmed"
+
+
+def test_a_class_that_only_declares_the_target_does_not_name_a_use_of_it():
+    declared = ok(loc("s.hpp", 1), (Location("s.hpp", rng(1, 0, 1, 20)),), "method", "load")
+    assert check(arrow(), CALLER, declared, FakeLsp(text={"s.hpp": "class Store {\n  void load();\n};"})).status == "unconfirmed"
+
+
+def test_a_plain_word_names_code_only_when_a_symbol_has_that_name():
+    word = Box("M", "miss", 1)
+    assert resolve(word, FakeLsp()).status == "unanchored"
+    assert resolve(word, FakeLsp(workspace_symbols=[sym("miss", "function")])).status == "ok"
+    assert resolve(word, FakeLsp(indexing=True)).status == "unknown"
