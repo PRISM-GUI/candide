@@ -33,5 +33,10 @@ class PastedImages:
         """The pictures whose tag is still in the prompt."""
         return [image for number, image in enumerate(self._images, 1) if image_tag(number) in prompt]
 
-    def clear(self) -> None:
-        self._images.clear()
+    def take(self) -> list[PromptImage]:
+        """Every picture, in the order of the tags, leaving none; `restore` puts them back."""
+        taken, self._images = self._images, []
+        return taken
+
+    def restore(self, images: list[PromptImage]) -> None:
+        self._images = list(images)

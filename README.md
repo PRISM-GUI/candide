@@ -95,7 +95,11 @@ The next session of the same agent starts with the model and effort you last pic
 issues and pull requests (by number, or a word of the title). Up and Down choose, Enter completes. A file
 named with `@` goes to the agent along with the prompt.
 
-**Continuing a session.** Press + and choose a past session under Continue: the agent shows the
+**While the agent works** you can go on writing: Enter puts the message in line, and it goes when the turn ends.
+The line above the prompt shows the next one; its button brings it back to the prompt. When you cancel the turn,
+nothing in line is sent.
+
+**Continuing a session.** Press + and choose a past session under Session: the agent shows the
 conversation again and goes on from there. A worktree session goes back to its worktree, as long as
 you have not discarded it.
 

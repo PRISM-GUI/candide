@@ -152,6 +152,21 @@ class Pending:
     command: str = ""
 
 
+@dataclass(frozen=True)
+class Waiting:
+    """A message written while the agent worked: it goes when the turn ends."""
+
+    text: str
+    files: list[tuple[pathlib.Path, str]]
+    images: list[PromptImage]
+    pasted: list[PromptImage]  # every picture of the prompt, for its tags to hold when it is taken back
+
+
+def waiting_text(waiting: list[Waiting]) -> str:
+    more = f"  (+{len(waiting) - 1})" if len(waiting) > 1 else ""
+    return f"Next: {waiting[0].text.partition(chr(10))[0]}{more}" if waiting else ""
+
+
 @dataclass
 class SessionView:
     id: int
@@ -160,6 +175,8 @@ class SessionView:
     branch: str
     transcript: Transcript = field(default_factory=Transcript)
     busy: bool = False
+    waiting: list[Waiting] = field(default_factory=list)
+    stopped: bool = False  # by the user, in this turn: some agents end it as if they were done
     changed: set[str] = field(default_factory=set)
     asks: dict[str, PermissionAsk] = field(default_factory=dict)
     approvals: dict[str, Callable[[bool], None]] = field(default_factory=dict)
@@ -305,6 +322,7 @@ class AgentsSide:
             (w.ag_plus, self._plus),
             (w.ag_start, self._start_clicked),
             (w.ag_cancel, self._cancel_turn),
+            (w.ag_next_back, self._take_back),
             (w.ag_cancel_new, lambda: setattr(w.ag_popup, "open", False)),
         ):
             button.observe(lambda _clicks, act=act: act())
@@ -343,9 +361,12 @@ class AgentsSide:
                 vb.visible_if(w.rv_active, lambda: w._review.build_section(vb)),
                 vb.text_view(w.ag_transcript, follow_tail=True),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
+                vb.visible_if(
+                    w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
+                ),
                 vb.hstack(
                     lambda: (
-                        vb.enabled_if(w.ag_idle, lambda: vb.widget(w.ag_prompt)),
+                        vb.widget(w.ag_prompt),
                         vb.visible_if(w.ag_busy, lambda: vb.widget(w.ag_cancel)),
                     )
                 ),
@@ -431,6 +452,7 @@ class AgentsSide:
             self._quotas[view.title] = event
         if isinstance(event, (TurnEnded, SessionEnded)):
             self.w._review.turn_ended(session_id)
+            self._turn_over(view, event)
         self._select_if_none(session_id)
         if isinstance(event, PermissionAsk) and not event.auto:
             self.w._reveal_panel("agents")
@@ -522,7 +544,8 @@ class AgentsSide:
         self._show_pending(view.pending[0] if view and view.pending else None)
         busy = view is not None and view.busy
         w.ag_busy.value = busy
-        w.ag_idle.value = not busy
+        w.ag_next.value = waiting_text(view.waiting) if view else ""
+        w.ag_next_show.value = bool(w.ag_next.value)
         self._show_auto(view)
         self._show_options(view.options if view else ())
         w.ag_usage.value = self._status(view) if view else ""
@@ -730,11 +753,41 @@ class AgentsSide:
     def submit(self, text: str) -> None:
         view = self._current_view()
         text = text.strip()
-        if view is None or not text or view.busy:
+        if view is None or not text:
             return
-        if self._prompt(view, text, self._files_for(text), self._images.named(text)):
-            self.w.ag_prompt.value = ""
-            self._images.clear()
+        files, images = self._files_for(text), self._images.named(text)
+        if view.busy:
+            view.waiting.append(Waiting(text, files, images, self._images.take()))
+            self._rendered_if_current(view.id)
+        elif self._prompt(view, text, files, images):
+            self._images.take()
+        else:
+            return
+        self.w.ag_prompt.value = ""
+
+    def _turn_over(self, view: SessionView, event: object) -> None:
+        """The next message goes, unless the user stopped the agent or it failed: they decide then."""
+        if not view.waiting:
+            return
+        if isinstance(event, TurnEnded) and not view.stopped and event.stop_reason not in ("cancelled", "error"):
+            message = view.waiting.pop(0)
+            if not self._prompt(view, message.text, message.files, message.images):
+                view.waiting.insert(0, message)
+        elif view.id == self._current:
+            self._take_back()
+
+    def _take_back(self) -> None:
+        """The last message waiting returns to the prompt."""
+        view = self._current_view()
+        if view is None or not view.waiting:
+            return
+        if self.w.ag_prompt.value.strip():
+            self.w.status.value = "Send or clear what the prompt holds first"
+            return
+        message = view.waiting.pop()
+        self._images.restore(message.pasted)
+        self.w.ag_prompt.value = message.text
+        self._rendered_if_current(view.id)
 
     def _image_refusal(self) -> str:
         view = self._current_view()
@@ -757,7 +810,7 @@ class AgentsSide:
             view.transcript.add(Notice(str(error)))
         else:
             view.transcript.add_user(text)
-            view.busy = True
+            view.busy, view.stopped = True, False
         self._rendered_if_current(view.id)
         return view.busy
 
@@ -780,6 +833,7 @@ class AgentsSide:
         view = self._current_view()
         session = self.sessions.get(view.id).session if view is not None else None
         if session is not None:
+            view.stopped = True
             session.cancel()
 
     def _auto_changed(self, on: bool) -> None:

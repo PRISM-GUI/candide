@@ -13,7 +13,7 @@ import threading
 import prism
 import pytest
 
-from candide.agents.events import ThoughtChunk, TurnEnded
+from candide.agents.events import PromptImage, ThoughtChunk, TurnEnded
 from candide.app import build_window
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
@@ -262,6 +262,53 @@ def test_cancelling_a_turn_clears_the_permission_box(window):
         _on_logic_thread(window, app, lambda: window._agents._event(running.id, TurnEnded("cancelled")))
         assert not window.ag_ask_has.value
         assert any(row.endswith("cancelled") for row in _rows(window))
+
+
+def _busy(window, app):
+    """An agent in the middle of its turn: it waits for an answer."""
+    _start(window, app)
+    _send(window, app, "edit")
+    app.wait_until(lambda: window.ag_ask_has.value, 10)
+
+
+def test_messages_written_meanwhile_go_one_after_the_other(window):
+    with prism.headless(window, timeout=30) as app:
+        _busy(window, app)
+        _on_logic_thread(window, app, lambda: setattr(window.ag_prompt, "value", "then this"))
+        _send(window, app, "then this\nand more")
+        assert window.ag_prompt.value == "" and window.ag_next.value == "Next: then this"
+        _send(window, app, "and that")
+        assert window.ag_next.value == "Next: then this  (+1)" and "then this" not in window.ag_transcript.text
+        _click(window, app, window.ag_ask_0)
+        app.wait_until(lambda: "echo: and that" in window.ag_transcript.text and not window.ag_busy.value, 10)
+        text = window.ag_transcript.text
+        assert text.index("then this") < text.index("and that") and not window.ag_next_show.value
+
+
+def test_a_waiting_message_is_taken_back_with_its_picture(window):
+    with prism.headless(window, timeout=30) as app:
+        _busy(window, app)
+        images = window._agents._images
+        _on_logic_thread(window, app, lambda: images.restore([PromptImage("image/png", b"one")]))
+        _send(window, app, "see [Image #1]")
+        assert images.named("[Image #1]") == []
+        _set(window, app, window.ag_prompt, "something else")
+        _click(window, app, window.ag_next_back)
+        assert window.ag_prompt.value == "something else" and window.ag_next_show.value  # nothing typed is lost
+        _set(window, app, window.ag_prompt, "")
+        _click(window, app, window.ag_next_back)
+        assert window.ag_prompt.value == "see [Image #1]" and not window.ag_next_show.value
+        assert images.named("[Image #1]") == [PromptImage("image/png", b"one")]
+
+
+def test_a_message_waiting_when_the_user_stops_the_agent_is_not_sent(window):
+    with prism.headless(window, timeout=30) as app:
+        _busy(window, app)
+        _send(window, app, "then this")
+        _click(window, app, window.ag_cancel)
+        app.wait_until(lambda: not window.ag_busy.value, 10)
+        app.wait_until(lambda: window.ag_prompt.value == "then this", 5)
+        assert "then this" not in window.ag_transcript.text
 
 
 def test_stop_ends_the_session_and_its_agent_process(window, tmp_path):
@@ -692,7 +739,7 @@ def test_a_worker_of_a_manager_shows_like_any_session(window):
         future = window._run_command("agents.start", task="say hello")
         app.wait_until(future.done, 20)
         app.wait_until(lambda: "say hello" in (window.ag_session.value or ""), 10)
-        app.wait_until(lambda: "echo:" in window.ag_transcript.text and window.ag_idle.value, 20)
+        app.wait_until(lambda: "echo:" in window.ag_transcript.text and not window.ag_busy.value, 20)
         view = window._agents._current_view()
         assert view.branch == "agent/fake-1" and view.busy is False
         assert window.ag_transcript.text.count("say hello") >= 2  # the task, then the echo

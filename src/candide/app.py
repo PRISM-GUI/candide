@@ -2180,7 +2180,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_left = prism.tree_field(agent_leftovers)
         ag_has_left = prism.field(False)
         ag_busy = prism.field(False)
-        ag_idle = prism.field(True)
+        ag_next = prism.label("")  # the message that goes when the turn ends
+        ag_next_show = prism.field(False)
+        ag_next_back = prism.button("\uf0e2", primary=False, tooltip="Take it back to the prompt, to change it or not send it")
         ag_prompt = prism.text_area(
             "",
             rows=1,
