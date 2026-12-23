@@ -1,6 +1,6 @@
 # A manager above the projects
 
-Status: approved by the user 2026-12-23, both proposals of "Decided by the user" included. Nothing is built.
+Status: approved by the user 2026-12-23, both proposals of "Decided by the user" included. Step 1 is built (2026-12-23), not yet run on macOS or Windows; the rest is not.
 Plan of step 1: `docs/superpowers/plans/2026-12-23-project-outlives-window.md`.
 
 ## What and why
