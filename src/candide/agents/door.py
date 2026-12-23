@@ -7,6 +7,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import dataclasses
+import functools
 import itertools
 import json
 import logging
@@ -16,8 +17,11 @@ import queue
 import secrets
 import socket
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 
+import pydantic
+
+from candide.agents import events
 from candide.agents.sessions import Sessions
 from candide.core.registry import Entry
 
@@ -39,6 +43,22 @@ def event_data(event: object) -> dict:
     return {field.name: _plain(getattr(event, field.name)) for field in dataclasses.fields(event)}
 
 
+def event_of(kind: str, data: dict) -> object | None:
+    """What `event_data` told; None for one this Candide does not know, from another version."""
+    adapter = _adapter(kind)
+    try:
+        return adapter.validate_python(data) if adapter is not None else None
+    except pydantic.ValidationError:
+        return None
+
+
+@functools.cache
+def _adapter(kind: str) -> pydantic.TypeAdapter | None:
+    made = getattr(events, kind, None)
+    ours = dataclasses.is_dataclass(made) and made.__module__ == events.__name__
+    return pydantic.TypeAdapter(made) if ours else None
+
+
 def _plain(value: object) -> object:
     """Only what JSON has: dataclasses as objects, tuples as lists, anything else as its text."""
     if dataclasses.is_dataclass(value):
@@ -51,9 +71,10 @@ def _plain(value: object) -> object:
 
 
 class Door:
-    def __init__(self, calls: Mapping[str, Callable], sessions: Sessions):
-        """`calls`: what a client may ask, by name; each runs on that client's thread. `follow` is added."""
-        self._calls, self._sessions = calls, sessions
+    def __init__(self, calls: Mapping[str, Callable], sessions: Sessions, slow: Collection[str] = ("start",)):
+        """`calls`: what a client may ask, by name; each runs on that client's thread, a `slow` one on its
+        own, so that the client's other calls go on. `follow` is added."""
+        self._calls, self._sessions, self._slow = calls, sessions, slow
         self._key = secrets.token_bytes(32)
         self._closed = False
         self._clients: set[_Guest] = set()
@@ -118,6 +139,12 @@ class Door:
     def _answer(self, guest: _Guest, message: bytes) -> None:
         asked = json.loads(message)
         number, name, args = asked["id"], asked["call"], dict(asked["args"])
+        if name in self._slow:
+            threading.Thread(target=self._call, args=(guest, number, name, args), name=f"candide-door-{name}", daemon=True).start()
+        else:
+            self._call(guest, number, name, args)
+
+    def _call(self, guest: _Guest, number: object, name: str, args: dict) -> None:
         try:
             if name == "follow":
                 result = guest.follow(self._sessions)

@@ -253,3 +253,49 @@ def test_what_the_agent_says_it_changed_without_git():
     said = said_changes([events.Prompted("go"), *calls])
     assert list(said) == ["a.txt", "b.txt"]
     assert "-one" in said["a.txt"] and "+three" in said["a.txt"] and "+new" in said["b.txt"]
+
+
+def test_an_unknown_event_is_nothing():
+    assert door_module.event_of("Newer", {"text": "a"}) is None
+    assert door_module.event_of("Notice", {"words": "a"}) is None
+    assert door_module.event_of("Path", {}) is None
+
+
+def test_a_slow_start_holds_no_other_call(window):  # noqa: F811
+    rig = window["make"]()
+    go = threading.Event()
+    door = Door({"start": lambda: go.wait(10), "add": lambda a, b: a + b}, rig.sessions)
+    asking = Client(Entry(pathlib.Path("p"), 0, door.address, door.key))
+    said = []
+    starting = threading.Thread(target=lambda: said.append(asking.call("start")))
+    try:
+        starting.start()
+        time.sleep(0.1)
+        assert asking.call("add", a=1, b=2, seconds=2) == 3 and said == []
+        go.set()
+        starting.join(5)
+        assert said == [True]
+    finally:
+        go.set()
+        asking.close()
+        door.close()
+
+
+_SAID = [
+    events.UserMessage("a"), events.Prompted("a"), events.ApprovalAsk(3, "build", {"path": "a"}),
+    events.Answered("permission-1", "allowed"), events.WaitingChanged(), events.MessageChunk("a"), events.ThoughtChunk("a"),
+    events.ToolCall("t", "Edit", "edit", "completed", ("a",), (events.Diff("a", None, "b"),)),
+    events.PermissionAsk(1, "Edit", (("yes", "Allow", "allow_once"),), False), events.TurnEnded("end_turn"),
+    events.SessionEnded("gone"), events.Notice("a", "k"), events.Usage(1, 2, None, ""),
+    events.OptionsChanged((events.Option("m", "Fast", "", True, (events.OptionValue(False, "Off"),)),)),
+    events.Quota((events.Limit("5h", 3.0, None),)), events.Commands((events.Command("a", "b"),)), events.Plan((("a", "pending"),)),
+]
+
+
+def test_the_sample_has_every_event():
+    assert {type(event) for event in _SAID} == set(_EVENTS)
+
+
+@pytest.mark.parametrize("event", _SAID, ids=lambda event: type(event).__name__)
+def test_every_event_comes_back(event):
+    assert door_module.event_of(type(event).__name__, json.loads(json.dumps(event_data(event)))) == event

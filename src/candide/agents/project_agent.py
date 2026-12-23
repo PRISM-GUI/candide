@@ -26,10 +26,18 @@ class ProjectAgent:
         with self._starting:
             if self._running() is None:
                 last = self._last(agent)
-                self.id = (self._take_up(last, auto) if last is not None else None) or self._sessions.open(
-                    agent, "folder", auto
-                )
+                self.id = (self._take_up(last, auto) if last is not None else None) or self._begin(agent, auto)
             return self.id
+
+    def _begin(self, agent: str, auto: bool) -> int:
+        """RuntimeError when the agent is not there, say."""
+        id = self._sessions.open(agent, "folder", auto)
+        running = self._sessions.get(id)
+        if not running.ended:
+            return id
+        why = [event.message for event in running.talk.events() if isinstance(event, SessionEnded)]
+        self._sessions.forget(id)
+        raise RuntimeError(why[-1] if why else f"{running.spec.title} ended at once")
 
     def send(self, text: str) -> bool:
         return self._sessions.submit(self.at_work(), Waiting(text))
@@ -41,8 +49,9 @@ class ProjectAgent:
     def state(self) -> dict:
         running = self._running()
         if running is None:
-            return {"agent": "", "busy": False, "waiting": 0, "auto": False, "ended": True}
+            return {"id": None, "agent": "", "busy": False, "waiting": 0, "auto": False, "ended": True}
         return {
+            "id": running.id,
             "agent": running.spec.title,
             "busy": running.busy,
             "waiting": len(running.waiting),

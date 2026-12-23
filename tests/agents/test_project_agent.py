@@ -11,6 +11,7 @@ from candide.agents.events import (
 )
 from candide.agents.history import History
 from candide.agents.project_agent import ProjectAgent
+from candide.core.agents import AgentMissing
 
 pytestmark = pytest.mark.timeout(30)
 _ALLOW = (("yes", "Allow", "allow_once"),)
@@ -30,10 +31,10 @@ def make(window, tmp_path):  # noqa: F811
 
 def test_it_starts_once(make):
     rig, agent = make()
-    assert agent.id is None and agent.state() == {"agent": "", "busy": False, "waiting": 0, "auto": False, "ended": True}
+    assert agent.id is None and agent.state() == {"id": None, "agent": "", "busy": False, "waiting": 0, "auto": False, "ended": True}
     id = agent.start("fake")
     assert agent.start("fake") == id and len(rig.sessions.running()) == 1
-    assert agent.state() == {"agent": "Fake", "busy": False, "waiting": 0, "auto": False, "ended": False}
+    assert agent.state() == {"id": id, "agent": "Fake", "busy": False, "waiting": 0, "auto": False, "ended": False}
     assert agent.send("hello")
     rig.wait_event(id, TurnEnded)
 
@@ -99,3 +100,11 @@ def test_the_questions_of_every_session_are_told(make):
     assert sorted(questions) == sorted(ids) and all(isinstance(each, PermissionAsk) for each in questions.values())
     assert rig.sessions.choose(ids[0], questions[ids[0]].id, questions[ids[0]].options[0][0])
     assert [id for id, _question in rig.sessions.open_questions()] == [ids[1]]
+
+
+def test_a_missing_agent_says_so_at_start(make, monkeypatch):
+    rig, agent = make()
+    monkeypatch.setattr("candide.agents.sessions.resolve_command", lambda spec: AgentMissing("Fake is not installed"))
+    with pytest.raises(RuntimeError, match="Fake is not installed"):
+        agent.start("fake")
+    assert agent.id is None and rig.sessions.running() == []

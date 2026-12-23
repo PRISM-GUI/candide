@@ -160,12 +160,9 @@ To design with the user first. Questions to start from (mine, not decided):
 
 ## Projects in the background: left by the review of 2026-12-23
 
-- Before the manager window (step 3): `start` runs on the thread that reads a client's calls, so an agent slow to
-  start holds that client's other calls, and may outlast its 30 s.
 - Stop from the start window gives up after 2 s while a busy project may take 5: it says "Cannot stop", then the
   project stops. "Busy" and "asks you in its window" are told apart nowhere.
 - `candide FOLDER` while the folder's background project is still starting says it is open in another window.
-- Starting an agent that is not installed gives a session that has already ended, and the reason only at the first message.
 - The door takes a full CPU if the system refuses it new connections (no file descriptors left).
 - macOS: a folder written in two cases (`Prog`, `prog`) is probably two folders for the lock.
 - Windows: replacing a project's entry file while a start window reads it may fail; a short retry would do.
