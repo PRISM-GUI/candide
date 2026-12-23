@@ -53,6 +53,24 @@ Left:
 - Multi-config generators (Ninja Multi-Config, Visual Studio): the first configuration is used.
 - Build and test presets; FetchContent dependencies, as the Wraps tab does for Meson.
 
+## Offering help at the right moment
+
+Asked by the user, 2026-12-24: Candide should see what is missing or went wrong, and offer the next step, instead of waiting to be asked.
+
+- A Python project without an environment: offer to create it (the section below).
+- A build, a test run or a program fails: "Ask an agent", with the command, its errors, the files they name and what changed since the
+  last run that worked. The user reads and edits the prompt before it is sent. Already there for a failed CI run and an issue.
+- A tool is missing or not set up: say which feature needs it, and offer to install it or to run its login in a terminal. For git, `gh`
+  (missing, or logged out), uv, Meson, CMake, Ninja, a compiler, clangd, a debugger, Herdr, and the agents (Claude Code, opencode, Vibe:
+  installed, logged in, a model chosen).
+- A "Set up" page, from the start window and the Help of the menus: each tool, its state, one button to fix it. The same checks as above.
+- A first start: a few steps, each to be skipped (theme, keys of which editor, agents, a folder to open).
+- A project just opened: what Candide recognised (Meson, CMake, Python, tests, GitHub) and what is left to do, a build folder say.
+
+How it should behave: one line where the thing happened, not a window over the work; never twice for the same thing once refused ("Not
+for this project", "Never"); nothing is installed or sent without a click, and the exact command is shown first; nothing runs in a folder
+that is not trusted. One place for all of it: a list of checks (what is needed, how to see it, how to fix it) that plugins can add to.
+
 ## Python environments, with uv
 
 Asked by the user, 2026-12-24. Today Candide uses a virtual environment only if one is already in the project's folder
