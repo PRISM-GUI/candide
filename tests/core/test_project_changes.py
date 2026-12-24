@@ -49,6 +49,20 @@ def test_gits_folder_under_any_name_a_disk_knows_it_by(tmp_path, folder):
     assert refusal(tmp_path, [FileChange("create", ".github/x")], set()) == ""
 
 
+@pytest.mark.parametrize("mark", ["\u200c", "\u200f", "\u202a", "\u202e", "\u206a", "\u206f", "\ufeff"])
+def test_an_invisible_character_a_mac_passes_over_is_refused(tmp_path, mark):
+    for path in (f".g{mark}it/hooks/x", f"src/a{mark}.c"):
+        assert refusal(tmp_path, [FileChange("create", path)], set()).endswith("which is not the project's")
+
+
+def test_the_folder_git_keeps_its_files_in_whatever_its_name(tmp_path):
+    (tmp_path / "store/hooks").mkdir(parents=True)
+    (tmp_path / ".git").symlink_to("store")
+    assert refusal(tmp_path, [FileChange("create", "store/hooks/x")], set()) == "it would change store/hooks/x, which is not the project's"
+    assert refusal(tmp_path, [FileChange("rename", "store", "s")], set()) == "it would change store, which is not the project's"
+    assert refusal(tmp_path, [FileChange("create", "src/x")], set()) == ""
+
+
 def test_what_is_shown_of_it():
     changes = [_edit("a.c"), FileChange("create", "n.c"), _edit("n.c"), FileChange("rename", "b.c", "c.c"), FileChange("delete", "d.c")]
     assert described([*changes, _edit("a.c")]) == "Create n.c\nRename b.c to c.c\nDelete d.c\nEdit a.c"

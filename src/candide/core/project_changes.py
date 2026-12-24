@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
+import re
 from collections.abc import Collection, Iterable
 
 from candide.core.code_model import Change, FileChange, TextEdit
@@ -10,6 +12,7 @@ from candide.core.files import is_own_file
 from candide.core.workspace import is_library, names_a_project_file
 
 _NOT_OURS = {".git", "git~1", ".candide"}  # git~1: the short name Windows gives it
+_INVISIBLE = re.compile("[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]")  # a Mac's disk passes over them in a name
 _MOST_LINES = 12
 
 
@@ -41,10 +44,20 @@ def is_ours(root: pathlib.Path, path: str) -> bool:
     git's, Candide's or a library's."""
     return (
         names_a_project_file(path)
+        and not _INVISIBLE.search(path)
         and not _NOT_OURS & set(map(_on_any_disk, pathlib.PurePosixPath(path).parts))
         and is_own_file(root, path)
+        and not _is_in_a_folder_not_ours(root, path)
         and not is_library(root, path)
     )
+
+
+def _is_in_a_folder_not_ours(root: pathlib.Path, path: str) -> bool:
+    """Asked of the disk itself, whatever the names."""
+    kept = [root / name for name in _NOT_OURS if (root / name).exists()]
+    file = root / path
+    folders = [folder for folder in (file, *file.parents) if folder.is_relative_to(root) and folder.exists()]
+    return any(os.path.samefile(folder, other) for folder in folders for other in kept)
 
 
 def _on_any_disk(name: str) -> str:
