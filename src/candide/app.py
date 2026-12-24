@@ -1506,7 +1506,17 @@ class _Window(prism.Model):
         document = self._documents.get(path)
         if document is not None:
             text = self.core.documents.get(path).text
-            document.jump_to(int(line), utf16_to_byte(line_of(text, int(line)), int(column)))
+            units = self._column_of_message(path, int(line), int(column))
+            document.jump_to(int(line), utf16_to_byte(line_of(text, int(line)), units))
+
+    def _column_of_message(self, path: str, line: int, column: int) -> int:
+        """The editor's column for one that a build's output gives, in the compiler's own count."""
+        found = (
+            fact.location.range.start.character
+            for fact in self.core.facts.of(path, "diagnostic")
+            if fact.location.range.start.line == line and fact.data.get("column") == column
+        )
+        return next(found, column)
 
     def _build_files(self, vb):
         vb.vstack(

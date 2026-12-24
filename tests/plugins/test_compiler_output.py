@@ -83,3 +83,29 @@ def test_a_drive_is_part_of_the_files_name():
     assert MSVC_LINE.match(r"C:\w\a.cpp(12): error C2065: no")["file"] == r"C:\w\a.cpp"
     assert COMPILER_LINE.match("C:/w/a.cpp:3:4: error: no")["file"] == "C:/w/a.cpp"
     assert MSVC_LINE.match("ninja: build stopped (1): error") is None
+
+
+# What GCC 16 (cells, a tab going to the next multiple of 8) and clang 22 (bytes) print for `nope`.
+_TABBED = '\tauto s = "é漢😀"; int z = nope;'
+_CARET = ('    2 |         auto s = "é漢😀"; int z = nope;', "      |                                   ^~~~")
+
+
+def _column_of(tmp_path, source, *lines):
+    (tmp_path / "a.cpp").write_text(f"int main() {{\n{source}\n}}\n", encoding="utf-8")
+    (fact,) = diagnostics(lines, tmp_path, tmp_path)
+    return fact.location.range.start.character, fact.data["column"]
+
+
+def test_the_column_is_the_editors_with_tabs_and_wide_letters(tmp_path):
+    at = _TABBED.index("nope") + 1  # the emoji is two UTF-16 units
+    assert _column_of(tmp_path, _TABBED, "a.cpp:2:35: error: gcc", *_CARET) == (at, 34)
+    assert _column_of(tmp_path, _TABBED, "a.cpp:2:32: error: clang", *_CARET) == (at, 31)
+
+
+def test_without_a_caret_the_column_counts_bytes(tmp_path):
+    assert _column_of(tmp_path, _TABBED, "a.cpp:2:32: error: clang")[0] == _TABBED.index("nope") + 1
+
+
+def test_a_column_past_the_line_is_its_end_and_msvcs_is_kept(tmp_path):
+    assert _column_of(tmp_path, "é;", "a.cpp:2:99: error: x")[0] == 2
+    assert _column_of(tmp_path, _TABBED, "a.cpp(2,30): error C2065: x")[0] == 29

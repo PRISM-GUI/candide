@@ -102,7 +102,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - CMake: no line coverage, build presets or test presets; multi-config generators use the first configuration; a test
   opens the project's top file, not its own line.
-- A compiler's column is off on a line with non-ASCII letters. MSVC's errors were read from written examples, never from a real build.
+- A compiler's column is off after a tab or a non-ASCII letter in a CI run's errors, a note's place and what is compiled in
+  the terminal; a build's errors are right. MSVC's errors were read from written examples, never from a real build.
 
 ## Project templates
 

@@ -3577,6 +3577,24 @@ def test_build_output_link_opens_the_file_at_the_line(tmp_path):
         window.close()
 
 
+def test_a_link_opens_at_the_editors_column_of_the_same_error(tmp_path):
+    from candide.plugins.compiler_output import diagnostics
+
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=10) as app:
+            source = '\tauto s = "é"; int z = nope;'
+            (tmp_path / "hello.c").write_text(source + "\n", encoding="utf-8")
+            found = diagnostics([f"hello.c:1:{len(source.expandtabs(8)) - 4}: error: x", f"    1 | {source.expandtabs(8)}",
+                                 "      | " + " " * (len(source.expandtabs(8)) - 5) + "^~~~"], tmp_path, tmp_path)
+            window.core.facts.replace("meson.build", "hello.c", found)
+            window._post(lambda: window._open_link(f"hello.c:0:{len(source.expandtabs(8)) - 5}"))
+            byte = len(source[: source.index("nope")].encode())
+            app.wait_until(lambda: "hello.c" in window._documents and window._documents["hello.c"].caret == (0, byte), 5)
+    finally:
+        window.close()
+
+
 def test_run_traceback_link_opens_the_file(tmp_path):
     window = _window_with_files(tmp_path, ["hello.py"])
     try:

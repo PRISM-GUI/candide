@@ -7,6 +7,7 @@ from collections.abc import Iterable
 
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
+from candide.plugins.compiler_column import CompiledSources
 
 SOURCE = "meson.build"
 
@@ -43,9 +44,11 @@ def location_of(
 def diagnostics(
     lines: Iterable[str], build_folder: pathlib.Path, root: pathlib.Path
 ) -> list[Fact]:
-    """The errors and warnings in a build's output; a note joins the diagnostic above it."""
+    """The errors and warnings in a build's output; a note joins the diagnostic above it. `column`
+    in a fact's data is the compiler's own, from 0, its location's the editor's."""
     facts: list[Fact] = []
-    for line in lines:
+    lines, sources = list(lines), CompiledSources(root)
+    for number, line in enumerate(lines):
         match = _match(line)
         if match is None:
             continue
@@ -57,7 +60,9 @@ def diagnostics(
                     f"{match['file']}:{match['line']}:{match['col'] or 0}: {match['message']}"
                 )
             continue
-        at = Position(row, column)
+        is_msvc = "code" in match.groupdict()  # it counts letters
+        shown_under = lines[number + 1 : number + 3]
+        at = Position(row, column if is_msvc else sources.column(path, row, column, shown_under))
         facts.append(
             Fact(
                 kind="diagnostic",
@@ -65,7 +70,11 @@ def diagnostics(
                 source=SOURCE,
                 version=None,
                 message=_message(match),
-                data={"severity": "error" if severity == "fatal error" else severity, "notes": []},
+                data={
+                    "severity": "error" if severity == "fatal error" else severity,
+                    "notes": [],
+                    "column": column,
+                },
             )
         )
     return facts
@@ -87,6 +96,5 @@ def shown(path: pathlib.PurePath, root: pathlib.Path) -> str:
 
 
 def _place(match: re.Match, build_folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int, int]:
-    # simplify: the compiler's column counts bytes; taken as UTF-16 units, off on non-ASCII lines.
     path = shown(resolve(match["file"], build_folder), root)
     return path, int(match["line"]) - 1, max(int(match["col"] or 1) - 1, 0)
