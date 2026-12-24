@@ -211,3 +211,35 @@ def test_without_uv_the_form_offers_it(window, monkeypatch):
         app.wait_until(lambda: window.py_popup.open and window.py_no_uv.value)
         window.py_get_uv.value += 1
         app.wait_until(lambda: window.su_popup.open and not window.py_popup.open)
+
+
+def test_the_python_panel_comes_when_the_project_becomes_a_python_one(tmp_path):
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            app.wait_until(lambda: "python" in window.layout.closed, 5)
+            assert "Python" not in window.view_menu.items and not window.py_there.value
+            (tmp_path / "requirements.txt").write_text("numpy\n")
+            app.wait_until(lambda: "python" not in window.layout.closed and "Python" in window.view_menu.items, 10)
+            assert "python" in {entry["name"] for entry in window.layout.auto_hidden}
+            app.wait_until(lambda: "no environment" in window.of_text.value, 5)
+            window._post(window._reset_layout)
+            window._post(lambda: window._reveal_panel("python"))
+            app.wait_until(lambda: window.layout.auto_open == "python", 5)
+    finally:
+        window.close()
+
+
+def test_packages_an_environment_lacks_are_named_and_installed_in_one_click(window, monkeypatch):
+    envs, asked = window.core.python_envs, []
+    monkeypatch.setattr(envs, "update", lambda: asked.append(1) or "done")
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window.of_there.value)
+        envs.look = envs._look = lambda: None
+        envs.current = Environment(pathlib.Path("/p/shared/bin/python"), "3.14.0", outdated=True, lacking=("a>1", "b", "c", "d", "e"), is_project=True)
+        window._post(window._python.refresh)
+        app.wait_until(lambda: "(shared) does not have: a>1, b, c, d and 1 more." in window.of_text.value)
+        assert window.py_state.text == "Python 3.14.0 (packages missing)"
+        window.of_yes.value += 1
+        app.wait_until(lambda: asked and window.status.value == "done")

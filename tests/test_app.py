@@ -420,7 +420,7 @@ def test_reset_layout_folds_every_tool_panel_and_keeps_the_open_files(tmp_path):
             app.wait_until(lambda: window.layout.value["panels"] == ["a.py"], 5)
             tools = {name for name, _title, _build in window.core.panels.entries()}
             assert {entry["name"] for entry in window.layout.auto_hidden} == tools
-            assert window.layout.closed == []
+            assert window.layout.closed == window.core.panels.held_back
     finally:
         window.close()
 
@@ -476,7 +476,7 @@ def test_closed_floating_and_auto_open_panels_are_saved_and_restored(tmp_path):
 
     restored = _reopened(tmp_path, spread_out)
     try:
-        assert restored.layout.closed == ["console"]
+        assert restored.layout.closed == ["console", *restored.core.panels.held_back]
         assert restored.layout.floating == ["build"]
         assert restored.layout.auto_open == "files"
         docked = _group_of(restored.layout.value, "problems")
@@ -508,7 +508,7 @@ def test_a_broken_closed_floating_or_auto_open_entry_is_ignored(tmp_path):
     )
     restored = build_window(open_workspace(tmp_path))
     try:
-        assert restored.layout.closed == []
+        assert restored.layout.closed == restored.core.panels.held_back
         assert restored.layout.floating == []
         assert restored.layout.auto_open == ""
     finally:

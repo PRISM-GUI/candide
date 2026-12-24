@@ -24,7 +24,7 @@ from candide.core.mermaid import block_index_at
 from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
-from candide.core.panels import shown
+from candide.core.panels import holds, shown
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, names_a_project_file
@@ -303,7 +303,7 @@ class _Window(prism.Model):
     def __init__(self, core: Core, tree_source: FileTree, initial=None):
         super().__init__()
         self._unsubscribers = []
-        self._others_panels = {name for name, _title, _build in core.panels.entries()}
+        self._others_panels = {name for name, *_ in core.panels.dock_panels()}
         try:
             self._set_up(core, tree_source, initial)
         except Exception:
@@ -405,6 +405,7 @@ class _Window(prism.Model):
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
         self.layout.value, places = self._initial_layout()
+        places["closed"] = self._closed_with_held_back(self.layout.value, places)
         for part, value in places.items():
             setattr(self.layout, part, value)
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
@@ -592,7 +593,7 @@ class _Window(prism.Model):
                     call()
                 except Exception:
                     _LOGGER.exception("a call failed while the window closed")
-        for name in {name for name, _title, _build in self.core.panels.entries()} - self._others_panels:
+        for name in {name for name, *_ in self.core.panels.dock_panels()} - self._others_panels:
             self.core.panels.remove(name)
 
     def _menu_chosen(self, label: str) -> None:
@@ -1086,7 +1087,7 @@ class _Window(prism.Model):
         _, folded = self.core.panels.default_layout(_START)
         files = self.open_files.to_list()
         self.layout.floating = []
-        self.layout.closed = []
+        self.layout.closed = self.core.panels.held_back
         self.layout.auto_open = ""
         self.layout.auto_hidden = folded
         shown_one = files.index(self.current_file.value) if self.current_file.value in files else 0
@@ -1689,6 +1690,22 @@ class _Window(prism.Model):
             )
         )
 
+    def _closed_with_held_back(self, layout: dict, places: dict) -> list[str]:
+        """The dock would put a panel it is told nothing of among the files. One in the saved layout was there: it stays."""
+        panels = self.core.panels
+        there = {*places["floating"], *(entry["name"] for entry in places["auto_hidden"])}
+        for name in panels.held_back:
+            if name in there or holds(layout, name):
+                panels.let_in(name)
+        return [*(name for name in places["closed"] if name not in panels.held_back), *panels.held_back]
+
+    def let_in_panel(self, name: str) -> None:
+        """The project has a use for it since the window opened."""
+        if name in self.core.panels.held_back:
+            self.core.panels.let_in(name)
+            self._reopen_panel(name)
+            self._menu_bar.refresh()
+
     def _initial_layout(self) -> tuple[dict, dict]:
         """The saved arrangement and where the other panels went, else the default with none."""
         persist_dir = self.core.persist_dir
@@ -1734,7 +1751,7 @@ class _Window(prism.Model):
                     "tools_apart": True,
                     "layout": self.layout.value,
                     "auto_hidden": self.layout.auto_hidden,
-                    "closed": self.layout.closed,
+                    "closed": [name for name in self.layout.closed if name not in self.core.panels.held_back],
                     "floating": self.layout.floating,
                     "auto_open": self.layout.auto_open,
                     "places": self.layout.places,

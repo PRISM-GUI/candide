@@ -6,7 +6,7 @@ import pytest
 from candide.core.python_env import PythonProject, read_project
 from candide.core.python_needs import Installed
 from candide.core.python_packages import (
-    Package, adding, asked_by, forget_requirement, name_in, newest_in, note_requirement, packages, removing, requirement, updating,
+    Package, adding, asked_by, forget_requirement, lacking, name_in, newest_in, note_requirement, packages, removing, requirement, updating,
     wanted_as,
 )
 
@@ -125,3 +125,29 @@ def test_a_long_text_is_refused_at_once():
         with pytest.raises(ValueError):
             requirement(typed)
     assert time.perf_counter() - began < 0.5
+
+
+def test_what_an_environment_lacks(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname="p"\ndependencies=["Requests>=2", "gone>=1", "old>2", "never; python_version<\'3.10\'", "odd ==="]\n'
+        '[project.optional-dependencies]\ndocs=["sphinx"]\n'
+    )
+    env, project = tmp_path / "shared", read_project(tmp_path)
+    assert lacking(tmp_path, project, env) == ()  # nothing is known of it
+    _install(env, "requests", "2.1rc1")
+    _install(env, "old", "2")
+    (env / "bin").mkdir()
+    (env / "bin" / "python").touch()
+    (env / "pyvenv.cfg").write_text("version = 3.14.0\n")
+    assert lacking(tmp_path, project, env) == ("gone>=1", "old>2")
+    (env / "pyvenv.cfg").write_text("version = 3.9.0\n")
+    assert "never; python_version<'3.10'" in lacking(tmp_path, project, env)
+    (env / "pyvenv.cfg").write_text("version = 3.14.0\ninclude-system-site-packages = true\n")
+    assert lacking(tmp_path, project, env) == ()
+
+
+def test_a_requirements_file_says_what_is_lacking(tmp_path):
+    (tmp_path / "requirements.txt").write_text("numpy>=2  # fast\n-e .\n")
+    (tmp_path / "requirements-dev.txt").write_text("pytest\n")
+    _install(tmp_path / "env", "scipy", "1")
+    assert lacking(tmp_path, read_project(tmp_path), tmp_path / "env") == ("numpy>=2",)

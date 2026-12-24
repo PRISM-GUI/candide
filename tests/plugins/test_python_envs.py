@@ -112,3 +112,22 @@ def test_dependencies_that_changed_are_installed_without_making_the_environment_
 def test_an_environment_candide_did_not_make_is_left_alone(envs):
     with pytest.raises(ValueError, match="did not make"):
         envs.update()
+
+
+def test_what_an_environment_made_elsewhere_lacks_is_installed_there(envs, monkeypatch):
+    packages = envs.root / ".venv" / "lib" / "python3.12" / "site-packages"
+    packages.mkdir(parents=True)
+    (envs.root / "requirements.txt").write_text("numpy>=2\nscipy\n")
+    now = environment_of(envs.root)
+    assert now.lacking == ("numpy>=2", "scipy") and now.outdated and envs.environment()["lacking"] == ["numpy>=2", "scipy"]
+    asked = []
+
+    def installation(python, *needs, uv):
+        asked.append((python.name, needs))
+        make = "import pathlib, sys\nfor name in ('numpy-2.1', 'scipy-1'): f = pathlib.Path(sys.argv[1]) / f'{name}.dist-info'; f.mkdir(); (f / 'METADATA').write_text('Name: ' + name.replace('-', chr(10) + 'Version: '))"
+        return [sys.executable, "-c", make, str(packages)]
+
+    monkeypatch.setattr(python_envs, "installation", installation)
+    assert envs.update() == "The project's dependencies are installed"
+    assert asked == [("python", ("numpy>=2", "scipy"))]
+    assert not environment_of(envs.root).lacking

@@ -22,6 +22,7 @@ class _Panel:
 class Panels:
     def __init__(self) -> None:
         self._panels: dict[str, _Panel] = {}
+        self._held_back: set[str] = set()
 
     def add(
         self,
@@ -40,14 +41,24 @@ class Panels:
 
     def remove(self, name: str) -> None:
         self._panels.pop(name, None)
+        self._held_back.discard(name)
+
+    def hold_back(self, name: str) -> None:
+        """The project has no use for it yet: it is nowhere to be seen, until `let_in`."""
+        self._held_back.add(name)
+
+    def let_in(self, name: str) -> None:
+        self._held_back.discard(name)
+
+    @property
+    def held_back(self) -> list[str]:
+        return sorted(self._held_back)
 
     def entries(self) -> list[tuple[str, str, Callable]]:
-        return [
-            (panel.name, panel.title, panel.build) for panel in self._panels.values()
-        ]
+        return [(panel.name, panel.title, panel.build) for panel in self._panels.values() if panel.name not in self._held_back]
 
     def dock_panels(self) -> list[tuple[str, str, Callable, str]]:
-        """What `vb.dock` takes: `entries` with their icons."""
+        """What `vb.dock` takes, once: every panel with its icon, those held back too."""
         return [(panel.name, panel.title, panel.build, panel.icon) for panel in self._panels.values()]
 
     def placed(
@@ -58,7 +69,7 @@ class Panels:
         Left out, the dock would put them in its first group, often the open files'.
         `elsewhere`: the closed and floating ones, left alone."""
         for panel in self._panels.values():
-            there = {*elsewhere, *(entry["name"] for entry in folded)}
+            there = {*elsewhere, *self._held_back, *(entry["name"] for entry in folded)}
             if panel.name in there or panel.area == "center" or holds(layout, panel.name):
                 continue
             siblings = {other.name for other in self._panels.values() if other.area == panel.area}
@@ -94,7 +105,7 @@ class Panels:
         import prism
 
         centre = [panel.name for panel in self._panels.values() if panel.area == "center"]
-        folded = [self._folded(panel) for panel in self._panels.values() if panel.area != "center"]
+        folded = [self._folded(panel) for panel in self._panels.values() if panel.area != "center" and panel.name not in self._held_back]
         return prism.dock_group(documents, *centre), folded
 
     def _folded(self, panel: _Panel) -> dict:

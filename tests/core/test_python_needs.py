@@ -70,3 +70,17 @@ def test_only_the_first_command_makes_the_environment(made, uv):
     (made / ".venv" / "pyvenv.cfg").touch()
     commands = creation(made, read_project(made), uv=uv)
     assert [is_making(command) for command in commands] == [True, False]
+
+
+def test_what_a_requirements_file_includes_counts(tmp_path):
+    (tmp_path / "deep").mkdir()
+    (tmp_path / "requirements.txt").write_text("numpy\n-r deep/more.txt  # and\n--constraint=pins.txt\n-r ../outside.txt\n")
+    (tmp_path / "deep" / "more.txt").write_text("-rlast.txt\n-r ../requirements.txt\n")
+    (tmp_path.parent / "outside.txt").write_text("evil")
+    said = [needs_of(tmp_path, read_project(tmp_path))]
+    for name in ("deep/last.txt", "pins.txt", "deep/more.txt"):
+        (tmp_path / name).write_text("-r last.txt\nscipy")
+        said.append(needs_of(tmp_path, read_project(tmp_path)))
+    assert len(set(said)) == 4
+    (tmp_path.parent / "outside.txt").write_text("other")
+    assert needs_of(tmp_path, read_project(tmp_path)) == said[-1]

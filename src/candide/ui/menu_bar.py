@@ -18,7 +18,6 @@ class MenuBar:
         self._shown: dict[str, list] = {}
         self._has_cpp = False
         self._has_presets = False
-        self._titles = {title: name for name, title, _build in window.core.panels.entries()}
         window.view_menu.on_choice(self._view_chosen)
         window.rv_active.observe(lambda _on: self.refresh())
         self.files_changed()
@@ -35,6 +34,10 @@ class MenuBar:
         self._has_presets = bool({"CMakePresets.json", "CMakeUserPresets.json"} & set(core.workspace.files()))
         self._has_cpp = any(language is not None and language.name == "cpp" for language in languages)
         self.refresh()
+
+    @property
+    def _titles(self) -> dict[str, str]:
+        return {title: name for name, title, _build in self.w.core.panels.entries()}
 
     def set_keys(self, keys: Mapping[str, str]) -> None:
         self._keys = keys

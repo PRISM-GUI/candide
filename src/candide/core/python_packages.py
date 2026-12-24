@@ -10,8 +10,11 @@ import re
 from collections.abc import Iterable
 from typing import NamedTuple
 
+from packaging.requirements import Requirement  # copier brings it
+
 from candide.core.files import read_regular, save_text
-from candide.core.python_env import PIP, PythonProject, installation, pyproject_of
+from candide.core.python_env import PIP, PythonProject, installation, pyproject_of, version_of
+from candide.core.python_choice import python_in
 from candide.core.python_needs import Installed
 
 PROJECT = "project"  # asked by its own dependencies, not by an extra or a group
@@ -72,8 +75,12 @@ def packages(root: pathlib.Path, environment: pathlib.Path, project: PythonProje
 
 
 def _distributions(environment: pathlib.Path) -> Iterable[importlib.metadata.Distribution]:
-    places = [*environment.glob("lib/python*/site-packages"), *environment.glob("Lib/site-packages")]
+    places = _packages_of(environment)
     return importlib.metadata.distributions(path=[str(place) for place in places]) if places else ()
+
+
+def _packages_of(environment: pathlib.Path) -> list[pathlib.Path]:
+    return [*environment.glob("lib/python*/site-packages"), *environment.glob("Lib/site-packages")]
 
 
 def asked_by(root: pathlib.Path, project: PythonProject) -> dict[str, tuple[str, ...]]:
@@ -82,6 +89,36 @@ def asked_by(root: pathlib.Path, project: PythonProject) -> dict[str, tuple[str,
     for place, need in _needs(root, project):
         asked.setdefault(name_in(need), {})[place] = None
     return {name: tuple(where) for name, where in asked.items()}
+
+
+def lacking(root: pathlib.Path, project: PythonProject, environment: pathlib.Path) -> tuple[str, ...]:
+    """What the project itself asks for, extras left out, and this environment does not have. Nothing when that cannot be known."""
+    places = _packages_of(environment)
+    if not places or _sees_another(environment):
+        return ()
+    there = {canonical(name): each.version for each in _distributions(environment) if (name := each.metadata.get("Name"))}
+    version = version_of(python) if (python := python_in(environment)) else ""
+    own = PROJECT if project.declared else "requirements.txt"
+    asked = [re.split(r"\s#", need)[0].strip() for place, need in _needs(root, project) if place == own]
+    return tuple(need for need in dict.fromkeys(asked) if _is_lacking(need, there, version))
+
+
+def _is_lacking(need: str, there: dict[str, str], python: str) -> bool:
+    try:
+        asked = Requirement(need)
+        of_python = {"python_version": ".".join(python.split(".")[:2]), "python_full_version": python} if python else {}
+        if asked.marker is not None and not asked.marker.evaluate(of_python):
+            return False
+        now = there.get(canonical(asked.name))
+        return now is None or not (asked.url or asked.specifier.contains(now, prereleases=True))
+    except ValueError:  # written for pip alone, or a version of another time
+        return False
+
+
+def _sees_another(environment: pathlib.Path) -> bool:
+    """Whether it has the packages of the Python it was made with too."""
+    said = _read(environment / "pyvenv.cfg").lower().replace(" ", "")
+    return "include-system-site-packages=true" in said
 
 
 def wanted_as(root: pathlib.Path, project: PythonProject, name: str) -> list[str]:

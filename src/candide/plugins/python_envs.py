@@ -9,6 +9,7 @@ import re
 import threading
 from collections.abc import Callable
 from contextlib import contextmanager
+from functools import lru_cache
 from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
@@ -18,7 +19,8 @@ from candide.core.python_env import (
     FOLDER, PythonProject, Replacing, creation, installation, is_incomplete, is_making, mark_incomplete, read_project, uv_program,
     version_of,
 )
-from candide.core.python_needs import Installed, changed_at, is_outdated, needs_of, read_note, write_note
+from candide.core.python_needs import Installed, changed_at, is_noted, is_outdated, needs_of, read_note, write_note
+from candide.core.python_packages import lacking
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 from candide.plugins.lsp_language import LspLanguage
@@ -29,6 +31,7 @@ _LOGGER = logging.getLogger(__name__)
 _SECONDS = 2.0  # between two looks at the project's folder
 _LAST_SECONDS = 5.0  # what is being made has to stop when the project closes
 _KEY = "python"
+_INSTALLED = "The project's dependencies are installed"
 
 
 class Environment(NamedTuple):
@@ -37,6 +40,8 @@ class Environment(NamedTuple):
     incomplete: bool = False  # making it stopped before its packages were all installed
     outdated: bool = False  # the project asks for other packages since
     changed_at: float = 0.0  # its packages, or what the project asks for
+    lacking: tuple[str, ...] = ()  # what the project asks for, of an environment Candide did not make
+    is_project: bool = False  # the folder is a Python project's
 
     @property
     def folder(self) -> str:
@@ -46,12 +51,21 @@ class Environment(NamedTuple):
 def environment_of(root: pathlib.Path) -> Environment:
     python = environment_python(root)
     if python is None:
-        return Environment(None)
+        return Environment(None, is_project=read_project(root) is not None)
     folder, project = folder_of(python), read_project(root)
     ours = folder == root / FOLDER  # another's notes are of what another project asks for
-    return Environment(
-        python, version_of(python), ours and is_incomplete(folder), ours and is_outdated(root, folder, project), changed_at(root, folder, project)
-    )
+    changed, incomplete = changed_at(root, folder, project), ours and is_incomplete(folder)
+    kept_by_another = project is None or incomplete or (ours and (is_noted(folder) or project.by_uv))
+    lacks = () if kept_by_another else _lacking(root, folder, changed)
+    outdated = bool(lacks) or (ours and is_outdated(root, folder, project))
+    return Environment(python, version_of(python), incomplete, outdated, changed, lacks, project is not None)
+
+
+@lru_cache(maxsize=4)
+def _lacking(root: pathlib.Path, folder: pathlib.Path, _changed_at: float) -> tuple[str, ...]:
+    """Read again when the packages or the project's files changed: the folder is looked at every two seconds."""
+    project = read_project(root)
+    return lacking(root, project, folder) if project else ()
 
 
 def _end(finished: Finished) -> str:
@@ -91,20 +105,21 @@ class PythonEnvs:
     def environment(self) -> dict:
         """The project's Python environment. {folder, python, version}: empty without one; `choices`: what can be
         installed with it (extras, dependency groups, requirements files); `uv`: whether it is there to make one;
-        `others`: the environments there are to choose from; `outdated`: the project's dependencies changed since."""
+        `others`: the environments there are to choose from; `outdated`: the project's dependencies changed since; `lacking`: those it does not have, when Candide
+        did not make it."""
         now, project = environment_of(self.root), self.project()
         return {
             "folder": now.folder, "python": str(now.python or ""), "version": now.version,
             "others": [str(folder) for folder in candidates(self.root) if now.python is None or folder != folder_of(now.python)],
             "choices": list(project.choices) if project else [], "suggested": list(project.suggested) if project else [],
-            "uv": uv_program() is not None, "outdated": now.outdated,
+            "uv": uv_program() is not None, "outdated": now.outdated, "lacking": list(now.lacking),
         }
 
-    def commands(self, include: list[str], version: str = "", itself: bool = True) -> list[list[str]]:
+    def commands(self, include: list[str], version: str = "", itself: bool = True, keep: bool = False) -> list[list[str]]:
         project = self.project()
         if project is None:
             raise ValueError("this is not a Python project: no [project] in pyproject.toml, no setup.py, no requirements.txt")
-        return creation(self.root, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself)
+        return creation(self.root, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself, keep=keep)
 
     def create(self, include: list[str] | None = None, version: str = "", install_project: bool = True) -> str:
         """Make the project's .venv and install its needs. One that is there is replaced once the new one is ready. `include`: extras, dependency groups or requirements files (python.environment lists them; those
@@ -129,15 +144,19 @@ class PythonEnvs:
         return f"{end}. The one from before is still there" if kept else end
 
     def update(self) -> str:
-        """Install what the project asks for now in the environment Candide made, as it was installed then. ValueError says why not."""
+        """Install what the project asks for now in the environment Candide made, as it was installed then; in another, what it
+        lacks. ValueError says why not."""
         if not Trust().trusts(self.root):
             raise ValueError("installing a project runs its code: trust the folder first")
+        if lacks := environment_of(self.root).lacking:
+            self.change(lambda python: [installation(python, *lacks, uv=uv_program())], "The dependencies are not installed")
+            return _INSTALLED
         note, project = read_note(self.root / FOLDER), self.project()
         if note is None or project is None:
             raise ValueError("Candide did not make this environment")
         include = [name for name in note.include if name in project.choices]
         with self._alone():
-            commands = [each for each in self.commands(include, itself=note.itself) if not is_making(each)]
+            commands = [each for each in self.commands(include, itself=note.itself, keep=True) if not is_making(each)]
             finished = self._run(commands) if commands else Finished(0, False, 0.0, ())
             if finished.exit_code == 0:
                 self._note(include, note.itself)
@@ -146,7 +165,7 @@ class PythonEnvs:
             raise ValueError("Stopped")
         if finished.exit_code != 0:
             raise ValueError(f"The dependencies are not installed: {_reason(finished)}")
-        return "The project's dependencies are installed"
+        return _INSTALLED
 
     def note_of(self, folder: pathlib.Path) -> Installed | None:
         """What Candide made this environment with, for this project; None for any other."""
@@ -249,7 +268,7 @@ class PythonEnvs:
         now = environment_of(self.root)
         if now == self.current:
             return
-        same = {"outdated": False, "changed_at": 0.0}
+        same = {"outdated": False, "changed_at": 0.0, "lacking": (), "is_project": False}
         other = now._replace(**same) != self.current._replace(**same)
         self.current = now
         provider = self._core.code_model.provider_of("python")

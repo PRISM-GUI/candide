@@ -106,9 +106,11 @@ def uv_program() -> str | None:
 
 
 def creation(
-    root: pathlib.Path, project: PythonProject, *, uv: str | None, version: str = "", with_: tuple[str, ...] = (), itself: bool = True
+    root: pathlib.Path, project: PythonProject, *, uv: str | None, version: str = "", with_: tuple[str, ...] = (), itself: bool = True,
+    keep: bool = False,
 ) -> list[list[str]]:
-    """The commands that make the environment, run from the project's folder. ValueError for what cannot be asked."""
+    """The commands that make the environment, run from the project's folder. `keep`: what was added to it by hand stays.
+    ValueError for what cannot be asked."""
     if unknown := [name for name in with_ if name not in project.choices]:
         raise ValueError(f"the project has no {unknown[0]!r}: it has {', '.join(project.choices) or 'nothing to choose'}")
     if version and not _VERSION.fullmatch(version):
@@ -124,7 +126,7 @@ def creation(
     python = ["--python", version] if version else []
     if project.by_uv:
         only = [] if itself else ["--no-install-project"]
-        return [[uv, "sync", *python, *_each("--extra", extras), *_each("--group", groups), *only]]
+        return [[uv, "sync", *(["--inexact"] if keep else []), *python, *_each("--extra", extras), *_each("--group", groups), *only]]
     made = [uv, "venv", *(["--clear"] if folder.exists() else []), *python, FOLDER]
     if itself and project.package:
         wanted = [*_editable(extras), *_each("--group", groups)]
@@ -141,22 +143,28 @@ def is_making(command: list[str]) -> bool:
     return command[1:2] == ["venv"] or command[1:4] == ["-I", "-m", "venv"]
 
 
-def installation(python: pathlib.Path, package: str, *, uv: str | None) -> list[str]:
-    """The command that adds a package to an environment; the project's files do not change."""
+def installation(python: pathlib.Path, *packages: str, uv: str | None) -> list[str]:
+    """The command that adds packages to an environment; the project's files do not change."""
     if uv is None:
-        return [str(python), *PIP, "install", package]
-    return [uv, "pip", "install", "--python", str(python), package]
+        return [str(python), *PIP, "install", *packages]
+    return [uv, "pip", "install", "--python", str(python), *packages]
 
 
 def _with_pip(root, project, version, extras, groups, files, itself) -> list[list[str]]:
-    if version:
-        raise ValueError("another version of Python needs uv: https://docs.astral.sh/uv")
+    python = _python_named(version) if version else sys.executable
     if project.declared and not (itself and project.package):
         raise ValueError("installing the dependencies alone needs uv: https://docs.astral.sh/uv")
     clear = ["--clear"] if (root / FOLDER).exists() else []
     wanted = [*(_editable(extras) if itself and project.package else []), *_each("--group", groups), *_each("-r", files)]
     pip = [str(_python_of(pathlib.Path(FOLDER))), *PIP, "install"]
-    return [[sys.executable, "-I", "-m", "venv", *clear, FOLDER], *([[*pip, *wanted]] if wanted else [])]
+    return [[python, "-I", "-m", "venv", *clear, FOLDER], *([[*pip, *wanted]] if wanted else [])]
+
+
+def _python_named(version: str) -> str:
+    """One of this computer's Pythons. simplify: found on the PATH as python3.13, a name Windows does not give it."""
+    if found := shutil.which(f"python{version}"):
+        return found
+    raise ValueError(f"Python {version} is not on this computer; uv gets any: https://docs.astral.sh/uv")
 
 
 def _editable(extras: list[str]) -> list[str]:

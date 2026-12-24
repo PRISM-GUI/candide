@@ -103,3 +103,15 @@ def test_at_first_only_the_files_show_and_every_tool_panel_is_folded_on_its_side
         ("agents", "right", []),
     ]
     assert panels.placed(layout, folded, ()) == (layout, folded)
+
+
+def test_a_panel_held_back_is_nowhere_until_it_is_let_in():
+    panels = Panels()
+    for name in ("git", "python"):
+        panels.add(name, name.capitalize(), lambda vb: None)
+    panels.hold_back("python")
+    assert [name for name, *_ in panels.entries()] == ["git"] and len(panels.dock_panels()) == 2
+    folded = [{"name": "git", "side": "right", "size": 1.0, "mates": [], "beside": ""}]
+    assert panels.placed(_group("files"), folded, set()) == (_group("files"), folded)
+    panels.let_in("python")
+    assert [entry["name"] for entry in panels.placed(_group("files"), folded, set())[1]] == ["git", "python"]

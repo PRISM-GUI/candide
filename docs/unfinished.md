@@ -64,12 +64,14 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Python environments
 
 - Windows: an environment in use when it is made again cannot be set aside; when the install then fails, nothing is left of it.
-- `uv sync` writes the environment over what was added by hand, as uv does; the form only shows the command.
-- Without uv, the environment has Candide's own version of Python.
-- Dependencies that changed are only noticed in an environment Candide made; a file that `requirements.txt` includes does not count.
+- Making the environment again with `uv sync` takes out what was added by hand, as uv does; the form only shows the command.
+  (Installing what changed keeps it, since 2026-12-25.)
+- Without uv, the environment has Candide's own version of Python unless another is asked for and is on the PATH as `python3.12`,
+  a name Windows does not give it.
 - A script with its own dependencies (`# /// script`) runs with uv; debugging it and the language server use the project's environment.
-- An environment chosen elsewhere (conda's, a shared one) is never said to be out of date, nor made again.
-- The Python panel is there when the project was a Python one as it was opened, not when it becomes one. Without uv, a package added to
+- Of an environment made elsewhere (conda's, a shared one), the packages the project itself asks for are looked for by name and
+  version: not those of its extras, nor of a `setup.py`, nor in one that also sees the packages of its base Python.
+- Without uv, a package added to
   a `pyproject.toml` is installed and the file does not name it (it is said). A project's `setup.py` is never changed.
 - Never run on macOS or Windows.
 

@@ -13,9 +13,10 @@ from candide.core.python_choice import candidates, chosen, python_in
 from candide.core.python_env import uv_program, version_of
 from candide.core.trust import Trust
 from candide.ui.offers import Offer
-from candide.ui.packages_window import PackagesSide
+from candide.ui.packages_window import PANEL, PackagesSide
 
 _OFFER = "python.environment"
+_NAMED = 4  # packages in one line
 _CREATE = "python.create_environment"
 _OUTDATED = "python.dependencies"
 _ANOTHER = "Another folder\u2026"
@@ -23,7 +24,17 @@ _AUTOMATIC = "The one in the project's folder"
 
 
 def _lacking(environment) -> str:
-    return " (incomplete)" if environment.incomplete else " (out of date)" if environment.outdated else ""
+    if environment.incomplete:
+        return " (incomplete)"
+    return " (packages missing)" if environment.lacking else " (out of date)" if environment.outdated else ""
+
+
+def _outdated_text(environment) -> str:
+    lacks = environment.lacking
+    if not lacks:
+        return "The project's dependencies changed since its Python environment was made."
+    more = f" and {len(lacks) - _NAMED} more" if len(lacks) > _NAMED else ""
+    return f"The project asks for packages its Python environment ({environment.folder}) does not have: {', '.join(lacks[:_NAMED])}{more}."
 
 
 def _named(folder: pathlib.Path, root: pathlib.Path) -> str:
@@ -39,7 +50,9 @@ class PythonSide:
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-python")
         self._unsubscribe = envs.observe(lambda: window._post(self.refresh))
         self._project = None
-        self._packages = PackagesSide(window, envs, self) if self.there else None
+        self._packages = PackagesSide(window, envs, self)
+        if not self.there:
+            window.core.panels.hold_back(PANEL)
         window.py_state.observe(lambda _clicks: envs.cancel() if envs.making else self.show())
         for field in (window.py_version, window.py_with, window.py_itself):
             field.observe(lambda _value: self._preview())
@@ -49,8 +62,7 @@ class PythonSide:
 
     def close(self) -> None:
         self._unsubscribe()
-        if self._packages is not None:
-            self._packages.close()
+        self._packages.close()
         self._worker.shutdown(wait=False, cancel_futures=True)
 
     @property
@@ -65,10 +77,12 @@ class PythonSide:
     def refresh(self) -> None:
         now, w = self._envs.current, self.w
         w.py_there.value = self.there
+        if self.there:
+            w.let_in_panel(PANEL)
         state = f"Python {now.version}{_lacking(now)}" if now.python else "No Python environment"
         w.py_state.text = "Stop installing" if self._envs.making else state
         w._start.project.refresh()
-        if self._packages is not None:
+        if self.there:
             self._packages.refresh()
         if now.python:
             w._offers.withdraw(_OFFER)
@@ -76,8 +90,7 @@ class PythonSide:
             text = "This Python project has no environment: Candide can make one and install what it needs."
             w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show))
         if now.outdated and not self._envs.making and Trust().trusts(self._envs.root):
-            text = "The project's dependencies changed since its Python environment was made."
-            w._offers.make(Offer(_OUTDATED, text, "Install them", self._update))
+            w._offers.make(Offer(_OUTDATED, _outdated_text(now), "Install them", self._update))
         else:
             w._offers.withdraw(_OUTDATED)
 

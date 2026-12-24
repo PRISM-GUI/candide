@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
+import re
 from typing import NamedTuple
 
 from candide.core.files import read_regular
@@ -13,6 +15,8 @@ from candide.core.python_env import PythonProject, installed_at, pyproject_of
 
 _NOTE = "candide-needs.json"
 _MOST_BYTES = 20_000_000  # a uv.lock is long
+_MOST_FILES = 100  # requirements files a project's own include
+_INCLUDES = re.compile(r"(?:-r|-c|--requirement|--constraint)(?:\s+|\s*=\s*|(?<=-[rc]))(?P<file>[^\s#]+)")
 _SAID = ("requires-python", "dependencies", "optional-dependencies", "dynamic")
 
 
@@ -29,7 +33,7 @@ def needs_of(root: pathlib.Path, project: PythonProject) -> str:
     asked = [{key: table.get(key) for key in _SAID} if isinstance(table, dict) else None, said.get("dependency-groups")]
     digest = hashlib.sha256(json.dumps(asked, sort_keys=True, default=str).encode())
     for path in _files(root, project)[1:]:
-        digest.update(path.name.encode() + b"\0" + _read(path) + b"\0")
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + _read(path) + b"\0")
     return digest.hexdigest()
 
 
@@ -45,9 +49,13 @@ def read_note(environment: pathlib.Path) -> Installed | None:
         return None
 
 
+def is_noted(environment: pathlib.Path) -> bool:
+    return (environment / _NOTE).is_file()
+
+
 def is_outdated(root: pathlib.Path, environment: pathlib.Path, project: PythonProject | None) -> bool:
     """The project asks for other packages, and none was installed since, by any program."""
-    if project is None or not (environment / _NOTE).is_file():
+    if project is None or not is_noted(environment):
         return False
     since = installed_at(environment)
     if not any(_written_at(path) > since for path in _files(root, project)):  # looked at every two seconds: cheap first
@@ -62,7 +70,22 @@ def changed_at(root: pathlib.Path, environment: pathlib.Path, project: PythonPro
 
 
 def _files(root: pathlib.Path, project: PythonProject) -> list[pathlib.Path]:
-    return [root / name for name in ("pyproject.toml", "setup.py", *(["uv.lock"] if project.by_uv else []), *project.files)]
+    asked = [root / name for name in ("pyproject.toml", "setup.py", *(["uv.lock"] if project.by_uv else []))]
+    return [*asked, *_with_included(root, [root / name for name in project.files])]
+
+
+def _with_included(root: pathlib.Path, files: list[pathlib.Path]) -> list[pathlib.Path]:
+    """These requirements files, and those of the project's folder they include."""
+    found = list(files)
+    for file in found:  # it grows
+        there = {pathlib.Path(os.path.normpath(file.parent / name)) for name in _included(file)}
+        found += sorted(each for each in there if each not in found and each.is_relative_to(root))[: _MOST_FILES - len(found)]
+    return found
+
+
+def _included(file: pathlib.Path) -> list[str]:
+    lines = map(str.strip, _read(file).decode("utf-8", errors="replace").splitlines())
+    return [said["file"] for line in lines if (said := _INCLUDES.match(line))]
 
 
 def _written_at(path: pathlib.Path) -> float:
