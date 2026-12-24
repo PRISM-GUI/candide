@@ -19,6 +19,7 @@ FOLDER = ".venv"
 _BEFORE = ".venv-before"  # the one being replaced
 _INCOMPLETE = "candide-incomplete"
 _LOGGER = logging.getLogger(__name__)
+PIP = ("-I", "-m", "pip")  # isolated: a pip.py in the project's folder is not the one that runs
 _MOST_BYTES = 1_000_000
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")  # of an extra or a group: never an option of the command
 _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
@@ -122,13 +123,13 @@ def creation(
 
 def is_making(command: list[str]) -> bool:
     """Whether this one of the commands `creation` gives makes the environment itself: what follows installs in it."""
-    return command[1:2] == ["venv"] or command[1:3] == ["-m", "venv"]
+    return command[1:2] == ["venv"] or command[1:4] == ["-I", "-m", "venv"]
 
 
 def installation(python: pathlib.Path, package: str, *, uv: str | None) -> list[str]:
     """The command that adds a package to an environment; the project's files do not change."""
     if uv is None:
-        return [str(python), "-m", "pip", "install", package]
+        return [str(python), *PIP, "install", package]
     return [uv, "pip", "install", "--python", str(python), package]
 
 
@@ -139,8 +140,8 @@ def _with_pip(root, project, version, extras, groups, files, itself) -> list[lis
         raise ValueError("installing the dependencies alone needs uv: https://docs.astral.sh/uv")
     clear = ["--clear"] if (root / FOLDER).exists() else []
     wanted = [*(_editable(extras) if itself and project.package else []), *_each("--group", groups), *_each("-r", files)]
-    pip = [str(_python_of(pathlib.Path(FOLDER))), "-m", "pip", "install"]
-    return [[sys.executable, "-m", "venv", *clear, FOLDER], *([[*pip, *wanted]] if wanted else [])]
+    pip = [str(_python_of(pathlib.Path(FOLDER))), *PIP, "install"]
+    return [[sys.executable, "-I", "-m", "venv", *clear, FOLDER], *([[*pip, *wanted]] if wanted else [])]
 
 
 def _editable(extras: list[str]) -> list[str]:

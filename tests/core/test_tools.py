@@ -22,7 +22,7 @@ class _Pip:
 
     def __call__(self, argv, **kwargs):
         self.calls.append(list(argv))
-        if argv[1:3] == ["-m", "venv"] or argv[1:2] == ["venv"]:
+        if argv[1:4] == ["-I", "-m", "venv"] or argv[1:2] == ["venv"]:
             tools.executable("python").parent.mkdir(parents=True, exist_ok=True)
             tools.executable("python").touch()
             return _result()
@@ -41,9 +41,9 @@ def test_install_builds_the_venv_once_and_pip_installs_the_requirement():
 
     python = str(tools.executable("python"))
     assert pip.calls == [
-        [sys.executable, "-m", "venv", "--clear", str(tools.tools_dir())],
-        [python, "-m", "pip", "install", "ty"],
-        [python, "-m", "pip", "install", "ty"],
+        [sys.executable, "-I", "-m", "venv", "--clear", str(tools.tools_dir())],
+        [python, "-I", "-m", "pip", "install", "ty"],
+        [python, "-I", "-m", "pip", "install", "ty"],
     ]
 
 
@@ -55,8 +55,8 @@ def test_a_half_made_venv_is_rebuilt_on_the_next_install():
 
     tools.install("ty", run=pip)
 
-    assert pip.calls[0] == [sys.executable, "-m", "venv", "--clear", str(tools.tools_dir())]
-    assert pip.calls[1][1:4] == ["-m", "pip", "install"]
+    assert pip.calls[0] == [sys.executable, "-I", "-m", "venv", "--clear", str(tools.tools_dir())]
+    assert pip.calls[1][1:5] == ["-I", "-m", "pip", "install"]
 
 
 def test_a_bundled_app_builds_the_venv_with_its_uv_on_a_python_that_stays_put(monkeypatch):
@@ -71,7 +71,7 @@ def test_a_bundled_app_builds_the_venv_with_its_uv_on_a_python_that_stays_put(mo
         "/app/uv", "venv", "--clear", "--seed", "--python", version,
         "--python-preference", "only-managed", str(tools.tools_dir()),
     ]
-    assert pip.calls[1][1:4] == ["-m", "pip", "install"]
+    assert pip.calls[1][1:5] == ["-I", "-m", "pip", "install"]
 
 
 def test_a_failed_pip_run_raises_with_its_last_line():

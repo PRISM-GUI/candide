@@ -18,7 +18,7 @@ def test_a_requirement(typed):
     assert requirement(typed) == typed.strip()
 
 
-@pytest.mark.parametrize("typed", ["", "-r x", "--index-url=x", "./here", "a b", "git+https://x", "a @ https://x", "a; import os", "a>=", "a\nb", "x.zip", "evil-1.0.TAR.GZ", "e.whl[a]", "a>=1 <2", "a" + "=1" * 200, "a>=1," * 40])
+@pytest.mark.parametrize("typed", ["", "-r x", "--index-url=x", "./here", "a b", "git+https://x", "a @ https://x", "a; import os", "a>=", "a\nb", "x.zip", "a==1.zip", "a>=1.tar.gz", "a==1.whl [b]", "evil-1.0.TAR.GZ", "e.whl[a]", "a>=1 <2", "a" + "=1" * 200, "a>=1," * 40])
 def test_not_a_requirement(typed):
     with pytest.raises(ValueError):
         requirement(typed)
@@ -89,9 +89,9 @@ def test_the_commands_of_a_project_without_a_lock():
     assert adding(OWN, PY, "a", "new", uv="uv") == [install, ["uv", "add", "--frozen", "--group", "new", "a"]]
     assert removing(OWN, PY, "a", ("docs",), uv="uv")[1:] == [["uv", "remove", "--frozen", "--optional", "docs", "a"]]
     assert adding(PythonProject(files=("requirements.txt",)), PY, "a", "", uv="uv") == [install]
-    assert adding(OWN, PY, "a", "", uv=None) == [[str(PY), "-m", "pip", "install", "a"]]
-    assert removing(None, PY, "a", (), uv=None) == [[str(PY), "-m", "pip", "uninstall", "-y", "a"]]
-    assert updating(OWN, PY, "a", ["a<2"], uv=None) == [[str(PY), "-m", "pip", "install", "--upgrade", "a<2"]]
+    assert adding(OWN, PY, "a", "", uv=None) == [[str(PY), "-I", "-m", "pip", "install", "a"]]
+    assert removing(None, PY, "a", (), uv=None) == [[str(PY), "-I", "-m", "pip", "uninstall", "-y", "a"]]
+    assert updating(OWN, PY, "a", ["a<2"], uv=None) == [[str(PY), "-I", "-m", "pip", "install", "--upgrade", "a<2"]]
     assert updating(OWN, PY, "a", [], uv="uv") == [["uv", "pip", "install", "--python", str(PY), "--upgrade-package", "a", "a"]]
 
 

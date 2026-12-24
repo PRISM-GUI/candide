@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from typing import NamedTuple
 
 from candide.core.files import read_regular, save_text
-from candide.core.python_env import PythonProject, installation, pyproject_of
+from candide.core.python_env import PIP, PythonProject, installation, pyproject_of
 from candide.core.python_needs import Installed
 
 PROJECT = "project"  # asked by its own dependencies, not by an extra or a group
@@ -49,7 +49,7 @@ def requirement(typed: str) -> str:
     """ValueError for what is no name of a package, with or without versions."""
     asked = typed.strip()
     found = _REQUIREMENT.fullmatch(asked) if len(asked) <= _MOST_LETTERS else None
-    if found is None or found["name"].lower().endswith(_ARCHIVES):
+    if found is None or re.sub(r"\s*\[.*?\]", "", asked).lower().endswith(_ARCHIVES) or found["name"].lower().endswith(_ARCHIVES):
         raise ValueError(f"{typed!r} is not a package: numpy, or numpy>=2")
     return asked
 
@@ -128,7 +128,7 @@ def removing(
     kept: Installed | None = None,
 ) -> list[list[str]]:
     """`kept`: what the environment was made with. `uv remove` alone would take the extras out too."""
-    gone = [uv, "pip", "uninstall", "--python", str(python), name] if uv else [str(python), "-m", "pip", "uninstall", "-y", name]
+    gone = [uv, "pip", "uninstall", "--python", str(python), name] if uv else [str(python), *PIP, "uninstall", "-y", name]
     if project is None or not project.declared or uv is None:
         return [gone]
     if project.by_uv and asked:
@@ -145,7 +145,7 @@ def _kept(project: PythonProject, kept: Installed) -> list[str]:
 def updating(project: PythonProject | None, python: pathlib.Path, name: str, wanted: list[str], *, uv: str | None) -> list[list[str]]:
     """`wanted`: the package as the project asks for it, empty when it does not."""
     if uv is None:
-        return [[str(python), "-m", "pip", "install", "--upgrade", *(wanted or [name])]]
+        return [[str(python), *PIP, "install", "--upgrade", *(wanted or [name])]]
     if project is not None and project.by_uv:
         return [[uv, "lock", "--upgrade-package", name], [uv, "sync", "--inexact"]]
     return [[uv, "pip", "install", "--python", str(python), "--upgrade-package", name, *(wanted or [name])]]
@@ -161,7 +161,7 @@ def _place(project: PythonProject, place: str) -> list[str]:
 
 def outdated_command(python: pathlib.Path, *, uv: str | None) -> list[str]:
     asked = ["list", "--outdated", "--format", "json"]
-    return [uv, "pip", *asked, "--python", str(python)] if uv else [str(python), "-m", "pip", *asked, "--disable-pip-version-check"]
+    return [uv, "pip", *asked, "--python", str(python)] if uv else [str(python), *PIP, *asked, "--disable-pip-version-check"]
 
 
 def newest_in(answer: str) -> dict[str, str]:

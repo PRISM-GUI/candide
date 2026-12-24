@@ -51,8 +51,8 @@ def test_the_commands_for_a_package(tmp_path):
     ]
     assert creation(tmp_path, found, uv="uv", with_=("dev",), itself=False)[1][5:] == ["-r", "pyproject.toml", "--extra", "dev"]
     made, installed = creation(tmp_path, found, uv=None, with_=("dev",))
-    assert made[1:] == ["-m", "venv", ".venv"]
-    assert pathlib.Path(installed[0]).parts[0] == ".venv" and installed[1:] == ["-m", "pip", "install", "-e", ".[dev]"]
+    assert made[1:] == ["-I", "-m", "venv", ".venv"]
+    assert pathlib.Path(installed[0]).parts[0] == ".venv" and installed[1:] == ["-I", "-m", "pip", "install", "-e", ".[dev]"]
 
 
 def test_uv_keeps_the_environment_of_a_project_it_locked(tmp_path):

@@ -102,7 +102,7 @@ def test_dependencies_that_changed_are_installed_without_making_the_environment_
     assert environment_of(envs.root).outdated and envs.environment()["outdated"]
     monkeypatch.setattr(
         python_envs, "creation",
-        lambda *_a, **_k: [[sys.executable, "-m", "venv", "--clear", "nope"], [sys.executable, "-c", "open('installed', 'w')"]],
+        lambda *_a, **_k: [[sys.executable, "-I", "-m", "venv", "--clear", "nope"], [sys.executable, "-c", "open('installed', 'w')"]],
     )
     assert envs.update() == "The project's dependencies are installed"
     assert (envs.root / "installed").exists() and not (envs.root / "nope").exists()

@@ -42,7 +42,7 @@ def test_without_meson_on_the_path_the_bundled_one_runs(monkeypatch):
     from candide.plugins import meson
 
     monkeypatch.setattr(meson.shutil, "which", lambda name: None)
-    assert meson.meson_program() == [sys.executable, "-m", "mesonbuild.mesonmain"]
+    assert meson.meson_program() == [sys.executable, "-P", "-m", "mesonbuild.mesonmain"]
 
 
 def test_without_ninja_on_the_path_meson_is_told_the_bundled_one(monkeypatch):

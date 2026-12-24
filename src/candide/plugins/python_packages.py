@@ -49,7 +49,6 @@ class PythonPackages:
         if not Trust().trusts(self._root):
             raise ValueError("this runs the project's Python: trust the folder first")
         env = {name: value for name, value in os.environ.items() if name not in ("VIRTUAL_ENV", "PYTHONPATH")}
-        env["PYTHONSAFEPATH"] = "1"  # `-m pip` is pip's, not a pip.py of the project
         try:
             answer = subprocess.run(
                 outdated_command(python, uv=uv_program()), cwd=self._root, env=env, stdin=subprocess.DEVNULL,

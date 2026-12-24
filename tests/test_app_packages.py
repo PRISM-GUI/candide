@@ -1,5 +1,7 @@
 """The Python panel. A shell script stands for the environment's Python: its pip makes and removes the folders pip would."""
 
+import pathlib
+import subprocess
 import sys
 
 import prism
@@ -7,6 +9,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.python_env import installation
 from candide.core.trust import Trust
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
@@ -110,3 +113,10 @@ def test_nothing_runs_in_a_folder_not_trusted(window, monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="trust"):
         window.core.commands.run("python.outdated_packages")
     assert not (tmp_path / ".venv/bin/asked").exists()
+
+
+def test_a_pip_of_the_project_never_runs(tmp_path):
+    """With the real Python: `-m pip` looks in the folder it runs in first."""
+    (tmp_path / "pip.py").write_text("print('the pip of the project')\n")
+    run = subprocess.run(installation(pathlib.Path(sys.executable), "--help", uv=None), cwd=tmp_path, capture_output=True, text=True)
+    assert "the pip of the project" not in run.stdout + run.stderr

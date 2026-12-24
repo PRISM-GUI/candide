@@ -62,7 +62,7 @@ def _venv_command() -> list[str]:
     lives in a folder that moves (an AppImage's mount, a moved .app), which would break the venv."""
     uv = os.environ.get("CANDIDE_UV")
     if not uv:
-        return [sys.executable, "-m", "venv", "--clear", str(tools_dir())]
+        return [sys.executable, "-I", "-m", "venv", "--clear", str(tools_dir())]
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     return [
         uv, "venv", "--clear", "--seed", "--python", version,
@@ -79,11 +79,11 @@ def upgrade(requirements: list[str], run: Run = subprocess.run) -> list[str]:
 
 
 def _pip(run: Run, *arguments: str) -> None:
-    _checked(run, [str(executable("python")), "-m", "pip", *arguments])
+    _checked(run, [str(executable("python")), "-I", "-m", "pip", *arguments])
 
 
 def _versions(run: Run) -> dict[str, str]:
-    result = _checked(run, [str(executable("python")), "-m", "pip", "list", "--format=json"])
+    result = _checked(run, [str(executable("python")), "-I", "-m", "pip", "list", "--format=json"])
     return {_normal(item["name"]): item["version"] for item in json.loads(result.stdout)}
 
 

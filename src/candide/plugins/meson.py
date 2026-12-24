@@ -61,7 +61,7 @@ def meson_program() -> list[str]:
     if found:
         return [found]
     if importlib.util.find_spec("mesonbuild") is not None:
-        return [sys.executable, "-m", "mesonbuild.mesonmain"]
+        return [sys.executable, "-P", "-m", "mesonbuild.mesonmain"]
     return ["meson"]  # the run then says it cannot start
 
 
