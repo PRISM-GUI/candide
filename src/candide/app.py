@@ -17,7 +17,7 @@ from candide.core.build_system import TITLES
 from candide.core.code_model import CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
-from candide.core.files import read_json, read_regular, save_text, write_atomic
+from candide.core.files import is_own_file, read_json, read_regular, save_text, write_atomic
 from candide.core.edits import apply_edits, changed_span, indentation
 from candide.core.mermaid import block_index_at
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
@@ -1307,9 +1307,18 @@ class _Window(prism.Model):
             return
         self._apply_everywhere(edits)
 
-    def _apply_everywhere(self, edits) -> None:
-        for path, group in by_file([edit for edit in edits if not is_outside(edit.path)]).items():
-            self._apply_edits(path, group)
+    def _apply_everywhere(self, edits) -> list[str]:
+        """The files left as they were: a link's, or one that cannot be written."""
+        inside = by_file([edit for edit in edits if not is_outside(edit.path)])
+        return [path for path, group in inside.items() if not self._could_apply(path, group)]
+
+    def _could_apply(self, path: str, edits: list) -> bool:
+        try:
+            self._apply_edits(path, edits)
+        except (OSError, ValueError):
+            _LOGGER.exception("%s was not edited", path)
+            return False
+        return True
 
     def _format_document(self) -> None:
         path = self._path
@@ -1382,9 +1391,9 @@ class _Window(prism.Model):
         if not edits:
             self.status.value = "Nothing to rename"
             return
-        for path, group in by_file(edits).items():
-            self._apply_edits(path, group)
-        self.status.value = rename_summary(edits)
+        left = self._apply_everywhere(edits)
+        done = rename_summary([edit for edit in edits if edit.path not in left])
+        self.status.value = f"{done}; not in {', '.join(left)}" if left else done
 
     def _tab_menu(self, name: str) -> list[str]:
         return tab_items(name, self.open_files.to_list())
@@ -1444,6 +1453,8 @@ class _Window(prism.Model):
         source = self._documents.get(path)
         if source is None:  # also a file only the symbol graph reads now
             file = self.core.workspace.root / path
+            if not is_own_file(self.core.workspace.root, path):
+                raise OSError(f"{path} is a link, or outside the project")
             save_text(file, apply_edits(file.read_text(encoding="utf-8"), edits))
             return
         uniform = uniform_ranges(source.text, edits)

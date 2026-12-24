@@ -159,3 +159,25 @@ def test_a_file_that_cannot_be_renamed_keeps_its_name(project, tmp_path):
         window._post(lambda: window._moves._rename("gone.py", "n.py", {}, [_edit("b.py", 0, 7, 8, "n")]))
         app.wait_until(lambda: window.status.value.startswith("Could not rename gone.py"), 5)
         assert (tmp_path / "b.py").read_text() == "import a\n"
+
+
+def test_a_link_out_of_the_project_is_not_written_through(project, tmp_path):
+    outside = tmp_path / "outside.cpp"
+    outside.write_text('#include "a.hpp"\n')
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "link.cpp").symlink_to(outside)
+    (root / "a.hpp").write_text("")
+    (root / "b.py").write_text("import a\n")
+    window, left = build_window(open_workspace(root)), []
+    try:
+        with prism.headless(window, timeout=30) as app:
+            _rename(app, window, "a.hpp", "b.hpp")
+            assert window.status.value == "Renamed to b.hpp"
+            for path in ("link.cpp", "../outside.cpp", str(outside)):  # whatever a language server names
+                assert not window._moves._edit(path, path, [_edit(path, 0, 0, 1, "X")], {})
+            window._post(lambda: left.extend(window._apply_everywhere([_edit("link.cpp", 0, 0, 1, "X")])))
+            app.wait_until(lambda: left == ["link.cpp"], 5)  # a renamed symbol, a quick fix
+    finally:
+        window.close()
+    assert outside.read_text() == '#include "a.hpp"\n'

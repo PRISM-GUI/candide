@@ -86,6 +86,13 @@ def read_json(path: pathlib.Path, max_bytes: int, allow_symlink: bool = True) ->
         return None
 
 
+def is_own_file(root: pathlib.Path, path: str) -> bool:
+    """Whether `path` is in the folder `root` (itself resolved) and reached through no link: a cloned
+    project's link could lead to any file."""
+    file = root / path
+    return file.is_relative_to(root) and file.resolve() == file
+
+
 def set_aside(path: pathlib.Path) -> None:
     """Before writing over a file that could not be read: what is in it may still matter to the user."""
     if path.exists():

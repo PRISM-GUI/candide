@@ -10,11 +10,14 @@ import pathlib
 import threading
 
 from candide.core.file_moves import moved, naming_edits
+from candide.core.files import is_own_file, read_regular
 from candide.core.imports import PYTHON_SUFFIXES
 from candide.core.languages import Languages
+from candide.ui.editor_lsp import is_outside
 from candide.ui.rename import by_file
 
 _LOGGER = logging.getLogger(__name__)
+_MOST_BYTES = 5_000_000  # of a source that may name the file
 _WAIT_SECONDS = 8.0  # for the language server; the file is renamed all the same
 
 
@@ -89,14 +92,7 @@ class FileMoves:
         document = self.w._documents.get(path)
         if document is not None and before in asked_on and document.text != asked_on[before]:
             return False  # typed in meanwhile: the places are not the same any more
-        if pathlib.PurePath(path).is_absolute():
-            return False
-        try:
-            self.w._apply_edits(path, edits)
-        except (OSError, ValueError):
-            _LOGGER.exception("%s was not edited", path)
-            return False
-        return True
+        return not is_outside(path) and self.w._could_apply(path, edits)
 
     def _follow(self, old: str, new: str) -> None:
         w = self.w
@@ -142,11 +138,17 @@ def _language_name(languages: Languages, path: str) -> str:
 def _text_of(root: pathlib.Path, texts: dict[str, str], path: str) -> str | None:
     if path in texts:
         return texts[path]
+    if not is_own_file(root, path):
+        return None
     try:
-        return (root / path).read_text(encoding="utf-8")
+        return _plain_ends(read_regular(root / path, _MOST_BYTES, allow_symlink=False).decode("utf-8"))
     except (OSError, UnicodeDecodeError):
         return None
 
 
 def _named(paths: list[str]) -> str:
     return paths[0] if len(paths) == 1 else f"{len(paths)} files"
+
+
+def _plain_ends(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
