@@ -1,9 +1,10 @@
+import json
 import subprocess
 
 import pytest
 
 from candide.plugins.git import Git
-from candide.plugins.last_good import changed_since, snapshot
+from candide.plugins.last_good import LastGood, Snapshot, changed_since, snapshot
 
 
 def git(root, *args):
@@ -63,3 +64,28 @@ def test_paths_are_those_of_the_project_inside_its_repository(repo):
 def test_nothing_is_known_before_the_first_commit(tmp_path):
     git(tmp_path, "init")
     assert snapshot(Git(tmp_path)) is None
+
+
+def test_a_commit_git_no_longer_has_is_not_taken_for_no_change(repo):
+    with pytest.raises(LookupError):
+        changed_since(Git(repo), Snapshot("0" * 40))
+
+
+def test_what_last_worked_is_there_the_next_time(tmp_path):
+    good = LastGood(tmp_path)
+    one, two = Snapshot("a" * 40, {"b.py": "1"}), Snapshot("b" * 40)
+    good.keep([("build", "ninja"), ("test", "pytest a")], one)
+    good.keep([("build", "ninja")], two)
+    good.save()
+    again = LastGood(tmp_path)
+    assert (again.get(("build", "ninja")), again.get(("test", "pytest a")), again.get(("run", "x"))) == (two, one, None)
+    LastGood(None).save()
+
+
+@pytest.mark.parametrize("snapshots", [
+    [["--output=/tmp/x", {}]], [["a" * 40, {"../../secret": "1"}]], [["a" * 40, {"/etc/passwd": "1"}]], [["a" * 40, ["b"]]],
+    [["a" * 40]], "text", [[1, {}]], [["a" * 40, {"b": 1}]],
+])
+def test_a_file_a_cloned_project_shipped_names_nothing_outside(tmp_path, snapshots):
+    (tmp_path / "last_good.json").write_text(json.dumps({"snapshots": snapshots, "good": [["build", "ninja", 0]]}))
+    assert LastGood(tmp_path).get(("build", "ninja")) is None

@@ -17,6 +17,7 @@ from candide.plugins.compiler_output import shown
 SOURCE = "pytest"
 FAILURES = "pytest.failures"  # the failing lines, as problems
 BAD = ("FAIL", "ERROR")
+_PASSED = ("OK", "EXPECTEDFAIL")
 
 
 @dataclass(frozen=True)
@@ -129,6 +130,12 @@ def without_gone(known: Tests, seen: set[str], chosen: Iterable[str]) -> dict[st
     chosen = tuple(chosen)
     covered = lambda id: not chosen or any(under(id, each) for each in chosen)
     return {id: test for id, test in known.items() if id in seen or not covered(id)}
+
+
+def passed_since(before: Tests, now: Tests) -> list[str]:
+    """Those that ran and passed. One that took the very same time again is not seen."""
+    ended = lambda test: None if test is None else (test.result, test.seconds)
+    return [id for id, test in now.items() if test.result in _PASSED and ended(before.get(id)) != ended(test)]
 
 
 def _place(places: list, root: pathlib.Path) -> tuple[str, int] | None:

@@ -8,7 +8,7 @@ import shlex
 from candide.plugins.build_model import BuildModel
 from candide.core.ansi import strip_ansi
 from candide.plugins.compiler_output import shown
-from candide.plugins.pytest_model import Test, Tests, at_line, section_of
+from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of
 from candide.plugins.pytest_tests import CHANNEL
 from candide.ui import panel_icons
 from candide.ui.meson_tests import as_tests
@@ -36,6 +36,7 @@ class TestsSide:
         self._pytest = by_pytest
         self._model: BuildModel | None = None
         self._build_tests: Tests = {}
+        self._seen: tuple[object, Tests] = (None, {})  # whose tests, and their results then
         self._copy = copy
         self._running = 0
         self._unfolded: set[int] = set()  # groups opened for a failure: the user may fold them again
@@ -130,17 +131,29 @@ class TestsSide:
         return test if test is not None and source.key_of(node) == test.id else None
 
     def _ask_about(self, test: Test) -> None:
-        if self._by_build():
-            folder = shlex.quote(shown(self._model.folder, self.w.core.workspace.root))
-            command, output = _COMMANDS[self._system].format(folder=folder, id=shlex.quote(test.id)), test.message
-        else:
+        output = test.message
+        if not self._by_build():
             last = self.w.core.output.last(CHANNEL)
             printed = [] if last is None else map(strip_ansi, last[1])
-            command, output = f"python -m pytest {shlex.quote(test.id)}", section_of(printed, test.id) or test.message
-        self.w._failures.ask_about(test.id, command, output)
+            output = section_of(printed, test.id) or test.message
+        self.w._failures.ask_about(test.id, self._command_of(test.id), output)
+
+    def _command_of(self, id: str) -> str:
+        if not self._by_build():
+            return f"python -m pytest {shlex.quote(id)}"
+        folder = shlex.quote(shown(self._model.folder, self.w.core.workspace.root))
+        return _COMMANDS[self._system].format(folder=folder, id=shlex.quote(id))
+
+    def _note_passed(self, tests: Tests) -> None:
+        by_build = self._by_build()
+        whose = self._model.folder if by_build and self._model is not None else by_build
+        before, self._seen = self._seen, (whose, tests)
+        if before[0] == whose and (passed := passed_since(before[1], tests)):
+            self.w._failures.tests_passed("build" if by_build else CHANNEL, [self._command_of(id) for id in passed])
 
     def refresh(self) -> None:
         w, tests = self.w, self._known()
+        self._note_passed(tests)
         w.tests_by_pytest.value = not self._by_build()
         w.tests_source.show(tests, w.tests_failed_only.value, flat=self._by_build())
         w.tests_rows.refresh()

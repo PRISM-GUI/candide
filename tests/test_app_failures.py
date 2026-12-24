@@ -1,5 +1,7 @@
 """What failed here is given to an agent, from the panel that shows it, with a fake one."""
 
+import subprocess
+
 import prism
 import pytest
 
@@ -8,6 +10,7 @@ from candide.core.commands import CALLER
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
+from candide.core.trust import Trust
 from candide.ui.failures import what_failed
 from test_app_agents import _on_logic_thread, _start_session, window  # noqa: F401  (fixture)
 
@@ -135,7 +138,7 @@ def test_the_agent_is_told_which_files_changed_since_it_last_worked(window, tmp_
         app.wait_until(lambda: "build" in window._failures._began, 5)
         window._failures._began["build"][1].result(10)
         window.core.output.finish(start, "done", "muted")
-        app.wait_until(lambda: ("build", "ninja -C b") in window._failures._good, 5)
+        app.wait_until(lambda: window._failures._good.get(("build", "ninja -C b")), 5)
         (tmp_path / "after.txt").write_text("the cause\n")
         _asked(window, app)
         told = window.ag_task.value
@@ -155,3 +158,44 @@ def test_the_problems_of_a_file_are_given_to_an_agent(window):  # noqa: F811
         app.wait_until(lambda: window.ag_popup.open, 5)
         assert window.ag_issue.value == "To repair 2 problems"
         assert "> a.py:1:1: note: m0\n> a.py:2:1: note: m1" in window.ag_task.value
+
+
+@pytest.fixture
+def in_git(tmp_path):
+    """A repository with a test that passes."""
+    (tmp_path / "test_one.py").write_text("from code_of import two\n\n\ndef test_two():\n    assert two() == 2\n")
+    (tmp_path / "code_of.py").write_text("def two():\n    return 2\n")
+    for argv in (["init", "-q"], ["config", "user.name", "Ada"], ["config", "user.email", "ada@example.com"], ["add", "-A"], ["commit", "-qm", "one"]):
+        subprocess.run(["git", *argv], cwd=tmp_path, check=True, capture_output=True)
+    Trust().trust(tmp_path)
+    return tmp_path
+
+
+def _ran(window, app, summary):  # noqa: F811
+    window._post(window._tests.run)
+    app.wait_until(lambda: window.tests_summary.value == summary and window.tests_idle.value, 30)
+
+
+def test_a_failed_test_is_given_with_what_changed_since_it_passed_in_an_earlier_window(window, in_git, monkeypatch):  # noqa: F811
+    window.close()
+    first = build_window(open_workspace(in_git))
+    with prism.headless(first, timeout=60) as app:
+        _ran(first, app, "1 passed")
+        key = ("test", "python -m pytest test_one.py::test_two")
+        app.wait_until(lambda: first._failures._good.get(key), 10)
+        app.wait_until(lambda: "test_two" in _text(in_git / ".candide" / "last_good.json"), 10)
+    first.close()
+    (in_git / "code_of.py").write_text("def two():\n    return 22222\n")
+    again = build_window(open_workspace(in_git))
+    asked = []
+    monkeypatch.setattr(again._failures, "_give", lambda task, *_, **__: asked.append(task))
+    with prism.headless(again, timeout=60) as app:
+        _ran(again, app, "1 failed")
+        again._post(lambda: again._tests._ask_about(again._tests._known()["test_one.py::test_two"]))
+        app.wait_until(lambda: asked, 10)
+        assert "worked before" in asked[0].prompt and "> 'code_of.py'" in asked[0].prompt and "'test_one.py'" not in asked[0].prompt
+    again.close()
+
+
+def _text(file):
+    return file.read_text() if file.exists() else ""
