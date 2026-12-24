@@ -54,7 +54,6 @@ Left:
 - Done 2026-12-23: a session can start *workers*, here or in another trusted project (`agents.*`,
   `docs/superpowers/specs/2026-12-23-manager-agent-design.md`); the "+" popup has a Project choice too.
   Left: Keep/Drop review of a worker of another project from this window; workers on other machines.
-- Tooltips on the option menus: `prism.menu(tooltip=)` is refused at run time (a PRISM bug).
 
 ## GitHub
 
@@ -73,7 +72,8 @@ Left:
 - The language servers' choice (`languages.toml`) moves into the settings.
 - More settings as features need them: the font of the editor, the formatter. (Zoom, indentation, the monitor's limits: done 2026-12-24.)
 - Editing code, done 2026-12-24: indentation from `.editorconfig` or the file, lines moved, duplicated, put in comments.
-  Left: brackets and quotes closed as they are typed, several carets.
+  Brackets and quotes closed as they are typed: the same day (a setting turns it off).
+  Left: several carets.
 
 ## A Neovim mode
 

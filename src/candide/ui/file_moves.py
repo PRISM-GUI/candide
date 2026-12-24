@@ -126,7 +126,7 @@ class FileMoves:
         text, caret, edited = w._documents[old].text, w._documents[old].caret, old in w._modified
         w._modified.discard(old)
         if old in tabs or edited:
-            w._open(new, recent=False)
+            w._open(new, recent=False, focus=False)
             if edited and new in w._documents:
                 w._replace_text(new, text)
             if new in w._documents:

@@ -308,7 +308,7 @@ class DebugSide:
         self.w.core.debugger.frame_id = frame.id
         self.w.core.debugger.thread_id = frame.thread
         if frame.path and (self.w.core.workspace.root / frame.path).is_file():
-            self.w._open(frame.path)
+            self.w._open(frame.path, focus=False)
             document = self.w._documents.get(frame.path)
             if document is not None:
                 document.set_paused_line(frame.line)

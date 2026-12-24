@@ -97,6 +97,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Symbols, search, code
 
+- Rust: a lifetime (`'a`) typed after a bracket or a space gets a second quote.
 - Python subclasses are "not available" (basedpyright has no type hierarchy).
 - A code action that creates, renames or deletes files is not offered, and one the editor itself must run is not either.
 - Renaming a file from the Files panel: its tab forgets what could be undone; an open diff keeps the old name; an `#include` that two

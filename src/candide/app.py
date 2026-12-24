@@ -1265,6 +1265,10 @@ class _Window(prism.Model):
         else:
             self._at_caret(lambda document, _line: document.edit_lines(what))
 
+    def _set_typing(self, path: str) -> None:
+        self._documents[path].set_close_pairs(self.core.settings.current.close_pairs)
+        self._set_indent(path)
+
     def _set_indent(self, path: str) -> None:
         document = self._documents[path]
         indent = indent_of(self.core.workspace.root, path, document.text, self.core.settings.current.tab_size)
@@ -1695,7 +1699,7 @@ class _Window(prism.Model):
         files = set(self.core.workspace.files())
         for path in _panel_names(self.layout.value):
             if path in files:
-                self._open(path, recent=False)
+                self._open(path, recent=False, focus=False)
 
     def _save_layout(self) -> None:
         persist_dir = self.core.persist_dir
@@ -1752,9 +1756,12 @@ class _Window(prism.Model):
         self._refresh_status()
         self._refresh_problems()
 
-    def _open(self, path: str, *, recent: bool = True) -> None:
+    def _open(self, path: str, *, recent: bool = True, focus: bool = True) -> None:
+        """`focus`: the user asked for it, so the keyboard goes to its text."""
         if self._is_library(path):
             self._open_library(path)
+            if focus and path in self._documents:
+                self._documents[path].focus()
             return
         was_open = self.core.documents.get(path) is not None
         try:
@@ -1781,6 +1788,8 @@ class _Window(prism.Model):
         else:
             self.open_files.push(key)  # the dock gives it a panel and makes it current
         self._open_paths.add(key)
+        if focus:
+            source.focus()
         if key.lower().endswith(".mmd"):
             self._show_diagram_file(key)
         if recent:
@@ -1798,7 +1807,7 @@ class _Window(prism.Model):
         self._documents[path] = source
         source.observe_caret(lambda _at, name=path: self._show_caret(name))
         if not library:
-            self._set_indent(path)
+            self._set_typing(path)
             self._wire_project_document(source, path)
         return source
 
@@ -1965,7 +1974,7 @@ class _Window(prism.Model):
     def _apply_settings(self, settings) -> None:
         apply_look(settings)
         for path in self._indents.keys() & self._documents.keys():
-            self._set_indent(path)
+            self._set_typing(path)
         keys, _problems = keys_of(settings)
         if keys != self._keys:
             self._keys = keys
@@ -2110,8 +2119,8 @@ class _Window(prism.Model):
         self.problems.expand_all(new)  # reads the rows again, new ones or not
         self.problem_count.value = count_text(self.problems_source.all())
 
-    def _go_to_line(self, path: str, line: int) -> None:
-        self._open(path)
+    def _go_to_line(self, path: str, line: int, *, focus: bool = True) -> None:
+        self._open(path, focus=focus)
         document = self._documents.get(path)
         if document is not None:
             document.jump_to(line, 0)
@@ -2242,6 +2251,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_cpu_alert_minutes = prism.choice([])
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save")
+        st_close_pairs = prism.checkbox(True, "Close brackets and quotes")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust")
         st_notify_label = prism.label("When I am in another program, notify me of")
         st_notify_agents = prism.checkbox(True, "Agents")

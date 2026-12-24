@@ -34,7 +34,14 @@ class WindowTools:
         if not target.is_relative_to(root) or not target.is_file():
             return f"no file {path} in the project"
         key = target.relative_to(root).as_posix()
-        if not self.w._post(lambda: self.w._go_to_line(key, line - 1) if line > 0 else self.w._open(key)):
+
+        def show() -> None:  # the user may be typing to the agent: the keyboard stays where it is
+            if line > 0:
+                self.w._go_to_line(key, line - 1, focus=False)
+            else:
+                self.w._open(key, focus=False)
+
+        if not self.w._post(show):
             raise NoWindow
         return "shown"
 

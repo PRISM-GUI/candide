@@ -283,3 +283,27 @@ def test_a_save_does_what_the_editorconfig_asks(make, tmp_path):
         window._post(window.save_current)
         app.wait_until(lambda: (tmp_path / "a.py").read_text() == "x = 2\ny = 3\n", 5)
         app.wait_until(lambda: not window.modified and window.current_text == "x = 2\ny = 3\n", 5)
+
+
+def test_brackets_close_as_they_are_typed_unless_the_settings_say_no(tmp_path):
+    (tmp_path / "a.py").write_text("f\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            document = window._documents["a.py"]
+            document.set_caret(0, 1)
+            app.wait_until(lambda: document.caret == (0, 1), 5)
+            app.type_text("(")
+            app.wait_until(lambda: document.text == "f()\n", 5)
+            window._settings.show()
+            window.st_close_pairs.value = False
+            app.wait_until(lambda: not window.core.settings.current.close_pairs, 5)
+            window.st_popup.open = False
+            document.set_caret(0, 2)
+            app.wait_until(lambda: document.caret == (0, 2) and not window.st_popup.open, 5)
+            app.type_text("[")
+            app.wait_until(lambda: document.text == "f([)\n", 5)
+    finally:
+        window.close()

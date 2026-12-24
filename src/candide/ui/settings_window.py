@@ -105,6 +105,7 @@ class SettingsSide:
         for name in _NUMBERS:
             getattr(window, f"st_{name}").observe(functools.partial(self._number_chosen, name))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
+        window.st_close_pairs.observe(lambda on: self._set("close_pairs", bool(on)))
         window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
         for name in _NOTIFY:
             getattr(window, f"st_{name}").observe(lambda on, name=name: self._set(name, bool(on)))
@@ -131,7 +132,8 @@ class SettingsSide:
                     vb.form_row("Say when a program uses", w.st_memory_alert_percent),
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
                 )),
-                vb.hstack(w.st_format, w.st_web_pictures),
+                vb.hstack(w.st_format, w.st_close_pairs),
+                vb.widget(w.st_web_pictures),
                 vb.widget(w.st_notify_label),
                 vb.hstack(*(getattr(w, f"st_{name}") for name in _NOTIFY)),
             )
@@ -155,6 +157,7 @@ class SettingsSide:
         for name in _NUMBERS:
             self._show_number(name, getattr(settings, name))
         self.w.st_format.value = settings.format_on_save
+        self.w.st_close_pairs.value = settings.close_pairs
         self.w.st_web_pictures.value = settings.web_pictures
         for name in _NOTIFY:
             getattr(self.w, f"st_{name}").value = getattr(settings, name)

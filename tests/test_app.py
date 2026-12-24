@@ -2636,6 +2636,33 @@ def test_the_edit_menu_edits_lines_with_the_files_own_indentation(tmp_path):
         window.close()
 
 
+def test_a_file_the_user_opens_takes_the_keyboard(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py", "b.py", "c.py"])
+    try:
+        with prism.headless(window, timeout=20) as app:
+
+            def typed(path, letter):
+                app.wait_until(lambda: window.current_path == path, 5)
+                app.type_text(letter)
+                app.wait_until(lambda: letter in window._documents[path].text, 5)
+
+            for path, letter in (("a.py", "A"), ("b.py", "B"), ("a.py", "C")):  # a tab again, the last time
+                app.press_keys(["Ctrl+P"])
+                app.wait_until(lambda: window.quick_open.open, 5)
+                app.type_text(path)
+                app.wait_until(lambda path=path: path in "".join(window.quick_results.to_list()[:1]), 5)
+                app.press_keys(["Enter"])
+                typed(path, letter)
+            window._post(lambda: window._go_to_line("b.py", 0))
+            typed("b.py", "D")
+            window._post(lambda: window._go_to_line("c.py", 0, focus=False))  # as an agent does
+            app.wait_until(lambda: window.current_path == "c.py", 5)
+            app.type_text("E")
+            assert "E" not in window._documents["c.py"].text
+    finally:
+        window.close()
+
+
 def test_the_edit_menu_find_items_do_nothing_without_a_file(tmp_path):
     window = _window_with_files(tmp_path, ["a.py"])
     try:

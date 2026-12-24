@@ -227,6 +227,7 @@ change your keys or your theme.
 theme = "light"
 keymap = "vscode"
 format_on_save = true
+close_pairs = false       # a bracket or a quote typed brings the one that closes it
 
 [keys]
 "window.go_to_file" = "Ctrl+Shift+J"

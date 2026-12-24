@@ -33,6 +33,7 @@ class Settings(pydantic.BaseModel):
     zoom: int = pydantic.Field(100, ge=50, le=300)  # percent, of everything in the windows
     format_on_save: bool = False
     tab_size: int = pydantic.Field(4, ge=1, le=16)  # columns, for a file that is not indented yet
+    close_pairs: bool = True  # a bracket or a quote typed brings the one that closes it
     keymap: Keymap = "candide"
     web_pictures: bool = True  # of a Markdown page, in a trusted folder: whoever hosts them sees they are asked for
     # Desktop notifications, while another program is in front.
