@@ -81,11 +81,16 @@ def test_the_open_conversation_can_take_it(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         _on_logic_thread(window, app, window._agents._plus)
         running = _start_session(window, app)
+        app.wait_until(lambda: running.session is not None, 10)
+        window.core.agents.set_auto(running.id, True)
         _asked(window, app)
+        assert not window.ag_new_auto.value
         assert window.ag_agent.value.endswith("(goes on)") and "Fake" in window.ag_agent.options
         window.ag_task.value = "go on then"
         window.ag_start.value += 1
         app.wait_until(lambda: "go on then" in window.ag_transcript.text, 10)
+        assert not running.session.auto  # as the popup said: what a program printed may ask for anything
+        assert not window.ag_auto.value
         assert [each.id for each in window.core.agents.running()] == [running.id]
         _on_logic_thread(window, app, window._agents._plus)
         assert window.ag_agent.options == ["Fake"]

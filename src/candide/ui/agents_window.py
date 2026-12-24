@@ -663,7 +663,7 @@ class AgentsSide:
         `may_continue`: the conversation shown, which may well have made the change, can take it too."""
         self._open_new_popup(task)
         view = self._current_view() if may_continue else None
-        if view is not None and not view.branch and not view.project and not self._ended(view):
+        if view is not None and not view.branch and not view.project and self._takes_more(view):
             self._continued = (f"{view.label} (goes on)", view.id)
             self.w.ag_agent.options = [self._continued[0], *self._agent_names]
             self.w.ag_agent.value = self._continued[0]
@@ -731,13 +731,17 @@ class AgentsSide:
             worker=self._opener,
         )
 
-    def _ended(self, view: SessionView) -> bool:
+    def _takes_more(self, view: SessionView) -> bool:
         try:
-            return self.sessions.get(view.id).ended
+            running = self.sessions.get(view.id)
         except KeyError:
-            return True
+            return False
+        return not running.ended and running.session is not None
 
     def _go_on(self, session_id: int, prompt: str) -> None:
+        if session_id not in self._closed:
+            # As the popup says, whatever it was before: the task quotes what a program or a stranger wrote.
+            self.sessions.set_auto(session_id, bool(self.w.ag_new_auto.value))
         if session_id in self._closed or not self.sessions.submit(session_id, Waiting(prompt)):
             self.w.status.value = "That conversation has ended: ask again, and choose an agent"
             return
