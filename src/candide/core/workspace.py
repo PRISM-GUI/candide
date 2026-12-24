@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 import watchfiles
 
@@ -125,8 +125,13 @@ def _is_skipped(has: Callable[[str], bool]) -> bool:
     return any(has(mark) for mark in _MARKS if mark != "CMakeCache.txt" or not has(_CMAKE_SOURCES))
 
 
-def _tree(root: pathlib.Path) -> list[str]:
-    found = []
+class _Listing(NamedTuple):
+    files: list[str]
+    folders: list[str]  # those with no file too, not the project's own
+
+
+def _walk(root: pathlib.Path) -> _Listing:
+    files, kept = [], []
     top = str(root)
     for directory, folders, names in os.walk(top):
         if directory != top and _is_skipped({*names, *folders}.__contains__):
@@ -134,8 +139,10 @@ def _tree(root: pathlib.Path) -> list[str]:
             continue
         folders[:] = [name for name in folders if name not in _SKIPPED]
         base = pathlib.PurePath(directory[len(top) :].lstrip(os.sep)).as_posix() if directory != top else ""
-        found.extend(f"{base}/{name}" if base else name for name in names)
-    return sorted(found)
+        if base:
+            kept.append(base)
+        files.extend(f"{base}/{name}" if base else name for name in names)
+    return _Listing(sorted(files), sorted(kept))
 
 
 class Workspace:
@@ -147,15 +154,22 @@ class Workspace:
         self._build_observers: list[Callable[[BuildFolder | None], None]] = []
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._files: list[str] | None = None  # while watching: the last walk, until a change
+        self._listed: _Listing | None = None  # while watching: the last walk, until a change
 
     def files(self) -> list[str]:
+        return list(self._listing().files)
+
+    def folders(self) -> list[str]:
+        """Every folder below the project's own, whether it holds a file or not."""
+        return list(self._listing().folders)
+
+    def _listing(self) -> _Listing:
         if self._thread is None:
-            return _tree(self.root)  # nothing would say it is stale
-        files = self._files
-        if files is None:
-            files = self._files = _tree(self.root)
-        return list(files)
+            return _walk(self.root)  # nothing would say it is stale
+        listed = self._listed
+        if listed is None:
+            listed = self._listed = _walk(self.root)
+        return listed
 
     def watch(self) -> None:
         if self._thread is not None:
@@ -169,7 +183,7 @@ class Workspace:
         if self._thread is not None:
             self._thread.join(timeout=5)
             self._thread = None
-            self._files = None
+            self._listed = None
 
     def observe(self, callback: Callable[[set[str]], None]) -> Callable[[], None]:
         self._observers.append(callback)
@@ -197,9 +211,12 @@ class Workspace:
         return unsubscribe
 
     def _changed_before_watching(self) -> set[str]:
-        """Files that came or went between the first list and the moment the watching began."""
-        listed = self._files
-        return set() if listed is None else set(listed) ^ set(_tree(self.root))
+        """What came or went between the first list and the moment the watching began."""
+        listed = self._listed
+        if listed is None:
+            return set()
+        now = _walk(self.root)
+        return (set(listed.files) ^ set(now.files)) | (set(listed.folders) ^ set(now.folders))
 
     def _watch(self) -> None:
         changes = watchfiles.watch(
@@ -218,7 +235,7 @@ class Workspace:
             missed = set
             if not paths:
                 continue
-            self._files = _tree(self.root)  # here: those told, the window first, must not walk the project
+            self._listed = _walk(self.root)  # here: those told, the window first, must not walk the project
             for callback in list(self._observers):
                 try:
                     callback(paths)

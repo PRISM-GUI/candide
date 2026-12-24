@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from candide.core.workspace import BuildFolder, Workspace, is_library, project_python
+from candide.core.workspace import BuildFolder, Workspace, _Listing, is_library, project_python
 
 
 def test_files_skip_vcs_caches_and_build_folders(tmp_path: pathlib.Path):
@@ -22,6 +22,38 @@ def test_files_skip_vcs_caches_and_build_folders(tmp_path: pathlib.Path):
     (tmp_path / "builddir" / "out.o").write_text("")
 
     assert Workspace(tmp_path).files() == ["a.py", "sub/b.py"]
+
+
+def test_folders_are_listed_empty_or_not_but_those_nobody_looks_into(tmp_path: pathlib.Path):
+    for folder in ("empty", "sub/deep", ".git/refs", "__pycache__", "env/lib", "builddir/meson-info"):
+        (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / "env" / "pyvenv.cfg").write_text("")
+    (tmp_path / "sub" / "b.py").write_text("")
+
+    workspace = Workspace(tmp_path)
+    assert workspace.folders() == ["empty", "sub", "sub/deep"]
+    assert workspace.files() == ["sub/b.py"]
+
+
+@pytest.mark.timeout(10)
+def test_a_folder_made_and_removed_while_watching_is_told(tmp_path: pathlib.Path):
+    workspace = Workspace(tmp_path)
+    seen: list[set[str]] = []
+    workspace.observe(seen.append)
+    workspace.watch()
+    try:
+        assert workspace.folders() == []
+        deadline = time.monotonic() + 4
+        while not seen and time.monotonic() < deadline:
+            (tmp_path / "new").mkdir(exist_ok=True)
+            time.sleep(0.1)
+        assert workspace.folders() == ["new"]
+        (tmp_path / "new").rmdir()
+        while workspace.folders() and time.monotonic() < deadline + 4:
+            time.sleep(0.05)
+        assert workspace.folders() == []
+    finally:
+        workspace.stop()
 
 
 @pytest.mark.timeout(10)
@@ -191,8 +223,8 @@ def test_while_watching_the_list_is_read_once_and_follows_changes(tmp_path, monk
     from candide.core import workspace as module
 
     walks = []
-    tree = module._tree
-    monkeypatch.setattr(module, "_tree", lambda root: walks.append(root) or tree(root))
+    walk = module._walk
+    monkeypatch.setattr(module, "_walk", lambda root: walks.append(root) or walk(root))
     (tmp_path / "a.py").write_text("")
     workspace = Workspace(tmp_path)
     seen: list[set[str]] = []
@@ -310,8 +342,8 @@ def test_the_files_are_ready_when_a_change_is_told(tmp_path, monkeypatch):
     """Whoever is told, the window, does not walk the project itself."""
     from candide.core import workspace as module
 
-    walkers, tree = [], module._tree
-    monkeypatch.setattr(module, "_tree", lambda root: walkers.append(threading.current_thread()) or tree(root))
+    walkers, tree = [], module._walk
+    monkeypatch.setattr(module, "_walk", lambda root: walkers.append(threading.current_thread()) or tree(root))
     workspace = Workspace(tmp_path)
     seen: list[set[str]] = []
     workspace.observe(seen.append)
@@ -364,7 +396,7 @@ def test_a_file_made_while_the_watching_starts_is_seen(tmp_path, monkeypatch):
     workspace = Workspace(tmp_path)
     changed = threading.Event()
     workspace.observe(lambda paths: changed.set() if "late.py" in paths else None)
-    workspace._files = []  # listed before the file was made
+    workspace._listed = _Listing([], [])  # before the file was made
     workspace.watch()
     try:
         assert changed.wait(5)

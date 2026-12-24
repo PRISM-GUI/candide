@@ -81,3 +81,16 @@ def test_coverage_follows_the_last_run_and_the_files():
     assert tree.note(tree.id_of("src")) == "50 %"
     assert tree.set_coverage("src/a.py", None)
     assert tree.note(tree.id_of("src")) == ""
+
+
+def test_a_folder_with_no_file_is_shown_before_the_files(tmp_path):
+    tree = FileTree(tmp_path, ["a.py", "src/b.py"], ["src", "empty", "empty/deep"])
+    assert [tree.label(tree.child_at(0, i)) for i in range(tree.child_count(0))] == ["empty", "src", "a.py"]
+    empty = tree.id_of("empty")
+    assert not tree.is_file(empty) and tree.has_children(empty)
+    deep = tree.id_of("empty/deep")
+    assert not tree.is_file(deep) and not tree.has_children(deep)
+    assert tree.parent(deep) == empty and tree.parent(empty) == 0
+    assert set(tree.folders()) == {"src", "empty", "empty/deep"}
+    tree.set_files(["a.py"], [])
+    assert tree.parent(empty) is None and tree.folders() == []

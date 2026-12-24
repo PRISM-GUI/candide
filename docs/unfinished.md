@@ -98,7 +98,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Renaming a file from the Files panel: its tab forgets what could be undone; an open diff keeps the old name; an `#include` that two
   headers could answer is left as it was, and nothing says so; a source made of parts in a build file (`'src' / 'a.cpp'`, a list in a
   loop) is not found. Python's imports need basedpyright or pyright. Files renamed outside Candide, by an agent too, are not followed.
-- A folder with no file in it is not in the Files panel: a new one shows once it holds a file.
 - A Python file moved to another folder (Move to… in the Files panel): the status bar says who still imports it, the imports are not changed.
 
 ## Builds and tests

@@ -651,9 +651,9 @@ def test_the_tree_is_rebuilt_on_the_logic_thread(tmp_path):
     calls = []
     rebuild = window.tree_source.set_files
 
-    def spy(files):
+    def spy(files, folders):
         calls.append(prism.is_logic_thread())
-        rebuild(files)
+        rebuild(files, folders)
 
     window.tree_source.set_files = spy
     try:
@@ -2899,7 +2899,8 @@ def test_new_file_creates_a_file_inside_the_selected_folder(tmp_path):
             app.wait_until(lambda: window.file_name_popup.open, 5)
             window._files.name_submitted("c.py")
             app.wait_until(lambda: (tmp_path / "src" / "c.py").exists(), 5)
-            app.wait_until(lambda: window.tree_source.id_of("src/c.py") is not None, 5)
+            app.wait_until(lambda: window.current_file.value == "src/c.py", 5)  # ready to be written
+            app.wait_until(lambda: window.files.selected == window.tree_source.id_of("src/c.py"), 5)
     finally:
         window.close()
     assert (tmp_path / "src" / "c.py").read_text(encoding="utf-8") == ""
@@ -2932,6 +2933,9 @@ def test_new_folder_creates_a_folder_inside_the_selected_one(tmp_path):
             window._files.menu_choice("New folder")
             window._files.name_submitted("data")
             app.wait_until(lambda: (tmp_path / "src" / "data").is_dir(), 5)
+            app.wait_until(lambda: window.tree_source.id_of("src/data") is not None, 5)
+            app.wait_until(lambda: window.files.selected == window.tree_source.id_of("src/data"), 5)
+            assert window._files.menu_items()[0] == "New file"  # a folder like any other
     finally:
         window.close()
 

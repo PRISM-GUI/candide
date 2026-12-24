@@ -42,18 +42,19 @@ class FileTree:
     lazily; ``set_files`` rebuilds the tree after the watcher reports changes.
     """
 
-    def __init__(self, root: pathlib.Path, files=()):
+    def __init__(self, root: pathlib.Path, files=(), folders=()):
         self.root = pathlib.Path(root).resolve()
         self._ids = {(): 0}
         self._paths = {0: ()}
         self._next_id = 1
         self._files = set()
+        self._folders: set[tuple] = set()
         self._children = {}
         self._letters: dict[tuple, str] = {}
         self._changed_folders: set[tuple] = set()
         self._ran: dict[tuple, tuple[int, int]] = {}  # by file: the lines the tests ran and missed
         self._totals: dict[tuple, tuple[int, int]] | None = None  # _ran and its folders; None: to count
-        self.set_files(files)
+        self.set_files(files, folders)
 
     def set_letters(self, letters: dict[str, str]) -> None:
         """Git's status letter per changed file path ("M", "?"...); folders holding one get a dot."""
@@ -83,13 +84,15 @@ class FileTree:
         ran, missed = self._totals.get(parts, (0, 0))
         return f"{100 * ran // (ran + missed)} %" if ran + missed else ""
 
-    def set_files(self, files) -> None:
+    def set_files(self, files, folders=()) -> None:
+        """`folders`: those with no file in them need naming, the others may be."""
         self._totals = None
         self._files = {pathlib.PurePosixPath(str(path)).parts for path in files}
-        directories = set()
+        directories = {pathlib.PurePosixPath(path).parts for path in folders}
         for parts in self._files:
             for length in range(1, len(parts)):
                 directories.add(parts[:length])
+        self._folders = directories
         nodes = directories | self._files
         children: dict[tuple, set[tuple]] = {}
         for parts in nodes:
@@ -105,7 +108,7 @@ class FileTree:
 
     def folders(self) -> list[str]:
         """Every folder but the project's own."""
-        return ["/".join(parts) for parts in self._children if parts]
+        return ["/".join(parts) for parts in self._folders]
 
     def root_count(self) -> int:
         return 1
@@ -144,7 +147,7 @@ class FileTree:
     def parent(self, node: int) -> int | None:
         """The folder holding it, so that PRISM finds a file in a project of any size."""
         parts = self._paths[node]
-        shown = parts in self._files or parts in self._children
+        shown = parts in self._files or parts in self._folders
         return self._id(parts[:-1]) if parts and shown else None
 
     def icon(self, node: int) -> str:

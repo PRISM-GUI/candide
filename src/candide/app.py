@@ -1927,8 +1927,9 @@ class _Window(prism.Model):
                 self.core.documents.change(path, text)
 
     def _apply_workspace_change(self) -> None:
-        self.tree_source.set_files(self.core.workspace.files())
+        self.tree_source.set_files(self.core.workspace.files(), self.core.workspace.folders())
         self.files.refresh()
+        self._files.listed()
         self._menu_bar.files_changed()
         self._start.project.refresh()
         self._git.refresh()
@@ -2084,7 +2085,7 @@ _BUILD_COMMANDS = {
 
 
 def build_window(core: Core, initial=None) -> prism.Model:
-    source = FileTree(core.workspace.root, core.workspace.files())
+    source = FileTree(core.workspace.root, core.workspace.files(), core.workspace.folders())
     stack = CallStackSource(core.debugger, core.post, lambda: None)
     variables = VariablesSource(core.debugger, core.post, lambda: None)
     watches = WatchesSource(core.debugger, core.post, lambda: None)

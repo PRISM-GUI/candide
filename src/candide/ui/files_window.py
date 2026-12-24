@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import pathlib
 import shutil
 
 from candide.ui.clipboard import copy_text
@@ -21,6 +22,7 @@ class FilesSide:
         self._name_folder: tuple[str, ...] = ()
         self._name_current = ""
         self._delete_path: str | None = None
+        self._made: str | None = None  # to show in the tree once it is listed
         window.files_menu.on_open(self.menu_items)
         window.files_menu.on_choice(self.menu_choice)
         window.file_name.on_submit(self.name_submitted)
@@ -132,8 +134,22 @@ class FilesSide:
         if renamed:
             self.w._moves.rename(source.relative_to(root).as_posix(), target.relative_to(root).as_posix())
         else:
-            make = target.touch if self._name_kind == "New file" else target.mkdir
-            self._on_disk(make, f"Created {name}", f"Could not create {name}")
+            self._make(target, target.relative_to(root).as_posix(), name)
+
+    def _make(self, target: pathlib.Path, path: str, name: str) -> None:
+        is_file = self._name_kind == "New file"
+        make = target.touch if is_file else target.mkdir
+        if self._on_disk(make, f"Created {name}", f"Could not create {name}"):
+            self._made = path
+            if is_file:
+                self.w._open(path)
+
+    def listed(self) -> None:
+        """The tree was read again: what was just made is shown in it."""
+        node = self.w.tree_source.id_of(self._made) if self._made is not None else None
+        if node is not None:
+            self._made = None
+            self.w.files.reveal(node)
 
     def _delete_confirmed(self) -> None:
         self.w.delete_confirm.open = False
@@ -145,11 +161,12 @@ class FilesSide:
         remove = functools.partial(shutil.rmtree, target) if target.is_dir() else target.unlink
         self._on_disk(remove, f"Deleted {path}", f"Could not delete {path}")
 
-    def _on_disk(self, change, done: str, failed: str) -> None:
-        """Runs a file or folder change and says in the status bar how it went."""
+    def _on_disk(self, change, done: str, failed: str) -> bool:
+        """Runs a file or folder change, says in the status bar how it went; whether it did."""
         try:
             change()
         except OSError as error:
             self.w.status.value = f"{failed}: {error.strerror or error}"
-            return
+            return False
         self.w.status.value = done
+        return True
