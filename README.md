@@ -208,8 +208,8 @@ CI run or commit. Showing the panel clears it. GitHub is looked at every five mi
 while a CI run goes on.
 
 While you are in another program, the desktop tells you when an agent asks or is done, when a build,
-the tests or a program of more than ten seconds ends, and what is new on GitHub. On Linux a click opens
-the panel. "File > Settings…" turns each kind off.
+the tests or a program of more than ten seconds ends, and what is new on GitHub. A click brings Candide forward
+and opens the panel; macOS asks once whether Candide may notify you. "File > Settings…" turns each kind off.
 
 ## Settings and keys
 

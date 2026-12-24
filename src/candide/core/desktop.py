@@ -6,16 +6,22 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 
+from candide.core import mac_notifier
+from candide.core.trust import user_state
+
 _KEPT_SECONDS = 600  # a click is waited for that long
+_LOOK_SECONDS = 0.5
 _TEXT = 300
 # The texts come as arguments: they are never a part of the script.
 _MAC_SCRIPT = "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run"
 
 
-def command(title: str, text: str, platform: str = sys.platform) -> list[str] | None:
-    """What shows it; None where there is no way yet (Windows)."""
+def command(title: str, text: str, platform: str) -> list[str] | None:
+    """What shows it; None where there is no way yet (Windows). On a Mac, for when `mac_notifier` could not be made: a
+    click then opens Script Editor."""
     title, text = _plain(title), _plain(text)
     if platform == "darwin":
         return ["osascript", "-e", _MAC_SCRIPT, title, text]
@@ -39,21 +45,43 @@ class Desktop:
         self._lock = threading.Lock()
         self._shown: set[subprocess.Popen] = set()
         self._closed = False
+        self._closing = threading.Event()
 
     def notify(self, title: str, text: str, clicked: Callable[[], None]) -> bool:
-        """`clicked` runs on another thread when the user clicks it (Linux). False: this system shows none."""
-        argv = command(title, text)
+        """`clicked` runs on another thread when the user clicks it. False: this system shows none."""
+        argv = command(title, text, sys.platform)
         if argv is None or shutil.which(argv[0]) is None:
             return False
-        threading.Thread(target=self._show, args=(argv, clicked), name="candide-notify", daemon=True).start()
+        show = self._show_on_mac if sys.platform == "darwin" else self._show
+        threading.Thread(target=show, args=(argv, clicked), name="candide-notify", daemon=True).start()
         return True
 
     def close(self) -> None:
         """Nobody waits for a click any more."""
+        self._closing.set()
         with self._lock:
             self._closed = True
             for process in self._shown:
                 process.kill()
+
+    def _show_on_mac(self, argv: list[str], clicked: Callable[[], None]) -> None:
+        app = mac_notifier.made(user_state())
+        if app is None:
+            self._show(argv, clicked)
+            return
+        note = mac_notifier.Note(app, *argv[-2:])
+        try:
+            note.show()
+        except (OSError, subprocess.SubprocessError):
+            note.close()
+            self._show(argv, clicked)
+            return
+        until = time.monotonic() + _KEPT_SECONDS
+        while not (was := note.clicked()) and time.monotonic() < until and not self._closing.wait(_LOOK_SECONDS):
+            pass
+        note.close()
+        if was:
+            clicked()
 
     def _show(self, argv: list[str], clicked: Callable[[], None]) -> None:
         with self._lock:
