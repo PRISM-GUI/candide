@@ -1905,6 +1905,7 @@ class _Window(prism.Model):
     def _reload_changed(self, paths) -> None:
         """An open file changed on disk (an agent's edit) shows its new text, unless it has
         edits of its own."""
+        self._page_pictures.files_changed(set(paths))
         shown = {path: document.text for path, document in self._documents.items()}
         keep = self._modified | self._library
         for path, text in changed_texts(self.core.workspace.root, paths, shown, keep).items():

@@ -69,3 +69,43 @@ def test_a_picture_that_cannot_be_read_leaves_its_words(tmp_path, monkeypatch):
             app.wait_until(lambda: window._page_pictures._loaders._work_queue.empty(), 10)
     finally:
         window.close()
+
+
+def test_a_picture_written_on_the_disk_shows_and_one_deleted_shows_its_words(tmp_path, monkeypatch):
+    loaded = []
+
+    def load(address, page, root):
+        file = page_pictures.file_of(address, page, root)
+        loaded.append(file.read_text() if file.exists() else None)
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(page_pictures, "load", load)
+    window = _open(tmp_path, trusted=False)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            app.wait_until(lambda: window.status.value == "docs/page.md: no picture for a.png: No such file or directory", 10)
+            assert loaded == [None]
+            for text in ("one", "two"):
+                (tmp_path / "docs" / "a.png").write_text(text)
+                window._post(lambda: window._reload_changed({"docs/a.png", "other.png"}))
+                app.wait_until(lambda: text in loaded, 10)
+            (tmp_path / "docs" / "a.png").unlink()
+            window._post(lambda: window._reload_changed({"docs/a.png"}))
+            app.wait_until(lambda: loaded[-1] is None, 10)
+    finally:
+        window.close()
+
+
+def test_a_web_picture_that_failed_is_asked_again_later_not_at_once(tmp_path, asked, monkeypatch):
+    window = _open(tmp_path, trusted=True)
+    page = "docs/page.md"
+    try:
+        with prism.headless(window, timeout=20) as app:
+            app.wait_until(lambda: WEB in window._page_pictures._failed.get(page, {}), 10)
+            window._post(lambda: window._page_pictures._load(page, window.rendered(page)))
+            window._post(lambda: window._page_pictures._failed[page].update({WEB: 0.0}))
+            window._post(lambda: window._page_pictures._load(page, window.rendered(page)))
+            app.wait_until(lambda: asked.count((WEB, page)) == 2, 10)
+            assert asked.count(("a.png", page)) == 1
+    finally:
+        window.close()

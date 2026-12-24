@@ -52,15 +52,13 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Markdown pages
 
-- No line under a first or second level heading; `align="right"` and `align` of one table cell are ignored.
+- `align="right"` and `align` of one table cell are ignored.
 - A picture in a table's cell does not widen its column: one with short words is drawn small.
 - WebP and AVIF pictures, animated GIFs, `<picture>` with one for dark themes, videos: the words, or the first picture.
-- A picture changed on the disk shows the old one until the file is opened again. A picture that could not be loaded is not said
-  anywhere but in the log, and not tried again.
+- A picture that could not be loaded is said in the status bar only, the last one of them.
 - What is above the lines in sight moves them when a picture arrives late.
 - Pictures in issues, pull requests and agents' answers show their words. Those of agents must never load by themselves: an address
   can carry out what the agent read.
-- The "Preview" button covers the page's top right corner.
 - PRISM's own SVG decoder (nanosvg) draws no text: a C++ program has no badge. Candide draws SVG with resvg.
 
 ## Python environments

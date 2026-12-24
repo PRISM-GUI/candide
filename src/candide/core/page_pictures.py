@@ -42,14 +42,19 @@ def load(address: str, page: pathlib.Path, root: pathlib.Path) -> PageImage:
     return PageImage(data, 1.0)
 
 
-def _from_project(address: str, page: pathlib.Path, root: pathlib.Path) -> bytes:
+def file_of(address: str, page: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
+    """The project's file at `address`, there or not; ValueError for one that is elsewhere."""
     path = urllib.parse.unquote(re.split(r"[?#]", address, maxsplit=1)[0])
     if not path or re.match(r"[A-Za-z][\w+.-]+:", path):
         raise ValueError("it is no file of the project")
     file = (root / path.lstrip("/") if path.startswith("/") else page.parent / path).resolve()  # "/": as GitHub reads it
     if not file.is_relative_to(root.resolve()):
         raise ValueError("it is outside the project")
-    return read_regular(file, _MOST_BYTES, allow_symlink=False)
+    return file
+
+
+def _from_project(address: str, page: pathlib.Path, root: pathlib.Path) -> bytes:
+    return read_regular(file_of(address, page, root), _MOST_BYTES, allow_symlink=False)
 
 
 class _OnlyHttps(urllib.request.HTTPRedirectHandler):
