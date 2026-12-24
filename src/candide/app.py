@@ -65,7 +65,7 @@ from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
-from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, KeysTable, SettingsSide, apply_theme, keys_of
+from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, ZOOMS, KeysTable, SettingsSide, apply_look, keys_of
 from candide.ui.tests_panel import NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
@@ -1911,7 +1911,7 @@ class _Window(prism.Model):
         self._post(functools.partial(self._apply_settings, settings))
 
     def _apply_settings(self, settings) -> None:
-        apply_theme(settings)
+        apply_look(settings)
         keys, _problems = keys_of(settings)
         if keys != self._keys:
             self._keys = keys
@@ -2143,7 +2143,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         np_create = prism.button("Create")
         np_cancel = prism.button("Cancel", primary=False)
         np_trust_popup = prism.popup(modal=True, width=480)
-        np_trust_text = prism.label(trust_question("this template"))
+        np_trust_text = prism.label(trust_question("this template"), wrap=True)
         np_trust_yes = prism.button("Trust")
         np_trust_no = prism.button("Cancel", primary=False)
         files = prism.tree_field(source)
@@ -2172,9 +2172,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         has_own_keys = prism.field(bool(menus.command_items(keys)))
         st_popup = prism.popup(modal=True, width=560)
         st_title = prism.label("Settings", heading=True)
-        st_theme_label = prism.label("Theme")
         st_theme = prism.choice(list(THEMES.values()))
-        st_keymap_label = prism.label("Keys of")
+        st_zoom = prism.choice([f"{zoom}%" for zoom in ZOOMS])
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust")
@@ -2224,7 +2223,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wraps_redownload = prism.button("Redownload")
         wraps_query = prism.text_field("", placeholder="WrapDB name")
         wraps_add = prism.button("Add\u2026")
-        wraps_confirm = prism.popup(modal=True)
+        wraps_confirm = prism.popup(modal=True, width=480)
         wraps_question = prism.label(REDOWNLOAD_QUESTION, wrap=True)
         wraps_yes = prism.button("Redownload")
         wraps_no = prism.button("Cancel", primary=False)
@@ -2292,7 +2291,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         su_again = prism.button("Look again", primary=False)
         su_close = prism.button("Close")
         of_there = prism.field(False)
-        of_text = prism.label("")
+        of_text = prism.label("", wrap=True)
         of_yes = prism.button("", primary=False)
         of_no = prism.button("Not for this project", primary=False)
         pk_source = package_rows
@@ -2452,7 +2451,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_ask_show_1 = prism.field(False)
         ag_ask_show_2 = prism.field(False)
         ag_ask_show_3 = prism.field(False)
-        ag_discard_popup = prism.popup(modal=True)
+        ag_discard_popup = prism.popup(modal=True, width=480)
         ag_discard_text = prism.label("", wrap=True)
         ag_discard_yes = prism.button("Discard")
         ag_discard_no = prism.button("Cancel", primary=False)
@@ -2480,13 +2479,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_cancel_new = prism.button("Cancel", primary=False)
         git_rows_source = changes
         git_rows = prism.tree_field(changes)
-        trust_popup = prism.popup(modal=True)
-        trust_text = prism.label(TRUST_QUESTION)
+        trust_popup = prism.popup(modal=True, width=480)
+        trust_text = prism.label(TRUST_QUESTION, wrap=True)
         trust_yes = prism.button("Trust")
         trust_no = prism.button("Not now", primary=False)
         git_menu = prism.context_menu([])
-        discard_popup = prism.popup(modal=True)
-        discard_text = prism.label("")
+        discard_popup = prism.popup(modal=True, width=480)
+        discard_text = prism.label("", wrap=True)
         discard_yes = prism.button("Discard")
         discard_no = prism.button("Cancel", primary=False)
         files_menu = prism.context_menu([])
@@ -2499,8 +2498,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         file_name_popup = prism.popup(modal=True, width=400)
         file_name_title = prism.label("")
         file_name = prism.text_field("", placeholder="Name")
-        delete_confirm = prism.popup(modal=True)
-        delete_text = prism.label("")
+        delete_confirm = prism.popup(modal=True, width=480)
+        delete_text = prism.label("", wrap=True)
         delete_yes = prism.button("Delete")
         delete_no = prism.button("Cancel", primary=False)
         qt_popup = prism.popup(modal=True, width=480)

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from candide.core import setup
 from candide.core.settings import SettingsError, SettingsStore
-from candide.ui.settings_window import KEYMAPS, THEMES, apply_theme
+from candide.ui.settings_window import KEYMAPS, THEMES, apply_look
 
 
 def said_of(agents: list[setup.Check]) -> str:
@@ -47,4 +47,4 @@ class FirstSteps:
         except (OSError, SettingsError) as error:
             self.w.message.value = f"Not saved: {error}"
         else:
-            apply_theme(self._store.current, compact=False)
+            apply_look(self._store.current, compact=False)

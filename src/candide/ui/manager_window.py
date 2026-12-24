@@ -37,7 +37,7 @@ from candide.ui.manager_desk import ManagerDesk
 from candide.ui.manager_rows import ProjectRows
 from candide.ui.manager_talk import Talk
 from candide.ui.quick_open import moved, rank
-from candide.ui.settings_window import apply_theme
+from candide.ui.settings_window import apply_look
 from candide.ui.start_window import shown
 
 _LOGGER = logging.getLogger(__name__)
@@ -277,7 +277,7 @@ class ManagerWindow(prism.Model):
         self.agent_choice.options = [spec.title for spec in self._agents]
         self.add_agent.options = [spec.title for spec in self._agents]
         self._wire()
-        self.post(lambda: apply_theme(user_only().current))
+        self.post(lambda: apply_look(user_only().current))
         self._find_lost(self.manager)  # it does not run: what waited for it is not sent
         self._list_changed()
 

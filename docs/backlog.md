@@ -4,19 +4,6 @@ New features and ideas. What is built but unfinished or wrong is in `unfinished.
 
 Ideas the user asked to keep, not yet designed. Each needs a short design before it is built.
 
-## Soon: KDE syntax highlighting
-
-Highlight with KDE's syntax definitions (the KSyntaxHighlighting XML files, MIT licensed, about 300
-languages) instead of the few built-in highlighters.
-
-- Mostly a PRISM piece: the highlighter lives in PRISM's text stack (`doc/design/text-stack.md`).
-  PRISM loads a definition (contexts, rules, keyword lists, includes between definitions) and
-  highlights incrementally, line by line, keeping each line's end state.
-- Ship the definitions with PRISM, or load them from a folder, so a new language needs no code.
-- Candide picks the definition from the file's extension and MIME type in each definition's
-  header. A language plugin's `highlight` setting keeps working as an override.
-- Map KDE's default styles (Keyword, String, Comment, ...) onto the theme's colors.
-
 ## Module map: other views
 
 Asked by the user, 2026-12-23, from Speasy's map, which was a tangle. Done the same night: circles cut at their lightest links,
@@ -63,14 +50,6 @@ Asked by the user, 2026-12-24: Candide should see what is missing or went wrong,
 How it should behave: one line where the thing happened, not a window over the work; never twice for the same thing once refused ("Not
 for this project", "Never"); nothing is installed or sent without a click, and the exact command is shown first; nothing runs in a folder
 that is not trusted. One place for all of it: a list of checks (what is needed, how to see it, how to fix it) that plugins can add to.
-
-## Python environments, what is left
-
-Making one, with uv or pip, is there since 2026-12-24: offered when a project has none, and from the status bar.
-Dependencies that changed since are offered too. Left:
-
-- A packages panel, choosing between environments (conda's too), scripts with their own dependencies (PEP 723), getting uv: all done
-  2026-12-24: the Python panel (`ui/packages_window.py`, `core/python_packages.py`, `core/python_choice.py`).
 
 ## Facts over time
 
@@ -120,7 +99,7 @@ Code and JetBrains, keys in the command palette.
 Left:
 - Keys that only apply in one place: needs PRISM. (Two keys in a row, Ctrl+K Ctrl+S: done 2026-12-22.)
 - The language servers' choice (`languages.toml`) moves into the settings.
-- More settings as features need them: fonts, tab size, the formatter.
+- More settings as features need them: the font of the editor, tab size, the formatter. (Zoom: done 2026-12-24.)
 
 ## A Neovim mode
 

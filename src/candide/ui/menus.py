@@ -115,6 +115,10 @@ VIEW_MENU = (
     SEPARATOR,
     Item("Trends", "window.trends"),
     SEPARATOR,
+    Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),
+    Item("Zoom Out", "window.zoom_out", "Ctrl+Alt+-"),
+    Item("Usual Size", "window.zoom_reset", "Ctrl+Alt+0"),
+    SEPARATOR,
     Item("Reset Layout", "window.reset_layout"),
 )
 # With JetBrains' keys. Stop is the Run menu's.

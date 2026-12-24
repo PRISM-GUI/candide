@@ -19,7 +19,7 @@ from candide.ui.clone_form import CloneForm
 from candide.ui.file_icons import FOLDER
 from candide.ui.first_steps import FirstSteps
 from candide.ui.meson_panel import Rows
-from candide.ui.settings_window import KEYMAPS, THEMES, apply_theme
+from candide.ui.settings_window import KEYMAPS, THEMES, apply_look
 
 
 def shown(folder: pathlib.Path) -> str:
@@ -105,7 +105,7 @@ class StartWindow(prism.Model):
         self.calls.observe(lambda _value: self._run_posted())
         settings = settings or user_only()
         self._first = FirstSteps(self, settings, first)
-        self.post(lambda: apply_theme(settings.current, compact=False))
+        self.post(lambda: apply_look(settings.current, compact=False))
         parent = self._folders[0].parent if self._folders else pathlib.Path.home()
         self._clone = CloneForm(self, parent, github)
         self._at_work = AtWorkList(self, entries, client)

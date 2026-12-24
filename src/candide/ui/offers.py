@@ -30,7 +30,7 @@ class Offers:
         w = self.w
         vb.visible_if(
             w.of_there,
-            lambda: vb.hstack(lambda: (vb.widget(w.of_text), vb.spacer(), vb.widget(w.of_yes), vb.widget(w.of_no))),
+            lambda: vb.hstack(lambda: (vb.widget(w.of_text), vb.widget(w.of_yes), vb.widget(w.of_no))),
         )
 
     def make(self, offer: Offer) -> None:

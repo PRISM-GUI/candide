@@ -9,7 +9,7 @@ from candide.core.core import open_workspace
 from candide.core.location import Position, Range
 from candide.core.code_model import TextEdit
 from candide.core.trust import user_settings
-from candide.ui.settings_window import key_rows
+from candide.ui.settings_window import key_rows, zoomed
 from candide.ui import menus
 
 
@@ -237,3 +237,23 @@ def test_the_first_start_offers_the_settings_in_one_line(make):
         app.wait_until(lambda: window.of_there.value and "First time here?" in window.of_text.value, 5)
         window.of_yes.value += 1
         app.wait_until(lambda: window.st_popup.open and not window.of_there.value, 5)
+
+
+def test_the_zoom_goes_by_steps_and_is_kept(make):
+    window = make()
+    run = lambda name: window._post(lambda: window.core.commands.run(name))
+    with prism.headless(window, timeout=20) as app:
+        run("window.zoom_in")
+        app.wait_until(lambda: prism._zoom() == pytest.approx(1.1) and window.status.value == "Zoom: 110%", 5)
+        assert _saved()["zoom"] == 110
+        window.st_zoom.value = "150%"
+        app.wait_until(lambda: prism._zoom() == pytest.approx(1.5), 5)
+        run("window.zoom_out")
+        app.wait_until(lambda: window.st_zoom.value == "125%", 5)
+        run("window.zoom_reset")
+        app.wait_until(lambda: prism._zoom() == pytest.approx(1), 5)
+
+
+@pytest.mark.parametrize("now, steps, then", [(100, 1, 110), (100, -1, 90), (120, 1, 125), (120, -1, 110), (300, 1, 300), (50, -1, 50)])
+def test_the_steps_of_the_zoom(now, steps, then):
+    assert zoomed(now, steps) == then

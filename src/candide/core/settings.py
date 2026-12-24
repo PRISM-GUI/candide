@@ -30,6 +30,7 @@ class Settings(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(frozen=True, strict=True)
 
     theme: Theme = "dark"
+    zoom: int = pydantic.Field(100, ge=50, le=300)  # percent, of everything in the windows
     format_on_save: bool = False
     keymap: Keymap = "candide"
     web_pictures: bool = True  # of a Markdown page, in a trusted folder: whoever hosts them sees they are asked for

@@ -18,6 +18,7 @@ THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
           "classic_dark": "Classic dark", "classic_light": "Classic light"}
 KEYMAPS = {"candide": "Candide", "vscode": "VS Code", "jetbrains": "JetBrains"}
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
+ZOOMS = (50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)  # percent
 DEFAULT = "default"
 _NOTIFY = ("notify_agents", "notify_runs", "notify_github", "notify_monitor")
 KEYS_HINT = (
@@ -93,6 +94,7 @@ class SettingsSide:
         window.st_keys_source.change = self._change_key
         window.st_theme.observe(lambda label: self._chosen("theme", THEMES, label))
         window.st_keymap.observe(lambda label: self._chosen("keymap", KEYMAPS, label))
+        window.st_zoom.observe(lambda label: label and self._set("zoom", int(label.rstrip("%"))))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
         window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
         for name in _NOTIFY:
@@ -104,7 +106,9 @@ class SettingsSide:
         vb.vstack(
             lambda: (
                 vb.widget(w.st_title),
-                vb.hstack(w.st_theme_label, w.st_theme, w.st_keymap_label, w.st_keymap),
+                vb.form(lambda: (
+                    vb.form_row("Theme", w.st_theme), vb.form_row("Zoom", w.st_zoom), vb.form_row("Keys of", w.st_keymap),
+                )),
                 vb.hstack(w.st_format, w.st_web_pictures),
                 vb.widget(w.st_notify_label),
                 vb.hstack(*(getattr(w, f"st_{name}") for name in _NOTIFY)),
@@ -118,6 +122,7 @@ class SettingsSide:
         settings = self._store.current
         self.w.st_theme.value = THEMES[settings.theme]
         self.w.st_keymap.value = KEYMAPS[settings.keymap]
+        self._show_zoom(settings.zoom)
         self.w.st_format.value = settings.format_on_save
         self.w.st_web_pictures.value = settings.web_pictures
         for name in _NOTIFY:
@@ -126,6 +131,17 @@ class SettingsSide:
         self.w.st_note.value = "\n".join([*problems, KEYS_HINT])
         self._refresh_keys()
         self.w.st_popup.open = True
+
+    def _show_zoom(self, zoom: int) -> None:
+        self.w.st_zoom.options = [f"{each}%" for each in sorted({*ZOOMS, zoom})]
+        self.w.st_zoom.value = f"{zoom}%"
+
+    def zoom(self, steps: int) -> None:
+        """Larger by a step, or smaller; 0 for the usual size."""
+        zoom = zoomed(self._store.current.zoom, steps) if steps else 100
+        if self._set("zoom", zoom):
+            self._show_zoom(zoom)
+            self.w.status.value = f"Zoom: {zoom}%"
 
     def _refresh_keys(self) -> None:
         commands = [info.name for info in runnable(self.w.core.commands.list())]
@@ -163,6 +179,14 @@ class SettingsSide:
         return self._set("keys", {**kept, name: key})
 
 
-def apply_theme(settings: Settings, compact: bool = True) -> None:
+def apply_look(settings: Settings, compact: bool = True) -> None:
     """While the app runs. `compact`: the tight margins of a window made of panels."""
     prism.set_theme(settings.theme, compact=compact)
+    prism.set_zoom(settings.zoom / 100)
+
+
+def zoomed(now: int, steps: int) -> int:
+    """The next larger zoom, or the next smaller one when `steps` is negative."""
+    if steps > 0:
+        return min((zoom for zoom in ZOOMS if zoom > now), default=ZOOMS[-1])
+    return max((zoom for zoom in ZOOMS if zoom < now), default=ZOOMS[0])

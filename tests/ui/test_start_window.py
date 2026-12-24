@@ -363,7 +363,7 @@ def test_a_folder_opened_once_is_no_first_time(folders):
 
 def test_the_users_theme_is_the_start_windows(folders, monkeypatch):
     applied = []
-    monkeypatch.setattr("candide.ui.start_window.apply_theme", lambda settings, compact: applied.append(settings.theme))
+    monkeypatch.setattr("candide.ui.start_window.apply_look", lambda settings, compact: applied.append(settings.theme))
     user_only().set("theme", "light")
     window, _ = _window(folders[0])
     with prism.headless(window, timeout=20) as app:
