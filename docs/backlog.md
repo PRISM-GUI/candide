@@ -38,8 +38,8 @@ Left:
 Asked by the user, 2026-12-24: Candide should see what is missing or went wrong, and offer the next step, instead of waiting to be asked.
 
 - A Python project without an environment: done, 2026-12-24. The line above the files (`ui/offers.py`) is there for the others.
-- A build, a test run or a program fails: "Ask an agent" in the panel that shows it, done 2026-12-24. Left: what changed since the last run
-  that worked, and the problems of a file. One failed test alone is asked about from its row.
+- A build, a test run or a program fails: "Ask an agent" in the panel that shows it, done 2026-12-24, with the files changed since
+  the same command last worked. One failed test is asked about from its row, a file's problems from the Problems panel.
 - Missing tools: "Set Up Tools…" (File menu, Start tab) lists what the project and Candide use, with one click for each; what a project
   needs is offered above the files. Done 2026-12-24, with the Python debugger, a button in the GitHub panel and `project.tools` for agents.
   Left: whether each agent is logged in, a model chosen; plugins that add their own checks (the FPGA and MCU ones will need it).

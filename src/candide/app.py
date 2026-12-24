@@ -66,7 +66,7 @@ from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, ZOOMS, KeysTable, SettingsSide, apply_look, keys_of
-from candide.ui.tests_panel import NO_TESTS, TestsSide
+from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
@@ -434,6 +434,7 @@ class _Window(prism.Model):
         self.editor_menu.on_open(self._editor_menu_items)
         self.editor_menu.on_choice(self._editor_menu_choice)
         self.problems_menu.on_choice(self._problems_menu_choice)
+        self.problems_menu.on_open(self._problems_menu_items)
         self._refresh_status()
         self._start = StartTab(self, self._keys)
         self._git.start()
@@ -1456,6 +1457,13 @@ class _Window(prism.Model):
             copy_text(self.problems_source.text_of(node) if node is not None else "")
         elif label == "Copy all":
             copy_text(self.problems_source.text())
+        elif label == ASK and self.problems.selected is not None:
+            self._failures.ask_about_problems(self.problems_source.text_of(self.problems.selected))
+
+    def _problems_menu_items(self) -> list[str]:
+        """On a file's row, "Ask an agent" is about all its problems."""
+        items = output_items(copy_selection=True, clear=False)
+        return [*items, "-", ASK] if self._failures.can_ask and self.problems.selected is not None else items
 
     def _apply_edits(self, path: str, edits: list) -> None:
         """An open file is edited in place (one undo step); a closed one is rewritten on disk."""

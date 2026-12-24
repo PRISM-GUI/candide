@@ -6,6 +6,8 @@ import pytest
 from candide.app import build_window
 from candide.core.commands import CALLER
 from candide.core.core import open_workspace
+from candide.core.facts import Fact
+from candide.core.location import Location, Position, Range
 from candide.ui.failures import what_failed
 from test_app_agents import _on_logic_thread, _start_session, window  # noqa: F401  (fixture)
 
@@ -122,3 +124,34 @@ def test_one_failed_test_is_given_with_what_pytest_printed_about_it(tested):
         app.wait_until(lambda: tested.ag_popup.open, 5)
         told = tested.ag_task.value
         assert "assert 1 == 2" in told and "other" not in told and "pytest test_one.py::test_bad" in told
+
+
+def test_the_agent_is_told_which_files_changed_since_it_last_worked(window, tmp_path):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        side = window._git
+        assert side.git is not None
+        (tmp_path / "before.txt").write_text("already modified when it worked\n")
+        start = window.core.output.start("ninja -C b", "build")
+        app.wait_until(lambda: "build" in window._failures._began, 5)
+        window._failures._began["build"][1].result(10)
+        window.core.output.finish(start, "done", "muted")
+        app.wait_until(lambda: ("build", "ninja -C b") in window._failures._good, 5)
+        (tmp_path / "after.txt").write_text("the cause\n")
+        _asked(window, app)
+        told = window.ag_task.value
+        assert "The same command worked before" in told and "> 'after.txt'" in told and "before.txt" not in told
+
+
+def test_the_problems_of_a_file_are_given_to_an_agent(window):  # noqa: F811
+    facts = [Fact("diagnostic", Location("a.py", Range(Position(n, 0), Position(n, 0))), "test", None, f"m{n}") for n in (0, 1)]
+    with prism.headless(window, timeout=30) as app:
+        window.core.facts.replace("test", "a.py", facts)
+        source = window.problems_source
+        app.wait_until(lambda: len(source.all()) == 2, 5)
+        window._post(lambda: window.problems.reveal(source.root_at(0)))
+        app.wait_until(lambda: window.problems.selected == source.root_at(0), 5)
+        assert window._problems_menu_items()[-1] == "Ask an agent\u2026"
+        window._post(lambda: window._problems_menu_choice("Ask an agent\u2026"))
+        app.wait_until(lambda: window.ag_popup.open, 5)
+        assert window.ag_issue.value == "To repair 2 problems"
+        assert "> a.py:1:1: note: m0\n> a.py:2:1: note: m1" in window.ag_task.value

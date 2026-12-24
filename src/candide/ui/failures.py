@@ -3,11 +3,14 @@ stays until the next run; it is in the panel, not above the files, which must no
 
 from __future__ import annotations
 
+import functools
 import re
+from concurrent.futures import Future
 
-from candide.agents.issue_prompt import failure_task
+from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
 from candide.core.output import OutputEvent
+from candide.plugins.last_good import Snapshot, changed_since, snapshot
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 
@@ -31,9 +34,11 @@ class FailureSide:
         self.w = window
         self._give = give  # starts an agent on a task; None without agents
         self._channel = {"build": "build", "run": RUN_CHANNEL, "tests": TESTS_CHANNEL}  # whose failure the panel shows
+        self._began: dict[str, tuple[int, Future]] = {}  # channel -> its last run, and the files it began with
+        self._good: dict[tuple[str, str], Snapshot] = {}  # (channel, command) -> the files it last worked with
         for panel in self._channel:
             getattr(window, f"fl_{panel}_ask").observe(lambda _clicks, panel=panel: self._ask(panel))
-        self._unsubscribe = window.core.output.observe(self._arrived, past=self._arrived) if give is not None else None
+        self._unsubscribe = window.core.output.observe(self._arrived, past=self._seen_late) if give is not None else None
 
     def close(self) -> None:
         if self._unsubscribe is not None:
@@ -45,6 +50,26 @@ class FailureSide:
         vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), vb.widget(ask))))
 
     def _arrived(self, event: OutputEvent) -> None:
+        if event.kind == "start" and event.channel in _PANELS:
+            self.w._post(lambda: self._note_files(event))
+        self._seen_late(event)
+
+    def _note_files(self, start: OutputEvent) -> None:
+        side = self.w._git
+        if side.git is not None:
+            self._began[start.channel] = (start.run, side._worker.submit(snapshot, side.git))
+
+    def _note_success(self, start: OutputEvent) -> None:
+        run, files = self._began.pop(start.channel, (0, None))
+        if run == start.run:
+            files.add_done_callback(lambda done: self.w._post(lambda: self._keep_files(start, done)))
+
+    def _keep_files(self, start: OutputEvent, files: Future) -> None:
+        if not files.cancelled() and files.exception() is None and files.result() is not None:
+            self._good[(start.channel, start.title)] = files.result()
+
+    def _seen_late(self, event: OutputEvent) -> None:
+        """Also a run that began before this window: its files then are not known."""
         if event.kind != "lines" and event.channel in _PANELS:
             self.w._post(lambda: self._show(event.channel))
 
@@ -53,8 +78,10 @@ class FailureSide:
         last = self.w.core.output.last(channel)
         if last is None:
             return
-        start, _lines, _summary = last
+        start, _lines, summary = last
         failed = self.w.core.output.failed(channel) and not start.by_agent  # an agent sees its own failures
+        if summary and not self.w.core.output.failed(channel):
+            self._note_success(start)
         what = what_failed(channel, start.title)
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
@@ -77,4 +104,17 @@ class FailureSide:
             start, lines, summary = last
             what = what_failed(channel, start.title)
             output = "\n".join(map(strip_ansi, lines))
-            self._give(failure_task(what, start.title, summary, output), "folder", may_continue=True)
+            give = functools.partial(failure_task, what, start.title, summary, output)
+            good, side = self._good.get((channel, start.title)), self.w._git
+            if good is None or side.git is None:
+                self._give(give(), "folder", may_continue=True)
+            else:
+                side._submit(changed_since, side.git, good, then=functools.partial(self._ask_with, give, good.commit))
+
+    def _ask_with(self, task, commit: str, changed: Future) -> None:
+        since = (commit, changed.result()) if changed.exception() is None else None
+        self._give(task(since=since), "folder", may_continue=True)
+
+    def ask_about_problems(self, lines: str) -> None:
+        if self._give is not None and lines:
+            self._give(problems_task(lines), "folder", may_continue=True)
