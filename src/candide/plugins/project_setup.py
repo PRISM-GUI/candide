@@ -1,0 +1,37 @@
+"""What this project and Candide need on this computer, for the Set Up window and for agents."""
+
+from __future__ import annotations
+
+from candide.core import setup
+from candide.core.build_system import build_system
+from candide.core.core import Core
+from candide.core.python_env import read_project
+from candide.core.trust import Trust
+from candide.plugins.github import GitHub
+
+
+def project_checks(core: Core) -> list[setup.Check]:
+    """Runs programs: not on a window's thread."""
+    root = core.workspace.root
+    suffixes = {path.rpartition(".")[2] for path in core.workspace.files()}
+    there = {language.name: language for suffix in suffixes if (language := core.languages.for_path(f"a.{suffix}"))}
+    return setup.checks(
+        [there[name] for name in sorted(there)],
+        build=build_system(core),
+        python=read_project(root) is not None,
+        on_github=Trust().trusts(root) and GitHub(root).on_github(),
+    )
+
+
+def add_command(core: Core) -> None:
+    @core.commands.command("project.tools")
+    def tools() -> list[dict]:
+        """What this project needs on this computer: whether each tool is there, and how the user gets one that is not."""
+        return [_told(check) for check in project_checks(core)]
+
+
+def _told(check: setup.Check) -> dict:
+    said = {"tool": check.title, "for": check.why}
+    if not check.missing:
+        return {**said, "found": check.found}
+    return {**said, "missing": check.problem, "needed": check.needed, "get": setup.how(check.fix)}

@@ -76,3 +76,22 @@ def test_nothing_is_offered_in_a_folder_not_trusted(tmp_path, found):
             assert not window.of_there.value and window.su_note.value == ""
     finally:
         window.close()
+
+
+def test_an_agent_can_ask_what_is_missing(window):
+    assert window.core.commands.run("project.tools") == [
+        {"tool": "CMake", "for": "Builds this project", "missing": "not installed", "needed": True, "get": "sudo dnf install cmake"},
+        {"tool": "GitHub", "for": "Pull requests", "missing": "gh is not logged in", "needed": False, "get": "gh auth login"},
+        {"tool": "Git", "for": "Changes", "found": "/usr/bin/git"},
+    ]
+
+
+def test_a_debugger_is_installed_with_one_click(window, found, monkeypatch):
+    found[:] = [setup.Check("Python debugger", "Debugs files", fix=setup.DebuggerInstall("python", "debugpy"))]
+    asked = []
+    monkeypatch.setattr(window, "_run_command", lambda name, worker, **args: asked.append((name, args)))
+    with prism.headless(window, timeout=20) as app:
+        window._post(window._setup.show)
+        app.wait_until(lambda: window.su_note.value == "1 missing", 10)
+        window.su_rows.selected = 0
+        app.wait_until(lambda: asked == [("debug.install_adapter", {"language": "python", "adapter": "debugpy"})], 10)

@@ -54,9 +54,8 @@ Asked by the user, 2026-12-24: Candide should see what is missing or went wrong,
 - A build, a test run or a program fails: "Ask an agent" in the panel that shows it, done 2026-12-24. Left: what changed since the last run
   that worked, and the problems of a file. One failed test alone is asked about from its row.
 - Missing tools: "Set Up Tools…" (File menu, Start tab) lists what the project and Candide use, with one click for each; what a project
-  needs is offered above the files. Done 2026-12-24. Left: Herdr, a debugger for Python, whether each agent is logged in, a model chosen;
-  the same list in the start window, before a project is open; plugins that add their own checks; an agent's command to read it.
-- The messages elsewhere that say "not installed" (the Git and GitHub panels) could open it.
+  needs is offered above the files. Done 2026-12-24, with the Python debugger, a button in the GitHub panel and `project.tools` for agents.
+  Left: whether each agent is logged in, a model chosen; plugins that add their own checks (the FPGA and MCU ones will need it).
 - A first start: done 2026-12-24 (`ui/first_steps.py`): theme and keys in the start window, one line in a project opened first.
 - A project just opened: "This project" on the Start tab, done 2026-12-24 (`ui/project_summary.py`): build system, Python, tests, GitHub,
   what is not installed, and what is left to do.

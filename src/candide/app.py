@@ -376,6 +376,7 @@ class _Window(prism.Model):
         self._failures = FailureSide(self, self._agents.start_for if core.agents is not None else None)
         self._offers = Offers(self)
         self._setup = SetupSide(self)
+        self.gh_setup.observe(lambda _clicks: self._setup.show())
         self._python = PythonSide(self, core.python_envs) if core.python_envs is not None else None
         self._github: GitHubSide | None = None
         self._pulls: PullReviewSide | None = None
@@ -2363,6 +2364,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         gh_menu = prism.context_menu([])
         gh_note = prism.label("")
         gh_note_show = prism.field(False)
+        gh_not_ready = prism.field(False)
+        gh_setup = prism.button("Set up\u2026", primary=False, tooltip="What is missing, and how to get it")
         gh_rows_source = github
         gh_rows = prism.tree_field(github)
         gh_popup = prism.popup(modal=True, width=640)

@@ -124,6 +124,10 @@ _PULL_MENU = {
 }
 
 
+class NotReady(RuntimeError):
+    """gh is missing or logged out: Set Up Tools helps with both."""
+
+
 class GitHubSide:
     def __init__(self, window, github: GitHub, pulls: PullReviewSide, *, give: Callable[[Task], None] | None):
         """`give` starts an agent on an issue or a failed CI run; None without agents."""
@@ -195,6 +199,7 @@ class GitHubSide:
                     )
                 ),
                 vb.visible_if(w.gh_note_show, lambda: vb.widget(w.gh_note)),
+                vb.visible_if(w.gh_not_ready, lambda: vb.hstack(lambda: (vb.widget(w.gh_setup), vb.spacer()))),
                 vb.tree(w.gh_rows, detail=False, filter=True),
                 vb.context_menu(w.gh_menu),
             )
@@ -223,7 +228,7 @@ class GitHubSide:
     def _read(self) -> _Read:
         problem = self._github.problem()
         if problem is not None:
-            raise RuntimeError(problem)
+            raise NotReady(problem)
         login = self._login or self._github.login()
         entries: dict[str, list] = {}
         problems: dict[str, str] = {}
@@ -253,7 +258,9 @@ class GitHubSide:
             read = future.result()
         except (RuntimeError, OSError) as error:
             self._note(str(error))
+            self.w.gh_not_ready.value = isinstance(error, NotReady)
             return
+        self.w.gh_not_ready.value = False
         self._take(read)
         self._show()
 

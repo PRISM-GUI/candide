@@ -34,11 +34,31 @@ class ServerInstall:
 
 
 @dataclass(frozen=True)
+class DebuggerInstall:
+    """A debugger Candide can install for itself."""
+
+    language: str
+    debugger: str
+
+
+@dataclass(frozen=True)
 class Page:
     url: str
 
 
-Fix = Typed | ServerInstall | Page
+Fix = Typed | ServerInstall | DebuggerInstall | Page
+
+
+def how(fix: Fix | None) -> str:
+    """In words, for an agent."""
+    match fix:
+        case Typed(command):
+            return command
+        case Page(url):
+            return url
+        case None:
+            return ""
+    return "File > Set Up Tools installs it"
 
 
 @dataclass(frozen=True)
@@ -108,6 +128,7 @@ def checks(languages: list[Language], *, build: str | None, python: bool, on_git
     if cpp is not None:
         asked.append(program("gdb", "C++ debugger", "Debugs programs and tests", found=_debugger(cpp)))
     asked += [_server(language) for language in languages if language.servers]
+    asked += [_debugger_check(language) for language in languages if language is not cpp and language.debuggers]
     if python:
         asked.append(program("uv", "uv", "Makes Python environments, fast, with any version of Python", found=uv_program()))
     if on_github:
@@ -125,6 +146,12 @@ def _compiler() -> str | None:
 def _debugger(cpp: Language) -> str | None:
     debugger = debug_adapters.first_available(cpp)
     return debugger.name if debugger else None
+
+
+def _debugger_check(language: Language) -> Check:
+    ours = next((debugger for debugger in language.debuggers if debugger.install), None)
+    fix = DebuggerInstall(language.name, ours.name) if ours else None
+    return Check(f"{language.display_name} debugger", "Debugs files and tests", _debugger(language) or "", fix=fix)
 
 
 def _server(language: Language) -> Check:

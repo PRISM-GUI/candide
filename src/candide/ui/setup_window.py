@@ -6,14 +6,13 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 
 from candide.core import setup
-from candide.core.build_system import build_system
-from candide.core.python_env import read_project
 from candide.core.trust import Trust
+from candide.plugins.project_setup import project_checks
 from candide.ui.github_window import open_web
 from candide.ui.offers import Offer
 
 _OFFER = "setup"
-_DO = {setup.Typed: "click for the command", setup.ServerInstall: "click to install", setup.Page: "click for its page"}
+_DO = {setup.Typed: "click for the command", setup.ServerInstall: "click to install", setup.DebuggerInstall: "click to install", setup.Page: "click for its page"}
 
 
 def row(check: setup.Check) -> str:
@@ -71,15 +70,7 @@ class SetupSide:
         )
 
     def _checks(self) -> list[setup.Check]:
-        core, w = self.w.core, self.w
-        suffixes = {path.rpartition(".")[2] for path in core.workspace.files()}
-        there = {language.name: language for suffix in suffixes if (language := core.languages.for_path(f"a.{suffix}"))}
-        return setup.checks(
-            [there[name] for name in sorted(there)],
-            build=build_system(core),
-            python=read_project(core.workspace.root) is not None,
-            on_github=w._github is not None,
-        )
+        return project_checks(self.w.core)
 
     def _show(self, future) -> None:
         if self._closed or future.cancelled():
@@ -90,6 +81,9 @@ class SetupSide:
         checks = future.result()
         missing = [check for check in checks if check.missing]
         self.w.su_note.value = f"{len(missing)} missing" if missing else "Everything is there"
+        came = {check.title for check in self._shown if check.missing} & {check.title for check in checks if not check.missing}
+        if "GitHub" in came and self.w._github is not None:
+            self.w._github.refresh()
         self._shown = checks
         self.w.su_rows.replace_all([row(check) for check in checks])
         self.needed = needed = [check for check in missing if check.needed]
@@ -114,5 +108,7 @@ class SetupSide:
             w.status.value = "Read the command, then Enter runs it"
         elif isinstance(fix, setup.ServerInstall):
             w._install(fix.language, fix.server)
+        elif isinstance(fix, setup.DebuggerInstall):
+            w._run_command("debug.install_adapter", worker=w._installer, language=fix.language, adapter=fix.debugger)
         else:
             open_web(fix.url)

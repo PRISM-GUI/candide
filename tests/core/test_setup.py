@@ -3,7 +3,7 @@ import sys
 import pytest
 
 from candide.core import setup
-from candide.core.languages import Language, Server
+from candide.core.languages import Debugger, Language, Server
 
 
 @pytest.fixture
@@ -42,6 +42,21 @@ def test_what_is_missing_comes_first_with_its_command(machine):
     assert found["CMake"].needed and found["CMake"].fix == setup.Typed("sudo dnf install cmake")
     assert found["C++ compiler"].fix == setup.Typed("sudo dnf install gcc-c++")
     assert not found["Git"].missing and not found["C++ debugger"].needed
+
+
+def test_a_debugger_is_installed_by_candide(machine, monkeypatch):
+    debugger = Debugger("debugpy", ["{python}"], {}, install="debugpy")
+    python = Language("python", ["*.py"], "python", "Python", [], debuggers=[debugger])
+    check = _found([python])["Python debugger"]
+    assert check.fix == setup.DebuggerInstall("python", "debugpy") and not check.needed
+    monkeypatch.setattr(setup.debug_adapters, "first_available", lambda language: debugger)
+    assert not _found([python])["Python debugger"].missing
+
+
+def test_how_to_get_a_tool_in_words():
+    assert setup.how(setup.Typed("brew install gh")) == "brew install gh"
+    assert setup.how(setup.ServerInstall("cpp", "clangd")) == "File > Set Up Tools installs it"
+    assert setup.how(None) == ""
 
 
 def test_a_server_is_installed_by_candide(machine):
