@@ -15,6 +15,7 @@ from pygls.uris import from_fs_path
 from candide.core.code_model import (
     Call,
     CodeAction,
+    FileChange,
     CommandError,
     HierarchyItem,
     RenameError,
@@ -913,6 +914,21 @@ while True:
                     },
                 },
                 {"title": "Run tool", "command": "run.tool"},
+                {"title": "Not ours", "command": "another.editors"},
+                {
+                    "title": "Move to a file",
+                    "kind": "refactor.move",
+                    "command": {"title": "", "command": "another.editors"},
+                    "edit": {"documentChanges": [
+                        {"kind": "create", "uri": uri(project + "/new.c"), "options": {"ignoreIfExists": True}},
+                        {
+                            "textDocument": {"uri": uri(project + "/new.c"), "version": None},
+                            "edits": [{"range": span(0, 0), "newText": "moved"}],
+                        },
+                        {"kind": "rename", "oldUri": uri(project + "/b.c"), "newUri": uri(project + "/c.c")},
+                        {"kind": "delete", "uri": uri(project + "/d.c")},
+                    ]},
+                },
                 {"title": "Remove import", "kind": "refactor.rewrite"},
                 {
                     "title": "Broken fix",
@@ -1241,7 +1257,7 @@ def test_rename_converts_the_changes_of_every_file(project):
 
 
 @pytest.mark.timeout(30)
-def test_rename_uses_document_changes_and_skips_file_operations(project):
+def test_rename_uses_document_changes_and_keeps_file_operations(project):
     server = _fixed_session(project)
     try:
         server.open("a.c", "c", "int x;\nint y;\n", 0)
@@ -1252,6 +1268,7 @@ def test_rename_uses_document_changes_and_skips_file_operations(project):
 
         assert edits == [
             TextEdit("a.c", Range(Position(1, 0), Position(1, 2)), "c"),
+            FileChange("create", "c.c"),
         ]
     finally:
         server.stop()
@@ -1405,6 +1422,17 @@ def test_code_actions_convert_skip_and_order_preferred_first(project):
                 ],
             ),
             CodeAction(
+                "Move to a file",
+                "refactor.move",
+                False,
+                [
+                    FileChange("create", "new.c", lenient=True),
+                    TextEdit("new.c", Range(Position(0, 0), Position(0, 1)), "moved"),
+                    FileChange("rename", "b.c", "c.c"),
+                    FileChange("delete", "d.c"),
+                ],
+            ),
+            CodeAction(
                 "Remove import",
                 "refactor.rewrite",
                 False,
@@ -1427,10 +1455,11 @@ def test_a_command_the_server_runs_answers_with_its_edits(project):
         [tool] = [action for action in actions if action.title == "Run tool"]
         assert (tool.command, tool.edits) == (ServerCommand("run.tool"), [])
         assert server.run_command_async(tool.command).result(5) == [
-            TextEdit("a.c", Range(Position(0, 0), Position(0, 1)), "ran")
+            TextEdit("a.c", Range(Position(0, 0), Position(0, 1)), "ran"),
+            FileChange("create", "new.c"),
         ]
         answers = [json.loads(line)["applied"] for line in (project / "applied.log").read_text().splitlines()]
-        assert answers == [True, False]  # a file is not created
+        assert answers == [True, True]
         with pytest.raises(CommandError, match="no such place"):
             server.run_command_async(ServerCommand("run.tool", ({"at": 1},))).result(5)
     finally:

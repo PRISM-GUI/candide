@@ -15,7 +15,7 @@ import prism
 
 from candide.core import navigation, server_choice, tools
 from candide.core.build_system import TITLES
-from candide.core.code_model import CommandError, RenameError
+from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
 from candide.core.files import is_own_file, read_json, read_regular, save_text, write_atomic
@@ -26,6 +26,10 @@ from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
 from candide.core.closed_sections import ClosedSections
 from candide.core.panels import holds, shown
+
+
+from candide.core.panels import shown
+from candide.core.project_changes import touches_files
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, names_a_project_file
@@ -91,6 +95,7 @@ from candide.ui.page_links import follow, line_of_fragment, open_web
 from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
 from candide.ui.packages_window import THE_PROJECT, PackageTable
+from candide.ui.project_changes import ProjectChanges
 from candide.ui.python_window import PythonSide
 from candide.ui.dropped_files import take_dropped
 from candide.ui.problems import ProblemsTree, count_text
@@ -430,6 +435,7 @@ class _Window(prism.Model):
         self.calls.observe(lambda _value: self._run_posted())
         self.current_file.observe(self._current_changed)
         self.open_files.observe_remove(self._tab_removed)
+        self._changes = ProjectChanges(self)
         self._menu_bar = MenuBar(self, self._keys)
         self.file_menu.on_choice(self._menu_chosen)
         self.edit_menu.on_choice(self._edit_chosen)
@@ -504,6 +510,7 @@ class _Window(prism.Model):
                 vb.popup(self.discard_popup, self._git.build_discard),
                 vb.popup(self.file_name_popup, self._files.build_name),
                 vb.popup(self.delete_confirm, self._files.build_delete),
+                vb.popup(self.pc_popup, self._changes.build),
                 vb.popup(self.se_replace_popup, self._search.build_question),
                 vb.popup(self.pr_popup, self._git.build_pull_request),
                 self._github and vb.popup(self.gh_popup, self._github.build_new),
@@ -1260,6 +1267,9 @@ class _Window(prism.Model):
             "Find Previous": lambda: self._find("find_step", -1),
             **{label: functools.partial(self._edit_lines, what) for label, what in _LINE_EDITS.items()},
             **{label: functools.partial(self._add_carets, where) for label, where in _MORE_CARETS.items()},
+
+
+            "Undo File Changes": self._changes.undo,
             "Format Document": self._format_document,
             "Quick Fix\u2026": self._quick_fix,
             "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),
@@ -1343,9 +1353,13 @@ class _Window(prism.Model):
         self._choose(list(by_title), lambda title: self._apply_fix(path, by_title[title]))
 
     def _apply_fix(self, path: str, action) -> None:
-        self._apply_everywhere(action.edits)
-        self.status.value = action.title
+        self._changes.make(action.title, action.edits, functools.partial(self._run_fix_command, path, action))
+
+    def _run_fix_command(self, path: str, action) -> None:
         if action.command is None:
+            return
+        if action.command.name in RENAME_COMMANDS:
+            self._show_rename()
             return
         asked_on = {name: document.text for name, document in self._documents.items()}
         self.core.code_model.run_command_async(path, action.command).add_done_callback(
@@ -1362,7 +1376,7 @@ class _Window(prism.Model):
         if any(asked_on.get(path) != text for path, text in now.items()):
             self.status.value = f"{title}: the file changed meanwhile, try again"
             return
-        self._apply_everywhere(edits)
+        self._changes.make(title, edits)
 
     def _apply_everywhere(self, edits) -> list[str]:
         """The files left as they were: a link's, or one that cannot be written."""
@@ -1431,10 +1445,10 @@ class _Window(prism.Model):
         if not new_name or new_name == old:
             return
         self.core.code_model.rename_async(here, new_name).add_done_callback(
-            lambda future: self._post(lambda: self._renamed(future))
+            lambda future: self._post(lambda: self._renamed(f"Rename {old} to {new_name}", future))
         )
 
-    def _renamed(self, future) -> None:
+    def _renamed(self, title: str, future) -> None:
         try:
             edits = future.result()
         except RenameError as error:
@@ -1443,6 +1457,9 @@ class _Window(prism.Model):
         except Exception as error:
             _LOGGER.exception("rename failed")
             self.status.value = f"Rename failed: {error}"
+            return
+        if touches_files(edits):
+            self._changes.make(title, edits)
             return
         edits = [edit for edit in edits if not is_outside(edit.path)]
         if not edits:
@@ -2691,6 +2708,11 @@ def build_window(core: Core, initial=None) -> prism.Model:
         delete_text = prism.label("", wrap=True)
         delete_yes = prism.button("Delete")
         delete_no = prism.button("Cancel", primary=False)
+        pc_popup = prism.popup(modal=True, width=560)
+        pc_title = prism.label("")
+        pc_text = prism.label("", wrap=True)
+        pc_yes = prism.button("Apply")
+        pc_no = prism.button("Cancel", primary=False)
         qt_popup = prism.popup(modal=True, width=480)
         qt_text = prism.label("", wrap=True)
         qt_can_save = prism.field(False)

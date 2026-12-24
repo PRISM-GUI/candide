@@ -1,0 +1,90 @@
+"""What a language server wants done to the project when files come, go or get another name with the edits."""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Collection, Iterable
+
+from candide.core.code_model import Change, FileChange, TextEdit
+from candide.core.files import is_own_file
+from candide.core.workspace import is_library, names_a_project_file
+
+_NOT_OURS = {".git", ".candide"}
+_MOST_LINES = 12
+
+
+def touches_files(changes: Iterable[Change]) -> bool:
+    return any(isinstance(change, FileChange) for change in changes)
+
+
+def paths_of(change: Change) -> list[str]:
+    return [change.path, change.new_path] if isinstance(change, FileChange) and change.what == "rename" else [change.path]
+
+
+def refusal(root: pathlib.Path, changes: Iterable[Change], unsaved: Collection[str]) -> str:
+    """Why none of `changes` is to be made, "" when all of them can."""
+    files = _Files(root, unsaved)
+    return next((said for change in changes if (said := files.refuses(change))), "")
+
+
+def described(changes: list[Change]) -> str:
+    """A line for each file that comes, goes or changes."""
+    made = {change.path for change in changes if isinstance(change, FileChange) and change.what == "create"}
+    edited = dict.fromkeys(change.path for change in changes if isinstance(change, TextEdit) and change.path not in made)
+    lines = [_said(change) for change in changes if isinstance(change, FileChange)] + [f"Edit {path}" for path in edited]
+    more = [f"... and {len(lines) - _MOST_LINES} more"] if len(lines) > _MOST_LINES else []
+    return "\n".join([*lines[:_MOST_LINES], *more])
+
+
+def _said(change: FileChange) -> str:
+    return f"{change.what.capitalize()} {' to '.join(paths_of(change))}"
+
+
+class _Files:
+    """Which files are there once the changes asked about so far are made."""
+
+    def __init__(self, root: pathlib.Path, unsaved: Collection[str]):
+        self._root, self._unsaved = root, unsaved
+        self._now: dict[str, bool] = {}
+
+    def refuses(self, change: Change) -> str:
+        if other := next((path for path in paths_of(change) if not self._is_ours(path)), None):
+            return f"it would change {other}, which is not the project's"
+        if isinstance(change, TextEdit):
+            return "" if self._is_there(change.path) else f"{change.path} is not there"
+        return {"create": self._create, "rename": self._rename, "delete": self._delete}[change.what](change)
+
+    def _is_ours(self, path: str) -> bool:
+        return (
+            names_a_project_file(path)
+            and not _NOT_OURS & set(pathlib.PurePosixPath(path).parts)
+            and is_own_file(self._root, path)
+            and not is_library(self._root, path)
+        )
+
+    def _is_there(self, path: str) -> bool:
+        return self._now.get(path, (self._root / path).exists())
+
+    def _create(self, change: FileChange) -> str:
+        if self._is_there(change.path) and not change.lenient:
+            return f"{change.path} already exists"
+        self._now[change.path] = True
+        return ""
+
+    def _rename(self, change: FileChange) -> str:
+        if not self._is_there(change.path):
+            return f"{change.path} is not there"
+        if self._is_there(change.new_path):
+            return f"{change.new_path} already exists"
+        self._now |= {change.path: False, change.new_path: True}
+        return ""
+
+    def _delete(self, change: FileChange) -> str:
+        if not self._is_there(change.path):
+            return "" if change.lenient else f"{change.path} is not there"
+        if (self._root / change.path).is_dir():  # simplify: a folder's files would all have to be kept to be put back
+            return f"it would delete the folder {change.path}"
+        if change.path in self._unsaved:
+            return f"{change.path} has unsaved edits"
+        self._now[change.path] = False
+        return ""

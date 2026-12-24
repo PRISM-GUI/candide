@@ -33,8 +33,27 @@ class TextEdit:
 
 
 @dataclass(frozen=True)
+class FileChange:
+    """A file to create, rename or delete, among a server's edits and in their order: those after a rename
+    name the file as it is then."""
+
+    what: str  # "create", "rename" or "delete"
+    path: str
+    new_path: str = ""  # of a rename
+    lenient: bool = False  # nothing to do when the file is there already, or already gone
+
+
+Change = TextEdit | FileChange
+
+
+# What a server asks its editor to do after an action's edits, and Candide does.
+RENAME_COMMANDS = frozenset({"editor.action.rename", "rust-analyzer.rename"})
+
+
+@dataclass(frozen=True)
 class ServerCommand:
-    """Something its language server does when asked, and answers with edits."""
+    """Something its language server does when asked, and answers with edits; one of RENAME_COMMANDS is the
+    window's to do."""
 
     name: str
     arguments: tuple = ()
@@ -45,7 +64,7 @@ class CodeAction:
     title: str
     kind: str  # LSP CodeActionKind, "" when the server gives none
     preferred: bool
-    edits: list[TextEdit]
+    edits: list[Change]
     command: ServerCommand | None = None  # run after the edits: it may answer with more of them
 
 
@@ -103,7 +122,7 @@ class CodeProvider(Protocol):
 
     def rename_async(
         self, loc: Location, new_name: str
-    ) -> concurrent.futures.Future[list[TextEdit]]: ...
+    ) -> concurrent.futures.Future[list[Change]]: ...
 
     def file_moved_async(
         self, old: str, new: str
@@ -127,7 +146,7 @@ class CodeProvider(Protocol):
 
     def run_command_async(
         self, path: str, command: ServerCommand
-    ) -> concurrent.futures.Future[list[TextEdit]]: ...
+    ) -> concurrent.futures.Future[list[Change]]: ...
 
     def switch_source_header_async(
         self, path: str
@@ -218,7 +237,7 @@ class CodeModel:
 
     def rename_async(
         self, loc: Location, new_name: str
-    ) -> concurrent.futures.Future[list[TextEdit]]:
+    ) -> concurrent.futures.Future[list[Change]]:
         provider = self._provider(loc)
         if provider is None:
             return _answered([])
@@ -269,7 +288,7 @@ class CodeModel:
 
     def run_command_async(
         self, path: str, command: ServerCommand
-    ) -> concurrent.futures.Future[list[TextEdit]]:
+    ) -> concurrent.futures.Future[list[Change]]:
         """The edits the server of `path` answers with: for the caller to apply. A CommandError says why not."""
         provider = self._provider_for_path(path)
         if provider is None:

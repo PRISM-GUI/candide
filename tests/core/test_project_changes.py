@@ -1,0 +1,47 @@
+from candide.core.code_model import FileChange, TextEdit
+from candide.core.location import Position, Range
+from candide.core.project_changes import described, refusal
+
+_START = Range(Position(0, 0), Position(0, 0))
+
+
+def _edit(path):
+    return TextEdit(path, _START, "x")
+
+
+def test_a_change_in_its_order_is_not_refused(tmp_path):
+    (tmp_path / "a.c").write_text("")
+    changes = [
+        FileChange("create", "new/b.c"), _edit("new/b.c"), FileChange("rename", "a.c", "c.c"), _edit("c.c"),
+        FileChange("delete", "new/b.c"), FileChange("create", "new/b.c"),
+    ]
+    assert refusal(tmp_path, changes, set()) == ""
+
+
+def test_what_is_refused_and_why(tmp_path):
+    (tmp_path / "a.c").write_text("")
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "out").symlink_to(tmp_path.parent)
+    for change, why in (
+        (FileChange("create", "../b.c"), "it would change ../b.c, which is not the project's"),
+        (FileChange("rename", "a.c", str(tmp_path.parent / "b.c")), f"it would change {tmp_path.parent / 'b.c'}, which is not the project's"),
+        (FileChange("create", "out/b.c"), "it would change out/b.c, which is not the project's"),
+        (FileChange("create", ".git/hooks/pre-commit"), "it would change .git/hooks/pre-commit, which is not the project's"),
+        (_edit(".git/config"), "it would change .git/config, which is not the project's"),
+        (FileChange("create", "a.c"), "a.c already exists"),
+        (FileChange("rename", "b.c", "c.c"), "b.c is not there"),
+        (FileChange("rename", "a.c", "folder"), "folder already exists"),
+        (FileChange("delete", "b.c"), "b.c is not there"),
+        (FileChange("delete", "folder"), "it would delete the folder folder"),
+        (FileChange("delete", "a.c"), "a.c has unsaved edits"),
+        (_edit("b.c"), "b.c is not there"),
+        (FileChange("create", "a.c", lenient=True), ""),
+        (FileChange("delete", "b.c", lenient=True), ""),
+    ):
+        assert refusal(tmp_path, [change], {"a.c"}) == why
+
+
+def test_what_is_shown_of_it():
+    changes = [_edit("a.c"), FileChange("create", "n.c"), _edit("n.c"), FileChange("rename", "b.c", "c.c"), FileChange("delete", "d.c")]
+    assert described([*changes, _edit("a.c")]) == "Create n.c\nRename b.c to c.c\nDelete d.c\nEdit a.c"
+    assert described([_edit(f"{n}.c") for n in range(15)]).split("\n")[-2:] == ["Edit 11.c", "... and 3 more"]

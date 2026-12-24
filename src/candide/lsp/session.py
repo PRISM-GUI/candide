@@ -17,10 +17,13 @@ from pygls.protocol import default_converter
 from pygls.uris import from_fs_path, to_fs_path
 
 from candide.core.code_model import (
+    RENAME_COMMANDS,
     Call,
+    Change,
     CodeAction,
     CommandError,
     Completion,
+    FileChange,
     HierarchyItem,
     RenameError,
     ServerCommand,
@@ -321,12 +324,12 @@ class LspSession:
 
     def rename_async(
         self, loc: Location, new_name: str
-    ) -> concurrent.futures.Future[list[TextEdit]]:
+    ) -> concurrent.futures.Future[list[Change]]:
         return self._request_async(
             lambda client: client.text_document_rename_async(
                 self._rename_params(loc, new_name)
             ),
-            lambda result: _workspace_edits(result, self._path),
+            lambda result: _workspace_changes(result, self._path),
             [],
             errors=RenameError,
         )
@@ -343,7 +346,7 @@ class LspSession:
                     return answer
                 await asyncio.sleep(_READING_PAUSE)
 
-        return self._request_async(request, lambda result: _workspace_edits(result, self._path), [])
+        return self._request_async(request, lambda result: _text_only(_workspace_changes(result, self._path)), [])
 
     def _read_the_project(self, answer: types.WorkspaceEdit | None) -> bool:
         """basedpyright names every file it looked in, those with nothing to change too: just started, it
@@ -445,7 +448,8 @@ class LspSession:
                 if item.edit is None and item.command is None and resolve:
                     item = await client.code_action_resolve_async(item)
                 if self._can_do(item):
-                    kept.append(item)
+                    command = item.command if item.command and self._runs(item.command.command) else None
+                    kept.append(attrs.evolve(item, command=command))
             return kept
 
         return self._request_async(
@@ -457,15 +461,15 @@ class LspSession:
         )
 
     def _can_do(self, item: types.CodeAction) -> bool:
-        """Whether all of it can be done: a command that is the editor's own to run is not the server's."""
-        if item.edit is not None and _touches_files(item.edit):
-            return False
-        if item.command is None:
-            return item.edit is not None
-        provider = self._capabilities and self._capabilities.execute_command_provider
-        return provider is not None and item.command.command in provider.commands
+        """Whether it does something here. An edit counts without its command: one that is neither the server's
+        nor Candide's only shows something in another editor."""
+        return item.edit is not None or (item.command is not None and self._runs(item.command.command))
 
-    def run_command_async(self, command: ServerCommand) -> concurrent.futures.Future[list[TextEdit]]:
+    def _runs(self, command: str) -> bool:
+        provider = self._capabilities and self._capabilities.execute_command_provider
+        return command in RENAME_COMMANDS or (provider is not None and command in provider.commands)
+
+    def run_command_async(self, command: ServerCommand) -> concurrent.futures.Future[list[Change]]:
         """The server is told its edits are applied as they arrive: they are this future's answer, for the
         caller to apply. One command at a time, so that each edit has its command."""
 
@@ -482,7 +486,7 @@ class LspSession:
 
         return self._request_async(
             request,
-            lambda edits: [each for edit in edits for each in _workspace_edits(edit, self._path)],
+            lambda edits: [each for edit in edits for each in _workspace_changes(edit, self._path)],
             [],
             errors=CommandError,
         )
@@ -491,8 +495,6 @@ class LspSession:
         """An edit no command of ours asked for is refused: nobody chose it."""
         if self._command_edits is None:
             return types.ApplyWorkspaceEditResult(applied=False, failure_reason="not asked for")
-        if _touches_files(params.edit):
-            return types.ApplyWorkspaceEditResult(applied=False, failure_reason="files are not created, renamed or deleted")
         self._command_edits.append(params.edit)
         return types.ApplyWorkspaceEditResult(applied=True)
 
@@ -867,6 +869,9 @@ class LspSession:
                 workspace=types.WorkspaceClientCapabilities(
                     configuration=True,
                     apply_edit=True,
+                    workspace_edit=types.WorkspaceEditClientCapabilities(
+                        document_changes=True, resource_operations=list(types.ResourceOperationKind)
+                    ),
                     execute_command=types.ExecuteCommandClientCapabilities(dynamic_registration=False),
                     workspace_folders=True,
                     file_operations=types.FileOperationClientCapabilities(will_rename=True),
@@ -1326,7 +1331,7 @@ def _code_action(item: types.CodeAction, to_path: Callable[[str], str]) -> CodeA
         title=item.title,
         kind=item.kind or "",
         preferred=item.is_preferred or False,
-        edits=_workspace_edits(item.edit, to_path),
+        edits=_workspace_changes(item.edit, to_path),
         command=ServerCommand(item.command.command, tuple(item.command.arguments or ())) if item.command else None,
     )
 
@@ -1338,22 +1343,24 @@ def _code_actions(result, to_path: Callable[[str], str]) -> list[CodeAction]:
     return actions
 
 
-def _touches_files(edit: types.WorkspaceEdit) -> bool:
-    return any(not isinstance(change, types.TextDocumentEdit) for change in edit.document_changes or ())
-
-
-def _workspace_edits(result, to_path: Callable[[str], str]) -> list[TextEdit]:
+def _workspace_changes(result: types.WorkspaceEdit | None, to_path: Callable[[str], str]) -> list[Change]:
     if result is None:
         return []
-    edits: list[TextEdit] = []
-    if result.document_changes is not None:
-        for change in result.document_changes:
-            if not isinstance(change, types.TextDocumentEdit):
-                # simplify: file operations (create/rename/delete) are not
-                # applied; add when a server needs them
-                continue
-            edits.extend(_text_edits(change.text_document.uri, change.edits, to_path))
-    else:
-        for uri, items in (result.changes or {}).items():
-            edits.extend(_text_edits(uri, items, to_path))
-    return edits
+    if result.document_changes is None:
+        return [edit for uri, items in (result.changes or {}).items() for edit in _text_edits(uri, items, to_path)]
+    return [change for item in result.document_changes for change in _document_change(item, to_path)]
+
+
+def _document_change(item, to_path: Callable[[str], str]) -> list[Change]:
+    if isinstance(item, types.TextDocumentEdit):
+        return _text_edits(item.text_document.uri, item.edits, to_path)
+    options = item.options
+    if isinstance(item, types.RenameFile):
+        return [FileChange("rename", to_path(item.old_uri), to_path(item.new_uri))]
+    if isinstance(item, types.CreateFile):
+        return [FileChange("create", to_path(item.uri), lenient=bool(options and options.ignore_if_exists))]
+    return [FileChange("delete", to_path(item.uri), lenient=bool(options and options.ignore_if_not_exists))]
+
+
+def _text_only(changes: list[Change]) -> list[TextEdit]:
+    return [change for change in changes if isinstance(change, TextEdit)]

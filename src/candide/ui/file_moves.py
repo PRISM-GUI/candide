@@ -83,7 +83,7 @@ class FileMoves:
         except OSError as error:
             self.w.status.value = f"Could not rename {old}: {error.strerror or error}"
             return
-        self._follow(old, new)
+        self.follow(old, new)
         self.w.status.value = f"Renamed to {new}{self._change_names(old, new, asked_on, edits, by_hand)}"
 
     def _change_names(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, by_hand: list[str]) -> str:
@@ -106,7 +106,8 @@ class FileMoves:
             return False  # typed in meanwhile: the places are not the same any more
         return not is_outside(path) and self.w._could_apply(path, edits)
 
-    def _follow(self, old: str, new: str) -> None:
+    def follow(self, old: str, new: str) -> None:
+        """Logic thread, once `old` is `new` on disk."""
         w = self.w
         for path in w.core.breakpoints.paths():
             if now := moved(path, old, new):

@@ -9,7 +9,7 @@ import functools
 import pathlib
 import re
 
-from candide.core.code_model import RenameError, Unavailable
+from candide.core.code_model import FileChange, RenameError, Unavailable
 from candide.core.core import Core
 from candide.core.edits import apply_edits
 from candide.core.files import save_text
@@ -78,6 +78,8 @@ class CodeTools:
         writes the files. Refused when one of them has edits the user did not save."""
         with self._files.opened(path, WAIT_SECONDS):
             edits = _answer(self._core.code_model.rename_async(self._at(path, line, symbol), new_name))
+        if files := [edit.path for edit in edits if isinstance(edit, FileChange)]:
+            return f"refused: it also renames {', '.join(files)}, which the user does with Rename Symbol"
         by_path: dict[str, list] = {}
         for edit in edits:
             if self._in_project(edit.path):

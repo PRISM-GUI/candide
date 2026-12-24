@@ -15,6 +15,7 @@ from lsprotocol.types import FileChangeType
 from candide.core import server_choice, tools
 from candide.core.code_model import (
     Call,
+    Change,
     CodeAction,
     Completion,
     HierarchyItem,
@@ -246,7 +247,7 @@ class LspLanguage:
 
     def rename_async(
         self, loc: Location, new_name: str
-    ) -> concurrent.futures.Future[list[TextEdit]]:
+    ) -> concurrent.futures.Future[list[Change]]:
         if self._session is None:
             return _answered([])
         return self._session.rename_async(loc, new_name)
@@ -289,7 +290,7 @@ class LspLanguage:
 
     def run_command_async(
         self, path: str, command: ServerCommand
-    ) -> concurrent.futures.Future[list[TextEdit]]:
+    ) -> concurrent.futures.Future[list[Change]]:
         if self._session is None:
             return _answered([])
         return self._session.run_command_async(command)
