@@ -25,7 +25,8 @@ class PythonPackages:
     def __init__(self, core: Core, envs):
         self._envs, self._root = envs, core.workspace.root
         core.commands.command("python.packages")(self.told)
-        core.commands.command("python.outdated_packages")(self.newest)
+        # The environment's Python answers, a program an agent can write: it asks, as running one does.
+        core.commands.command("python.outdated_packages", asks=lambda _arguments: True)(self.newest)
         core.commands.command("python.add_package", mutating=True)(self.add)
         core.commands.command("python.remove_package", mutating=True)(self.remove)
         core.commands.command("python.update_package", mutating=True)(self.update)
@@ -48,6 +49,7 @@ class PythonPackages:
         if not Trust().trusts(self._root):
             raise ValueError("this runs the project's Python: trust the folder first")
         env = {name: value for name, value in os.environ.items() if name not in ("VIRTUAL_ENV", "PYTHONPATH")}
+        env["PYTHONSAFEPATH"] = "1"  # `-m pip` is pip's, not a pip.py of the project
         try:
             answer = subprocess.run(
                 outdated_command(python, uv=uv_program()), cwd=self._root, env=env, stdin=subprocess.DEVNULL,

@@ -180,8 +180,11 @@ def read_message():
 
 record(name + " started")
 while (message := read_message()) is not None:
-    if message.get("method") == "initialize":
-        body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}}}).encode()
+    if message.get("method") == "exit":
+        break
+    if message.get("method") in ("initialize", "shutdown"):
+        result = {"capabilities": {}} if message["method"] == "initialize" else None
+        body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
         sys.stdout.buffer.write(b"Content-Length: " + str(len(body)).encode() + b"\\r\\n\\r\\n" + body)
         sys.stdout.buffer.flush()
     elif message.get("method") == "textDocument/didOpen":

@@ -17,8 +17,13 @@ from candide.core.python_needs import Installed
 PROJECT = "project"  # asked by its own dependencies, not by an extra or a group
 _MOST_BYTES = 1_000_000
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")
-# A name, extras, versions: nothing that is an option of the command, a path or an address.
-_REQUIREMENT = re.compile(rf"{_NAME.pattern}\s*(?:\[[\w\s,.-]*\])?\s*(?:(?:[<>=!~]=?|===)\s*[\w.*+!-]+\s*,?\s*)*")
+# A name, extras, versions: nothing that is an option of the command, a path or an address. A comma between two
+# versions, so that there is one way to read a text and a long one is refused at once.
+_VERSION = r"(?:===|[<>=!~]=|[<>])\s*[\w.*+!-]+"
+_REQUIREMENT = re.compile(rf"(?P<name>{_NAME.pattern})\s*(?:\[[\w\s,.-]*\])?\s*(?:{_VERSION}(?:\s*,\s*{_VERSION})*)?")
+_MOST_LETTERS = 300
+# pip and uv take these for a file of the folder they run in, whose code would run.
+_ARCHIVES = (".whl", ".zip", ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".xz", ".txz", ".lz", ".tlz", ".lzma", ".zst", ".egg")
 
 
 class Package(NamedTuple):
@@ -43,7 +48,8 @@ def name_in(requirement: str) -> str:
 def requirement(typed: str) -> str:
     """ValueError for what is no name of a package, with or without versions."""
     asked = typed.strip()
-    if not _REQUIREMENT.fullmatch(asked):
+    found = _REQUIREMENT.fullmatch(asked) if len(asked) <= _MOST_LETTERS else None
+    if found is None or found["name"].lower().endswith(_ARCHIVES):
         raise ValueError(f"{typed!r} is not a package: numpy, or numpy>=2")
     return asked
 

@@ -1,4 +1,5 @@
 import pathlib
+import time
 
 import pytest
 
@@ -17,7 +18,7 @@ def test_a_requirement(typed):
     assert requirement(typed) == typed.strip()
 
 
-@pytest.mark.parametrize("typed", ["", "-r x", "--index-url=x", "./here", "a b", "git+https://x", "a @ https://x", "a; import os", "a>=", "a\nb"])
+@pytest.mark.parametrize("typed", ["", "-r x", "--index-url=x", "./here", "a b", "git+https://x", "a @ https://x", "a; import os", "a>=", "a\nb", "x.zip", "evil-1.0.TAR.GZ", "e.whl[a]", "a>=1 <2", "a" + "=1" * 200, "a>=1," * 40])
 def test_not_a_requirement(typed):
     with pytest.raises(ValueError):
         requirement(typed)
@@ -116,3 +117,11 @@ def test_a_requirements_file_not_to_be_touched(tmp_path, text):
 
 def test_the_newer_versions():
     assert newest_in('[{"name":"Foo_b","version":"1","latest_version":"2"}]') == {"foo-b": "2"}
+
+
+def test_a_long_text_is_refused_at_once():
+    began = time.perf_counter()
+    for typed in ("a" + ">=1" * 90 + "!", "a>=" + "1" * 290 + "/", "a" + "-" * 298, "a[" + "a," * 140):
+        with pytest.raises(ValueError):
+            requirement(typed)
+    assert time.perf_counter() - began < 0.5

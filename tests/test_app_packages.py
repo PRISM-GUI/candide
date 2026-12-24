@@ -94,6 +94,14 @@ def test_the_command_lists_them_for_an_agent(window):
     ]
 
 
+def test_an_agent_asks_before_a_program_of_the_project_runs(window):
+    asks = {info.name: info.needs_approval({}) for info in window.core.commands.list() if info.name.startswith("python.")}
+    assert asks == {
+        "python.environment": False, "python.packages": False, "python.create_environment": True, "python.outdated_packages": True,
+        "python.add_package": True, "python.remove_package": True, "python.update_package": True,
+    }
+
+
 def test_nothing_runs_in_a_folder_not_trusted(window, monkeypatch, tmp_path):
     monkeypatch.setattr(Trust, "trusts", lambda self, root: False)
     for name in ("add", "remove", "update"):
