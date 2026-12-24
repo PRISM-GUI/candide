@@ -3,6 +3,7 @@ import pathlib
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.plugins.pytest_model import (
+    section_of,
     Test, at_line, counts, fact_of, from_facts, parts, problems, records, reported, under, without_gone,
 )
 
@@ -78,3 +79,29 @@ def test_the_test_at_a_line_is_the_one_above_with_all_its_parameters():
     assert at_line(tests, "a.py", 5) == "a.py::A::test_b"
     assert at_line(tests, "a.py", 30) == "a.py::test_c"
     assert at_line(tests, "a.py", 1) is None and at_line(tests, "b.py", 5) is None
+
+
+_PRINTED = """=================================== FAILURES ===================================
+__________________________________ test_bad ___________________________________
+
+    def test_bad():
+>       assert 1 == 2
+E       assert 1 == 2
+_____________________________ TestB.test_c[a-1] ______________________________
+the other
+_____________________________ ERROR at setup of test_s _____________________________
+no fixture
+=========================== short test summary info ============================
+FAILED test_a.py::test_bad - assert 1 == 2""".splitlines()
+
+
+def test_the_section_of_one_failed_test():
+    assert section_of(_PRINTED, "test_a.py::test_bad").splitlines()[-1] == "E       assert 1 == 2"
+    assert section_of(_PRINTED, "t/test_a.py::TestB::test_c[a-1]").splitlines()[1:] == ["the other"]
+    assert section_of(_PRINTED, "test_a.py::test_s").splitlines()[1:] == ["no fixture"]
+    assert section_of(_PRINTED, "test_a.py::test_gone") == ""
+
+
+def test_two_failed_tests_of_one_name_are_not_told_apart():
+    twice = _PRINTED[:-2] + _PRINTED[1:]
+    assert section_of(twice, "test_a.py::test_bad") == ""

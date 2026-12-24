@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 
@@ -41,6 +42,28 @@ class Test:
 
 
 Tests = Mapping[str, Test]
+
+
+_SECTION = re.compile(r"_{3,} (.+?) _{3,}")
+_NEXT_PART = re.compile(r"={3,} .+ ={3,}")
+
+
+def section_of(lines: Iterable[str], id: str) -> str:
+    """What pytest printed about one failed test: its code, the values and the traceback. "" when it is not
+    there, or when tests of two files have that name: pytest's titles do not tell them apart."""
+    name = ".".join(id.split("::")[1:])
+    titles = (name, f"ERROR at setup of {name}", f"ERROR at teardown of {name}") if name else (f"ERROR collecting {id}",)
+    found, inside = [], False
+    for line in lines:
+        if section := _SECTION.fullmatch(line.strip()):
+            inside = section[1] in titles
+            if inside:
+                found.append([])
+        elif _NEXT_PART.fullmatch(line.strip()):
+            inside = False
+        if inside:
+            found[-1].append(line)
+    return "\n".join(found[0]) if len(found) == 1 else ""
 
 
 def file_of(id: str) -> str:

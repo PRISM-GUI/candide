@@ -3,7 +3,9 @@
 import prism
 import pytest
 
+from candide.app import build_window
 from candide.core.commands import CALLER
+from candide.core.core import open_workspace
 from candide.ui.failures import what_failed
 from test_app_agents import _on_logic_thread, _start_session, window  # noqa: F401  (fixture)
 
@@ -94,3 +96,29 @@ def test_the_open_conversation_can_take_it(window):  # noqa: F811
         assert [each.id for each in window.core.agents.running()] == [running.id]
         _on_logic_thread(window, app, window._agents._plus)
         assert window.ag_agent.options == ["Fake"]
+
+
+@pytest.fixture
+def tested(window, tmp_path):  # noqa: F811
+    """The same project with tests, opened once they are written."""
+    window.close()
+    (tmp_path / "test_one.py").write_text("def test_bad():\n    assert 1 == 2\n\n\ndef test_other():\n    assert 'x' == 'other'\n")
+    again = build_window(open_workspace(tmp_path))
+    yield again
+    again.close()
+
+
+def test_one_failed_test_is_given_with_what_pytest_printed_about_it(tested):
+    menus = []
+    with prism.headless(tested, timeout=60) as app:
+        tested._post(tested._tests.run)
+        app.wait_until(lambda: "2 failed" in tested.tests_summary.value and tested.tests_idle.value, 30)
+        file = tested.tests_source.root_at(0)
+        for row in (file, tested.tests_source.child_at(file, 0)):
+            tested.tests_rows.selected = row
+            _on_logic_thread(tested, app, lambda: menus.append(tested._tests._menu()))
+        assert ["Ask an agent\u2026" in menu for menu in menus] == [False, True]  # a file: which of its tests?
+        tested._post(lambda: tested._tests._chosen("Ask an agent\u2026"))
+        app.wait_until(lambda: tested.ag_popup.open, 5)
+        told = tested.ag_task.value
+        assert "assert 1 == 2" in told and "other" not in told and "pytest test_one.py::test_bad" in told

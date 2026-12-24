@@ -52,7 +52,7 @@ Asked by the user, 2026-12-24: Candide should see what is missing or went wrong,
 
 - A Python project without an environment: done, 2026-12-24. The line above the files (`ui/offers.py`) is there for the others.
 - A build, a test run or a program fails: "Ask an agent" in the panel that shows it, done 2026-12-24. Left: what changed since the last run
-  that worked, one failed test alone (from its row), and the problems of a file.
+  that worked, and the problems of a file. One failed test alone is asked about from its row.
 - Missing tools: "Set Up Tools…" (File menu, Start tab) lists what the project and Candide use, with one click for each; what a project
   needs is offered above the files. Done 2026-12-24. Left: Herdr, a debugger for Python, whether each agent is logged in, a model chosen;
   the same list in the start window, before a project is open; plugins that add their own checks; an agent's command to read it.

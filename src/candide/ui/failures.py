@@ -61,6 +61,15 @@ class FailureSide:
             getattr(self.w, f"fl_{panel}_text").value = what
             getattr(self.w, f"fl_{panel}").value = failed
 
+    @property
+    def can_ask(self) -> bool:
+        return self._give is not None
+
+    def ask_about(self, name: str, command: str, output: str) -> None:
+        """One failed test alone."""
+        if self._give is not None:
+            self._give(failure_task(name, command, "It failed.", strip_ansi(output)), "folder", may_continue=True)
+
     def _ask(self, panel: str) -> None:
         channel = self._channel[panel]
         last = self.w.core.output.last(channel)

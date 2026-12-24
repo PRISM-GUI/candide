@@ -3,8 +3,12 @@ Meson or CMake runs them in a project of theirs, unless its build folder declare
 
 from __future__ import annotations
 
+import shlex
+
 from candide.plugins.build_model import BuildModel
-from candide.plugins.pytest_model import Test, Tests, at_line
+from candide.core.ansi import strip_ansi
+from candide.plugins.compiler_output import shown
+from candide.plugins.pytest_model import Test, Tests, at_line, section_of
 from candide.plugins.pytest_tests import CHANNEL
 from candide.ui import panel_icons
 from candide.ui.meson_tests import as_tests
@@ -13,6 +17,8 @@ from candide.ui.tests_view import summary
 PANEL = "tests"
 MENU = ["Run", "Debug", "Open", "-", "Copy name", "Copy error"]
 BUILD_MENU = ["Run", "-", "Copy name", "Copy error"]
+ASK = "Ask an agent\u2026"
+_COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}"}
 NO_TESTS = "This project has no test Candide can run"
 _NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
 _NO_BUILD_TEST = "The build folder has no test."
@@ -111,10 +117,27 @@ class TestsSide:
     def _menu(self) -> list[str]:
         if self.w.tests_rows.selected is None:
             return []
+        test = self._selected_test()
+        ask = ["-", ASK] if test is not None and test.bad and self.w._failures.can_ask else []
         if not self._by_build():
-            return MENU
-        test = self.w.tests_source.test_of(self.w.tests_rows.selected)
-        return BUILD_MENU if test is None or not test.path else ["Run", "Open", *BUILD_MENU[1:]]
+            return MENU + ask
+        return (BUILD_MENU if test is None or not test.path else ["Run", "Open", *BUILD_MENU[1:]]) + ask
+
+    def _selected_test(self) -> Test | None:
+        """None on a row that groups several."""
+        source, node = self.w.tests_source, self.w.tests_rows.selected
+        test = None if node is None else source.test_of(node)
+        return test if test is not None and source.key_of(node) == test.id else None
+
+    def _ask_about(self, test: Test) -> None:
+        if self._by_build():
+            folder = shlex.quote(shown(self._model.folder, self.w.core.workspace.root))
+            command, output = _COMMANDS[self._system].format(folder=folder, id=shlex.quote(test.id)), test.message
+        else:
+            last = self.w.core.output.last(CHANNEL)
+            printed = [] if last is None else map(strip_ansi, last[1])
+            command, output = f"python -m pytest {shlex.quote(test.id)}", section_of(printed, test.id) or test.message
+        self.w._failures.ask_about(test.id, command, output)
 
     def refresh(self) -> None:
         w, tests = self.w, self._known()
@@ -196,6 +219,8 @@ class TestsSide:
             self._debug(source.key_of(node))
         elif label == "Open" and (test := source.test_of(node)) is not None:
             self.w._go_to_line(test.path, 0 if source.is_file(node) else test.line)
+        elif label == ASK and (test := self._selected_test()) is not None:
+            self._ask_about(test)
         elif label == "Copy name":
             self._copy(source.key_of(node))
         elif label == "Copy error":

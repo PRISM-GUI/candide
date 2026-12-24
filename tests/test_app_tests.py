@@ -141,6 +141,11 @@ def test_in_a_meson_project_the_panel_lists_and_runs_mesons_tests_not_pytest(mes
         window._post(lambda: window._run_chosen("Run Failed Tests"))
         app.wait_until(lambda: window.build_lines.text.splitlines()[0].endswith(" bad") and _done(window), 30)
         assert window.tests_summary.value == "1 failed, 1 passed"
+        asked = []
+        window._failures.ask_about = lambda *told: asked.append(told)
+        window._post(lambda: window._tests._ask_about(window._tests._known()["bad"]))
+        app.wait_until(lambda: asked, 5)
+        assert asked[0][:2] == ("bad", "meson test -C builddir bad")
 
 
 def test_a_meson_project_whose_build_declares_no_test_uses_pytest(meson_window, tmp_path):
