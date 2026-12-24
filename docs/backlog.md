@@ -51,8 +51,8 @@ Left:
 Asked by the user, 2026-12-24: Candide should see what is missing or went wrong, and offer the next step, instead of waiting to be asked.
 
 - A Python project without an environment: done, 2026-12-24. The line above the files (`ui/offers.py`) is there for the others.
-- A build, a test run or a program fails: "Ask an agent", with the command, its errors, the files they name and what changed since the
-  last run that worked. The user reads and edits the prompt before it is sent. Already there for a failed CI run and an issue.
+- A build, a test run or a program fails: "Ask an agent" in the panel that shows it, done 2026-12-24. Left: what changed since the last run
+  that worked, one failed test alone (from its row), and the problems of a file.
 - A tool is missing or not set up: say which feature needs it, and offer to install it or to run its login in a terminal. For git, `gh`
   (missing, or logged out), uv, Meson, CMake, Ninja, a compiler, clangd, a debugger, Herdr, and the agents (Claude Code, opencode, Vibe:
   installed, logged in, a model chosen).

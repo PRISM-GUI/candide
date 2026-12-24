@@ -80,6 +80,22 @@ class Output:
             channel = self._channels.pop(run, "build")
         self._emit(OutputEvent(run, "finish", summary=summary, tone=tone, channel=channel))
 
+    def last(self, channel: str) -> tuple[OutputEvent, list[str], str] | None:
+        """The last run of `channel`: its start, what it printed, and its end ("" while it runs)."""
+        with self._lock:
+            kept = self._kept.get(channel)
+            if kept is None:
+                return None
+            events = list(kept.rest)
+        lines = [line for event in events for line in event.lines]
+        return kept.start, lines, next((event.summary for event in events if event.kind == "finish"), "")
+
+    def failed(self, channel: str) -> bool:
+        """Whether its last run ended, and badly."""
+        with self._lock:
+            kept = self._kept.get(channel)
+            return kept is not None and bool(kept.rest) and kept.rest[-1].kind == "finish" and kept.rest[-1].tone == "error"
+
     def observe(
         self, callback: Callable[[OutputEvent], None], past: Callable[[OutputEvent], None] | None = None
     ) -> Callable[[], None]:

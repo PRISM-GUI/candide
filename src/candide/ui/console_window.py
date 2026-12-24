@@ -43,8 +43,8 @@ class ConsoleSide:
         panels.add("console", "Console", self._build_console, area="bottom", icon=panel_icons.CONSOLE)
         builds = build_system(window.core) is not None
         # Without a build it holds what the tools print: a server's install, a new project's setup.
-        panels.add("build", "Build" if builds else "Output", self._output_panel(window.build_lines, window.build_output_menu), area="bottom", icon=panel_icons.BUILD)
-        panels.add("run", "Run", self._output_panel(window.run_lines, window.run_output_menu), area="bottom", icon=panel_icons.RUN)
+        panels.add("build", "Build" if builds else "Output", self._output_panel("build", window.build_lines, window.build_output_menu), area="bottom", icon=panel_icons.BUILD)
+        panels.add("run", "Run", self._output_panel("run", window.run_lines, window.run_output_menu), area="bottom", icon=panel_icons.RUN)
 
     @property
     def kernel_started(self) -> bool:
@@ -113,8 +113,10 @@ class ConsoleSide:
     def _kernel_bases(self) -> list[pathlib.Path]:
         return [pathlib.Path(os.getcwd()), self.w.core.workspace.root]
 
-    def _output_panel(self, document, menu):
-        return lambda vb: vb.vstack(lambda: (vb.log_view(document), vb.context_menu(menu)))
+    def _output_panel(self, name: str, document, menu):
+        return lambda vb: vb.vstack(
+            lambda: (self.w._failures.line(vb, name), vb.log_view(document), vb.context_menu(menu))
+        )
 
     def _build_console(self, vb):
         vb.vstack(

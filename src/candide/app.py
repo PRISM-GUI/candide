@@ -46,6 +46,7 @@ from candide.ui.debug_panel import (
 )
 from candide.ui.debug_window import DebugSide
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
+from candide.ui.failures import FailureSide
 from candide.ui.files import FileTree
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
@@ -368,6 +369,7 @@ class _Window(prism.Model):
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
         self._monitor = MonitorSide(self, core.monitor) if core.monitor is not None else None
+        self._failures = FailureSide(self, self._agents.start_for if core.agents is not None else None)
         self._offers = Offers(self)
         self._python = PythonSide(self, core.python_envs) if core.python_envs is not None else None
         self._github: GitHubSide | None = None
@@ -926,6 +928,7 @@ class _Window(prism.Model):
             self._news.close()
             if self._monitor is not None:
                 self._monitor.close()
+            self._failures.close()
             if self._python is not None:
                 self._python.close()
             self._new_project.stop()
@@ -2167,6 +2170,15 @@ def build_window(core: Core, initial=None) -> prism.Model:
         quick_results = prism.list_field([])
         status = prism.label("")
         server = prism.label("")
+        fl_build = prism.field(False)
+        fl_build_text = prism.label("")
+        fl_build_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
+        fl_run = prism.field(False)
+        fl_run_text = prism.label("")
+        fl_run_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
+        fl_tests = prism.field(False)
+        fl_tests_text = prism.label("")
+        fl_tests_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
         of_there = prism.field(False)
         of_text = prism.label("")
         of_yes = prism.button("", primary=False)
@@ -2314,7 +2326,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_discard_text = prism.label("", wrap=True)
         ag_discard_yes = prism.button("Discard")
         ag_discard_no = prism.button("Cancel", primary=False)
-        ag_popup = prism.popup(modal=True, width=480)
+        ag_popup = prism.popup(modal=True, width=600)
         rv_active = prism.field(False)
         rv_title = prism.label("")
         rv_keep_all = prism.button("Keep all", primary=False)
@@ -2331,6 +2343,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_projects_show = prism.field(False)
         ag_issue = prism.label("")
         ag_issue_show = prism.field(False)
+        ag_task = prism.text_area("", rows=6, max_rows=12, mono=False)
         ag_may_continue = prism.field(True)
         ag_new_auto = prism.checkbox(False, "Auto-approve")
         ag_start = prism.button("Start")

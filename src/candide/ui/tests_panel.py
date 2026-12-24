@@ -83,6 +83,7 @@ class TestsSide:
                     )
                 ),
                 vb.widget(w.tests_summary),
+                w._failures.line(vb, "tests"),
                 vb.tree(w.tests_rows, detail=False, filter=True),
                 vb.context_menu(w.tests_menu),
             )
