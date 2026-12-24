@@ -333,7 +333,9 @@ def test_write_text_file_stays_in_the_folder_and_out_of_git(make_rig, tmp_path):
 def test_write_text_file_stays_out_of_a_git_folder_that_is_a_link(make_rig, tmp_path):
     (tmp_path / "store/hooks").mkdir(parents=True)
     (tmp_path / ".git").symlink_to(tmp_path / "store")
-    assert "write error:" in _write(make_rig(), ".git/hooks/pre-commit hello")
+    rig = make_rig()
+    for count, path in enumerate((".git/hooks/pre-commit", "store/hooks/pre-commit"), 1):
+        assert _write(rig, f"{path} hello", count).count("write error:") == count
     assert list((tmp_path / "store/hooks").iterdir()) == []
 
 

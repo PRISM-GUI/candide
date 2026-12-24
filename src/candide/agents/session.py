@@ -790,8 +790,8 @@ class AgentSession:
         target = self._inside(path)
         if self._ended or self._stopping:
             raise _write_error("the session has ended")
-        inside = target.relative_to(self._cwd.resolve())  # a `.git` that is a link is only in `path`
-        if ".git" in (part.lower() for part in (*inside.parts, *Path(path).parts)):
+        named_git = ".git" in (part.lower() for part in target.relative_to(self._cwd.resolve()).parts)
+        if named_git or target.is_relative_to((self._cwd / ".git").resolve()):  # it may be a link
             raise _write_error(f"{path} is one of Git's own files")
         try:
             written = self._write_file(target, text, self._seen.get(target))
