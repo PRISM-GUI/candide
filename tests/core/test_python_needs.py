@@ -2,6 +2,7 @@ import os
 
 import pytest
 
+from candide.core import python_needs
 from candide.core.python_env import creation, is_making, read_project
 from candide.core.python_needs import Installed, is_outdated, needs_of, read_note, write_note
 
@@ -84,3 +85,20 @@ def test_what_a_requirements_file_includes_counts(tmp_path):
     assert len(set(said)) == 4
     (tmp_path.parent / "outside.txt").write_text("other")
     assert needs_of(tmp_path, read_project(tmp_path)) == said[-1]
+
+
+@pytest.mark.parametrize("first, included", [(1, 4), (1, 50), (5, 50), (9, 50)])
+def test_only_so_many_requirements_files_are_read(tmp_path, monkeypatch, first, included):
+    monkeypatch.setattr(python_needs, "_MOST_FILES", 5)
+    names = [f"requirements-{n}.txt" for n in range(first)]
+    for name in names:
+        (tmp_path / name).write_text("".join(f"-r {name}-{n}.txt\n" for n in range(included)))
+    files = python_needs._with_included(tmp_path, [tmp_path / name for name in names])
+    assert len(files) == len(set(files)) == 5
+
+
+def test_a_requirements_file_is_no_place_for_megabytes(tmp_path):
+    (tmp_path / "requirements.txt").write_text("-r more.txt\n" + "#" * 2_000_000)
+    assert [path.name for path in python_needs._with_included(tmp_path, [tmp_path / "requirements.txt"])] == ["requirements.txt"]
+    (tmp_path / "uv.lock").write_text("#" * 2_000_000)
+    assert len(python_needs._read(tmp_path / "uv.lock")) == 2_000_000

@@ -14,7 +14,8 @@ from candide.core.files import read_regular
 from candide.core.python_env import PythonProject, installed_at, pyproject_of
 
 _NOTE = "candide-needs.json"
-_MOST_BYTES = 20_000_000  # a uv.lock is long
+_MOST_BYTES = 1_000_000
+_MOST_LOCKED = 20_000_000  # a uv.lock is long
 _MOST_FILES = 100  # requirements files a project's own include
 _INCLUDES = re.compile(r"(?:-r|-c|--requirement|--constraint)(?:\s+|\s*=\s*|(?<=-[rc]))(?P<file>[^\s#]+)")
 _SAID = ("requires-python", "dependencies", "optional-dependencies", "dynamic")
@@ -76,10 +77,15 @@ def _files(root: pathlib.Path, project: PythonProject) -> list[pathlib.Path]:
 
 def _with_included(root: pathlib.Path, files: list[pathlib.Path]) -> list[pathlib.Path]:
     """These requirements files, and those of the project's folder they include."""
-    found = list(files)
+    found = files[:_MOST_FILES]
+    known = set(found)
     for file in found:  # it grows
-        there = {pathlib.Path(os.path.normpath(file.parent / name)) for name in _included(file)}
-        found += sorted(each for each in there if each not in found and each.is_relative_to(root))[: _MOST_FILES - len(found)]
+        if len(found) >= _MOST_FILES:
+            break
+        there = {pathlib.Path(os.path.normpath(file.parent / name)) for name in _included(file)} - known
+        new = sorted(each for each in there if each.is_relative_to(root))[: _MOST_FILES - len(found)]
+        found += new
+        known.update(new)
     return found
 
 
@@ -97,6 +103,6 @@ def _written_at(path: pathlib.Path) -> float:
 
 def _read(path: pathlib.Path) -> bytes:
     try:
-        return read_regular(path, _MOST_BYTES, allow_symlink=False)
+        return read_regular(path, _MOST_LOCKED if path.name == "uv.lock" else _MOST_BYTES, allow_symlink=False)
     except (OSError, ValueError):
         return b""
