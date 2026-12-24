@@ -129,7 +129,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## PRISM
 
 - Text: pictures show their alt text; `<details>` is always open.
-- Case is ignored for ASCII letters only (find, completion, menu keys).
+- Menu keys (Alt and a letter) are ASCII letters only: the keyboard's own character is not known to PRISM.
 - Tables fed by Python: the first key typed in the filter box reads every cell (about half a second for 100,000 rows of 5 columns).
 - Node boards: no height inside a scroll area; Escape during a wire drag loses a wire picked up; two port types with one
   name crash; the port under the pointer ignores which card is in front; every publish lays the whole board out again.
