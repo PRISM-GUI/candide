@@ -1,7 +1,11 @@
 import base64
+import email.message
+import io
 import pathlib
 import struct
 import time
+import urllib.request
+import urllib.response
 
 import prism
 import pytest
@@ -36,7 +40,7 @@ def test_only_a_secure_address_is_asked(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="secure"):
         load("http://example.org/a.png", tmp_path / "p.md", tmp_path)
     with pytest.raises(ValueError, match="secure"):
-        page_pictures._OnlyHttps().redirect_request(None, None, 302, "", {}, "http://127.0.0.1/a.png")
+        page_pictures._OnlyAllowed(lambda _address: True).redirect_request(None, None, 302, "", {}, "http://127.0.0.1/a.png")
 
 
 def test_the_size_comes_from_the_header_and_a_huge_picture_is_refused(tmp_path):
@@ -149,3 +153,52 @@ def test_whether_github_hosts_a_picture(address, there):
 def test_the_places_of_an_address():
     text = "# T\n\U0001f600 ![x](a.png) ![x](data.png)\n<img src='a.png'>![](b/a.png)\n"
     assert page_pictures.places_of("a.png", text) == [(1, 8, 13), (2, 10, 15)]
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """Addresses and where each redirects to, a picture at the others; and what was asked."""
+    redirects, asked, build = {}, [], urllib.request.build_opener
+
+    class Fake(urllib.request.HTTPSHandler):
+        def https_open(self, request):
+            asked.append(request.full_url)
+            headers = email.message.Message()
+            if to := redirects.get(request.full_url):
+                headers["Location"] = to
+            answer = urllib.response.addinfourl(io.BytesIO(PNG), headers, request.full_url, 302 if to else 200)
+            answer.msg = "Found"
+            return answer
+
+    monkeypatch.setattr(page_pictures.urllib.request, "build_opener", lambda *handlers: build(*handlers, Fake))
+    return redirects, asked
+
+
+ATTACHED = "https://github.com/user-attachments/assets/1"
+
+
+def test_a_picture_github_hosts_comes_from_its_storage(tmp_path, web):
+    redirects, asked = web
+    stored = "https://github-production-user-asset-6210df.s3.amazonaws.com/1.png?X-Amz-Signature=a"
+    redirects[ATTACHED] = stored
+    assert load(ATTACHED, tmp_path / "p.md", tmp_path, page_pictures.is_on_github) == (PNG, 1.0)
+    assert asked == [ATTACHED, stored]
+
+
+@pytest.mark.parametrize("elsewhere", [
+    "https://example.org/a.png", "https://other.s3.amazonaws.com/a.png", "https://github.com.example.org/a.png",
+    "https://x.github-production-user-asset-6210df.s3.amazonaws.com/a.png", "http://github.com/a.png",
+])
+def test_a_redirect_that_leaves_github_is_not_followed(tmp_path, web, elsewhere):
+    redirects, asked = web
+    between = "https://raw.githubusercontent.com/a.png"
+    redirects.update({ATTACHED: between, between: elsewhere})
+    with pytest.raises(ValueError):
+        load(ATTACHED, tmp_path / "p.md", tmp_path, page_pictures.is_on_github)
+    assert asked == [ATTACHED, between]
+
+
+def test_an_address_not_allowed_is_not_asked(tmp_path, web):
+    with pytest.raises(ValueError):
+        load("https://example.org/a.png", tmp_path / "p.md", tmp_path, page_pictures.is_on_github)
+    assert web[1] == []

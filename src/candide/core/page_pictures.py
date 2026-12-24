@@ -10,6 +10,7 @@ import re
 import struct
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from typing import NamedTuple
 
 from candide.core.files import read_regular
@@ -18,6 +19,13 @@ from candide.core.svg_draw import draw_svg, draw_webp
 _MOST_BYTES = 20 * 1024 * 1024
 _MOST_PIXELS = 50_000_000
 _SECONDS = 15
+_GITHUB_HOSTS = {
+    "github.com",
+    *(f"{name}.githubusercontent.com" for name in (
+        "avatars", "camo", "media", "objects", "private-user-images", "raw", "release-assets", "user-images",
+    )),
+    "github-production-user-asset-6210df.s3.amazonaws.com",  # where github.com/user-attachments leads
+}
 _GITHUB_PAGE = re.compile(r"(https://github\.com/[^/]+/[^/]+)/blob/")
 
 
@@ -33,10 +41,10 @@ def is_web(address: str) -> bool:
 def is_on_github(address: str) -> bool:
     """Whether GitHub itself hosts it, as it does what people paste in an issue."""
     try:
-        host = (urllib.parse.urlsplit(address).hostname or "") if is_web(address) else ""
+        parts = urllib.parse.urlsplit(address, scheme="https")
+        return parts.scheme == "https" and parts.hostname in _GITHUB_HOSTS
     except ValueError:
         return False
-    return host == "github.com" or host.endswith(".githubusercontent.com")
 
 
 def places_of(address: str, text: str) -> list[tuple[int, int, int]]:
@@ -49,9 +57,12 @@ def places_of(address: str, text: str) -> list[tuple[int, int, int]]:
     ]
 
 
-def load(address: str, page: pathlib.Path, root: pathlib.Path) -> PageImage:
-    """`address` as written in the file `page` of the project `root`; OSError or ValueError when there is none to show."""
-    data = _from_web(address) if is_web(address) else _from_project(address, page, root)
+def load(
+    address: str, page: pathlib.Path, root: pathlib.Path, allowed: Callable[[str], bool] = lambda address: True
+) -> PageImage:
+    """`address` as written in the file `page` of the project `root`; OSError or ValueError when there is none to show.
+    `allowed`: the web addresses that may be asked, one it is sent on to as well."""
+    data = _from_web(address, allowed) if is_web(address) else _from_project(address, page, root)
     head = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
     if head.startswith((b"<svg", b"<?xml", b"<!--", b"<!DOCTYPE svg")):
         return PageImage(*draw_svg(data))
@@ -78,20 +89,28 @@ def _from_project(address: str, page: pathlib.Path, root: pathlib.Path) -> bytes
     return read_regular(file_of(address, page, root), _MOST_BYTES, allow_symlink=False)
 
 
-class _OnlyHttps(urllib.request.HTTPRedirectHandler):
+class _OnlyAllowed(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allowed: Callable[[str], bool]):
+        self._allowed = allowed
+
     def redirect_request(self, request, file, code, message, headers, address):
-        if not address.lower().startswith("https://"):
-            raise ValueError("it is not on a secure address")
+        _check(address, self._allowed)
         return super().redirect_request(request, file, code, message, headers, address)
 
 
-def _from_web(address: str) -> bytes:
-    address = f"https:{address}" if address.startswith("//") else address
+def _check(address: str, allowed: Callable[[str], bool]) -> None:
     if not address.lower().startswith("https://"):
         raise ValueError("it is not on a secure address")
+    if not allowed(address):
+        raise ValueError("it is on a host that is not asked from here")
+
+
+def _from_web(address: str, allowed: Callable[[str], bool]) -> bytes:
+    address = f"https:{address}" if address.startswith("//") else address
+    _check(address, allowed)
     address = _GITHUB_PAGE.sub(r"\1/raw/", address)  # the file, not the page that shows it
     request = urllib.request.Request(urllib.parse.quote(address, safe="%/:=&?~#+!$,;'@()*[]"), headers={"User-Agent": "Candide"})
-    with urllib.request.build_opener(_OnlyHttps).open(request, timeout=_SECONDS) as answer:
+    with urllib.request.build_opener(_OnlyAllowed(allowed)).open(request, timeout=_SECONDS) as answer:
         data = answer.read(_MOST_BYTES + 1)
     if len(data) > _MOST_BYTES:
         raise ValueError("it is too large")

@@ -86,6 +86,7 @@ class PullReviewSide:
         self._stopped = False
         self._review: ChangeReview = window.core.change_review
         self._review.on_change = lambda: window._post(self._talks_changed)
+        self._people = window.new_document("")  # shown nowhere
         self._agent = ReviewAgent(window, self._review, self._show_agent)
         self._read_one: _Read | None = None
         self._path = ""  # the file shown
@@ -569,11 +570,15 @@ class PullReviewSide:
         if text != self._talk:
             self._talk = text
             w.pv_talk.set_text(text, markdown=True)
-            people = "\n".join(one.body for one in here if isinstance(one, LineComment))
-            w._page_pictures.show_said("review", w.pv_talk, people)
+            w._page_pictures.show_said("review", w.pv_talk, self._pictures_of([one for one in here if isinstance(one, LineComment)]))
         if place != self._place:
             self._place = place
             w.pv_text.value = self._unsaved.pop(_key_of(place), place.body) if place else ""
+
+    def _pictures_of(self, comments: list[LineComment]) -> list[str]:
+        """What a page of these comments alone names: read as Markdown, as the page that shows them is."""
+        self._people.set_text(talk_text(comments), markdown=True)
+        return self._people.images()
 
     def _chosen(self, here: list[Said], at: tuple[str, int, int]) -> Talk | None:
         """The conversation an answer goes to: the one it went to, while the user stays or writes;

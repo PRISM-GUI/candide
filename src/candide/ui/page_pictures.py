@@ -8,7 +8,7 @@ import logging
 import pathlib
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from candide.core import page_pictures
 from candide.core.facts import Fact
@@ -54,26 +54,29 @@ class PagePictures:
         """The page of the file `path` was written again: loads what it names that was not asked for yet."""
         self._show(path, page, lambda address: not page_pictures.is_web(address) or self._may_ask())
 
-    def show_said(self, key: str, page, said: str) -> None:
-        """`page` shows what people wrote on GitHub, `said`: loads the pictures GitHub hosts of it. Another's host would
-        learn who reads, and an agent's words in the page ask for nothing: an address can carry out what it read."""
-        self._show(key, page, lambda address: page_pictures.is_on_github(address) and address in said and self._may_ask())
+    def show_said(self, key: str, page, theirs: Collection[str]) -> None:
+        """`page` shows what people wrote on GitHub: loads those of `theirs`, the pictures of what they wrote, that GitHub
+        hosts. Another host would learn who reads, and a picture an agent names is none of `theirs`: an address can carry
+        out what it read."""
+        on_github = page_pictures.is_on_github
+        self._show(key, page, lambda address: address in theirs and on_github(address) and self._may_ask(), on_github)
 
     def _may_ask(self) -> bool:
         return self.w.core.settings.current.web_pictures and Trust().trusts(self.w.core.workspace.root)
 
-    def _show(self, path: str, page, wanted: Callable[[str], bool]) -> None:
+    def _show(self, path: str, page, wanted: Callable[[str], bool], allowed: Callable[[str], bool] = lambda _: True) -> None:
+        """`wanted`: the addresses of the page to load; `allowed`: the web addresses that may be asked, on the way too."""
         if path not in self._asked:
             self._asked[path] = set()
-            self._load(path, page, wanted)
+            self._load(path, page, wanted, allowed)
             return
         if path in self._timers:
             self._timers[path].cancel()
-        self._timers[path] = threading.Timer(_PAUSE, lambda: self.w._post(lambda: self._load(path, page, wanted)))
+        self._timers[path] = threading.Timer(_PAUSE, lambda: self.w._post(lambda: self._load(path, page, wanted, allowed)))
         self._timers[path].daemon = True
         self._timers[path].start()
 
-    def _load(self, path: str, page, wanted: Callable[[str], bool]) -> None:
+    def _load(self, path: str, page, wanted: Callable[[str], bool], allowed: Callable[[str], bool]) -> None:
         asked = self._asked.get(path)
         if asked is None or self._stopped:
             return
@@ -85,7 +88,7 @@ class PagePictures:
         for address in named[:_MOST]:
             if address not in asked and wanted(address):
                 asked.add(address)
-                self._loaders.submit(self._give, path, page, address)
+                self._loaders.submit(self._give, path, page, address, allowed)
         if path in self._missing:
             self._missing[path] = {address: why for address, why in self._missing[path].items() if address in named}
             self._publish(path)
@@ -98,11 +101,11 @@ class PagePictures:
                 if not page_pictures.is_web(address) and _named(address, path, root) in paths:
                     self._loaders.submit(self._give, path, self.w.rendered(path), address)
 
-    def _give(self, path: str, page, address: str) -> None:
+    def _give(self, path: str, page, address: str, allowed: Callable[[str], bool] = lambda _: True) -> None:
         root = self.w.core.workspace.root
         why = ""
         try:
-            image = page_pictures.load(address, root / path, root)
+            image = page_pictures.load(address, root / path, root, allowed)
             if not self._stopped:
                 page.set_image(address, image.data, image.scale)
         except (OSError, ValueError) as error:  # its words show

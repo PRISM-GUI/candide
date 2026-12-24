@@ -16,7 +16,7 @@ WEB = "https://example.org/b.png"
 def asked(monkeypatch):
     addresses = []
 
-    def load(address, page, root):
+    def load(address, page, root, _allowed):
         addresses.append((address, page.relative_to(root).as_posix()))
         raise ValueError("none")
 
@@ -74,7 +74,7 @@ def test_a_picture_that_cannot_be_read_leaves_its_words(tmp_path, monkeypatch):
 def test_a_picture_written_on_the_disk_shows_and_one_deleted_shows_its_words(tmp_path, monkeypatch):
     loaded = []
 
-    def load(address, page, root):
+    def load(address, page, root, _allowed):
         file = page_pictures.file_of(address, page, root)
         loaded.append(file.read_text() if file.exists() else None)
         raise FileNotFoundError(2, "No such file or directory")
@@ -102,9 +102,9 @@ def test_a_web_picture_that_failed_is_asked_again_later_not_at_once(tmp_path, as
     try:
         with prism.headless(window, timeout=20) as app:
             app.wait_until(lambda: WEB in window._page_pictures._failed.get(page, {}), 10)
-            window._post(lambda: window._page_pictures._load(page, window.rendered(page), lambda _address: True))
+            window._post(lambda: window._page_pictures._load(page, window.rendered(page), lambda _address: True, lambda _address: True))
             window._post(lambda: window._page_pictures._failed[page].update({WEB: 0.0}))
-            window._post(lambda: window._page_pictures._load(page, window.rendered(page), lambda _address: True))
+            window._post(lambda: window._page_pictures._load(page, window.rendered(page), lambda _address: True, lambda _address: True))
             app.wait_until(lambda: asked.count((WEB, page)) == 2, 10)
             assert asked.count(("a.png", page)) == 1
     finally:
@@ -119,7 +119,7 @@ def _problems(window):
 
 
 def test_every_picture_that_does_not_show_is_a_problem_until_it_does(tmp_path, monkeypatch):
-    def load(address, page, root):
+    def load(address, page, root, _allowed):
         if page_pictures.is_web(address) or not page_pictures.file_of(address, page, root).exists():
             raise ValueError("none")
         raise ValueError("found") if address == "bad.png" else FileNotFoundError(2, "gone")

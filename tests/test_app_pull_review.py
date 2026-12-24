@@ -1,6 +1,7 @@
 """Reviewing a pull request in a headless window, with a fake GitHub."""
 
 import json
+import time
 
 import prism
 import pytest
@@ -272,14 +273,21 @@ def test_the_keys_and_the_menu_know_a_review(window, remote):  # noqa: F811
 
 @pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
 def test_a_comments_pictures_show_and_an_agents_ask_for_nothing(window, remote, monkeypatch):  # noqa: F811
-    hosted, said = "https://github.com/user-attachments/assets/1", "https://github.com/x/y/raw/main/what-it-read.png"
+    hosted = "https://github.com/user-attachments/assets/1234?of=them"
+    agents = [
+        "https://github.com/x/y/raw/main/what-it-read.png",
+        "https://github.com/user-attachments/assets/12",  # a part of theirs
+        "https://github.com/in/their/words.png",  # which is no picture there
+        "https://github.com/their/reference.png",
+    ]
     asked, load = [], lambda address, *_: asked.append(address) or (_ for _ in ()).throw(ValueError("none"))
     monkeypatch.setattr("candide.core.page_pictures.load", load)
-    remote.comments = [LineComment("bob", "2026-12-01", f"see ![it]({hosted})", "a.txt", "RIGHT", 2)]
+    remote.comments = [LineComment("bob", "2026-12-01", f"see ![it]({hosted}), {agents[2]} and ![b][ref]", "a.txt", "RIGHT", 2)]
+    said = " ".join(f"![x]({address})" for address in agents[:3]) + f"\n\n[ref]: {agents[3]}"
     with prism.headless(window, timeout=30) as app:
         side = _review(window, app)
-        _on_logic_thread(window, app, lambda: (side._review.begin("a.txt", 2, None, f"![x]({said})", who="agent"), side._show_said()))
-        app.wait_until(lambda: said in window.pv_talk.images() and hosted in window.pv_talk.images(), 10)
-        app.wait_until(lambda: asked, 10)
+        _on_logic_thread(window, app, lambda: (side._review.begin("a.txt", 2, None, said, who="agent"), side._show_said()))
+        app.wait_until(lambda: {hosted, *agents[:3]} <= set(window.pv_talk.images()), 10)
+        time.sleep(1)  # past the pause after which a page written again is looked at
         _on_logic_thread(window, app, lambda: None)
         assert asked == [hosted]

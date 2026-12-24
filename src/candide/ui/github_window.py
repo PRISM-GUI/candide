@@ -415,7 +415,7 @@ class GitHubSide:
             return
         text = thread_markdown(tab.thread)
         tab.document.set_text(text, markdown=prism.has_markdown)
-        self.w._page_pictures.show_said(key, tab.document, text)
+        self.w._page_pictures.show_said(key, tab.document, tab.document.images())
 
     def _act(self, tab: _Tab) -> None:
         if tab.thread is None:

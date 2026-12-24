@@ -110,4 +110,4 @@ class ReleaseSide:
         tab.url = release.url
         text = release_markdown(release, self._runs_of(release.tag))
         tab.document.set_text(text, markdown=prism.has_markdown)
-        self.w._page_pictures.show_said(key, tab.document, text)
+        self.w._page_pictures.show_said(key, tab.document, tab.document.images())
