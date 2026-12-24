@@ -41,4 +41,24 @@ SCHEMA = (
            json_extract_string(data, '$.severity') as severity
     from fact_history join runs using (run) where kind = 'diagnostic'
     """,
+    """
+    create or replace view file_churn as
+    select path, cast(value as integer) as commits, cast(json_extract(data, '$.added') as integer) as added,
+           cast(json_extract(data, '$.removed') as integer) as removed,
+           cast(json_array_length(data, '$.authors') as integer) as authors,
+           json_extract_string(data, '$.authors[0]') as mostly, json_extract_string(data, '$.last') as last
+    from facts where kind = 'churn' order by commits desc, path
+    """,
+    """
+    create or replace view notes as
+    select path, start_line + 1 as line, json_extract_string(data, '$.word') as word, message as text
+    from facts where kind = 'note' order by path, line
+    """,
+    """
+    create or replace view hot_spots as
+    with problems as (select path, count(*) as problems from facts where kind = 'diagnostic' group by path),
+         noted as (select path, count(*) as notes from notes group by path)
+    select path, commits * problems as score, commits, problems, coalesce(notes, 0) as notes, authors
+    from file_churn join problems using (path) left join noted using (path) order by score desc, path
+    """,
 )

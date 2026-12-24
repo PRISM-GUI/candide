@@ -39,6 +39,8 @@ def test_every_built_in_chart_runs_on_an_empty_history_and_names_real_columns(na
     columns = {row["column_name"] for row in _described(facts, chart, parameters)}
     assert set(chart.y) <= columns
     assert not chart.open or chart.open in columns
+    assert not chart.line or chart.line in columns
+    assert chart.reads in {"", "churn", "notes", "sizes"}
     assert not chart.detail or CHARTS[chart.detail].hidden
 
 

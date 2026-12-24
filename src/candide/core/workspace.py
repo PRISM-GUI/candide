@@ -31,6 +31,17 @@ def is_library(root: pathlib.Path, path: str) -> bool:
     return any((folder / "pyvenv.cfg").is_file() for folder in folders)
 
 
+_VENDORED = {
+    "subprojects", "third_party", "third-party", "thirdparty", "3rdparty", "vendor", "vendored", "extern", "externals",
+    "node_modules", *_PACKAGE_FOLDERS,
+}
+
+
+def is_vendored(path: str) -> bool:
+    """Whether `path`, relative to the project, is somebody else's code kept in it, by the usual names of such folders."""
+    return not _VENDORED.isdisjoint(path.lower().split("/")[:-1])
+
+
 def worktree_owner(root: pathlib.Path) -> pathlib.Path | None:
     """The project an agent's worktree was made from; None when `root` is not in one."""
     for folder in root.parents:

@@ -76,6 +76,8 @@ class Core:
         self.agents = None
         # A plugin's own needs for Set Up Tools: each gives its `setup.Check`s, called on a worker.
         self.tool_checks: list[Callable[[], list]] = []
+        # What reads more facts when a chart needs them (its `reads`), called on a worker; True: there is more to read.
+        self.fact_readers: dict[str, Callable[[], bool]] = {}
         self.change_review = None  # what an agent and the user review together, in a trusted repository
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False
@@ -173,7 +175,8 @@ class Core:
 
     def _facts_query(self, sql: str) -> list[dict]:
         """Query the facts with read-only SQL. Tables: facts (the latest), runs and fact_history
-        (kept over time); views: test_results, compile_times, diagnostic_history."""
+        (kept over time); views: test_results, compile_times, diagnostic_history, file_churn, hot_spots, notes,
+        function_sizes, usage_history."""
         return self.facts.query(sql)
 
     def _facts_snapshot(self) -> int:

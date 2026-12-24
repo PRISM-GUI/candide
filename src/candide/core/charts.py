@@ -26,6 +26,8 @@ class Chart(pydantic.BaseModel):
     y: tuple[str, ...] = ()
     detail: str = ""
     open: str = ""
+    line: str = ""
+    reads: str = ""
     hidden: bool = False
     total: bool = False
     empty: str = "Nothing yet."

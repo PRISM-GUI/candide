@@ -131,3 +131,35 @@ def test_trends_is_a_tab_that_opens_once_and_closes(make):
         app.wait_until(lambda: window.current_path == "a.c", 5)
     window.close()
     make()  # the saved layout names a tab that is not a file
+
+
+def test_a_chart_has_its_facts_read_and_a_row_opens_its_line(make, tmp_path):
+    window = make()
+    (tmp_path / "a.c").write_text("int a;\n// one\n// TODO two\n")
+    rounds = []
+
+    def read():
+        rounds.append(1)
+        note = Fact("note", Location("a.c", Range(Position(2, 0), Position(2, 0))), "git.notes", None, "// TODO two", data={"word": "TODO"})
+        window.core.facts.replace_source("git.notes", {"a.c": [note] * len(rounds)})
+        return len(rounds) < 2  # the first round leaves some
+
+    window.core.fact_readers["notes"] = read
+    with prism.headless(window, timeout=20) as app:
+        window.core.commands.run("trends.show", name="TODO, FIXME and HACK notes")
+        app.wait_until(lambda: len(_labels(window)) == 2 and "Reading" not in window.tr_note.value, 5)
+        assert len(rounds) == 2 and _labels(window)[0] == {"Path": "a.c", "Line": "3", "Word": "TODO", "Text": "// TODO two"}
+        window._post(lambda: window.tr_rows_source.activate(0))
+        app.wait_until(lambda: window.current_path == "a.c" and window._documents["a.c"].caret[0] == 2, 5)
+
+
+def test_a_reader_that_fails_is_said(make):
+    window = make()
+
+    def read():
+        raise RuntimeError("git: it timed out")
+
+    window.core.fact_readers["notes"] = read
+    with prism.headless(window, timeout=20) as app:
+        window.core.commands.run("trends.show", name="Notes over time")
+        app.wait_until(lambda: window.tr_note.value == "git: it timed out", 5)

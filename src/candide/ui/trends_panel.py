@@ -4,6 +4,7 @@ its plot, and its rows. Queries run on the window's command worker; results are 
 from __future__ import annotations
 
 import functools
+import threading
 from collections.abc import Callable
 
 from candide.core.core import NoWindow
@@ -15,6 +16,7 @@ from candide.core.trust import user_settings
 
 TRENDS_KEY = "trends:"  # its tab among the files; no file in the workspace is named so
 _X_LABELS = {"line": "oldest to newest", "bars": "in the list's order", "rows": ""}
+_READING = "Reading the project\u2026"
 _ONE_POINT = "One run so far: the line starts with the second."
 
 
@@ -62,6 +64,9 @@ class TrendsSide:
         self._listed: tuple[Chart, str | None] | None = None  # the one whose rows are in the table
         self._point_actions: list[Callable[[], None]] = []  # what a click on each point opens
         self._asked = 0  # the newest query: an older one's rows are dropped
+        self._picks = 0  # of a chart by the user: what is still read for an older one is let go
+        self._reading = False
+        self._unread = ""  # why the shown chart's facts could not be read
         window.tr_chart.options = [chart.name for chart in self._charts.values() if not chart.hidden]
         window.tr_chart.observe(self._picked)
         window.tr_back.observe(lambda _clicks: self._picked(window.tr_chart.value))
@@ -124,7 +129,30 @@ class TrendsSide:
 
     def _picked(self, name: str | None) -> None:
         if name in self._charts:
+            self._read_for(self._charts[name])
             self._show(self._charts[name], None)
+
+    def _read_for(self, chart: Chart) -> None:
+        """Has what the chart draws read again: the facts kept show meanwhile."""
+        self._picks += 1
+        reader = self.w.core.fact_readers.get(chart.reads)
+        self._reading, self._unread = reader is not None, ""
+        if reader is not None:
+            threading.Thread(target=self._read, args=(self._picks, reader), name="candide-facts", daemon=True).start()
+
+    def _read(self, pick: int, reader: Callable[[], bool]) -> None:  # its own thread
+        more, wrong = True, ""
+        while more and pick == self._picks and not self.w._closed:
+            try:
+                more = reader()
+            except Exception as error:  # whatever a reader runs into: the chart says it
+                more, wrong = False, str(error) or type(error).__name__
+            self.w._post(functools.partial(self._was_read, pick, more, wrong))
+
+    def _was_read(self, pick: int, more: bool, wrong: str) -> None:
+        if pick == self._picks:
+            self._reading, self._unread = more, wrong
+            self.refresh()
 
     def _show(self, chart: Chart, key: str | None) -> None:
         if self.w._closed:
@@ -153,13 +181,19 @@ class TrendsSide:
         w.tr_title.value = key or chart.name
         # A detail, or a query no list entry stands for: Back returns to the picked chart.
         w.tr_in_detail.value = w.tr_chart.value in self._charts and chart.name != w.tr_chart.value
-        w.tr_note.value = wrong or (chart.empty if not rows else _ONE_POINT if _is_one_point(chart, rows) else summary(chart, rows))
+        w.tr_note.value = wrong or self._unread or self._said(chart, rows)
         w.tr_has_plot.value = bool(drawn)
         actions = [self._action(chart, row) for row in rows]
         if key is not None:  # one file's history: the title names the file, its rows need not
             rows = [{name: value for name, value in row.items() if name != chart.open} for row in rows]
         self._draw_plot(chart, rows, drawn, actions)
         self._list(chart, key, rows, actions)
+
+    def _said(self, chart: Chart, rows: list[dict]) -> str:
+        said = summary(chart, rows) if rows else "" if self._reading else chart.empty
+        if _is_one_point(chart, rows):
+            said = _ONE_POINT
+        return "  ".join(filter(None, (said, _READING if self._reading else "")))
 
     def _draw_plot(self, chart: Chart, rows: list[dict], drawn, actions: list[Callable[[], None]]) -> None:
         plot = self.w.tr_plot
@@ -188,12 +222,12 @@ class TrendsSide:
         if chart.detail in self._charts:
             return functools.partial(self._show, self._charts[chart.detail], str(next(iter(row.values()))))
         if row.get(chart.open):
-            return functools.partial(self._open, row[chart.open])
+            return functools.partial(self._open, row[chart.open], row.get(chart.line))
         return _nothing
 
-    def _open(self, path: str) -> None:
+    def _open(self, path: str, line: int | None = None) -> None:
         if (self.w.core.workspace.root / path).is_file():
-            self.w._open(path)
+            self.w._open(path) if line is None else self.w._go_to_line(path, line - 1)
         else:
             self.w.status.value = f"{path} is not there any more"
 

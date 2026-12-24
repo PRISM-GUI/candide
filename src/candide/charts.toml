@@ -4,6 +4,9 @@
 #   y       the plotted columns
 #   detail  the chart a double-clicked row opens, given that row's first column as $key
 #   open    the column holding the file a double-clicked row opens
+#   line    the column holding the line (from 1) of that file
+#   reads   what is read again when the chart is picked: "churn" (the commits), "notes" (TODO and the
+#           like) or "sizes" (functions, from the language servers)
 #   total   true when the first plotted column adds up: the sum is written above the plot
 #   hidden  true for a chart only reached through another's detail
 # Your own go in charts.toml in the settings folder, in the same form.
@@ -186,4 +189,46 @@ sql = """
 select runs.taken, runs.commit_id as commit, count(fact_history.kind) as problems
 from runs left join fact_history on fact_history.run = runs.run and fact_history.kind = 'diagnostic'
 where runs.source = 'snapshot' group by runs.run, runs.taken, runs.commit_id order by runs.run
+"""
+
+[[chart]]
+name = "Hot spots: often changed, with problems"
+kind = "bars"
+y = ["score"]
+open = "path"
+reads = "churn"
+empty = "No file both changed in the last year and has a problem now (a trusted git repository is needed)."
+sql = "select path, score, commits, problems, notes, authors from hot_spots"
+
+[[chart]]
+name = "Commits per file, last year"
+kind = "bars"
+y = ["commits"]
+open = "path"
+reads = "churn"
+empty = "No commit in the last year (a trusted git repository is needed)."
+sql = "select path, commits, added, removed, authors, mostly, last from file_churn"
+
+[[chart]]
+name = "TODO, FIXME and HACK notes"
+kind = "rows"
+open = "path"
+line = "line"
+reads = "notes"
+empty = "No note in the project's own files (a trusted git repository is needed)."
+sql = "select path, line, word, text from notes"
+
+[[chart]]
+name = "Notes over time"
+kind = "line"
+y = ["notes"]
+reads = "notes"
+empty = "No note counted yet (a trusted git repository is needed)."
+sql = """
+select taken, commit_id as commit, sum(value) as notes,
+       cast(sum(value) filter (where message = 'TODO') as integer) as todo,
+       cast(sum(value) filter (where message = 'FIXME') as integer) as fixme,
+       cast(sum(value) filter (where message = 'HACK') as integer) as hack
+from fact_history join runs using (run) where kind = 'note_count'
+group by run, taken, commit_id order by run
 """

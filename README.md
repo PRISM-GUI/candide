@@ -74,7 +74,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   diagram, or of the symbol graph and the module map, as SVG or PNG.
 - **Terminals.** Real ones (Ghostty's engine), from View > Terminal, in the project's folder. Not on Windows yet.
 - **Trends.** Every build and test run is kept with its date and commit. "Build > Trends" plots
-  them: warnings, compile time per file, time per test, tests that got slower or fail now and then.
+  them: warnings, compile time per file, time per test, tests that got slower or fail now and then. It also has the files
+  that change most and have problems, and the project's TODO, FIXME and HACK notes.
 - **A Python console** (IPython) in the bottom panel.
 - **Agents.** Claude Code, opencode and Mistral Vibe side by side in the Agents panel. Each session gets Candide's
   tools over MCP and a preamble saying what to use them for, and works in this folder or in its
@@ -267,6 +268,11 @@ to follow one test or one file over time.
 
 Warnings are counted on full builds only: a build of the changed files does not repeat the others'.
 
+In a git repository you trust, "Hot spots" lists the files that changed often in the last year and have problems now: where a
+clean-up pays most. "TODO, FIXME and HACK notes" lists the notes, a double-click opens the line, and "Notes over time"
+counts them. Folders of somebody else's code (`subprojects`, `third_party`, `vendor`, `node_modules`…) and files
+git ignores are left out. Agents have the same as `facts.hot_spots` and `facts.notes`.
+
 Your own charts go in `charts.toml`, next to `settings.toml`:
 
 ```toml
@@ -278,7 +284,7 @@ sql = "select path, max(seconds) as seconds from compile_times group by path ord
 ```
 
 The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, `compile_times` and
-`diagnostic_history` are easier views on them. From the Python console or an agent:
+`diagnostic_history`, `file_churn`, `hot_spots` and `notes` are easier views on them. From the Python console or an agent:
 `run("trends.plot", sql="...")`.
 
 ## New Project

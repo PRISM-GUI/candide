@@ -332,11 +332,13 @@ def activate(core):
     if not git.available():
         return None
     from candide.plugins.change_review import ChangeReview, add_commands  # they run git through this module
+    from candide.plugins.git_facts import GitFacts
     from candide.plugins.git_log import GitLog, GitLogCommands
     from candide.plugins.github_tools import add_tools
 
     add_tools(core)
     GitLogCommands(core, GitLog(git))
+    GitFacts(core, git)
     core.change_review = ChangeReview(user_settings() / "review_talks", functools.partial(_review_of, core))
     add_commands(core.commands, core.change_review)
     return GitPlugin(core, git).stop
