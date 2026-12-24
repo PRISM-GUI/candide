@@ -133,8 +133,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Tables fed by Python: the first key typed in the filter box reads every cell (about half a second for 100,000 rows of 5 columns).
 - Node boards: no height inside a scroll area; every publish lays the whole board out again.
 - Plots: one hot pixel spoils a spectrogram's colours; a grid zoomed far out reads every cell.
-- An explicit `vb.gap()` turns the theme's spacing off for its whole stack.
-- File watcher: a folder moved onto an empty watched one is missed; it wakes 20 times a second when idle.
 - Accessibility: containers have no bounds, images and links no role.
 - WebGPU: gradients never checked in a browser.
 - Syntax: a folder of definitions cannot be unloaded.
