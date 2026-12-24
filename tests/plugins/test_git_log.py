@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 from candide.plugins.git import Git
-from candide.plugins.git_log import ChangedPath, GitLog, Ref, parse_name_status, parse_refs
+from candide.plugins.git_log import ChangedPath, GitLog, Ref, Scope, parse_name_status, parse_refs
 from candide.ui.log_window import day
 
 
@@ -55,7 +55,7 @@ def test_the_log_has_every_branch_newest_first_and_comes_by_pages(repo):
 
 
 def test_a_files_history_goes_through_its_renames(repo):
-    assert [commit.subject for commit in GitLog(Git(repo)).page(0, 10, "b.py")] == ["renamed", "first"]
+    assert [commit.subject for commit in GitLog(Git(repo)).page(0, 10, Scope("b.py"))] == ["renamed", "first"]
 
 
 def test_a_commits_details_are_its_message_and_files_a_merges_what_it_brought(repo):
@@ -73,7 +73,8 @@ def test_a_file_named_like_an_option_or_a_pattern_is_only_a_file(repo):
     git(repo, "add", "-A")
     git(repo, "commit", "-m", "odd names")
     log = GitLog(Git(repo))
-    assert [commit.subject for commit in log.page(0, 10, "--all")] == ["odd names"]
+    assert [commit.subject for commit in log.page(0, 10, Scope("--all"))] == ["odd names"]
+    assert [commit.subject for commit in log.page(0, 10, Scope("[b]*.py", (1, 1), "2\n"))] == ["odd names"]
     sha = log.page(0, 1)[0].sha
     assert "b.py" not in log.file_diff(sha, ChangedPath("A", "[b]*.py")).replace("[b]*.py", "")
 
@@ -144,3 +145,39 @@ def test_a_switch_that_would_lose_changes_names_the_files(repo):
     (repo / "c.py").write_text("mine\n")
     assert GitLog(Git(repo)).switch("other") == (False, "Commit or discard your changes first: c.py")
     assert (repo / "c.py").read_text() == "mine\n"
+
+
+def test_the_history_of_lines_as_they_are_now(repo):
+    """b.py was a.py; the file on disk has a new line above the one asked about."""
+    log = GitLog(Git(repo))
+    (repo / "b.py").write_text("x = 1\ny = 20\nz = 3\n")
+    git(repo, "commit", "-am", "twenty")
+    now = "new\nx = 1\ny = 20\nz = 3\n"
+
+    def subjects(first, last):
+        return [commit.subject for commit in log.page(0, 10, Scope("b.py", (first, last), now))]
+
+    assert subjects(3, 3) == ["twenty", "first"] and subjects(4, 4) == ["first"]
+    assert subjects(1, 1) == []  # not committed yet
+    assert [commit.subject for commit in log.page(1, 10, Scope("b.py", (3, 3), now))] == ["first"]
+
+
+def test_the_history_of_lines_from_a_folder_inside_the_repository(repo):
+    (repo / "in").mkdir()
+    (repo / "in" / "d.py").write_text("one\ntwo\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "inside")
+    log = GitLog(Git(repo / "in"))
+    assert [commit.subject for commit in log.page(0, 10, Scope("d.py", (2, 2), "one\ntwo\n"))] == ["inside"]
+
+
+def test_two_commits_and_the_files_now_are_compared(repo):
+    log = GitLog(Git(repo))
+    old, new = log.page(0, 10)[-1].sha, log.page(0, 10)[0].sha
+    assert "rename to b.py" in log.compare(old, new) and "c.py" in log.compare(old, new)
+    (repo / "b.py").write_text("changed\n")
+    assert "+changed" in log.compare(new)
+    git(repo, "checkout", "b.py")
+    assert log.compare(new) == "No difference\n"
+    with pytest.raises(ValueError, match="revision"):
+        log.compare("--output=x")

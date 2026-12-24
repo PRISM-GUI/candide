@@ -9,7 +9,7 @@ import webbrowser
 
 from candide.agents.issue_prompt import Task
 from candide.core.commit_lanes import CommitLanes, LaneRow
-from candide.plugins.git_log import Branch, ChangedPath, GitLog, LoggedCommit
+from candide.plugins.git_log import Branch, ChangedPath, GitLog, LoggedCommit, Scope
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import letter_tone
 from candide.ui.meson_panel import Items
@@ -95,10 +95,14 @@ def branch_label(branch: Branch) -> str:
     return f"{branch.name}{where}  {branch.subject}"
 
 
-def menu_items(commit: LoggedCommit, on_github: bool) -> list[str]:
+def menu_items(commit: LoggedCommit, on_github: bool, marked: LoggedCommit | None = None) -> list[str]:
     branches = [ref.name for ref in commit.refs if ref.kind == "branch"][:_BRANCH_ITEMS]
     return [
         "Open diff",
+        "Compare with my files",
+        *([f"Compare with {marked.sha[:7]}"] if marked not in (None, commit) else []),
+        "Mark to compare",
+        "-",
         "Copy hash",
         "Ask an agent about it…",
         *(["Open on GitHub"] if on_github else []),
@@ -137,13 +141,21 @@ def commit_task(commit: LoggedCommit) -> Task:
     return Task(f"About {commit.sha[:7]}: {commit.subject}", prompt)
 
 
+def title(scope: Scope) -> str:
+    if scope.lines is None:
+        return f"History of {scope.path}"
+    first, last = scope.lines
+    return f"History of {f'line {first}' if first == last else f'lines {first} to {last}'} of {scope.path}"
+
+
 class LogSide:
     """Held by the git side, `git`; the window's fields are `log_*`. UI thread only."""
 
     def __init__(self, window, git):
         self.w, self._git = window, git
         self._log: GitLog | None = None
-        self._path = ""  # the one file shown, "" for the whole project
+        self._scope = Scope()  # the whole project, or one file, or lines of it
+        self._marked: LoggedCommit | None = None  # to compare another with
         self._heads: str | None = None
         self._reading = self._complete = False
         self._asked = 0  # of the newest read: an older one's answer is dropped
@@ -197,14 +209,16 @@ class LogSide:
             self._heads = text
             self._read_again()
 
-    def show(self, path: str) -> None:
-        """The tab on one file's commits, or on every branch's with an empty path."""
+    def show(self, path: str, lines: tuple[int, int] | None = None, text: str = "") -> None:
+        """The tab on one file's commits, or on those of some of its lines as they are in `text`; on every branch's with
+        an empty path."""
         if self._log is None:
             self.w.status.value = "The history is not read yet"
             return
-        if path != self._path:
-            self._path = path
-            self.w.log_title.value = f"History of {path}"
+        scope = Scope(path, lines, text if lines else "")
+        if scope != self._scope:
+            self._scope = scope
+            self.w.log_title.value = title(scope)
             self.w.log_one_file.value = bool(path)
             self._put([], [], [])
             self._read_again()
@@ -228,13 +242,13 @@ class LogSide:
         if skip == 0:
             self._graph = CommitLanes()  # a read already on its way goes on with the older one
         self._git._submit(
-            self._read_page, self._graph, skip, count, self._path, then=functools.partial(self._arrived, self._asked, skip, count)
+            self._read_page, self._graph, skip, count, self._scope, then=functools.partial(self._arrived, self._asked, skip, count)
         )
 
-    def _read_page(self, graph: CommitLanes, skip: int, count: int, path: str):  # worker thread
-        page = self._log.page(skip, count, path)
+    def _read_page(self, graph: CommitLanes, skip: int, count: int, scope: Scope):  # worker thread
+        page = self._log.page(skip, count, scope)
         texts = [search_text(commit) for commit in page]
-        if path:
+        if scope.path:
             return page, _one_line(len(page), first=skip == 0, last=len(page) < count), texts
         return page, [graph.row(commit.sha, commit.parents) for commit in page], texts
 
@@ -249,6 +263,8 @@ class LogSide:
             self.w.status.value = f"git: {error}"
             return
         self._complete = len(page) < count
+        if self._scope.lines and skip == 0 and not page:
+            self.w.status.value = "These lines are not committed yet"
         if skip == 0:
             self._put(page, lanes, texts)
         else:
@@ -305,7 +321,7 @@ class LogSide:
         self._git.show_diff(f"{sha[:7]}:{file.path}", functools.partial(self._log.file_diff, sha, file))
 
     def _menu(self) -> list[str] | None:
-        return menu_items(self._chosen, self._link is not None) if self._chosen else None
+        return menu_items(self._chosen, self._link is not None, self._marked) if self._chosen else None
 
     def _choose(self, label: str) -> None:
         commit = self._chosen
@@ -313,6 +329,8 @@ class LogSide:
             return
         actions = {
             "Open diff": lambda: self._git._open_diff(("commit", commit.sha)),
+            "Compare with my files": lambda: self._compare(commit.sha),
+            "Mark to compare": lambda: self._mark(commit),
             "Copy hash": lambda: copy_text(commit.sha),
             "Ask an agent about it…": lambda: self.w._agents.start_for(commit_task(commit), place="folder"),
             "Open on GitHub": lambda: webbrowser.open(self._link) if self._link else None,
@@ -321,8 +339,19 @@ class LogSide:
         }
         if label in actions:
             actions[label]()
+        elif label.startswith("Compare with ") and self._marked is not None:
+            older, newer = sorted((self._marked, commit), key=lambda each: each.time)
+            self._compare(older.sha, newer.sha)
         elif label.startswith("Check out "):
             self._git._act(self._log.switch, label.removeprefix("Check out "))
+
+    def _mark(self, commit: LoggedCommit) -> None:
+        self._marked = commit
+        self.w.status.value = f"{commit.sha[:7]} is marked: right-click another commit to compare them"
+
+    def _compare(self, old: str, new: str = "") -> None:
+        name = f"{old[:7]}..{new[:7] or 'my files'}"
+        self._git.show_diff(name, functools.partial(self._log.compare, old, new))
 
     def _ask_branch(self, commit: LoggedCommit) -> None:
         self._ask_branch_at(commit.sha, f"New branch at {commit.sha[:7]}: {commit.subject}")

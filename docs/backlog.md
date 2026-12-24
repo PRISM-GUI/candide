@@ -150,8 +150,8 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
   There already: the PR's files and comments (`ui/review_window.py`), Keep/Drop with removed lines shown in the editor, agent sessions.
   PRISM lacks: a widget inside a text view between two lines (a thread one can type in), and a side by side view that scrolls together.
 - Git timeline (user, 2026-12-23), done the same day: the Git panel's History tab (lanes, branches and tags, search, the chosen commit's files, check
-  out, new branch, ask an agent, one file's history). Left: the history of a selection, comparing two commits,
-  a bar over time to jump to a date.
+  out, new branch, ask an agent, one file's history). Since 2026-12-24 the history of a
+  selection and two commits compared. Left: a bar over time to jump to a date.
 
 ## Diagrams of algorithms
 

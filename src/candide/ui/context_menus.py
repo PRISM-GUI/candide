@@ -38,6 +38,7 @@ def editor_items(markdown: bool = False) -> list[str]:
         "Show in symbol graph",
         "Module map",
         "History of this file",
+        "History of these lines",
         *(["Show diagram"] if markdown else []),
         "Rename Symbol…",
         "Quick Fix…",
@@ -47,6 +48,13 @@ def editor_items(markdown: bool = False) -> list[str]:
         "Copy",
         "Paste",
     ]
+
+
+def selected_lines(selection) -> tuple[int, int]:
+    """The first and the last line, from 1, of a selection's (line, byte) ends: one that stops before a line's first
+    letter does not have that line."""
+    (first, _), (last, end) = sorted(selection)
+    return first + 1, last + (1 if end > 0 or first == last else 0)
 
 
 def selected_text(text: str, selection) -> str:

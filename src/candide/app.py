@@ -28,7 +28,7 @@ from candide.core.workspace import is_library, names_a_project_file
 from candide.ui import breakpoint_marks, menus, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.console_window import ConsoleSide
-from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
+from candide.ui.context_menus import editor_items, output_items, selected_lines, selected_text, tab_items
 from candide.ui.editor_lsp import (
     EditorLsp,
     answer_of,
@@ -723,15 +723,22 @@ class _Window(prism.Model):
             "Module map": self._show_module_map_here,
             "Show diagram": self._show_diagram_here,
             "History of this file": lambda: self._show_history(self._path),
+            "History of these lines": self._show_lines_history,
         }.get(label)
         if action is not None:
             action()
 
-    def _show_history(self, path: str | None) -> None:
+    def _show_lines_history(self) -> None:
+        """Of the selection, or of the caret's line."""
+        document = self._documents.get(self._path) if self._path else None
+        if document is not None and self._path not in self._library:
+            self._show_history(self._path, selected_lines(document.selection), document.text)
+
+    def _show_history(self, path: str | None, lines: tuple[int, int] | None = None, text: str = "") -> None:
         if self._git.git is None:
             self.status.value = "This project has no git history, or is not trusted"
         elif path:
-            self._git.log.show(path)
+            self._git.log.show(path, lines, text)
 
     def _caret_location(self):
         current = self.core.documents.get(self._path) if self._path else None

@@ -873,6 +873,34 @@ def test_the_history_tab_lists_the_commits_and_what_the_chosen_one_changed(trust
         window.close()
 
 
+def test_the_history_of_a_selection_and_two_commits_compared(trusted):
+    window = _history(trusted)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.log_table.row_count() == 2)
+            window._post(lambda: window._open("new.py"))
+            app.wait_until(lambda: "new.py" in window._documents)
+            window._post(lambda: window._go_chosen("History of these lines"))
+            app.wait_until(lambda: window.log_title.value == "History of line 1 of new.py" and window.log_table.row_count() == 1)
+            log = window._git.log
+            window._post(lambda: log.show(""))
+            app.wait_until(lambda: window.log_table.row_count() == 2)
+            window.log_rows.selection = [1]
+            app.wait_until(lambda: log._chosen is not None and log._chosen.subject == "first")
+            window._post(lambda: log._choose("Mark to compare"))
+            app.wait_until(lambda: log._marked is not None)
+            window.log_rows.selection = [0]
+            app.wait_until(lambda: log._chosen.subject == "second")
+            [label] = [label for label in log._menu() if label.startswith("Compare with ") and "my files" not in label]
+            window._post(lambda: log._choose(label))
+            name = f"{log._marked.sha[:7]}..{log._chosen.sha[:7]}"
+            app.wait_until(lambda: any(key.endswith(name) for key in window.open_files.to_list()))
+            window._post(lambda: log._choose("Compare with my files"))
+            app.wait_until(lambda: any(key.endswith("..my files") for key in window.open_files.to_list()))
+    finally:
+        window.close()
+
+
 def test_one_files_history_then_every_branch_again(trusted):
     window = _history(trusted)
     try:
