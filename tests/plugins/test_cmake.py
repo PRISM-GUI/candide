@@ -60,6 +60,8 @@ def test_a_folder_is_set_up_built_and_tested(opened, project):
     assert tested.failed_tests == ("bad (1)",)
     results = {result.name: result for result in run("cmake.model").results}
     assert results["good"].result == "OK" and results["bad (1)"].output == "oh no"
+    lines = {fact.data["name"]: fact.location.range.start.line for fact in core.facts.of("CMakeLists.txt", "test")}
+    assert lines == {"good": 9, "bad (1)": 10}
     assert run("cmake.test_one", name="bad (1)").failed_tests == ("bad (1)",)  # its name is no regular expression
     assert [result.name for result in run("cmake.model").results] == ["bad (1)"]
     assert run("cmake.test_one", name="good").exit_code == 0
@@ -240,3 +242,17 @@ def test_build_and_test_presets_use_the_folder_of_their_configure_preset(opened,
     assert tested.exit_code == 0 and [result.name for result in run("cmake.model").results] == ["good"]
     with pytest.raises(ValueError, match="no build preset"):
         run("cmake.build_preset", name="quick")
+
+
+def test_a_failed_test_points_at_the_line_that_failed(opened, project):
+    (project / "check.cpp").write_text('#include <cstdio>\nint main() { std::printf("%s:2: ERROR: CHECK( 1 == 2 ) is NOT correct!\\n", __FILE__); return 1; }\n')
+    with (project / "CMakeLists.txt").open("a") as file:
+        file.write("add_executable(check check.cpp)\nadd_test(NAME checks COMMAND check)\n")
+    core = opened()
+    core.commands.run("cmake.setup", name="build")
+    core.commands.run("cmake.build")
+    core.commands.run("cmake.test")
+    (fact,) = core.facts.of("check.cpp", "test")
+    assert (fact.data["name"], fact.message, fact.location.range.start.line) == ("checks", "FAIL", 1)
+    core.commands.run("cmake.test_one", name="good")
+    assert core.facts.of("check.cpp", "test") == []

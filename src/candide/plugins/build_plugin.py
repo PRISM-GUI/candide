@@ -16,6 +16,7 @@ from candide.plugins import coverage_model, gcov_coverage
 from candide.plugins.build_model import FAILED, BuildModel, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics
+from candide.plugins.failing_place import failing_place
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.ninja_log import Step, made, read_steps
 
@@ -183,9 +184,9 @@ class BuildPlugin:
             gcov_coverage.forget_counts(model.folder)
 
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
-            results = self._read_model(folder).results
+            made = self._read_model(folder)
             lines, problem = self._lines_run(folder, started) if counts_lines else ([], "")
-            failed = self._keep_tests(results, finished, not names, [*map(coverage_model.for_history, lines)])
+            failed = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, lines)])
             percent = coverage_model.total(lines)
             told = problem if percent is None else f"{percent:.0f} % of the lines run"
             return result_of(finished, failed_tests=failed, coverage=told)
@@ -199,24 +200,28 @@ class BuildPlugin:
             self._core.facts.replace_source(gcov_coverage.SOURCE, {fact.location.path: [fact] for fact in lines})
         return lines, problem
 
-    def _keep_tests(self, results, finished: Finished, complete: bool, more: list[Fact] | None = None) -> tuple[str, ...]:
+    def _keep_tests(self, model: BuildModel, finished: Finished, complete: bool, more: list[Fact] | None = None) -> tuple[str, ...]:
         """The results as facts, now and in the history (with `more`); the names of the failed ones."""
-        if kept := self._replace_test_facts(results):
+        if kept := self._replace_test_facts(model):
             self._core.facts.record(
                 TEST_SOURCE, [*kept, *(more or [])], commit=self._core.commit(), complete=complete,
                 ok=finished.exit_code == 0, seconds=finished.seconds,
             )
-        return tuple(result.name for result in results if result.result in FAILED)
+        return tuple(result.name for result in model.results if result.result in FAILED)
 
-    def _replace_test_facts(self, results) -> list[Fact]:
-        # simplify: all point at the project's top file, though CMake gives a test's line.
-        facts = [
-            Fact("test", Location(self.file, _TOP), TEST_SOURCE, None, result.result, result.duration,
-                 data={"name": result.name, "duration": result.duration})
-            for result in results
-        ]
-        self._core.facts.replace_source(TEST_SOURCE, {self.file: facts})
-        return facts
+    def _replace_test_facts(self, model: BuildModel) -> list[Fact]:
+        """Each where it failed, else where it is declared, else at the top of the project's build file."""
+        root, declared = self._core.workspace.root, {test.name: (test.path, test.line) for test in model.tests if test.path}
+        by_path: dict[str, list[Fact]] = {}
+        for result in model.results:
+            failed_at = failing_place(result.output, model.folder, root) if result.result in FAILED else None
+            path, line = failed_at or declared.get(result.name) or (self.file, 0)
+            at = Range(Position(line, 0), Position(line, 0))
+            fact = Fact("test", Location(path, at), TEST_SOURCE, None, result.result, result.duration,
+                        data={"name": result.name, "duration": result.duration})
+            by_path.setdefault(path, []).append(fact)
+        self._core.facts.replace_source(TEST_SOURCE, by_path)
+        return [fact for facts in by_path.values() for fact in facts]
 
     def _activate(self, preferred: str | None) -> str | None:
         """Make `preferred` (else the first folder) active; returns the chosen folder's name."""

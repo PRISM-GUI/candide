@@ -99,7 +99,7 @@ class TestsSide:
     def build_changed(self, model: BuildModel | None) -> None:
         """The active build folder, its tests or their results changed."""
         same_folder = model is not None and self._model is not None and model.folder == self._model.folder
-        self._build_tests = as_tests(model, self._build_tests if same_folder else {})
+        self._build_tests = as_tests(model, self._build_tests if same_folder else {}, self.w.core.workspace.root)
         self._model = model
         self.refresh()
 
@@ -240,8 +240,8 @@ class TestsSide:
             self._copy(source.message_of(node))
 
     def _open(self, test: Test) -> None:
-        """Where it failed, else where it is written; a Meson test tells neither, and runs."""
-        if self._by_build():
+        """Where it failed, else where it is written; a build's test that did not say runs."""
+        if self._by_build() and test.failed_at is None:
             self.run([test.id])
             return
         self.w._go_to_line(*(test.failed_at or (test.path, test.line)))

@@ -104,8 +104,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Builds and tests
 
-- CMake: a failed test's fact points at the project's top file, not its own line; line coverage needs a compile_commands.json
+- CMake: line coverage needs a compile_commands.json
   (the Makefile and Ninja generators); Visual Studio's configurations were never tried.
+- A failed test of Meson or CMake opens at its line when it says it as doctest, Catch2, GoogleTest, Boost.Test or assert() do (read from written examples).
 - A compiler's column after a tab or a non-ASCII letter: in the terminal, a message whose source line wraps on two rows is read as clang's (bytes). MSVC's
   errors were read from written examples, never from a real build.
 

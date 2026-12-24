@@ -148,6 +148,22 @@ def test_in_a_meson_project_the_panel_lists_and_runs_mesons_tests_not_pytest(mes
         assert asked[0][:2] == ("bad", "meson test -C builddir bad")
 
 
+def test_a_failed_build_test_that_says_its_line_opens_there(meson_window, tmp_path):
+    window = meson_window
+    (tmp_path / "t.cpp").write_text("\n" * 9, encoding="utf-8")
+    script = tmp_path / "said.sh"
+    script.write_text("#!/bin/sh\necho '../t.cpp:7: ERROR: CHECK( 1 == 2 ) is NOT correct!'\nexit 1\n", encoding="utf-8")
+    script.chmod(0o755)
+    with (tmp_path / "meson.build").open("a", encoding="utf-8") as file:
+        file.write("test('said', find_program('./said.sh'))\n")
+    with prism.headless(window, timeout=60) as app:
+        app.wait_until(lambda: window.tests_summary.value == "2 not run", 10)
+        window._post(lambda: window._run_chosen("Run All Tests"))
+        app.wait_until(lambda: window.tests_summary.value == "2 failed, 1 passed" and _done(window), 30)
+        window._post(lambda: window._tests._open(window._tests._known()["said"]))
+        app.wait_until(lambda: "t.cpp" in window._documents and window._documents["t.cpp"].caret[0] == 6, 10)
+
+
 def test_a_meson_project_whose_build_declares_no_test_uses_pytest(meson_window, tmp_path):
     window = meson_window
     with prism.headless(window, timeout=60) as app:
