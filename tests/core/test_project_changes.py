@@ -63,6 +63,16 @@ def test_the_folder_git_keeps_its_files_in_whatever_its_name(tmp_path):
     assert refusal(tmp_path, [FileChange("create", "src/x")], set()) == ""
 
 
+def test_a_git_folder_of_any_name_and_a_link_to_none(tmp_path):
+    for name in ("objects", "refs", "hooks"):
+        (tmp_path / "sub/store" / name).mkdir(parents=True)
+    (tmp_path / "sub/store/HEAD").write_text("ref: refs/heads/main\n")
+    assert refusal(tmp_path, [FileChange("create", "sub/store/hooks/x")], set()) == "it would change sub/store/hooks/x, which is not the project's"
+    assert refusal(tmp_path, [FileChange("rename", "sub", "lib")], set()) == ""  # nothing in it changes
+    (tmp_path / ".git").symlink_to("gone")
+    assert refusal(tmp_path, [FileChange("create", "gone/x")], set()) == "it would change gone/x, which is not the project's"
+
+
 def test_what_is_shown_of_it():
     changes = [_edit("a.c"), FileChange("create", "n.c"), _edit("n.c"), FileChange("rename", "b.c", "c.c"), FileChange("delete", "d.c")]
     assert described([*changes, _edit("a.c")]) == "Create n.c\nRename b.c to c.c\nDelete d.c\nEdit a.c"

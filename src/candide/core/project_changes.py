@@ -54,10 +54,16 @@ def is_ours(root: pathlib.Path, path: str) -> bool:
 
 def _is_in_a_folder_not_ours(root: pathlib.Path, path: str) -> bool:
     """Asked of the disk itself, whatever the names."""
-    kept = [root / name for name in _NOT_OURS if (root / name).exists()]
+    kept = [root / name for name in _NOT_OURS if os.path.lexists(root / name)]
+    if not all(folder.exists() for folder in kept):
+        return True  # a link to nothing yet: any folder made now could be it
     file = root / path
     folders = [folder for folder in (file, *file.parents) if folder.is_relative_to(root) and folder.exists()]
-    return any(os.path.samefile(folder, other) for folder in folders for other in kept)
+    return any(_is_gits(folder) or any(os.path.samefile(folder, other) for other in kept) for folder in folders)
+
+
+def _is_gits(folder: pathlib.Path) -> bool:
+    return all((folder / name).exists() for name in ("HEAD", "objects", "refs"))
 
 
 def _on_any_disk(name: str) -> str:
