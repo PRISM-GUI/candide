@@ -1,4 +1,5 @@
 import os
+import os
 import pathlib
 import subprocess
 from types import SimpleNamespace
@@ -72,6 +73,15 @@ def test_status_of_an_edit_and_of_an_untracked_file(clones):
     assert files["f.txt"].index == "."
     assert files["f.txt"].worktree == "M"
     assert files["g.txt"].kind == "untracked"
+
+
+def test_reading_the_status_never_locks_the_index(clones):
+    # git would write there what it learnt, and a commit made elsewhere at that moment would fail
+    root = clones["a"]
+    os.utime(root / "f.txt", (1_000_000_000, 1_000_000_000))
+    before = (root / ".git" / "index").read_bytes()
+    assert Git(root).status().files == []
+    assert (root / ".git" / "index").read_bytes() == before
 
 
 def test_head_text(clones):

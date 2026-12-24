@@ -29,6 +29,8 @@ def _environment() -> dict[str, str]:
     return {
         **os.environ,
         "GIT_TERMINAL_PROMPT": "0",
+        # Reading the status at each save must not lock the index: a commit in the user's terminal would fail.
+        "GIT_OPTIONAL_LOCKS": "0",
         "GCM_INTERACTIVE": "never",
         "LC_ALL": "C",
     }
