@@ -62,7 +62,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
   agent about it. Right-click a file for its own history, through its renames.
 - **Monitor.** What each program started here uses, with its children: builds, tests, runs, agents, language servers. Curves of
-  the last hour, peaks, and Stop. A notification when one takes half of the machine's memory or keeps a core busy for 30
+  the last hour, peaks, disk use, and Stop; the peaks of the days before are in the Trends tab. A notification when one takes half of the machine's memory or keeps a core busy for 30
   minutes (`memory_alert_percent` and `cpu_alert_minutes` in the settings file). Agents can read all of it.
 - **Git and GitHub.** The Git panel stages, commits, pulls, pushes, switches and makes branches, with diffs in tabs and
   change bars in the editor. The GitHub panel lists, checks out and opens pull requests, through `gh`.
@@ -273,6 +273,9 @@ clean-up pays most. "TODO, FIXME and HACK notes" lists the notes, a double-click
 counts them. Folders of somebody else's code (`subprojects`, `third_party`, `vendor`, `node_modules`…) and files
 git ignores are left out. Agents have the same as `facts.hot_spots` and `facts.notes`.
 
+The peaks of memory and CPU of each program are kept every half hour, and when Candide closes: "Memory peak per program", then a
+double-click for one program over the days (also a right-click in the Monitor panel).
+
 "Longest functions" asks the language servers for the length of every function, the largest files first, and shows what it has
 meanwhile. A file is read again only once it changed. For agents: `facts.longest_functions`.
 
@@ -287,7 +290,7 @@ sql = "select path, max(seconds) as seconds from compile_times group by path ord
 ```
 
 The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, `compile_times` and
-`diagnostic_history`, `file_churn`, `hot_spots`, `notes` and `function_sizes` are easier views on them. From the Python console or an agent:
+`diagnostic_history`, `file_churn`, `hot_spots`, `notes`, `function_sizes` and `usage_history` are easier views on them. From the Python console or an agent:
 `run("trends.plot", sql="...")`.
 
 ## New Project

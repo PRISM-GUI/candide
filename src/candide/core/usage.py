@@ -28,6 +28,7 @@ class Reading:
     cpu: float
     reaped: float
     memory: int
+    disk: int = 0  # bytes read and written so far; with those of its ended children where the system adds them up
 
 
 @dataclass(frozen=True)
@@ -53,12 +54,15 @@ class Program:
         default_factory=lambda: collections.deque(maxlen=KEPT_SAMPLES)
     )
     seconds: float = 0.0  # of CPU so far, itself and every child
+    disk: int = 0  # bytes read and written so far; Candide's own stay unknown, its programs' are in what the system says
 
     def take(self, now: float, group: Sequence[Reading], reaped: bool) -> None:
         seconds = sum(r.cpu + (r.reaped if reaped else 0.0) for r in group)
         if self.samples and now > self.samples[-1][0]:
             self.cpu = max(0.0, 100 * (seconds - self.seconds) / (now - self.samples[-1][0]))
         self.seconds = seconds
+        if reaped:
+            self.disk = max(self.disk, sum(r.disk for r in group))  # less when a child left with its own
         self.memory, self.processes = sum(r.memory for r in group), len(group)
         most = max(group, key=lambda r: r.memory)
         self.busiest = "" if most.pid == self.pid else most.name
@@ -94,6 +98,45 @@ class Usage:
 
     def running(self) -> list[Program]:
         return list(self._live.values())
+
+
+TOGETHER = "All together"
+
+
+@dataclass
+class Peak:
+    first: float
+    last: float
+    cpu: float = 0.0
+    memory: int = 0
+    disk: int = 0
+
+
+class Peaks:
+    """The most each program used since the last `give()`; those of the same name count as one."""
+
+    def __init__(self) -> None:
+        self._by_name: dict[str, Peak] = {}
+        self._disk: dict[tuple[int, float], int] = {}  # of each program when last seen
+
+    def take(self, now: float, running: Iterable[Program]) -> None:
+        named: dict[str, list[Program]] = collections.defaultdict(list)
+        for program in running:
+            if len(program.samples) > 1:  # one just started may still go by Candide's name
+                named[program.name].append(program)
+                named[TOGETHER].append(program)
+        for name, group in named.items():
+            peak = self._by_name.setdefault(name, Peak(now, now))
+            peak.last = now
+            peak.cpu = max(peak.cpu, sum(p.cpu for p in group))
+            peak.memory = max(peak.memory, sum(p.memory for p in group))
+            peak.disk += sum(p.disk - self._disk.get((p.pid, p.started), 0) for p in group)
+        self._disk = {(p.pid, p.started): p.disk for p in named[TOGETHER]}
+
+    def give(self) -> dict[str, Peak]:
+        """Those that lasted, by name."""
+        given, self._by_name = self._by_name, {}
+        return {name: peak for name, peak in given.items() if peak.last - peak.first >= WORTH_KEEPING}
 
 
 def programs(root: int, readings: Iterable[Reading]) -> list[tuple[Reading, list[Reading]]]:

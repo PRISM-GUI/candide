@@ -106,8 +106,8 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
 0.9's socket is another protocol: do not build on it.
 - A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23). Done 2026-12-23. Left: the manager agent's model and effort are those last chosen for that agent in a project; its past conversations cannot be chosen; a run with a real agent, on macOS and on Windows.
 - CPU and memory monitor (user, 2026-12-23), done the same day: the Monitor panel (each program with its children, curves, peaks, Stop),
-  `monitor.programs` and `monitor.history` for agents, a notification for too much memory or a core kept busy. Left: the limits in the
-  Settings window (only in the file today), the peaks kept over days with the other facts, disk and network.
+  `monitor.programs` and `monitor.history` for agents, a notification for too much memory or a core kept busy. Since 2026-12-25 the
+  peaks are kept over days (Trends) and disk use is shown. No network: no system tells it for each program without the administrator's rights.
 - Reviewing a PR or a patch with an agent (user, 2026-12-23; being built, steps in
   `superpowers/specs/2026-12-23-review-with-an-agent-design.md`). In the user's words: "looking file per file at the diff (a nice clean diff
   view is mandatory) and the agent highlighting parts that he wants me to focus with comments and being able to respond inside those

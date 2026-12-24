@@ -242,3 +242,39 @@ line = "line"
 reads = "sizes"
 empty = "No function known: this needs a language server (File > Set Up Tools)."
 sql = "select name, lines, path, line, container from function_sizes limit 1000"
+
+[[chart]]
+name = "Memory peaks, each half hour"
+kind = "line"
+y = ["memory_mb"]
+empty = "Nothing kept yet: the first peaks come after half an hour, or when Candide closes."
+sql = """
+select taken, memory_mb, cpu_percent, disk_mb from usage_history where name = 'All together' order by run
+"""
+
+[[chart]]
+name = "CPU peaks, each half hour"
+kind = "line"
+y = ["cpu_percent"]
+empty = "Nothing kept yet: the first peaks come after half an hour, or when Candide closes."
+sql = """
+select taken, cpu_percent, memory_mb, disk_mb from usage_history where name = 'All together' order by run
+"""
+
+[[chart]]
+name = "Memory peak per program"
+kind = "bars"
+y = ["memory_mb"]
+detail = "One program"
+empty = "Nothing kept yet: the first peaks come after half an hour, or when Candide closes."
+sql = """
+select name, max(memory_mb) as memory_mb, max(cpu_percent) as cpu_percent, sum(disk_mb) as disk_mb, max(taken) as last
+from usage_history where name <> 'All together' group by name order by memory_mb desc, name
+"""
+
+[[chart]]
+name = "One program"
+hidden = true
+kind = "line"
+y = ["memory_mb"]
+sql = "select taken, memory_mb, cpu_percent, disk_mb from usage_history where name = $key order by run"

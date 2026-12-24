@@ -67,4 +67,10 @@ SCHEMA = (
            json_extract_string(data, '$.container') as container
     from facts where kind = 'function' order by lines desc, path, line
     """,
+    """
+    create or replace view usage_history as
+    select run, taken, message as name, value as memory_mb, cast(json_extract(data, '$.cpu_percent') as double) as cpu_percent,
+           cast(json_extract(data, '$.disk_mb') as double) as disk_mb
+    from fact_history join runs using (run) where kind = 'usage'
+    """,
 )

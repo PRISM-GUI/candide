@@ -132,6 +132,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - Monitor: memory shared between processes is counted in each (a pytest with many workers reads too high); on macOS and Windows the
   processor time of compilers that live less than 3 seconds is missed.
+- Monitor: disk use is not known on macOS, nor for Candide itself; what the disk's cache answers is not counted. Peaks kept are lost for the
+  last half hour when Candide is killed.
 - History: a search stops at the newest 200,000 commits, and says so.
 
 ## PRISM

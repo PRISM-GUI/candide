@@ -2,14 +2,14 @@
 
 import pytest
 
-from candide.core.usage import Alerts, Limits, Machine, Reading, Usage, program_name
+from candide.core.usage import TOGETHER, Alerts, Limits, Machine, Peaks, Reading, Usage, program_name
 
 GB = 10**9
 MACHINE = Machine(cores=8, memory=32 * GB, available=20 * GB)
 
 
-def reading(pid, parent, name="x", cpu=0.0, reaped=0.0, memory=0, started=0.0):
-    return Reading(pid, parent, started, name, cpu, reaped, memory)
+def reading(pid, parent, name="x", cpu=0.0, reaped=0.0, memory=0, started=0.0, disk=0):
+    return Reading(pid, parent, started, name, cpu, reaped, memory, disk)
 
 
 @pytest.mark.parametrize(
@@ -99,3 +99,30 @@ def test_a_nearly_full_machine_names_the_biggest_here():
     usage, alerts = Usage(1), Alerts()
     full = Machine(8, 32 * GB, 1 * GB)
     assert told(usage, alerts, (0, 3), 2 * GB, machine=full) == ["The memory is nearly full"]
+
+
+def _taken(usage, peaks, now, *readings):
+    usage.take(now, readings)
+    peaks.take(now, usage.running())
+
+
+def test_the_peaks_are_by_name_and_start_again_once_given():
+    usage, peaks = Usage(1), Peaks()
+    candide = reading(1, 0, "Candide", memory=5)
+    for now, memory in ((0, 10), (6, 90), (12, 20), (18, 20)):
+        _taken(usage, peaks, now, candide, reading(2, 1, "clangd", cpu=now, memory=memory, disk=100 + now),
+               reading(3, 1, "clangd", memory=1), *([reading(4, 1, "git", memory=999)] if now == 0 else []))
+    given = peaks.give()
+    assert set(given) == {"Candide", "clangd", TOGETHER}  # git was gone before the second reading
+    assert (given["clangd"].memory, given["clangd"].cpu, given["clangd"].disk) == (91, 100, 118)
+    assert given[TOGETHER].memory == 96 and peaks.give() == {}
+    for now in (24, 36):
+        _taken(usage, peaks, now, candide, reading(2, 1, "clangd", cpu=18, memory=30, disk=150))
+    assert (peaks.give()["clangd"].memory, usage.running()[1].peak_memory) == (30, 90)
+
+
+def test_the_disk_of_a_program_never_goes_back_and_candides_own_is_not_told():
+    usage = Usage(1)
+    usage.take(0, [reading(1, 0, disk=500), reading(2, 1, disk=10), reading(3, 2, disk=90)])
+    usage.take(3, [reading(1, 0, disk=600), reading(2, 1, disk=20)])
+    assert [p.disk for p in sorted(usage.running(), key=lambda p: p.pid)] == [0, 100]

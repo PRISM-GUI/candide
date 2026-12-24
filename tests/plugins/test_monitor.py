@@ -3,10 +3,13 @@
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from candide.core.core import open_workspace
+from candide.plugins.monitor import _disk
 
 _CHILD = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)"
 
@@ -78,3 +81,29 @@ def test_an_observer_hears_of_a_program_over_the_limit(monitor, child, monkeypat
     for _ in range(4):
         monitor.read()
     assert len([alert for alert in heard if alert.pid == child.pid]) == 1
+
+
+def test_the_peaks_join_the_facts_now_and_then_and_when_the_project_closes(tmp_path, child, monkeypatch):
+    monkeypatch.setattr("candide.core.usage.WORTH_KEEPING", 0.05)
+    monkeypatch.setattr("candide.plugins.monitor.KEPT_EVERY", 0.3)
+    core = open_workspace(tmp_path)
+    core.monitor._interval = 0.05
+    recorded = []
+    core.facts.observe_runs(lambda _run: recorded.extend(core.facts.query("select * from usage_history")))
+    _read_until(core.monitor, lambda: recorded)  # by its own thread
+    monkeypatch.setattr("candide.plugins.monitor.KEPT_EVERY", 1e6)
+    recorded.clear()
+    _read_until(core.monitor, lambda: (p := _named(core.monitor, "hungry")) is not None and len(p.samples) > 9)
+    core.close()
+    kept = {row["name"]: row for row in recorded}
+    assert kept["hungry"]["memory_mb"] > 0 and kept["All together"]["memory_mb"] > kept["hungry"]["memory_mb"]
+
+
+def test_the_disk_is_read_where_the_system_tells():
+    assert _disk(SimpleNamespace(io_counters=lambda: SimpleNamespace(read_bytes=3, write_bytes=4))) == 7
+    assert _disk(SimpleNamespace()) == 0  # macOS
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only some systems tell")
+def test_the_disk_of_a_real_process():
+    assert isinstance(_disk(psutil.Process()), int)

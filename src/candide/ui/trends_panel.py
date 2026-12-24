@@ -100,6 +100,14 @@ class TrendsSide:
         """The charts trends.show can show."""
         return [chart.name for chart in self._charts.values() if not chart.hidden]
 
+    def show_detail(self, name: str, key: str) -> None:
+        """What a double click on the row `key` of the chart `name` shows. UI thread."""
+        self.w._show_trends()
+        self._pick(name)
+        detail = self._charts.get(self._charts[name].detail)
+        if detail is not None:
+            self._show(detail, key)
+
     def show_command(self, name: str) -> None:
         """Show one of the Trends tab's charts (trends.charts lists them)."""
         if name not in self.names():

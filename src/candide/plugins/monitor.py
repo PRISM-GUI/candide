@@ -9,9 +9,12 @@ from collections.abc import Callable
 import psutil
 
 from candide.core.core import Core
-from candide.core.usage import Alert, Alerts, Limits, Machine, Program, Reading, Usage, program_name
+from candide.core.facts import Fact
+from candide.core.location import Location, Position, Range
+from candide.core.usage import Alert, Alerts, Limits, Machine, Peaks, Program, Reading, Usage, program_name
 
 INTERVAL = 3.0
+KEPT_EVERY = 1800.0  # seconds: the peaks of each half hour stay, with the other facts
 _GRACE_SECONDS = 3.0
 _LOGGER = logging.getLogger(__name__)
 
@@ -23,16 +26,21 @@ class MonitorPlugin:
         self._core = core
         self._interval = interval
         self._lock = threading.Lock()
-        self._usage, self._alerts = Usage(os.getpid()), Alerts()
+        self._usage, self._alerts, self._peaks = Usage(os.getpid()), Alerts(), Peaks()
+        self._kept_at = time.time()
         self.machine = machine()
         self._observers: list[Callable[[list[Alert]], None]] = []
         self._stopped = threading.Event()
         core.commands.command("monitor.programs")(self.programs_command)
         core.commands.command("monitor.history")(self.history_command)
-        threading.Thread(target=self._watch, name="candide-monitor", daemon=True).start()
+        self._thread = threading.Thread(target=self._watch, name="candide-monitor", daemon=True)
+        self._thread.start()
 
     def stop(self) -> None:
-        self._stopped.set()
+        if not self._stopped.is_set():
+            self._stopped.set()
+            self._thread.join(_GRACE_SECONDS)
+            self.keep_peaks()
 
     def observe(self, callback: Callable[[list[Alert]], None]) -> Callable[[], None]:
         """Told after each reading, with what uses too much since the one before."""
@@ -78,11 +86,19 @@ class MonitorPlugin:
                     pass  # gone, or not ours to stop
             _gone, group = psutil.wait_procs(group, timeout=_GRACE_SECONDS)
 
+    def keep_peaks(self) -> None:
+        """The most each program used since the last time joins the facts' history."""
+        with self._lock:
+            peaks, self._kept_at = self._peaks.give(), time.time()
+        if peaks:
+            self._core.facts.record("monitor", [_peak_fact(name, peak) for name, peak in peaks.items()])
+
     def programs_command(self) -> dict:
         """The CPU and memory of each program of this project, the most memory first. Builds, tests, runs, agents,
         language servers and terminals, each with its children: {machine {cores, memory_mb, available_mb}, programs [{pid, name, cpu_percent (100 is
-        one core), memory_mb, peak_memory_mb, peak_cpu_percent, cpu_seconds, processes, busiest, ended}]}.
-        The last ones that ended are there too: what a build used at most is its peak_memory_mb."""
+        one core), memory_mb, peak_memory_mb, peak_cpu_percent, cpu_seconds, disk_mb, processes, busiest, ended}]}.
+        The last ones that ended are there too: what a build used at most is its peak_memory_mb.
+        disk_mb is what it read and wrote so far."""
         return {
             "machine": {
                 "cores": self.machine.cores,
@@ -93,7 +109,7 @@ class MonitorPlugin:
                 {
                     "pid": p.pid, "name": p.name, "cpu_percent": round(p.cpu), "memory_mb": _mb(p.memory),
                     "peak_memory_mb": _mb(p.peak_memory), "peak_cpu_percent": round(p.peak_cpu),
-                    "cpu_seconds": round(p.seconds, 1), "processes": p.processes, "busiest": p.busiest,
+                    "cpu_seconds": round(p.seconds, 1), "disk_mb": _mb(p.disk), "processes": p.processes, "busiest": p.busiest,
                     "ended": p.ended is not None,
                 }
                 for p in self.programs()
@@ -102,7 +118,8 @@ class MonitorPlugin:
 
     def history_command(self, pid: int | None = None, points: int = 60) -> list[dict]:
         """A program's CPU and memory over the last hour. `pid` is one of monitor.programs; without it, all
-        together: [{seconds_ago, cpu_percent, memory_mb}], the oldest first. A memory that only grows is a leak."""
+        together: [{seconds_ago, cpu_percent, memory_mb}], the oldest first. A memory that only grows is a leak.
+        The peaks of each half hour of the days before: facts.query on the view usage_history."""
         samples = self.samples(pid)
         if not samples:
             return []
@@ -117,6 +134,8 @@ class MonitorPlugin:
         while not self._stopped.wait(self._interval):
             try:
                 self.read()
+                if time.time() - self._kept_at >= KEPT_EVERY:
+                    self.keep_peaks()
             except Exception:
                 _LOGGER.exception("reading the processes failed")
 
@@ -125,11 +144,18 @@ class MonitorPlugin:
         settings = self._core.settings.current
         with self._lock:
             self._usage.take(now, readings)
+            self._peaks.take(now, self._usage.running())
             alerts = self._alerts.check(
                 self._usage, self.machine, Limits(settings.memory_alert_percent, settings.cpu_alert_minutes)
             )
         for observer in list(self._observers):
             observer(alerts)
+
+
+def _peak_fact(name: str, peak) -> Fact:
+    nowhere = Location("", Range(Position(0, 0), Position(0, 0)))
+    data = {"cpu_percent": round(peak.cpu), "disk_mb": _mb(peak.disk)}
+    return Fact("usage", nowhere, "monitor", None, name, _mb(peak.memory), data)
 
 
 def _mb(memory: int) -> int:
@@ -153,10 +179,18 @@ def _reading(process: psutil.Process) -> Reading | None:
             cpu = process.cpu_times()
             return Reading(
                 process.pid, process.ppid(), process.create_time(), _name(process),
-                cpu.user + cpu.system, cpu.children_user + cpu.children_system, process.memory_info().rss,
+                cpu.user + cpu.system, cpu.children_user + cpu.children_system, process.memory_info().rss, _disk(process),
             )
     except psutil.Error:
         return None  # it has just ended
+
+
+def _disk(process: psutil.Process) -> int:
+    try:
+        used = process.io_counters()
+    except (AttributeError, NotImplementedError, psutil.AccessDenied):  # macOS does not tell
+        return 0
+    return used.read_bytes + used.write_bytes
 
 
 def _name(process: psutil.Process) -> str:

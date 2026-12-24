@@ -9,8 +9,9 @@ from candide.core.usage import Alert, Program, size
 from candide.ui import panel_icons
 
 PANEL = "monitor"
-_COLUMNS = ("Program", "CPU", "Memory", "Peak", "Processes", " ")
+_COLUMNS = ("Program", "CPU", "Memory", "Peak", "Disk", "Processes", " ")
 _STOP = "Stop it and what it started"
+_DAYS = "Its peaks over the days"
 
 
 class ProgramTable:
@@ -33,10 +34,10 @@ class ProgramTable:
         return _COLUMNS[col]
 
     def column_width(self, col: int) -> float:
-        return (150, 64, 80, 80, 76, 130)[col]
+        return (150, 64, 80, 80, 80, 76, 130)[col]
 
     def align_right(self, col: int) -> bool:
-        return 1 <= col <= 4
+        return 1 <= col <= 5
 
     def cell_text(self, row: int, col: int) -> str:
         return self._cells[row][col] if row < len(self._cells) else ""
@@ -45,11 +46,16 @@ class ProgramTable:
 def cells(program: Program, now: float) -> tuple[str, ...]:
     if program.ended is not None:
         ago = f"ended {_minutes(now - program.ended)} ago"
-        return program.name, "", "", _mb(program.peak_memory), "", ago
+        return program.name, "", "", _mb(program.peak_memory), _disk(program), "", ago
     mostly = f"mostly {program.busiest}" if program.busiest and program.busiest != program.name else ""
     return (
-        program.name, f"{program.cpu:.0f}%", _mb(program.memory), _mb(program.peak_memory), str(program.processes), mostly
+        program.name, f"{program.cpu:.0f}%", _mb(program.memory), _mb(program.peak_memory), _disk(program),
+        str(program.processes), mostly,
     )
+
+
+def _disk(program: Program) -> str:
+    return _mb(program.disk) if program.disk else ""
 
 
 def _mb(memory: int) -> str:
@@ -69,7 +75,7 @@ class MonitorSide:
         w = window
         w.mo_rows.observe_selection(self._selected)
         w.mo_menu.on_open(self._menu)
-        w.mo_menu.on_choice(self._stop)
+        w.mo_menu.on_choice(self._choose)
         w.mo_all.observe(lambda _clicks: setattr(w.mo_rows, "selection", []))
         self._unsubscribe = monitor.observe(lambda alerts: w._post(lambda: self._read(alerts)))
         w.core.panels.add(PANEL, "Monitor", self.build, area="bottom", icon=panel_icons.MONITOR)
@@ -143,11 +149,15 @@ class MonitorSide:
 
     def _menu(self) -> list[str] | None:
         program = self._program()
-        return [_STOP] if program and program.ended is None and program.name != "Candide" else None
+        if program is None:
+            return None
+        return [_DAYS, *([_STOP] if program.ended is None and program.name != "Candide" else [])]
 
-    def _stop(self, label: str) -> None:
+    def _choose(self, label: str) -> None:
         program = self._program()
-        if label == _STOP and program is not None:
+        if label == _DAYS and program is not None:
+            self.w._trends.show_detail("Memory peak per program", program.name)
+        elif label == _STOP and program is not None:
             self.w.status.value = f"Stopping {program.name}…"
             threading.Thread(target=self._stop_it, args=(program,), daemon=True).start()  # waits for its end
 
