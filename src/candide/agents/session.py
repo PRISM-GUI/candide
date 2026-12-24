@@ -181,6 +181,7 @@ class AgentSession:
         self._main_task: asyncio.Task | None = None
         self._stderr: deque[str] = deque(maxlen=20)
         self._stderr_task: asyncio.Task | None = None
+        self._stopping_itself = False
         self._stopping = False
         self._ended = False
 
@@ -648,7 +649,12 @@ class AgentSession:
         thread = self._thread
         if loop is not None and not loop.is_closed():
             if threading.current_thread() is thread:
+                self._stopping_itself = True
                 loop.create_task(self._internal_stop())
+                return
+            if self._stopping_itself:  # its loop may have ended: it would never run what is asked of it
+                if thread is not None:
+                    thread.join(15)
                 return
             try:
                 asyncio.run_coroutine_threadsafe(self._shutdown(), loop).result(10)

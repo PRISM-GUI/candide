@@ -1,6 +1,7 @@
 import asyncio
 import pathlib
 import sys
+import threading
 import time
 
 import pytest
@@ -388,6 +389,31 @@ def test_stop_from_inside_on_event_shuts_down(make_rig):
     ended = rig.wait_for(SessionEnded)
     assert ended.message
     wait_for(lambda: processes and processes[0].returncode is not None)
+
+
+def test_a_session_that_stopped_itself_is_not_waited_for(make_rig):
+    """Stopped again from another thread while its loop has ended and is not closed yet."""
+    ending = threading.Event()
+
+    def react(session, event):
+        if isinstance(event, PermissionAsk):
+            loop, close = session._loop, session._loop.close
+
+            def slow_close():
+                ending.set()
+                time.sleep(0.5)
+                close()
+
+            loop.close = slow_close
+            session.stop()
+
+    rig = make_rig(on_event=react)
+    rig.session.prompt("edit")
+    assert ending.wait(10)
+    started = time.monotonic()
+    rig.session.stop()
+    assert time.monotonic() - started < 5
+    assert rig.session._loop is None
 
 
 def test_stop_does_not_wait_for_a_slow_start(make_rig, monkeypatch):
