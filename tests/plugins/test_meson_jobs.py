@@ -202,3 +202,42 @@ def test_jobs_pass_colour_env_under_the_callers_own(tmp_path):
     assert runner.env == COLOUR_ENV
     Jobs(runner, Output()).run("f", ["prog"], tmp_path, cancellable=True, env={"FORCE_COLOR": "0", "X": "1"})
     assert runner.env == {**COLOUR_ENV, "FORCE_COLOR": "0", "X": "1"}
+
+
+class _HoldsFirst:
+    """Its first command runs until `go`; the others end at once."""
+
+    def __init__(self):
+        self.go, self.begun = threading.Event(), threading.Event()
+
+    def run(self, argv, cwd, on_line, env=None):
+        if self.begun.is_set():
+            return _Done()
+        done = _Done()
+        done.wait = lambda timeout=None: self.go.wait(10) and 0
+        self.begun.set()
+        return done
+
+    def read_text(self, path):
+        return None
+
+
+def test_a_command_that_waits_for_another_is_said_under_that_one(tmp_path):
+    output, events = Output(), []
+    output.observe(events.append)
+    runner = _HoldsFirst()
+    jobs = Jobs(runner, output)
+    setup = threading.Thread(target=lambda: jobs.run("b", ["meson", "setup"], tmp_path, cancellable=False))
+    build = threading.Thread(target=lambda: jobs.run("b", ["ninja"], tmp_path, cancellable=True))
+    setup.start()
+    assert runner.begun.wait(5)
+    build.start()
+    deadline = time.monotonic() + 5
+    while not any("ninja" in line for event in events for line in event.lines) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    runner.go.set()
+    setup.join(5)
+    build.join(5)
+    assert [(event.kind, event.title or event.lines) for event in events if event.kind != "finish"] == [
+        ("start", "meson setup"), ("lines", ("Next, once this is done: ninja",)), ("start", "ninja"),
+    ]

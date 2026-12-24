@@ -4,6 +4,7 @@ import pathlib
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from candide.core.ansi import COLOUR_ENV, strip_ansi
@@ -109,6 +110,7 @@ class _Slot:
     def __init__(self, cancellable: bool):
         self.cancellable = cancellable
         self.handle: RunHandle | None = None
+        self.output_run: int | None = None  # where it prints, once it runs
         self.cancel_requested = False
 
 
@@ -149,18 +151,37 @@ class Jobs:
         for handle in self._enter(folder, slot):
             handle.cancel(self._grace)
         try:
-            with self._lock_of(folder):
+            with self._turn(folder, slot, argv):
                 if slot.cancel_requested:
                     return Finished(-1, True, 0.0, ())  # replaced while it waited: never starts
                 return self._run_here(slot, argv, cwd, env, channel or self._channel)
         finally:
             self._leave(folder, slot)
 
+    @contextmanager
+    def _turn(self, folder: str, slot: _Slot, argv: list[str]):
+        lock = self._lock_of(folder)
+        if not lock.acquire(blocking=False):
+            self._say_next(folder, slot, argv)
+            lock.acquire()
+        try:
+            yield
+        finally:
+            lock.release()
+
+    def _say_next(self, folder: str, slot: _Slot, argv: list[str]) -> None:
+        """Under the command that is waited for, unless it is being stopped for this one."""
+        with self._guard:
+            before = [other.output_run for other in self._running.get(folder, ()) if other is not slot and not other.cancel_requested]
+        for run in before:
+            if run is not None:
+                self._output.write(run, [f"Next, once this is done: {' '.join(argv)}"])
+
     def _run_here(
         self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str
     ) -> Finished:
         title = " ".join(argv)
-        run = self._output.start(title, channel, cwd)
+        run = slot.output_run = self._output.start(title, channel, cwd)
         batcher = _Batcher(self._output, run)
         start = time.monotonic()
         try:
