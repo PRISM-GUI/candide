@@ -13,6 +13,7 @@ import prism
 from candide.agents.issue_prompt import Task, run_task
 from candide.core.facts import Fact
 from candide.plugins.ci_log import SOURCE, diagnostics, failure_lines
+from candide.plugins.compiler_column import CompiledSources
 from candide.plugins.git import Git
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import MARKS, Job, Run
@@ -95,7 +96,7 @@ class CiSide:
     def _make_tab(self, key: str, run: Run) -> _Tab:
         root = self.w.core.workspace.root
         document = self.w.new_document("")
-        document.set_link_click(self.w._open_link)
+        document.set_link_click(lambda target: self.w._open_link(target, document.text))
         make = lambda what, text: late_field(self.w, prism.button(text, primary=False), f"ci_{run.id}_{what}")
         tab = _Tab(
             run,
@@ -121,6 +122,7 @@ class CiSide:
         jobs = sorted(self._github.jobs(run.id), key=lambda job: _ORDER[job.state])
         rows: list[tuple[str, str]] = []
         errors: dict[str, list[Fact]] = {}
+        sources = CompiledSources(self._github.root)
         for job in (job for job in jobs if job.state == "failing"):
             rows += [(f"── {job.name} ──", "warning")]
             try:
@@ -130,7 +132,7 @@ class CiSide:
                 continue
             rows += [(line, "error" if line.startswith("##[error]") else "normal") for line in lines[-_SHOWN_LINES:]]
             rows.append(("", "normal"))
-            for path, found in diagnostics(job.name, lines, self._is_file).items():
+            for path, found in diagnostics(job.name, lines, self._is_file, sources).items():
                 errors.setdefault(path, []).extend(found)
         same = self._same_here(run.commit)
         rows += [*_summary(run, jobs), *_error_rows(errors, same)]

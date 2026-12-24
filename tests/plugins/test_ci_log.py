@@ -2,6 +2,7 @@ import json
 
 from candide.plugins.ci_log import SOURCE, diagnostics, failure_lines
 from candide.plugins.github_model import Job, Run, parse_jobs, parse_runs, run_line
+from candide.plugins.compiler_column import CompiledSources
 
 
 def _raw(*lines, job="tsan"):
@@ -28,7 +29,7 @@ def test_a_log_without_an_error_mark_is_kept():
     assert failure_lines(_raw("a", "b")) == ["a", "b"] and failure_lines("") == []
 
 
-def test_errors_of_the_tools_become_facts_on_known_files():
+def test_errors_of_the_tools_become_facts_on_known_files(tmp_path):
     lines = [
         "src/a.cpp:3:5: error: no",
         "src/a.cpp:3:5: error: no",
@@ -47,7 +48,7 @@ def test_errors_of_the_tools_become_facts_on_known_files():
         "/usr/include/x.h:1:1: error: outside",
     ]
     asked = []
-    found = diagnostics("linux", lines, lambda path: asked.append(path) or path != "etc/passwd")
+    found = diagnostics("linux", lines, lambda path: asked.append(path) or path != "etc/passwd", CompiledSources(tmp_path))
     got = {
         path: [(f.location.range.start.line, f.location.range.start.character, f.message) for f in facts]
         for path, facts in found.items()
@@ -58,7 +59,7 @@ def test_errors_of_the_tools_become_facts_on_known_files():
         "src/b.cpp": [(3, 0, "CI, linux: C2065: gone")],
         "tests/test_x.py": [(11, 0, "CI, linux: assert 1 == 2"), (19, 0, "CI, linux: ValueError")],
     }
-    assert all(f.source == SOURCE and f.data == {"severity": "error"} for facts in found.values() for f in facts)
+    assert all(f.source == SOURCE and f.data["severity"] == "error" for facts in found.values() for f in facts)
     assert not any(path.startswith(("/", "..")) for path in asked)
 
 
@@ -76,3 +77,19 @@ def test_runs_and_jobs_are_parsed():
     steps = [{"name": "Set up", "conclusion": "success"}, {"name": "Test", "conclusion": "failure"}]
     job = {"databaseId": 7, "name": "linux", "status": "completed", "conclusion": "failure", "steps": steps}
     assert parse_jobs(json.dumps({"jobs": [job]})) == [Job(7, "linux", "failing", ("Test",))]
+
+
+def test_a_compilers_column_is_the_editors(tmp_path):
+    source = '\tauto s = "é"; int z = nope;'
+    (tmp_path / "a.cpp").write_text(source + "\n", encoding="utf-8")
+    (tmp_path / "a.py").write_text("é = nope\n", encoding="utf-8")
+    shown = source.expandtabs(8)
+    lines = [
+        f"a.cpp:1:{shown.index('nope') + 1}: error: gcc", f"    1 | {shown}", "      | " + " " * shown.index("nope") + "^~~~",
+        f"\x1b[1ma.cpp:1:{len(source[: source.index('nope')].encode()) + 1}: \x1b[31merror: clang",
+        f"a.cpp(1,{source.index('nope') + 1}): error C2065: msvc",
+        "a.py:1:5: error: mypy",
+    ]
+    found = diagnostics("linux", lines, lambda _path: True, CompiledSources(tmp_path))
+    assert [fact.location.range.start.character for fact in found["a.cpp"]] == [source.index("nope")] * 3
+    assert found["a.py"][0].location.range.start.character == 4

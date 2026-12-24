@@ -7,15 +7,17 @@ from collections.abc import Callable, Iterable
 from candide.core.ansi import strip_ansi
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
+from candide.plugins.compiler_column import CompiledSources, is_compiled
 
 SOURCE = "ci"
 _TIME = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 # Where GitHub's machines put the project: /home/runner/work/PRISM/PRISM/, D:\a\PRISM\PRISM\
 _CHECKOUT = re.compile(r"(?:/(?:home/runner|Users/runner|__w)(?:/work)?|[A-Za-z]:[\\/]a)[\\/]([^\\/\s]+)[\\/]\1[\\/]")
 _FILE = r"(?P<file>[\w.+-][^\s:()]*|\.{1,2}/[^\s:()]+)"
+_MSVC = re.compile(rf"^{_FILE}\((?P<line>\d+)(?:,(?P<col>\d+))?\): (?:fatal )?error (?P<message>.+)$")
 _ERRORS = [
     re.compile(rf"^{_FILE}:(?P<line>\d+):(?:(?P<col>\d+):)? (?:fatal )?(?:error|ERROR): (?P<message>.+)$"),
-    re.compile(rf"^{_FILE}\((?P<line>\d+)(?:,(?P<col>\d+))?\): (?:fatal )?error (?P<message>.+)$"),  # MSVC
+    _MSVC,
     re.compile(r"^(?P<file>(?:[A-Za-z]:)?[^\s:]+\.py):(?P<line>\d+):(?P<col>) (?P<message>\w*(?:Error|Exception|Failed|Exit)\b.*)$"),
 ]
 
@@ -28,12 +30,13 @@ def failure_lines(raw: str) -> list[str]:
     return lines[: last + 1]
 
 
-def diagnostics(job: str, lines: Iterable[str], is_file: Callable[[str], bool]) -> dict[str, list[Fact]]:
+def diagnostics(job: str, lines: Iterable[str], is_file: Callable[[str], bool], sources: CompiledSources) -> dict[str, list[Fact]]:
     """The errors on files `is_file` accepts, by file, each once."""
+    lines = [strip_ansi(line) for line in lines]
     found: dict[str, dict[tuple, Fact]] = {}
     said = ""  # pytest's first "E" line, which says more than the exception's name after it
-    for line in lines:
-        text = strip_ansi(line).removeprefix("##[error]").strip()
+    for number, line in enumerate(lines):
+        text = line.removeprefix("##[error]").strip()
         if text.startswith("E  "):
             said = said or text[1:].strip()
         match = next(filter(None, (pattern.match(text) for pattern in _ERRORS)), None)
@@ -41,9 +44,12 @@ def diagnostics(job: str, lines: Iterable[str], is_file: Callable[[str], bool]) 
         path = _in_workspace(match["file"]) if match else ""
         if not path or not is_file(path):
             continue
-        at = Position(max(int(match["line"]) - 1, 0), max(int(match["col"] or 1) - 1, 0))
+        row, column = max(int(match["line"]) - 1, 0), max(int(match["col"] or 1) - 1, 0)
+        is_msvc = match.re is _MSVC  # it counts letters
+        shown_under = lines[number + 1 : number + 3]
+        at = Position(row, sources.column(path, row, column, shown_under) if is_compiled(path) and not is_msvc else column)
         message = f"CI, {job}: {explained or match['message']}"
-        fact = Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, message, data={"severity": "error"})
+        fact = Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, message, data={"severity": "error", "column": column})
         found.setdefault(path, {}).setdefault((at, message), fact)
     return {path: list(facts.values()) for path, facts in found.items()}
 

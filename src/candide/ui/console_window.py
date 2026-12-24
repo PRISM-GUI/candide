@@ -54,7 +54,7 @@ class ConsoleSide:
         """`document` as a log whose file names open; relative ones are looked for in `bases()`.
         `menu` is its right-click menu."""
         log = ConsoleLog(document, bases, self.w.core.workspace.root)
-        document.set_link_click(self.w._open_link)
+        document.set_link_click(lambda target: self.w._open_link(target, document.text))
         if menu is not None:
             menu.on_choice(functools.partial(self.menu_choice, document, log))
         return log

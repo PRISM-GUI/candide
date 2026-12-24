@@ -80,6 +80,7 @@ from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tools import WindowTools
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
+from candide.plugins.compiler_column import column_said
 from candide.plugins import coverage_model
 from candide.plugins.pytest_tests import has_tests
 from candide.ui.menu_bar import MenuBar
@@ -1629,7 +1630,8 @@ class _Window(prism.Model):
 
         follow(target, page, self.core.workspace.root, open_file=self._open, go_to=go_to, say=lambda text: setattr(self.status, "value", text))
 
-    def _open_link(self, target: str) -> None:
+    def _open_link(self, target: str, said: str = "") -> None:
+        """`said`: the text it was clicked in, which can tell how a compiler counts its columns."""
         place = _PLACE.match(target)
         if place is None:
             self.status.value = f"cannot open {target}"
@@ -1638,17 +1640,18 @@ class _Window(prism.Model):
         self._open(path)
         document = self._documents.get(path)
         if document is not None:
-            units = self._column_of_message(path, int(line), int(column))
-            document.jump_to(int(line), utf16_to_byte(line_of(document.text, int(line)), units))
+            code = line_of(document.text, int(line))
+            document.jump_to(int(line), utf16_to_byte(code, self._column_of_message(path, int(line), int(column), code, said)))
 
-    def _column_of_message(self, path: str, line: int, column: int) -> int:
-        """The editor's column for one that a build's output gives, in the compiler's own count."""
+    def _column_of_message(self, path: str, line: int, column: int, code: str, said: str) -> int:
+        """The editor's column for one that a compiler gives, in its own count, of the line `code`."""
         found = (
             fact.location.range.start.character
             for fact in self.core.facts.of(path, "diagnostic")
             if fact.location.range.start.line == line and fact.data.get("column") == column
         )
-        return next(found, column)
+        known = next(found, None)
+        return known if known is not None else column_said(said, path, line, column, code)
 
     def _build_files(self, vb):
         vb.vstack(

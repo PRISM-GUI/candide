@@ -6,6 +6,8 @@ import re
 import unicodedata
 from collections.abc import Callable, Sequence
 
+from candide.core.imports import CPP_SUFFIXES
+
 _TAB = 8
 _SOURCE_LINE = re.compile(r"^\s*\d+ \| ")
 _CARET_LINE = re.compile(r"^\s*\| [^^]*\^")
@@ -21,9 +23,7 @@ class CompiledSources:
     def column(self, path: str, row: int, column: int, shown_under: Sequence[str]) -> int:
         """`shown_under` is what the compiler printed after the message: the line, then its caret."""
         lines = self._lines(path)
-        if row >= len(lines):
-            return column
-        return _units_before(lines[row], column, _cells if _caret(shown_under) == column else _bytes)
+        return editor_column(lines[row], column, shown_under) if row < len(lines) else column
 
     def _lines(self, path: str) -> list[str]:
         if path not in self._files:
@@ -33,6 +33,26 @@ class CompiledSources:
                 text = ""
             self._files[path] = text.split("\n") if text else []
         return self._files[path]
+
+
+def editor_column(line: str, column: int, shown_under: Sequence[str]) -> int:
+    return _units_before(line, column, _cells if _caret(shown_under) == column else _bytes)
+
+
+def is_compiled(path: str) -> bool:
+    """Other tools (ruff, mypy) count letters."""
+    return pathlib.PurePath(path).suffix.lower() in CPP_SUFFIXES
+
+
+def column_said(said: str, path: str, row: int, column: int, code: str) -> int:
+    """The editor's column in the line `code` of `path`, of a place (from 0) that GCC or clang gives in the text
+    `said`. The same column when they do not: MSVC counts letters."""
+    if not is_compiled(path):
+        return column
+    lines = said.split("\n")
+    place = re.compile(rf"{re.escape(pathlib.PurePath(path).name)}:{row + 1}:{column + 1}: ")
+    at = next((number for number, line in enumerate(lines) if place.search(line)), None)
+    return column if at is None else editor_column(code, column, lines[at + 1 : at + 3])
 
 
 def _caret(shown_under: Sequence[str]) -> int | None:

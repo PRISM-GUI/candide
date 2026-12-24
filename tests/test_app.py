@@ -3726,6 +3726,28 @@ def test_a_link_opens_at_the_editors_column_of_the_same_error(tmp_path):
         window.close()
 
 
+def test_a_note_opens_at_the_editors_column_by_what_is_printed_under_it(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    try:
+        with prism.headless(window, timeout=20) as app:
+            source = '\tauto s = "é"; int z = nope;'
+            (tmp_path / "hello.c").write_text(source + "\n", encoding="utf-8")
+            shown, at = source.expandtabs(8), len(source[: source.index("nope")].encode())
+            for column, under in ((shown.index("nope"), [f"    1 | {shown}", "      | " + " " * shown.index("nope") + "^~~~"]), (at, [])):
+                run = window.core.output.start("gcc hello.c", channel="run")
+                window.core.output.write(run, [f"hello.c:1:{column + 1}: note: declared here", *under])
+                app.wait_until(lambda: _link_targets(window.run_lines) == [f"hello.c:0:{column}"], 5)
+                said = window.run_lines.text
+                window._post(lambda: window._open_link(f"hello.c:0:{column}", said))
+                app.wait_until(lambda: "hello.c" in window._documents and window._documents["hello.c"].caret == (0, at), 5)
+                window._post(lambda: window._documents["hello.c"].set_caret(0, 0))
+                app.wait_until(lambda: window._documents["hello.c"].caret == (0, 0), 5)
+            window._post(lambda: window._open_link("hello.c:0:5", "hello.c(1,6): note: letters"))
+            app.wait_until(lambda: window._documents["hello.c"].caret == (0, 5), 5)
+    finally:
+        window.close()
+
+
 def test_run_traceback_link_opens_the_file(tmp_path):
     window = _window_with_files(tmp_path, ["hello.py"])
     try:

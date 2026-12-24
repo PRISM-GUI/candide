@@ -230,7 +230,8 @@ class TerminalSide:
         links = find_links(word, [root], root)
         target = links[0][2] if links else file_url_target(word, root) or _plain_file(word, root)
         if target is not None:
-            self.w._open_link(target)
+            shell = self._current()
+            self.w._open_link(target, shell.term.text if shell is not None else "")
         return target is not None
 
     def risky_paste(self, text: str) -> None:
