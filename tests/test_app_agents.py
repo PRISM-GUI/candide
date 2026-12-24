@@ -510,6 +510,34 @@ def test_a_folder_session_reads_the_unsaved_text_of_an_open_file(window):
         app.wait_until(lambda: "read ok: unsaved text" in window.ag_transcript.text, 10)
 
 
+def test_an_agents_write_to_an_open_file_with_unsaved_edits(window, tmp_path):
+    with prism.headless(window, timeout=30) as app:
+        running = _start(window, app) or window.core.agents.running()[0]
+        _on_logic_thread(window, app, lambda: window._open("a.txt"))
+        document = window._documents["a.txt"]
+        file = window.core.workspace.root / "a.txt"
+        before = file.read_text()
+
+        def type_(text):
+            _on_logic_thread(window, app, lambda: document.set_text(text))
+            app.wait_until(lambda: "a.txt" in window._modified, 5)
+
+        def ask(prompt, answer):
+            app.wait_until(lambda: not running.session.working, 10)
+            running.session.prompt(prompt)
+            app.wait_until(lambda: answer in window.ag_transcript.text, 10)
+
+        type_("mine\n")
+        ask("write a.txt first", "write error: a.txt changed since you read it")
+        assert document.text == "mine\n" and file.read_text() == before
+        ask("read a.txt", "read ok: mine")
+        ask("write a.txt second", "write ok")
+        assert document.text == "second\n" and file.read_text() == "second\n"
+        assert "a.txt" not in window._modified
+        _on_logic_thread(window, app, document.undo)
+        assert document.text == "mine\n"
+
+
 def test_a_session_opening_slowly_does_not_hold_up_palette_commands(window):
     release = threading.Event()
     entered = threading.Event()

@@ -300,6 +300,60 @@ def test_read_text_file_counts_lines_on_newlines_only(make_rig, tmp_path):
     assert "read ok: one\rtwo\n" in rig.text()
 
 
+def _write(rig, what, count=1):
+    rig.session.prompt(f"write {what}")
+    rig.wait_for(TurnEnded, count=count)
+    return rig.text()
+
+
+def test_write_text_file_writes_a_file_and_the_folders_it_needs(make_rig, tmp_path):
+    rig = make_rig()
+    assert "write ok" in _write(rig, "new/deep/a.txt hello")
+    assert (tmp_path / "new/deep/a.txt").read_text() == "hello\n"
+
+
+def test_write_text_file_keeps_the_line_endings(make_rig, tmp_path):
+    (tmp_path / "a.txt").write_bytes(b"one\r\n")
+    _write(make_rig(), "a.txt two")
+    assert (tmp_path / "a.txt").read_bytes() == b"two\r\n"
+
+
+def test_write_text_file_stays_in_the_folder_and_out_of_git(make_rig, tmp_path):
+    root, outside = tmp_path, tmp_path.parent / "outside.txt"
+    (root / ".git/hooks").mkdir(parents=True)
+    (root / "link.txt").symlink_to(outside)
+    rig = make_rig()
+    for count, path in enumerate((outside, "../outside.txt", "link.txt", ".git/hooks/pre-commit", "sub/.GIT/config"), 1):
+        said = _write(rig, f"{path} hello", count)
+        assert said.count("write error:") == count and "write ok" not in said
+    assert not outside.exists()
+    assert list((root / ".git/hooks").iterdir()) == [] and not (root / "sub").exists()
+
+
+def test_write_text_file_says_why_it_failed(make_rig, tmp_path):
+    (tmp_path / "folder").mkdir()
+    assert "write error: Cannot write folder" in _write(make_rig(), "folder hello")
+
+
+def test_a_write_over_unsaved_edits_tells_what_the_agent_had_read(make_rig, tmp_path):
+    asked = []
+
+    def write(path, text, seen):
+        asked.append((path.name, text, seen))
+        return seen is not None
+
+    rig = make_rig(read_file=lambda path: "typed\n", write_file=write)
+    assert "write error: a.txt changed since you read it" in _write(rig, "a.txt mine")
+    rig.session.prompt("read a.txt")
+    rig.wait_for(TurnEnded, count=2)
+    assert _write(rig, "a.txt mine", 3).count("write ok") == 1
+    assert _write(rig, "a.txt again", 4).count("write ok") == 2
+    assert asked == [
+        ("a.txt", "mine\n", None), ("a.txt", "mine\n", "typed\n"), ("a.txt", "again\n", "mine\n")
+    ]
+    assert not (tmp_path / "a.txt").exists()  # the window's to write
+
+
 def test_permission_after_session_ended_is_denied_at_once(rig):
     rig.session.prompt("die")
     rig.wait_for(SessionEnded)

@@ -1433,12 +1433,22 @@ class _Window(prism.Model):
             return
         uniform = uniform_ranges(source.text, edits)
         if uniform is None:  # the span the edits changed, replaced as one undo step
-            span = changed_span(source.text, apply_edits(source.text, edits))
-            if span is not None:
-                source.replace(*span)
+            self._replace_text(path, apply_edits(source.text, edits))
         else:
             new_text, ranges = uniform
             source.replace_each(ranges, new_text)
+
+    def _replace_text(self, path: str, text: str) -> None:
+        """An open file's whole text, in one undo step."""
+        source = self._documents[path]
+        span = changed_span(source.text, text)
+        if span is not None:
+            source.replace(*span)
+
+    def replace_and_save(self, path: str, text: str) -> None:
+        """An agent's new text of an open file."""
+        self._replace_text(path, text.replace("\r\n", "\n"))
+        self._write(path)
 
     def _cancel_builds(self) -> None:
         cancel = self._meson.command("cancel")

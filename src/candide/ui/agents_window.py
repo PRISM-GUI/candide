@@ -62,6 +62,15 @@ _FILES_SHOWN = 20
 # What the ⋯ menu runs on the Sessions object, by item; Close and Review are the panel's own.
 _SESSION_CALLS = {"Merge": "merge", "Discard": "discard", "Stop": "stop"}
 _READ_SECONDS = 2.0
+
+
+def _answer(future: concurrent.futures.Future, call: Callable[[str], object], name: str) -> None:
+    if not future.set_running_or_notify_cancel():
+        return
+    try:
+        future.set_result(call(name))
+    except Exception as error:  # the agent's thread is told
+        future.set_exception(error)
 _SETTLE_SECONDS = 0.4  # after an answer: a click meant for the old item must not hit the next
 _PLACES = ["folder", "worktree"]
 _LEFTOVER_ACTIONS = ("merge", "discard", "review")
@@ -274,7 +283,7 @@ class AgentsSide:
     def _show_running(self) -> None:
         """The sessions of the project, with all they said while another window was here, or none."""
         self.w._post(lambda: [self._view(running.id) for running in self.sessions.running()])
-        self.sessions.connect(self._event_from_thread, self.read_unsaved, past=self._past_from_thread)
+        self.sessions.connect(self._event_from_thread, self.read_unsaved, past=self._past_from_thread, write_file=self.write_unsaved)
         self.w._post(self._caught_up)
 
     def _caught_up(self) -> None:
@@ -944,6 +953,17 @@ class AgentsSide:
         """On an agent's thread: the text of an open file with unsaved edits, else None. The
         documents are the logic thread's, so it reads the text and this waits for it; the agent
         reads the file from disk when that takes too long."""
+        return self._of_unsaved(target, self._unsaved_text, late=None)
+
+    def write_unsaved(self, target: pathlib.Path, text: str, seen: str | None) -> bool | None:
+        """On an agent's thread: writes an open file with unsaved edits, in the editor and on disk.
+        False when the edits are not in `seen`, what the agent read, or when the window does not
+        answer; None for any other file."""
+        return self._of_unsaved(target, lambda name: self._replace_unsaved(name, text, seen), late=False)
+
+    def _of_unsaved(self, target: pathlib.Path, call: Callable[[str], object], late: object):
+        """`call(name)`'s answer from the logic thread, None for a file without unsaved edits, `late`
+        when it takes too long: the call is then not made any more."""
         w = self.w
         try:
             name = pathlib.Path(target).relative_to(w.core.workspace.root.resolve()).as_posix()
@@ -951,13 +971,22 @@ class AgentsSide:
             return None
         if name not in w._modified:
             return None
-        text: concurrent.futures.Future = concurrent.futures.Future()
-        if not w._post(lambda: text.set_result(self._unsaved_text(name)), owed=True):
+        answer: concurrent.futures.Future = concurrent.futures.Future()
+        if not w._post(lambda: _answer(answer, call, name), owed=True):
             return None
         try:
-            return text.result(_READ_SECONDS)
+            return answer.result(_READ_SECONDS)
         except concurrent.futures.TimeoutError:
+            return late if answer.cancel() else answer.result()
+
+    def _replace_unsaved(self, name: str, text: str, seen: str | None) -> bool | None:
+        current = self._unsaved_text(name)
+        if current is None:
             return None
+        if current != seen:
+            return False
+        self.w.replace_and_save(name, text)
+        return True
 
     def _unsaved_text(self, name: str) -> str | None:
         document = self.w._documents.get(name)

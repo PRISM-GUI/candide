@@ -37,6 +37,7 @@ from acp.schema import (
     ToolCallStart,
     ToolCallUpdate,
     UserMessageChunk,
+    WriteTextFileResponse,
 )
 
 from candide import __version__
@@ -57,6 +58,7 @@ from candide.agents.events import (
 )
 from candide.agents.updates import options_of, quota_of, status_event, with_mode
 from candide.core.agents import AgentMissing, AgentSpec, resolve_command
+from candide.core.files import save_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -108,11 +110,16 @@ class _Client:
     async def read_text_file(self, session_id, path, line=None, limit=None, **kwargs):
         return self._session._read_text(path, line, limit)
 
+    async def write_text_file(self, session_id, path, content, **kwargs):
+        return self._session._write_text(path, content)
+
 
 class AgentSession:
     """One ACP agent process and its client connection.
 
     Events are delivered on the session's loop thread; callers post to the UI.
+    `write_file(path, text, seen)` writes a file that has unsaved edits, unless they are not in `seen`,
+    what the agent last read: False then, and None for any other file, which is written on disk.
     `conversation` continues a past one, which the agent replays as events; `on_prompt` is told
     the conversation's id with each prompt sent.
     """
@@ -128,6 +135,7 @@ class AgentSession:
         preamble: str = "",
         bare_preamble: str = "",
         read_file: Callable[[Path], str | None] = lambda p: None,
+        write_file: Callable[[Path, str, str | None], bool | None] = lambda p, text, seen: None,
         conversation: str | None = None,
         on_prompt: Callable[[str, str], None] = lambda conversation, text: None,
         preferred: Mapping[str, str | bool] | None = None,
@@ -143,6 +151,8 @@ class AgentSession:
         self._preamble = preamble
         self._bare_preamble = bare_preamble
         self._read_file = read_file
+        self._write_file = write_file
+        self._seen: dict[Path, str] = {}  # each file's text when the agent last read or wrote it
         self._is_windows = is_windows
         self._kill_tree = kill_tree
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -253,7 +263,7 @@ class AgentSession:
                     protocol_version=acp.PROTOCOL_VERSION,
                     client_capabilities=ClientCapabilities(
                         fs=FileSystemCapabilities(
-                            read_text_file=True, write_text_file=False
+                            read_text_file=True, write_text_file=True
                         ),
                         terminal=False,
                     ),
@@ -768,13 +778,34 @@ class AgentSession:
             outcome=AllowedOutcome(outcome="selected", option_id=chosen)
         )
 
-    def _read_text(self, path: str, line: int | None, limit: int | None):
-        target = Path(path)
-        if not target.is_absolute():
-            target = self._cwd / target
-        target = target.resolve()
+    def _inside(self, path: str) -> Path:
+        target = (self._cwd / path).resolve()
         if not target.is_relative_to(self._cwd.resolve()):
             raise acp.RequestError.resource_not_found(str(path))
+        return target
+
+    def _write_text(self, path: str, text: str) -> WriteTextFileResponse:
+        """The agent asks for the permission itself, before. Git's own files are refused: a hook
+        written here would run outside the sandbox an agent may have."""
+        target = self._inside(path)
+        if self._ended or self._stopping:
+            raise _write_error("the session has ended")
+        if ".git" in (part.lower() for part in target.relative_to(self._cwd.resolve()).parts):
+            raise _write_error(f"{path} is one of Git's own files")
+        try:
+            written = self._write_file(target, text, self._seen.get(target))
+            if written is None:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                save_text(target, text)
+        except (OSError, UnicodeEncodeError) as error:
+            raise _write_error(f"Cannot write {path}: {error}") from error
+        if written is False:
+            raise _write_error(f"{path} changed since you read it: the user is editing it. Read it again")
+        self._seen[target] = text.replace("\r\n", "\n")
+        return WriteTextFileResponse()
+
+    def _read_text(self, path: str, line: int | None, limit: int | None):
+        target = self._inside(path)
         text = self._read_file(target)
         if text is None:
             try:
@@ -782,6 +813,7 @@ class AgentSession:
                     text = file.read()
             except (OSError, UnicodeDecodeError) as error:
                 raise acp.RequestError.resource_not_found(str(target)) from error
+        self._seen[target] = text.replace("\r\n", "\n")
         if line is not None or limit is not None:
             split = text.split("\n")
             lines = [part + "\n" for part in split[:-1]] + [split[-1]]
@@ -789,6 +821,10 @@ class AgentSession:
             end = start + limit if limit is not None else None
             text = "".join(lines[start:end])
         return ReadTextFileResponse(content=text)
+
+
+def _write_error(message: str) -> acp.RequestError:
+    return acp.RequestError(-32603, message)
 
 
 def _can_see(response) -> bool:

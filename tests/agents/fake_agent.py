@@ -205,6 +205,8 @@ class FakeAgent:
             await self._status_turn(session_id)
         if keyword.startswith("read "):
             await self._read_turn(session_id, keyword)
+        if keyword.startswith("write "):
+            await self._write_turn(session_id, keyword)
         if "edit" in keyword:
             await self._edit_turn(session_id, "no-allow" in keyword, "six" in keyword)
         return PromptResponse(stop_reason="end_turn")
@@ -254,6 +256,14 @@ class FakeAgent:
             await self._chunk(session_id, f"read ok: {response.content}")
         except acp.RequestError as error:
             await self._chunk(session_id, f"read error: {error}")
+
+    async def _write_turn(self, session_id, text):
+        _write, path, content = text.split(maxsplit=2)
+        try:
+            await self.conn.write_text_file(session_id=session_id, path=path, content=content + "\n")
+            await self._chunk(session_id, "write ok")
+        except acp.RequestError as error:
+            await self._chunk(session_id, f"write error: {error}")
 
     async def _edit_turn(self, session_id, no_allow=False, six=False):
         await self.conn.session_update(

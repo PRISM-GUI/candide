@@ -101,7 +101,6 @@ over MCP, a preamble, folder or worktree sessions, merge/discard and auto mode. 
 past session can be continued: `.candide/agents.json` finds it, the agent replays it (`session/load`).
 
 Left:
-- File writes through the client (`fs/write_text_file`), when an agent uses them for open buffers.
 - A lighter worktree core; today each worktree opens a full core.
 - Done 2026-12-23: a session can start *workers*, here or in another trusted project (`agents.*`,
   `docs/superpowers/specs/2026-12-23-manager-agent-design.md`); the "+" popup has a Project choice too.

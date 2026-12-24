@@ -64,6 +64,9 @@ class Running:
     talk: Conversation = field(default_factory=Conversation)
 
 
+WriteFile = Callable[[Path, str, str | None], bool | None]
+
+
 @dataclass
 class _Approval:
     id: int
@@ -95,6 +98,7 @@ class Sessions:
         self._installer = installer
         self._install_lock = threading.Lock()
         self._read_file = read_file
+        self._write_file: WriteFile | None = None
         self._history = history or History(None)
         self._preferences = Preferences(user_settings() / "agent-options.json")
         self._ids = itertools.count(1)
@@ -113,15 +117,18 @@ class Sessions:
         on_event: Callable[[int, object], None],
         read_file: Callable[[Path], str | None] | None = None,
         past: Callable[[int, object], None] | None = None,
+        write_file: WriteFile | None = None,
     ) -> None:
         """A window listens. `past` is first told all that each session said before, then `on_event`
         what comes: nothing is lost or told twice. `read_file(path)` gives the unsaved text of a file
-        or None; folder sessions use it for the agent's file reads, from the agent's thread."""
+        or None; folder sessions use it for the agent's file reads, from the agent's thread, and `write_file`
+        (see AgentSession) for its writes."""
         with self._telling:
             if past is not None:
                 self._tell_past(past)
             self._on_event = on_event
             self._read_file = read_file
+            self._write_file = write_file
 
     def follow(
         self, on_event: Callable[[int, object], None], past: Callable[[int, object], None]
@@ -148,6 +155,7 @@ class Sessions:
         with self._telling:
             self._on_event = None
             self._read_file = None
+            self._write_file = None
 
     def observe(self, callback: Callable[[int, object], None]) -> Callable[[], None]:
         """`callback(session_id, event)` too, from any thread, whoever `connect` gave the events to.
@@ -487,6 +495,7 @@ class Sessions:
             preamble=preamble(commands, place),
             bare_preamble=preamble(commands, place, tools=False),
             read_file=self._read_unsaved if place == "folder" else (lambda path: None),
+            write_file=self._write_unsaved if place == "folder" else (lambda path, text, seen: None),
             conversation=past.conversation if past is not None else None,
             on_prompt=lambda conversation, text: self._prompted(session_id, conversation, text),
             preferred=self._preferences.of(spec.name),
@@ -496,6 +505,10 @@ class Sessions:
     def _read_unsaved(self, path: Path) -> str | None:
         read = self._read_file  # of the window there is now, if any
         return read(path) if read is not None else None
+
+    def _write_unsaved(self, path: Path, text: str, seen: str | None) -> bool | None:
+        write = self._write_file
+        return write(path, text, seen) if write is not None else None
 
     def _prompted(self, session_id: int, conversation: str, text: str) -> None:
         with self._lock:
