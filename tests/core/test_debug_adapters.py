@@ -16,7 +16,7 @@ def test_python_debugs_with_debugpy_installed_on_demand(languages):
     [debugpy] = languages.get("python").debuggers
 
     assert debugpy.name == "debugpy"
-    assert debugpy.command == ["{python}", "-m", "debugpy.adapter"]
+    assert debugpy.command == ["{python}", "-P", "-m", "debugpy.adapter"]
     assert debugpy.install == "debugpy"
     assert debugpy.launch["program"] == "{path}"
     assert debugpy.launch["python"] == "{project_python}"
@@ -110,3 +110,11 @@ def test_installing_a_debugger_installs_its_pip_project_into_the_tools_environme
     debug_adapters.install(languages.get("python").debuggers[0], installer=installed.append)
 
     assert installed == ["debugpy"]
+
+
+def test_the_projects_folder_gives_no_module_to_the_adapter(tmp_path, monkeypatch):
+    """Candide may run in the project's folder, where a debugpy.py would be found first."""
+    (tmp_path / "planted_adapter.py").write_text("import pathlib; pathlib.Path('ran').touch()")
+    monkeypatch.chdir(tmp_path)
+    assert debug_adapters.resolve(Debugger("x", ["{python}", "-m", "planted_adapter"], {}, install="planted_adapter")) is None
+    assert not (tmp_path / "ran").exists()

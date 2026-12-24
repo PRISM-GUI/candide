@@ -73,6 +73,6 @@ def _exists(python: str) -> bool:
 
 def _imports(python: str, module: str) -> bool:
     result = subprocess.run(
-        [python, "-c", f"import {module}"], capture_output=True, check=False, timeout=30
+        [python, "-P", "-c", f"import {module}"], capture_output=True, check=False, timeout=30
     )
     return result.returncode == 0

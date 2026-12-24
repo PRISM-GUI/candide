@@ -28,6 +28,6 @@ install = "python-lsp-server"
 
 [[debuggers]]
 name = "debugpy"
-command = ["{python}", "-m", "debugpy.adapter"]
+command = ["{python}", "-P", "-m", "debugpy.adapter"]  # -P: never one from the project's folder
 install = "debugpy"
 launch = { type = "python", request = "launch", program = "{path}", cwd = "{root}", python = "{project_python}", justMyCode = true, console = "internalConsole" }
