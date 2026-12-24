@@ -52,6 +52,11 @@ def test_every_command_name_appears_with_the_first_sentence_of_its_doc():
     assert "## meson" in text and "\n\n## git" in text
 
 
+def test_commands_whose_names_say_enough_share_a_line():
+    text = preamble([_command("python.packages", "Lists them."), _command("python.add_package", "Adds one.", mutating=True)], "folder")
+    assert "## python\npython.packages, python.add_package (asks the user)\nNote:" in text
+
+
 def test_mutating_commands_are_marked_after_their_summary():
     commands = [
         _command("git.commit", "Commit the staged changes.", mutating=True),

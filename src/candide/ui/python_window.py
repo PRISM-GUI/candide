@@ -11,6 +11,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from candide.core.python_env import uv_program
 from candide.core.trust import Trust
 from candide.ui.offers import Offer
+from candide.ui.packages_window import PackagesSide
 
 _OFFER = "python.environment"
 _CREATE = "python.create_environment"
@@ -28,6 +29,7 @@ class PythonSide:
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-python")
         self._unsubscribe = envs.observe(lambda: window._post(self.refresh))
         self._project = None
+        self._packages = PackagesSide(window, envs, self) if self.there else None
         window.py_state.observe(lambda _clicks: envs.cancel() if envs.making else self.show())
         for field in (window.py_version, window.py_with, window.py_itself):
             field.observe(lambda _value: self._preview())
@@ -36,6 +38,8 @@ class PythonSide:
 
     def close(self) -> None:
         self._unsubscribe()
+        if self._packages is not None:
+            self._packages.close()
         self._worker.shutdown(wait=False, cancel_futures=True)
 
     @property
@@ -53,6 +57,8 @@ class PythonSide:
         state = f"Python {now.version}{_lacking(now)}" if now.python else "No Python environment"
         w.py_state.text = "Stop installing" if self._envs.making else state
         w._start.project.refresh()
+        if self._packages is not None:
+            self._packages.refresh()
         if now.python:
             w._offers.withdraw(_OFFER)
         elif self.there and not self._envs.making and Trust().trusts(self._envs.root):
@@ -63,6 +69,10 @@ class PythonSide:
             w._offers.make(Offer(_OUTDATED, text, "Install them", self._update))
         else:
             w._offers.withdraw(_OUTDATED)
+
+    def submit(self, work: Callable[..., object], *args: object) -> Future:
+        """One change of the environment at a time."""
+        return self._worker.submit(work, *args)
 
     def _update(self) -> None:
         self.w.status.value = "Installing the project's dependencies\u2026"

@@ -56,6 +56,11 @@ def is_outdated(root: pathlib.Path, environment: pathlib.Path, project: PythonPr
     return note is not None and note.needs != needs_of(root, project)
 
 
+def changed_at(root: pathlib.Path, environment: pathlib.Path, project: PythonProject | None) -> float:
+    """When the packages, or what the project asks for, last changed."""
+    return max([installed_at(environment), *map(_written_at, _files(root, project) if project else ())])
+
+
 def _files(root: pathlib.Path, project: PythonProject) -> list[pathlib.Path]:
     return [root / name for name in ("pyproject.toml", "setup.py", *(["uv.lock"] if project.by_uv else []), *project.files)]
 

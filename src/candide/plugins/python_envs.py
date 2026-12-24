@@ -17,11 +17,12 @@ from candide.core.python_env import (
     FOLDER, PythonProject, Replacing, creation, installation, is_incomplete, is_making, mark_incomplete, read_project, uv_program,
     version_of,
 )
-from candide.core.python_needs import Installed, is_outdated, needs_of, read_note, write_note
+from candide.core.python_needs import Installed, changed_at, is_outdated, needs_of, read_note, write_note
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 from candide.plugins.lsp_language import LspLanguage
 from candide.plugins.meson_jobs import Finished, Jobs
+from candide.plugins.python_packages import PythonPackages
 
 _LOGGER = logging.getLogger(__name__)
 _SECONDS = 2.0  # between two looks at the project's folder
@@ -34,6 +35,7 @@ class Environment(NamedTuple):
     version: str = ""
     incomplete: bool = False  # making it stopped before its packages were all installed
     outdated: bool = False  # the project asks for other packages since
+    changed_at: float = 0.0  # its packages, or what the project asks for
 
     @property
     def folder(self) -> str:
@@ -44,8 +46,8 @@ def environment_of(root: pathlib.Path) -> Environment:
     python = environment_python(root)
     if python is None:
         return Environment(None)
-    folder = python.parent.parent
-    return Environment(python, version_of(python), is_incomplete(folder), is_outdated(root, folder, read_project(root)))
+    folder, project = python.parent.parent, read_project(root)
+    return Environment(python, version_of(python), is_incomplete(folder), is_outdated(root, folder, project), changed_at(root, folder, project))
 
 
 def _end(finished: Finished) -> str:
@@ -153,17 +155,29 @@ class PythonEnvs:
 
     def install(self, package: str) -> None:
         """Add a package to the project's environment, never to the Python Candide runs on. ValueError says why not."""
+        self.change(lambda python: [installation(python, package, uv=uv_program())], f"{package} is not installed")
+
+    def change(self, commands_for: Callable[[pathlib.Path], list[list[str]]], failed: str, then: Callable[[], None] | None = None) -> None:
+        """Runs what changes the packages of the project's environment. `then`: once it worked, before the project's
+        files are looked at again. ValueError says why it did not."""
         if not Trust().trusts(self.root):
             raise ValueError("installing a package runs its code: trust the folder first")
         python = environment_of(self.root).python
         if python is None:
             raise ValueError("this project has no Python environment")
+        folder = python.parent.parent
         with self._alone():
-            finished = self._run([installation(python, package, uv=uv_program())])
+            finished = self._run(commands_for(python), {"UV_PROJECT_ENVIRONMENT": str(folder)})
+            if finished.exit_code == 0:
+                if then is not None:
+                    then()
+                if (note := read_note(folder)) is not None:  # the project's files changed with its packages
+                    self._note(list(note.include), note.itself)
+        self.look()
         if finished.cancelled:
             raise ValueError("Stopped")
         if finished.exit_code != 0:
-            raise ValueError(f"{package} is not installed: {_reason(finished)}")
+            raise ValueError(f"{failed}: {_reason(finished)}")
 
     def cancel(self) -> None:
         """Stops making the environment, or adding to it."""
@@ -182,9 +196,9 @@ class PythonEnvs:
             self._making.release()
             self._tell()
 
-    def _run(self, commands: list[list[str]]) -> Finished:
+    def _run(self, commands: list[list[str]], more: dict[str, str] | None = None) -> Finished:
         # One that is active around Candide, or named by the user's shell, is not this project's.
-        env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": ""}
+        env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **(more or {})}
         for argv in commands:
             if self._cancelled or self._stopped:
                 return Finished(-1, True, 0.0, ())
@@ -215,7 +229,8 @@ class PythonEnvs:
         now = environment_of(self.root)
         if now == self.current:
             return
-        other = now._replace(outdated=False) != self.current._replace(outdated=False)
+        same = {"outdated": False, "changed_at": 0.0}
+        other = now._replace(**same) != self.current._replace(**same)
         self.current = now
         provider = self._core.code_model.provider_of("python")
         if other and isinstance(provider, LspLanguage):
@@ -236,5 +251,6 @@ class PythonEnvs:
 
 def activate(core: Core):
     plugin = PythonEnvs(core)
+    plugin.packages = PythonPackages(core, plugin)
     core.python_envs = plugin
     return plugin.stop

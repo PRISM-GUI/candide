@@ -97,6 +97,7 @@ VIEW_MENU = (
     Item("Tests", "view.tests", needs="panel.tests"),
     Item("Meson", "view.meson", needs="panel.meson"),
     Item("CMake", "view.cmake", needs="panel.cmake"),
+    Item("Python", "view.python", needs="panel.python"),
     Item("Symbol graph", "view.symbol_graph", needs="panel.symbol_graph"),
     SEPARATOR,
     Item("Search", "view.search", needs="panel.search"),
@@ -171,7 +172,12 @@ def items() -> list[Item]:
 _SAID_AS = {"test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target"}
 
 
-_NOT_IN_MENUS = {"python.create_environment": "Making the Python environment"}
+_NOT_IN_MENUS = {
+    "python.create_environment": "Making the Python environment",
+    "python.add_package": "Adding a package",
+    "python.remove_package": "Removing a package",
+    "python.update_package": "Updating a package",
+}
 
 
 def said(name: str) -> str:

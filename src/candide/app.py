@@ -85,6 +85,7 @@ from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.offers import Offer, Offers
 from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
+from candide.ui.packages_window import THE_PROJECT, PackageTable
 from candide.ui.python_window import PythonSide
 from candide.ui.dropped_files import take_dropped
 from candide.ui.problems import ProblemsTree, count_text
@@ -2092,6 +2093,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
     more_source = MoreSource()
     options, targets, changes, wraps = OptionsTable(), Rows(), ChangeRows(), Items()
+    package_rows = PackageTable()
     commits, commit_files = LogTable(), ChangedFiles()
     used = ProgramTable()
     trends = TrendRows()
@@ -2287,6 +2289,18 @@ def build_window(core: Core, initial=None) -> prism.Model:
         of_text = prism.label("")
         of_yes = prism.button("", primary=False)
         of_no = prism.button("Not for this project", primary=False)
+        pk_source = package_rows
+        pk_rows = prism.table_field(package_rows)
+        pk_menu = prism.context_menu([])
+        pk_environment = prism.label("")
+        pk_change = prism.button("Make it again\u2026", primary=False)
+        pk_name = prism.text_field("", placeholder="Add a package: numpy, or numpy>=2")
+        pk_place = prism.choice([THE_PROJECT])
+        pk_places = prism.field(False)
+        pk_add = prism.button("Add")
+        pk_newer = prism.button("Look for newer versions", primary=False)
+        pk_said = prism.label("", wrap=True)
+        pk_idle = prism.field(True)
         py_there = prism.field(False)
         py_state = prism.button("", primary=False, tooltip="The project's Python environment: make it, or make it again")
         py_popup = prism.popup(modal=True, width=640)

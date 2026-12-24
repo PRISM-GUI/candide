@@ -67,6 +67,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - `uv sync` writes the environment over what was added by hand, as uv does; the form only shows the command.
 - Without uv, the environment has Candide's own version of Python.
 - Dependencies that changed are only noticed in an environment Candide made; a file that `requirements.txt` includes does not count.
+- The Python panel is there when the project was a Python one as it was opened, not when it becomes one. Without uv, a package added to
+  a `pyproject.toml` is installed and the file does not name it (it is said). A project's `setup.py` is never changed.
 - Never run on macOS or Windows.
 
 ## Set Up Tools
