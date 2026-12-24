@@ -52,7 +52,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Markdown pages
 
-- `<details>` is always open; no line under a first or second level heading; `align="right"` and `align` of one table cell are ignored.
+- No line under a first or second level heading; `align="right"` and `align` of one table cell are ignored.
 - A picture in a table's cell does not widen its column: one with short words is drawn small.
 - WebP and AVIF pictures, animated GIFs, `<picture>` with one for dark themes, videos: the words, or the first picture.
 - A picture changed on the disk shows the old one until the file is opened again. A picture that could not be loaded is not said
@@ -124,7 +124,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## PRISM
 
-- Text: pictures show their alt text; `<details>` is always open.
+- Text: pictures show their alt text.
+- Code folding: what is closed is forgotten when the file closes. It goes by the indent: a class whose `public:` is as far left as its name, or a namespace whose content is not
+  further in, has nothing to fold. The "…" of a closed line is not read by a screen reader.
 - Menu keys (Alt and a letter) are ASCII letters only: the keyboard's own character is not known to PRISM.
 - Tables fed by Python: the first key typed in the filter box reads every cell (about half a second for 100,000 rows of 5 columns).
 - Node boards: no height inside a scroll area; every publish lays the whole board out again.

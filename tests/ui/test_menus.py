@@ -31,7 +31,7 @@ def test_c_and_cpp_projects_alone_switch_to_a_header():
 def test_what_waits_for_a_file_or_a_debugger_is_grey_not_gone():
     assert _enabled(menus.DEBUG_MENU)["Step Over"] is False
     assert _enabled(menus.DEBUG_MENU, "debugging")["Step Over"] is True
-    assert _enabled(menus.EDIT_MENU) == dict.fromkeys(_texts(menus.EDIT_MENU), False)
+    assert not any(_enabled(menus.EDIT_MENU).values())
 
 
 def test_no_separator_is_left_alone():

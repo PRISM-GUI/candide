@@ -1226,6 +1226,10 @@ class _Window(prism.Model):
             "Find Previous": lambda: self._find("find_step", -1),
             "Format Document": self._format_document,
             "Quick Fix\u2026": self._quick_fix,
+            "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),
+            "Unfold": lambda: self._at_caret(lambda document, line: document.open_section(line)),
+            "Fold All": lambda: self._at_caret(lambda document, _line: document.close_sections()),
+            "Unfold All": lambda: self._at_caret(lambda document, _line: document.open_sections()),
         }.get(label)
         if action is not None:
             action()
@@ -1247,6 +1251,11 @@ class _Window(prism.Model):
             return None
         start, end = (location_at(here.path, self._open_text(here.path), *at) for at in self._documents[here.path].selection)
         return Location(here.path, Range(start.range.start, end.range.end))
+
+    def _at_caret(self, act) -> None:
+        document = self._documents.get(self._path)
+        if document is not None:
+            act(document, document.caret[0])
 
     def _quick_fix(self) -> None:
         here = self._selected_location()
@@ -1722,6 +1731,7 @@ class _Window(prism.Model):
     def _new_document(self, path: str, text: str, library: bool = False):
         source = self.new_document(text)
         source.set_language(highlight_of(self.core, path))
+        source.set_sections_by_indent()
         breakpoint_marks.attach(source, path, self.core.breakpoints)
         self._documents[path] = source
         source.observe_caret(lambda _at, name=path: self._show_caret(name))

@@ -2575,11 +2575,37 @@ def test_the_edit_menu_find_next_steps_the_current_editor(tmp_path, monkeypatch)
         window.close()
 
 
+def test_the_edit_menu_folds_the_code_around_the_caret(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    (tmp_path / "a.py").write_text("def f():\n    if x:\n        y\n\ndef g():\n    z\n")
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            document = window._documents["a.py"]
+
+            def closed(label, heads):
+                window._post(lambda: window._edit_chosen(label))
+                app.wait_until(lambda: [head for head, _count, closed in document.sections if closed] == heads, 5)
+
+            app.wait_until(lambda: len(document.sections) == 3, 5)
+            document.set_caret(2, 0)
+            app.wait_until(lambda: document.caret == (2, 0), 5)
+            closed("Fold", [1])
+            closed("Fold", [0, 1])
+            closed("Unfold", [1])
+            closed("Fold All", [0, 1, 4])
+            closed("Unfold All", [])
+            assert window.current_text == (tmp_path / "a.py").read_text()
+    finally:
+        window.close()
+
+
 def test_the_edit_menu_find_items_do_nothing_without_a_file(tmp_path):
     window = _window_with_files(tmp_path, ["a.py"])
     try:
         with prism.headless(window, timeout=10):
-            for label in ("Find", "Replace", "Find Next", "Find Previous"):
+            for label in ("Find", "Replace", "Find Next", "Find Previous", "Fold", "Unfold All"):
                 window._edit_chosen(label)
             assert window.current_path is None
     finally:

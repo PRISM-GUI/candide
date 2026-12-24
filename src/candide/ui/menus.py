@@ -43,6 +43,11 @@ EDIT_MENU = (
     Item("Find Previous", "edit.find_previous", "Shift+F3", needs="file"),
     Item("Format Document", "edit.format_document", "Shift+Alt+F", needs="file"),
     Item("Quick Fix\u2026", "edit.quick_fix", "Ctrl+.", needs="file"),
+    SEPARATOR,
+    Item("Fold", "edit.fold", "Ctrl+-", needs="file"),
+    Item("Unfold", "edit.unfold", "Ctrl+=", needs="file"),
+    Item("Fold All", "edit.fold_all", "Ctrl+Shift+-", needs="file"),
+    Item("Unfold All", "edit.unfold_all", "Ctrl+Shift+=", needs="file"),
 )
 GO_MENU = (
     Item("Go to Definition", "window.go_to_definition", "F12", needs="file"),
