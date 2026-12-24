@@ -9,6 +9,7 @@ from candide.core.core import NO_WINDOW, Core, NoWindow
 from candide.ui.new_project import NewProjectSide
 from candide.ui.symbol_graph_panel import register_commands
 from candide.ui.tests_panel import TestsSide
+from candide.ui.module_map_tab import ModuleMapSide
 from candide.ui.trends_panel import TrendsSide
 from candide.ui.window_tools import WindowTools
 
@@ -59,6 +60,7 @@ _POSTED = {
     "window.terminal": (lambda w: w._terminals.toggle(), "Shows or hides the Terminal panel."),
     "window.new_terminal": (lambda w: w._terminals.new(), "Opens a new shell in the Terminal panel."),
     "window.reset_layout": (lambda w: w._reset_layout(), "Folds every tool panel away on its side of the window."),
+    "window.module_map": (lambda w: w._show_module_map(), "Shows which folders and files of the project use which."),
     "window.trends": (lambda w: w._show_trends(), "Shows the charts of the kept builds, tests and snapshots."),
     "window.run_target": (
         lambda w: w._show_run_targets(),
@@ -156,6 +158,7 @@ _ANSWERING = {
     "window.show_file": (WindowTools.show_file, lambda w: w._tools, False),
     "window.output": (WindowTools.output, lambda w: w._tools, False),
     "window.terminal_text": (WindowTools.terminal_text, lambda w: w._tools, True),
+    "graph.show_modules": (ModuleMapSide.show_command, lambda w: w._modules, False),
     "trends.charts": (TrendsSide.names, lambda w: w._trends, False),
     "trends.show": (TrendsSide.show_command, lambda w: w._trends, False),
     "trends.plot": (TrendsSide.plot_command, lambda w: w._trends, False),

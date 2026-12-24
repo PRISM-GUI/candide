@@ -5,6 +5,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import types
 import time
 import warnings
 from dataclasses import replace
@@ -2869,17 +2870,15 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
         window.close()
 
 
-class _RecordingSymbolPanel:
-    """Records what the app asks the symbol graph panel to show."""
-
-    def close(self):
-        pass
+class _RecordingMap:
+    """Records what the app asks the module map to show."""
 
     def __init__(self):
-        self.module_folders = []
+        self.folders = []
+        self.map = types.SimpleNamespace(close=lambda: None, leave=lambda: None)
 
-    def show_modules(self, folder=""):
-        self.module_folders.append(folder)
+    def show(self, folder=""):
+        self.folders.append(folder)
 
 
 def test_the_editor_menu_module_map_opens_the_current_files_folder(tmp_path):
@@ -2889,17 +2888,17 @@ def test_the_editor_menu_module_map_opens_the_current_files_folder(tmp_path):
     window = build_window(open_workspace(tmp_path))
     try:
         with prism.headless(window, timeout=10) as app:
-            window._symbols = _RecordingSymbolPanel()
+            window._modules = _RecordingMap()
             window._go_chosen("Module map")
-            assert window._symbols.module_folders == [""]
+            assert window._modules.folders == [""]
             window.open_file("src/b.py")
             app.wait_until(lambda: window.current_path == "src/b.py", 5)
             window._go_chosen("Module map")
-            assert window._symbols.module_folders == ["", "src"]
+            assert window._modules.folders == ["", "src"]
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             window._go_chosen("Module map")
-            assert window._symbols.module_folders == ["", "src", ""]
+            assert window._modules.folders == ["", "src", ""]
     finally:
         window.close()
 
@@ -2910,11 +2909,11 @@ def test_the_editor_menu_module_map_opens_the_root_for_an_outside_file(tmp_path)
     window = build_window(open_workspace(tmp_path))
     try:
         with prism.headless(window, timeout=10) as app:
-            window._symbols = _RecordingSymbolPanel()
+            window._modules = _RecordingMap()
             window.open_file("../outside.py")
             app.wait_until(lambda: window.current_path == "../outside.py", 5)
             window._go_chosen("Module map")
-            assert window._symbols.module_folders == [""]
+            assert window._modules.folders == [""]
     finally:
         window.close()
 

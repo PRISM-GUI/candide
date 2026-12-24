@@ -113,3 +113,59 @@ def folder_view(
     index = {p: i for i, p in enumerate(ordered)}
     links = tuple(sorted((index[a], index[b], w) for (a, b), w in weights.items()))
     return FolderView(folder, nodes, links)
+
+
+def without_outside(view: FolderView) -> FolderView:
+    """Only what the folder holds."""
+    kept = [index for index, node in enumerate(view.nodes) if node.kind != "outside"]
+    new = {index: position for position, index in enumerate(kept)}
+    links = tuple((new[a], new[b], weight) for a, b, weight in view.links if a in new and b in new)
+    return FolderView(view.folder, tuple(view.nodes[index] for index in kept), links)
+
+
+def dependency_order(count: int, links: Iterable[tuple[int, int, int]]) -> list[int]:
+    """The nodes 0 to `count` - 1, what uses the others first. A link that then goes back closes a circle; those
+    that go back are light ones: Eades, Lin and Smyth's heuristic, within each group of nodes that reach each other
+    (https://doi.org/10.1016/0020-0190(93)90079-O)."""
+    uses: list[dict[int, int]] = [{} for _ in range(count)]
+    for source, target, weight in links:
+        if source != target:
+            uses[source][target] = uses[source].get(target, 0) + weight
+    reached = [_reached(uses, node) for node in range(count)]
+    groups: dict[int, list[int]] = {}
+    for node in range(count):
+        groups.setdefault(min(other for other in reached[node] if node in reached[other]), []).append(node)
+    # A group reaches all that those it uses reach, and itself.
+    in_order = sorted(groups.values(), key=lambda group: (-len(reached[group[0]]), group[0]))
+    return [node for group in in_order for node in _unwound(uses, group)]
+
+
+def _reached(uses: list[dict[int, int]], start: int) -> set[int]:
+    """`start` and all it uses, near or far."""
+    seen, waiting = {start}, [start]
+    while waiting:
+        new = uses[waiting.pop()].keys() - seen
+        seen |= new
+        waiting += new
+    return seen
+
+
+def _unwound(uses: list[dict[int, int]], group: list[int]) -> list[int]:
+    left, first, last = list(group), [], []
+
+    def out(node: int) -> int:
+        return sum(weight for other, weight in uses[node].items() if other in left)
+
+    def into(node: int) -> int:
+        return sum(uses[other].get(node, 0) for other in left)
+
+    while left:
+        if ends := [node for node in left if not out(node)]:
+            last.insert(0, ends[-1])
+            left.remove(ends[-1])
+            continue
+        starts = [node for node in left if not into(node)]
+        chosen = starts[0] if starts else max(left, key=lambda node: (out(node) - into(node), -node))
+        first.append(chosen)
+        left.remove(chosen)
+    return first + last

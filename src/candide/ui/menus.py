@@ -120,6 +120,7 @@ VIEW_MENU = (
     Item("Terminal", "window.terminal", "Ctrl+`"),
     Item("New Terminal", "window.new_terminal", "Ctrl+Shift+`"),
     SEPARATOR,
+    Item("Module Map", "window.module_map"),
     Item("Trends", "window.trends"),
     SEPARATOR,
     Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),

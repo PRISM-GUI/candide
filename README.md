@@ -49,7 +49,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Exploring code.** The symbol graph shows who calls what, around the symbol under the caret.
   The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
   close a circle, faint ones repeat what others say, and a click on a box shows its own links;
-  click a folder to go inside it.
+  click a folder to go inside it. As a matrix, it stays readable when thirty folders all know each other.
 - **Building and running.** Meson and CMake projects configure, build and test from the Build menu,
   with errors listed in Problems. Build options, targets and Meson's wraps have their own
   panel, which also sets up the first build folder; CMake's configure presets are in the Build menu.

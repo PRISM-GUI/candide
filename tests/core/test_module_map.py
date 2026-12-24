@@ -2,7 +2,7 @@
 
 import time
 
-from candide.core.module_map import Node, folder_view, normalize_folder
+from candide.core.module_map import FolderView, Node, dependency_order, folder_view, normalize_folder, without_outside
 
 
 def test_normalize_folder_strips_slashes_and_dots():
@@ -233,3 +233,33 @@ def test_the_view_stays_fast_on_a_wide_root():
     started = time.monotonic()
     folder_view([], files, "")
     assert time.monotonic() - started < 0.2
+
+
+def _back(order, links):
+    place = {node: position for position, node in enumerate(order)}
+    return {(a, b) for a, b, _weight in links if place[a] > place[b]}
+
+
+def test_what_uses_the_others_comes_first():
+    links = [(2, 0, 1), (0, 1, 5), (2, 1, 1)]
+    assert _back(dependency_order(4, links), links) == set()
+
+
+def test_a_circle_is_cut_at_its_light_link():
+    links = [(0, 1, 9), (1, 2, 9), (2, 0, 1)]
+    assert dependency_order(3, links) == [0, 1, 2]
+    assert _back(dependency_order(3, [(0, 1, 1), (1, 0, 9)]), [(0, 1, 1), (1, 0, 9)]) == {(0, 1)}
+
+
+def test_a_link_that_goes_back_is_always_in_a_circle():
+    """0 <-> 1 -> 2 -> 3 <-> 4: node 2 is in no circle, whatever its weight."""
+    links = [(0, 1, 1), (1, 0, 1), (1, 2, 1), (2, 3, 50), (3, 4, 1), (4, 3, 1)]
+    back = _back(dependency_order(5, links), links)
+    assert len(back) == 2 and all({a, b} in ({0, 1}, {3, 4}) for a, b in back)
+
+
+def test_what_is_outside_the_folder_can_be_left_out():
+    view = FolderView(
+        "src", (Node("src/a", "folder", 2), Node("tests", "outside", 3), Node("src/b.py", "file", 1)), ((0, 2, 4), (1, 0, 7))
+    )
+    assert without_outside(view) == FolderView("src", (view.nodes[0], view.nodes[2]), ((0, 1, 4),))

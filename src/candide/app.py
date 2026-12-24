@@ -72,6 +72,7 @@ from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
+from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tools import WindowTools
@@ -179,6 +180,8 @@ def highlight_of(core: Core, path: str) -> str:
 def _tab_title(key: str, library: set[str]) -> str:
     if key == TRENDS_KEY:
         return "Trends"
+    if key == MODULES_KEY:
+        return "Module map"
     if is_diagram_key(key):
         return diagram_title(key)
     if is_review_key(key):
@@ -356,6 +359,7 @@ class _Window(prism.Model):
         self._consoles = ConsoleSide(self)
         self._debug = DebugSide(self)
         self._trends = TrendsSide(self)
+        self._modules = ModuleMapSide(self)
         self._symbols: SymbolGraphPanel | None = None
         self._setup_symbol_graph()
         self._diagram_tabs: DiagramTabs | None = None
@@ -943,6 +947,7 @@ class _Window(prism.Model):
             self._terminals.close()
             self._herdr.close()
             self._trends.stop()
+            self._modules.map.close()
             if self._tests is not None:
                 self._tests.close()
             self._git.stop()
@@ -1088,10 +1093,7 @@ class _Window(prism.Model):
             self._symbols.show_symbol()
 
     def _show_module_map(self, folder: str = "") -> None:
-        if self._symbols is None:
-            self.status.value = "The symbol graph plugin is not loaded"
-        else:
-            self._symbols.show_modules(folder)
+        self._modules.show(folder)
 
     def _module_map_folder(self) -> str:
         # The root when there is no file, or the file is outside the workspace.
@@ -1604,6 +1606,9 @@ class _Window(prism.Model):
         if path == TRENDS_KEY:
             self._trends.build(vb)
             return
+        if path == MODULES_KEY:
+            self._modules.build(vb)
+            return
         if is_diagram_key(path):
             self._diagram_tabs.build(vb, path)
             return
@@ -1714,7 +1719,7 @@ class _Window(prism.Model):
         return _tab_title(key, self._library)
 
     def _tab_tooltip(self, key: str) -> str:
-        if key == TRENDS_KEY or any(
+        if key in (TRENDS_KEY, MODULES_KEY) or any(
             is_one(key) for is_one in (is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
         ):
             return key
@@ -1871,7 +1876,9 @@ class _Window(prism.Model):
             names = self._github.tabs_closed(names)
         if self._pulls is not None:
             names = self._pulls.tabs_closed(names)
-        names = self._without_diagram_tabs(names) - {TRENDS_KEY}
+        if MODULES_KEY not in names:
+            self._modules.map.leave()
+        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY}
         for key in self._library - names:
             self._library.discard(key)
             del self._documents[key]
@@ -2154,6 +2161,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
     commits, commit_files = LogTable(), ChangedFiles()
     used = ProgramTable()
     trends = TrendRows()
+    matrix = MatrixRows()
+    folded = MoreSource()
     test_tree = TestsTree()
     herdr_tree = HerdrTree()
     github = GitHubRows()
@@ -2283,6 +2292,20 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wraps_question = prism.label(REDOWNLOAD_QUESTION, wrap=True)
         wraps_yes = prism.button("Redownload")
         wraps_no = prism.button("Cancel", primary=False)
+        mm_back = prism.button("Back", primary=False)
+        mm_up = prism.button("Up", primary=False)
+        mm_folder = prism.label("")
+        mm_view = prism.choice(VIEWS, default=VIEWS[0])
+        mm_outside = prism.checkbox(True, "With what is outside")
+        mm_note = prism.label("", wrap=True)
+        mm_diagram = prism.Diagram()
+        mm_drawn = prism.field(True)
+        mm_rows = matrix
+        mm_matrix = prism.table_field(matrix)
+        mm_as_matrix = prism.field(False)
+        mm_more_source = folded
+        mm_more = prism.tree_field(folded)
+        mm_listed = prism.field(False)
         tr_chart = prism.choice([], placeholder="Chart")
         tr_back = prism.button("Back", primary=False)
         tr_title = prism.label("")

@@ -75,6 +75,7 @@ class MenuBar:
         actions = {
             "Terminal": self.w._terminals.toggle,
             "New Terminal": self.w._terminals.new,
+            "Module Map": self.w._show_module_map,
             "Trends": self.w._show_trends,
             "Reset Layout": self.w._reset_layout,
         }

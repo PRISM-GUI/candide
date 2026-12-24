@@ -4,15 +4,6 @@ New features and ideas. What is built but unfinished or wrong is in `unfinished.
 
 Ideas the user asked to keep, not yet designed. Each needs a short design before it is built.
 
-## Module map: other views
-
-Asked by the user, 2026-12-23, from Speasy's map, which was a tangle. Done the same night: circles cut at their lightest links,
-implied links thin and faint, circles in red, a click shows one box's links. Left:
-- A matrix: the folders as rows and as columns, how much one uses the other in the cell. In the map's order, everything on the wrong
-  side of the diagonal closes a circle. It stays readable where a drawing does not (30 folders that all know each other).
-- Hide what is outside the folder (tests, docs), and top to bottom as a choice in the map's right-click menu.
-- The map in a tab of its own: at the bottom of the window it is small.
-
 ## Project templates with Copier
 
 Done 2026-12-08: "File > New Project…" with PRISM's C++ and Python app templates, online templates,
