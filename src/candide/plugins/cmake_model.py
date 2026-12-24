@@ -20,9 +20,12 @@ from candide.plugins.build_model import (
 )
 
 QUERY_FILE = pathlib.PurePath(".cmake/api/v1/query/client-candide/query.json")
-QUERY = {"requests": [{"kind": "codemodel", "version": 2}, {"kind": "cache", "version": 2}]}
+QUERY = {"requests": [{"kind": "codemodel", "version": 2}, {"kind": "cache", "version": 2}, {"kind": "toolchains", "version": 1}]}
 TESTS_FILE = pathlib.PurePath(".cmake/candide-tests.json")  # what `ctest --show-only=json-v1` said
 RESULTS_FILE = pathlib.PurePath(".cmake/candide-results.xml")  # what `ctest --output-junit` wrote
+CONFIGURATION = "configuration"
+COVERAGE = "--coverage"  # the option that puts this flag among the compilers' own
+FLAGS = ("CMAKE_CXX_FLAGS", "CMAKE_C_FLAGS")
 _REPLY = pathlib.PurePath(".cmake/api/v1/reply")
 
 # In Meson's words, which the window and the run commands know.
@@ -40,15 +43,16 @@ _BUILD_TYPES = ("Debug", "Release", "RelWithDebInfo", "MinSizeRel")
 _HIDDEN = ("INTERNAL", "STATIC", "UNINITIALIZED")  # cache entries nobody sets
 
 
-def read_model(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText) -> BuildModel:
-    """What can be read of `folder`; what CMake or ctest has not written yet counts as empty."""
+def read_model(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText, configuration: str = "") -> BuildModel:
+    """What can be read of `folder`; what CMake or ctest has not written yet counts as empty. `configuration`: the one
+    chosen, for a generator that makes several (Ninja Multi-Config, Visual Studio)."""
     replies = _replies(folder, read_text)
     return BuildModel(
         folder=folder,
-        targets=tuple(_targets(folder, replies.get("codemodel"), read_text)),
+        targets=tuple(_targets(folder, _configuration(replies.get("codemodel"), configuration), read_text)),
         tests=tuple(_tests(json_of(read_text, folder / TESTS_FILE), root)),
         results=tuple(_results(read_text(folder / RESULTS_FILE))),
-        options=tuple(_options(replies.get("cache"))),
+        options=tuple(_made_options(replies.get("codemodel"), configuration) + _options(replies.get("cache"))),
     )
 
 
@@ -81,11 +85,42 @@ def _replies(folder: pathlib.Path, read_text: ReadText) -> dict[str, dict]:
     return found
 
 
-def _targets(folder: pathlib.Path, codemodel: dict | None, read_text: ReadText) -> list[Target]:
-    # simplify: the first configuration. Offer the others when someone uses a multi-config generator.
-    configurations = (codemodel or {}).get("configurations") or [{}]
+def configuration_of(folder: pathlib.Path, read_text: ReadText, chosen: str) -> str:
+    """The configuration to build and test: `chosen`, else the first; "" when the folder has a single one."""
+    codemodel = _replies(folder, read_text).get("codemodel")
+    return str(_configuration(codemodel, chosen).get("name", "")) if len(_configurations(codemodel)) > 1 else ""
+
+
+def compiler_of(folder: pathlib.Path, read_text: ReadText) -> tuple[str, str]:
+    """The id and the program of its C++ compiler, else of its C one."""
+    said = {
+        str(each.get("language")): each.get("compiler", {})
+        for each in (_replies(folder, read_text).get("toolchains") or {}).get("toolchains", [])
+    }
+    compiler = said.get("CXX") or said.get("C") or {}
+    return str(compiler.get("id", "")), str(compiler.get("path", ""))
+
+
+def _configurations(codemodel: dict | None) -> list[dict]:
+    return (codemodel or {}).get("configurations") or [{}]
+
+
+def _configuration(codemodel: dict | None, chosen: str) -> dict:
+    there = _configurations(codemodel)
+    return next((each for each in there if each.get("name") == chosen), there[0])
+
+
+def _made_options(codemodel: dict | None, chosen: str) -> list[Option]:
+    """Of Candide, not in CMake's cache: which configuration is built."""
+    names = tuple(str(each.get("name", "")) for each in _configurations(codemodel))
+    now = str(_configuration(codemodel, chosen).get("name", ""))
+    about = "What is built and tested: this folder holds several"
+    return [Option(CONFIGURATION, "core", "combo", now, names, about)] if len(names) > 1 else []
+
+
+def _targets(folder: pathlib.Path, configuration: dict, read_text: ReadText) -> list[Target]:
     targets = []
-    for entry in configurations[0].get("targets", []):
+    for entry in configuration.get("targets", []):
         said = json_of(read_text, folder / _REPLY / str(entry.get("jsonFile")))
         if isinstance(said, dict) and not said.get("isGeneratorProvided"):
             files = tuple(str(artifact["path"]) for artifact in said.get("artifacts", []))
@@ -95,6 +130,10 @@ def _targets(folder: pathlib.Path, codemodel: dict | None, read_text: ReadText) 
 
 def _options(cache: dict | None) -> list[Option]:
     options = []
+    flags = [str(entry.get("value", "")) for entry in (cache or {}).get("entries", []) if entry.get("name") in FLAGS]
+    if flags:
+        counted = all(COVERAGE in each.split() for each in flags)
+        options.append(Option(COVERAGE, "core", "boolean", counted, (), "Count the lines the tests run: editors then show them"))
     for entry in (cache or {}).get("entries", []):
         kind = entry.get("type")
         if kind in _HIDDEN:

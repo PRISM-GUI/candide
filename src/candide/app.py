@@ -1189,11 +1189,8 @@ class _Window(prism.Model):
             )
         elif label == "New Build Folder\u2026":
             self._meson.show_setup()
-        elif label == "Configure Preset\u2026":
-            self._choose(
-                self._meson.call("presets") or [],
-                lambda name: self._run_command("cmake.setup_preset", worker=self.core.builder, name=name),
-            )
+        elif label == "Preset\u2026":
+            self._meson.choose_preset()
         elif label == "Build Folder\u2026":
             names = self._meson.call("folders") or []
             self._choose(

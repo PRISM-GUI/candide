@@ -3,15 +3,13 @@ import os
 import pathlib
 import shutil
 import sys
-import time
 
-from candide.core.facts import Fact
 from candide.core.files import save_text
 from candide.core.workspace import BuildFolder
-from candide.plugins import coverage_model, meson_coverage
+from candide.plugins import gcov_coverage
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
-from candide.plugins.build_plugin import BuildPlugin, result_of
+from candide.plugins.build_plugin import BuildPlugin
 from candide.plugins.meson_model import read_model
 from candide.plugins.meson_wraps import (
     Wrap,
@@ -230,28 +228,15 @@ class MesonPlugin(BuildPlugin):
         return finished.exit_code == 0, "\n".join(finished.lines)
 
     def _test(self, names: list[str]) -> RunResult:
-        started, model = time.time(), self.model()
-        counts_lines = model is not None and meson_coverage.counts_lines(model)
-        if counts_lines:
-            meson_coverage.forget_counts(model.folder)
+        return self._run_tests(
+            names, lambda folder: [*meson_program(), "test", "-C", str(folder), "--print-errorlogs", *names]
+        )
 
-        def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
-            results = read_model(folder, self._core.runner.read_text).results
-            lines, problem = self._lines_run(folder, started) if counts_lines else ([], "")
-            failed = self._keep_tests(results, finished, not names, [*map(coverage_model.for_history, lines)])
-            percent = coverage_model.total(lines)
-            told = problem if percent is None else f"{percent:.0f} % of the lines run"
-            return result_of(finished, failed_tests=failed, coverage=told)
+    def _counts_lines(self, model: BuildModel) -> bool:
+        return any(option.name == "b_coverage" and option.value is True for option in model.options)
 
-        argv = lambda folder: [*meson_program(), "test", "-C", str(folder), "--print-errorlogs", *names]
-        return self._on_active(argv, True, facts)
-
-    def _lines_run(self, folder: pathlib.Path, started: float) -> tuple[list[Fact], str]:
-        lines, problem = meson_coverage.read_lines(self._core, self._jobs, folder, started)
-        if lines:
-            by_file = {fact.location.path: [fact] for fact in lines}
-            self._core.facts.replace_source(meson_coverage.SOURCE, by_file)
-        return lines, problem
+    def _compiler(self, folder: pathlib.Path) -> tuple[str, str]:
+        return gcov_coverage.meson_compiler(self._core.runner.read_text(folder / "meson-info" / "intro-compilers.json"))
 
 
 def _first(folder: BuildFolder) -> tuple[bool, str]:

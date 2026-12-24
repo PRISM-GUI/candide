@@ -10,6 +10,11 @@ from candide.core.build_system import NO_BUILD, build_command, build_system
 from candide.ui.meson_panel import RUN_ITEM, folder_summary, target_menu, target_rows
 
 BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
+_PRESET_KINDS = (
+    ("configure", "Set up", "cmake.setup_preset"),
+    ("build", "Build", "cmake.build_preset"),
+    ("test", "Test", "cmake.test_preset"),
+)
 _MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
 _TOOLCHAIN_FILES = [("Toolchain files", "*.cmake"), ("All files", "*")]
 
@@ -133,6 +138,20 @@ class MesonSide:
             self.w.status.value = NO_BUILD
             return None
         return self.w.core.commands.run(self.command(action))
+
+    def choose_preset(self) -> None:
+        """CMake's: one to configure, build or test with."""
+        rows = {
+            f"{said}: {name}": (command, name)
+            for kind, said, command in _PRESET_KINDS
+            for name in self.w.core.commands.run("cmake.presets", kind=kind)
+        }
+
+        def chosen(row: str) -> None:
+            command, name = rows[row]
+            self.w._run_command(command, worker=self.w.core.builder, name=name)
+
+        self.w._choose(list(rows), chosen)
 
     def model(self):
         return self.call("model")

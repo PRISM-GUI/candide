@@ -40,9 +40,17 @@ def lines_run(output: bytes) -> Runs:
 
 
 def _read(gcov: list[str], project: str, folder: str, objects: list[str]) -> tuple[Runs, str]:
-    argv = [*gcov, "-t", "-r", "-s", project, *objects]
+    argv = [*gcov, "-t", "-r", "-s", os.path.dirname(project), *objects]
     done = subprocess.run(argv, cwd=folder, capture_output=True)
     return lines_run(done.stdout), done.stderr.decode(errors="replace").strip()
+
+
+def _path(name: str, project: str, folder: str) -> pathlib.PurePath:
+    """Meson compiles `../src/a.c`, from the build folder; CMake `/home/me/project/src/a.c`, which gcov tells from
+    the project's parent: it leaves out what stays absolute, and so the system's headers."""
+    beside = os.path.join(os.path.dirname(project), name)
+    known = name.startswith(os.path.basename(project) + "/") and os.path.exists(beside)
+    return pathlib.PurePath(os.path.normpath(beside if known else os.path.join(folder, name)))
 
 
 def merged(parts: list[Runs], project: str, folder: str) -> Runs:
@@ -50,7 +58,7 @@ def merged(parts: list[Runs], project: str, folder: str) -> Runs:
     out: Runs = {}
     for part in parts:
         for name, lines in part.items():
-            path = pathlib.PurePath(os.path.normpath(os.path.join(folder, name)))
+            path = _path(name, project, folder)
             if path.is_relative_to(folder) or not path.is_relative_to(project):
                 continue
             inside = path.relative_to(project)

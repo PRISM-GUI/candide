@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from candide.core.code_model import CodeModel, HierarchyItem, Symbol
+from candide.core.code_model import CodeModel, Symbol
 from candide.core.commands import Commands
 from candide.core.core import Core
 from candide.core.documents import Documents

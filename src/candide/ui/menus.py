@@ -79,7 +79,7 @@ BUILD_MENU = (
     Item("Cancel", "meson.cancel", needs="builds"),
     SEPARATOR,
     Item("New Build Folder\u2026", "window.new_build_folder", needs="builds"),
-    Item("Configure Preset\u2026", "window.configure_preset", needs="presets"),
+    Item("Preset\u2026", "window.configure_preset", needs="presets"),
     Item("Build Folder\u2026", "window.choose_build_folder", needs="builds"),
 )
 RUN_MENU = (

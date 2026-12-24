@@ -94,7 +94,7 @@ def test_a_deeply_nested_saved_choice_is_no_choice(tmp_path):
         _core=types.SimpleNamespace(persist_dir=tmp_path), _build=types.SimpleNamespace(name="meson")
     )
 
-    assert meson.MesonPlugin._saved_choice(plugin) is None
+    assert meson.MesonPlugin._saved(plugin) == {}
 
 
 def test_a_symlinked_saved_choice_is_no_choice(tmp_path):
@@ -106,4 +106,4 @@ def test_a_symlinked_saved_choice_is_no_choice(tmp_path):
         _core=types.SimpleNamespace(persist_dir=tmp_path), _build=types.SimpleNamespace(name="meson")
     )
 
-    assert meson.MesonPlugin._saved_choice(plugin) is None
+    assert meson.MesonPlugin._saved(plugin) == {}

@@ -149,3 +149,94 @@ def test_half_written_answers_count_as_empty(tmp_path):
     (tmp_path / ".cmake" / "candide-results.xml").write_text("<testsuite><testcase")
     model = read_model(tmp_path, tmp_path, lambda path: path.read_text() if path.is_file() else None)
     assert (model.targets, model.tests, model.results, model.options) == ((), (), (), ())
+
+
+def _options(run):
+    return {option.name: option for option in run("cmake.model").options}
+
+
+@pytest.mark.skipif(not all(map(shutil.which, ("g++", "gcov"))), reason="needs g++ and gcov")
+def test_the_lines_the_tests_run_are_counted(opened, project):
+    core = opened()
+    run = core.commands.run
+    run("cmake.setup", name="build", options=["CMAKE_CXX_COMPILER=g++", "CMAKE_CXX_FLAGS=-DA=1"])
+    assert _options(run)["--coverage"].value is False
+    assert run("cmake.test").coverage == ""
+    assert run("cmake.configure", name="--coverage", value="true").exit_code == 0
+    assert _options(run)["--coverage"].value is True and _options(run)["CMAKE_CXX_FLAGS"].value == "-DA=1 --coverage"
+    assert run("cmake.test").coverage.endswith("% of the lines run")
+    (fact,) = core.facts.of("util.cpp", "coverage")
+    assert fact.data["missed"] == []
+    assert run("cmake.wipe_rebuild").exit_code == 0 and _options(run)["--coverage"].value is True
+    run("cmake.configure", name="--coverage", value="false")
+    assert _options(run)["CMAKE_CXX_FLAGS"].value == "-DA=1"
+
+
+def test_the_tests_run_what_the_files_say_now(opened, project):
+    run = opened().commands.run
+    run("cmake.setup", name="build")
+    assert run("cmake.test_one", name="good").exit_code == 0  # nothing was built before
+    time.sleep(0.05)
+    (project / "util.cpp").write_text("int util() { return 5; }\n")
+    assert run("cmake.test_one", name="good").failed_tests == ("good",)
+    (project / "util.cpp").write_text("int util() { return nope; }\n")
+    broken = run("cmake.test")
+    assert broken.exit_code != 0 and broken.errors == 1 and broken.failed_tests == ()
+
+
+@pytest.mark.skipif(shutil.which("ninja") is None, reason="needs ninja")
+def test_one_of_several_configurations_is_chosen_and_kept(opened, project):
+    (project / "CMakeLists.txt").write_text(
+        (project / "CMakeLists.txt").read_text()
+        + 'add_test(NAME which COMMAND ${CMAKE_COMMAND} -E echo "built $<CONFIG>")\n'
+        + "add_test(NAME slow COMMAND app CONFIGURATIONS Release)\n"
+    )
+    presets = {"version": 6, "configurePresets": [{"name": "all", "generator": "Ninja Multi-Config", "binaryDir": "${sourceDir}/build"}]}
+    (project / "CMakePresets.json").write_text(json.dumps(presets))
+    core = opened()
+    run = core.commands.run
+    run("cmake.setup_preset", name="all")
+    option = _options(run)["configuration"]
+    assert option.value == "Debug" and "Release" in option.choices
+    assert run("cmake.build").exit_code == 0 and (project / "build" / "Debug" / "app").exists()
+    assert "slow" not in run("cmake.tests")
+    run("cmake.configure", name="configuration", value="Release")
+    assert _options(run)["configuration"].value == "Release" and "slow" in run("cmake.tests")
+    assert all("Release" in name for target in run("cmake.model").targets for name in target.filenames)
+    assert run("cmake.test_one", name="slow").exit_code == 0 and (project / "build" / "Release" / "app").exists()
+    with pytest.raises(ValueError, match="no configuration"):
+        run("cmake.configure", name="configuration", value="Fast")
+    core = _reopened(opened, core)
+    assert _options(core.commands.run)["configuration"].value == "Release"
+
+
+def test_build_and_test_presets_use_the_folder_of_their_configure_preset(opened, project):
+    presets = {
+        "version": 6,
+        "include": ["more/presets.json"],
+        "configurePresets": [{"name": "dev", "binaryDir": "${sourceDir}/out/dev"}],
+    }
+    more = {
+        "version": 6,
+        "configurePresets": [{"name": "other", "binaryDir": "${sourceDir}/out/other"}],
+        "buildPresets": [
+            {"name": "base", "hidden": True, "configurePreset": "other"},
+            {"name": "lib", "inherits": ["base"], "targets": ["util"]},
+        ],
+        "testPresets": [{"name": "quick", "configurePreset": "other", "filter": {"include": {"name": "good"}}}],
+    }
+    (project / "more").mkdir()
+    (project / "CMakePresets.json").write_text(json.dumps(presets))
+    (project / "more" / "presets.json").write_text(json.dumps(more))
+    core = opened()
+    run = core.commands.run
+    assert run("cmake.presets") == ["dev", "other"]
+    assert (run("cmake.presets", kind="build"), run("cmake.presets", kind="test")) == (["lib"], ["quick"])
+    run("cmake.setup_preset", name="dev")
+    built = run("cmake.build_preset", name="lib")
+    assert built.exit_code == 0 and core.workspace.active_build.name == "out/other"
+    assert not (project / "out" / "other" / "app").exists()
+    tested = run("cmake.test_preset", name="quick")
+    assert tested.exit_code == 0 and [result.name for result in run("cmake.model").results] == ["good"]
+    with pytest.raises(ValueError, match="no build preset"):
+        run("cmake.build_preset", name="quick")

@@ -6,9 +6,9 @@ import shutil
 import pytest
 
 from candide.core.core import open_workspace
-from candide.plugins import meson_coverage
+from candide.plugins import gcov_coverage
 from candide.plugins.gcov_reader import lines_run, merged
-from candide.plugins.meson_coverage import gcov_of
+from candide.plugins.gcov_coverage import gcov_of, meson_compiler
 
 needs_tools = pytest.mark.skipif(
     not all(map(shutil.which, ("meson", "ninja", "gcc", "gcov"))), reason="needs meson, ninja and gcc"
@@ -75,7 +75,7 @@ def test_no_lines_without_b_coverage_and_a_word_without_gcov(core, monkeypatch):
     assert "coverage" not in str(core.commands.run("meson.test")) and core.facts.of("src/a.c", "coverage") == []
     core.commands.run("meson.configure", name="b_coverage", value="true")
     found = shutil.which
-    monkeypatch.setattr(meson_coverage.shutil, "which", lambda name: None if "gcov" in name else found(name))
+    monkeypatch.setattr(gcov_coverage.shutil, "which", lambda name: None if "gcov" in name else found(name))
     assert "no coverage: gcov is not installed" in str(core.commands.run("meson.test"))
 
 
@@ -84,12 +84,13 @@ def test_the_gcov_of_each_compiler():
         return json.dumps({"host": {"c": {"id": kind, "exelist": ["ccache", program]}}})
 
     there = lambda name: name
-    assert gcov_of(told("gcc", "arm-none-eabi-gcc"), there) == ["arm-none-eabi-gcov"]
-    assert gcov_of(told("gcc", "g++-14"), there) == ["gcov-14"]
-    assert gcov_of(told("gcc", "g++-14"), lambda _name: None) == ["gcov"]
-    assert gcov_of(told("gcc", "cc"), there) == ["gcov"]
-    assert gcov_of(told("clang", "clang"), there)[-2:] == ["llvm-cov", "gcov"]
-    assert gcov_of(None) == ["gcov"]
+    assert gcov_of(*meson_compiler(told("gcc", "arm-none-eabi-gcc")), there) == ["arm-none-eabi-gcov"]
+    assert gcov_of(*meson_compiler(told("gcc", "g++-14")), there) == ["gcov-14"]
+    assert gcov_of(*meson_compiler(told("gcc", "g++-14")), lambda _name: None) == ["gcov"]
+    assert gcov_of(*meson_compiler(told("gcc", "cc")), there) == ["gcov"]
+    assert gcov_of(*meson_compiler(told("clang", "clang")), there)[-2:] == ["llvm-cov", "gcov"]
+    assert gcov_of(*meson_compiler(None)) == ["gcov"]
+    assert gcov_of("AppleClang", "/usr/bin/c++", there)[-1] == "gcov" and gcov_of("GNU", "/opt/bin/g++-14", there) == ["/opt/bin/gcov-14"]
 
 
 GCOV = b"""\

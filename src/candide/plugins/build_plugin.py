@@ -5,12 +5,14 @@ import dataclasses
 import json
 import logging
 import pathlib
+import time
 from collections.abc import Callable
 
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import BuildSystem
+from candide.plugins import coverage_model, gcov_coverage
 from candide.plugins.build_model import FAILED, BuildModel, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics
@@ -34,7 +36,9 @@ class BuildPlugin:
         self._build = system
         self._jobs = Jobs(core.runner, core.output)
         core.workspace.build_systems.append(system)
-        self._activate(self._saved_choice())
+        saved = self._saved()
+        self._restore(saved)
+        self._activate(saved.get("active"))
         self._register({
             "folders": (self.folders, False),
             "model": (self.model, False),
@@ -67,6 +71,14 @@ class BuildPlugin:
     def _test(self, names: list[str]) -> RunResult:
         raise NotImplementedError
 
+    def _counts_lines(self, model: BuildModel) -> bool:
+        """Whether the folder was built for its tests to count the lines they run."""
+        return False
+
+    def _compiler(self, folder: pathlib.Path) -> tuple[str, str]:
+        """Its id and program."""
+        return "", ""
+
     def tests(self) -> list[str]:
         """List the tests of the active build folder."""
         model = self.model()
@@ -86,7 +98,7 @@ class BuildPlugin:
         # What _activate chose, not workspace.active_build: the change lands later, on the UI thread.
         if self._activate(name) != name:
             raise ValueError(f"no {self.title} build folder named {name!r}")
-        self._save_choice(name)
+        self._save(active=name)
         return name
 
     def build(self) -> RunResult:
@@ -106,16 +118,19 @@ class BuildPlugin:
         self._jobs.cancel_all()
 
     def _compile(self, targets: list[str]) -> RunResult:
+        return self._built(lambda folder: self._build_argv(folder, targets), whole=not targets)
+
+    def _built(self, argv_of, whole: bool) -> RunResult:
         before = self._ninja_steps()
 
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
             found = diagnostics(finished.lines, folder, self._core.workspace.root)
             self._replace_build_facts(found)
-            self._record_build(folder, finished, found, before, whole=not targets)
+            self._record_build(folder, finished, found, before, whole)
             severities = [fact.data["severity"] for fact in found]
             return result_of(finished, errors=severities.count("error"), warnings=severities.count("warning"))
 
-        return self._on_active(lambda folder: self._build_argv(folder, targets), True, facts)
+        return self._on_active(argv_of, True, facts)
 
     def _on_active(self, argv_of, cancellable: bool, then=None) -> RunResult:
         folder = self._core.workspace.active_build
@@ -160,6 +175,30 @@ class BuildPlugin:
             ok=ok, seconds=finished.seconds,
         )
 
+    def _run_tests(self, names: list[str], argv_of) -> RunResult:
+        """Runs the active folder's tests; their results, and the lines they ran, become facts."""
+        started, model = time.time(), self.model()
+        counts_lines = model is not None and self._counts_lines(model)
+        if counts_lines:
+            gcov_coverage.forget_counts(model.folder)
+
+        def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
+            results = self._read_model(folder).results
+            lines, problem = self._lines_run(folder, started) if counts_lines else ([], "")
+            failed = self._keep_tests(results, finished, not names, [*map(coverage_model.for_history, lines)])
+            percent = coverage_model.total(lines)
+            told = problem if percent is None else f"{percent:.0f} % of the lines run"
+            return result_of(finished, failed_tests=failed, coverage=told)
+
+        return self._on_active(argv_of, True, facts)
+
+    def _lines_run(self, folder: pathlib.Path, started: float) -> tuple[list[Fact], str]:
+        gcov = gcov_coverage.gcov_of(*self._compiler(folder))
+        lines, problem = gcov_coverage.read_lines(self._core, self._jobs, folder, gcov, started)
+        if lines:
+            self._core.facts.replace_source(gcov_coverage.SOURCE, {fact.location.path: [fact] for fact in lines})
+        return lines, problem
+
     def _keep_tests(self, results, finished: Finished, complete: bool, more: list[Fact] | None = None) -> tuple[str, ...]:
         """The results as facts, now and in the history (with `more`); the names of the failed ones."""
         if kept := self._replace_test_facts(results):
@@ -189,22 +228,23 @@ class BuildPlugin:
         self._core.post(lambda: self._core.workspace.set_active_build(chosen))
         return chosen.name
 
-    def _saved_choice(self) -> str | None:
-        if self._core.persist_dir is None:
-            return None
-        saved = read_json(self._core.persist_dir / f"{self._build.name}.json", _MAX_SAVED_BYTES, allow_symlink=False)
-        try:
-            return saved["active"]
-        except (KeyError, TypeError):
-            return None
+    def _restore(self, saved: dict) -> None:
+        """What a build system keeps of its own, before a folder is chosen."""
 
-    def _save_choice(self, name: str) -> None:
+    def _saved(self) -> dict:
+        if self._core.persist_dir is None:
+            return {}
+        saved = read_json(self._core.persist_dir / f"{self._build.name}.json", _MAX_SAVED_BYTES, allow_symlink=False)
+        return saved if isinstance(saved, dict) else {}
+
+    def _save(self, **changes) -> None:
         if self._core.persist_dir is None:
             return
         try:
-            (self._core.persist_dir / f"{self._build.name}.json").write_text(json.dumps({"active": name}), encoding="utf-8")
+            file = self._core.persist_dir / f"{self._build.name}.json"
+            file.write_text(json.dumps({**self._saved(), **changes}), encoding="utf-8")
         except OSError:
-            _LOGGER.exception("cannot save the active build folder")
+            _LOGGER.exception("cannot save the choices about the build folders")
 
 
 def result_of(finished: Finished, command: str = "", **counts) -> RunResult:

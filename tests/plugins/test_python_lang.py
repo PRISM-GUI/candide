@@ -1,5 +1,4 @@
 import importlib.metadata
-import pathlib
 import time
 
 import pytest

@@ -23,7 +23,7 @@ def test_a_cmake_project_builds_and_tests_from_the_window(tmp_path):
     try:
         with prism.headless(window, timeout=60) as app:
             shown = window._menu_bar._shown
-            assert "Configure Preset\u2026" in [item["text"] for item in shown["build_menu"] if item != "-"]
+            assert "Preset\u2026" in [item["text"] for item in shown["build_menu"] if item != "-"]
             assert "CMake" in [item["text"] for item in shown["view_menu"] if item != "-"]
             app.press_keys(["Ctrl+B"])
             app.wait_until(lambda: window.status.value.startswith("Build: done"), 40)

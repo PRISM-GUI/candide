@@ -10,9 +10,7 @@ Done 2026-12-23: folders, options, targets, tests (ctest) and configure presets,
 uses (`plugins/cmake.py` over `plugins/build_plugin.py`). With both files in a project, Meson builds it.
 
 Left:
-- Line coverage (gcov) as with Meson.
-- Multi-config generators (Ninja Multi-Config, Visual Studio): the first configuration is used.
-- Build and test presets; FetchContent dependencies, as the Wraps tab does for Meson.
+- FetchContent dependencies, as the Wraps tab does for Meson.
 
 ## Offering help at the right moment
 

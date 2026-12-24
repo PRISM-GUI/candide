@@ -10,14 +10,27 @@ import re
 import shutil
 import threading
 
-from candide.core.files import read_json
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
 from candide.plugins.build_plugin import BuildPlugin, result_of
-from candide.plugins.cmake_model import QUERY, QUERY_FILE, RESULTS_FILE, TESTS_FILE, has_reply, read_model, source_folder
+from candide.plugins.cmake_model import (
+    CONFIGURATION,
+    COVERAGE,
+    FLAGS,
+    QUERY,
+    QUERY_FILE,
+    RESULTS_FILE,
+    TESTS_FILE,
+    compiler_of,
+    configuration_of,
+    has_reply,
+    read_model,
+    source_folder,
+)
+from candide.plugins.cmake_presets import read_presets
 from candide.plugins.meson import ninja_env
-from candide.plugins.meson_jobs import Finished, RunResult
+from candide.plugins.meson_jobs import RunResult
 
 _LOGGER = logging.getLogger(__name__)
 _FILE = "CMakeLists.txt"
@@ -26,8 +39,7 @@ _PREFERRED_BUILD = "build"
 # Build folders are looked for here: beside the sources, and where presets usually put them.
 _PLACES = ("*", "build/*", "out/*", "out/build/*", "cmake-build/*")
 _BUILD_TYPES = {"debug": "Debug", "debugoptimized": "RelWithDebInfo", "release": "Release", "plain": ""}
-_PRESET_FILES = ("CMakePresets.json", "CMakeUserPresets.json")
-_MAX_PRESET_BYTES = 1_000_000
+_COUNTED = re.compile(r"--coverage|-fprofile-arcs|-ftest-coverage")
 # An app started from the macOS Dock has a short PATH.
 _MORE_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/Applications/CMake.app/Contents/bin")
 _LISTING_SECONDS = 30.0
@@ -50,6 +62,7 @@ class CMakeBuild:
     def __init__(self, root: pathlib.Path, read_text: ReadText):
         self.root = pathlib.Path(root)
         self._read_text = read_text
+        self.configurations: dict[str, str] = {}  # folder name -> the one chosen, where the generator makes several
 
     def folders(self) -> list[BuildFolder]:
         found = {cache.parent for place in _PLACES for cache in self.root.glob(f"{place}/{_CACHE}")}
@@ -61,13 +74,23 @@ class CMakeBuild:
         source = source_folder(self._read_text(path / _CACHE))
         return source is not None and pathlib.Path(source).resolve() == self.root.resolve()
 
+    def model(self, path: pathlib.Path) -> BuildModel:
+        return read_model(path, self.root, self._read_text, self._chosen(path))
+
+    def configuration(self, path: pathlib.Path) -> list[str]:
+        """The one to build, as a command line's end: nothing where there is a single one."""
+        return [name] if (name := configuration_of(path, self._read_text, self._chosen(path))) else []
+
+    def _chosen(self, path: pathlib.Path) -> str:
+        return self.configurations.get(path.relative_to(self.root).as_posix(), "")
+
     def _folder(self, path: pathlib.Path) -> BuildFolder:
         commands = path / "compile_commands.json"
         return BuildFolder(
             path=path,
             name=path.relative_to(self.root).as_posix(),
             compile_commands=commands if commands.is_file() else None,
-            python_paths=python_paths(read_model(path, self.root, self._read_text)),
+            python_paths=python_paths(self.model(path)),
         )
 
 
@@ -78,23 +101,44 @@ class CMakePlugin(BuildPlugin):
     def __init__(self, core):
         self._root = core.workspace.root
         super().__init__(core, CMakeBuild(self._root, core.runner.read_text))
-        self._register({"presets": (self.presets, False), "setup_preset": (self.setup_preset, True)})
+        self._register({
+            "presets": (self.presets, False), "setup_preset": (self.setup_preset, True),
+            "build_preset": (self.build_preset, True), "test_preset": (self.test_preset, True),
+        })
 
-    def presets(self) -> list[str]:
-        """The configure presets of CMakePresets.json and CMakeUserPresets.json, hidden ones left out."""
-        found: dict[str, None] = {}
-        for file in _PRESET_FILES:
-            said = read_json(self._root / file, _MAX_PRESET_BYTES)
-            entries = said.get("configurePresets", []) if isinstance(said, dict) else []
-            for preset in entries if isinstance(entries, list) else []:
-                if isinstance(preset, dict) and "name" in preset and not preset.get("hidden"):
-                    found[str(preset["name"])] = None
-        return list(found)
+    def presets(self, kind: str = "configure") -> list[str]:
+        """The project's presets of a kind: "configure", "build" or "test". Hidden ones are left out."""
+        if kind not in ("configure", "build", "test"):
+            raise ValueError('kind is "configure", "build" or "test"')
+        return [preset.name for preset in read_presets(self._root) if preset.kind == kind]
+
+    def build_preset(self, name: str) -> RunResult:
+        """Build with a build preset, in the folder of its configure preset, which becomes the active one."""
+        made = self._folder_of("build", name)
+        return made if _stopped(made) else self._built(lambda _folder: [program("cmake"), "--build", "--preset", name], whole=False)
+
+    def test_preset(self, name: str) -> RunResult:
+        """Build, then run the tests a test preset chooses, in the folder of its configure preset, which becomes the
+        active one."""
+        made = self._folder_of("test", name)
+        if _stopped(made) or _stopped(made := self._compile([])):
+            return made
+        return self._ctest([name], lambda _folder: ["--preset", name])
+
+    def _folder_of(self, kind: str, name: str) -> RunResult:
+        preset = next((each for each in read_presets(self._root) if (each.kind, each.name) == (kind, name)), None)
+        if preset is None:
+            raise ValueError(f"no {kind} preset named {name!r}")
+        return self._set_up(preset.configure)
 
     def setup_preset(self, name: str) -> RunResult:
         """Set up the build folder of a configure preset; it becomes the active one."""
         if name not in self.presets():
             raise ValueError(f"no configure preset named {name!r}")
+        return self._set_up(name)
+
+    def _set_up(self, name: str) -> RunResult:
+        """`name`: a configure preset; a hidden one is CMake's to refuse."""
         before = {folder.name for folder in self._build.folders()}
         argv = [program("cmake"), "--preset", name, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
         finished = self._jobs.run(name, argv, self._root, cancellable=False)
@@ -146,11 +190,17 @@ class CMakePlugin(BuildPlugin):
         return self._on_active(lambda folder: [*self._build_argv(folder, []), "--clean-first"], True)
 
     def configure(self, name: str, value: str) -> RunResult:
-        """Set the cache entry `name` of the active folder to `value`."""
+        """Set the cache entry `name` of the active folder to `value`. "--coverage" ("true" or "false") counts the lines
+        the tests run; "configuration" is what is built where the generator makes several."""
+        if name == CONFIGURATION:
+            return self._choose_configuration(value)
+        if name == COVERAGE:
+            return self._configured(lambda folder: [program("cmake"), *self._flags(value.lower() == "true"), str(folder)])
         return self._configured(lambda folder: [program("cmake"), f"-D{name}={value}", str(folder)])
 
     def test(self, names: list[str] | None = None) -> RunResult:
-        """Run the active folder's tests with ctest, or only those of `names`; their results become facts."""
+        """Build the active folder, then run its tests with ctest, or only those of `names`; their results become facts.
+        In a folder built with --coverage, the lines they ran too."""
         return self._test(names or [])
 
     def _configured(self, argv_of) -> RunResult:
@@ -163,38 +213,81 @@ class CMakePlugin(BuildPlugin):
             self._core.post(self._published)
         return result
 
+    def _flags(self, counted: bool) -> list[str]:
+        """The compilers' flags with --coverage, or without."""
+        options = {option.name: str(option.value) for option in self.model().options}
+        said = {name: [flag for flag in options[name].split() if flag != COVERAGE] for name in FLAGS if name in options}
+        return [f"-D{name}={' '.join([*flags, *([COVERAGE] if counted else [])])}" for name, flags in said.items()]
+
+    def _choose_configuration(self, name: str) -> RunResult:
+        folder = self._core.workspace.active_build
+        there = next((option.choices for option in self.model().options if option.name == CONFIGURATION), ()) if folder else ()
+        if name not in there:
+            raise ValueError(f"no configuration named {name!r}")
+        self._build.configurations[folder.name] = name
+        self._save(configurations=self._build.configurations)
+        self._list_tests(folder.path)
+        self.select(folder.name)
+        return RunResult("", 0, False, 0.0)
+
+    def _restore(self, saved: dict) -> None:
+        chosen = saved.get("configurations")
+        self._build.configurations.update({str(name): str(each) for name, each in chosen.items()} if isinstance(chosen, dict) else {})
+
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
-        return read_model(folder, self._root, self._core.runner.read_text)
+        return self._build.model(folder)
+
+    def _counts_lines(self, model: BuildModel) -> bool:
+        """The project may have an option of its own for it: what the compiler is told is what counts."""
+        return _COUNTED.search(self._core.runner.read_text(model.folder / "compile_commands.json") or "") is not None
+
+    def _compiler(self, folder: pathlib.Path) -> tuple[str, str]:
+        return compiler_of(folder, self._core.runner.read_text)
+
+    def _config(self, folder: pathlib.Path, flag: str) -> list[str]:
+        return [part for name in self._build.configuration(folder) for part in (flag, name)]
 
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
         jobs = [] if (folder / "build.ninja").is_file() else ["--parallel"]  # make builds one at a time else
-        return [program("cmake"), "--build", str(folder), *jobs, *(["--target", *targets] if targets else [])]
+        return [program("cmake"), "--build", str(folder), *self._config(folder, "--config"), *jobs, *(["--target", *targets] if targets else [])]
 
     def _compile(self, targets: list[str]) -> RunResult:
         folder = self._core.workspace.active_build
         if folder is not None and not has_reply(folder.path):  # set up outside Candide: it was never asked
             configured = self.reconfigure()
-            if configured.exit_code != 0 or configured.cancelled:
+            if _stopped(configured):
                 return configured
-        result = super()._compile(targets)
+        return self._built(lambda folder: self._build_argv(folder, targets), whole=not targets)
+
+    def _built(self, argv_of, whole: bool) -> RunResult:
+        folder = self._core.workspace.active_build
+        result = super()._built(argv_of, whole)
         if folder is not None:
             self._list_tests(folder.path)  # gtest_discover_tests finds them once built
             self._core.post(self._published)
         return result
 
     def _test(self, names: list[str]) -> RunResult:
+        built = self._compile([])  # ctest runs what is there, be it older than the files
+        if _stopped(built):
+            return built
+        chosen = ["-R", f"^({'|'.join(map(_quoted, names))})$"] if names else []
+        return self._ctest(
+            names,
+            lambda folder: [
+                "--test-dir", str(folder), *self._config(folder, "-C"), "--no-tests=ignore",
+                "--parallel", str(os.cpu_count() or 1), *chosen,
+            ],
+        )
+
+    def _ctest(self, names: list[str], asked) -> RunResult:
+        """`names`: empty when all tests run, for the history."""
+
         def argv(folder: pathlib.Path) -> list[str]:
             (folder / RESULTS_FILE).unlink(missing_ok=True)
-            chosen = ["-R", f"^({'|'.join(map(_quoted, names))})$"] if names else []
-            return [
-                program("ctest"), "--test-dir", str(folder), "--output-on-failure", "--no-tests=ignore",
-                "--parallel", str(os.cpu_count() or 1), "--output-junit", str(folder / RESULTS_FILE), *chosen,
-            ]
+            return [program("ctest"), *asked(folder), "--output-on-failure", "--output-junit", str(folder / RESULTS_FILE)]
 
-        def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
-            return result_of(finished, failed_tests=self._keep_tests(self._read_model(folder).results, finished, not names))
-
-        return self._on_active(argv, True, facts)
+        return self._run_tests(names, argv)
 
     def _activate(self, preferred: str | None) -> str | None:
         name = super()._activate(preferred)
@@ -223,12 +316,16 @@ class CMakePlugin(BuildPlugin):
 
     def _list_tests(self, folder: pathlib.Path) -> None:
         lines: list[str] = []
-        argv = [program("ctest"), "--test-dir", str(folder), "--show-only=json-v1"]
+        argv = [program("ctest"), "--test-dir", str(folder), *self._config(folder, "-C"), "--show-only=json-v1"]
         try:
             if self._core.runner.run(argv, self._root, lines.append).wait(_LISTING_SECONDS) == 0:
                 (folder / TESTS_FILE).write_text("\n".join(lines[_first_brace(lines):]), encoding="utf-8")
         except Exception:  # no ctest, a folder gone meanwhile: the last known tests stay
             _LOGGER.warning("cannot list the tests of %s", folder, exc_info=True)
+
+
+def _stopped(result: RunResult) -> bool:
+    return result.exit_code != 0 or result.cancelled
 
 
 def _first_brace(lines: list[str]) -> int:
@@ -250,7 +347,7 @@ def _ninja() -> list[str]:
 
 def _kept(model: BuildModel | None) -> list[str]:
     """--fresh empties the cache: what the project's options and the build type were set to goes along."""
-    names = ("CMAKE_BUILD_TYPE", "CMAKE_TOOLCHAIN_FILE", "CMAKE_EXPORT_COMPILE_COMMANDS", "CMAKE_INSTALL_PREFIX")
+    names = ("CMAKE_BUILD_TYPE", "CMAKE_TOOLCHAIN_FILE", "CMAKE_EXPORT_COMPILE_COMMANDS", "CMAKE_INSTALL_PREFIX", *FLAGS)
     options = model.options if model is not None else ()
     said = {True: "ON", False: "OFF"}
     return [

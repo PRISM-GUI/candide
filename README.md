@@ -52,7 +52,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   click a folder to go inside it. As a matrix, it stays readable when thirty folders all know each other.
 - **Building and running.** Meson and CMake projects configure, build and test from the Build menu,
   with errors listed in Problems. Build options, targets and Meson's wraps have their own
-  panel, which also sets up the first build folder; CMake's configure presets are in the Build menu.
+  panel, which also sets up the first build folder; CMake's presets are in the Build menu.
+  The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran.
   Run a file or a target from the Run menu. The menus only show what fits the project.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
   Python and gdb or lldb-dap for C and C++.

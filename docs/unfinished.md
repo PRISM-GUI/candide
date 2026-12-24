@@ -108,8 +108,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Builds and tests
 
-- CMake: no line coverage, build presets or test presets; multi-config generators use the first configuration; a test
-  opens the project's top file, not its own line.
+- CMake: a failed test's fact points at the project's top file, not its own line; line coverage needs a compile_commands.json
+  (the Makefile and Ninja generators); Visual Studio's configurations were never tried.
 - A compiler's column is off after a tab or a non-ASCII letter in a CI run's errors, a note's place and what is compiled in
   the terminal; a build's errors are right. MSVC's errors were read from written examples, never from a real build.
 
@@ -118,6 +118,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - The form does not see questions that changed, and reads the newest commit while Copier uses the latest tag.
 - `copier update` loses the Python application's version floor; the list of recent templates only grows; `git+`
   addresses are not understood.
+
+## Notifications
+
+- Mac: a click on an older notification opens the panel of the newest one; the picture on them is a script's, not Candide's.
+- Windows has none.
 
 ## Terminal and consoles
 
