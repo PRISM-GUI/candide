@@ -19,6 +19,7 @@ from candide.core.code_model import (
     CodeAction,
     Completion,
     HierarchyItem,
+    ServerCommand,
     Symbol,
     TextEdit,
     Unavailable,
@@ -263,6 +264,13 @@ class LspLanguage:
         if self._session is None:
             return _answered([])
         return self._session.code_actions_async(loc)
+
+    def run_command_async(
+        self, path: str, command: ServerCommand
+    ) -> concurrent.futures.Future[list[TextEdit]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.run_command_async(command)
 
     def switch_source_header_async(
         self, path: str

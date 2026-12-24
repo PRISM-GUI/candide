@@ -33,11 +33,20 @@ class TextEdit:
 
 
 @dataclass(frozen=True)
+class ServerCommand:
+    """Something its language server does when asked, and answers with edits."""
+
+    name: str
+    arguments: tuple = ()
+
+
+@dataclass(frozen=True)
 class CodeAction:
     title: str
     kind: str  # LSP CodeActionKind, "" when the server gives none
     preferred: bool
     edits: list[TextEdit]
+    command: ServerCommand | None = None  # run after the edits: it may answer with more of them
 
 
 @dataclass(frozen=True)
@@ -61,6 +70,10 @@ class Unavailable(Exception):
 
 class RenameError(Exception):
     """A language server refused a rename; its message says why."""
+
+
+class CommandError(Exception):
+    """A language server could not do what a code action asked of it; its message says why."""
 
 
 class CodeProvider(Protocol):
@@ -107,6 +120,10 @@ class CodeProvider(Protocol):
     def code_actions_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[CodeAction]]: ...
+
+    def run_command_async(
+        self, path: str, command: ServerCommand
+    ) -> concurrent.futures.Future[list[TextEdit]]: ...
 
     def switch_source_header_async(
         self, path: str
@@ -235,6 +252,15 @@ class CodeModel:
         if provider is None:
             return _answered([])
         return provider.code_actions_async(loc)
+
+    def run_command_async(
+        self, path: str, command: ServerCommand
+    ) -> concurrent.futures.Future[list[TextEdit]]:
+        """The edits the server of `path` answers with: for the caller to apply. A CommandError says why not."""
+        provider = self._provider_for_path(path)
+        if provider is None:
+            return _answered([])
+        return provider.run_command_async(path, command)
 
     def switch_source_header_async(
         self, path: str

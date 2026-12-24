@@ -15,8 +15,10 @@ from pygls.uris import from_fs_path
 from candide.core.code_model import (
     Call,
     CodeAction,
+    CommandError,
     HierarchyItem,
     RenameError,
+    ServerCommand,
     Symbol,
     TextEdit,
     Unavailable,
@@ -645,6 +647,7 @@ project = sys.argv[1]
 switch_error = "--switch-error" in sys.argv
 formats = "--formatting" in sys.argv
 quick_fixes = "--quick-fixes" in sys.argv
+commands = "--commands" in sys.argv
 hierarchy = "--hierarchy" in sys.argv
 hierarchy_error = "--hierarchy-error" in sys.argv
 hierarchy_hang = "--hierarchy-hang" in sys.argv
@@ -745,6 +748,8 @@ while True:
         capabilities = {"documentFormattingProvider": True} if formats else {}
         if quick_fixes:
             capabilities["codeActionProvider"] = {"provided": True, "resolveProvider": True}
+        if commands:
+            capabilities["executeCommandProvider"] = {"commands": ["run.tool"]}
         if hierarchy:
             capabilities["callHierarchyProvider"] = True
             capabilities["typeHierarchyProvider"] = True
@@ -923,6 +928,18 @@ while True:
                 },
             ],
         })
+    elif method == "workspace/executeCommand":
+        if message["params"].get("arguments"):
+            send({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32803, "message": "no such place"}})
+            continue
+        for number, change in enumerate([
+            {"changes": {uri(project + "/a.c"): [{"range": span(0, 0), "newText": "ran"}]}},
+            {"documentChanges": [{"kind": "create", "uri": uri(project + "/new.c")}]},
+        ]):
+            send({"jsonrpc": "2.0", "id": 900 + number, "method": "workspace/applyEdit", "params": {"edit": change}})
+            with open(project + "/applied.log", "a", encoding="utf-8") as opened:
+                opened.write(json.dumps(read_message()["result"]) + "\\n")
+        send({"jsonrpc": "2.0", "id": message["id"], "result": None})
     elif method == "codeAction/resolve":
         with open(project + "/resolve.log", "a", encoding="utf-8") as opened:
             opened.write(json.dumps(message["params"]) + "\\n")
@@ -1018,6 +1035,7 @@ def _fixed_session(
     switch_error: bool = False,
     formatting: bool = False,
     quick_fixes: bool = False,
+    commands: bool = False,
     hierarchy: bool = False,
     hierarchy_error: bool = False,
     hierarchy_hang: bool = False,
@@ -1029,6 +1047,8 @@ def _fixed_session(
         args.append("--switch-error")
     if formatting:
         args.append("--formatting")
+    if commands:
+        args.append("--commands")
     if quick_fixes:
         args.append("--quick-fixes")
     if hierarchy:
@@ -1355,6 +1375,46 @@ def test_code_actions_convert_skip_and_order_preferred_first(project):
 
 
 @pytest.mark.timeout(30)
+def test_a_command_the_server_runs_answers_with_its_edits(project):
+    server = _fixed_session(project, quick_fixes=True, commands=True)
+    try:
+        server.open("a.c", "c", "int x;\nint y;\nbroken\n", 0)
+        assert _wait(lambda: server._client is not None)
+        actions = server.code_actions_async(Location("a.c", Range(Position(2, 0), Position(2, 1)))).result(5)
+        [tool] = [action for action in actions if action.title == "Run tool"]
+        assert (tool.command, tool.edits) == (ServerCommand("run.tool"), [])
+        assert server.run_command_async(tool.command).result(5) == [
+            TextEdit("a.c", Range(Position(0, 0), Position(0, 1)), "ran")
+        ]
+        answers = [json.loads(line)["applied"] for line in (project / "applied.log").read_text().splitlines()]
+        assert answers == [True, False]  # a file is not created
+        with pytest.raises(CommandError, match="no such place"):
+            server.run_command_async(ServerCommand("run.tool", ({"at": 1},))).result(5)
+    finally:
+        server.stop()
+
+
+@pytest.mark.skipif(shutil.which("clangd") is None, reason="no clangd here")
+@pytest.mark.timeout(60)
+def test_clangd_extracts_a_function(project):
+    code = "int f(int a) {\n  int b = a * 2;\n  b += 3;\n  b *= 2;\n  return b;\n}\n"
+    (project / "x.cpp").write_text(code)
+    server = LspSession(["clangd"], project, {}, lambda *a: None, lambda *a: None)
+    server.start()
+    try:
+        server.open("x.cpp", "cpp", code, 0)
+        assert _wait(lambda: server._client is not None, 20)
+        body = Location("x.cpp", Range(Position(2, 2), Position(3, 9)))
+        found = []
+        assert _wait(lambda: found.extend(server.code_actions_async(body).result(20)) or found, 30)
+        [extract] = [action for action in found if action.title == "Extract to function"]
+        edits = server.run_command_async(extract.command).result(20)
+        assert any("extracted" in edit.new_text for edit in edits)
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
 def test_code_actions_give_empty_and_send_nothing_without_the_capability(project):
     server = _fixed_session(project)
     try:
@@ -1487,7 +1547,6 @@ def test_an_unknown_symbol_kind_becomes_symbol():
 
 
 def test_the_client_says_it_takes_code_action_objects_and_resolves_their_edit(tmp_path):
-    # without it clangd answers commands only, which Candide does not run
     session = LspSession(
         ["no-such-server"], tmp_path, {}, lambda *a: None, lambda *a: None
     )

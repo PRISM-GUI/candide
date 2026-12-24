@@ -1392,6 +1392,16 @@ class _FakeServer:
         self.action_asks.append(loc)
         return self._pool.submit(lambda: self._actions)
 
+    def run_command_async(self, path, command):
+        from candide.core.code_model import CommandError
+
+        def answer():
+            if command.name == "refuse":
+                raise CommandError("not here")
+            return list(command.arguments)
+
+        return self._pool.submit(answer)
+
     def formatting_async(self, path, tab_size, insert_spaces):
         self.format_asks.append((path, tab_size, insert_spaces))
 
@@ -2651,6 +2661,34 @@ def test_ctrl_dot_lists_the_quick_fixes_and_enter_applies_the_first(
                 lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5
             )
             assert window.status.value == "Rename f to g everywhere"
+    finally:
+        window.close()
+
+
+def test_a_fix_the_server_does_itself_is_asked_for_the_selection_and_applied(tmp_path, monkeypatch):
+    from candide.core.code_model import CodeAction, ServerCommand, TextEdit
+
+    extract = ServerCommand("extract", (TextEdit("a.py", _span("a.py", 1, 0, 1).range, "h"),))
+    actions = [CodeAction("Extract", "refactor", False, [], extract), CodeAction("Refused", "", False, [], ServerCommand("refuse"))]
+    server = _FakeServer(actions=actions)
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].set_caret(0, 4)
+            window._documents["a.py"].set_caret(0, 5, extend=True)
+            app.wait_until(lambda: window._documents["a.py"].selection == ((0, 4), (0, 5)), 5)
+            window._post(window._quick_fix)
+            app.wait_until(lambda: window.quick_results.to_list() == ["Extract", "Refused"], 5)
+            asked = server.action_asks[0].range
+            assert (asked.start.character, asked.end.character) == (4, 5)
+            window._post(lambda: window._quick.open_row(0))
+            app.wait_until(lambda: window._documents["a.py"].text == "def f(): pass\nh()\n", 5)
+            window._post(window._quick_fix)
+            app.wait_until(lambda: window.quick_open.open, 5)
+            window._post(lambda: window._quick.open_row(1))
+            app.wait_until(lambda: window.status.value == "Refused: not here", 5)
     finally:
         window.close()
 

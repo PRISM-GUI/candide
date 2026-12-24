@@ -98,7 +98,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Symbols, search, code
 
 - Python subclasses are "not available" (basedpyright has no type hierarchy).
-- A code action that needs a server command, or creates, renames or deletes files, is not applied.
+- A code action that creates, renames or deletes files is not offered, and one the editor itself must run is not either.
 
 ## Builds and tests
 

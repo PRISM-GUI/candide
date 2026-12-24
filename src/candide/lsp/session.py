@@ -19,9 +19,11 @@ from pygls.uris import from_fs_path, to_fs_path
 from candide.core.code_model import (
     Call,
     CodeAction,
+    CommandError,
     Completion,
     HierarchyItem,
     RenameError,
+    ServerCommand,
     Symbol,
     TextEdit,
     Unavailable,
@@ -68,6 +70,13 @@ def _converter():
     converter.register_structure_hook(
         attrs.fields(types.NotebookDocumentFilterWithCells).notebook.type,
         structure_notebook,
+    )
+    # lsprotocol takes a code action that has a command for the command itself.
+    converter.register_structure_hook(
+        types.Command | types.CodeAction,
+        lambda value, _type: converter.structure(
+            value, types.Command if isinstance(value.get("command"), str) else types.CodeAction
+        ),
     )
     return converter
 
@@ -132,6 +141,8 @@ class LspSession:
         self._documents_lock = threading.Lock()
         self._sent_to: dict[str, tuple[int, str, int]] = {}
         self._published: dict[str, list[types.Diagnostic]] = {}
+        self._one_command = asyncio.Lock()
+        self._command_edits: list[types.WorkspaceEdit] | None = None  # of the command under way
         self._pending: list[tuple[concurrent.futures.Future, object]] = []
         self._pending_lock = threading.Lock()
 
@@ -399,15 +410,13 @@ class LspSession:
             kept: list[types.CodeAction] = []
             for item in answer:
                 if isinstance(item, types.Command):
-                    # simplify: commands are not run; add when a fix needs one
-                    continue
+                    item = types.CodeAction(title=item.title, command=item)
                 if item.disabled is not None:
                     continue
-                if item.edit is None and resolve:
+                if item.edit is None and item.command is None and resolve:
                     item = await client.code_action_resolve_async(item)
-                if item.edit is None:
-                    continue
-                kept.append(item)
+                if self._can_do(item):
+                    kept.append(item)
             return kept
 
         return self._request_async(
@@ -417,6 +426,46 @@ class LspSession:
             ),
             [],
         )
+
+    def _can_do(self, item: types.CodeAction) -> bool:
+        """Whether all of it can be done: a command that is the editor's own to run is not the server's."""
+        if item.edit is not None and _touches_files(item.edit):
+            return False
+        if item.command is None:
+            return item.edit is not None
+        provider = self._capabilities and self._capabilities.execute_command_provider
+        return provider is not None and item.command.command in provider.commands
+
+    def run_command_async(self, command: ServerCommand) -> concurrent.futures.Future[list[TextEdit]]:
+        """The server is told its edits are applied as they arrive: they are this future's answer, for the
+        caller to apply. One command at a time, so that each edit has its command."""
+
+        async def request(client: _Client) -> list[types.WorkspaceEdit]:
+            async with self._one_command:
+                self._command_edits = edits = []
+                try:
+                    await client.workspace_execute_command_async(
+                        types.ExecuteCommandParams(command=command.name, arguments=list(command.arguments))
+                    )
+                finally:
+                    self._command_edits = None
+                return edits
+
+        return self._request_async(
+            request,
+            lambda edits: [each for edit in edits for each in _workspace_edits(edit, self._path)],
+            [],
+            errors=CommandError,
+        )
+
+    def _take_edit(self, params: types.ApplyWorkspaceEditParams) -> types.ApplyWorkspaceEditResult:
+        """An edit no command of ours asked for is refused: nobody chose it."""
+        if self._command_edits is None:
+            return types.ApplyWorkspaceEditResult(applied=False, failure_reason="not asked for")
+        if _touches_files(params.edit):
+            return types.ApplyWorkspaceEditResult(applied=False, failure_reason="files are not created, renamed or deleted")
+        self._command_edits.append(params.edit)
+        return types.ApplyWorkspaceEditResult(applied=True)
 
     def switch_source_header_async(
         self, path: str
@@ -682,6 +731,7 @@ class LspSession:
 
         client.feature("textDocument/publishDiagnostics")(diagnostics)
         client.feature("workspace/configuration")(configuration)
+        client.feature("workspace/applyEdit")(lambda params: self._take_edit(params))
         client.feature("window/workDoneProgress/create")(lambda params: None)
         client.feature("$/progress")(lambda params: self._on_progress(params))
         client.feature("window/logMessage")(
@@ -787,6 +837,8 @@ class LspSession:
             capabilities=types.ClientCapabilities(
                 workspace=types.WorkspaceClientCapabilities(
                     configuration=True,
+                    apply_edit=True,
+                    execute_command=types.ExecuteCommandClientCapabilities(dynamic_registration=False),
                     workspace_folders=True,
                     did_change_watched_files=types.DidChangeWatchedFilesClientCapabilities(
                         dynamic_registration=False  # every change is sent, asked for or not
@@ -820,7 +872,7 @@ class LspSession:
                     type_hierarchy=types.TypeHierarchyClientCapabilities(
                         dynamic_registration=False
                     ),
-                    # without it servers (clangd) answer commands only, which are not run
+                    # without it servers (clangd) answer commands only, with neither kind nor preference
                     code_action=types.CodeActionClientCapabilities(
                         code_action_literal_support=types.ClientCodeActionLiteralOptions(
                             code_action_kind=types.ClientCodeActionKindOptions(
@@ -1245,6 +1297,7 @@ def _code_action(item: types.CodeAction, to_path: Callable[[str], str]) -> CodeA
         kind=item.kind or "",
         preferred=item.is_preferred or False,
         edits=_workspace_edits(item.edit, to_path),
+        command=ServerCommand(item.command.command, tuple(item.command.arguments or ())) if item.command else None,
     )
 
 
@@ -1253,6 +1306,10 @@ def _code_actions(result, to_path: Callable[[str], str]) -> list[CodeAction]:
     # stable: the preferred ones first, then the server's order
     actions.sort(key=lambda action: not action.preferred)
     return actions
+
+
+def _touches_files(edit: types.WorkspaceEdit) -> bool:
+    return any(not isinstance(change, types.TextDocumentEdit) for change in edit.document_changes or ())
 
 
 def _workspace_edits(result, to_path: Callable[[str], str]) -> list[TextEdit]:

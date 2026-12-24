@@ -14,13 +14,13 @@ import prism
 
 from candide.core import navigation, server_choice, tools
 from candide.core.build_system import TITLES
-from candide.core.code_model import RenameError
+from candide.core.code_model import CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
 from candide.core.files import read_json, read_regular, save_text, write_atomic
 from candide.core.edits import apply_edits, changed_span, indentation
 from candide.core.mermaid import block_index_at
-from candide.core.location import byte_to_utf16, utf16_to_byte
+from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
@@ -1236,16 +1236,24 @@ class _Window(prism.Model):
         if document is not None and not getattr(document, step)():
             self.status.value = f"Nothing to {step}"
 
-    def _quick_fix(self) -> None:
+    def _selected_location(self):
+        """The selection, or the caret: what can be extracted to a function depends on it."""
         here = self._caret_location()
+        if here is None:
+            return None
+        start, end = (location_at(here.path, self._open_text(here.path), *at) for at in self._documents[here.path].selection)
+        return Location(here.path, Range(start.range.start, end.range.end))
+
+    def _quick_fix(self) -> None:
+        here = self._selected_location()
         if here is None:
             self.status.value = "Open a file first"
             return
         self.core.code_model.code_actions_async(here).add_done_callback(
-            lambda future: self._post(lambda: self._fixes_found(future))
+            lambda future: self._post(lambda: self._fixes_found(here.path, future))
         )
 
-    def _fixes_found(self, future) -> None:
+    def _fixes_found(self, path: str, future) -> None:
         try:
             actions = future.result()
         except Exception as error:
@@ -1256,13 +1264,33 @@ class _Window(prism.Model):
             self.status.value = "No quick fix here"
             return
         by_title = dict(zip(distinct([action.title for action in actions]), actions))
-        self._choose(list(by_title), lambda title: self._apply_fix(by_title[title]))
+        self._choose(list(by_title), lambda title: self._apply_fix(path, by_title[title]))
 
-    def _apply_fix(self, action) -> None:
-        edits = [edit for edit in action.edits if not is_outside(edit.path)]
-        for path, group in by_file(edits).items():
-            self._apply_edits(path, group)
+    def _apply_fix(self, path: str, action) -> None:
+        self._apply_everywhere(action.edits)
         self.status.value = action.title
+        if action.command is None:
+            return
+        asked_on = {name: document.text for name, document in self._documents.items()}
+        self.core.code_model.run_command_async(path, action.command).add_done_callback(
+            lambda future: self._post(lambda: self._command_ran(action.title, asked_on, future))
+        )
+
+    def _command_ran(self, title: str, asked_on: dict[str, str], future) -> None:
+        try:
+            edits = future.result()
+        except CommandError as error:
+            self.status.value = f"{title}: {error}"
+            return
+        now = {edit.path: self._documents[edit.path].text for edit in edits if edit.path in self._documents}
+        if any(asked_on.get(path) != text for path, text in now.items()):
+            self.status.value = f"{title}: the file changed meanwhile, try again"
+            return
+        self._apply_everywhere(edits)
+
+    def _apply_everywhere(self, edits) -> None:
+        for path, group in by_file([edit for edit in edits if not is_outside(edit.path)]).items():
+            self._apply_edits(path, group)
 
     def _format_document(self) -> None:
         path = self._path
