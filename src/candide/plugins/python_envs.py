@@ -14,8 +14,10 @@ from typing import NamedTuple
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
 from candide.core.python_env import (
-    FOLDER, PythonProject, Replacing, creation, installation, is_incomplete, mark_incomplete, read_project, uv_program, version_of,
+    FOLDER, PythonProject, Replacing, creation, installation, is_incomplete, is_making, mark_incomplete, read_project, uv_program,
+    version_of,
 )
+from candide.core.python_needs import Installed, is_outdated, needs_of, read_note, write_note
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 from candide.plugins.lsp_language import LspLanguage
@@ -31,6 +33,7 @@ class Environment(NamedTuple):
     python: pathlib.Path | None  # None: the project has none
     version: str = ""
     incomplete: bool = False  # making it stopped before its packages were all installed
+    outdated: bool = False  # the project asks for other packages since
 
     @property
     def folder(self) -> str:
@@ -39,7 +42,10 @@ class Environment(NamedTuple):
 
 def environment_of(root: pathlib.Path) -> Environment:
     python = environment_python(root)
-    return Environment(python, version_of(python), is_incomplete(python.parent.parent)) if python else Environment(None)
+    if python is None:
+        return Environment(None)
+    folder = python.parent.parent
+    return Environment(python, version_of(python), is_incomplete(folder), is_outdated(root, folder, read_project(root)))
 
 
 def _end(finished: Finished) -> str:
@@ -77,12 +83,13 @@ class PythonEnvs:
 
     def environment(self) -> dict:
         """The project's Python environment. {folder, python, version}: empty without one; `choices`: what can be
-        installed with it (extras, dependency groups, requirements files); `uv`: whether it is there to make one."""
+        installed with it (extras, dependency groups, requirements files); `uv`: whether it is there to make one;
+        `outdated`: the project's dependencies changed since."""
         now, project = environment_of(self.root), self.project()
         return {
             "folder": now.folder, "python": str(now.python or ""), "version": now.version,
             "choices": list(project.choices) if project else [], "suggested": list(project.suggested) if project else [],
-            "uv": uv_program() is not None,
+            "uv": uv_program() is not None, "outdated": now.outdated,
         }
 
     def commands(self, include: list[str], version: str = "", itself: bool = True) -> list[list[str]]:
@@ -101,7 +108,9 @@ class PythonEnvs:
         commands = self.commands(wanted, version, install_project)
         with self._alone():
             finished, kept = self._replace(commands) if "--clear" in commands[0] else (self._run(commands), False)
-            if not (done := finished.exit_code == 0) and not kept:
+            if done := finished.exit_code == 0:
+                self._note(wanted, install_project)
+            elif not kept:
                 mark_incomplete(self.root / FOLDER)
         self.look()
         if done:
@@ -109,6 +118,30 @@ class PythonEnvs:
             return f"Python {made.version} in {made.folder}"
         end = "Stopped" if finished.cancelled else f"The environment is not ready: {_reason(finished)}"
         return f"{end}. The one from before is still there" if kept else end
+
+    def update(self) -> str:
+        """Install what the project asks for now in the environment Candide made, as it was installed then. ValueError says why not."""
+        if not Trust().trusts(self.root):
+            raise ValueError("installing a project runs its code: trust the folder first")
+        note, project = read_note(self.root / FOLDER), self.project()
+        if note is None or project is None:
+            raise ValueError("Candide did not make this environment")
+        include = [name for name in note.include if name in project.choices]
+        with self._alone():
+            commands = [each for each in self.commands(include, itself=note.itself) if not is_making(each)]
+            finished = self._run(commands) if commands else Finished(0, False, 0.0, ())
+            if finished.exit_code == 0:
+                self._note(include, note.itself)
+        self.look()
+        if finished.cancelled:
+            raise ValueError("Stopped")
+        if finished.exit_code != 0:
+            raise ValueError(f"The dependencies are not installed: {_reason(finished)}")
+        return "The project's dependencies are installed"
+
+    def _note(self, include: list[str], itself: bool) -> None:
+        if (project := self.project()) is not None:
+            write_note(self.root / FOLDER, Installed(needs_of(self.root, project), tuple(include), itself))
 
     def _replace(self, commands: list[list[str]]) -> tuple[Finished, bool]:
         """How it ended, and whether the environment is the one from before."""
@@ -182,9 +215,10 @@ class PythonEnvs:
         now = environment_of(self.root)
         if now == self.current:
             return
+        other = now._replace(outdated=False) != self.current._replace(outdated=False)
         self.current = now
         provider = self._core.code_model.provider_of("python")
-        if isinstance(provider, LspLanguage):
+        if other and isinstance(provider, LspLanguage):
             self._core.post(provider.restart)
         self._tell()
 

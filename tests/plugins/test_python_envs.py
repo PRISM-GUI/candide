@@ -90,3 +90,25 @@ def test_an_incomplete_environment_is_known_until_something_is_installed(envs):
     later = time.time() + 5
     os.utime(packages, (later, later))
     assert not environment_of(envs.root).incomplete
+
+
+def test_dependencies_that_changed_are_installed_without_making_the_environment_again(envs, monkeypatch):
+    packages = ".venv/lib/python3.14/site-packages"
+    envs.commands_are(MAKE, f"import pathlib; pathlib.Path('{packages}').mkdir(parents=True)")
+    envs.create()
+    later = time.time() + 5
+    (envs.root / "requirements.txt").write_text("numpy")
+    os.utime(envs.root / "requirements.txt", (later, later))
+    assert environment_of(envs.root).outdated and envs.environment()["outdated"]
+    monkeypatch.setattr(
+        python_envs, "creation",
+        lambda *_a, **_k: [[sys.executable, "-m", "venv", "--clear", "nope"], [sys.executable, "-c", "open('installed', 'w')"]],
+    )
+    assert envs.update() == "The project's dependencies are installed"
+    assert (envs.root / "installed").exists() and not (envs.root / "nope").exists()
+    assert not environment_of(envs.root).outdated
+
+
+def test_an_environment_candide_did_not_make_is_left_alone(envs):
+    with pytest.raises(ValueError, match="did not make"):
+        envs.update()

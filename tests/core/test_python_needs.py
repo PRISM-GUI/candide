@@ -1,0 +1,72 @@
+import os
+
+import pytest
+
+from candide.core.python_env import creation, is_making, read_project
+from candide.core.python_needs import Installed, is_outdated, needs_of, read_note, write_note
+
+PROJECT = """[project]
+name = "demo"
+version = "{version}"
+dependencies = [{needs}]
+[build-system]
+requires = []
+build-backend = "hatchling.build"
+"""
+
+
+@pytest.fixture
+def made(tmp_path):
+    """A project and its environment, made at time 100 with what the project asked for."""
+    _write(tmp_path, "'numpy'", at=50)
+    packages = tmp_path / ".venv" / "lib" / "python3.14" / "site-packages"
+    packages.mkdir(parents=True)
+    os.utime(packages, (100, 100))
+    write_note(tmp_path / ".venv", Installed(needs_of(tmp_path, read_project(tmp_path)), ("dev",), True))
+    return tmp_path
+
+
+def _write(root, needs, *, at, version="1"):
+    (root / "pyproject.toml").write_text(PROJECT.format(needs=needs, version=version))
+    os.utime(root / "pyproject.toml", (at, at))
+
+
+def _outdated(root):
+    return is_outdated(root, root / ".venv", read_project(root))
+
+
+def test_other_dependencies_make_the_environment_outdated_until_something_is_installed(made):
+    assert not _outdated(made)
+    _write(made, "'numpy', 'scipy'", at=200)
+    assert _outdated(made)
+    os.utime(made / ".venv" / "lib" / "python3.14" / "site-packages", (300, 300))
+    assert not _outdated(made)
+
+
+def test_what_is_not_a_dependency_does_not_count(made):
+    _write(made, "'numpy'", at=200, version="2")
+    assert not _outdated(made)
+
+
+def test_a_lock_file_and_requirements_count(made, tmp_path_factory):
+    (made / "uv.lock").write_text("one")
+    assert _outdated(made)
+    other = tmp_path_factory.mktemp("other")
+    (other / "requirements.txt").write_text("numpy")
+    before = needs_of(other, read_project(other))
+    (other / "requirements.txt").write_text("scipy")
+    assert needs_of(other, read_project(other)) != before
+
+
+@pytest.mark.parametrize("text", ["", "[]", "{}", '{"needs": "a", "include": 3, "itself": true}'])
+def test_an_environment_without_a_note_that_can_be_read_is_never_outdated(made, text):
+    (made / ".venv" / "candide-needs.json").write_text(text)
+    _write(made, "'scipy'", at=200)
+    assert read_note(made / ".venv") is None and not _outdated(made)
+
+
+@pytest.mark.parametrize("uv", ["/usr/bin/uv", None])
+def test_only_the_first_command_makes_the_environment(made, uv):
+    (made / ".venv" / "pyvenv.cfg").touch()
+    commands = creation(made, read_project(made), uv=uv)
+    assert [is_making(command) for command in commands] == [True, False]

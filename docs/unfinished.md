@@ -66,6 +66,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Windows: an environment in use when it is made again cannot be set aside; when the install then fails, nothing is left of it.
 - `uv sync` writes the environment over what was added by hand, as uv does; the form only shows the command.
 - Without uv, the environment has Candide's own version of Python.
+- Dependencies that changed are only noticed in an environment Candide made; a file that `requirements.txt` includes does not count.
 - Never run on macOS or Windows.
 
 ## Set Up Tools

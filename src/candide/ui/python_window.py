@@ -14,10 +14,11 @@ from candide.ui.offers import Offer
 
 _OFFER = "python.environment"
 _CREATE = "python.create_environment"
+_OUTDATED = "python.dependencies"
 
 
 def _lacking(environment) -> str:
-    return " (incomplete)" if environment.incomplete else ""
+    return " (incomplete)" if environment.incomplete else " (out of date)" if environment.outdated else ""
 
 
 class PythonSide:
@@ -57,6 +58,18 @@ class PythonSide:
         elif self.there and not self._envs.making and Trust().trusts(self._envs.root):
             text = "This Python project has no environment: Candide can make one and install what it needs."
             w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show))
+        if now.outdated and not self._envs.making and Trust().trusts(self._envs.root):
+            text = "The project's dependencies changed since its Python environment was made."
+            w._offers.make(Offer(_OUTDATED, text, "Install them", self._update))
+        else:
+            w._offers.withdraw(_OUTDATED)
+
+    def _update(self) -> None:
+        self.w.status.value = "Installing the project's dependencies\u2026"
+        self._worker.submit(self._envs.update).add_done_callback(lambda done: self.w._post(lambda: self._updated(done)))
+
+    def _updated(self, done: Future) -> None:
+        self.w.status.value = str(done.exception() or done.result())
 
     def offer_package(self, package: str, then: Callable[[], None]) -> None:
         """What the user asked for needs a package. `then` does it again, once the package is there."""

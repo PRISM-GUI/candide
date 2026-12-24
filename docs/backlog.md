@@ -67,11 +67,11 @@ that is not trusted. One place for all of it: a list of checks (what is needed, 
 
 ## Python environments, what is left
 
-Making one, with uv or pip, is there since 2026-12-24: offered when a project has none, and from the status bar. Left:
+Making one, with uv or pip, is there since 2026-12-24: offered when a project has none, and from the status bar.
+Dependencies that changed since are offered too. Left:
 
 - Choosing between several environments of a project, or one elsewhere (conda, a shared one).
 - A packages panel: what is installed and what is outdated; add, remove (`uv add`, `uv remove`).
-- "The project's dependencies changed": offer to install again after `pyproject.toml` or `uv.lock` changed.
 - Scripts that carry their own dependencies (PEP 723), run with `uv run`.
 - No uv: offer to install it.
 

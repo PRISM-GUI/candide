@@ -1,5 +1,6 @@
 """Making a project's Python environment from the window. The real `python -m venv` or uv makes it; nothing is downloaded."""
 
+import pathlib
 import sys
 
 import prism
@@ -10,6 +11,7 @@ from candide.core.core import open_workspace
 from candide.core.refused import is_refused
 from candide.core.trust import Trust
 from candide.core.workspace import project_python
+from candide.plugins.python_envs import Environment
 
 OFFER = "python.environment"
 
@@ -178,3 +180,19 @@ def test_the_status_bar_stops_an_install(tmp_path, monkeypatch):
             assert not window.py_popup.open
     finally:
         window.close()
+
+
+def test_dependencies_that_changed_are_offered_and_installed_in_one_click(window, monkeypatch):
+    envs = window.core.python_envs
+    asked = []
+    monkeypatch.setattr(envs, "update", lambda: asked.append(1) or "The project's dependencies are installed")
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window.of_there.value)
+        envs.look = lambda: None
+        envs._look = lambda: None
+        envs.current = Environment(pathlib.Path("/p/.venv/bin/python"), "3.14.0", outdated=True)
+        window._post(window._python.refresh)
+        app.wait_until(lambda: "dependencies changed" in window.of_text.value)
+        assert window.py_state.text == "Python 3.14.0 (out of date)"
+        window.of_yes.value += 1
+        app.wait_until(lambda: asked and window.status.value.endswith("are installed"))

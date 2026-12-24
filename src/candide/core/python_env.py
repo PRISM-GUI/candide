@@ -54,7 +54,7 @@ class PythonProject:
 
 def read_project(root: pathlib.Path) -> PythonProject | None:
     """None for a folder that is not a Python project: a pyproject.toml that only configures tools makes none."""
-    said = _pyproject(root)
+    said = pyproject_of(root)
     table, setup = said.get("project"), (root / "setup.py").is_file()
     files = tuple(sorted(path.name for path in root.glob("requirements*.txt") if path.is_file() and _NAME.fullmatch(path.name)))
     if not isinstance(table, dict) and not setup and not files:
@@ -73,7 +73,7 @@ def read_project(root: pathlib.Path) -> PythonProject | None:
     )
 
 
-def _pyproject(root: pathlib.Path) -> dict:
+def pyproject_of(root: pathlib.Path) -> dict:
     try:
         return tomllib.loads(read_regular(root / "pyproject.toml", _MOST_BYTES, allow_symlink=False).decode())
     except (OSError, ValueError):
@@ -118,6 +118,11 @@ def creation(
         wanted = _each("--group", groups)
     wanted += _each("-r", files)
     return [made, *([[uv, "pip", "install", "--python", FOLDER, *wanted]] if wanted else [])]
+
+
+def is_making(command: list[str]) -> bool:
+    """Whether this one of the commands `creation` gives makes the environment itself: what follows installs in it."""
+    return command[1:2] == ["venv"] or command[1:3] == ["-m", "venv"]
 
 
 def installation(python: pathlib.Path, package: str, *, uv: str | None) -> list[str]:
@@ -186,8 +191,13 @@ def mark_incomplete(folder: pathlib.Path) -> None:
 def is_incomplete(folder: pathlib.Path) -> bool:
     """Not all its packages were installed, and none was since, by any program."""
     marked = _changed(folder / _INCOMPLETE)
+    return marked > 0 and installed_at(folder) <= marked
+
+
+def installed_at(folder: pathlib.Path) -> float:
+    """When a package last came or went in this environment."""
     packages = [*folder.glob("lib/python*/site-packages"), *folder.glob("Lib/site-packages")]
-    return marked > 0 and all(_changed(place) <= marked for place in packages)
+    return max(map(_changed, packages), default=0.0)
 
 
 def _changed(path: pathlib.Path) -> float:
