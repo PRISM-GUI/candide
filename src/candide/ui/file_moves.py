@@ -15,7 +15,9 @@ from candide.core.files import is_own_file, read_regular
 from candide.core.imports import PYTHON_SUFFIXES
 from candide.core.languages import Languages
 from candide.core.python_moves import import_edits
+from candide.core.python_names import string_edits
 from candide.ui.editor_lsp import is_outside
+from candide.ui.outside_moves import OutsideMoves
 from candide.ui.rename import by_file
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,6 +30,7 @@ class FileMoves:
 
     def __init__(self, window):
         self.w = window
+        self.outside = OutsideMoves(window, self)
 
     def rename(self, old: str, new: str) -> None:
         """Logic thread. What names the file is looked for first: afterwards the language server
@@ -48,13 +51,24 @@ class FileMoves:
         """The edits, and the files left to change by hand."""
         files = self.w.core.workspace.files()
         read = functools.partial(_text_of, self.w.core.workspace.root, texts)
-        named = naming_edits(files, read, old, new)
+        named, left = _named_in(files, read, old, new)
         # basedpyright follows a new name, in the code below the imports too, but not another folder.
         same_folder = posixpath.dirname(old) == posixpath.dirname(new)
         if same_folder and (asked := self._server_edits(files, old, new)):
-            return named + asked, []
-        edits, left = import_edits(files, read, old, new)
-        return named + edits, left
+            return named + asked, left
+        edits, others = import_edits(files, read, old, new)
+        return named + edits, _once(left + others)
+
+    def edits_after(self, old: str, new: str, texts: dict[str, str]) -> tuple[list, list[str]]:
+        """The same once `old` is `new` on disk and in `texts`: no language server can be asked any more."""
+        def read(path: str) -> str | None:
+            return _text_of(workspace.root, texts, moved(path, old, new) or path)
+
+        workspace = self.w.core.workspace
+        files = [moved(path, new, old) or path for path in workspace.files()]
+        named, left = _named_in(files, read, old, new)
+        edits, others = import_edits(files, read, old, new)
+        return named + edits, _once(left + others)
 
     def _server_edits(self, files: list[str], old: str, new: str) -> list:
         core = self.w.core
@@ -84,10 +98,10 @@ class FileMoves:
             self.w.status.value = f"Could not rename {old}: {error.strerror or error}"
             return
         self.follow(old, new)
-        self.w.status.value = f"Renamed to {new}{self._change_names(old, new, asked_on, edits, by_hand)}"
+        self.w.status.value = f"Renamed to {new}{self.change_names(old, new, asked_on, edits, by_hand)}"
 
-    def _change_names(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, by_hand: list[str]) -> str:
-        """Edits the files that name `old`; what to say of it."""
+    def change_names(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, by_hand: list[str]) -> str:
+        """Edits the files that name `old`, which is `new` by now; what to say of it."""
         if edits is None:
             return "; what names it was not changed"
         done, left = [], []
@@ -108,6 +122,10 @@ class FileMoves:
 
     def follow(self, old: str, new: str) -> None:
         """Logic thread, once `old` is `new` on disk."""
+        self.outside.followed(old, new)
+        self.follow_tabs(old, new)
+
+    def follow_tabs(self, old: str, new: str) -> None:
         w = self.w
         for path in w.core.breakpoints.paths():
             if now := moved(path, old, new):
@@ -123,25 +141,32 @@ class FileMoves:
         shown = w.current_file.value
         for path in [path for path in w._documents if moved(path, old, new)]:
             self._open_again(path, moved(path, old, new))
-        w.current_file.value = moved(shown, old, new) or shown
+        diffs = w._git.renamed(old, new)
+        w.current_file.value = moved(shown, old, new) or diffs.get(shown, shown)
 
     def _open_again(self, old: str, new: str) -> None:
-        # simplify: a new document, which forgets what can be undone; PRISM's document would have to change its name.
         w = self.w
-        tabs = w.open_files.to_list()
-        text, caret, edited = w._documents[old].text, w._documents[old].caret, old in w._modified
-        w._modified.discard(old)
-        if old in tabs or edited:
-            w._open(new, recent=False, focus=False)
-            if edited and new in w._documents:
-                w._replace_text(new, text)
-            if new in w._documents:
-                w._documents[new].set_caret(*caret)
-        if old in tabs:
-            w.open_files.erase(tabs.index(old))
+        tabs, was_open = w.open_files.to_list(), w.core.documents.get(old) is not None
         w.core.documents.close(old)
-        w._documents.pop(old, None)
-        w._rendered.pop(old, None)
+        w.document_renamed(old, new)
+        if old in tabs:
+            w._open(new, recent=False, focus=False)
+            w.open_files.erase(tabs.index(old))
+        elif was_open:
+            w.core.documents.open(new)
+        if new in w._modified and w.core.documents.get(new) is not None:
+            w.core.documents.change(new, w._documents[new].text)
+
+
+def _named_in(files: list[str], read, old: str, new: str) -> tuple[list, list[str]]:
+    """What names it but Python's imports."""
+    named, left = naming_edits(files, read, old, new)
+    strings, others = string_edits(files, read, old, new)
+    return named + strings, _once(left + others)
+
+
+def _once(paths: list[str]) -> list[str]:
+    return list(dict.fromkeys(paths))
 
 
 def _is_python(path: str) -> bool:

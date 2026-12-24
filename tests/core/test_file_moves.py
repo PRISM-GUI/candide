@@ -6,7 +6,7 @@ from candide.core.file_moves import moved, naming_edits
 
 def _after(files, old, new):
     """The texts of the files that change when `old` becomes `new`."""
-    edits = naming_edits(files, files.get, old, new)
+    edits, _left = naming_edits(files, files.get, old, new)
     by_path = {}
     for edit in edits:
         by_path.setdefault(edit.path, []).append(edit)
@@ -93,7 +93,7 @@ def test_a_source_and_a_folder_in_cmake():
 
 
 def test_a_file_that_is_not_text_is_passed_over():
-    assert naming_edits(["a.hpp", "x.cpp"], lambda _path: None, "a.hpp", "b.hpp") == []
+    assert naming_edits(["a.hpp", "x.cpp"], lambda _path: None, "a.hpp", "b.hpp") == ([], [])
 
 
 def test_a_source_moved_to_another_folder_takes_its_includes_along():
@@ -108,3 +108,40 @@ def test_a_source_moved_to_another_folder_takes_its_includes_along():
         "src/a.cpp": '#include "../../src/a.hpp"\n#include "../../src/deep/d.hpp"\n#include <a.hpp>\n#include "../../top.hpp"\n',
         "meson.build": "x = files('lib/new/a.cpp')\n",
     }
+
+
+def _left(files, old, new):
+    return naming_edits(files, files.get, old, new)[1]
+
+
+def test_an_include_that_two_headers_could_answer_is_said():
+    files = {"one/a.hpp": "", "two/a.hpp": "", "two/x.cpp": '#include "a.hpp"\n', "src/y.cpp": '#include "a.hpp"\n'}
+    assert _left(files, "one/a.hpp", "one/b.hpp") == ["src/y.cpp"]
+    assert _left(files | {"src/y.cpp": '#include "one/a.hpp"\n'}, "one/a.hpp", "one/b.hpp") == []
+
+
+def test_a_path_made_of_parts_in_meson():
+    files = {"src/in/a.cpp": "", "meson.build": "x = files('src' / 'in' /'a.cpp', 'src/in' / 'a.cpp')\ny = ['src', 'a.cpp']\n"}
+    assert _after(files, "src/in/a.cpp", "src/in/b.cpp") == {
+        "meson.build": "x = files('src' / 'in' /'b.cpp', 'src/in' / 'b.cpp')\ny = ['src', 'a.cpp']\n"
+    }
+    assert _after(files, "src/in/a.cpp", "b.cpp")["meson.build"].startswith("x = files('b.cpp', 'b.cpp')\n")
+    assert _after(files, "src/in", "src/out")["meson.build"].startswith("x = files('src' / 'out' /'a.cpp', 'src/out' / 'a.cpp')\n")
+
+
+@pytest.mark.parametrize(
+    "path, text, is_said",
+    [
+        ("meson.build", "x = files(folder / 'a.cpp')\n", True),
+        ("meson.build", "foreach n : ['a', 'c']\n  executable(n, n + '.cpp')\nendforeach\n", True),
+        ("meson.build", "foreach n : ['a', 'c']\n  executable(n, 'src/@0@.cpp'.format(n))\nendforeach\n", True),
+        ("meson.build", "executable('a', 'c.cpp')  # not 'a.cpp'\n", False),
+        ("CMakeLists.txt", "add_executable(a ${SOURCES}/a.cpp)\n", True),
+        ("CMakeLists.txt", "foreach(n a c)\n  add_executable(${n} ${n}.cpp)\nendforeach()\n", True),
+        ("CMakeLists.txt", "add_executable(a c.cpp)  # a.cpp\n", False),
+    ],
+)
+def test_a_source_only_the_user_can_find_in_a_build_file_is_said(path, text, is_said):
+    files = {"src/a.cpp": "", path: text}
+    assert naming_edits(files, files.get, "src/a.cpp", "src/b.cpp") == ([], [path] if is_said else [])
+    assert _left(files | {"a.cpp": ""}, "src/a.cpp", "src/b.cpp") == []  # another file it can mean

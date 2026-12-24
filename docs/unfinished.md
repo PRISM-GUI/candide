@@ -96,12 +96,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Python subclasses are "not available" (basedpyright has no type hierarchy).
 - A code action that deletes a folder is refused. Of what a server asks its editor to do after an edit, only a rename is done. Never seen with a
   real server: clangd, basedpyright and pylsp give no action that creates, renames or deletes a file.
-- Renaming a file from the Files panel: its tab forgets what could be undone; an open diff keeps the old name; an `#include` that two
-  headers could answer is left as it was, and nothing says so; a source made of parts in a build file (`'src' / 'a.cpp'`, a list in a
-  loop) is not found. Without basedpyright or pyright, Python's imports follow a new name but the code
-  below them keeps the old one (`import n as a`). Files renamed outside Candide, by an agent too, are not followed.
-- A Python file moved to another folder: a module named in a string (`mock.patch("pkg.a.f")`, `pyproject.toml`'s entry points) is not
-  changed, nor said.
+- Renaming a file: an `#include` that two headers could answer, and a source whose path a build file puts together from a variable or in a
+  loop, are said ("still named in ...") and not changed: neither the build's include folders nor its variables are read. The tab goes to the end of the row.
+- Files renamed outside Candide: only Python's, C's and C++'s are followed, and not one written again under its new name (a new file, for the disk).
+- A Python module named in a string is changed in Python's files, `pyproject.toml` and `setup.cfg`, not elsewhere (CI files, pages, `setup.py`'s
+  "name = pkg.a:f" strings); one word alone (`import_module("a")`) and strings put together of parts are neither changed nor said.
 
 ## Builds and tests
 

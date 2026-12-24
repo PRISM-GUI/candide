@@ -47,6 +47,9 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Languages.** Python through basedpyright (or ty, pyright, pylsp: "Choose Language Server…"),
   C and C++ through clangd with the active build folder's `compile_commands.json`. Hover, go to
   definition and declaration, references, symbols, rename, problems as you type, and the quick fixes and refactorings each server knows (Ctrl+.). One that creates, renames or deletes files is shown first, and Edit > Undo File Changes takes it back.
+- Rename or move a file from the Files panel: its tab (with what can be undone), its breakpoints, its open diff and what names it follow: Python's
+  imports, the code below them and modules named in strings, `#include` lines, the sources in Meson's and CMake's files. What only you can tell is
+  said. A source file renamed in a terminal or by an agent is noticed, and one line offers the same.
 - **Exploring code.** The symbol graph shows who calls what, around the symbol under the caret.
   The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
   close a circle, faint ones repeat what others say, and a click on a box shows its own links;

@@ -59,9 +59,9 @@ def test_to_and_from_the_top():
 
 
 def test_a_new_name_too():
-    assert _user("from pkg import a\na.f()\n", new="lib/n.py") == ("from lib import n as a\na.f()\n", [])
+    assert _user("from pkg import a\na.f()\n", new="lib/n.py") == ("from lib import n\nn.f()\n", [])
     assert _user("from pkg import (a as x)\n", new="pkg/n.py") == ("from pkg import (n as x)\n", [])
-    assert _user("import a\n", old="a.py", new="n.py", a="") == ("import n as a\n", [])
+    assert _user("import a\n", old="a.py", new="n.py", a="") == ("import n\n", [])
 
 
 def test_relative_imports_of_it():
@@ -120,3 +120,19 @@ def test_what_is_left_to_the_user():
     assert _user("from pkg import a\n", new="my-lib/a.py") == (None, ["main.py"])  # no name for an import
     assert _user("from pkg import a\nx = (\n") == (None, ["main.py"])
     assert _user("x = (  # a\n") == (None, [])
+
+
+def test_the_code_below_follows_a_new_name():
+    assert _user("from pkg import a\nprint(a.f(a))\n", new="lib/n.py") == ("from lib import n\nprint(n.f(n))\n", [])
+    assert _user("import a, os\ndef f(): return a.g\n", old="a.py", new="n.py", a="") == ("import n, os\ndef f(): return n.g\n", [])
+
+
+@pytest.mark.parametrize(
+    "rest", ["a = 1\n", "n = 1\n", "def f(a): pass\n", "__all__ = ['a']\n", "def f(x: 'a.F'): pass\n", "def n(): pass\n", "from os import n\n"]
+)
+def test_a_name_used_for_something_else_too_keeps_the_import_as_it_was(rest):
+    assert _user("from pkg import a\n" + rest, new="pkg/n.py") == ("from pkg import n as a\n" + rest, [])
+
+
+def test_what_a_package_gives_to_others_keeps_its_name():
+    assert _user("from . import a\n", path="lib/__init__.py", old="lib/a.py", new="lib/n.py", lib__a="") == ("from . import n as a\n", [])

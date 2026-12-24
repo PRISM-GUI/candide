@@ -3,15 +3,18 @@ sources and of the build files that name it. For Python's imports, see `python_m
 
 from __future__ import annotations
 
+import itertools
 import posixpath
 import re
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import PurePosixPath
+from typing import NamedTuple
 
 from candide.core.code_model import TextEdit
 from candide.core.imports import CPP_SUFFIXES, includes
 from candide.core.location import Position, Range
 
+_MESON_JOINT = r"(?:/|'\s*/\s*')"
 _BEFORE_IN_CMAKE = r"(?:(?<![\w./\\}-])|(?<=_SOURCE_DIR\}/))"
 
 
@@ -22,28 +25,48 @@ def moved(path: str, old: str, new: str) -> str | None:
     return new + path[len(old) :] if path.startswith(f"{old}/") else None
 
 
-def naming_edits(files: Iterable[str], read: Callable[[str], str | None], old: str, new: str) -> list[TextEdit]:
-    """`read` gives the text of a file, None when it has none. The files have their names of before."""
+class _Place(NamedTuple):
+    """A name on a line of a file, and what it becomes; None when only the user can tell."""
+
+    line: int
+    start: int
+    end: int
+    instead: str | None
+
+
+def naming_edits(files: Iterable[str], read: Callable[[str], str | None], old: str, new: str) -> tuple[list[TextEdit], list[str]]:
+    """The edits, and the files with a name left to change by hand. `read` gives the text of a file, None
+    when it has none. The files have their names of before."""
     files = list(files)
     going = [path for path in files if moved(path, old, new)]
     headers = _Headers(files, going, old, new)
-    return [edit for path in files for edit in _edits_of(path, read, headers)]
+    edits, left = [], []
+    for path in files:
+        some, all_done = _edits_of(path, read, headers)
+        edits += some
+        if not all_done:
+            left.append(path)
+    return edits, left
 
 
-def _edits_of(path: str, read: Callable[[str], str | None], headers: _Headers) -> Iterator[TextEdit]:
+def _edits_of(path: str, read: Callable[[str], str | None], headers: _Headers) -> tuple[list[TextEdit], bool]:
     name = PurePosixPath(path)
     if name.suffix.lower() in CPP_SUFFIXES:
         find = _include_changes
     elif name.name in _BUILD_FILES:
         find = _build_changes
     else:
-        return
+        return [], True
     text = read(path)
     if text is None:
-        return
-    lines = text.split("\n")
-    for line, start, end, instead in find(path, text, headers):
-        yield TextEdit(path, Range(_at(lines, line, start), _at(lines, line, end)), instead)
+        return [], True
+    lines, places = text.split("\n"), list(find(path, text, headers))
+    edits = [
+        TextEdit(path, Range(_at(lines, line, start), _at(lines, line, end)), instead)
+        for line, start, end, instead in places
+        if instead is not None
+    ]
+    return edits, len(edits) == len(places)
 
 
 def _at(lines: list[str], line: int, column: int) -> Position:
@@ -55,67 +78,112 @@ class _Headers:
 
     def __init__(self, files: list[str], going: list[str], old: str, new: str):
         self.old, self.new = old, new
-        self._files = set(files)
-        self.is_file = old in self._files
+        self.files = set(files)
+        self.is_file = old in self.files
         self._by_name: dict[str, list[str]] = {}
         for path in files:
             self._by_name.setdefault(posixpath.basename(path), []).append(path)
         self.names = {posixpath.basename(path) for path in going}
 
-    def after(self, path: str, quote: str, name: str) -> str | None:
-        """What an #include of `name` in the file `path` becomes; None when it stays."""
+    def after(self, path: str, quote: str, name: str) -> list[str | None]:
+        """What an #include of `name` in the file `path` becomes: nothing when it stays, None when several
+        headers could answer and one of them goes."""
         goes = moved(path, self.old, self.new)
         if goes is None and posixpath.basename(name) not in self.names:
-            return None
+            return []
         beside = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
-        if quote == '"' and beside in self._files:
+        if quote == '"' and beside in self.files:
             target = moved(beside, self.old, self.new) or beside
             return self._changed(name, posixpath.relpath(target, posixpath.dirname(goes or path) or "."))
-        # simplify: the include folders of the build are not read; an #include that two files could answer is left alone.
+        # simplify: the include folders of the build are not read, so an #include that two files could answer is the user's.
         ends = [path for path in self._by_name.get(posixpath.basename(name), ()) if path == name or path.endswith(f"/{name}")]
-        target = moved(ends[0], self.old, self.new) if len(ends) == 1 else None
-        if target is None:
-            return None
+        targets = [moved(path, self.old, self.new) for path in ends]
+        if not any(targets):
+            return []
+        if len(ends) > 1:
+            return [None]
         base = ends[0][: len(ends[0]) - len(name)]
-        base = base if target.startswith(base) else target[: len(target) - len(name)]
-        return self._changed(name, target[len(base) :])
+        base = base if targets[0].startswith(base) else targets[0][: len(targets[0]) - len(name)]
+        return self._changed(name, targets[0][len(base) :])
 
-    def _changed(self, name: str, instead: str) -> str | None:
-        return instead if instead != posixpath.normpath(name) else None
+    def _changed(self, name: str, instead: str) -> list[str | None]:
+        return [instead] if instead != posixpath.normpath(name) else []
 
 
-def _include_changes(path: str, text: str, headers: _Headers) -> Iterator[tuple[int, int, int, str]]:
+def _include_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place]:
     lines = text.split("\n")
     for line, quote, name in includes(text):
-        instead = headers.after(path, quote, name.replace("\\", "/"))
-        if instead is not None:
+        for instead in headers.after(path, quote, name.replace("\\", "/")):
             start = lines[line].index(name, lines[line].index(quote) + 1)
-            yield line, start, start + len(name), instead
+            yield _Place(line, start, start + len(name), instead)
 
 
-def _build_changes(path: str, text: str, headers: _Headers) -> Iterator[tuple[int, int, int, str]]:
+def _build_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place]:
     folder = posixpath.dirname(path)
     if folder and not headers.old.startswith(f"{folder}/"):
         return  # it names what is in its folder or below
     old, new = (posixpath.relpath(name, folder or ".") for name in (headers.old, headers.new))
-    pattern = _BUILD_FILES[posixpath.basename(path)](re.escape(old), headers.is_file)
+    build_file = _BUILD_FILES[posixpath.basename(path)]
+    pattern, joint = build_file.pattern(old, headers.is_file), re.compile(build_file.joint)
+    found = False
     for line, code in enumerate(text.split("\n")):
         for match in pattern.finditer(code):
-            yield line, match.start("name"), match.end("name"), new
+            found = True
+            yield _Place(line, match.start("name"), match.end("name"), _joined_alike(match["name"], new, joint))
+    # simplify: only a file's own name is looked for, and a file that names it both ways is not said.
+    name = posixpath.basename(old)
+    if not found and headers.is_file and posixpath.join(folder, name) not in headers.files:
+        if match := build_file.in_parts(name).search(text):
+            yield _Place(text.count("\n", 0, match.start()), 0, 0, None)
+
+
+def _joined_alike(before: str, new: str, joint: re.Pattern) -> str:
+    """`new` with what holds the parts of `before` together (`src' / 'a.cpp`), when it has as many."""
+    joints, parts = joint.findall(before), new.split("/")
+    if len(joints) != len(parts) - 1:
+        return new
+    return "".join(itertools.chain.from_iterable(zip(parts, [*joints, ""])))
+
+
+class _BuildFile(NamedTuple):
+    pattern: Callable[[str, bool], re.Pattern]
+    joint: str  # what can hold two parts of a path together
+    in_parts: Callable[[str], re.Pattern]  # what may be a source whose path is put together
 
 
 def _in_meson(name: str, _is_file: bool) -> re.Pattern:
-    return re.compile(rf"(?<=')(?P<name>{name})(?=['/])")
+    return re.compile(rf"(?<=')(?P<name>{_MESON_JOINT.join(map(re.escape, name.split('/')))})(?=['/])")
+
+
+def _meson_parts(name: str) -> re.Pattern:
+    """`folder / 'a.cpp'`, or 'a' in a loop that adds '.cpp' to it."""
+    stem, dot, suffix = name.rpartition(".")
+    quoted = rf"^[^#\n]*'{re.escape(name)}'"
+    if not stem:
+        return re.compile(quoted, re.MULTILINE)
+    adds = rf"(?s:(?=.*(?:'|@){re.escape(dot + suffix)}'))"
+    return re.compile(rf"{quoted}|\A{adds}(?s:.*)'{re.escape(stem)}'", re.MULTILINE)
 
 
 def _in_cmake(name: str, is_file: bool) -> re.Pattern:
+    name = re.escape(name)
     if is_file:
         return re.compile(rf"{_BEFORE_IN_CMAKE}(?P<name>{name})(?![\w./-])")
     # A folder's bare name could be any word: it counts in a path and in add_subdirectory.
     return re.compile(rf"(?:{_BEFORE_IN_CMAKE}(?=[\w./-]+/)|(?<=add_subdirectory\())(?P<name>{name})(?=[/\s)])", re.IGNORECASE)
 
 
-_BUILD_FILES: dict[str, Callable[[str, bool], re.Pattern]] = {
-    "meson.build": _in_meson,
-    "CMakeLists.txt": _in_cmake,
+def _cmake_parts(name: str) -> re.Pattern:
+    """`${folder}/a.cpp`, or `a` in a loop that adds .cpp to it."""
+    stem, dot, suffix = name.rpartition(".")
+    named = rf"^[^#\n]*(?<![\w.-]){re.escape(name)}(?![\w./-])"
+    if not stem:
+        return re.compile(named, re.MULTILINE)
+    adds = rf"(?s:(?=.*\}}{re.escape(dot + suffix)}(?![\w./-])))"
+    return re.compile(rf"{named}|\A{adds}(?s:.*)(?<![\w./-]){re.escape(stem)}(?![\w./-])", re.MULTILINE)
+
+
+_BUILD_FILES = {
+    "meson.build": _BuildFile(_in_meson, _MESON_JOINT, _meson_parts),
+    "CMakeLists.txt": _BuildFile(_in_cmake, "/", _cmake_parts),
 }

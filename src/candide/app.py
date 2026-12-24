@@ -18,7 +18,7 @@ from candide.core.build_system import TITLES
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
-from candide.core.files import is_own_file, read_json, read_regular, save_text, write_atomic
+from candide.core.files import read_json, read_regular, save_text, write_atomic
 from candide.core.edits import apply_edits, changed_span
 from candide.core.mermaid import block_index_at
 from candide.core.indent import Indent, editorconfig, indent_of
@@ -26,10 +26,7 @@ from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
 from candide.core.closed_sections import ClosedSections
 from candide.core.panels import holds, shown
-
-
-from candide.core.panels import shown
-from candide.core.project_changes import touches_files
+from candide.core.project_changes import is_ours, touches_files
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, names_a_project_file
@@ -92,6 +89,7 @@ from candide.ui.diagram_export import ExportMenu
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.offers import Offer, Offers
 from candide.ui.page_links import follow, line_of_fragment, open_web
+from candide.ui.open_name import OpenName
 from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
 from candide.ui.packages_window import THE_PROJECT, PackageTable
@@ -330,6 +328,7 @@ class _Window(prism.Model):
         self._path: str | None = None
         self._modified: set[str] = set()
         self._documents: dict[str, object] = {}
+        self._names: dict[str, OpenName] = {}  # of the same files: what their documents' callbacks go by
         self._open_paths: set[str] = set()
         self.may_reopen = False  # whether whoever runs this window opens it again when `reopening`
         self.reopening = False
@@ -961,6 +960,7 @@ class _Window(prism.Model):
             # not waited for: a pip run can take minutes, and closing must not wait for it
             self._installer.shutdown(wait=False, cancel_futures=True)
             self._quick.close()
+            self._moves.outside.close()
             self._search.close()
             if leave:  # a cell that waits for a build ends with it
                 threading.Thread(target=self._consoles.close, name="candide-console-end").start()
@@ -1534,8 +1534,8 @@ class _Window(prism.Model):
         source = self._documents.get(path)
         if source is None:  # also a file only the symbol graph reads now
             file = self.core.workspace.root / path
-            if not is_own_file(self.core.workspace.root, path):
-                raise OSError(f"{path} is a link, or outside the project")
+            if not is_ours(self.core.workspace.root, path):
+                raise OSError(f"{path} is a link, or not the project's")
             save_text(file, apply_edits(file.read_text(encoding="utf-8"), edits))
             return
         uniform = uniform_ranges(source.text, edits)
@@ -1878,12 +1878,14 @@ class _Window(prism.Model):
         source.set_sections_by_indent()
         if not library:
             self._close_sections_again(source, path)
-        breakpoint_marks.attach(source, path, self.core.breakpoints)
+        name = self._names[path] = OpenName(path)
+        breakpoint_marks.attach(source, name, self.core.breakpoints)
         self._documents[path] = source
-        source.observe_caret(lambda _at, name=path: self._show_caret(name))
+        source.observe_caret(lambda _at: self._show_caret(name.path))
         if not library:
             self._set_typing(path)
-            self._wire_project_document(source, path)
+            self._wire_project_document(source, name)
+            self._show_project_file(path)
         return source
 
     def _close_sections_again(self, source, path: str) -> None:
@@ -1901,23 +1903,29 @@ class _Window(prism.Model):
         document = self._documents[path]
         self._closed_sections.note(path, document.text, [head for head, _count, closed in document.sections if closed])
 
-    def _wire_project_document(self, source, path: str) -> None:
-        source.observe(lambda *_, name=path: self._edited(name))
-        source.set_hover(
-            lambda block, byte, name=path: self._hover(name, block, byte),
-            markdown=True,
-        )
-        source.set_gutter_hover(
-            lambda block, name=path: self._gutter_hover(name, block), markdown=True
-        )
-        source.observe_follow(
-            lambda at, name=path: self._post(lambda: self._followed(name, at))
-        )
-        source.set_completer(
-            lambda block, byte, name=path: self._lsp.completions(
-                name, self._documents[name], block, byte
-            )
-        )
+    def _wire_project_document(self, source, name: OpenName) -> None:
+        source.observe(lambda *_: self._edited(name.path))
+        source.set_hover(lambda block, byte: self._hover(name.path, block, byte), markdown=True)
+        source.set_gutter_hover(lambda block: self._gutter_hover(name.path, block), markdown=True)
+        source.observe_follow(lambda at: self._post(lambda: self._followed(name.path, at)))
+        source.set_completer(lambda block, byte: self._lsp.completions(name.path, self._documents[name.path], block, byte))
+
+    def document_renamed(self, old: str, new: str) -> None:
+        """The document stays, with its caret, its unsaved edits and what can be undone."""
+        source = self._documents[new] = self._documents.pop(old)
+        name = self._names[new] = self._names.pop(old)
+        name.path = new
+        self._rendered.pop(old, None)
+        self._indents.pop(old, None)
+        if old in self._modified:
+            self._modified.remove(old)
+            self._modified.add(new)
+        source.set_language(highlight_of(self.core, new))
+        self._set_typing(new)
+        self._show_project_file(new)
+
+    def _show_project_file(self, path: str) -> None:
+        """What is shown with a document because of its name."""
         if prism.has_markdown and _is_markdown(path):
             self._rendered[path] = self.new_document("")
             self._rendered[path].set_link_click(functools.partial(self._follow_in_page, path))
@@ -1984,7 +1992,7 @@ class _Window(prism.Model):
         names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY}
         for key in self._library - names:
             self._library.discard(key)
-            del self._documents[key]
+            del self._documents[key], self._names[key]
         gone = self._open_paths - names
         self._open_paths = names
         for path in gone & self._documents.keys():
@@ -2076,6 +2084,7 @@ class _Window(prism.Model):
 
     def _workspace_changed(self, paths) -> None:
         self.tree_events.send(1)
+        self._moves.outside.disk_changed(paths)
         self._post(lambda: self._reload_changed(paths))
 
     def _reload_changed(self, paths) -> None:

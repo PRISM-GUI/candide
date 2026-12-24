@@ -218,4 +218,85 @@ def test_a_new_name_without_a_language_server(project, tmp_path):
     window = project({"a.py": "", "b.py": "import a\n"})
     with prism.headless(window, timeout=30) as app:
         _rename(app, window, "a.py", "n.py")
-        assert (tmp_path / "b.py").read_text() == "import n as a\n"
+        assert (tmp_path / "b.py").read_text() == "import n\n"
+
+
+def test_the_tab_keeps_what_can_be_undone(project):
+    window = project({"a.py": "x = 1\n"})
+    with prism.headless(window, timeout=30) as app:
+        window.open_file("a.py")
+        app.wait_until(lambda: window.current_path == "a.py", 5)
+        document = window._documents["a.py"]
+        window._post(lambda: document.replace((0, 0), (0, 1), "y"))
+        window._post(window._save)
+        app.wait_until(lambda: not window._modified and document.text == "y = 1\n", 5)
+        _rename(app, window, "a.py", "n.md")
+        app.wait_until(lambda: window.current_path == "n.md", 5)
+        assert window._documents["n.md"] is document and "n.md" in window._rendered
+        window._post(lambda: window._edit_chosen("Undo"))
+        app.wait_until(lambda: document.text == "x = 1\n" and window._modified == {"n.md"}, 5)
+        assert window.core.documents.get("n.md").text == "x = 1\n" and window.core.documents.get("a.py") is None
+        window._post(lambda: window.core.breakpoints.toggle("n.md", 0))
+        app.wait_until(lambda: document.gutter_marks(), 5)
+
+
+def test_a_module_named_in_strings_and_what_is_left(project, tmp_path):
+    window = project({
+        "pkg/__init__.py": "", "pkg/a.py": "f = 1\n", "pyproject.toml": '[project.scripts]\nx = "pkg.a:f"\n',
+        "test_a.py": 'patch("pkg.a.f")\n', "test_b.py": 'patch("pkg.a.gone")\n',
+    })
+    with prism.headless(window, timeout=30) as app:
+        _rename(app, window, "pkg/a.py", "n.py")
+        assert (tmp_path / "pyproject.toml").read_text() == '[project.scripts]\nx = "pkg.n:f"\n'
+        assert (tmp_path / "test_a.py").read_text() == 'patch("pkg.n.f")\n'
+        assert window.status.value == "Renamed to pkg/n.py, and in 2 files; still named in test_b.py"
+
+
+_OUTSIDE = {"a.py": "def f(): pass\n", "b.py": "import a\na.f()\n", "c.py": "import a\n"}
+
+
+def _look_begun(app, window):
+    app.wait_until(lambda: window._moves.outside._known, 10)
+
+
+def test_a_file_renamed_outside_is_followed_and_the_rest_offered(project, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.ui.outside_moves._QUIET_SECONDS", 0.2)
+    window = project(_OUTSIDE)
+    with prism.headless(window, timeout=60) as app:
+        for path in ("b.py", "a.py"):
+            window.open_file(path)
+            app.wait_until(lambda: window.current_path == path, 5)
+        _look_begun(app, window)
+        (tmp_path / "a.py").rename(tmp_path / "n.py")
+        app.wait_until(lambda: window.current_path == "n.py", 10)
+        assert set(window.open_files.to_list()) == {"b.py", "n.py"}
+        app.wait_until(lambda: window.of_there.value, 10)
+        assert window.of_text.value == "a.py is now n.py: 2 files still name it as before."
+        assert (tmp_path / "c.py").read_text() == "import a\n"
+        window._post(lambda: setattr(window.of_yes, "value", window.of_yes.value + 1))
+        app.wait_until(lambda: window.status.value == "a.py is now n.py, and in 2 files", 10)
+        assert window._documents["b.py"].text == "import n\nn.f()\n" and (tmp_path / "c.py").read_text() == "import n\n"
+
+
+def test_the_offer_goes_once_an_agent_has_changed_the_rest(project, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.ui.outside_moves._QUIET_SECONDS", 0.2)
+    window = project(_OUTSIDE)
+    with prism.headless(window, timeout=60) as app:
+        _look_begun(app, window)
+        (tmp_path / "a.py").rename(tmp_path / "n.py")
+        app.wait_until(lambda: window.of_there.value, 15)
+        (tmp_path / "b.py").write_text("import n\n")
+        (tmp_path / "c.py").write_text("import n\n")
+        app.wait_until(lambda: not window.of_there.value, 15)
+        assert not window._moves.outside._waiting
+
+
+def test_what_candide_renames_is_not_offered(project, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.ui.outside_moves._QUIET_SECONDS", 0.2)
+    window = project(_OUTSIDE | {"pkg/x.py": "import gone\n", "d.py": "import a, (\n"})
+    with prism.headless(window, timeout=60) as app:
+        _look_begun(app, window)
+        _rename(app, window, "a.py", "n.py")
+        app.wait_until(lambda: "n.py" in window._moves.outside._known, 10)
+        app.wait_until(lambda: not window._moves.outside._ours, 5)
+        assert not window._moves.outside._waiting and not window.of_there.value

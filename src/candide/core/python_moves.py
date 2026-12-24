@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import collections
+import functools
 import keyword
 import re
 from collections.abc import Callable, Iterable
@@ -15,10 +17,11 @@ from candide.core.imports import PYTHON_SUFFIXES, folder_of, from_parts, parsed,
 from candide.core.location import Position, Range
 
 _FROM = re.compile(r"from\b[^#]*?\bimport\b")
+_WORD = re.compile(r"[^\W\d]\w*")
 _Dotted = tuple[str, ...]
 
 
-class _Left(Exception):
+class Left(Exception):
     """An import that no edit could put right."""
 
 
@@ -43,9 +46,8 @@ def import_edits(files: Iterable[str], read: Callable[[str], str | None], old: s
     going = [path for path in sources if moved(path, old, new)]
     if not going:
         return [], []
-    names = "|".join(sorted({re.escape(python_name(path) or "") for path in going}))
-    named = re.compile(rf"\b(?:{names})\b")
-    modules = _Modules(sources, old, new)
+    named = names_of(going)
+    modules = Modules(sources, old, new)
     edits, left = [], []
     for path in sources:
         text = read(path)
@@ -53,7 +55,7 @@ def import_edits(files: Iterable[str], read: Callable[[str], str | None], old: s
             continue
         tree = parsed(text)
         if tree is None:
-            if re.search(rf"^\s*(?:import|from)\b.*\b(?:{names})\b", text, re.MULTILINE):
+            if re.search(rf"^\s*(?:import|from)\b.*{named.pattern}", text, re.MULTILINE):
                 left.append(path)
             continue
         some, all_done = _File(path, text, tree, modules).edits()
@@ -63,7 +65,13 @@ def import_edits(files: Iterable[str], read: Callable[[str], str | None], old: s
     return edits, left
 
 
-class _Modules:
+def names_of(going: Iterable[str]) -> re.Pattern:
+    """What a text that names one of these files has in it."""
+    names = "|".join(sorted({re.escape(python_name(path) or "") for path in going}))
+    return re.compile(rf"\b(?:{names})\b")
+
+
+class Modules:
     """The project's modules, before and after."""
 
     def __init__(self, sources: list[str], old: str, new: str):
@@ -89,6 +97,13 @@ class _Modules:
                 return base, path
         return None
 
+    def longest(self, parts: list[str], bases: list[str]) -> tuple[str, str, int] | None:
+        """The same of the longest start of `parts` that is a module, and how many of them it takes."""
+        for length in range(len(parts), 0, -1):
+            if found := self.find(parts[:length], bases):
+                return *found, length
+        return None
+
     def dotted(self, base: str, path: str, own: str | None = None) -> _Dotted:
         """How an absolute import names `path`, a file of before found from `base`, once it moved. `own`: the
         folder of the script that imports it, when it was found beside it."""
@@ -111,12 +126,12 @@ def _parts(path: str, base: str) -> _Dotted:
     parts = PurePosixPath(path).with_suffix("").relative_to(base or ".").parts
     parts = parts[:-1] if parts[-1] == "__init__" else parts
     if not parts or not all(part.isidentifier() and not keyword.iskeyword(part) for part in parts):
-        raise _Left
+        raise Left
     return parts
 
 
 class _File:
-    def __init__(self, path: str, text: str, tree: ast.Module, modules: _Modules):
+    def __init__(self, path: str, text: str, tree: ast.Module, modules: Modules):
         self._path, self._tree, self._modules = path, tree, modules
         self._lines = text.split("\n")
         self._folder = folder_of(path)
@@ -132,7 +147,7 @@ class _File:
                 continue
             try:
                 changes += find(self, node)
-            except _Left:
+            except Left:
                 all_done = False
         changes += self._uses()
         return [self._edit(change) for change in changes], all_done
@@ -147,23 +162,26 @@ class _File:
             if alias.asname is None and len(parts) == 1:
                 if len(node.names) == 1 and len(now) > 1 and now[-1] == parts[0]:
                     return [_Change(node, f"from {'.'.join(now[:-1])} import {now[-1]}")]
-                changes.append(_Change(alias, _Name(None, ".".join(now), parts[0] if now != tuple(parts) else None).said()))
+                asname = parts[0] if len(now) > 1 or not self._can_rename(parts[0], now[0]) else None
+                changes.append(_Change(alias, _Name(None, ".".join(now), asname).said()))
+                renamed |= {parts[0]: now[0]} if asname is None else {}
                 continue
             changes.append(_Change(alias, _Name(None, ".".join(now), alias.asname).said()))
             if alias.asname is None:
                 renamed |= self._bound(parts)
         if renamed and self._is_rebound({name.split(".")[0] for name in renamed}):
-            raise _Left
+            raise Left
         self._renamed |= renamed
         return changes
 
     def _import_now(self, parts: list[str]) -> _Dotted | None:
         """None when it stays."""
-        for length in range(len(parts), 0, -1):
-            if found := self._modules.find(parts[:length], self._bases):
-                now = (*self._absolute(*found), *parts[length:])
-                return now if now != tuple(parts) else None
-        return None
+        found = self._modules.longest(parts, self._bases)
+        if found is None:
+            return None
+        base, path, length = found
+        now = (*self._absolute(base, path), *parts[length:])
+        return now if now != tuple(parts) else None
 
     def _bound(self, parts: list[str]) -> dict[str, str]:
         """`import a.b` binds `a`, and the code says `a.b`: each that went elsewhere."""
@@ -176,6 +194,17 @@ class _File:
 
     def _absolute(self, base: str, path: str) -> _Dotted:
         return self._modules.dotted(base, path, None if base in self._modules.roots else self._new_folder)
+
+    def _can_rename(self, before: str, after: str) -> bool:
+        """Whether the code below can say `after` where it says `before`: the first means this import only, the
+        second nothing yet, and no other file finds the first in here."""
+        words = self._words
+        return PurePosixPath(self._path).stem != "__init__" and words[before] == 1 and not words[after] and not self._is_rebound({before})
+
+    @functools.cached_property
+    def _words(self) -> collections.Counter[str]:
+        """How often the file gives a meaning to each name, or has it in a string."""
+        return collections.Counter(word for node in ast.walk(self._tree) for word in _words_in(node))
 
     def _is_rebound(self, names: set[str]) -> bool:
         """Whether the code gives one of them another meaning somewhere."""
@@ -195,7 +224,10 @@ class _File:
             return []
         wheres = list(dict.fromkeys(now.where for now in names))
         if len(wheres) > 1 or wheres == [None]:
-            return [_Change(node, self._split(node, wheres, names))]
+            split = self._split(node, wheres, names)
+            self._renamed |= _new_names(node, names)
+            return [_Change(node, split)]
+        self._renamed |= _new_names(node, names)
         header = [_Change(node, f"from {wheres[0]} import", header=True)] if wheres[0] != before else []
         return header + [_Change(alias, now.said()) for now, alias in zip(names, node.names) if now.name != alias.name]
 
@@ -209,7 +241,8 @@ class _File:
         if module is None:
             return _Name(self._where(node, found, 0), alias.name, alias.asname)
         name = _parts(self._modules.after(found[1]), "")[-1]
-        return _Name(self._where(node, found, 1), name, alias.asname or (alias.name if name != alias.name else None))
+        stays = name == alias.name or self._can_rename(alias.name, name)
+        return _Name(self._where(node, found, 1), name, alias.asname or (None if stays else alias.name))
 
     def _where(self, node: ast.ImportFrom, found: tuple[str, str], less: int) -> str | None:
         """What `from` says of the module, or of the package it is in when `less` is 1."""
@@ -230,7 +263,7 @@ class _File:
     def _split(self, node: ast.ImportFrom, wheres: list[str | None], names: list[_Name]) -> str:
         """One line for each place its names went to."""
         if "#" in self._source(node):
-            raise _Left
+            raise Left
         before = self._lines[node.lineno - 1].encode()[: node.col_offset].decode()
         between = "; " if before.strip() else f"\n{before}"
         lines = []
@@ -263,11 +296,29 @@ class _File:
         if change.header:
             header = _FROM.match(self._source(node))[0].split("\n")
             line = node.lineno - 1 + len(header) - 1
-            end = Position(line, _utf16(header[-1]) + (start.character if len(header) == 1 else 0))
+            end = Position(line, utf16(header[-1]) + (start.character if len(header) == 1 else 0))
         return TextEdit(self._path, Range(start, end), change.text)
 
     def _at(self, line: int, column: int) -> Position:
-        return Position(line, _utf16(self._lines[line].encode()[:column].decode()))
+        return Position(line, utf16(self._lines[line].encode()[:column].decode()))
+
+
+def _new_names(node: ast.ImportFrom, names: list[_Name]) -> dict[str, str]:
+    return {alias.name: now.name for now, alias in zip(names, node.names) if not now.asname and now.name != alias.name}
+
+
+def _words_in(node: ast.AST) -> list[str]:
+    """What it binds, or says in a string: `__all__`, getattr and annotations go by it."""
+    if isinstance(node, ast.alias):
+        return [node.asname or node.name.partition(".")[0]]
+    if isinstance(node, (ast.Global, ast.Nonlocal)):
+        return node.names
+    if isinstance(node, ast.Constant):
+        return _WORD.findall(node.value) if isinstance(node.value, str) and "\n" not in node.value else []
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+        return []
+    fields = (getattr(node, field, None) for field in ("id", "arg", "name", "rest"))
+    return [field for field in fields if isinstance(field, str)]
 
 
 _FINDERS = {ast.Import: _File._import, ast.ImportFrom: _File._from}
@@ -282,5 +333,5 @@ def _name_in(node: ast.AST) -> str:
     return ".".join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else ""
 
 
-def _utf16(text: str) -> int:
+def utf16(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2

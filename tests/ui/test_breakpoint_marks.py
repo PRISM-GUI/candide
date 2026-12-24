@@ -4,6 +4,7 @@ prism = pytest.importorskip("prism")
 
 from candide.core.breakpoints import Breakpoints
 from candide.ui.breakpoint_marks import attach
+from candide.ui.open_name import OpenName
 
 
 def _probe(breakpoints):
@@ -14,7 +15,7 @@ def _probe(breakpoints):
             vb.code_editor(self.source)
 
     probe = Probe()
-    attach(probe.source, "a.py", breakpoints)
+    attach(probe.source, OpenName("a.py"), breakpoints)
     return probe
 
 

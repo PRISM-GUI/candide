@@ -1019,3 +1019,18 @@ def test_an_open_menu_keeps_its_row_when_the_rows_change(trusted):
             assert "  A new.py" in _labels(window) and "  ? b.py" in _labels(window)
     finally:
         window.close()
+
+
+def test_an_open_diff_follows_a_renamed_file(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._post(lambda: window._git._open_diff(("file", "a.py", False)))
+            app.wait_until(lambda: window.current_file.value == "diff:a.py", 5)
+            window._post(lambda: window._moves.rename("a.py", "n.py"))
+            app.wait_until(lambda: window.current_file.value == "diff:n.py", 15)
+            assert "diff:a.py" not in window.open_files.to_list()
+            app.wait_until(lambda: "b/n.py" in window._git.diffs["diff:n.py"].text, 5)
+            assert "a/a.py" in window._git.diffs["diff:n.py"].text  # against what git knows of it
+    finally:
+        window.close()

@@ -11,6 +11,7 @@ import pathlib
 import threading
 from collections.abc import Callable
 
+from candide.core.file_moves import moved
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_log import GitLog
@@ -558,6 +559,24 @@ class GitSide:
                 functools.partial(self.git.show, target[1]),
             )
         self._submit(read, then=functools.partial(self._show_diff, key))
+
+    def renamed(self, old: str, new: str) -> dict[str, str]:
+        """The open diffs of what was `old` go by their new name: each tab's name before, and now. A staged
+        diff stays: git's index has the old name."""
+        tabs = {f"{DIFF}{path}": path for path in (key.removeprefix(DIFF) for key in self.diffs) if moved(path, old, new)}
+        return {key: self._rename_diff(key, path, moved(path, old, new)) for key, path in tabs.items()}
+
+    def _rename_diff(self, key: str, path: str, now: str) -> str:
+        w, new_key = self.w, DIFF + now
+        self.diffs[new_key] = self.diffs.pop(key)
+        w.open_files.push(new_key)
+        w.open_files.erase(w.open_files.to_list().index(key))
+        self._submit(functools.partial(self.git.diff_renamed, path, now), then=functools.partial(self._diff_read_again, new_key))
+        return new_key
+
+    def _diff_read_again(self, key: str, future) -> None:
+        if key in self.diffs and future.exception() is None:
+            self.diffs[key].set_text(future.result())
 
     def show_diff(self, name: str, read: Callable[[], str]) -> None:
         """A diff tab named `name` with what `read` gives, on the worker."""

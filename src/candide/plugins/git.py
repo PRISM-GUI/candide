@@ -92,6 +92,13 @@ class Git:
         _, out, _ = self._run(["git", "diff", *_NO_PROGRAMS, "--", path])
         return out
 
+    def diff_renamed(self, old: str, new: str) -> str:
+        """What changed in `new` since git was told of it as `old`."""
+        if self._in_index(new) or not self._in_index(old):
+            return self.diff(new)
+        _, out, _ = self._run(["git", "diff", *_NO_PROGRAMS, f":./{old}", "--", new])
+        return out
+
     def changed_ranges(self, ref: str = "") -> list[Hunk]:
         """The changed blocks of the work tree against HEAD, new files whole, or of the commit `ref`."""
         if ref.startswith("-"):
