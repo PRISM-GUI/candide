@@ -270,3 +270,16 @@ def test_numbers_are_chosen_and_one_written_by_hand_is_kept(make):
 @pytest.mark.parametrize("now, steps, then", [(100, 1, 110), (100, -1, 90), (120, 1, 125), (120, -1, 110), (300, 1, 300), (50, -1, 50)])
 def test_the_steps_of_the_zoom(now, steps, then):
     assert zoomed(now, steps) == then
+
+
+def test_a_save_does_what_the_editorconfig_asks(make, tmp_path):
+    window = make()
+    (tmp_path / ".editorconfig").write_text("[*.py]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n")
+    with prism.headless(window, timeout=20) as app:
+        window.open_file("a.py")
+        app.wait_until(lambda: window.current_path == "a.py", 5)
+        window._documents["a.py"].set_text("x = 2  \ny = 3")
+        app.wait_until(lambda: window.modified, 5)
+        window._post(window.save_current)
+        app.wait_until(lambda: (tmp_path / "a.py").read_text() == "x = 2\ny = 3\n", 5)
+        app.wait_until(lambda: not window.modified and window.current_text == "x = 2\ny = 3\n", 5)

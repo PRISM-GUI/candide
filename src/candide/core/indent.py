@@ -11,6 +11,7 @@ from candide.core.edits import indentation_found
 from candide.core.files import read_regular
 
 _MAX_BYTES = 64 * 1024
+_LONGEST_PATTERN = 1024
 _MOST_NAMES = 200  # that a pattern's {a,b} may stand for
 _WITH_TABS = ("Makefile", "makefile", "GNUmakefile", "*.mk", "*.go", "go.mod", ".gitmodules")
 _WIDTHS = range(1, 17)
@@ -92,15 +93,17 @@ def _same(pattern: list[str], path: list[str]) -> bool:
 
 
 def _expanded(pattern: str) -> list[str]:
-    """`*.{js,py}` -> `*.js`, `*.py`. A pattern that stands for too many names stands for none."""
+    """`*.{js,py}` -> `*.js`, `*.py`. A pattern too long, or that stands for too many names, stands for none."""
+    if len(pattern) > _LONGEST_PATTERN:
+        return []
     names = [pattern]
     while any(_BRACES.search(name) for name in names):
-        names = [
-            name[: found.start()] + choice + name[found.end() :] if found else name
-            for name in names
-            for found in [_BRACES.search(name)]
-            for choice in (found[1].split(",") if found else [""])
-        ]
-        if len(names) > _MOST_NAMES:
+        found = [(name, _BRACES.search(name)) for name in names]
+        if sum(braces[1].count(",") + 1 if braces else 1 for _name, braces in found) > _MOST_NAMES:
             return []
+        names = [
+            name[: braces.start()] + choice + name[braces.end() :] if braces else name
+            for name, braces in found
+            for choice in (braces[1].split(",") if braces else [""])
+        ]
     return names

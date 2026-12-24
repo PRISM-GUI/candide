@@ -134,7 +134,12 @@ def checks(languages: list[Language], *, build: str | None, python: bool, on_git
     if on_github:
         asked.append(_github(manager))
     asked += agents()
-    return sorted(asked, key=lambda check: (not check.missing, check.missing and not check.needed))
+    return in_order(asked)
+
+
+def in_order(found: list[Check]) -> list[Check]:
+    """The missing first, those the project needs before the others."""
+    return sorted(found, key=lambda check: (not check.missing, check.missing and not check.needed))
 
 
 def _compiler() -> str | None:

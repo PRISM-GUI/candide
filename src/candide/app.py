@@ -20,7 +20,8 @@ from candide.core.documents import NotTextError
 from candide.core.files import is_own_file, read_json, read_regular, save_text, write_atomic
 from candide.core.edits import apply_edits, changed_span
 from candide.core.mermaid import block_index_at
-from candide.core.indent import Indent, indent_of
+from candide.core.indent import Indent, editorconfig, indent_of
+from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
 from candide.core.recent import RecentFiles
@@ -1915,9 +1916,15 @@ class _Window(prism.Model):
             return
         if self._path is None or self._path in self._library:
             return
+        self._tidy(self._path)
         self._write(self._path)
         if self.core.settings.current.format_on_save:
             self._format_saved(self._path)
+
+    def _tidy(self, path: str) -> None:
+        edits = tidied(path, self._documents[path].text, editorconfig(self.core.workspace.root, path))
+        if edits:
+            self._apply_edits(path, edits)
 
     def _write(self, path: str) -> None:
         save_text(self.core.workspace.root / path, self._documents[path].text)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from candide.core import setup
 from candide.core.build_system import build_system
 from candide.core.core import Core
@@ -9,18 +11,29 @@ from candide.core.python_env import read_project
 from candide.core.trust import Trust
 from candide.plugins.github import GitHub
 
+_LOGGER = logging.getLogger(__name__)
+
 
 def project_checks(core: Core) -> list[setup.Check]:
     """Runs programs: not on a window's thread."""
     root = core.workspace.root
     suffixes = {path.rpartition(".")[2] for path in core.workspace.files()}
     there = {language.name: language for suffix in suffixes if (language := core.languages.for_path(f"a.{suffix}"))}
-    return setup.checks(
+    found = setup.checks(
         [there[name] for name in sorted(there)],
         build=build_system(core),
         python=read_project(root) is not None,
         on_github=Trust().trusts(root) and GitHub(root).on_github(),
     )
+    return setup.in_order([*found, *(check for looks in core.tool_checks for check in _of_plugin(looks))])
+
+
+def _of_plugin(looks) -> list[setup.Check]:
+    try:
+        return looks()
+    except Exception:  # a plugin's mistake does not hide the other tools
+        _LOGGER.exception("a plugin's checks failed")
+        return []
 
 
 def add_command(core: Core) -> None:

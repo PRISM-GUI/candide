@@ -74,6 +74,8 @@ class Core:
         self.monitor = None  # what the programs use, once its plugin is loaded
         self.python_envs = None  # the project's Python environment, the same way
         self.agents = None
+        # A plugin's own needs for Set Up Tools: each gives its `setup.Check`s, called on a worker.
+        self.tool_checks: list[Callable[[], list]] = []
         self.change_review = None  # what an agent and the user review together, in a trusted repository
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False

@@ -19,6 +19,8 @@ from candide.core.indent import Indent, editorconfig, indent_of, matches
         ("**/*.py", "b.py", True),
         ("Makefile", "sub/Makefile", True),
         ("{a,b}" * 20, "a" * 20, False),  # a million names: none
+        ("{" + "a," * 300 + "}", "a", False),
+        ("a" * 2000, "a" * 2000, False),
     ],
 )
 def test_the_patterns_of_an_editorconfig(pattern, path, same):
