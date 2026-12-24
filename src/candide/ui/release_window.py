@@ -108,6 +108,6 @@ class ReleaseSide:
             self.w.status.value = f"gh: {error}"
             return
         tab.url = release.url
-        tab.document.set_text(
-            release_markdown(release, self._runs_of(release.tag)), markdown=prism.has_markdown
-        )
+        text = release_markdown(release, self._runs_of(release.tag))
+        tab.document.set_text(text, markdown=prism.has_markdown)
+        self.w._page_pictures.show_said(key, tab.document, text)

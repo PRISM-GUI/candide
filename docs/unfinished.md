@@ -49,11 +49,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - `align="right"` and `align` of one table cell are ignored.
 - A picture in a table's cell does not widen its column: one with short words is drawn small.
-- WebP and AVIF pictures, animated GIFs, `<picture>` with one for dark themes, videos: the words, or the first picture.
-- A picture that could not be loaded is said in the status bar only, the last one of them.
+- AVIF and animated WebP pictures, animated GIFs, `<picture>` with one for dark themes, videos: the words, or the first picture.
 - What is above the lines in sight moves them when a picture arrives late.
-- Pictures in issues, pull requests and agents' answers show their words. Those of agents must never load by themselves: an address
+- Pictures in agents' answers show their words, and nothing loads them on request. They must never load by themselves: an address
   can carry out what the agent read.
+- In issues, pull requests, releases and reviews, only the pictures GitHub hosts load (another host would learn who reads): not a
+  badge, nor those pasted in a private repository, which GitHub gives to a signed-in browser only.
 - PRISM's own SVG decoder (nanosvg) draws no text: a C++ program has no badge. Candide draws SVG with resvg.
 
 ## Python environments

@@ -5,6 +5,7 @@ file would freeze the window, and a file from the web may be made to be heavy.
 
 from __future__ import annotations
 
+import base64
 import pathlib
 import re
 import subprocess
@@ -24,16 +25,29 @@ def draw_svg(svg: bytes) -> tuple[bytes, float]:
     text = svg.decode("utf-8", errors="replace")
     width, height = size_of(text)
     scale = min(SCALE, _LONGEST / max(width, height))
+    return _drawn(without_references(text), width, height, scale), scale
+
+
+def draw_webp(data: bytes, width: int, height: int) -> tuple[bytes, float]:
+    """The same for a WebP picture, which resvg reads and PRISM does not."""
+    scale = min(1.0, _LONGEST / max(width, height))
+    held = base64.b64encode(data).decode()
+    sides = f'width="{width}" height="{height}"'
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" {sides}><image {sides} href="data:image/webp;base64,{held}"/></svg>'
+    return _drawn(svg, width, height, scale), scale
+
+
+def _drawn(svg: str, width: float, height: float, scale: float) -> bytes:
     sides = [str(_pixels(side, scale)) for side in (width, height)]
     command = [sys.executable, "-P", "-m", "candide.core.svg_draw", *sides, str(fonts_folder())]
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
     try:
-        done = subprocess.run(command, input=without_references(text).encode(), capture_output=True, timeout=_SECONDS, **flags)
+        done = subprocess.run(command, input=svg.encode(), capture_output=True, timeout=_SECONDS, **flags)
     except subprocess.TimeoutExpired:
         raise ValueError("it takes too long to draw") from None
     if done.returncode != 0:
         raise ValueError((done.stderr.decode(errors="replace").strip().splitlines() or ["resvg stopped"])[-1])
-    return done.stdout, scale
+    return done.stdout
 
 
 def fonts_folder() -> pathlib.Path:

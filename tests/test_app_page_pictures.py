@@ -102,10 +102,41 @@ def test_a_web_picture_that_failed_is_asked_again_later_not_at_once(tmp_path, as
     try:
         with prism.headless(window, timeout=20) as app:
             app.wait_until(lambda: WEB in window._page_pictures._failed.get(page, {}), 10)
-            window._post(lambda: window._page_pictures._load(page, window.rendered(page)))
+            window._post(lambda: window._page_pictures._load(page, window.rendered(page), lambda _address: True))
             window._post(lambda: window._page_pictures._failed[page].update({WEB: 0.0}))
-            window._post(lambda: window._page_pictures._load(page, window.rendered(page)))
+            window._post(lambda: window._page_pictures._load(page, window.rendered(page), lambda _address: True))
             app.wait_until(lambda: asked.count((WEB, page)) == 2, 10)
             assert asked.count(("a.png", page)) == 1
+    finally:
+        window.close()
+
+
+def _problems(window):
+    return [
+        (fact.location.path, fact.location.range.start.line, fact.message, fact.data["severity"])
+        for fact in window.core.facts.all("diagnostic")
+    ]
+
+
+def test_every_picture_that_does_not_show_is_a_problem_until_it_does(tmp_path, monkeypatch):
+    def load(address, page, root):
+        if page_pictures.is_web(address) or not page_pictures.file_of(address, page, root).exists():
+            raise ValueError("none")
+        raise ValueError("found") if address == "bad.png" else FileNotFoundError(2, "gone")
+
+    monkeypatch.setattr(page_pictures, "load", load)
+    window = _open(tmp_path, trusted=True)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            app.wait_until(lambda: window.status.value == "docs/page.md: 2 pictures do not show, see Problems", 10)
+            web = ("docs/page.md", 0, f"no picture for {WEB}: none", "information")
+            missing = ("docs/page.md", 0, "no picture for a.png: none", "warning")
+            assert sorted(_problems(window)) == sorted([missing, missing, web])  # it is named twice
+            monkeypatch.setattr(window.rendered("docs/page.md"), "set_image", lambda *_: None)
+            monkeypatch.setattr(page_pictures, "load", lambda *_: page_pictures.PageImage(b"", 1.0))
+            window._post(lambda: window._reload_changed({"docs/a.png"}))
+            app.wait_until(lambda: _problems(window) == [web], 10)
+            window._documents["docs/page.md"].set_text("nothing")
+            app.wait_until(lambda: _problems(window) == [], 10)
     finally:
         window.close()

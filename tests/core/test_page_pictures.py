@@ -1,3 +1,4 @@
+import base64
 import pathlib
 import struct
 import time
@@ -96,3 +97,55 @@ def test_an_svg_too_heavy_is_given_up(monkeypatch):
     with pytest.raises(ValueError, match="too long"):
         svg_draw.draw_svg(SVG)
     assert time.monotonic() - start < 5
+
+
+WEBPS = [base64.b64decode(text) for text in (
+    "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA",  # lossy
+    "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==",  # lossless
+    "UklGRkoAAABXRUJQVlA4WAoAAAAQAAAAAAAAAAAAQUxQSAwAAAARBxAR/Q9ERP8DAABWUDggGAAAABQBAJ0BKgEAAQAAAP4AAA3AAP7mtQAAAA==",
+)]
+
+
+@pytest.mark.parametrize("data", WEBPS)
+def test_a_webp_is_made_a_png(tmp_path, data):
+    (tmp_path / "a.webp").write_bytes(data)
+    png, scale = load("a.webp", tmp_path / "p.md", tmp_path)
+    assert png.startswith(b"\x89PNG") and (size_of(png), scale) == ((1, 1), 1.0)
+
+
+def test_a_webps_colours_are_there(tmp_path):
+    empty, _scale = svg_draw.draw_svg(b"<svg xmlns='http://www.w3.org/2000/svg' width='0.5' height='0.5'/>")
+    png, _scale = svg_draw.draw_webp(WEBPS[0], 1, 1)
+    assert png != empty
+
+
+def test_a_webps_size_and_what_cannot_be_shown():
+    extended = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0" + bytes([0x10, 0, 0, 0]) + (299).to_bytes(3, "little") + (199).to_bytes(3, "little")
+    assert size_of(extended) == (300, 200)
+    lossy = b"RIFF\0\0\0\0WEBPVP8 \0\0\0\0\0\0\0\x9d\x01\x2a" + struct.pack("<HH", 300 | 0x4000, 200)
+    assert size_of(lossy) == (300, 200)
+    lossless = b"RIFF\0\0\0\0WEBPVP8L\0\0\0\0\x2f" + (299 | 199 << 14).to_bytes(4, "little")
+    assert size_of(lossless) == (300, 200)
+    with pytest.raises(ValueError, match="animated"):
+        size_of(extended[:20] + b"\x02" + extended[21:])
+    with pytest.raises(ValueError, match="AVIF"):
+        size_of(b"\0\0\0\x20ftypavif" + b"\0" * 20)
+
+
+@pytest.mark.parametrize("address, there", [
+    ("https://github.com/user-attachments/assets/1", True),
+    ("//private-user-images.githubusercontent.com/1.png", True),
+    ("https://example.org/a.png", False),
+    ("https://github.com@example.org/a.png", False),
+    ("https://example.org/github.com/a.png", False),
+    ("https://fakegithubusercontent.com/a.png", False),
+    ("https://[bad/a.png", False),
+    ("github.com/a.png", False),
+])
+def test_whether_github_hosts_a_picture(address, there):
+    assert page_pictures.is_on_github(address) is there
+
+
+def test_the_places_of_an_address():
+    text = "# T\n\U0001f600 ![x](a.png) ![x](data.png)\n<img src='a.png'>![](b/a.png)\n"
+    assert page_pictures.places_of("a.png", text) == [(1, 8, 13), (2, 10, 15)]

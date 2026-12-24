@@ -2310,7 +2310,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save")
         st_close_pairs = prism.checkbox(True, "Close brackets and quotes")
-        st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust")
+        st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust. On GitHub's pages, those GitHub hosts")
         st_notify_label = prism.label("When I am in another program, notify me of")
         st_notify_agents = prism.checkbox(True, "Agents")
         st_notify_runs = prism.checkbox(True, "Builds, tests and programs")

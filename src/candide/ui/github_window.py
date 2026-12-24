@@ -413,7 +413,9 @@ class GitHubSide:
             if tab.thread is None:
                 tab.document.set_text(f"Could not read it: {error}")
             return
-        tab.document.set_text(thread_markdown(tab.thread), markdown=prism.has_markdown)
+        text = thread_markdown(tab.thread)
+        tab.document.set_text(text, markdown=prism.has_markdown)
+        self.w._page_pictures.show_said(key, tab.document, text)
 
     def _act(self, tab: _Tab) -> None:
         if tab.thread is None:

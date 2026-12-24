@@ -13,7 +13,7 @@ import urllib.request
 from typing import NamedTuple
 
 from candide.core.files import read_regular
-from candide.core.svg_draw import draw_svg
+from candide.core.svg_draw import draw_svg, draw_webp
 
 _MOST_BYTES = 20 * 1024 * 1024
 _MOST_PIXELS = 50_000_000
@@ -30,6 +30,25 @@ def is_web(address: str) -> bool:
     return address.lower().startswith(("https://", "http://", "//"))
 
 
+def is_on_github(address: str) -> bool:
+    """Whether GitHub itself hosts it, as it does what people paste in an issue."""
+    try:
+        host = (urllib.parse.urlsplit(address).hostname or "") if is_web(address) else ""
+    except ValueError:
+        return False
+    return host == "github.com" or host.endswith(".githubusercontent.com")
+
+
+def places_of(address: str, text: str) -> list[tuple[int, int, int]]:
+    """Where `text` names it: the line, from 0, and its first and last column, in UTF-16 as facts count."""
+    named = re.compile(rf"(?<![\w./%-]){re.escape(address)}(?![\w%-])")
+    return [
+        (at, *(len(line[:end].encode("utf-16-le", "surrogatepass")) // 2 for end in found.span()))
+        for at, line in enumerate(text.split("\n"))
+        for found in named.finditer(line)
+    ]
+
+
 def load(address: str, page: pathlib.Path, root: pathlib.Path) -> PageImage:
     """`address` as written in the file `page` of the project `root`; OSError or ValueError when there is none to show."""
     data = _from_web(address) if is_web(address) else _from_project(address, page, root)
@@ -39,6 +58,8 @@ def load(address: str, page: pathlib.Path, root: pathlib.Path) -> PageImage:
     width, height = size_of(data)
     if width * height > _MOST_PIXELS:
         raise ValueError("it has too many pixels")
+    if _is_webp(data):
+        return PageImage(*draw_webp(data, width, height))
     return PageImage(data, 1.0)
 
 
@@ -78,14 +99,39 @@ def _from_web(address: str) -> bytes:
 
 
 def size_of(data: bytes) -> tuple[int, int]:
-    """A PNG's, GIF's or JPEG's width and height, as its header says."""
+    """A PNG's, GIF's, JPEG's or WebP's width and height, as its header says."""
     if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24:
         return struct.unpack(">II", data[16:24])
     if data.startswith((b"GIF87a", b"GIF89a")) and len(data) >= 10:
         return struct.unpack("<HH", data[6:10])
     if data.startswith(b"\xff\xd8"):
         return _jpeg_size(data)
+    if _is_webp(data):
+        return _webp_size(data)
+    if data[4:12] in (b"ftypavif", b"ftypavis"):
+        raise ValueError("AVIF pictures cannot be shown")
     raise ValueError("it is of a kind that cannot be shown")
+
+
+def _is_webp(data: bytes) -> bool:
+    return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+
+
+def _webp_size(data: bytes) -> tuple[int, int]:
+    """https://developers.google.com/speed/webp/docs/riff_container"""
+    kind, held = data[12:16], data[20:30]
+    if len(held) == 10 and kind == b"VP8X":
+        if held[0] & 0x02:
+            raise ValueError("animated WebP pictures cannot be shown")
+        return int.from_bytes(held[4:7], "little") + 1, int.from_bytes(held[7:10], "little") + 1
+    if len(held) == 10 and kind == b"VP8 ":
+        width, height = struct.unpack("<HH", held[6:10])
+        if width & 0x3FFF and height & 0x3FFF:
+            return width & 0x3FFF, height & 0x3FFF
+    if len(held) >= 5 and kind == b"VP8L":
+        bits = int.from_bytes(held[1:5], "little")
+        return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+    raise ValueError("it does not say its size")
 
 
 def _jpeg_size(data: bytes) -> tuple[int, int]:

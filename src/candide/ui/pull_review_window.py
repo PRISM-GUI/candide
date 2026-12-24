@@ -569,6 +569,8 @@ class PullReviewSide:
         if text != self._talk:
             self._talk = text
             w.pv_talk.set_text(text, markdown=True)
+            people = "\n".join(one.body for one in here if isinstance(one, LineComment))
+            w._page_pictures.show_said("review", w.pv_talk, people)
         if place != self._place:
             self._place = place
             w.pv_text.value = self._unsaved.pop(_key_of(place), place.body) if place else ""

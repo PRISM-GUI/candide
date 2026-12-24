@@ -289,3 +289,15 @@ def test_an_open_menu_keeps_its_pull_request_when_the_list_changes(window, monke
 
         _on_logic_thread(window, app, another_takes_its_row)
         assert checked_out == [9]
+
+
+@pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
+def test_an_issue_shows_the_pictures_github_hosts_and_asks_nobody_else(window, github, monkeypatch):
+    hosted = "https://github.com/user-attachments/assets/1"
+    asked, load = [], lambda address, *_: asked.append(address) or (_ for _ in ()).throw(ValueError("none"))
+    monkeypatch.setattr("candide.core.page_pictures.load", load)
+    github.comments = [Comment("eve", "2026-12-01", f"![b](https://example.org/b.png) ![c](a.png) ![a]({hosted})")]
+    with prism.headless(window, timeout=20) as app:
+        _opened(window, app)
+        app.wait_until(lambda: window.status.value == f"no picture for {hosted}: none", 10)
+        assert asked == [hosted] and window.core.facts.all("diagnostic") == []

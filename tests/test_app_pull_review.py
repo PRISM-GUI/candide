@@ -268,3 +268,18 @@ def test_the_keys_and_the_menu_know_a_review(window, remote):  # noqa: F811
         assert not any("Keep Change" in str(label) for label in labels())
         _on_logic_thread(window, app, lambda: window.core.commands.run("review.next_file"))
         app.wait_until(lambda: side._path == "b.png", 5)
+
+
+@pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
+def test_a_comments_pictures_show_and_an_agents_ask_for_nothing(window, remote, monkeypatch):  # noqa: F811
+    hosted, said = "https://github.com/user-attachments/assets/1", "https://github.com/x/y/raw/main/what-it-read.png"
+    asked, load = [], lambda address, *_: asked.append(address) or (_ for _ in ()).throw(ValueError("none"))
+    monkeypatch.setattr("candide.core.page_pictures.load", load)
+    remote.comments = [LineComment("bob", "2026-12-01", f"see ![it]({hosted})", "a.txt", "RIGHT", 2)]
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        _on_logic_thread(window, app, lambda: (side._review.begin("a.txt", 2, None, f"![x]({said})", who="agent"), side._show_said()))
+        app.wait_until(lambda: said in window.pv_talk.images() and hosted in window.pv_talk.images(), 10)
+        app.wait_until(lambda: asked, 10)
+        _on_logic_thread(window, app, lambda: None)
+        assert asked == [hosted]
