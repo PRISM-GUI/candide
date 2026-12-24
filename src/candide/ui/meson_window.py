@@ -1,15 +1,18 @@
-"""The Meson or CMake panel (options, targets, Meson's wraps) and the popup that sets up a build folder."""
+"""The Meson or CMake panel (options, targets, Meson's wraps, CMake's dependencies) and the popup that sets up a build folder."""
 
 from __future__ import annotations
 
 import functools
+import logging
 
 import prism
 
 from candide.core.build_system import NO_BUILD, build_command, build_system
-from candide.ui.meson_panel import RUN_ITEM, folder_summary, target_menu, target_rows
+from candide.ui.meson_panel import RUN_ITEM, dependency_rows, folder_summary, target_menu, target_rows
 
+_LOGGER = logging.getLogger(__name__)
 BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
+_UNREAD = ": its options and targets show after a build from Candide"  # one made outside it was not asked for them
 _PRESET_KINDS = (
     ("configure", "Set up", "cmake.setup_preset"),
     ("build", "Build", "cmake.build_preset"),
@@ -72,14 +75,41 @@ class MesonSide:
                             ),
                         ),
                         *([("Wraps", self.w._wraps.build_tab)] if self.system == "meson" else []),
+                        *([("Dependencies", self._build_dependencies)] if self.system == "cmake" else []),
                     ],
                 ),
             )
         )
 
+    def _build_dependencies(self, vb) -> None:
+        vb.vstack(
+            lambda: (
+                vb.tree(self.w.cmake_dependencies, detail=False, filter=True),
+                vb.visible_if(self.w.cmake_no_dependencies, lambda: vb.widget(self.w.cmake_dependencies_none)),
+            )
+        )
+
+    def _read_dependencies(self) -> None:
+        """On a worker: a large project has hundreds of CMake files."""
+        future = self.w._runner.submit(self.w.core.commands.run, "cmake.dependencies")
+        future.add_done_callback(lambda done: self.w._post(lambda: self._show_dependencies(done)))
+
+    def _show_dependencies(self, done) -> None:
+        try:
+            found = done.result()
+        except Exception:  # a folder that went away: the rows stay
+            _LOGGER.warning("cannot read the project's dependencies", exc_info=True)
+            return
+        self.w.cmake_dependencies_source.show_noted(
+            dependency_rows(found), [functools.partial(self.w._go_to_line, each.path, each.line) for each in found]
+        )
+        self.w.cmake_dependencies.refresh()
+        self.w.cmake_no_dependencies.value = not found
+
     def refresh(self) -> None:
         model = self.w.core.commands.run(self.command("model")) if self.system else None
-        self.w.meson_folder.value = folder_summary(model)
+        unread = self.system == "cmake" and model is not None and not model.options
+        self.w.meson_folder.value = folder_summary(model) + (_UNREAD if unread else "")
         self.w.meson_missing.value = model is None and self.system is not None
         self.w.meson_options_source.show(model.options if model else ())
         self._shown_targets = model.targets if model else ()
@@ -98,6 +128,8 @@ class MesonSide:
         for handle in (self.w.meson_options, self.w.meson_targets):
             handle.refresh()
         self.w._wraps.refresh()
+        if self.system == "cmake":
+            self._read_dependencies()
         if self.w._tests is not None:
             self.w._tests.build_changed(model)
 

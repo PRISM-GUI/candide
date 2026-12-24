@@ -7,6 +7,7 @@ import pathlib
 from collections.abc import Callable, Sequence
 
 from candide.plugins.build_model import BuildModel, Option, Target, option_text
+from candide.plugins.cmake_dependencies import Dependency
 from candide.ui import panel_icons
 
 LIBRARY = "\U0000EB9C"
@@ -143,6 +144,18 @@ def target_menu(targets: Sequence[Target], row: int | None) -> list[str] | None:
 def target_rows(model: BuildModel) -> list[tuple[str, str, str]]:
     """Each target's name, its type in muted text, and an icon that tells what can run."""
     return [(target.name, target.type, panel_icons.RUN if target.type == "executable" else LIBRARY) for target in model.targets]
+
+
+def dependency_rows(found: Sequence[Dependency]) -> list[tuple[str, str, str]]:
+    """Each name and version, and in muted text where it comes from: last, for a narrow panel cuts it."""
+    return [
+        (
+            " ".join(part for part in (each.name, each.version) if part),
+            " · ".join(part for part in ("" if each.downloaded else "not downloaded", each.source.removeprefix("https://")) if part),
+            LIBRARY,
+        )
+        for each in found
+    ]
 
 
 def folder_summary(model: BuildModel | None) -> str:

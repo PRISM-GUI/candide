@@ -4,14 +4,6 @@ New features and ideas. What is built but unfinished or wrong is in `unfinished.
 
 Ideas the user asked to keep, not yet designed. Each needs a short design before it is built.
 
-## CMake
-
-Done 2026-12-23: folders, options, targets, tests (ctest) and configure presets, in the panels Meson
-uses (`plugins/cmake.py` over `plugins/build_plugin.py`). With both files in a project, Meson builds it.
-
-Left:
-- FetchContent dependencies, as the Wraps tab does for Meson.
-
 ## Offering help at the right moment
 
 Asked by the user, 2026-12-24: Candide should see what is missing or went wrong, and offer the next step, instead of waiting to be asked.

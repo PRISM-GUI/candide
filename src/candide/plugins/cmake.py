@@ -28,6 +28,7 @@ from candide.plugins.cmake_model import (
     read_model,
     source_folder,
 )
+from candide.plugins.cmake_dependencies import Dependency, read_dependencies
 from candide.plugins.cmake_presets import read_presets
 from candide.plugins.meson import ninja_env
 from candide.plugins.meson_jobs import RunResult
@@ -103,6 +104,7 @@ class CMakePlugin(BuildPlugin):
         super().__init__(core, CMakeBuild(self._root, core.runner.read_text))
         self._register({
             "presets": (self.presets, False), "setup_preset": (self.setup_preset, True),
+            "dependencies": (self.dependencies, False),
             "build_preset": (self.build_preset, True), "test_preset": (self.test_preset, True),
         })
 
@@ -111,6 +113,13 @@ class CMakePlugin(BuildPlugin):
         if kind not in ("configure", "build", "test"):
             raise ValueError('kind is "configure", "build" or "test"')
         return [preset.name for preset in read_presets(self._root) if preset.kind == kind]
+
+    def dependencies(self) -> list[Dependency]:
+        """What the project downloads (FetchContent, CPM), as its CMake files declare it, and whether the active build
+        folder has it."""
+        folder = self._core.workspace.active_build
+        files = self._core.workspace.files()
+        return read_dependencies(self._root, files, folder and folder.path, self._core.runner.read_text)
 
     def build_preset(self, name: str) -> RunResult:
         """Build with a build preset, in the folder of its configure preset, which becomes the active one."""

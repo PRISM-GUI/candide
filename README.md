@@ -51,7 +51,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   close a circle, faint ones repeat what others say, and a click on a box shows its own links;
   click a folder to go inside it. As a matrix, it stays readable when thirty folders all know each other.
 - **Building and running.** Meson and CMake projects configure, build and test from the Build menu,
-  with errors listed in Problems. Build options, targets and Meson's wraps have their own
+  with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
   panel, which also sets up the first build folder; CMake's presets are in the Build menu.
   The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran.
   Run a file or a target from the Run menu. The menus only show what fits the project.
