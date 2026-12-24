@@ -1901,6 +1901,11 @@ class _Window(prism.Model):
             self._apply_edits(path, edits)
             self._write(path)
 
+    def welcome(self) -> None:
+        """Candide's first start on this computer, straight into a project."""
+        text = "First time here? Choose the look, and the keys of the editor you know."
+        self._offers.make(Offer("welcome", text, "Choose\u2026", self._settings.show))
+
     def _settings_changed(self, settings) -> None:
         self._post(functools.partial(self._apply_settings, settings))
 

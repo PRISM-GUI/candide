@@ -14,6 +14,7 @@ from candide import __version__
 from candide.agents.door import Client, DoorError, Silent
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.first_start import is_first
 from candide.core.recent import RecentFolders
 from candide.core.registry import Claim, Taken, claim
 from candide.core.launch import candide_command
@@ -96,9 +97,12 @@ def _claim_or_show(workspace: pathlib.Path, initial: pathlib.Path | None) -> tup
 
 def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:
     """The folder's window, until it closes. True when it asks to be opened again."""
+    first = is_first()
     _remember(workspace)
     core = open_workspace(workspace)
     window = build_window(core, initial)
+    if first:
+        window.welcome()
     window.may_reopen = True
     failed = False
     prism.on_close_request(window.may_close)
@@ -123,7 +127,7 @@ def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:
 def _start(said: str = "") -> None:
     """The start window, saying `said`; the folder chosen there replaces this process, as a launcher
     expects one."""
-    start = start_window(RecentFolders())
+    start = start_window(RecentFolders(), first=is_first())
     if said:
         start.message.value = said
     prism.on_file_drop(start.folder_dropped)

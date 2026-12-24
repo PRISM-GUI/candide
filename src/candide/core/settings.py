@@ -84,6 +84,11 @@ class SettingsStore:
         return Settings(**{**user, **allowed})
 
 
+def user_only() -> SettingsStore:
+    """The user's settings, for a window that shows no project."""
+    return SettingsStore(user_settings())
+
+
 def _load(file: pathlib.Path, allow_symlink: bool) -> dict:
     try:
         return tomllib.loads(read_regular(file, _MAX_BYTES, allow_symlink).decode("utf-8"))

@@ -112,7 +112,7 @@ def checks(languages: list[Language], *, build: str | None, python: bool, on_git
         asked.append(program("uv", "uv", "Makes Python environments, fast, with any version of Python", found=uv_program()))
     if on_github:
         asked.append(_github(manager))
-    asked += _agents()
+    asked += agents()
     return sorted(asked, key=lambda check: (not check.missing, check.missing and not check.needed))
 
 
@@ -143,7 +143,7 @@ def _github(manager: str | None) -> Check:
     return Check(title, why, found)
 
 
-def _agents() -> list[Check]:
+def agents() -> list[Check]:
     found = []
     for spec in load_agents():
         command = resolve_command(spec)

@@ -228,3 +228,12 @@ def test_a_key_typed_in_the_table_works_at_once(make):
         prism._inject_input(["Ctrl+Shift+J"], "")
         app.wait_until(lambda: window.quick_open.open, 5)
         assert document.text == "x = 1\n"
+
+
+def test_the_first_start_offers_the_settings_in_one_line(make):
+    window = make()
+    window.welcome()
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window.of_there.value and "First time here?" in window.of_text.value, 5)
+        window.of_yes.value += 1
+        app.wait_until(lambda: window.st_popup.open and not window.of_there.value, 5)

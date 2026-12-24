@@ -57,7 +57,7 @@ Asked by the user, 2026-12-24: Candide should see what is missing or went wrong,
   needs is offered above the files. Done 2026-12-24. Left: Herdr, a debugger for Python, whether each agent is logged in, a model chosen;
   the same list in the start window, before a project is open; plugins that add their own checks; an agent's command to read it.
 - The messages elsewhere that say "not installed" (the Git and GitHub panels) could open it.
-- A first start: a few steps, each to be skipped (theme, keys of which editor, agents, a folder to open).
+- A first start: done 2026-12-24 (`ui/first_steps.py`): theme and keys in the start window, one line in a project opened first.
 - A project just opened: "This project" on the Start tab, done 2026-12-24 (`ui/project_summary.py`): build system, Python, tests, GitHub,
   what is not installed, and what is left to do.
 

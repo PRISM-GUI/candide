@@ -95,7 +95,7 @@ def test_a_script_that_names_its_packages_runs_with_uv(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "text, expected",
     [(_NEEDS, True), (_NEEDS.replace("\n", "\r\n"), True), ("#!/usr/bin/env python\n" + _NEEDS, True), ("# /// script\nprint(1)\n# ///\n", False),
-     ("print('# /// script')\n", False), ("# /// script\n" + "# a\n" * 20000, False)],
+     ("print('# /// script')\n", False), ("# /// script\n" + "# a\n" * 20000, False), ("# /// script\r\n" * 20000 + "# a\r\n" * 20000, False)],
 )
 def test_which_scripts_name_their_packages(tmp_path, text, expected):
     (tmp_path / "a.py").write_bytes(text.encode())

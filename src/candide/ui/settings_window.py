@@ -163,6 +163,6 @@ class SettingsSide:
         return self._set("keys", {**kept, name: key})
 
 
-def apply_theme(settings: Settings) -> None:
-    """While the app runs."""
-    prism.set_theme(settings.theme, compact=True)
+def apply_theme(settings: Settings, compact: bool = True) -> None:
+    """While the app runs. `compact`: the tight margins of a window made of panels."""
+    prism.set_theme(settings.theme, compact=compact)

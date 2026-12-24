@@ -24,7 +24,6 @@ PIP = ("-I", "-m", "pip")  # isolated: a pip.py in the project's folder is not t
 _MOST_BYTES = 1_000_000
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")  # of an extra or a group: never an option of the command
 _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
-_SCRIPT = re.compile(r"^# /// script[ \t]*\r?\n(?:#(?: .*)?\r?\n)*?# ///[ \t]*\r?$", re.MULTILINE)
 _FOR_WORK = ("dev", "test", "tests", "testing")
 # Building one of these compiles the project's C, C++ or Rust: not done without being asked.
 _COMPILES = ("mesonpy", "scikit_build_core", "maturin", "setuptools_rust", "sipbuild", "pybind11")
@@ -90,9 +89,15 @@ def _names(table: object) -> tuple[str, ...]:
 def names_its_needs(script: pathlib.Path) -> bool:
     """Whether it says which packages it runs with (PEP 723, `# /// script`): uv makes an environment for it alone."""
     try:
-        return _SCRIPT.search(read_regular(script, _MOST_BYTES, allow_symlink=True).decode("utf-8", errors="replace")) is not None
+        lines = read_regular(script, _MOST_BYTES, allow_symlink=True).decode("utf-8", errors="replace").splitlines()
     except OSError:
         return False
+    inside = False
+    for line in map(str.rstrip, lines):
+        if inside and line == "# ///":
+            return True
+        inside = line == "# /// script" or (inside and (line == "#" or line.startswith("# ")))
+    return False
 
 
 def uv_program() -> str | None:

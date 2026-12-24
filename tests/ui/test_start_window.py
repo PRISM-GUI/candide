@@ -9,7 +9,11 @@ import pytest
 
 from candide.agents.door import DoorError
 from candide.core.recent import RecentFolders
+from candide.core.first_start import is_first
 from candide.core.registry import Entry
+from candide.core.settings import user_only
+from candide.core.setup import Check
+
 from candide.plugins.clone import CloneError
 from candide.plugins.github_model import RemoteRepository
 from candide.ui.start_window import shown, start_window
@@ -332,3 +336,37 @@ def test_the_start_window_leads_to_the_manager(folders):
     window, fakes = _window(recent)
     window.several.value += 1
     assert window.wants_manager and window.chosen is None and fakes.quits == 1
+
+
+def test_the_first_time_the_look_and_the_keys_are_asked(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.ui.first_steps.setup.agents", lambda: [Check("Vibe", "", "/bin/vibe"), Check("Codex", "")])
+    fakes = Fakes()
+    settings = user_only()
+    window = start_window(
+        RecentFolders(), choose_files=fakes.choose_files, quit=fakes.quit, entries=lambda: [], settings=settings, first=is_first(),
+    )
+    with prism.headless(window, timeout=20) as app:
+        assert window.fs_there.value and window.fs_agents.value == "Agents to talk to in a project: Vibe."
+        assert (window.fs_theme.value, window.fs_keymap.value) == ("Dark", "Candide")
+        window.fs_theme.value = "Light"
+        window.fs_keymap.value = "VS Code"
+        app.wait_until(lambda: (settings.current.theme, settings.current.keymap) == ("light", "vscode"))
+    window.close()
+    assert (user_only().current.theme, is_first()) == ("light", False)
+
+
+def test_a_folder_opened_once_is_no_first_time(folders):
+    assert is_first()
+    RecentFolders().add(folders[1][0])
+    assert not is_first()
+
+
+def test_the_users_theme_is_the_start_windows(folders, monkeypatch):
+    applied = []
+    monkeypatch.setattr("candide.ui.start_window.apply_theme", lambda settings, compact: applied.append(settings.theme))
+    user_only().set("theme", "light")
+    window, _ = _window(folders[0])
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: applied == ["light"])
+        assert not window.fs_there.value
+    window.close()

@@ -12,11 +12,14 @@ import prism
 from candide.agents.door import Client
 from candide.core.recent import RecentFolders
 from candide.core.registry import Entry, entries
+from candide.core.settings import SettingsStore, user_only
 from candide.plugins.github import GitHub
 from candide.ui.at_work import AtWorkList, AtWorkRows
 from candide.ui.clone_form import CloneForm
 from candide.ui.file_icons import FOLDER
+from candide.ui.first_steps import FirstSteps
 from candide.ui.meson_panel import Rows
+from candide.ui.settings_window import KEYMAPS, THEMES, apply_theme
 
 
 def shown(folder: pathlib.Path) -> str:
@@ -64,6 +67,11 @@ class StartWindow(prism.Model):
     cl_go = prism.button("Clone")
     cl_cancel = prism.button("Cancel", primary=False)
     cl_idle = prism.field(True)
+    fs_there = prism.field(False)
+    fs_title = prism.label("First time here? Choose the look and the keys you know. Both can change later, in File > Settings.", wrap=True)
+    fs_theme = prism.choice(list(THEMES.values()))
+    fs_keymap = prism.choice(list(KEYMAPS.values()))
+    fs_agents = prism.label("", wrap=True)
     calls = prism.channel(0)
 
     def __init__(
@@ -74,6 +82,8 @@ class StartWindow(prism.Model):
         github: GitHub | None = None,
         entries: Callable[[], list[Entry]] = entries,
         client: Callable[..., Client] = Client,
+        settings: SettingsStore | None = None,
+        first: bool = False,
     ):
         super().__init__()
         self.chosen: pathlib.Path | None = None
@@ -93,12 +103,15 @@ class StartWindow(prism.Model):
         self.recent.observe_selection(lambda rows: rows and self.recent_rows.activate(rows[0]))
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self.calls.observe(lambda _value: self._run_posted())
+        settings = settings or user_only()
+        self._first = FirstSteps(self, settings, first)
+        self.post(lambda: apply_theme(settings.current, compact=False))
         parent = self._folders[0].parent if self._folders else pathlib.Path.home()
         self._clone = CloneForm(self, parent, github)
         self._at_work = AtWorkList(self, entries, client)
 
     def view(self, vb):
-        vb.hstack(lambda: (vb.spacer(), vb.vstack(lambda: self._column(vb)), vb.spacer()))
+        vb.vstack(lambda: self._column(vb))
         vb.popup(self.cl_popup, self._clone.build)
         vb.popup(self.stop_popup, self._stop_question)
 
@@ -111,6 +124,7 @@ class StartWindow(prism.Model):
     def _column(self, vb) -> None:
         vb.widget(self.heading)
         vb.hstack(lambda: (vb.widget(self.open_button), vb.widget(self.cl_open), vb.widget(self.several), vb.spacer()))
+        self._first.build(vb)
         vb.visible_if(
             self.has_at_work,
             lambda: vb.vstack(lambda: (vb.widget(self.at_work_title), vb.tree(self.at_work, detail=False))),
