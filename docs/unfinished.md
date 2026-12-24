@@ -76,9 +76,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Set Up Tools
 
 - Never run on macOS or Windows; the package names of apt, pacman, Homebrew and winget were not tried.
-- On Windows a missing C++ compiler is not said.
-- After an install in the terminal, the list looks again only when asked.
-- An offer refused for a project cannot be asked back, except by the menus that do the same.
+- On Windows the C++ compiler is looked for with Visual Studio's own `vswhere`, and installed with winget: read from their
+  documentation, never run.
+- Whether an agent is logged in: Claude Code is asked when `claude` is on the PATH; else, and for opencode and Vibe, only a kept
+  login is seen (it may have expired), and without one Candide says it cannot tell.
 
 ## Terminal
 

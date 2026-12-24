@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from candide.core import agents
-from candide.core.agents import AgentMissing, install_agent, load_agents, resolve_command
+from candide.core.agents import AgentMissing, install_agent, load_agents, logged_in, resolve_command
 from candide.core.tools import InstallError, tools_dir
 
 
@@ -117,3 +117,51 @@ def test_a_program_uv_installed_is_found_off_the_path(tmp_path, monkeypatch):
     vibe = next(a for a in load_agents() if a.name == "vibe")
     [found] = resolve_command(vibe)
     assert os.path.normcase(found) == os.path.normcase(str(program))
+
+
+@pytest.fixture
+def nobody(tmp_path, monkeypatch):
+    """A home without any login."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for spec in load_agents():
+        for name in (*spec.login_variables, "CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "VIBE_HOME"):
+            monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(agents, "find_program", lambda name: None)
+    return tmp_path
+
+
+def _agent_named(name):
+    return next(spec for spec in load_agents() if spec.name == name)
+
+
+def test_a_kept_login_is_seen_and_its_absence_is_not_a_no(nobody, monkeypatch):
+    opencode = _agent_named("opencode")
+    kept = nobody / ".local" / "share" / "opencode" / "auth.json"
+    kept.parent.mkdir(parents=True)
+    assert logged_in(opencode) is None
+    kept.write_text("{}\n")  # logged out
+    assert logged_in(opencode) is None
+    kept.write_text('{"a": "secret"}')
+    assert logged_in(opencode) is True
+    monkeypatch.setenv("XDG_DATA_HOME", str(nobody / "elsewhere"))  # the other is not read then
+    assert logged_in(opencode) is None
+
+
+def test_an_agents_own_command_says_whether_it_is_logged_in(nobody, monkeypatch):
+    monkeypatch.setattr(agents, "find_program", lambda name: f"/bin/{name}")
+    asked = []
+
+    def ends_with(code):
+        return lambda argv, **how: asked.append((argv, how["cwd"])) or _result(code)
+
+    assert logged_in(_agent_named("claude"), run=ends_with(0)) is True
+    assert logged_in(_agent_named("claude"), run=ends_with(1)) is False
+    assert asked[0] == (["/bin/claude", "auth", "status"], nobody)
+
+    def hangs(argv, **how):
+        raise subprocess.TimeoutExpired(argv, 1)
+
+    assert logged_in(_agent_named("claude"), run=hangs) is None
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    assert logged_in(_agent_named("claude"), run=ends_with(1)) is True

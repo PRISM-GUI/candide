@@ -37,7 +37,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Something failed?** The panel that shows a failed build, test run or program has "Ask an agent…": you read and
   change what it is told, then a new agent takes it, or the conversation already open.
 - **Missing a tool?** Candide says what a project needs and is not installed. "Set Up Tools…" lists everything in use and
-  puts the right command for your system in a terminal; you run it.
+  puts the right command for your system in a terminal; you run it, and the list looks again. It also says whether each agent
+  is logged in, when that can be known, and offers again what you once refused for the project.
 - **Python environments.** A project without one gets an offer: Candide makes `.venv` with uv (or pip) and
   installs what the project asks for; it shows the commands first. When the dependencies change later, after a pull say, it offers to install them. The status bar says which Python is used.
 - **Search.** Ctrl+Shift+F searches the project's files as you type: whole words, case, regular

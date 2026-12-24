@@ -3,6 +3,7 @@ import sys
 import pytest
 
 from candide.core import setup
+from candide.core.agents import AgentSpec
 from candide.core.languages import Debugger, Language, Server
 
 
@@ -84,6 +85,35 @@ def test_on_a_mac_xcode_brings_the_compiler(machine, monkeypatch):
     assert check.missing and check.fix == setup.Typed("xcode-select --install")
     machine.add("xcode-select -p")
     assert not _found([CPP], "cmake")["C++ compiler"].missing
+
+
+def test_on_windows_visual_studio_is_asked_for_its_compiler(machine, monkeypatch):
+    asked = []
+    monkeypatch.setattr(setup.sys, "platform", "win32")
+    monkeypatch.setattr(setup, "_output", lambda argv: asked.append(argv) or "")
+    machine.add("winget")
+    check = _found([CPP], "cmake")["C++ compiler"]
+    assert check.missing and check.needed and asked[0][0].endswith("vswhere.exe")
+    assert check.fix.command.startswith("winget install --exact --id Microsoft.VisualStudio.2022.BuildTools --override ")
+    monkeypatch.setattr(setup, "_output", lambda argv: r"C:\VS")
+    assert _found([CPP], "cmake")["C++ compiler"].found == r"C:\VS"
+
+
+@pytest.mark.parametrize("known, missing, note, then", [
+    (True, False, "logged in", None),
+    (None, False, "cannot tell whether it is logged in", setup.Typed("vibe --setup")),
+    (False, True, "", None),
+])
+def test_an_agent_says_whether_it_is_logged_in(machine, monkeypatch, known, missing, note, then):
+    vibe = AgentSpec("vibe", "Vibe", ("vibe-acp",), install="run `uv tool install vibe`", login="vibe --setup")
+    monkeypatch.setattr(setup, "load_agents", lambda: [vibe])
+    monkeypatch.setattr(setup, "resolve_command", lambda spec: ["/bin/vibe-acp"])
+    monkeypatch.setattr(setup, "logged_in", lambda spec: known)
+    check = _found()["Vibe"]
+    assert (check.missing, check.note, check.then) == (missing, note, then)
+    if missing:
+        assert (check.problem, check.fix) == ("not logged in", setup.Typed("vibe --setup"))
+    assert setup.agents()[0].note == ""  # the start window does not wait for that
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="its PATH is whole")

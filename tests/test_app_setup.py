@@ -6,6 +6,7 @@ import pytest
 from candide.app import build_window
 from candide.core import setup
 from candide.core.core import open_workspace
+from candide.core.refused import is_refused
 from candide.core.trust import Trust
 
 
@@ -64,6 +65,50 @@ def test_the_terminal_shows_the_command(window):
         window._post(lambda: window._terminals.type("echo one-$((1 + 1))"))
         app.wait_until(lambda: window._terminals.in_front() is not None and "echo one-" in window._terminals.in_front().text, 10)
         assert "one-2" not in window._terminals.in_front().text
+
+
+@pytest.mark.skipif(not prism.has_terminal, reason="built without a terminal")
+def test_the_list_looks_again_when_the_command_has_ended(window, found, tmp_path, monkeypatch):
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    found[0] = setup.Check("CMake", "Builds this project", needed=True, fix=setup.Typed("sleep 1"))
+    with prism.headless(window, timeout=40) as app:
+        window._post(window._setup.show)
+        app.wait_until(lambda: window.su_note.value == "2 missing", 10)
+        window.su_rows.selected = 0
+        app.wait_until(lambda: window._terminals.in_front() is not None and "sleep 1" in window._terminals.in_front().text, 10)
+        found[0] = setup.Check("CMake", "Builds this project", "/usr/bin/cmake", True)
+        assert window._setup.needed
+        window._post(lambda: window._terminals.in_front().send(b"\r"))
+        app.wait_until(lambda: not window._setup.needed and not window.of_there.value, 15)
+        assert not window.su_popup.open
+
+
+def test_an_offer_refused_is_asked_back(window, tmp_path):
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window.of_there.value, 10)
+        window._post(window._setup.show)
+        app.wait_until(lambda: window.su_popup.open, 5)
+        assert not window.su_refused.value
+        window.of_no.value += 1
+        app.wait_until(lambda: not window.of_there.value, 5)
+        window._post(window._setup.show)
+        app.wait_until(lambda: window.su_refused.value and window.su_note.value == "2 missing", 5)
+        assert not window.of_there.value
+        window.su_offers.value += 1
+        app.wait_until(lambda: window.of_there.value and "CMake" in window.of_text.value, 5)
+        assert not is_refused(tmp_path, "setup")
+
+
+def test_an_agent_there_can_still_be_logged_in(window, found, monkeypatch):
+    found[:] = [setup.Check("opencode", "An agent", "/bin/opencode", note="cannot tell whether it is logged in", then=setup.Typed("opencode auth login"))]
+    typed = []
+    monkeypatch.setattr(window._terminals, "type", typed.append)
+    with prism.headless(window, timeout=20) as app:
+        window._post(window._setup.show)
+        app.wait_until(lambda: window.su_note.value == "Everything is there", 10)
+        assert window.su_rows.to_list() == ["✓  opencode – An agent, cannot tell whether it is logged in: click for the command"]
+        window.su_rows.selected = 0
+        app.wait_until(lambda: typed == ["opencode auth login"], 10)
 
 
 def test_nothing_is_offered_in_a_folder_not_trusted(tmp_path, found):

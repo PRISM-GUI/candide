@@ -72,5 +72,5 @@ def said_of(done: project_update.Updated) -> str:
 def _told(check: setup.Check) -> dict:
     said = {"tool": check.title, "for": check.why}
     if not check.missing:
-        return {**said, "found": check.found}
+        return {**said, "found": check.found} | ({"note": check.note} if check.note else {})
     return {**said, "missing": check.problem, "needed": check.needed, "get": setup.how(check.fix)}

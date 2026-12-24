@@ -146,11 +146,16 @@ class TerminalSide:
     def new(self) -> None:
         self._open(pathlib.PurePath(shell_command()[0]).name, [])
 
-    def type(self, command: str) -> None:
-        """Puts `command` on the line of a new shell; the user reads it, and runs it."""
+    def type(self, command: str):
+        """Puts `command` on the line of a new shell; the user reads it, and runs it. Returns the terminal, if any."""
         self.new()
         if (term := self.in_front()) is not None:
             term.paste(command)
+        return term
+
+    def runs_a_command(self, term) -> bool | None:
+        """None once it is closed."""
+        return next((term.busy for shell in self._shells.values() if shell.term is term), None)
 
     def open_program(self, name: str, argv: list[str]) -> None:
         """A tab that runs `argv`, or the one that does already."""

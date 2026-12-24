@@ -2,3 +2,5 @@ name = "opencode"
 title = "opencode"
 command = ["opencode", "acp"]
 install = "see https://opencode.ai/docs"
+login = "opencode auth login"
+credentials = ["$XDG_DATA_HOME/opencode/auth.json", "~/.local/share/opencode/auth.json"]

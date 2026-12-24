@@ -8,10 +8,10 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from candide.core import debug_adapters, server_choice
-from candide.core.agents import AgentMissing, load_agents, resolve_command
+from candide.core.agents import AgentMissing, AgentSpec, load_agents, logged_in, resolve_command
 from candide.core.languages import Language
 from candide.core.python_env import uv_program
 
@@ -69,19 +69,26 @@ class Check:
     needed: bool = False  # this project gets nowhere without it
     problem: str = "not installed"
     fix: Fix | None = None
+    note: str = ""  # about what is there
+    then: Fix | None = None  # what may still be done about what is there
 
     @property
     def missing(self) -> bool:
         return not self.found
 
 
+# Visual Studio's compiler without its editor; winget's own options are kept (--passive shows how far it is).
+_BUILD_TOOLS = (
+    "Microsoft.VisualStudio.2022.BuildTools --override "
+    '"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"'
+)
 # Each manager's name for a program's package; without one, the program's page is opened.
 _PACKAGES = {
     "git": {"dnf": "git", "apt": "git", "pacman": "git", "brew": "git", "winget": "Git.Git"},
     "gh": {"dnf": "gh", "apt": "gh", "pacman": "github-cli", "brew": "gh", "winget": "GitHub.cli"},
     "cmake": {"dnf": "cmake", "apt": "cmake", "pacman": "cmake", "brew": "cmake", "winget": "Kitware.CMake"},
     "uv": {"dnf": "uv", "pacman": "uv", "brew": "uv", "winget": "astral-sh.uv"},
-    "c++": {"dnf": "gcc-c++", "apt": "g++", "pacman": "gcc"},
+    "c++": {"dnf": "gcc-c++", "apt": "g++", "pacman": "gcc", "winget": _BUILD_TOOLS},
     "gdb": {"dnf": "gdb", "apt": "gdb", "pacman": "gdb"},
 }
 _PAGES = {
@@ -123,7 +130,7 @@ def checks(languages: list[Language], *, build: str | None, python: bool, on_git
     asked = [program("git", "Git", "Changes, history, agents in a copy of the project", found=shutil.which("git"))]
     if build == "cmake":
         asked.append(program("cmake", "CMake", "Builds this project", found=shutil.which("cmake"), needed=True))
-    if cpp is not None and sys.platform != "win32":  # there, a compiler is not on the PATH
+    if cpp is not None:
         asked.append(program("c++", "C++ compiler", "Builds C and C++", found=_compiler(), needed=build is not None))
     if cpp is not None:
         asked.append(program("gdb", "C++ debugger", "Debugs programs and tests", found=_debugger(cpp)))
@@ -133,7 +140,7 @@ def checks(languages: list[Language], *, build: str | None, python: bool, on_git
         asked.append(program("uv", "uv", "Makes Python environments, fast, with any version of Python", found=uv_program()))
     if on_github:
         asked.append(_github(manager))
-    asked += agents()
+    asked += agents(logins=True)
     return in_order(asked)
 
 
@@ -143,9 +150,20 @@ def in_order(found: list[Check]) -> list[Check]:
 
 
 def _compiler() -> str | None:
+    if sys.platform == "win32":  # Visual Studio's compiler is not on the PATH
+        return _visual_studio() or next(filter(None, map(shutil.which, ("cl", "g++", "clang++"))), None)
     if sys.platform == "darwin":  # c++ is always there, and may only ask to install the real one
         return shutil.which("c++") if _runs(["xcode-select", "-p"]) else None
     return next(filter(None, map(shutil.which, ("c++", "g++", "clang++"))), None)
+
+
+def _visual_studio() -> str:
+    """The folder of one that has the C++ tools, from the program every Visual Studio installs to be found."""
+    installer = os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "Microsoft Visual Studio", "Installer")
+    return _output([
+        os.path.join(installer, "vswhere.exe"), "-latest", "-products", "*", "-property", "installationPath",
+        "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+    ])
 
 
 def _debugger(cpp: Language) -> str | None:
@@ -175,17 +193,29 @@ def _github(manager: str | None) -> Check:
     return Check(title, why, found)
 
 
-def agents() -> list[Check]:
-    found = []
-    for spec in load_agents():
-        command = resolve_command(spec)
-        if not isinstance(command, AgentMissing):
-            found.append(Check(spec.title, "An agent", command[0]))
-        elif spec.npm:
-            found.append(Check(spec.title, "An agent", "installed when first used"))
-        else:
-            found.append(Check(spec.title, "An agent", fix=_said(spec.install or "")))
-    return found
+def agents(*, logins: bool = False) -> list[Check]:
+    """`logins`: whether each is logged in too, which may run its program."""
+    found = [(spec, _agent(spec)) for spec in load_agents()]
+    return [check if check.missing or not logins else _with_login(spec, check) for spec, check in found]
+
+
+def _agent(spec: AgentSpec) -> Check:
+    command = resolve_command(spec)
+    if not isinstance(command, AgentMissing):
+        return Check(spec.title, "An agent", command[0])
+    if spec.npm:
+        return Check(spec.title, "An agent", "installed when first used")
+    return Check(spec.title, "An agent", fix=_said(spec.install))
+
+
+def _with_login(spec: AgentSpec, check: Check) -> Check:
+    log_in = Typed(spec.login) if spec.login else None
+    match logged_in(spec):
+        case True:
+            return replace(check, note="logged in")
+        case False:
+            return replace(check, found="", problem="not logged in", fix=log_in)
+    return replace(check, note="cannot tell whether it is logged in", then=log_in)
 
 
 def _said(how: str) -> Fix | None:
@@ -197,10 +227,20 @@ def _said(how: str) -> Fix | None:
 
 
 def _runs(argv: list[str]) -> bool:
+    done = _run(argv)
+    return done is not None and done.returncode == 0
+
+
+def _output(argv: list[str]) -> str:
+    done = _run(argv)
+    return done.stdout.decode("utf-8", "replace").strip() if done is not None and done.returncode == 0 else ""
+
+
+def _run(argv: list[str]) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=_SECONDS).returncode == 0
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=_SECONDS)
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        return None
 
 
 _USUAL_FOLDERS = ("/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.cargo/bin")

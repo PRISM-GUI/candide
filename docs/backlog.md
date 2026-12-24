@@ -14,7 +14,7 @@ Asked by the user, 2026-12-24: Candide should see what is missing or went wrong,
 - Missing tools: "Set Up Tools…" (File menu, Start tab) lists what the project and Candide use, with one click for each; what a project
   needs is offered above the files. Done 2026-12-24, with the Python debugger, a button in the GitHub panel and `project.tools` for agents.
   Plugins add their own to
-  `core.tool_checks`. Left: whether each agent is logged in, a model chosen.
+  `core.tool_checks`. Whether each agent is logged in: done 2026-12-25. Left: a model chosen.
 - A first start: done 2026-12-24 (`ui/first_steps.py`): theme and keys in the start window, one line in a project opened first.
 - A project just opened: "This project" on the Start tab, done 2026-12-24 (`ui/project_summary.py`): build system, Python, tests, GitHub,
   what is not installed, and what is left to do.

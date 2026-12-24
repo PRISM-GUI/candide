@@ -1,12 +1,12 @@
 """What Candide offers to do for the user: one line above the files, one offer at a time. Refused, it is not
-made again for this project."""
+made again for this project, unless asked back from Set Up Tools."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import NamedTuple
 
-from candide.core.refused import is_refused, refuse
+from candide.core.refused import any_refused, forget, is_refused, refuse
 
 
 class Offer(NamedTuple):
@@ -23,6 +23,7 @@ class Offers:
         self.w = window
         self._root = window.core.workspace.root
         self._waiting: dict[str, Offer] = {}  # the oldest is shown
+        self._refused: dict[str, Offer] = {}  # what would be offered, had it not been refused
         window.of_yes.observe(lambda _clicks: self._accept())
         window.of_no.observe(lambda _clicks: self._refuse())
 
@@ -34,14 +35,28 @@ class Offers:
         )
 
     def make(self, offer: Offer) -> None:
-        if not is_refused(self._root, offer.key):
+        if is_refused(self._root, offer.key):
+            self._refused[offer.key] = offer
+        else:
             self._waiting[offer.key] = offer
             self._show()
 
     def withdraw(self, key: str) -> None:
         """It was done otherwise, or makes no sense any more."""
+        self._refused.pop(key, None)
         if self._waiting.pop(key, None) is not None:
             self._show()
+
+    @property
+    def any_refused(self) -> bool:
+        return any_refused(self._root)
+
+    def ask_back(self) -> None:
+        """What the user said no to in this project is offered again."""
+        forget(self._root)
+        offers, self._refused = self._refused, {}
+        for offer in offers.values():
+            self.make(offer)
 
     def _show(self) -> None:
         offer = next(iter(self._waiting.values()), None)
@@ -63,3 +78,4 @@ class Offers:
     def _refuse(self) -> None:
         if (offer := self._taken()) is not None:
             refuse(self._root, offer.key)
+            self._refused[offer.key] = offer

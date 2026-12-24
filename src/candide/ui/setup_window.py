@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from candide.core import setup
 from candide.core.trust import Trust
 from candide.plugins.project_setup import project_checks
+from candide.ui.command_watch import CommandWatch
 from candide.ui.github_window import open_web
 from candide.ui.offers import Offer
 
@@ -17,7 +18,9 @@ _DO = {setup.Typed: "click for the command", setup.ServerInstall: "click to inst
 
 def row(check: setup.Check) -> str:
     if not check.missing:
-        return f"\u2713  {check.title} \u2013 {check.why}"
+        note = f", {check.note}" if check.note else ""
+        log_in = f": {_DO[type(check.then)]}" if check.then else ""
+        return f"\u2713  {check.title} \u2013 {check.why}{note}{log_in}"
     note = f"{check.problem}, {_DO[type(check.fix)]}" if check.fix else check.problem
     return f"\u2717  {check.title}: {note} \u2013 {check.why}"
 
@@ -36,11 +39,14 @@ class SetupSide:
         self._shown: list[setup.Check] = []
         self.needed: list[setup.Check] = []  # by the project, and missing
         window.su_rows.observe_selected(self._chosen)
+        self._watch: CommandWatch | None = None
+        window.su_offers.observe(lambda _clicks: self._ask_back())
         window.su_again.observe(lambda _clicks: self.look())
         window.su_close.observe(lambda _clicks: setattr(window.su_popup, "open", False))
 
     def close(self) -> None:
         self._closed = True
+        self._stop_watching()
         self._worker.shutdown(wait=False, cancel_futures=True)
 
     def start(self) -> None:
@@ -50,6 +56,7 @@ class SetupSide:
             self.look()
 
     def show(self) -> None:
+        self.w.su_refused.value = self.w._offers.any_refused
         self.w.su_popup.open = True
         self.look()
 
@@ -65,7 +72,7 @@ class SetupSide:
                 vb.widget(w.su_title),
                 vb.widget(w.su_note),
                 vb.list(w.su_rows, selectable=True),
-                vb.hstack(lambda: (vb.spacer(), vb.widget(w.su_again), vb.widget(w.su_close))),
+                vb.hstack(lambda: (vb.visible_if(w.su_refused, lambda: vb.widget(w.su_offers)), vb.spacer(), vb.widget(w.su_again), vb.widget(w.su_close))),
             )
         )
 
@@ -99,12 +106,12 @@ class SetupSide:
             self._fix(self._shown[index])
 
     def _fix(self, check: setup.Check) -> None:
-        fix, w = check.fix, self.w
-        if not check.missing or fix is None:
+        fix, w = check.fix if check.missing else check.then, self.w
+        if fix is None:
             return
         w.su_popup.open = False
         if isinstance(fix, setup.Typed):
-            w._terminals.type(fix.command)
+            self._look_after(w._terminals.type(fix.command))
             w.status.value = "Read the command, then Enter runs it"
         elif isinstance(fix, setup.ServerInstall):
             w._install(fix.language, fix.server)
@@ -112,3 +119,18 @@ class SetupSide:
             w._run_command("debug.install_adapter", worker=w._installer, language=fix.language, adapter=fix.debugger)
         else:
             open_web(fix.url)
+
+    def _look_after(self, term) -> None:
+        """Looks again each time a command ends in that terminal, for as long as it is open."""
+        self._stop_watching()
+        if term is not None:
+            self._watch = CommandWatch(self.w._post, lambda: self.w._terminals.runs_a_command(term), self.look)
+
+    def _stop_watching(self) -> None:
+        if self._watch is not None:
+            self._watch.stop()
+
+    def _ask_back(self) -> None:
+        self.w._offers.ask_back()
+        self.w.su_popup.open = False
+        self.look()

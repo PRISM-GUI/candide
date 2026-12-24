@@ -24,8 +24,20 @@ def is_refused(root: pathlib.Path, offer: str) -> bool:
     return offer in _all().get(str(root.resolve()), [])
 
 
+def any_refused(root: pathlib.Path) -> bool:
+    return bool(_all().get(str(root.resolve())))
+
+
 def refuse(root: pathlib.Path, offer: str) -> None:
     said, key = _all(), str(root.resolve())
-    said[key] = sorted({*said.get(key, []), offer})
+    _write({**said, key: sorted({*said.get(key, []), offer})})
+
+
+def forget(root: pathlib.Path) -> None:
+    """Everything said no to in this project may be offered again."""
+    _write({key: offers for key, offers in _all().items() if key != str(root.resolve())})
+
+
+def _write(said: dict[str, list[str]]) -> None:
     _file().parent.mkdir(parents=True, exist_ok=True)
     write_atomic(_file(), json.dumps(said, indent=1))

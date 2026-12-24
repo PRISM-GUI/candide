@@ -10,6 +10,7 @@ import nodejs_wheel.executable as _nodejs
 
 from candide.core import tools
 
+_STATUS_SECONDS = 10
 _BUNDLED = pathlib.Path(__file__).parent.parent / "agents"
 
 
@@ -21,6 +22,11 @@ class AgentSpec:
     npm: str = ""
     system_prompt: bool = False
     install: str = ""  # how the user installs it, for one Candide does not install itself
+    login: str = ""  # the command that logs in
+    login_status: tuple[str, ...] = ()  # its own command that says so: ends with 0 when logged in
+    # Where a login is kept: only that the file is there is looked at. The first whose $VARIABLE is set counts.
+    credentials: tuple[str, ...] = ()
+    login_variables: tuple[str, ...] = ()  # one that is set logs in as well
 
 
 class AgentMissing(str):
@@ -41,8 +47,32 @@ def _load(path: pathlib.Path) -> AgentSpec:
     missing = {"name", "title", "command"} - set(data)
     if missing:
         raise ValueError(f"{path.name}: missing keys: {', '.join(sorted(missing))}")
-    data["command"] = tuple(data["command"])
-    return AgentSpec(**data)
+    return AgentSpec(**{key: tuple(value) if isinstance(value, list) else value for key, value in data.items()})
+
+
+def logged_in(spec: AgentSpec, run: tools.Run = subprocess.run) -> bool | None:
+    """None when it cannot be known: an agent may also be set up for a model that needs no login."""
+    if any(os.environ.get(name) for name in spec.login_variables):
+        return True
+    if spec.login_status and (program := find_program(spec.login_status[0])):
+        return _ends_well([program, *spec.login_status[1:]], run)
+    return True if _has_credentials(spec) else None
+
+
+def _ends_well(argv: list[str], run: tools.Run) -> bool | None:
+    """Not from the project's folder: an agent's program may do what the settings it finds there say."""
+    try:
+        return run(argv, cwd=pathlib.Path.home(), stdin=subprocess.DEVNULL, capture_output=True, timeout=_STATUS_SECONDS).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _has_credentials(spec: AgentSpec) -> bool:
+    places = [place for each in spec.credentials if "$" not in (place := os.path.expanduser(os.path.expandvars(each)))]
+    try:
+        return bool(places) and os.stat(places[0]).st_size > len("{}\n")
+    except OSError:
+        return False
 
 
 def _uv_tool_folders() -> list[str]:

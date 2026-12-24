@@ -2417,6 +2417,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         su_title = prism.label("What this project and Candide use", heading=True)
         su_note = prism.label("")
         su_rows = prism.list_field([])
+        su_refused = prism.field(False)
+        su_offers = prism.button("Offer again what I refused", primary=False, tooltip="The offers above the files refused for this project")
         su_again = prism.button("Look again", primary=False)
         su_close = prism.button("Close")
         of_there = prism.field(False)
