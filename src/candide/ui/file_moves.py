@@ -14,6 +14,7 @@ from candide.core.file_moves import moved, naming_edits
 from candide.core.files import is_own_file, read_regular
 from candide.core.imports import PYTHON_SUFFIXES
 from candide.core.languages import Languages
+from candide.core.python_moves import import_edits
 from candide.ui.editor_lsp import is_outside
 from candide.ui.rename import by_file
 
@@ -37,27 +38,25 @@ class FileMoves:
 
     def _look(self, old: str, new: str, texts: dict[str, str]) -> None:
         try:
-            edits = self._edits(old, new, texts)
+            edits, left = self._edits(old, new, texts)
         except Exception:
             _LOGGER.exception("what names %s was not found", old)
-            edits = None
-        left = self._importers(old, new) if edits is not None else []
+            edits, left = None, []
         self.w._post(functools.partial(self._rename, old, new, texts, edits, left))
 
-    def _importers(self, old: str, new: str) -> list[str]:
-        """The Python files that import `old`, when it goes to another folder: basedpyright changes the
-        imports of a new name only."""
-        module_map = self.w.core.module_map
-        if module_map is None or posixpath.dirname(old) == posixpath.dirname(new):
-            return []
-        return sorted({path for path, used in module_map.uses() if _is_python(path) and moved(used, old, new) and not moved(path, old, new)})
-
-    def _edits(self, old: str, new: str, texts: dict[str, str]) -> list:
+    def _edits(self, old: str, new: str, texts: dict[str, str]) -> tuple[list, list[str]]:
+        """The edits, and the files left to change by hand."""
         files = self.w.core.workspace.files()
         read = functools.partial(_text_of, self.w.core.workspace.root, texts)
-        return naming_edits(files, read, old, new) + self._import_edits(files, old, new)
+        named = naming_edits(files, read, old, new)
+        # basedpyright follows a new name, in the code below the imports too, but not another folder.
+        same_folder = posixpath.dirname(old) == posixpath.dirname(new)
+        if same_folder and (asked := self._server_edits(files, old, new)):
+            return named + asked, []
+        edits, left = import_edits(files, read, old, new)
+        return named + edits, left
 
-    def _import_edits(self, files: list[str], old: str, new: str) -> list:
+    def _server_edits(self, files: list[str], old: str, new: str) -> list:
         core = self.w.core
         sources = [path for path in files if _is_python(path)]
         python = next((path for path in sources if moved(path, old, new)), None)
@@ -77,7 +76,7 @@ class FileMoves:
         finally:
             core.documents.release(python)
 
-    def _rename(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, importers: list[str] = ()) -> None:
+    def _rename(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, by_hand: list[str]) -> None:
         root = self.w.core.workspace.root
         try:
             (root / old).rename(root / new)
@@ -85,9 +84,9 @@ class FileMoves:
             self.w.status.value = f"Could not rename {old}: {error.strerror or error}"
             return
         self._follow(old, new)
-        self.w.status.value = f"Renamed to {new}{self._change_names(old, new, asked_on, edits, importers)}"
+        self.w.status.value = f"Renamed to {new}{self._change_names(old, new, asked_on, edits, by_hand)}"
 
-    def _change_names(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, importers: list[str]) -> str:
+    def _change_names(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, by_hand: list[str]) -> str:
         """Edits the files that name `old`; what to say of it."""
         if edits is None:
             return "; what names it was not changed"
@@ -95,7 +94,9 @@ class FileMoves:
         for path, some in by_file(edits).items():
             now = moved(path, old, new) or path
             (done if self._edit(path, now, some, asked_on) else left).append(now)
-        left += [path for path in importers if path not in done and path not in left]
+        by_hand = [moved(path, old, new) or path for path in by_hand]
+        done = [path for path in done if path not in by_hand]
+        left += [path for path in by_hand if path not in left]
         said = f", and in {_named(done)}" if done else ""
         return f"{said}; still named in {_named(left)}" if left else said
 

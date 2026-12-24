@@ -1,5 +1,5 @@
 """A file or a folder that gets another name: what its paths become, and the lines of the C and C++
-sources and of the build files that name it. Python's imports are its language server's to change."""
+sources and of the build files that name it. For Python's imports, see `python_moves`."""
 
 from __future__ import annotations
 

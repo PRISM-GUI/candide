@@ -97,8 +97,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A code action that creates, renames or deletes files is not offered, and one the editor itself must run is not either.
 - Renaming a file from the Files panel: its tab forgets what could be undone; an open diff keeps the old name; an `#include` that two
   headers could answer is left as it was, and nothing says so; a source made of parts in a build file (`'src' / 'a.cpp'`, a list in a
-  loop) is not found. Python's imports need basedpyright or pyright. Files renamed outside Candide, by an agent too, are not followed.
-- A Python file moved to another folder (Move to… in the Files panel): the status bar says who still imports it, the imports are not changed.
+  loop) is not found. Without basedpyright or pyright, Python's imports follow a new name but the code
+  below them keeps the old one (`import n as a`). Files renamed outside Candide, by an agent too, are not followed.
+- A Python file moved to another folder: a module named in a string (`mock.patch("pkg.a.f")`, `pyproject.toml`'s entry points) is not
+  changed, nor said.
 
 ## Builds and tests
 

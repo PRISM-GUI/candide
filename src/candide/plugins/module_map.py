@@ -19,6 +19,7 @@ from candide.core.imports import (
     PYTHON_SUFFIXES,
     include_uses,
     python_name,
+    python_roots,
     python_uses,
 )
 from candide.core.location import Location, Position, Range
@@ -306,10 +307,7 @@ class ModuleMapPlugin:
         return (self._root / path).is_file()
 
     def _python_roots(self) -> list[str]:
-        roots = [""]
-        if (self._root / "src").is_dir():
-            roots.append("src")
-        return roots
+        return python_roots(lambda folder: (self._root / folder).is_dir())
 
     def _include_dirs_for(self, path: str) -> list[str]:
         """The -I dirs that resolve `path`'s includes: its own entry's, or the first-seen union."""

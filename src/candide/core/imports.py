@@ -47,7 +47,7 @@ def _dead_depth(code: str, depth: int) -> int:
     return depth
 
 
-def _folder(path: str) -> str:
+def folder_of(path: str) -> str:
     parent = PurePosixPath(path).parent
     return "" if parent == PurePosixPath(".") else parent.as_posix()
 
@@ -61,7 +61,7 @@ def python_name(path: str) -> str | None:
     return PurePosixPath(path).parent.name if stem == "__init__" else stem
 
 
-def _try_module(parts: list[str], bases: list[str], exists: Callable[[str], bool]) -> str | None:
+def try_module(parts: list[str], bases: list[str], exists: Callable[[str], bool]) -> str | None:
     for base in bases:
         stem = "/".join([base, *parts]) if base else "/".join(parts)
         if exists(stem + ".py"):
@@ -71,13 +71,7 @@ def _try_module(parts: list[str], bases: list[str], exists: Callable[[str], bool
     return None
 
 
-def python_uses(
-    path: str,
-    text: str,
-    roots: list[str],
-    exists: Callable[[str], bool],
-    unresolved: set[str] | None = None,
-) -> list[tuple[int, str]]:
+def parsed(text: str) -> ast.Module | None:
     # simplify: catch_warnings mutates a global filter stack and is not thread-safe before
     # 3.14; ceiling: two parses racing swap each other's filters; upgrade path: a 3.14-only
     # per-parse flag (or warnings._filters_mutated) once the floor is 3.14.
@@ -85,10 +79,38 @@ def python_uses(
         warnings.simplefilter("ignore", SyntaxWarning)
         warnings.simplefilter("ignore", DeprecationWarning)
         try:
-            tree = ast.parse(text)
+            return ast.parse(text)
         except (SyntaxError, ValueError, MemoryError, RecursionError):
-            return []
-    folder = _folder(path)
+            return None
+
+
+def from_parts(node: ast.ImportFrom, folder: str) -> list[str] | None:
+    """The module a `from` line in `folder` names: from the project's folder when it is relative, from an
+    import root otherwise. None above the project."""
+    parts: list[str] = []
+    if node.level:
+        above = folder.split("/") if folder else []
+        if node.level - 1 > len(above):
+            return None
+        parts = above[: len(above) - node.level + 1]
+    return parts + (node.module.split(".") if node.module else [])
+
+
+def python_roots(is_folder: Callable[[str], bool]) -> list[str]:
+    return ["", "src"] if is_folder("src") else [""]
+
+
+def python_uses(
+    path: str,
+    text: str,
+    roots: list[str],
+    exists: Callable[[str], bool],
+    unresolved: set[str] | None = None,
+) -> list[tuple[int, str]]:
+    tree = parsed(text)
+    if tree is None:
+        return []
+    folder = folder_of(path)
     found: dict[tuple[int, str], None] = {}
 
     def note(line: int, target: str) -> None:
@@ -101,7 +123,7 @@ def python_uses(
                 parts = alias.name.split(".")
                 target = None
                 for k in range(len(parts), 0, -1):
-                    target = _try_module(parts[:k], roots, exists)
+                    target = try_module(parts[:k], roots, exists)
                     if target:
                         break
                     if unresolved is not None:
@@ -109,23 +131,15 @@ def python_uses(
                 if target:
                     note(node.lineno - 1, target)
         elif isinstance(node, ast.ImportFrom):
-            parts: list[str] = []
-            if node.level:
-                depth = len(folder.split("/")) if folder else 0
-                if node.level - 1 > depth:
-                    continue
-                base = folder
-                for _ in range(node.level - 1):
-                    base = _folder(base)
-                parts = base.split("/") if base else []
-            if node.module:
-                parts += node.module.split(".")
+            parts = from_parts(node, folder)
+            if parts is None:
+                continue
             names = [a.name for a in node.names if a.name != "*"]
             bases = [""] if node.level else roots
             missing_module = not names
             for name in names:
                 tried = parts + [name]
-                target = _try_module(tried, bases, exists)
+                target = try_module(tried, bases, exists)
                 if target:
                     note(node.lineno - 1, target)
                 else:
@@ -133,7 +147,7 @@ def python_uses(
                     if unresolved is not None:
                         unresolved.add(".".join(tried))
             if missing_module and parts:
-                module = _try_module(parts, bases, exists)
+                module = try_module(parts, bases, exists)
                 if module:
                     note(node.lineno - 1, module)
                 elif unresolved is not None:
@@ -160,7 +174,7 @@ def include_uses(
     exists: Callable[[str], bool],
     unresolved: set[str] | None = None,
 ) -> list[tuple[int, str]]:
-    folder = _folder(path)
+    folder = folder_of(path)
     found: dict[tuple[int, str], None] = {}
     for i, quote, name in includes(text):
         name = name.replace("\\", "/")

@@ -156,7 +156,7 @@ def test_a_source_and_its_header(project, tmp_path):
 def test_a_file_that_cannot_be_renamed_keeps_its_name(project, tmp_path):
     window = project({"a.py": "", "b.py": "import a\n"}, _Server([_edit("b.py", 0, 7, 8, "n")]))
     with prism.headless(window, timeout=30) as app:
-        window._post(lambda: window._moves._rename("gone.py", "n.py", {}, [_edit("b.py", 0, 7, 8, "n")]))
+        window._post(lambda: window._moves._rename("gone.py", "n.py", {}, [_edit("b.py", 0, 7, 8, "n")], []))
         app.wait_until(lambda: window.status.value.startswith("Could not rename gone.py"), 5)
         assert (tmp_path / "b.py").read_text() == "import a\n"
 
@@ -200,10 +200,19 @@ def test_a_file_moves_to_a_folder_picked_in_the_quick_popup(project, tmp_path):
         app.wait_until(lambda: (tmp_path / "a.cpp").exists(), 10)
 
 
-def test_a_python_file_moved_says_who_still_imports_it(project, tmp_path):
-    window = project({"a.py": "", "b.py": "import a\n", "lib/x.txt": ""})
+def test_the_imports_of_a_python_file_moved(project, tmp_path):
+    server = _Server()
+    window = project({"a.py": "", "b.py": "import a\n", "c.py": "import a, (\n", "lib/x.txt": ""}, server)
     with prism.headless(window, timeout=30) as app:
-        app.wait_until(lambda: window.core.module_map is not None and ("b.py", "a.py") in window.core.module_map.uses(), 10)
         window._post(lambda: window._files._move("a.py", "lib", "a.py"))
         app.wait_until(lambda: window.status.value.startswith("Renamed"), 10)
-        assert window.status.value == "Renamed to lib/a.py; still named in b.py"
+        assert window.status.value == "Renamed to lib/a.py, and in b.py; still named in c.py"
+        assert (tmp_path / "b.py").read_text() == "from lib import a\n"
+        assert server.asked == []
+
+
+def test_a_new_name_without_a_language_server(project, tmp_path):
+    window = project({"a.py": "", "b.py": "import a\n"})
+    with prism.headless(window, timeout=30) as app:
+        _rename(app, window, "a.py", "n.py")
+        assert (tmp_path / "b.py").read_text() == "import n as a\n"
