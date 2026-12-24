@@ -6,12 +6,13 @@ from __future__ import annotations
 import functools
 import itertools
 import logging
+import pathlib
 from collections.abc import Callable
 from typing import NamedTuple
 
 from candide.core.code_model import Change, FileChange
 from candide.core.files import write_bytes_atomic
-from candide.core.project_changes import described, paths_of, refusal, touches_files
+from candide.core.project_changes import described, is_ours, paths_of, refusal, touches_files
 from candide.ui.rename import by_file
 from candide.ui.search import put_back
 
@@ -100,9 +101,17 @@ class ProjectChanges:
         made, self._made = self._made, []
         return list(dict.fromkeys(path for path, take_back in reversed(made) if not _tried(take_back)))
 
+    def _file(self, path: str) -> pathlib.Path:
+        """Asked again before each step: the one before may have put a link in the way."""
+        root = self.w.core.workspace.root
+        if not is_ours(root, path):
+            raise OSError(f"{path} is not the project's")
+        return root / path
+
     def _edit_files(self, edits: list) -> None:
         for path, some in by_file(edits).items():
             document = self.w._documents.get(path)
+            self._file(path)
             before = self._content(path)
             self.w._apply_edits(path, some)
             after = self._content(path)
@@ -121,7 +130,7 @@ class ProjectChanges:
                 self._made.append((change.path, take_back))
 
     def _create(self, change: FileChange) -> _TakeBack | None:
-        file = self.w.core.workspace.root / change.path
+        file = self._file(change.path)
         if file.exists():
             return None
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -129,7 +138,7 @@ class ProjectChanges:
         return functools.partial(self._remove_empty, change.path)
 
     def _remove_empty(self, path: str) -> bool:
-        file = self.w.core.workspace.root / path
+        file = self._file(path)
         if path in self.w._modified or file.read_bytes():
             return False
         self._remove(path)
@@ -140,19 +149,19 @@ class ProjectChanges:
         return functools.partial(self._move_back, change.path, change.new_path)
 
     def _move_back(self, old: str, new: str) -> bool:
-        if (self.w.core.workspace.root / old).exists():
+        if self._file(old).exists():
             return False
         self._move(new, old)
         return True
 
     def _move(self, old: str, new: str) -> None:
-        root = self.w.core.workspace.root
-        (root / new).parent.mkdir(parents=True, exist_ok=True)
-        (root / old).rename(root / new)
+        source, target = self._file(old), self._file(new)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source.rename(target)
         self.w._moves.follow(old, new)
 
     def _delete(self, change: FileChange) -> _TakeBack | None:
-        file = self.w.core.workspace.root / change.path
+        file = self._file(change.path)
         if not file.exists():
             return None
         content, permissions = file.read_bytes(), file.stat().st_mode & 0o777
@@ -160,7 +169,7 @@ class ProjectChanges:
         return functools.partial(self._restore, change.path, content, permissions)
 
     def _restore(self, path: str, content: bytes, permissions: int) -> bool:
-        file = self.w.core.workspace.root / path
+        file = self._file(path)
         if file.exists():
             return False
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -168,7 +177,7 @@ class ProjectChanges:
         return True
 
     def _remove(self, path: str) -> None:
-        (self.w.core.workspace.root / path).unlink()
+        self._file(path).unlink()
         tabs = self.w.open_files.to_list()
         if path in tabs:
             self.w.open_files.erase(tabs.index(path))

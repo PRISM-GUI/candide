@@ -9,7 +9,7 @@ from candide.core.code_model import Change, FileChange, TextEdit
 from candide.core.files import is_own_file
 from candide.core.workspace import is_library, names_a_project_file
 
-_NOT_OURS = {".git", ".candide"}
+_NOT_OURS = {".git", "git~1", ".candide"}  # git~1: the short name Windows gives it
 _MOST_LINES = 12
 
 
@@ -36,6 +36,22 @@ def described(changes: list[Change]) -> str:
     return "\n".join([*lines[:_MOST_LINES], *more])
 
 
+def is_ours(root: pathlib.Path, path: str) -> bool:
+    """Whether `path` is a file of the project's own as the disk is now: not reached through a link, nor
+    git's, Candide's or a library's."""
+    return (
+        names_a_project_file(path)
+        and not _NOT_OURS & set(map(_on_any_disk, pathlib.PurePosixPath(path).parts))
+        and is_own_file(root, path)
+        and not is_library(root, path)
+    )
+
+
+def _on_any_disk(name: str) -> str:
+    """The name a Mac's or a Windows disk goes by: no case, and there no end in dots or spaces, nor what follows a colon."""
+    return name.partition(":")[0].rstrip(". ").lower()
+
+
 def _said(change: FileChange) -> str:
     return f"{change.what.capitalize()} {' to '.join(paths_of(change))}"
 
@@ -48,19 +64,11 @@ class _Files:
         self._now: dict[str, bool] = {}
 
     def refuses(self, change: Change) -> str:
-        if other := next((path for path in paths_of(change) if not self._is_ours(path)), None):
+        if other := next((path for path in paths_of(change) if not is_ours(self._root, path)), None):
             return f"it would change {other}, which is not the project's"
         if isinstance(change, TextEdit):
             return "" if self._is_there(change.path) else f"{change.path} is not there"
         return {"create": self._create, "rename": self._rename, "delete": self._delete}[change.what](change)
-
-    def _is_ours(self, path: str) -> bool:
-        return (
-            names_a_project_file(path)
-            and not _NOT_OURS & set(pathlib.PurePosixPath(path).parts)
-            and is_own_file(self._root, path)
-            and not is_library(self._root, path)
-        )
 
     def _is_there(self, path: str) -> bool:
         return self._now.get(path, (self._root / path).exists())

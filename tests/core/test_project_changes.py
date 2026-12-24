@@ -1,3 +1,5 @@
+import pytest
+
 from candide.core.code_model import FileChange, TextEdit
 from candide.core.location import Position, Range
 from candide.core.project_changes import described, refusal
@@ -39,6 +41,12 @@ def test_what_is_refused_and_why(tmp_path):
         (FileChange("delete", "b.c", lenient=True), ""),
     ):
         assert refusal(tmp_path, [change], {"a.c"}) == why
+
+
+@pytest.mark.parametrize("folder", [".GIT", ".Git", ".git.", ".git ", "GIT~1", ".git::$INDEX_ALLOCATION", ".Candide", "sub/.GIT"])
+def test_gits_folder_under_any_name_a_disk_knows_it_by(tmp_path, folder):
+    assert refusal(tmp_path, [FileChange("create", f"{folder}/hooks/x")], set()) == f"it would change {folder}/hooks/x, which is not the project's"
+    assert refusal(tmp_path, [FileChange("create", ".github/x")], set()) == ""
 
 
 def test_what_is_shown_of_it():

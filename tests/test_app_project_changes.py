@@ -9,6 +9,7 @@ from candide.app import build_window
 from candide.core.code_model import CodeAction, FileChange, ServerCommand, TextEdit
 from candide.core.core import open_workspace
 from candide.core.location import Position, Range
+from candide.core.project_changes import paths_of
 
 
 class _Server:
@@ -192,3 +193,19 @@ def test_renaming_a_symbol_can_rename_a_file(opened, tmp_path):
         _press(app, window, window.pc_yes)
         app.wait_until(lambda: (tmp_path / "c.py").exists(), 5)
         assert window._documents["a.py"].text == "import c\nclass A: pass\n"
+
+
+@pytest.mark.parametrize("change", [FileChange("create", "new/link/stolen.py"), FileChange("delete", "new/link/theirs.py", lenient=True), FileChange("rename", "old.py", "new/link/old.py")])
+def test_a_link_an_earlier_step_puts_in_the_way_is_not_followed(opened, tmp_path, tmp_path_factory, change):
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "theirs.py").write_text("theirs\n")
+    window = opened([FileChange("rename", "folder", "new"), change])
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "folder/link").symlink_to(outside)
+    with prism.headless(window, timeout=30) as app:
+        _choose(app, window, "a.py")
+        _press(app, window, window.pc_yes)
+        app.wait_until(lambda: window.status.value.startswith("Move A:"), 5)
+        assert window.status.value == f"Move A: {paths_of(change)[-1]} is not the project's; nothing was changed"
+        assert [path.name for path in outside.iterdir()] == ["theirs.py"]
+        assert (tmp_path / "folder/link").is_symlink() and (tmp_path / "old.py").exists() and not (tmp_path / "new").exists()
