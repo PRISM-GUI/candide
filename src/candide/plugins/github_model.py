@@ -57,6 +57,7 @@ class Comment:
     author: str
     when: str  # "2026-12-22"
     body: str
+    association: str = ""  # GitHub's word for who they are to the repository: "MEMBER", "NONE"; "" when not told
 
 
 @dataclass(frozen=True)
@@ -227,6 +228,7 @@ class LineComment:
     path: str
     side: str  # "RIGHT": the new version's line | "LEFT": the old one's
     line: int | None  # None: on a version since replaced
+    association: str = ""  # as a Comment's
 
 
 @dataclass(frozen=True)
@@ -260,6 +262,7 @@ def parse_line_comments(text: str) -> list[LineComment]:
             item["path"],
             item.get("side") or "RIGHT",
             item.get("line"),
+            item.get("author_association") or "",
         )
         for item in map(json.loads, filter(None, text.splitlines()))
     ]
@@ -316,13 +319,21 @@ def parse_thread(kind: str, text: str) -> Thread:
         data["body"] or "",
         data["url"],
         _names(data["labels"]),
-        tuple(
-            Comment(_login(c["author"]), c["createdAt"][:10], c["body"] or "") for c in data["comments"]
-        ),
+        _comments(data),
         tuple(
             (entry.get("name") or entry.get("context") or "check", _checks([entry]))
             for entry in data.get("statusCheckRollup") or ()
         ),
+    )
+
+
+def _comments(data: dict) -> tuple[Comment, ...]:
+    """With what reviews say as a whole, in the order they were written."""
+    said = [(each["createdAt"], each) for each in data["comments"]]
+    said += [(each["submittedAt"], each) for each in data.get("reviews") or () if each.get("body") and each.get("submittedAt")]
+    return tuple(
+        Comment(_login(each["author"]), when[:10], each["body"] or "", each.get("authorAssociation") or "")
+        for when, each in sorted(said, key=lambda one: one[0])
     )
 
 

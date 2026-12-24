@@ -100,10 +100,11 @@ def test_what_github_says_and_is_told(gh_env):  # noqa: F811
     view = {"url": "https://github.com/alice/candide/pull/9", "baseRefOid": "b", "headRefOid": "h"}
     assert parse_pull_commits(json.dumps(view)) == PullCommits("alice/candide", "b", "h")
     said = {"user": {"login": "bob"}, "created_at": "2026-12-01T10:00:00Z", "body": "why?", "path": "f", "side": "LEFT", "line": 4}
-    gone = {**said, "user": None, "line": None}
+    gone = {**said, "user": None, "line": None, "author_association": "NONE"}
     lines = json.dumps(said) + "\n" + json.dumps(gone) + "\n"
     first, second = parse_line_comments(lines)
     assert first == LineComment("bob", "2026-12-01", "why?", "f", "LEFT", 4) and second.line is None
+    assert second.association == "NONE"
     drafts = [Draft("f", "RIGHT", 5, "here", 3), Draft("g", "LEFT", 1, "there")]
     assert json.loads(review_request("h", "Request changes", "no", drafts)) == {
         "commit_id": "h",

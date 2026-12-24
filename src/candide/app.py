@@ -2709,6 +2709,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_is_new = prism.field(True)
         ag_place_show = prism.field(True)
         ag_new_auto_show = prism.field(True)
+        ag_unasked = prism.field(False)
+        ag_unasked_text = prism.label("Others wrote part of this, and this agent's commands are not asked here.", wrap=True)
         ag_agent = prism.choice([], placeholder="Agent")
         ag_place = prism.choice(["folder", "worktree"], default="folder")
         ag_project = prism.choice([], tooltip="Another project you trust: the agent gets a worktree there")

@@ -43,7 +43,7 @@ _SECONDS = 10.0
 _PR_FIELDS = "number,title,author,headRefName,isDraft,statusCheckRollup"
 _ISSUE_FIELDS = "number,title,author,labels,assignees"
 _THREAD_FIELDS = "number,title,author,state,body,url,labels,comments"
-_VIEW_FIELDS = {"issue": _THREAD_FIELDS, "pr": f"{_THREAD_FIELDS},statusCheckRollup"}
+_VIEW_FIELDS = {"issue": _THREAD_FIELDS, "pr": f"{_THREAD_FIELDS},reviews,statusCheckRollup"}
 _REPOSITORIES = (
     "user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member"
 )
@@ -148,7 +148,7 @@ class GitHub:
         )
 
     def line_comments(self, repository: str, number: int) -> list[LineComment]:
-        fields = ".[] | {user, created_at, body, path, side, line}"
+        fields = ".[] | {user, created_at, body, path, side, line, author_association}"
         path = f"repos/{repository}/pulls/{number}/comments?per_page=100"
         return parse_line_comments(self._read("api", "--paginate", path, "--jq", fields))
 

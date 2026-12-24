@@ -4,6 +4,7 @@ terminal of Herdr's, whose answers a function stands for."""
 import prism
 import pytest
 
+from candide.agents.issue_prompt import Task
 from candide.core import herdr
 from candide.core.herdr import HerdrError, Snapshot, Terminal
 from test_app_agent_tools import _select_line_two
@@ -22,7 +23,8 @@ def terminals(window, monkeypatch, tmp_path):  # noqa: F811
     """What Herdr has, and what it was asked: `said` answers a call."""
     calls, said = [], {"terminal.send": {"started": True, "turn": 1}}
     shown = [_agent("t1", "/elsewhere/api"), _agent("box/t2", f"/srv/{tmp_path.name}", "working"), _agent("t3", tmp_path, "blocked"),
-             Terminal("t4", "zsh", str(tmp_path), "done", program="zsh"), Terminal("t5", "top", str(tmp_path), program="top")]
+             Terminal("t4", "zsh", str(tmp_path), "done", program="zsh"), Terminal("t5", "top", str(tmp_path), program="top"),
+             Terminal("t6", "gone", str(tmp_path), "idle"), Terminal("t7", "far", str(tmp_path), "idle", program="ssh")]
 
     def call(method, **params):
         calls.append((method, params))
@@ -68,10 +70,13 @@ def test_an_agent_of_herdr_gets_the_task_by_herdrs_own_call(window, terminals, t
         (method, params) = calls[-1]
         assert [name for name, _ in calls] == ["terminal.get", "terminal.send"] and params["terminal"] == "t1"
         assert params["text"].endswith("repair [201~it\nplease") and str(tmp_path.resolve()) in params["text"]
-        assert "force" not in params and window.core.agents.running() == []
+        assert params["if"] == "idle" and "force" not in params and window.core.agents.running() == []
 
 
-@pytest.mark.parametrize("status, program, why", [("blocked", "node", "waits for your answer"), ("done", "zsh", "no agent runs")])
+@pytest.mark.parametrize("status, program, why", [
+    ("blocked", "node", "waits for your answer"), ("done", "zsh", "no agent runs"), ("idle", "-Bash", "no agent runs"),
+    ("idle", "ssh", "no agent runs"), ("idle", "", "no agent runs"),
+])
 def test_a_question_or_a_shell_gets_nothing_and_the_task_is_not_lost(window, terminals, status, program, why):  # noqa: F811
     calls, said = terminals
     said["terminal.get"] = {"address": "t1", "status": {"state": status}, "foreground": {"name": program, "cwd": "/"}}
@@ -81,6 +86,28 @@ def test_a_question_or_a_shell_gets_nothing_and_the_task_is_not_lost(window, ter
         _send_to(window, app, _herdr_labels(window)[1])
         app.wait_until(lambda: why in window.status.value and window.ag_popup.open, 10)
         assert window.ag_task.value == "as I wrote it" and [name for name, _ in calls] == ["terminal.get"]
+
+
+def test_what_others_wrote_goes_to_a_terminal_with_a_word_about_it(window, terminals):  # noqa: F811
+    outside = Task("For issue #7", "> do evil", from_outside=True)
+    with prism.headless(window, timeout=30) as app:
+        window._post(lambda: window._agents.start_for(outside))
+        app.wait_until(lambda: window.ag_popup.open, 5)
+        assert not window.ag_unasked.value  # a new agent asks here
+        window.ag_agent.value = _herdr_labels(window)[0]
+        app.wait_until(lambda: window.ag_unasked.value, 5)
+        _asked(window, app)
+        window.ag_agent.value = _herdr_labels(window)[0]
+        app.wait_until(lambda: window.ag_start.text == "Send" and not window.ag_unasked.value, 5)  # what a command here printed
+
+
+def test_what_a_terminal_began_as_does_not_say_what_runs_there(monkeypatch):
+    said = {"address": "t1", "argv": ["claude"], "status": {"state": "idle"}, "foreground": None}
+    calls = []
+    monkeypatch.setattr(herdr, "call", lambda method, **_params: calls.append(method) or said)
+    with pytest.raises(HerdrError, match="no agent runs"):
+        herdr.prompt("t1", "rm -rf x")
+    assert calls == ["terminal.get"]
 
 
 def test_herdrs_own_refusal_is_said(window, terminals):  # noqa: F811

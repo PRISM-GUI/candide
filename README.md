@@ -195,7 +195,8 @@ over ssh. Double-click opens the terminal in a tab. The agent goes on when you c
 laptop; its work comes back through git. These are plain terminals: no Candide tools and no Keep/Drop review.
 No agent can use this panel.
 A failure, an issue, a pull request or the lines you selected can go to an agent there that already runs. Candide offers only
-terminals whose program says what it does, and gives nothing to one that waits for your answer.
+terminals whose program says what it does and is not a shell, and gives nothing to one that waits for your answer. Such an
+agent does not ask you in Candide before it runs a command.
 
 **What agents know of GitHub.** In a trusted folder on GitHub, agents can read the open issues and pull requests, a
 discussion, the CI runs and the log of a failed one. They get it as quoted text, marked as written by others, and
@@ -205,6 +206,9 @@ these tools change nothing on GitHub.
 the issue as its prompt. Anyone can write an issue, so its text is given as a quote and auto-approve starts
 off: look at what the agent asks to run. When you like the result, "Pull request…" in the session's ⋯ menu
 lists the files, then commits, pushes and opens a pull request that closes the issue.
+
+On a pull request, a right click has the same. The agent is asked to do what the repository's owner, members and collaborators
+wrote there; what anyone else wrote is given as information only.
 
 **From a failed CI run to its repair.** "Give to an agent…" in a failed run's tab does the same with the run's
 log: the agent looks for the cause in its own worktree. The log is a quote too, since a pull request can print

@@ -12,11 +12,11 @@ from dataclasses import dataclass
 
 import prism
 
-from candide.agents.issue_prompt import Task, issue_task, pull_task
+from candide.agents.issue_prompt import Said, Task, issue_task, pull_task
 from candide.plugins.git import Git
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
-    MARKS, Issue, PullRequest, Release, Run, Thread, Line, issue_line, pr_line, release_line, run_line, visible,
+    MARKS, Issue, LineComment, PullRequest, Release, Run, Thread, Line, issue_line, pr_line, release_line, run_line, visible,
 )
 from candide.plugins.github_news import Seen, news_between
 from candide.ui import panel_icons
@@ -430,22 +430,37 @@ class GitHubSide:
             self._give(issue_task(tab.thread, tab.document.text))
 
     def _give_pull(self, number: int) -> None:
-        def read(future) -> None:
+        def read() -> tuple[Thread, list[LineComment]]:
+            return self._github.thread("pr", number), self._github.line_comments(self._github.pull_commits(number).repository, number)
+
+        def give(future) -> None:
             try:
-                pull = future.result()
+                pull, on_lines = future.result()
             except (RuntimeError, OSError) as error:
                 self.w.status.value = f"gh: {error}"
                 return
             self.w.status.value = ""
-            self._give(pull_task(pull, self._visible_text(pull)))
+            self._give(pull_task(pull, self._said_in(pull, on_lines)))
 
         self.w.status.value = f"Reading pull request #{number}…"
-        self._submit(self._github.thread, "pr", number, then=read)
+        self._submit(read, then=give)
 
-    def _visible_text(self, thread: Thread) -> str:
-        """As its tab shows it: what Markdown hides from the user must not reach an agent."""
+    def _said_in(self, pull: Thread, on_lines: list[LineComment]) -> list[Said]:
+        shown = self._as_shown
+        return [
+            Said(pull.author, "", shown(f"# {pull.title}\n\n{visible(pull.body)}"), "the whole, as its author"),
+            *(Said(each.author, each.association, shown(visible(each.body))) for each in pull.comments),
+            *(
+                Said(each.author, each.association, shown(visible(each.body)), f"{each.path!r}, line {each.line}")
+                for each in on_lines
+                if each.line is not None  # else on a version since replaced
+            ),
+        ]
+
+    def _as_shown(self, markdown: str) -> str:
+        """What Markdown hides from the user must not reach an agent."""
         self._unseen = self._unseen or self.w.new_document("")
-        self._unseen.set_text(thread_markdown(thread), markdown=prism.has_markdown)
+        self._unseen.set_text(markdown, markdown=prism.has_markdown)
         return self._unseen.text
 
     def _send_comment(self, key: str) -> None:

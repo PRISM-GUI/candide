@@ -23,7 +23,8 @@ _SETTLE_SECONDS = 0.15  # events come in bursts
 _AGAIN_SECONDS = 3.0
 _QUIET = ("size", "foreground", "doc")  # changes the list does not show
 HERE = ""  # this computer, among the machines
-_SHELLS = ("sh", "bash", "dash", "zsh", "fish", "csh", "tcsh", "ksh", "nu", "pwsh", "powershell", "cmd")
+_SHELLS = ("sh", "ash", "bash", "dash", "zsh", "fish", "csh", "tcsh", "ksh", "mksh", "nu", "elvish", "xonsh", "pwsh", "powershell", "cmd")
+_HIDE_ANOTHER = ("ssh", "mosh", "mosh-client", "tmux", "screen", "zellij", "sudo", "su", "docker", "podman", "login")  # a shell perhaps
 
 
 class HerdrError(Exception):
@@ -37,7 +38,7 @@ class Terminal:
     folder: str
     status: str = ""  # the program's own word: working, blocked, done, error, idle; "" when it says nothing
     message: str = ""
-    program: str = ""  # what runs in front there
+    program: str = ""  # what runs in front there; "" when Herdr does not tell
 
     @property
     def machine(self) -> str:
@@ -45,9 +46,10 @@ class Terminal:
 
     @property
     def is_agent(self) -> bool:
-        """It says what it does, and is not a shell that shows the last word of an agent that has left: a shell would
-        run a prompt's lines."""
-        return bool(self.status) and pathlib.PurePosixPath(self.program).stem.lstrip("-") not in _SHELLS
+        """It says what it does, and what runs in front is known not to be a shell, which would run a prompt's lines:
+        the word of an agent that has left may still show."""
+        name = pathlib.PurePosixPath(self.program).stem.lstrip("-").lower()
+        return bool(self.status and name) and name not in (*_SHELLS, *_HIDE_ANOTHER)
 
 
 @dataclass(frozen=True)
@@ -136,12 +138,14 @@ def start(argv: list[str], machine: str = HERE, folder: str = "") -> str:
 def prompt(address: str, text: str) -> bool:
     """Gives something to do to the agent in a terminal; False when it did not begin. Raises HerdrError, also when the
     agent waits for an answer: Herdr's own call refuses then too, so no text of ours can answer a question."""
-    agent = _terminal(call("terminal.get", terminal=address))
+    text = _typed(text)
+    agent = _terminal(call("terminal.get", terminal=address))  # last thing before sending: Herdr has no call for both
     if not agent.is_agent:
         raise HerdrError(f"no agent runs in {address} any more")
     if agent.status == "blocked":
         raise HerdrError(f"{agent.title} ({address}) waits for your answer: give it in its terminal first")
-    return call("terminal.send", terminal=address, text=_typed(text)).get("started") is not False
+    unchanged = {"if": agent.status} if agent.status in ("idle", "working") else {}  # the words Herdr can compare
+    return call("terminal.send", terminal=address, text=text, **unchanged).get("started") is not False
 
 
 def templates() -> list[str]:
@@ -281,8 +285,9 @@ def _result(answer: dict) -> dict:
 
 def _terminal(said: dict) -> Terminal:
     status = said.get("status") or {}
-    running = str((said.get("foreground") or {}).get("name") or next(iter(said.get("argv") or []), ""))
-    title = said.get("name") or status.get("title") or said.get("title") or running or said["address"]
+    running = str((said.get("foreground") or {}).get("name") or "")
+    began_as = next(iter(said.get("argv") or []), "")
+    title = said.get("name") or status.get("title") or said.get("title") or running or began_as or said["address"]
     folder = (said.get("foreground") or {}).get("cwd") or said.get("cwd") or ""
     return Terminal(
         str(said["address"]), _plain(str(title)), _plain(str(folder)),

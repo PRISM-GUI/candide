@@ -399,6 +399,15 @@ def test_a_thread_has_its_comments_and_checks(gh_env):
     assert github.thread("pr", 7).checks == (("build", "failing"), ("docs", "passing"))
 
 
+def test_a_pull_request_says_who_its_reviewers_are_to_it(gh_env):
+    comments = [{"author": {"login": "eve"}, "authorAssociation": "NONE", "createdAt": "2026-12-02T10:00:00Z", "body": "same"}]
+    review = {"author": {"login": "ann"}, "authorAssociation": "MEMBER", "submittedAt": "2026-12-01T10:00:00Z", "body": "rename it"}
+    reviews = [review, {**review, "body": ""}, {**review, "submittedAt": None}]  # an approval; one not sent yet
+    _canned(gh_env, **{"pr view 7": {"out": json.dumps({**_THREAD, "comments": comments, "reviews": reviews})}})
+    found = GitHub(gh_env.root).thread("pr", 7).comments
+    assert [(c.author, c.association, c.body) for c in found] == [("ann", "MEMBER", "rename it"), ("eve", "NONE", "same")]
+
+
 def test_a_read_that_fails_says_why(gh_env):
     _canned(gh_env, **{"issue list": {"code": 1}})
     with pytest.raises(RuntimeError, match="gh issue exited with code 1"):

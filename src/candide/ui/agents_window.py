@@ -332,6 +332,7 @@ class AgentsSide:
         w.ag_projects_show.value = is_new and self._task is None and len(self._projects) > 1
         w.ag_place_show.value = is_new and taker is None
         w.ag_new_auto_show.value = not isinstance(taker, Terminal)
+        w.ag_unasked.value = isinstance(taker, Terminal) and self._task is not None and self._task.from_outside
         w.ag_start.text = "Start" if taker is None else "Send"
 
     def _project_chosen(self, label: str | None) -> None:
@@ -416,6 +417,7 @@ class AgentsSide:
                     )
                 ),
                 vb.visible_if(w.ag_new_auto_show, lambda: vb.widget(w.ag_new_auto)),
+                vb.visible_if(w.ag_unasked, lambda: vb.widget(w.ag_unasked_text)),
                 vb.hstack(
                     lambda: (vb.spacer(), vb.widget(w.ag_cancel_new), vb.widget(w.ag_start))
                 ),
