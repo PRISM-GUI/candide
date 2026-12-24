@@ -1,4 +1,4 @@
-"""GCC and clang output as facts: `file:line:col: error: message`, notes kept with their error."""
+"""GCC, clang and MSVC output as facts (`file:line:col: error: message`, `file(line,col): error C2065: message`), notes kept with their error."""
 
 import os
 import pathlib
@@ -10,18 +10,31 @@ from candide.core.location import Location, Position, Range
 
 SOURCE = "meson.build"
 
-# simplify: MSVC's "file(line): error C1234" is not read; add it with Windows.
+_DRIVE = r"(?:[A-Za-z]:(?=[\\/]))?"
 COMPILER_LINE = re.compile(
-    r"^(?P<file>[^:\s][^:]*):(?P<line>\d+):(?:(?P<col>\d+):)? "
+    rf"^(?P<file>{_DRIVE}[^:\s][^:]*):(?P<line>\d+):(?:(?P<col>\d+):)? "
     r"(?P<severity>fatal error|error|warning|note): (?P<message>.*)$"
 )
+MSVC_LINE = re.compile(
+    rf"^(?P<file>{_DRIVE}[^:\s][^:]*)\((?P<line>\d+)(?:,(?P<col>\d+))?\)\s?: "
+    r"(?P<severity>fatal error|error|warning|note)(?: (?P<code>[A-Z]+\d+))?: (?P<message>.*)$"
+)
+
+
+def _match(line: str) -> re.Match | None:
+    return COMPILER_LINE.match(line) or MSVC_LINE.match(line)
+
+
+def _message(match: re.Match) -> str:
+    code = match.groupdict().get("code")
+    return f"{match['message']} [{code}]" if code else match["message"]  # as GCC and clang end theirs
 
 
 def location_of(
     line: str, build_folder: pathlib.Path, root: pathlib.Path
 ) -> tuple[str, int, int] | None:
     """Where a compiler line points: a workspace path (absolute outside it), 0-based line and column."""
-    match = COMPILER_LINE.match(line)
+    match = _match(line)
     if match is None:
         return None
     return _place(match, build_folder, root)
@@ -33,7 +46,7 @@ def diagnostics(
     """The errors and warnings in a build's output; a note joins the diagnostic above it."""
     facts: list[Fact] = []
     for line in lines:
-        match = COMPILER_LINE.match(line)
+        match = _match(line)
         if match is None:
             continue
         path, row, column = _place(match, build_folder, root)
@@ -51,7 +64,7 @@ def diagnostics(
                 location=Location(path, Range(at, at)),
                 source=SOURCE,
                 version=None,
-                message=match["message"],
+                message=_message(match),
                 data={"severity": "error" if severity == "fatal error" else severity, "notes": []},
             )
         )

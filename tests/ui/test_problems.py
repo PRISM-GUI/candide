@@ -43,3 +43,12 @@ def test_a_row_keeps_its_id_and_opens_its_place():
     assert _rows(tree) == ["a.py (1)", "  2:5  x"]
     assert tree.label(tree.child_at(row, 0)) == "" and not tree.has_children(row)
     assert count_text([]) == ""
+
+
+def test_a_file_with_very_many_problems_shows_its_errors_and_says_how_many_it_has():
+    tree = ProblemsTree()
+    tree.set_all([_fact("a.py", line, "w", "warning") for line in range(2500)] + [_fact("a.py", 9000, "the error")])
+    assert tree.label(tree.root_at(0)) == "a.py (2000 of 2501)"
+    assert tree.label(tree.child_at(tree.root_at(0), 1999)).endswith("the error")
+    tree.set_file("a.py", [_fact("a.py", line, "w", "warning") for line in range(300)])
+    assert tree.label(tree.root_at(0)) == "a.py (300)"

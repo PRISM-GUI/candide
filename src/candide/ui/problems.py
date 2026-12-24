@@ -13,7 +13,7 @@ from candide.core.facts import Fact
 _ICONS = {"error": "\uf057", "warning": "\uf071"}
 _INFO = "\uf05a"
 _RANK = {"error": 0, "warning": 1}
-_PER_FILE = 200
+_PER_FILE = 2000  # a file with more shows its errors first, and says how many it has
 
 
 def severity(fact: Fact) -> str:
@@ -49,6 +49,7 @@ class ProblemsTree:
     def __init__(self) -> None:
         self.open: Callable[[Fact], None] = lambda fact: None
         self._facts: dict[str, list[Fact]] = {}
+        self._totals: dict[str, int] = {}  # of each file, shown or not
         self._order: list[str] = []
         self._current: str | None = None
         self._ids: dict[tuple[str, int], int] = {}
@@ -59,7 +60,7 @@ class ProblemsTree:
         for fact in facts:
             self._facts.setdefault(fact.location.path, []).append(fact)
         for path in self._facts:
-            self._facts[path] = self._sorted(self._facts[path])
+            self._facts[path] = self._sorted(path, self._facts[path])
         self._sort()
 
     def set_file(self, path: str, facts: list[Fact]) -> None:
@@ -69,7 +70,7 @@ class ProblemsTree:
         for path, facts in facts_by_path.items():
             self._facts.pop(path, None)
             if facts:
-                self._facts[path] = self._sorted(facts)
+                self._facts[path] = self._sorted(path, facts)
         self._sort()
 
     def errors(self, paths: list[str]) -> dict[str, int]:
@@ -94,13 +95,14 @@ class ProblemsTree:
         facts = self._facts.get(path, [])
         return "\n".join(problem_line(path, fact) for fact in (facts if index < 0 else facts[index : index + 1]))
 
-    @staticmethod
-    def _sorted(facts: list[Fact]) -> list[Fact]:
-        # simplify: a file shows its first 200 problems; a filter on severity when that hides some.
+    def _sorted(self, path: str, facts: list[Fact]) -> list[Fact]:
         def place(fact: Fact) -> tuple[int, int]:
             return fact.location.range.start.line, fact.location.range.start.character
 
-        return sorted(facts, key=place)[:_PER_FILE]
+        self._totals[path] = len(facts)
+        if len(facts) > _PER_FILE:
+            facts = sorted(facts, key=lambda fact: (severity(fact) != "error", place(fact)))[:_PER_FILE]
+        return sorted(facts, key=place)
 
     def _sort(self) -> None:
         self._order = sorted(
@@ -144,7 +146,8 @@ class ProblemsTree:
     def label(self, node: int) -> str:
         path, index = self._keys[node]
         if index < 0:
-            return f"{pathlib.PurePosixPath(path).name} ({len(self._facts.get(path, ()))})"
+            shown, there = len(self._facts.get(path, ())), self._totals.get(path, 0)
+            return f"{pathlib.PurePosixPath(path).name} ({shown if shown == there else f'{shown} of {there}'})"
         fact = self._fact(node)
         if fact is None:
             return ""

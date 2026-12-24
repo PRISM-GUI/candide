@@ -84,3 +84,7 @@ def test_exists_raising_oserror_means_no_link():
         raise OSError(36, "File name too long")
 
     assert links("see util.py:4", bases=[ROOT], exists=too_long) == []
+
+
+def test_msvc_line():
+    assert links("../src/a.c(3,5): error C2143: syntax error") == [(0, 14, "src/a.c:2:4")]

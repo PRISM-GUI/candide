@@ -62,3 +62,24 @@ def test_a_note_with_nothing_above_is_dropped():
 def test_location_of_a_line():
     assert location_of("../hello.c:3:5: error: x", BUILD, ROOT) == ("hello.c", 2, 4)
     assert location_of("ninja: no work to do.", BUILD, ROOT) is None
+
+
+def test_msvc_errors_are_read_with_their_code():
+    error, fatal, warning = _facts(
+        "../src/a.cpp(12,5): error C2065: 'x': undeclared identifier",
+        "../src/b.cpp(3): fatal error C1083: Cannot open include file: 'nope.h'",
+        "../src/a.cpp(7,1): warning C4100: 'y': unreferenced parameter",
+        "../src/a.h(2,3): note: see declaration of 'y'",
+    )
+    assert (error.location.path, error.location.range.start) == ("src/a.cpp", Position(11, 4))
+    assert error.message == "'x': undeclared identifier [C2065]"
+    assert fatal.data["severity"] == "error" and fatal.location.range.start == Position(2, 0)
+    assert warning.data["severity"] == "warning" and warning.data["notes"] == ["../src/a.h:2:3: see declaration of 'y'"]
+
+
+def test_a_drive_is_part_of_the_files_name():
+    from candide.plugins.compiler_output import COMPILER_LINE, MSVC_LINE
+
+    assert MSVC_LINE.match(r"C:\w\a.cpp(12): error C2065: no")["file"] == r"C:\w\a.cpp"
+    assert COMPILER_LINE.match("C:/w/a.cpp:3:4: error: no")["file"] == "C:/w/a.cpp"
+    assert MSVC_LINE.match("ninja: build stopped (1): error") is None

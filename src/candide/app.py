@@ -435,6 +435,7 @@ class _Window(prism.Model):
         if self._python is not None:
             self._python.refresh()
         self._setup.start()
+        self._terminals.start()
         if self._github is not None:
             self._github.start()
         self._start_syntax()

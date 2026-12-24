@@ -7,7 +7,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from candide.plugins.compiler_output import COMPILER_LINE, resolve, shown
+from candide.plugins.compiler_output import COMPILER_LINE, MSVC_LINE, resolve, shown
 
 Link = tuple[int, int, str]  # start, end (str indexes into the line), "path:line:col" 0-based
 
@@ -23,6 +23,7 @@ class Finder:
 # retried from every position and the scan goes quadratic.
 _FINDERS = [
     Finder(COMPILER_LINE),
+    Finder(MSVC_LINE),
     Finder(re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)'), include_quote=True, has_column=False),
     Finder(re.compile(r"^(?P<file>[^\s:]+\.py):(?P<line>\d+): "), has_column=False),
     Finder(re.compile(r"(?<![\w./-])(?P<file>[\w./-]+\.\w+):(?P<line>\d+)(?::(?P<col>\d+))?")),

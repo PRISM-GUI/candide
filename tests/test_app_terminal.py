@@ -170,3 +170,26 @@ def test_an_agent_must_ask_before_opening_a_shell(window):
 def test_no_command_types_in_a_terminal(window):
     names = {info.name for info in window.core.commands.list() if "terminal" in info.name}
     assert names == {"window.terminal", "window.new_terminal", "window.terminal_text"}
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_a_panel_left_open_has_a_shell_again_in_a_folder_one_trusts(window, tmp_path, trusted):
+    with prism.headless(window, timeout=60) as app:
+        window._post(lambda: window._menu_bar._view_chosen("Terminal"))
+        _started(app, window)
+        window._post(window._save_layout)
+        window._post(lambda: setattr(window.status, "value", "saved"))
+        app.wait_until(lambda: window.status.value == "saved", 5)
+    window.close()
+    if trusted:
+        Trust().trust(tmp_path)
+    again = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(again, timeout=60) as app:
+            if trusted:
+                _started(app, again)
+            again._post(lambda: setattr(again.status, "value", "seen"))
+            app.wait_until(lambda: again.status.value == "seen", 5)
+            assert _tabs(again) == (["sh"] if trusted else [])
+    finally:
+        again.close()

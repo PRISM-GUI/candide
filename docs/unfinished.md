@@ -82,7 +82,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Terminal
 
-- A project closed with the Terminal panel open opens again with the panel empty: a shell should be there, without taking the keyboard.
 
 ## Diagrams
 
@@ -98,16 +97,14 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Symbols, search, code
 
-- A C++ raw string (R"(...)") holding a "/*" opens a comment for the include reader.
 - Python subclasses are "not available" (basedpyright has no type hierarchy).
 - A code action that needs a server command, or creates, renames or deletes files, is not applied.
-- The Problems panel shows a file's first 200 problems only.
 
 ## Builds and tests
 
 - CMake: no line coverage, build presets or test presets; multi-config generators use the first configuration; a test
   opens the project's top file, not its own line.
-- MSVC's errors are not read from the build's output; a column is off on a line with non-ASCII letters.
+- A compiler's column is off on a line with non-ASCII letters. MSVC's errors were read from written examples, never from a real build.
 - The history of builds and tests is never pruned.
 - A second run waits for the first without saying so.
 

@@ -80,6 +80,7 @@ class TerminalSide:
         self._shells: dict[str, _Shell] = {}  # by tab
         self._order: list[str] = []
         self._spare: list[_Shell] = []  # closed ones, used again: a window keeps every terminal it made
+        self._quiet = False
         self._confirmed = None  # what the open question's yes does
         if not prism.has_terminal:
             return
@@ -113,6 +114,20 @@ class TerminalSide:
         for shell in self._shells.values():
             shell.term.stop()
 
+    def start(self) -> None:
+        """The project was closed with the panel in sight: a shell is in it again; the keyboard stays where it is.
+        Not in a folder of strangers, which can hold a layout of its own."""
+        if prism.has_terminal and not self._shells and self._in_sight() and Trust().trusts(self.w.core.workspace.root):
+            self._quiet = True
+            try:
+                self.new()
+            finally:
+                self._quiet = False
+
+    def _in_sight(self) -> bool:
+        layout = self.w.layout
+        return layout.auto_open == PANEL or (PANEL not in layout.closed and is_shown(layout.value, PANEL))
+
     def toggle(self) -> None:
         """Hides the panel when it shows a shell; else shows it, with one in it."""
         w = self.w
@@ -122,7 +137,7 @@ class TerminalSide:
             self.new()
         elif w.layout.auto_open == PANEL:
             w.layout.auto_open = ""
-        elif PANEL not in w.layout.closed and is_shown(w.layout.value, PANEL):
+        elif self._in_sight():
             w.layout.closed = [*w.layout.closed, PANEL]
         else:
             self._show()
@@ -317,7 +332,7 @@ class TerminalSide:
         self._focus()
 
     def _focus(self) -> None:
-        if (shell := self._current()) is not None:
+        if not self._quiet and (shell := self._current()) is not None:
             self.w._post(shell.term.focus)  # once the panel is laid out
 
 

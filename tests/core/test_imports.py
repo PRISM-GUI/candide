@@ -310,3 +310,18 @@ def test_a_line_made_of_broken_strings_is_read_once():
     assert time.monotonic() - before < 3
     text = "int n = 1'000; /* \n*/\n#include \"a.h\"\n"
     assert include_uses("x.cpp", text, [], {"a.h"}.__contains__) == [(2, "a.h")]
+
+
+def test_a_raw_string_is_text_whatever_it_holds():
+    exists = {"a.h", "b.h", "c.h"}.__contains__
+    text = 'auto a = R"(/*)";\nauto b = u8R"x(\n#include "b.h"\n)" */ )x";\n#include "a.h"\n// \\\n#include "b.h"\n#include "c.h"\n'
+    assert include_uses("x.cpp", text, [], exists) == [(4, "a.h"), (7, "c.h")]
+
+
+def test_many_unfinished_raw_strings_and_comments_are_read_once():
+    import time
+
+    before = time.monotonic()
+    for piece in ('R"(', 'R"abc(\n', "/*", '/* " */', "//\\\n"):
+        include_uses("x.cpp", piece * 100_000, [], set().__contains__)
+    assert time.monotonic() - before < 3

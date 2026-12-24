@@ -18,31 +18,22 @@ CPP_SUFFIXES = frozenset(
 )
 
 _INCLUDE_RE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]')
-# A string without its end takes the rest of the line, and a character is short: no line is read twice.
-_TOKEN_RE = re.compile(r'"(?:\\.|[^"\\])*+(?:"|\\?$)|' r"'(?:\\.|[^'\\]){1,8}+'|//|/\*")
+# Raw strings, strings, characters and comments, whichever comes first: a mark inside another is text. What has
+# no end takes the rest of the line, or of the file as the compiler does, and a character is short: nothing is read twice.
+_RAW_STRING = r'(?<!\w)(?:u8|[uUL])?R"(?P<mark>[^\s()\\"]{0,16})\(.*?(?:\)(?P=mark)"|\Z)'
+_COMMENT = r"//(?:\\\n|[^\n])*+|/\*.*?(?:\*/|\Z)"
+_STRING = r'"(?:\\.|[^"\\\n])*+(?:"|\\?$)'
+_CHARACTER = r"'(?:\\.|[^'\\\n]){1,8}+'"
+_TOKEN_RE = re.compile(f"(?P<blank>{_RAW_STRING}|{_COMMENT})|{_STRING}|{_CHARACTER}", re.DOTALL | re.MULTILINE)
 _IF0_RE = re.compile(r"^\s*#\s*if\s+0\s*$")  # comments are already blanked
 _IF_OPEN_RE = re.compile(r"^\s*#\s*if(?:n?def)?\b")
 _ENDIF_RE = re.compile(r"^\s*#\s*endif\b")
 _ELSE_RE = re.compile(r"^\s*#\s*el(if|se)\b")
 
 
-def _strip_block_comment(line: str, in_comment: bool) -> tuple[str, bool]:
-    """The line without its /* ... */ spans and its // tail, and the comment state after it.
-    A comment's mark inside a string or a character is text."""
-    out: list[str] = []
-    at = 0
-    while True:
-        if in_comment:
-            end = line.find("*/", at)
-            if end < 0:
-                return "".join(out), True
-            at = end + 2
-        opened = next((m for m in _TOKEN_RE.finditer(line, at) if m[0].startswith("/")), None)
-        if opened is None or opened[0] == "//":
-            out.append(line[at : opened.start() if opened else None])
-            return "".join(out), False
-        out.append(line[at : opened.start()])
-        at, in_comment = opened.end(), True
+def _without_comments(text: str) -> str:
+    """The text without its comments and its raw strings, each line still at its place."""
+    return _TOKEN_RE.sub(lambda m: " " + "\n" * m[0].count("\n") if m["blank"] else m[0], text)
 
 
 def _dead_depth(code: str, depth: int) -> int:
@@ -159,10 +150,8 @@ def include_uses(
 ) -> list[tuple[int, str]]:
     folder = _folder(path)
     found: dict[tuple[int, str], None] = {}
-    in_comment = False
     dead = 0
-    for i, line in enumerate(text.split("\n")):
-        code, in_comment = _strip_block_comment(line, in_comment)
+    for i, code in enumerate(_without_comments(text).split("\n")):
         if dead:
             dead = _dead_depth(code, dead)
             continue
