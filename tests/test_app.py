@@ -3455,6 +3455,7 @@ def test_the_run_menu_lists_its_entries():
         "Run All Tests",
         "Run Failed Tests",
         "Run Test at Cursor",
+        "Python Environment…",
         "Stop",
     ]
 

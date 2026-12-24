@@ -44,6 +44,10 @@ _POSTED = {
         lambda w: w._run_file(),
         "Runs the shown file with its language's run command.",
     ),
+    "window.python_environment": (
+        lambda w: w._python and w._python.show(),
+        "Opens the Python environment's form.",
+    ),
     "window.terminal": (lambda w: w._terminals.toggle(), "Shows or hides the Terminal panel."),
     "window.new_terminal": (lambda w: w._terminals.new(), "Opens a new shell in the Terminal panel."),
     "window.reset_layout": (lambda w: w._reset_layout(), "Folds every tool panel away on its side of the window."),

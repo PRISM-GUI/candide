@@ -65,6 +65,14 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - The "Preview" button covers the page's top right corner.
 - PRISM's own SVG decoder (nanosvg) draws no text: a C++ program has no badge. Candide draws SVG with resvg.
 
+## Python environments
+
+- Making one cannot be stopped once started. Making it again removes the old one first: when the install then fails, nothing is left of it.
+- "(incomplete)" after a failed install is forgotten when the project is closed.
+- `uv sync` writes the environment over what was added by hand, as uv does; the form only shows the command.
+- Without uv, the environment has Candide's own version of Python.
+- Never run on macOS or Windows.
+
 ## Diagrams
 
 - A label can cover a group's title; three or more parallel links touch each other's wires.

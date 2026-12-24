@@ -60,6 +60,7 @@ class MenuBar:
             "no_build": w._meson.system is None,
             "presets": w._meson.system == "cmake" and self._has_presets,
             "cpp": self._has_cpp,
+            "python": w._python is not None and w._python.there,
             "review": w.rv_active.value,
             "git": w._pulls is not None,
             "pull": pull,

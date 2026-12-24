@@ -656,7 +656,7 @@ def test_usage_and_plan_are_shown(window):
         _start(window, app)
         _send(window, app, "status")
         app.wait_until(lambda: "5-hour limit 42%" in window.ag_usage.value, 10)
-        assert window.ag_usage.value.splitlines()[1].startswith("50k of 1M tokens (5%) · $0.30")
+        app.wait_until(lambda: "\n50k of 1M tokens (5%) · $0.30" in window.ag_usage.value, 10)  # told apart from the plan
         app.wait_until(lambda: "plan:" in window.ag_transcript.text, 10)
         assert "fix" in window.ag_transcript.text
 

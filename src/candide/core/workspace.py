@@ -40,9 +40,13 @@ def worktree_owner(root: pathlib.Path) -> pathlib.Path | None:
 def project_python(root: pathlib.Path) -> pathlib.Path:
     """The Python of the virtualenv directly in `root` (any name, found by its pyvenv.cfg; `.venv`
     first), else of the project `root` is a worktree of, else the one Candide runs on."""
+    return environment_python(root) or pathlib.Path(sys.executable)
+
+
+def environment_python(root: pathlib.Path) -> pathlib.Path | None:
+    """The same, None when the project has no virtualenv."""
     owner = worktree_owner(root)
-    found = _venv_python(root) or (_venv_python(owner) if owner else None)
-    return found or pathlib.Path(sys.executable)
+    return _venv_python(root) or (_venv_python(owner) if owner else None)
 
 
 def _venv_python(root: pathlib.Path) -> pathlib.Path | None:

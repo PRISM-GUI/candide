@@ -80,8 +80,10 @@ from candide.ui.meson_panel import Items, OptionsTable, Rows
 from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_export import ExportMenu
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
+from candide.ui.offers import Offers
 from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
+from candide.ui.python_window import PythonSide
 from candide.ui.problems import ProblemsTree, count_text
 from candide.ui.quit_window import QuitSide
 from candide.ui.quick_open import distinct
@@ -129,7 +131,8 @@ _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
 _RUN_COMMANDS = (
-    "run.file", "run.target", "run.again", "window.stop", "tests.run", "tests.run_failed", "tests.find", "tests.stop",
+    "run.file", "run.target", "run.again", "python.create_environment", "window.stop",
+    "tests.run", "tests.run_failed", "tests.find", "tests.stop",
 )
 # a debug command's answer is a problem to show; a start or a step shows through the debug state
 _DEBUG_COMMANDS = (
@@ -365,6 +368,8 @@ class _Window(prism.Model):
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
         self._monitor = MonitorSide(self, core.monitor) if core.monitor is not None else None
+        self._offers = Offers(self)
+        self._python = PythonSide(self, core.python_envs) if core.python_envs is not None else None
         self._github: GitHubSide | None = None
         self._pulls: PullReviewSide | None = None
         if self._git.git is not None and core.change_review is not None:  # a trusted folder's
@@ -423,6 +428,8 @@ class _Window(prism.Model):
         self._refresh_status()
         self._git.start()
         self._agents.start()
+        if self._python is not None:
+            self._python.refresh()
         if self._github is not None:
             self._github.start()
         self._start_syntax()
@@ -490,6 +497,8 @@ class _Window(prism.Model):
                 vb.popup(self.np_form_popup, self._new_project.build_form),
                 vb.popup(self.np_trust_popup, self._new_project.build_trust),
                 vb.popup(self.st_popup, self._settings.build),
+                self._python and vb.popup(self.py_popup, self._python.build),
+                self._offers.build(vb),
                 vb.dock(
                     self.layout,
                     self.core.panels.dock_panels(),
@@ -510,6 +519,7 @@ class _Window(prism.Model):
                         vb.spacer(),
                         vb.widget(self.problem_count),
                         vb.widget(self.caret_place),
+                        vb.visible_if(self.py_there, lambda: vb.widget(self.py_state)),
                     )
                 ),
             )
@@ -916,6 +926,8 @@ class _Window(prism.Model):
             self._news.close()
             if self._monitor is not None:
                 self._monitor.close()
+            if self._python is not None:
+                self._python.close()
             self._new_project.stop()
             if leave:
                 self._forget_documents()
@@ -1155,6 +1167,8 @@ class _Window(prism.Model):
             self._run_command("run.again", worker=self.core.builder)
         elif label in _TEST_ITEMS:
             self._on_tests(_TEST_ITEMS[label])
+        elif label == "Python Environment\u2026":
+            self._python.show()
         elif label == "Stop":
             self._run_command("window.stop", worker=self.core.builder)
 
@@ -2153,6 +2167,22 @@ def build_window(core: Core, initial=None) -> prism.Model:
         quick_results = prism.list_field([])
         status = prism.label("")
         server = prism.label("")
+        of_there = prism.field(False)
+        of_text = prism.label("")
+        of_yes = prism.button("", primary=False)
+        of_no = prism.button("Not for this project", primary=False)
+        py_there = prism.field(False)
+        py_state = prism.button("", primary=False, tooltip="The project's Python environment: make it, or make it again")
+        py_popup = prism.popup(modal=True, width=640)
+        py_title = prism.label("", wrap=True)
+        py_version = prism.text_field("", placeholder="The one the project asks for, or a version: 3.13")
+        py_with = prism.text_field("", placeholder="Nothing more")
+        py_choices = prism.label("", wrap=True)
+        py_itself = prism.checkbox(True, "The project itself, so that your changes count at once")
+        py_commands = prism.text_area("", rows=3, max_rows=8, read_only=True, mono=True)
+        py_ready = prism.field(True)
+        py_cancel = prism.button("Cancel", primary=False)
+        py_go = prism.button("Create")
         log_table = commits
         log_rows = prism.table_field(commits)
         log_query = prism.text_field("", placeholder="Search: message, author, hash, branch")

@@ -32,6 +32,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Editing.** Files open in tabs you can move and split. Go to File (Ctrl+P), the command palette
   (Ctrl+Shift+P), syntax colouring for 280 languages (KDE's
   definitions). A Markdown page is shown beside its source as on GitHub, with its pictures and badges.
+- **Python environments.** A project without one gets an offer: Candide makes `.venv` with uv (or pip) and
+  installs what the project asks for; it shows the commands first. The status bar says which Python is used.
 - **Search.** Ctrl+Shift+F searches the project's files as you type: whole words, case, regular
   expressions, in the folders or file patterns you name. It replaces too, in one go; lines you leave
   out stay as they are. Files git ignores are skipped unless you give a path to them (`./build`).

@@ -50,7 +50,7 @@ Left:
 
 Asked by the user, 2026-12-24: Candide should see what is missing or went wrong, and offer the next step, instead of waiting to be asked.
 
-- A Python project without an environment: offer to create it (the section below).
+- A Python project without an environment: done, 2026-12-24. The line above the files (`ui/offers.py`) is there for the others.
 - A build, a test run or a program fails: "Ask an agent", with the command, its errors, the files they name and what changed since the
   last run that worked. The user reads and edits the prompt before it is sent. Already there for a failed CI run and an issue.
 - A tool is missing or not set up: say which feature needs it, and offer to install it or to run its login in a terminal. For git, `gh`
@@ -64,21 +64,15 @@ How it should behave: one line where the thing happened, not a window over the w
 for this project", "Never"); nothing is installed or sent without a click, and the exact command is shown first; nothing runs in a folder
 that is not trusted. One place for all of it: a list of checks (what is needed, how to see it, how to fix it) that plugins can add to.
 
-## Python environments, with uv
+## Python environments, what is left
 
-Asked by the user, 2026-12-24. Today Candide uses a virtual environment only if one is already in the project's folder
-(`Workspace`, by its `pyvenv.cfg`). Without one it silently runs on its own Python, so imports, tests and the debugger are wrong.
+Making one, with uv or pip, is there since 2026-12-24: offered when a project has none, and from the status bar. Left:
 
-- A Python project (`pyproject.toml`, `uv.lock`, `requirements.txt`) with no environment: offer to create it, once, without blocking.
-  With uv: `uv sync` when uv manages the project, else `uv venv` and an install of the project, editable, with its extras
-  or groups to choose from. Without uv: `python -m venv` and pip, or offer to get uv (a bundled Candide has its own).
-- The output streams in the Output panel. The language server, tests, runs, debugger and terminals then use the new environment without a restart.
-- The status bar shows the environment and its Python version; a click picks another one, or another Python version (`uv python list`).
-- A panel or menu for packages: list, outdated, add, remove (`uv add`, `uv remove`), `uv lock`, and a sign when the lock file or the
-  environment is behind `pyproject.toml`.
-- Scripts with inline dependencies (PEP 723) run through `uv run`.
-- Commands for agents, so that they use the project's environment rather than make their own.
-- Installing runs the project's build code: only in a trusted folder, and never without being asked.
+- Choosing between several environments of a project, or one elsewhere (conda, a shared one).
+- A packages panel: what is installed and what is outdated; add, remove (`uv add`, `uv remove`), "pytest is not installed" with its button.
+- "The project's dependencies changed": offer to install again after `pyproject.toml` or `uv.lock` changed.
+- Scripts that carry their own dependencies (PEP 723), run with `uv run`.
+- No uv: offer to install it.
 
 ## Facts over time
 

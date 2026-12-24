@@ -1,0 +1,101 @@
+import pathlib
+
+import pytest
+
+from candide.core import refused
+from candide.core.python_env import creation, read_project, version_of
+
+PACKAGE = """
+[project]
+name = "demo"
+[project.optional-dependencies]
+dev = []
+docs = []
+"--index-url" = []
+[dependency-groups]
+test = []
+[build-system]
+requires = []
+build-backend = "hatchling.build"
+"""
+
+
+def _project(root, text):
+    (root / "pyproject.toml").write_text(text)
+    return read_project(root)
+
+
+def test_a_project_is_one_that_says_what_it_needs(tmp_path):
+    assert read_project(tmp_path) is None
+    assert _project(tmp_path, "[tool.ruff]\nline-length = 100\n") is None  # a C++ project with a tool or two
+    assert _project(tmp_path, "[project\n") is None
+    (tmp_path / "requirements-test.txt").touch()
+    (tmp_path / "requirements.txt").touch()
+    (tmp_path / "requirements-gpu.txt").touch()
+    found = read_project(tmp_path)
+    assert found.suggested == ("requirements-test.txt", "requirements.txt") and not found.package
+
+
+def test_extras_and_groups_are_read_and_no_name_can_be_an_option(tmp_path):
+    found = _project(tmp_path, PACKAGE)
+    assert found.choices == ("dev", "docs", "test") and found.suggested == ("dev", "test")
+    assert found.package and not found.by_uv and not found.compiles
+    assert _project(tmp_path, PACKAGE.replace("hatchling.build", "mesonpy")).compiles
+
+
+def test_the_commands_for_a_package(tmp_path):
+    found = _project(tmp_path, PACKAGE)
+    assert creation(tmp_path, found, uv="uv", version="3.13", with_=("dev", "test")) == [
+        ["uv", "venv", "--python", "3.13", ".venv"],
+        ["uv", "pip", "install", "--python", ".venv", "-e", ".[dev]", "--group", "test"],
+    ]
+    assert creation(tmp_path, found, uv="uv", with_=("dev",), itself=False)[1][5:] == ["-r", "pyproject.toml", "--extra", "dev"]
+    made, installed = creation(tmp_path, found, uv=None, with_=("dev",))
+    assert made[1:] == ["-m", "venv", ".venv"]
+    assert pathlib.Path(installed[0]).parts[0] == ".venv" and installed[1:] == ["-m", "pip", "install", "-e", ".[dev]"]
+
+
+def test_uv_keeps_the_environment_of_a_project_it_locked(tmp_path):
+    (tmp_path / "uv.lock").touch()
+    found = _project(tmp_path, PACKAGE)
+    assert creation(tmp_path, found, uv="uv", with_=("docs", "test"), itself=False) == [
+        ["uv", "sync", "--extra", "docs", "--group", "test", "--no-install-project"]
+    ]
+
+
+def test_requirements_files(tmp_path):
+    (tmp_path / "requirements.txt").touch()
+    found = read_project(tmp_path)
+    assert creation(tmp_path, found, uv="uv", with_=found.suggested)[1][5:] == ["-r", "requirements.txt"]
+    assert creation(tmp_path, found, uv="uv") == [["uv", "venv", ".venv"]]
+
+
+def test_what_cannot_be_asked(tmp_path):
+    found = _project(tmp_path, PACKAGE)
+    for asked in ({"with_": ("--index-url",)}, {"with_": ("nope",)}, {"version": "--clear"}, {"version": "3.13", "uv": None}, {"itself": False, "uv": None}):
+        with pytest.raises(ValueError):
+            creation(tmp_path, found, **{"uv": "uv", **asked})
+
+
+def test_only_an_environment_is_replaced(tmp_path):
+    found = _project(tmp_path, PACKAGE)
+    folder = tmp_path / ".venv"
+    folder.mkdir()
+    (folder / "work").touch()
+    with pytest.raises(ValueError, match="no environment"):
+        creation(tmp_path, found, uv="uv")
+    (folder / "pyvenv.cfg").write_text("home = /usr/bin\nversion = 3.14.7\n")
+    assert "--clear" in creation(tmp_path, found, uv="uv")[0]
+    assert version_of(folder / "bin" / "python") == "3.14.7"
+    folder.rename(tmp_path / "shared")
+    folder.symlink_to(tmp_path / "shared")
+    with pytest.raises(ValueError):  # it may be somebody else's too
+        creation(tmp_path, found, uv="uv")
+
+
+def test_a_refused_offer_stays_refused_in_its_project(tmp_path):
+    other = tmp_path / "other"
+    refused.refuse(tmp_path, "a")
+    refused.refuse(tmp_path, "b")
+    assert refused.is_refused(tmp_path, "a") and refused.is_refused(tmp_path, "b")
+    assert not refused.is_refused(other, "a") and not refused.is_refused(tmp_path, "c")

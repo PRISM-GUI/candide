@@ -144,7 +144,7 @@ class DebugPlugin:
         return None if session is not None and session.pause() else "Nothing is debugged"
 
     def restart(self) -> str | None:
-        """Restart the debugged program: through the adapter when it can, else by stopping the
+        """Restart the debugged program. Through the adapter when it can, else by stopping the
         session and making the same start again (a target is built again). Refused while a
         build runs."""
         if self._building:

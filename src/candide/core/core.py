@@ -72,6 +72,7 @@ class Core:
         self.diagrams: "DiagramsPlugin | None" = None
         self.tests = None  # the pytest plugin, once loaded
         self.monitor = None  # what the programs use, once its plugin is loaded
+        self.python_envs = None  # the project's Python environment, the same way
         self.agents = None
         self.change_review = None  # what an agent and the user review together, in a trusted repository
         self._teardowns: list[Callable[[], None]] = []

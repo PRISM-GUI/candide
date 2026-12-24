@@ -1,0 +1,149 @@
+"""A project's Python environment: what the project says it needs, and the commands that make one.
+
+With uv when it is there (Candide's own, in a bundle), else with `python -m venv` and pip."""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import re
+import shutil
+import sys
+import tomllib
+from dataclasses import dataclass
+
+from candide.core.files import read_regular
+
+FOLDER = ".venv"
+_MOST_BYTES = 1_000_000
+_NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")  # of an extra or a group: never an option of the command
+_VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
+_FOR_WORK = ("dev", "test", "tests", "testing")
+# Building one of these compiles the project's C, C++ or Rust: not done without being asked.
+_COMPILES = ("mesonpy", "scikit_build_core", "maturin", "setuptools_rust", "sipbuild", "pybind11")
+_UV_PLACES = ("~/.local/bin", "~/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin")  # a Mac's Dock gives a short PATH
+
+
+@dataclass(frozen=True)
+class PythonProject:
+    by_uv: bool = False  # uv keeps its environment: it has a uv.lock
+    package: bool = False  # it can be installed
+    declared: bool = False  # its pyproject.toml has a [project] table
+    compiles: bool = False
+    extras: tuple[str, ...] = ()
+    groups: tuple[str, ...] = ()
+    files: tuple[str, ...] = ()  # requirements files, without a [project] table
+
+    @property
+    def choices(self) -> tuple[str, ...]:
+        """What can be installed beside the project's own dependencies."""
+        return tuple(dict.fromkeys([*self.extras, *self.groups, *self.files]))
+
+    @property
+    def suggested(self) -> tuple[str, ...]:
+        def for_work(name: str) -> bool:
+            stem = name.removesuffix(".txt").removeprefix("requirements").strip("-_.")
+            return stem.lower() in _FOR_WORK or name == "requirements.txt"
+
+        return tuple(filter(for_work, self.choices))
+
+
+def read_project(root: pathlib.Path) -> PythonProject | None:
+    """None for a folder that is not a Python project: a pyproject.toml that only configures tools makes none."""
+    said = _pyproject(root)
+    table, setup = said.get("project"), (root / "setup.py").is_file()
+    files = tuple(sorted(path.name for path in root.glob("requirements*.txt") if path.is_file() and _NAME.fullmatch(path.name)))
+    if not isinstance(table, dict) and not setup and not files:
+        return None
+    declared = isinstance(table, dict)
+    backend = said.get("build-system")
+    backend = str(backend.get("build-backend", "")) if isinstance(backend, dict) else ""
+    return PythonProject(
+        by_uv=declared and (root / "uv.lock").is_file(),
+        package=setup or bool(backend),
+        declared=declared,
+        compiles=backend.startswith(_COMPILES),
+        extras=_names(table.get("optional-dependencies")) if declared else (),
+        groups=_names(said.get("dependency-groups")),
+        files=() if declared else files,
+    )
+
+
+def _pyproject(root: pathlib.Path) -> dict:
+    try:
+        return tomllib.loads(read_regular(root / "pyproject.toml", _MOST_BYTES, allow_symlink=False).decode())
+    except (OSError, ValueError):
+        return {}
+
+
+def _names(table: object) -> tuple[str, ...]:
+    return tuple(name for name in table if _NAME.fullmatch(name)) if isinstance(table, dict) else ()
+
+
+def uv_program() -> str | None:
+    places = os.pathsep.join(os.path.expanduser(place) for place in _UV_PLACES)
+    return os.environ.get("CANDIDE_UV") or shutil.which("uv") or shutil.which("uv", path=places)
+
+
+def creation(
+    root: pathlib.Path, project: PythonProject, *, uv: str | None, version: str = "", with_: tuple[str, ...] = (), itself: bool = True
+) -> list[list[str]]:
+    """The commands that make the environment, run from the project's folder. ValueError for what cannot be asked."""
+    if unknown := [name for name in with_ if name not in project.choices]:
+        raise ValueError(f"the project has no {unknown[0]!r}: it has {', '.join(project.choices) or 'nothing to choose'}")
+    if version and not _VERSION.fullmatch(version):
+        raise ValueError(f"{version!r} is not a Python version: 3.13, say")
+    folder = root / FOLDER
+    if folder.is_symlink() or (folder.exists() and not (folder / "pyvenv.cfg").is_file()):
+        raise ValueError(f"{FOLDER} is there, and is no environment Candide can replace")
+    extras = [name for name in with_ if name in project.extras]
+    groups = [name for name in with_ if name in project.groups and name not in project.extras]
+    files = [name for name in with_ if name in project.files]
+    if uv is None:
+        return _with_pip(root, project, version, extras, groups, files, itself)
+    python = ["--python", version] if version else []
+    if project.by_uv:
+        only = [] if itself else ["--no-install-project"]
+        return [[uv, "sync", *python, *_each("--extra", extras), *_each("--group", groups), *only]]
+    made = [uv, "venv", *(["--clear"] if folder.exists() else []), *python, FOLDER]
+    if itself and project.package:
+        wanted = [*_editable(extras), *_each("--group", groups)]
+    elif project.declared:
+        wanted = ["-r", "pyproject.toml", *_each("--extra", extras), *_each("--group", groups)]
+    else:
+        wanted = _each("--group", groups)
+    wanted += _each("-r", files)
+    return [made, *([[uv, "pip", "install", "--python", FOLDER, *wanted]] if wanted else [])]
+
+
+def _with_pip(root, project, version, extras, groups, files, itself) -> list[list[str]]:
+    if version:
+        raise ValueError("another version of Python needs uv: https://docs.astral.sh/uv")
+    if project.declared and not (itself and project.package):
+        raise ValueError("installing the dependencies alone needs uv: https://docs.astral.sh/uv")
+    clear = ["--clear"] if (root / FOLDER).exists() else []
+    wanted = [*(_editable(extras) if itself and project.package else []), *_each("--group", groups), *_each("-r", files)]
+    pip = [str(_python_of(pathlib.Path(FOLDER))), "-m", "pip", "install"]
+    return [[sys.executable, "-m", "venv", *clear, FOLDER], *([[*pip, *wanted]] if wanted else [])]
+
+
+def _editable(extras: list[str]) -> list[str]:
+    return ["-e", f".[{','.join(extras)}]" if extras else "."]
+
+
+def _each(option: str, names: list[str]) -> list[str]:
+    return [part for name in names for part in (option, name)]
+
+
+def _python_of(environment: pathlib.Path) -> pathlib.Path:
+    return environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def version_of(python: pathlib.Path) -> str:
+    """What the environment's own file says ("3.14.2"); "" when it does not, or for a Python in none."""
+    try:
+        lines = (python.parent.parent / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    said = {key.strip(): value.strip() for key, _, value in (line.partition("=") for line in lines)}
+    return said.get("version_info") or said.get("version", "")

@@ -1,0 +1,117 @@
+"""The project's Python environment in the window: which one, in the status bar; the offer to make one; and
+the form that makes it, with the commands it runs. Held by the window, `w`: its py_* fields."""
+
+from __future__ import annotations
+
+import re
+import shlex
+from concurrent.futures import ThreadPoolExecutor
+
+from candide.core.python_env import uv_program
+from candide.core.trust import Trust
+from candide.ui.offers import Offer
+
+_OFFER = "python.environment"
+_CREATE = "python.create_environment"
+
+
+class PythonSide:
+    def __init__(self, window, envs):
+        self.w = window
+        self._envs = envs
+        self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-python")
+        self._unsubscribe = envs.observe(lambda: window._post(self.refresh))
+        self._project = None
+        window.py_state.observe(lambda _clicks: self.show())
+        for field in (window.py_version, window.py_with, window.py_itself):
+            field.observe(lambda _value: self._preview())
+        window.py_go.observe(lambda _clicks: self._create())
+        window.py_cancel.observe(lambda _clicks: setattr(window.py_popup, "open", False))
+
+    def close(self) -> None:
+        self._unsubscribe()
+        self._worker.shutdown(wait=False, cancel_futures=True)
+
+    @property
+    def there(self) -> bool:
+        return self._envs.current.python is not None or self._envs.project() is not None
+
+    def refresh(self) -> None:
+        now, w = self._envs.current, self.w
+        w.py_there.value = self.there
+        lacking = " (incomplete)" if self._envs.unfinished else ""
+        w.py_state.text = f"Python {now.version}{lacking}" if now.python else "No Python environment"
+        if now.python:
+            w._offers.withdraw(_OFFER)
+        elif self.there and not self._envs.making and Trust().trusts(self._envs.root):
+            text = "This Python project has no environment: Candide can make one and install what it needs."
+            w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show))
+
+    def build(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.widget(w.py_title),
+                vb.form(
+                    lambda: (
+                        vb.form_row("Python", w.py_version),
+                        vb.form_row("Install also", w.py_with),
+                        vb.form_row("", w.py_choices),
+                        vb.form_row("", w.py_itself),
+                    )
+                ),
+                vb.widget(w.py_commands),
+                vb.hstack(lambda: (vb.spacer(), vb.widget(w.py_cancel), vb.enabled_if(w.py_ready, lambda: vb.widget(w.py_go)))),
+            )
+        )
+
+    def show(self) -> None:
+        w, now = self.w, self._envs.current
+        self._project = project = self._envs.project()
+        if project is None:
+            w.status.value = "Not a Python project: no [project] in pyproject.toml, no setup.py, no requirements.txt"
+            return
+        if self._envs.making:
+            w.status.value = "The environment is being made: see its output"
+            return
+        w.py_title.value = (
+            f"Python {now.version} in {now.folder}. Making it again removes what was installed in .venv." if now.python
+            else "Makes .venv in the project's folder. Tests, runs, terminals and the language server use it at once."
+        )
+        w.py_version.value = ""
+        w.py_with.value = ", ".join(project.suggested)
+        w.py_choices.value = f"The project has: {', '.join(project.choices)}" if project.choices else "The project has no extras"
+        w.py_itself.value = project.package and (uv_program() is None or not project.compiles)
+        trusted = Trust().trusts(self._envs.root)
+        w.py_go.text = ("Make it again" if now.python else "Create") if trusted else "Trust this folder and create"
+        self._preview()
+        w.py_popup.open = True
+
+    def _asked(self) -> dict:
+        w = self.w
+        return {
+            "include": [name for name in re.split(r"[,\s]+", w.py_with.value) if name],
+            "version": w.py_version.value.strip(),
+            "install_project": bool(w.py_itself.value),
+        }
+
+    def _preview(self) -> None:
+        """The very commands that will run, or why there are none."""
+        if self._project is None:
+            return
+        asked = self._asked()
+        try:
+            commands = self._envs.commands(asked["include"], asked["version"], asked["install_project"])
+        except ValueError as error:
+            self.w.py_commands.value, self.w.py_ready.value = str(error), False
+        else:
+            self.w.py_commands.value, self.w.py_ready.value = "\n".join(map(shlex.join, commands)), True
+
+    def _create(self) -> None:
+        self.w.py_popup.open = False
+        self.w._offers.withdraw(_OFFER)
+        if not Trust().trusts(self._envs.root):
+            Trust().trust(self._envs.root)
+        self.w._reveal_panel("build")
+        future = self.w._run_command(_CREATE, worker=self._worker, **self._asked())
+        future.add_done_callback(lambda _future: self.w._post(self.refresh))

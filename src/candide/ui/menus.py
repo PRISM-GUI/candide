@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "pull" (a pull request or the user's changes under review), "diff" (either) or
+A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "pull" (a pull request or the user's changes under review), "diff" (either) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -76,6 +76,8 @@ RUN_MENU = (
     Item("Run All Tests", "tests.run", "Ctrl+T", needs="tests"),
     Item("Run Failed Tests", "tests.run_failed", "Ctrl+Alt+F10", needs="tests"),
     Item("Run Test at Cursor", "window.run_test_at_cursor", "Ctrl+Alt+T", needs="tests"),
+    SEPARATOR,
+    Item("Python Environment\u2026", "window.python_environment", needs="python"),
     SEPARATOR,
     Item("Stop", "window.stop", "Ctrl+F2"),
 )
@@ -163,11 +165,14 @@ def items() -> list[Item]:
 _SAID_AS = {"test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target"}
 
 
+_NOT_IN_MENUS = {"python.create_environment": "Making the Python environment"}
+
+
 def said(name: str) -> str:
     """The command `name` in the user's words: its menu item, or the name itself."""
     # The ids are Meson's, whatever builds the project: the users' key files name them.
     menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(("meson.", "cmake.")) else "", name.replace("cmake.", "meson."))
-    return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id == menu_id), name)
+    return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id == menu_id), _NOT_IN_MENUS.get(name, name))
 
 
 def default_keys() -> dict[str, str]:
