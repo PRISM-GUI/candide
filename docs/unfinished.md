@@ -131,8 +131,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Text: pictures show their alt text; `<details>` is always open.
 - Menu keys (Alt and a letter) are ASCII letters only: the keyboard's own character is not known to PRISM.
 - Tables fed by Python: the first key typed in the filter box reads every cell (about half a second for 100,000 rows of 5 columns).
-- Node boards: no height inside a scroll area; Escape during a wire drag loses a wire picked up; two port types with one
-  name crash; the port under the pointer ignores which card is in front; every publish lays the whole board out again.
+- Node boards: no height inside a scroll area; every publish lays the whole board out again.
 - Plots: one hot pixel spoils a spectrogram's colours; a grid zoomed far out reads every cell.
 - An explicit `vb.gap()` turns the theme's spacing off for its whole stack.
 - File watcher: a folder moved onto an empty watched one is missed; it wakes 20 times a second when idle.
