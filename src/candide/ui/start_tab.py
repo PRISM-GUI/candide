@@ -1,4 +1,4 @@
-"""The Start tab: what to do first in the project, with its keys, and the files opened last."""
+"""The Start tab: what the project has, what to do first in it, with the keys, and the files opened last."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import prism
 
 from candide.ui import panel_icons
 from candide.ui.file_icons import icon_for
-from candide.ui.meson_panel import Rows
+from candide.ui.project_summary import ProjectSummary
 from candide.ui.quick_open import displayable
 
 _MOST_FILES = 10
@@ -50,15 +50,24 @@ class StartTab:
             "window.settings": lambda: window._menu_chosen("Settings\u2026"),
             "window.set_up": lambda: window._setup.show(),
         }
-        for tree, source in ((window.start_do, window.start_do_rows), (window.start_files, window.start_files_rows)):
-            tree.observe_selection(lambda rows, tree=tree, source=source: self._chosen(tree, source, rows))
+        self.project = ProjectSummary(window, self._changed)
+        self._opened: set[int] = set()
+        window.start_tree.observe_selection(self._chosen)
         self.set_keys(keys)
+        self.project.refresh()
 
-    def _chosen(self, tree, source: Rows, rows: list[int]) -> None:
+    def _chosen(self, nodes: list[int]) -> None:
         """One click is enough; the row does not stay selected, to be clicked again."""
-        if rows:
-            tree.selected = None
-            source.activate(rows[0])
+        if nodes:
+            self.w.start_tree.selected = None
+            self.w.start_rows.activate(nodes[0])
+
+    def _changed(self) -> None:
+        """A section opens the first time it shows, and stays as the user leaves it."""
+        self.w.start_tree.refresh()
+        new = set(self.w.start_rows.shown()) - self._opened
+        self._opened |= new
+        self.w.start_tree.expand_all(sorted(new))
 
     def set_keys(self, keys: Mapping[str, str]) -> None:
         panels = {name for name, _title, _build in self.w.core.panels.entries()}
@@ -66,7 +75,7 @@ class StartTab:
         self.w.start_do_rows.show_noted(
             [(do.text, prism.shortcut_text(keys.get(do.action, "")), do.icon) for do in there], [self._acts[do.action] for do in there]
         )
-        self.w.start_do.refresh()
+        self._changed()
 
     def show_files(self, paths: list[str]) -> None:
         def row(path: str) -> tuple[str, str, str]:
@@ -75,19 +84,7 @@ class StartTab:
 
         paths = paths[:_MOST_FILES]
         self.w.start_files_rows.show_noted([row(path) for path in paths], [lambda path=path: self.w._open(path) for path in paths])
-        self.w.start_files.refresh()
-        self.w.start_has_files.value = bool(paths)
+        self._changed()
 
     def build(self, vb) -> None:
-        vb.vstack(
-            lambda: (
-                vb.widget(self.w.start_title),
-                vb.tree(self.w.start_do, detail=False),
-                vb.visible_if(
-                    self.w.start_has_files,
-                    lambda: vb.vstack(
-                        lambda: (vb.widget(self.w.start_files_title), vb.tree(self.w.start_files, detail=False))
-                    ),
-                ),
-            )
-        )
+        vb.vstack(lambda: (vb.widget(self.w.start_title), vb.tree(self.w.start_tree, detail=False)))

@@ -16,6 +16,10 @@ _OFFER = "python.environment"
 _CREATE = "python.create_environment"
 
 
+def _lacking(environment) -> str:
+    return " (incomplete)" if environment.incomplete else ""
+
+
 class PythonSide:
     def __init__(self, window, envs):
         self.w = window
@@ -37,12 +41,17 @@ class PythonSide:
     def there(self) -> bool:
         return self._envs.current.python is not None or self._envs.project() is not None
 
+    @property
+    def summary(self) -> str:
+        now = self._envs.current
+        return f"{now.version} in {now.folder}{_lacking(now)}" if now.python else "no environment: make one"
+
     def refresh(self) -> None:
         now, w = self._envs.current, self.w
         w.py_there.value = self.there
-        lacking = " (incomplete)" if now.incomplete else ""
-        state = f"Python {now.version}{lacking}" if now.python else "No Python environment"
+        state = f"Python {now.version}{_lacking(now)}" if now.python else "No Python environment"
         w.py_state.text = "Stop installing" if self._envs.making else state
+        w._start.project.refresh()
         if now.python:
             w._offers.withdraw(_OFFER)
         elif self.there and not self._envs.making and Trust().trusts(self._envs.root):

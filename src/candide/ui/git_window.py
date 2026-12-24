@@ -201,8 +201,8 @@ class GitSide:
             self.refresh()
         elif self.repository:
             self._rows = [Row(_OFF, None)]
-            self.w.git_rows_source.show([Row(_OFF, None)], [self._ask])
-            self._ask()
+            self.w.git_rows_source.show([Row(_OFF, None)], [self.ask_trust])
+            self.ask_trust()
 
     def build_trust(self, vb) -> None:
         w = self.w
@@ -239,7 +239,7 @@ class GitSide:
             )
         )
 
-    def _ask(self) -> None:
+    def ask_trust(self) -> None:
         self.w.trust_popup.open = True
 
     def _trusted(self) -> None:
@@ -251,6 +251,7 @@ class GitSide:
             return
         if not self.w.reopen():
             self.start()
+            self.w._start.project.refresh()
             self.w.offer_reopen()
 
     def stop(self) -> None:

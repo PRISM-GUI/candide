@@ -153,3 +153,58 @@ def folder_summary(model: BuildModel | None) -> str:
         if files:
             parts.append(f"{kind}: " + ", ".join(pathlib.PurePath(path).name for path in files))
     return "  ·  ".join(parts)
+
+
+class Sections:
+    """A PRISM TreeSource of titled `Rows`; one without rows does not show."""
+
+    def __init__(self, *sections: tuple[str, Rows]) -> None:
+        self._sections = sections  # a section's node is its index, whatever shows
+
+    def _at(self, node: int) -> tuple[Rows, int]:
+        row, section = divmod(node - len(self._sections), len(self._sections))
+        return self._sections[section][1], row
+
+    def _is_section(self, node: int) -> bool:
+        return node < len(self._sections)
+
+    def shown(self) -> list[int]:
+        return [index for index, (_title, rows) in enumerate(self._sections) if rows.root_count()]
+
+    def root_count(self) -> int:
+        return len(self.shown())
+
+    def root_at(self, index: int) -> int:
+        return self.shown()[index]
+
+    def child_count(self, node: int) -> int:
+        return self._sections[node][1].root_count() if self._is_section(node) else 0
+
+    def child_at(self, node: int, index: int) -> int:
+        return len(self._sections) * (index + 1) + node
+
+    def has_children(self, node: int) -> bool:
+        return self._is_section(node)
+
+    def label(self, node: int) -> str:
+        if self._is_section(node):
+            return self._sections[node][0]
+        rows, row = self._at(node)
+        return rows.label(row)
+
+    def note(self, node: int) -> str:
+        if self._is_section(node):
+            return ""
+        rows, row = self._at(node)
+        return rows.note(row)
+
+    def icon(self, node: int) -> str:
+        if self._is_section(node):
+            return ""
+        rows, row = self._at(node)
+        return rows.icon(row)
+
+    def activate(self, node: int) -> None:
+        if not self._is_section(node):
+            rows, row = self._at(node)
+            rows.activate(row)

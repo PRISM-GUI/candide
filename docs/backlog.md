@@ -58,7 +58,8 @@ Asked by the user, 2026-12-24: Candide should see what is missing or went wrong,
   the same list in the start window, before a project is open; plugins that add their own checks; an agent's command to read it.
 - The messages elsewhere that say "not installed" (the Git and GitHub panels) could open it.
 - A first start: a few steps, each to be skipped (theme, keys of which editor, agents, a folder to open).
-- A project just opened: what Candide recognised (Meson, CMake, Python, tests, GitHub) and what is left to do, a build folder say.
+- A project just opened: "This project" on the Start tab, done 2026-12-24 (`ui/project_summary.py`): build system, Python, tests, GitHub,
+  what is not installed, and what is left to do.
 
 How it should behave: one line where the thing happened, not a window over the work; never twice for the same thing once refused ("Not
 for this project", "Never"); nothing is installed or sent without a click, and the exact command is shown first; nothing runs in a folder

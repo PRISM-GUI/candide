@@ -35,6 +35,7 @@ class SetupSide:
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-setup")
         self._closed = False
         self._shown: list[setup.Check] = []
+        self.needed: list[setup.Check] = []  # by the project, and missing
         window.su_rows.observe_selected(self._chosen)
         window.su_again.observe(lambda _clicks: self.look())
         window.su_close.observe(lambda _clicks: setattr(window.su_popup, "open", False))
@@ -91,7 +92,8 @@ class SetupSide:
         self.w.su_note.value = f"{len(missing)} missing" if missing else "Everything is there"
         self._shown = checks
         self.w.su_rows.replace_all([row(check) for check in checks])
-        needed = [check for check in missing if check.needed]
+        self.needed = needed = [check for check in missing if check.needed]
+        self.w._start.project.refresh()
         if needed:
             self.w._offers.make(Offer(_OFFER, offer_text(needed), "Set up\u2026", self.show))
         else:

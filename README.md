@@ -32,6 +32,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Editing.** Files open in tabs you can move and split. Go to File (Ctrl+P), the command palette
   (Ctrl+Shift+P), syntax colouring for 280 languages (KDE's
   definitions), code folding (the triangles beside the lines; Ctrl+- and Ctrl+=). Drop files on the window to open them, or a picture to show it to the agent. A Markdown page is shown beside its source as on GitHub, with its pictures and badges.
+- **A project just opened?** The Start tab says what Candide found (build system, Python, tests, GitHub) and what is left
+  to do, a build folder say; a click does it.
 - **Something failed?** The panel that shows a failed build, test run or program has "Ask an agent…": you read and
   change what it is told, then a new agent takes it, or the conversation already open.
 - **Missing a tool?** Candide says what a project needs and is not installed. "Set Up Tools…" lists everything in use and

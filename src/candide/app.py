@@ -77,7 +77,7 @@ from candide.plugins.diagrams import diagram_key
 from candide.plugins import coverage_model
 from candide.plugins.pytest_tests import has_tests
 from candide.ui.menu_bar import MenuBar
-from candide.ui.meson_panel import Items, OptionsTable, Rows
+from candide.ui.meson_panel import Items, OptionsTable, Rows, Sections
 from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_export import ExportMenu
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
@@ -407,7 +407,7 @@ class _Window(prism.Model):
         self._unsubscribers.append(core.observe_status(self._server_status))
         self._unsubscribers.append(core.output.observe(self._consoles.output_arrived, past=self._consoles.show_past))
         self._unsubscribers.append(
-            core.workspace.observe_build(lambda _folder: self._meson.refresh())
+            core.workspace.observe_build(lambda _folder: self._build_folder_changed())
         )
         self.wraps_rows.observe_activate(self.wraps_rows_source.activate)
         self._meson.refresh()
@@ -431,6 +431,7 @@ class _Window(prism.Model):
         self.editor_menu.on_choice(self._editor_menu_choice)
         self.problems_menu.on_choice(self._problems_menu_choice)
         self._refresh_status()
+        self._start = StartTab(self, self._keys)
         self._git.start()
         self._agents.start()
         if self._python is not None:
@@ -451,7 +452,6 @@ class _Window(prism.Model):
             [fact for fact in core.facts.all("diagnostic") if names_a_project_file(fact.location.path)]
         )
         self._show_problems()
-        self._start = StartTab(self, self._keys)
         self._show_recent()
         self._reopen_saved_files()
         if initial is not None:
@@ -1136,6 +1136,10 @@ class _Window(prism.Model):
         if path in self._rendered:
             self._rendered[path].set_text(self._documents[path].text, markdown=True)
             self._page_pictures.show(path, self._rendered[path])
+
+    def _build_folder_changed(self) -> None:
+        self._meson.refresh()
+        self._start.project.refresh()
 
     def _build_chosen(self, label: str) -> None:
         if label in _BUILD_COMMANDS:
@@ -1912,6 +1916,7 @@ class _Window(prism.Model):
         self.tree_source.set_files(self.core.workspace.files())
         self.files.refresh()
         self._menu_bar.files_changed()
+        self._start.project.refresh()
         self._git.refresh()
 
     def _facts_changed(self, path: str) -> None:
@@ -2095,12 +2100,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         open_files = prism.list_field([])
         current_file = prism.field("")
         start_title = prism.label(core.workspace.root.name, heading=True)
-        start_do_rows = Rows()
-        start_do = prism.tree_field(start_do_rows)
-        start_has_files = prism.field(False)
-        start_files_title = prism.label("Recent files", heading=True)
-        start_files_rows = Rows()
-        start_files = prism.tree_field(start_files_rows)
+        start_project_rows, start_do_rows, start_files_rows = Rows(), Rows(), Rows()
+        start_rows = Sections(("This project", start_project_rows), ("Start here", start_do_rows), ("Recent files", start_files_rows))
+        start_tree = prism.tree_field(start_rows)
         np_list_popup = prism.popup(modal=True, width=520)
         np_list_title = prism.label("New Project", heading=True)
         np_list = prism.list_field([])
