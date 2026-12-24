@@ -143,7 +143,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   further in, has nothing to fold. The "…" of a closed line is not read by a screen reader.
 - What changed since a command last worked is known only for the runs of this window: closed and opened again, Candide has forgotten them.
   A failed test asked about from its row does not say it.
-- `.editorconfig`: `unset` and number ranges (`{1..9}`) are not known; it is read when a file is opened, not when it changes.
 - Zoom: only an SDL window has it, not a framebuffer target (`FrameOptions::ui_scale`, fixed at the start); never seen on a Mac or with WebGPU.
   A text that wraps gives way in its own row only, not through a column inside a row.
 - Menu keys (Alt and a letter) are ASCII letters only: the keyboard's own character is not known to PRISM.

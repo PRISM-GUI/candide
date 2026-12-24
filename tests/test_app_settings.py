@@ -345,3 +345,15 @@ def test_brackets_close_as_they_are_typed_unless_the_settings_say_no(tmp_path):
             app.wait_until(lambda: document.text == "f([)\n", 5)
     finally:
         window.close()
+
+
+def test_an_editorconfig_that_changes_is_read_again(make, tmp_path):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window.open_file("a.py")
+        app.wait_until(lambda: window.current_path == "a.py", 5)
+        assert window._indents["a.py"].width == 4
+        (tmp_path / ".editorconfig").write_text("[*]\nindent_size = 2\n")
+        app.wait_until(lambda: window._indents["a.py"].width == 2, 10)
+        (tmp_path / ".editorconfig").unlink()
+        app.wait_until(lambda: window._indents["a.py"].width == 4, 10)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import pathlib
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from candide.core.edits import indentation_found
@@ -16,6 +17,8 @@ _MOST_NAMES = 200  # that a pattern's {a,b} may stand for
 _WITH_TABS = ("Makefile", "makefile", "GNUmakefile", "*.mk", "*.go", "go.mod", ".gitmodules")
 _WIDTHS = range(1, 17)
 _BRACES = re.compile(r"\{([^{}]*)\}")
+_NUMBERS = re.compile(r"([+-]?\d{1,9})\.\.([+-]?\d{1,9})")
+_UNSET = "unset"  # as if no file had said anything
 
 
 @dataclass(frozen=True)
@@ -57,11 +60,11 @@ def editorconfig(root: pathlib.Path, path: str) -> dict[str, str]:
         said = {**here, **said}
         if is_top:
             break
-    return said
+    return {key: value for key, value in said.items() if value != _UNSET}
 
 
 def _parsed(text: str) -> tuple[bool, list[tuple[str, dict[str, str]]]]:
-    """Whether it says `root = true`, and its sections in order. simplify: `unset` is not known."""
+    """Whether it says `root = true`, and its sections in order."""
     top: dict[str, str] = {}
     sections: list[tuple[str, dict[str, str]]] = []
     for line in map(str.strip, text.splitlines()):
@@ -93,17 +96,25 @@ def _same(pattern: list[str], path: list[str]) -> bool:
 
 
 def _expanded(pattern: str) -> list[str]:
-    """`*.{js,py}` -> `*.js`, `*.py`. A pattern too long, or that stands for too many names, stands for none."""
+    """`*.{js,py}` -> `*.js`, `*.py`; `v{1..3}` -> `v1`, `v2`, `v3`. A pattern too long, or that stands for too many names, stands for none."""
     if len(pattern) > _LONGEST_PATTERN:
         return []
     names = [pattern]
     while any(_BRACES.search(name) for name in names):
-        found = [(name, _BRACES.search(name)) for name in names]
-        if sum(braces[1].count(",") + 1 if braces else 1 for _name, braces in found) > _MOST_NAMES:
+        found = [(name, braces, _choices(braces[1]) if braces else [""]) for name in names for braces in [_BRACES.search(name)]]
+        if sum(len(choices) for _name, _braces, choices in found) > _MOST_NAMES:
             return []
         names = [
-            name[: braces.start()] + choice + name[braces.end() :] if braces else name
-            for name, braces in found
-            for choice in (braces[1].split(",") if braces else [""])
+            f"{name[: braces.start()]}{choice}{name[braces.end() :]}" if braces else name
+            for name, braces, choices in found
+            for choice in choices
         ]
     return names
+
+
+def _choices(inside: str) -> Sequence[object]:
+    """What stands between two braces: names, or the numbers from one to another."""
+    if numbers := _NUMBERS.fullmatch(inside):
+        first, last = sorted(map(int, numbers.groups()))
+        return range(first, last + 1)
+    return inside.split(",")

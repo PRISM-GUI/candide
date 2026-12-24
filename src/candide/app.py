@@ -1279,6 +1279,10 @@ class _Window(prism.Model):
         self._documents[path].set_close_pairs(self.core.settings.current.close_pairs)
         self._set_indent(path)
 
+    def _set_typing_everywhere(self) -> None:
+        for path in self._indents.keys() & self._documents.keys():
+            self._set_typing(path)
+
     def _set_indent(self, path: str) -> None:
         document = self._documents[path]
         indent = indent_of(self.core.workspace.root, path, document.text, self.core.settings.current.tab_size)
@@ -1993,8 +1997,7 @@ class _Window(prism.Model):
 
     def _apply_settings(self, settings) -> None:
         apply_look(settings)
-        for path in self._indents.keys() & self._documents.keys():
-            self._set_typing(path)
+        self._set_typing_everywhere()
         keys, _problems = keys_of(settings)
         if keys != self._keys:
             self._keys = keys
@@ -2015,6 +2018,8 @@ class _Window(prism.Model):
             self._reload(path, text)
             if self.core.documents.get(path) is not None:
                 self.core.documents.change(path, text)
+        if any(pathlib.PurePosixPath(path).name == ".editorconfig" for path in paths):
+            self._set_typing_everywhere()
 
     def _apply_workspace_change(self) -> None:
         self.tree_source.set_files(self.core.workspace.files(), self.core.workspace.folders())
