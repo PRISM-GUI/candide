@@ -16,8 +16,8 @@ from candide.plugins.git import _NO_PROGRAMS, Git
 CHURN, NOTES = "git.churn", "git.notes"  # the sources of these facts
 WORDS = ("TODO", "FIXME", "HACK")
 _SECONDS = 120.0
-# simplify: the newest commits of the last year only: LLVM's 5,000 take about ten seconds. Read on from the
-# last commit read, and add up, for more.
+# simplify: at most so many of the last year's commits, the newest, so that a huge repository answers too. Read
+# on from the last commit read, and add up, for more.
 _MOST_COMMITS = 5000
 _LOG = (
     "log", "-z", "--no-merges", "--no-show-signature", "--since=1 year ago", f"-n{_MOST_COMMITS}", "--numstat", "-M",

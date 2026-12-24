@@ -25,6 +25,7 @@ from candide.core.symbol_graph import (
     definition_at,
 )
 from candide.plugins.code_tools import CodeTools
+from candide.plugins.function_sizes import FunctionSizes
 from candide.plugins.git import Git, inside_repository
 from candide.core.trust import Trust
 
@@ -185,12 +186,16 @@ class SymbolGraphPlugin:
         line = lines[at.range.start.line] if at.range.start.line < len(lines) else ""
         return re.match(r"\w*", line[at.range.start.character :]).group() or at.path
 
-    def _repository(self) -> Git:
+    def repository(self) -> Git | None:
         """Git is only on in a trusted folder; trusting it after start-up counts from then on."""
         self._git = self._git or open_git(self._root)
-        if self._git is None:
-            raise Unavailable("no git repository")
         return self._git
+
+    def _repository(self) -> Git:
+        git = self.repository()
+        if git is None:
+            raise Unavailable("no git repository")
+        return git
 
     def _changed(self, git: Git, ref: str, limit: int, left) -> Changes:
         hunks = [h for h in git.changed_ranges(ref) if self._provider(h.path) is not None]
@@ -367,4 +372,5 @@ def activate(core: Core):
     plugin = SymbolGraphPlugin(core, open_git(core.workspace.root))
     core.symbol_graph = plugin
     CodeTools(core, plugin)
+    core.add_teardown(FunctionSizes(core, plugin, plugin.repository).stop)
     return plugin.stop

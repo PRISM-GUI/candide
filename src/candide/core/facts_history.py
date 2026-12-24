@@ -61,4 +61,10 @@ SCHEMA = (
     select path, commits * problems as score, commits, problems, coalesce(notes, 0) as notes, authors
     from file_churn join problems using (path) left join noted using (path) order by score desc, path
     """,
+    """
+    create or replace view function_sizes as
+    select path, start_line + 1 as line, message as name, cast(value as integer) as lines,
+           json_extract_string(data, '$.container') as container
+    from facts where kind = 'function' order by lines desc, path, line
+    """,
 )

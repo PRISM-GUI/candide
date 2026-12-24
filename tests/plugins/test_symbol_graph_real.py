@@ -127,3 +127,17 @@ def test_the_code_tools_answer_with_no_file_open(project):
     said = core.commands.run("code.rename", path="a.py", line=12, symbol="helper", new_name="help_me")
     assert said.startswith("Renamed 4 places in ")
     assert (root / "b.py").read_text() == "from a import help_me\n\nhelp_me()\n"
+
+
+@needs_basedpyright
+@needs_clangd
+@pytest.mark.timeout(120)
+def test_the_length_of_the_functions_of_both_languages(project):
+    core, root = project
+    (root / "a.py").write_text(PY)
+    (root / "b.cpp").write_text("struct S {\n  int two() {\n    return 2; }\n};\nint five() {\n\n\n  return 5;\n}\n")
+    said = core.commands.run("facts.longest_functions")
+    assert said["files_left"] == 0
+    lengths = {each["name"]: (each["path"], each["line"], each["lines"]) for each in said["functions"]}
+    assert lengths["run"] == ("a.py", 2, 3) and lengths["helper"] == ("a.py", 12, 2)
+    assert lengths["five"] == ("b.cpp", 5, 5) and lengths["two"] == ("b.cpp", 2, 2)

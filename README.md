@@ -273,6 +273,9 @@ clean-up pays most. "TODO, FIXME and HACK notes" lists the notes, a double-click
 counts them. Folders of somebody else's code (`subprojects`, `third_party`, `vendor`, `node_modules`…) and files
 git ignores are left out. Agents have the same as `facts.hot_spots` and `facts.notes`.
 
+"Longest functions" asks the language servers for the length of every function, the largest files first, and shows what it has
+meanwhile. A file is read again only once it changed. For agents: `facts.longest_functions`.
+
 Your own charts go in `charts.toml`, next to `settings.toml`:
 
 ```toml
@@ -284,7 +287,7 @@ sql = "select path, max(seconds) as seconds from compile_times group by path ord
 ```
 
 The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, `compile_times` and
-`diagnostic_history`, `file_churn`, `hot_spots` and `notes` are easier views on them. From the Python console or an agent:
+`diagnostic_history`, `file_churn`, `hot_spots`, `notes` and `function_sizes` are easier views on them. From the Python console or an agent:
 `run("trends.plot", sql="...")`.
 
 ## New Project

@@ -32,7 +32,7 @@ per file, tests that got slower or fail now and then.
 
 More facts, each one only a producer and a chart:
 - Git churn and authors per line range (per file, and the hot spots, are done since 2026-12-25).
-- Size per function or symbol (from a map file, or the language server's symbols).
+- Size of a function in the binary (from a map file); its length in lines, from the language server, is done since 2026-12-25.
 
 More plots:
 - Flame graphs and timelines: profiles (perf, py-spy, PRISM's own `prism-trace` dumps) and ninja's

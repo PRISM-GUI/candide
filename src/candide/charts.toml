@@ -232,3 +232,13 @@ select taken, commit_id as commit, sum(value) as notes,
 from fact_history join runs using (run) where kind = 'note_count'
 group by run, taken, commit_id order by run
 """
+
+[[chart]]
+name = "Longest functions"
+kind = "bars"
+y = ["lines"]
+open = "path"
+line = "line"
+reads = "sizes"
+empty = "No function known: this needs a language server (File > Set Up Tools)."
+sql = "select name, lines, path, line, container from function_sizes limit 1000"
