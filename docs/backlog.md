@@ -56,7 +56,7 @@ Asked by the user, 2026-12-24: Candide should see what is missing or went wrong,
 - Missing tools: "Set Up Tools…" (File menu, Start tab) lists what the project and Candide use, with one click for each; what a project
   needs is offered above the files. Done 2026-12-24. Left: Herdr, a debugger for Python, whether each agent is logged in, a model chosen;
   the same list in the start window, before a project is open; plugins that add their own checks; an agent's command to read it.
-- The messages elsewhere that say "not installed" (the Git and GitHub panels, pytest, coverage) could open it.
+- The messages elsewhere that say "not installed" (the Git and GitHub panels) could open it.
 - A first start: a few steps, each to be skipped (theme, keys of which editor, agents, a folder to open).
 - A project just opened: what Candide recognised (Meson, CMake, Python, tests, GitHub) and what is left to do, a build folder say.
 
@@ -69,7 +69,7 @@ that is not trusted. One place for all of it: a list of checks (what is needed, 
 Making one, with uv or pip, is there since 2026-12-24: offered when a project has none, and from the status bar. Left:
 
 - Choosing between several environments of a project, or one elsewhere (conda, a shared one).
-- A packages panel: what is installed and what is outdated; add, remove (`uv add`, `uv remove`), "pytest is not installed" with its button.
+- A packages panel: what is installed and what is outdated; add, remove (`uv add`, `uv remove`).
 - "The project's dependencies changed": offer to install again after `pyproject.toml` or `uv.lock` changed.
 - Scripts that carry their own dependencies (PEP 723), run with `uv run`.
 - No uv: offer to install it.

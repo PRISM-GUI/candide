@@ -194,7 +194,8 @@ def test_without_pytest_the_answer_says_so(make, monkeypatch, tmp_path):
 
     python = write_program(tmp_path, "python-without", "print('/x/python: No module named pytest')\nraise SystemExit(1)\n")
     monkeypatch.setattr(pytest_tests, "project_python", lambda _root: python)
-    assert str(core.commands.run("tests.run")).startswith("pytest is not installed for ")
+    answer = core.commands.run("tests.run")
+    assert str(answer).startswith("pytest is not installed for ") and answer.missing == "pytest"
 
 
 def test_options_pytest_refuses_are_said(make):

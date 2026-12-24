@@ -43,7 +43,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   out stay as they are. Files git ignores are skipped unless you give a path to them (`./build`).
 - **Languages.** Python through basedpyright (or ty, pyright, pylsp: "Choose Language Server…"),
   C and C++ through clangd with the active build folder's `compile_commands.json`. Hover, go to
-  definition and declaration, references, symbols, rename, problems as you type.
+  definition and declaration, references, symbols, rename, problems as you type, and the quick fixes and refactorings each server knows (Ctrl+.).
 - **Exploring code.** The symbol graph shows who calls what, around the symbol under the caret.
   The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
   close a circle, faint ones repeat what others say, and a click on a box shows its own links;

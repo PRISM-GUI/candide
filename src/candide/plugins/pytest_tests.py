@@ -34,6 +34,10 @@ _POLL_SECONDS = 0.25
 _SETTLE_SECONDS = 1.0  # a save, or an agent's edits, before the changed files are looked at
 _MAX_IDS_CHARS = 20_000  # Windows refuses a command line over 32 767 characters
 _TOLD = 20  # failures described in a command's answer
+_NEEDS = {
+    "pytest": "pytest is not installed for {}",
+    "pytest-cov": "Coverage needs pytest-cov, which is not installed for {}",
+}
 _FAILED_START = (3, 4)  # pytest's internal error, and options it refuses
 
 
@@ -48,6 +52,7 @@ class TestRun:
     failures: tuple[str, ...] = ()  # "id: message (file:line)", the first ones
     coverage: float | None = None  # percentage of the lines run, when asked for
     problem: str = ""  # why pytest could not run
+    missing: str = ""  # the package it needs, when that is why
 
     def __str__(self) -> str:
         """One line for the status bar."""
@@ -203,9 +208,10 @@ class PytestPlugin:
     def _ended(
         self, finished: Finished, told: list[dict], chosen: tuple[str, ...], python: str, lines: list[Fact], ran: bool
     ) -> TestRun:
-        problem = _problem(finished, told, python)
+        missing = _missing(finished, told)
+        problem = _NEEDS[missing].format(python) if missing else _problem(finished, told)
         if problem:
-            return TestRun(finished.exit_code, finished.cancelled, finished.seconds, "", problem=problem)
+            return TestRun(finished.exit_code, finished.cancelled, finished.seconds, "", problem=problem, missing=missing)
         seen = {id for record in told for id in _ids(record)}
         whole = not finished.cancelled and any(r["kind"] == "end" and not r["stopped"] for r in told)
         before = self.known()
@@ -314,13 +320,17 @@ def _ids(record: dict) -> list[str]:
     return [record["id"]] if "id" in record else []
 
 
-def _problem(finished: Finished, told: list[dict], python: str) -> str:
+def _missing(finished: Finished, told: list[dict]) -> str:
     if any("No module named pytest" in line for line in finished.lines) and not told:
-        return f"pytest is not installed for {python}"
+        return "pytest"
+    if any("unrecognized arguments:" in line and "--cov" in line for line in finished.lines):
+        return "pytest-cov"
+    return ""
+
+
+def _problem(finished: Finished, told: list[dict]) -> str:
     if finished.cancelled:
         return ""
-    if any("unrecognized arguments:" in line and "--cov" in line for line in finished.lines):
-        return f"Coverage needs pytest-cov, which is not installed for {python}"
     if finished.exit_code in _FAILED_START or not told:
         said = [line for line in finished.lines if line.strip()]
         errors = [line for line in said if "error:" in line.lower()]

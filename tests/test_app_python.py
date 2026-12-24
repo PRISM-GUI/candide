@@ -1,5 +1,7 @@
 """Making a project's Python environment from the window. The real `python -m venv` or uv makes it; nothing is downloaded."""
 
+import sys
+
 import prism
 import pytest
 
@@ -90,3 +92,60 @@ def test_nothing_is_offered_nor_made_in_a_folder_not_trusted(tmp_path):
     finally:
         window.close()
     assert not (tmp_path / ".venv").exists()
+
+
+def _fake_environment(root, says: str):
+    """A Python without pytest until something is installed in it."""
+    folder = root / ".venv" / "bin"
+    folder.mkdir(parents=True)
+    (folder.parent / "pyvenv.cfg").write_text("version = 3.14.0\n")
+    python = folder / "python"
+    python.write_text(says)
+    python.chmod(0o755)
+
+
+_NO_PYTEST = """#!/bin/sh
+here=$(dirname "$0")
+echo "$@" >> "$here/asked"
+case "$*" in *"pip install"*) [ -e "$here/offline" ] && echo "ERROR: no network" && exit 1; touch "$here/there"; exit 0;; esac
+[ -e "$here/there" ] || { echo "$0: No module named pytest"; exit 1; }
+echo ran >> "$here/ran"
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
+def test_tests_without_pytest_offer_to_install_it_then_run(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.plugins.python_envs.uv_program", lambda: None)
+    (tmp_path / "test_a.py").write_text("def test_x(): pass\n")
+    _fake_environment(tmp_path, _NO_PYTEST)
+    (tmp_path / ".venv" / "bin" / "offline").touch()
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window.tests_run.value += 1
+            app.wait_until(lambda: window.of_there.value, 10)
+            assert "needs pytest" in window.of_text.value and window.of_yes.text == "Install it"
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.status.value == "pytest is not installed: ERROR: no network", 10)
+            (tmp_path / ".venv" / "bin" / "offline").unlink()
+            window.tests_run.value += 1
+            app.wait_until(lambda: window.of_there.value, 10)
+            window.of_yes.value += 1
+            app.wait_until(lambda: (tmp_path / ".venv" / "bin" / "ran").exists(), 10)
+            assert "-m pip install pytest" in (tmp_path / ".venv" / "bin" / "asked").read_text()
+    finally:
+        window.close()
+
+
+def test_a_package_is_never_installed_in_candides_own_python(window):
+    with pytest.raises(ValueError, match="no Python environment"):
+        window.core.python_envs.install("pytest")
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window.of_there.value)
+        window.of_no.value += 1  # an environment, not now
+        app.wait_until(lambda: not window.of_there.value)
+        window._post(lambda: window._python.offer_package("pytest", lambda: None))
+        app.wait_until(lambda: window.of_yes.text == "Create one\u2026")
+        window.of_yes.value += 1
+        app.wait_until(lambda: window.py_popup.open)

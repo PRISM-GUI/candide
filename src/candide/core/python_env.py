@@ -116,6 +116,13 @@ def creation(
     return [made, *([[uv, "pip", "install", "--python", FOLDER, *wanted]] if wanted else [])]
 
 
+def installation(python: pathlib.Path, package: str, *, uv: str | None) -> list[str]:
+    """The command that adds a package to an environment; the project's files do not change."""
+    if uv is None:
+        return [str(python), "-m", "pip", "install", package]
+    return [uv, "pip", "install", "--python", str(python), package]
+
+
 def _with_pip(root, project, version, extras, groups, files, itself) -> list[list[str]]:
     if version:
         raise ValueError("another version of Python needs uv: https://docs.astral.sh/uv")

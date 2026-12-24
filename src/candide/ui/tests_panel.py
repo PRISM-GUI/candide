@@ -160,11 +160,15 @@ class TestsSide:
         self._running += 1
         self._show_running()
         future = self.w._run_command(command, worker=self.w.core.builder, **arguments)
-        future.add_done_callback(lambda _future: self.w._post(self._ended))
+        again = lambda: self._start(command, **arguments)  # noqa: E731
+        future.add_done_callback(lambda done: self.w._post(lambda: self._ended(done, again)))
 
-    def _ended(self) -> None:
+    def _ended(self, done, again) -> None:
         self._running -= 1
         self._show_running()
+        result = None if done.cancelled() or done.exception() else done.result()
+        if self.w._python is not None and (missing := getattr(result, "missing", "")):
+            self.w._python.offer_package(missing, again)
 
     def _show_running(self) -> None:
         running = self._is_running()

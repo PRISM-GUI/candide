@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import re
 import shlex
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from candide.core.python_env import uv_program
 from candide.core.trust import Trust
@@ -46,6 +47,29 @@ class PythonSide:
         elif self.there and not self._envs.making and Trust().trusts(self._envs.root):
             text = "This Python project has no environment: Candide can make one and install what it needs."
             w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show))
+
+    def offer_package(self, package: str, then: Callable[[], None]) -> None:
+        """What the user asked for needs a package. `then` does it again, once the package is there."""
+        key = f"{_OFFER}.{package}"
+        if self._envs.current.python is None:
+            if self._envs.project() is not None:
+                text = f"This needs {package}, and the project has no Python environment to install it in."
+                self.w._offers.make(Offer(key, text, "Create one\u2026", self.show))
+            return
+        text = f"This needs {package}, which is not in the project's Python environment."
+        self.w._offers.make(Offer(key, text, "Install it", lambda: self._install(package, then)))
+
+    def _install(self, package: str, then: Callable[[], None]) -> None:
+        self.w.status.value = f"Installing {package}\u2026"
+        future = self._worker.submit(self._envs.install, package)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._installed(package, done, then)))
+
+    def _installed(self, package: str, done: Future, then: Callable[[], None]) -> None:
+        if (error := done.exception()) is not None:
+            self.w.status.value = str(error)
+            return
+        self.w.status.value = f"{package} is installed"
+        then()
 
     def build(self, vb) -> None:
         w = self.w

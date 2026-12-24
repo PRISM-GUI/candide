@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
-from candide.core.python_env import PythonProject, creation, read_project, uv_program, version_of
+from candide.core.python_env import PythonProject, creation, installation, read_project, uv_program, version_of
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 from candide.plugins.lsp_language import LspLanguage
@@ -94,18 +94,32 @@ class PythonEnvs:
         project = self.project()
         wanted = list(project.suggested) if include is None and project else include or []
         commands = self.commands(wanted, version, install_project)
-        if not self._making.acquire(blocking=False):
-            raise ValueError("an environment is being made already")
-        try:
-            finished = self._run(commands)
-            self.unfinished = finished.exit_code != 0
-        finally:
-            self._making.release()
-            self.look()
+        finished = self._run_alone(commands)
+        self.unfinished = finished.exit_code != 0
+        self.look()
         if finished.exit_code == 0 and not finished.cancelled:
             made = environment_of(self.root)
             return f"Python {made.version} in {made.folder}"
         return f"The environment is not ready: {_reason(finished)}"
+
+    def install(self, package: str) -> None:
+        """Add a package to the project's environment, never to the Python Candide runs on. ValueError says why not."""
+        if not Trust().trusts(self.root):
+            raise ValueError("installing a package runs its code: trust the folder first")
+        python = environment_of(self.root).python
+        if python is None:
+            raise ValueError("this project has no Python environment")
+        finished = self._run_alone([installation(python, package, uv=uv_program())])
+        if finished.exit_code != 0:
+            raise ValueError(f"{package} is not installed: {_reason(finished)}")
+
+    def _run_alone(self, commands: list[list[str]]) -> Finished:
+        if not self._making.acquire(blocking=False):
+            raise ValueError("an environment is being made already")
+        try:
+            return self._run(commands)
+        finally:
+            self._making.release()
 
     def _run(self, commands: list[list[str]]) -> Finished:
         # One that is active around Candide, or named by the user's shell, is not this project's.
