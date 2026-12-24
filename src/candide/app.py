@@ -18,8 +18,9 @@ from candide.core.code_model import CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
 from candide.core.files import is_own_file, read_json, read_regular, save_text, write_atomic
-from candide.core.edits import apply_edits, changed_span, indentation
+from candide.core.edits import apply_edits, changed_span
 from candide.core.mermaid import block_index_at
+from candide.core.indent import Indent, indent_of
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
 from candide.core.panels import shown
 from candide.core.recent import RecentFiles
@@ -390,6 +391,7 @@ class _Window(prism.Model):
         self._new_project = NewProjectSide(self)
         self._settings = SettingsSide(self)
         self._unsubscribers.append(core.settings.observe(self._settings_changed))
+        self._indents: dict[str, Indent] = {}
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
         self._page_pictures = PagePictures(self)
@@ -1240,6 +1242,7 @@ class _Window(prism.Model):
             "Replace": lambda: self._find("open_find", replace=True),
             "Find Next": lambda: self._find("find_step", 1),
             "Find Previous": lambda: self._find("find_step", -1),
+            **{label: functools.partial(self._edit_lines, what) for label, what in _LINE_EDITS.items()},
             "Format Document": self._format_document,
             "Quick Fix\u2026": self._quick_fix,
             "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),
@@ -1249,6 +1252,22 @@ class _Window(prism.Model):
         }.get(label)
         if action is not None:
             action()
+
+    def _edit_lines(self, what: str) -> None:
+        if self._path in self._library:
+            self.status.value = "This file is not the project's: it is not edited here"
+        else:
+            self._at_caret(lambda document, _line: document.edit_lines(what))
+
+    def _set_indent(self, path: str) -> None:
+        document = self._documents[path]
+        indent = indent_of(self.core.workspace.root, path, document.text, self.core.settings.current.tab_size)
+        document.set_indent(indent.width, tabs=indent.tabs)
+        self._indents[path] = indent
+
+    def _formatting(self, path: str):
+        indent = self._indents[path]
+        return self.core.code_model.formatting_async(path, indent.width, not indent.tabs)
 
     def _find(self, method: str, *args, **keywords) -> None:
         document = self._documents.get(self._path) if self._path else None
@@ -1336,7 +1355,7 @@ class _Window(prism.Model):
             self.status.value = "Open a file to format"
             return
         asked_on = self._documents[path].text
-        self.core.code_model.formatting_async(path, *indentation(asked_on)).add_done_callback(
+        self._formatting(path).add_done_callback(
             lambda future: self._post(lambda: self._formatted(path, asked_on, future))
         )
 
@@ -1770,6 +1789,7 @@ class _Window(prism.Model):
         self._documents[path] = source
         source.observe_caret(lambda _at, name=path: self._show_caret(name))
         if not library:
+            self._set_indent(path)
             self._wire_project_document(source, path)
         return source
 
@@ -1907,7 +1927,7 @@ class _Window(prism.Model):
     def _format_saved(self, path: str) -> None:
         """The file is saved first: a slow or absent formatter never holds a save back."""
         asked_on = self._documents[path].text
-        self.core.code_model.formatting_async(path, 4, True).add_done_callback(
+        self._formatting(path).add_done_callback(
             lambda future: self._post(lambda: self._saved_formatted(path, asked_on, future))
         )
 
@@ -1927,6 +1947,8 @@ class _Window(prism.Model):
 
     def _apply_settings(self, settings) -> None:
         apply_look(settings)
+        for path in self._indents.keys() & self._documents.keys():
+            self._set_indent(path)
         keys, _problems = keys_of(settings)
         if keys != self._keys:
             self._keys = keys
@@ -2098,6 +2120,13 @@ def _is_markdown(path: str) -> bool:
     return path.lower().endswith((".md", ".markdown"))
 
 
+_LINE_EDITS = {
+    "Toggle Comment": "comment",
+    "Move Line Up": "move_up",
+    "Move Line Down": "move_down",
+    "Duplicate Line": "duplicate",
+    "Delete Line": "remove",
+}
 _REVIEW_COMMANDS = {item.text: item.id for item in menus.REVIEW_MENU}
 _BUILD_COMMANDS = {
     "Build": "build",
@@ -2189,6 +2218,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_title = prism.label("Settings", heading=True)
         st_theme = prism.choice(list(THEMES.values()))
         st_zoom = prism.choice([f"{zoom}%" for zoom in ZOOMS])
+        st_tab_size = prism.choice([])
+        st_memory_alert_percent = prism.choice([])
+        st_cpu_alert_minutes = prism.choice([])
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust")
@@ -2199,7 +2231,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_notify_monitor = prism.checkbox(True, "Programs using too much")
         st_keys_source = keys_table
         st_keys = prism.table_field(keys_table)
-        st_note = prism.label(KEYS_HINT, wrap=True)
+        st_note = prism.label("", wrap=True)  # what is wrong
+        st_keys_hint = prism.label(KEYS_HINT, wrap=True)
+        st_page = prism.tabs()
         st_close = prism.button("Close")
         debug_stack_source = stack
         debug_stack = prism.tree_field(stack)

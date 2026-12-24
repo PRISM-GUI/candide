@@ -2602,6 +2602,39 @@ def test_the_edit_menu_folds_the_code_around_the_caret(tmp_path):
         window.close()
 
 
+def test_the_edit_menu_edits_lines_with_the_files_own_indentation(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py", "new.py"])
+    (tmp_path / "a.py").write_text("def f():\n  if x:\n    y\n")
+    (tmp_path / "new.py").write_text("")
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            document = window._documents["a.py"]
+            document.set_caret(2, 0)
+            app.wait_until(lambda: document.caret == (2, 0), 5)
+
+            def edited(label, text):
+                window._post(lambda: window._edit_chosen(label))
+                app.wait_until(lambda: document.text == text, 5)
+
+            edited("Toggle Comment", "def f():\n  if x:\n    # y\n")
+            edited("Toggle Comment", "def f():\n  if x:\n    y\n")
+            edited("Move Line Up", "def f():\n    y\n  if x:\n")
+            edited("Duplicate Line", "def f():\n    y\n    y\n  if x:\n")
+            edited("Delete Line", "def f():\n    y\n  if x:\n")
+            document.edit_lines("indent")
+            app.wait_until(lambda: document.text == "def f():\n    y\n    if x:\n", 5)
+            window.open_file("new.py")
+            app.wait_until(lambda: window.current_path == "new.py", 5)
+            assert window._indents["new.py"].width == 4
+            window.core.settings.set("tab_size", 3)
+            app.wait_until(lambda: window._indents["new.py"].width == 3, 5)
+            assert window._indents["a.py"].width == 4  # as its text is now
+    finally:
+        window.close()
+
+
 def test_the_edit_menu_find_items_do_nothing_without_a_file(tmp_path):
     window = _window_with_files(tmp_path, ["a.py"])
     try:

@@ -1,7 +1,7 @@
 import pytest
 
 from candide.core.code_model import TextEdit
-from candide.core.edits import _unit_to_index, apply_edits, indentation
+from candide.core.edits import _unit_to_index, apply_edits, indentation_found
 from candide.core.location import Position, Range
 
 
@@ -100,8 +100,8 @@ def test_no_change_no_span():
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("", (4, True)),
-        ("a\nb\n", (4, True)),
+        ("", None),
+        ("a\nb\n", None),
         ("if a:\n  b\n  if c:\n    d\n", (2, True)),
         ("if a:\n    b\nf(a,\n  b)\nif c:\n    d\n", (4, True)),
         ("f() {\n\tb;\n\n\tc;\n}\n", (4, False)),
@@ -109,4 +109,4 @@ def test_no_change_no_span():
     ],
 )
 def test_a_text_tells_how_it_is_indented(text, expected):
-    assert indentation(text) == expected
+    assert indentation_found(text) == expected

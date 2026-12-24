@@ -3,6 +3,7 @@ every action with its key, edited in place. A change is saved at once."""
 
 from __future__ import annotations
 
+import functools
 import typing
 from collections.abc import Callable
 from typing import NamedTuple
@@ -19,6 +20,12 @@ THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
 KEYMAPS = {"candide": "Candide", "vscode": "VS Code", "jetbrains": "JetBrains"}
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
 ZOOMS = (50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)  # percent
+# A number's choices: what each value is called.
+_NUMBERS = {
+    "tab_size": {2: "2", 3: "3", 4: "4", 8: "8"},
+    "memory_alert_percent": {each: f"{each}% of the memory" for each in (25, 50, 75, 90)},
+    "cpu_alert_minutes": {0: "Never", **{each: f"{each} minutes" for each in (5, 10, 30, 60, 120)}},
+}
 DEFAULT = "default"
 _NOTIFY = ("notify_agents", "notify_runs", "notify_github", "notify_monitor")
 KEYS_HINT = (
@@ -95,6 +102,8 @@ class SettingsSide:
         window.st_theme.observe(lambda label: self._chosen("theme", THEMES, label))
         window.st_keymap.observe(lambda label: self._chosen("keymap", KEYMAPS, label))
         window.st_zoom.observe(lambda label: label and self._set("zoom", int(label.rstrip("%"))))
+        for name in _NUMBERS:
+            getattr(window, f"st_{name}").observe(functools.partial(self._number_chosen, name))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
         window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
         for name in _NOTIFY:
@@ -106,15 +115,35 @@ class SettingsSide:
         vb.vstack(
             lambda: (
                 vb.widget(w.st_title),
+                vb.tabs(w.st_page, [("General", self._build_general), ("Keys", self._build_keys)]),
+                vb.hstack(lambda: (vb.widget(w.st_note), vb.spacer(), vb.widget(w.st_close))),
+            )
+        )
+
+    def _build_general(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
                 vb.form(lambda: (
-                    vb.form_row("Theme", w.st_theme), vb.form_row("Zoom", w.st_zoom), vb.form_row("Keys of", w.st_keymap),
+                    vb.form_row("Theme", w.st_theme),
+                    vb.form_row("Zoom", w.st_zoom),
+                    vb.form_row("Indent new files by", w.st_tab_size),
+                    vb.form_row("Say when a program uses", w.st_memory_alert_percent),
+                    vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
                 )),
                 vb.hstack(w.st_format, w.st_web_pictures),
                 vb.widget(w.st_notify_label),
                 vb.hstack(*(getattr(w, f"st_{name}") for name in _NOTIFY)),
+            )
+        )
+
+    def _build_keys(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.form(lambda: vb.form_row("Keys of", w.st_keymap)),
                 vb.table(w.st_keys, filter=True),
-                vb.widget(w.st_note),
-                vb.hstack(lambda: (vb.spacer(), vb.widget(w.st_close))),
+                vb.widget(w.st_keys_hint),
             )
         )
 
@@ -123,14 +152,28 @@ class SettingsSide:
         self.w.st_theme.value = THEMES[settings.theme]
         self.w.st_keymap.value = KEYMAPS[settings.keymap]
         self._show_zoom(settings.zoom)
+        for name in _NUMBERS:
+            self._show_number(name, getattr(settings, name))
         self.w.st_format.value = settings.format_on_save
         self.w.st_web_pictures.value = settings.web_pictures
         for name in _NOTIFY:
             getattr(self.w, f"st_{name}").value = getattr(settings, name)
         _keys, problems = keys_of(settings)
-        self.w.st_note.value = "\n".join([*problems, KEYS_HINT])
+        self.w.st_note.value = "\n".join(problems)
         self._refresh_keys()
         self.w.st_popup.open = True
+
+    def _show_number(self, name: str, value: int) -> None:
+        """One written in the file by hand is a choice too."""
+        names = _NUMBERS[name]
+        field = getattr(self.w, f"st_{name}")
+        field.options = [names.get(each, str(each)) for each in sorted({*names, value})]
+        field.value = names.get(value, str(value))
+
+    def _number_chosen(self, name: str, label: str | None) -> None:
+        if label:
+            named = {text: value for value, text in _NUMBERS[name].items()}
+            self._set(name, named[label] if label in named else int(label))
 
     def _show_zoom(self, zoom: int) -> None:
         self.w.st_zoom.options = [f"{each}%" for each in sorted({*ZOOMS, zoom})]
@@ -161,7 +204,7 @@ class SettingsSide:
         except (OSError, SettingsError) as error:
             self.w.st_note.value = f"Not saved: {error}"
             return False
-        self.w.st_note.value = KEYS_HINT
+        self.w.st_note.value = ""
         self._refresh_keys()
         return True
 

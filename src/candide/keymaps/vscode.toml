@@ -17,3 +17,4 @@
 "edit.unfold" = "Ctrl+Shift+]"
 "edit.fold_all" = "Ctrl+K Ctrl+0"
 "edit.unfold_all" = "Ctrl+K Ctrl+J"
+"edit.duplicate_line" = "Alt+Shift+Down"

@@ -254,6 +254,19 @@ def test_the_zoom_goes_by_steps_and_is_kept(make):
         app.wait_until(lambda: prism._zoom() == pytest.approx(1), 5)
 
 
+def test_numbers_are_chosen_and_one_written_by_hand_is_kept(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window.core.settings.set("memory_alert_percent", 60)
+        window._post(window._settings.show)
+        app.wait_until(lambda: window.st_memory_alert_percent.value == "60", 5)
+        assert window.st_tab_size.value == "4" and window.st_cpu_alert_minutes.value == "30 minutes"
+        window.st_cpu_alert_minutes.value = "Never"
+        window.st_tab_size.value = "2"
+        app.wait_until(lambda: _saved().get("tab_size") == 2 and _saved().get("cpu_alert_minutes") == 0, 5)
+        assert _saved()["memory_alert_percent"] == 60
+
+
 @pytest.mark.parametrize("now, steps, then", [(100, 1, 110), (100, -1, 90), (120, 1, 125), (120, -1, 110), (300, 1, 300), (50, -1, 50)])
 def test_the_steps_of_the_zoom(now, steps, then):
     assert zoomed(now, steps) == then

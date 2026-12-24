@@ -99,7 +99,9 @@ Code and JetBrains, keys in the command palette.
 Left:
 - Keys that only apply in one place: needs PRISM. (Two keys in a row, Ctrl+K Ctrl+S: done 2026-12-22.)
 - The language servers' choice (`languages.toml`) moves into the settings.
-- More settings as features need them: the font of the editor, tab size, the formatter. (Zoom: done 2026-12-24.)
+- More settings as features need them: the font of the editor, the formatter. (Zoom, indentation, the monitor's limits: done 2026-12-24.)
+- Editing code, done 2026-12-24: indentation from `.editorconfig` or the file, lines moved, duplicated, put in comments.
+  Left: brackets and quotes closed as they are typed, several carets, `trim_trailing_whitespace` and `insert_final_newline` on save.
 
 ## A Neovim mode
 

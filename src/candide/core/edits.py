@@ -28,9 +28,9 @@ def apply_edits(text: str, edits: list[TextEdit]) -> str:
     return text
 
 
-def indentation(text: str) -> tuple[int, bool]:
+def indentation_found(text: str) -> tuple[int, bool] | None:
     """How `text` is indented: the width of a step, and whether with spaces. The most common step in
-    from one line to the next; 4 spaces when nothing tells."""
+    from one line to the next; None when nothing tells."""
     steps, tabs, spaces, before = collections.Counter(), 0, 0, 0
     for line in text.split("\n"):
         code = line.lstrip(" \t")
@@ -44,7 +44,7 @@ def indentation(text: str) -> tuple[int, bool]:
         before = width
     if tabs > spaces:
         return 4, False
-    return (steps.most_common(1)[0][0] if steps else 4), True
+    return (steps.most_common(1)[0][0], True) if steps else None
 
 
 def changed_span(old: str, new: str):
