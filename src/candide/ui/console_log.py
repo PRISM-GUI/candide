@@ -103,7 +103,9 @@ class ConsoleLog:
 
     def _write(self, raw_lines: list[str], tone: str) -> None:
         bases = self._bases()
-        # simplify: lines past the cap are never styled, so a colour opened in one is lost.
+        for raw in raw_lines[:-MAX_LINES]:  # not shown, but a colour opened there goes on
+            if "\x1b" in raw:
+                self._decoder.line(raw)
         self._append([self._styled(raw, tone, bases) for raw in raw_lines[-MAX_LINES:]])
 
     def _styled(self, raw: str, tone: str, bases: list[pathlib.Path]) -> tuple[str, list[Span]]:

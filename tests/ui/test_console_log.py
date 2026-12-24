@@ -193,3 +193,11 @@ def test_write_rows_groups_equal_tones_into_one_append(tmp_path):
     log.write_rows([("a", "normal"), ("b", "normal"), ("c", "error")])
     assert [len(call[1]) for call in doc.calls] == [2, 1]
     assert doc.appended[2][1] == [(0, 1, "ansi_bright_red")]
+
+
+def test_a_colour_opened_before_the_lines_shown_goes_on(tmp_path):
+    doc, log = make(tmp_path)
+    log.write(["\x1b[31mred", *["plain"] * MAX_LINES])
+    assert doc.appended[0] == ("plain", [(0, 5, "ansi_red")])
+    log.write(["\x1b[0mdone", *["plain"] * MAX_LINES])
+    assert doc.appended[-1] == ("plain", [])

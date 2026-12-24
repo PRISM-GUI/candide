@@ -1,8 +1,19 @@
 """Terminal escapes: what tools are asked to print, and how to take it out again."""
 
+import re
+from collections.abc import Iterator
+
 COLOUR_ENV = {"CLICOLOR_FORCE": "1", "FORCE_COLOR": "1", "PY_COLORS": "1", "PYTHON_COLORS": "1"}
 
 _FINAL = range(0x40, 0x7F)
+_LOOK = re.compile(r"\x1b\[([\d;:]*)m")
+_EXTENDED = {"5": 3, "2": 5}  # how many numbers 38 or 48 is with those after it
+_ENDS = {22: ("bold", "dim"), 23: ("italic",), 24: ("underline",), 27: ("inverse",), 39: ("colour",), 49: ("background",)}
+_SETS = {1: "bold", 2: "dim", 3: "italic", 4: "underline", 7: "inverse"} | {
+    code: slot
+    for slot, codes in {"colour": (*range(30, 39), *range(90, 98)), "background": (*range(40, 49), *range(100, 108))}.items()
+    for code in codes
+}
 
 
 def strip_ansi(line: str) -> str:
@@ -40,6 +51,30 @@ def strip_ansi(line: str) -> str:
         elif mode == "osc_esc":
             mode = "text" if char == "\\" else _after_esc(char)
     return "".join(text)
+
+
+def look_left_open(text: str) -> str:
+    """The one escape that gives the colours and the look `text` ends with; "" when it closed them all."""
+    look: dict[str, str] = {}
+    for code in (code for found in _LOOK.finditer(text) for code in _codes(found[1])):
+        number = int(re.match(r"\d*", code)[0] or 0)
+        if number == 0:
+            look.clear()
+        for slot in _ENDS.get(number, ()):
+            look.pop(slot, None)
+        if number in _SETS:
+            look[_SETS[number]] = code
+    return f"\x1b[{';'.join(look.values())}m" if look else ""
+
+
+def _codes(parameters: str) -> Iterator[str]:
+    """Each code of one escape: `1;38;5;208` holds 1 and 38;5;208."""
+    numbers = parameters.split(";")
+    while numbers:
+        extended = numbers[0] in ("38", "48") and len(numbers) > 1
+        size = _EXTENDED.get(numbers[1], 1) if extended else 1
+        yield ";".join(numbers[:size])
+        numbers = numbers[size:]
 
 
 def _after_esc(char: str) -> str:

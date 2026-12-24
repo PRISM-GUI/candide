@@ -193,3 +193,21 @@ def test_a_panel_left_open_has_a_shell_again_in_a_folder_one_trusts(window, tmp_
             assert _tabs(again) == (["sh"] if trusted else [])
     finally:
         again.close()
+
+
+def test_a_new_terminal_has_the_keys_chosen_since(window, monkeypatch):
+    made, real = [], window.new_terminal
+
+    def new_terminal(**options):
+        made.append(options["app_keys"])
+        return real(**options)
+
+    monkeypatch.setattr(window, "new_terminal", new_terminal)
+    with prism.headless(window, timeout=60) as app:
+        for keys in ("Ctrl+K", "Ctrl+K", "Ctrl+L"):
+            monkeypatch.setattr(window._terminals, "_app_keys", lambda keys=keys: [keys])
+            window._post(lambda: window._menu_bar._view_chosen("New Terminal"))
+            _started(app, window)
+            window._post(lambda: window.tm_tabs.erase(0))
+            app.wait_until(lambda: _tabs(window) == [], 10)
+    assert made == [["Ctrl+K"], ["Ctrl+L"]]  # the second is the first's, used again

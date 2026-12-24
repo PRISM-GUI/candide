@@ -61,8 +61,9 @@ def paste_preview(text: str) -> str:
 
 
 class _Shell:
-    def __init__(self, term):
+    def __init__(self, term, keys: list[str]):
         self.term = term
+        self.keys = keys  # those that stay Candide's while the terminal has the keyboard
         self.name = ""
         self.started = 0.0
         self.program: list[str] = []  # what it runs; none for the user's shell
@@ -171,7 +172,7 @@ class TerminalSide:
         if not prism.has_terminal:
             w.status.value = NOT_HERE
             return
-        shell = self._spare.pop() if self._spare else _Shell(w.new_terminal(app_keys=self._app_keys()))
+        shell = self._ready()
         shell.name, shell.program = free_name(name, self._shells), argv
         self._connect(shell)
         self._shells[shell.name] = shell
@@ -180,6 +181,15 @@ class TerminalSide:
         self._order = w.tm_tabs.to_list()
         self._select(shell.name)
         self._show()
+
+    def _ready(self) -> _Shell:
+        """A closed one, unless the user changed the keys since it was made."""
+        keys = self._app_keys()
+        spare = next((shell for shell in self._spare if shell.keys == keys), None)
+        if spare is None:
+            return _Shell(self.w.new_terminal(app_keys=keys), keys)
+        self._spare.remove(spare)
+        return spare
 
     def restart(self) -> None:
         shell = self._current()

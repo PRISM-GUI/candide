@@ -1,4 +1,6 @@
-from candide.core.ansi import strip_ansi
+import pytest
+
+from candide.core.ansi import look_left_open, strip_ansi
 
 
 def test_strip_ansi_removes_sgr_osc8_and_cursor_codes():
@@ -47,3 +49,23 @@ def test_an_esc_inside_an_escape_starts_a_new_one():
 def test_an_esc_before_a_multibyte_character_drops_the_whole_character():
     assert strip_ansi("\x1b\u00e9x") == "x"
     assert strip_ansi("a\x1b(\ufffdb") == "ab"
+
+
+@pytest.mark.parametrize("text, look", [
+    ("plain", ""),
+    ("\x1b[31mred", "\x1b[31m"),
+    ("\x1b[31mred\x1b[0m", ""),
+    ("\x1b[31mred\x1b[m", ""),
+    ("\x1b[1;31mred\x1b[39m", "\x1b[1m"),
+    ("\x1b[1m\x1b[2m\x1b[22m", ""),
+    ("\x1b[31ma\x1b[92mb", "\x1b[92m"),
+    ("\x1b[1;38;5;208ma\x1b[48;2;0;0;22mb", "\x1b[1;38;5;208;48;2;0;0;22m"),
+    ("\x1b[31m\x1b[0;4m\x1b[2K", "\x1b[4m"),
+    ("\x1b[4:3mx", "\x1b[4:3m"),
+])
+def test_the_look_a_text_leaves_open(text, look):
+    assert look_left_open(text) == look
+
+
+def test_the_look_left_open_stays_short():
+    assert look_left_open("\x1b[31m\x1b[1mx\x1b[39m" * 1000) == "\x1b[1m"

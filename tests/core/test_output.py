@@ -114,3 +114,17 @@ def test_only_the_last_lines_of_a_long_run_are_kept():
     output.observe(lambda _event: None, past=past.append)
     lines = [line for event in past for line in event.lines]
     assert past[0].kind == "start" and len(lines) == 5000 and lines[-1] == "5999"
+
+
+def test_a_colour_opened_before_the_lines_kept_goes_on(monkeypatch):
+    monkeypatch.setattr("candide.core.output.KEPT_LINES", 3)
+    output = Output()
+    run = output.start("ninja")
+    output.write(run, ["\x1b[31mred", "a"])
+    for line in "bcdef":
+        output.write(run, [line])
+    assert output.last("build")[1] == ["\x1b[31md", "e", "f"]
+    output.write(run, ["\x1b[0mg"])
+    for line in "hij":
+        output.write(run, [line])
+    assert output.last("build")[1] == ["h", "i", "j"]

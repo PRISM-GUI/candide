@@ -1,6 +1,7 @@
 """What tools print while they run (a build, the tests), for whoever shows it."""
 
 import collections
+import dataclasses
 import itertools
 import logging
 import pathlib
@@ -9,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from candide.core.ansi import look_left_open
 from candide.core.commands import CALLER
 
 KEPT_LINES = 5_000  # of a run, for a window that opens later
@@ -39,8 +41,13 @@ class _Kept:
     def add(self, event: OutputEvent) -> None:
         self.rest.append(event)
         self._lines += len(event.lines)
+        dropped: list[str] = []
         while self._lines - len(self.rest[0].lines) >= KEPT_LINES:
-            self._lines -= len(self.rest.popleft().lines)
+            self._lines -= len(self.rest[0].lines)
+            dropped += self.rest.popleft().lines
+        if look := look_left_open("".join(dropped)):  # the event kept first has lines, else it would be dropped too
+            first = self.rest[0]
+            self.rest[0] = dataclasses.replace(first, lines=(look + first.lines[0], *first.lines[1:]))
 
 
 class Output:
