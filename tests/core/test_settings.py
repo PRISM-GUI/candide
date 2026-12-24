@@ -80,3 +80,46 @@ def test_a_linked_settings_file_stays_a_link(tmp_path):
     store.set("keymap", "vscode")
     assert store.file.is_symlink()
     assert tomllib.loads(real.read_text()) == {"theme": "light", "keymap": "vscode"}
+
+
+def _old_choice(store, text):
+    old = store.file.with_name("languages.toml")
+    old.parent.mkdir(exist_ok=True)
+    old.write_text(text)
+    return old
+
+
+def test_the_old_file_of_language_servers_moves_into_the_settings(tmp_path):
+    store = _store(tmp_path, user='theme = "light"\n[servers]\ncpp = "ccls"\n')
+    old = _old_choice(store, 'python = "ty"\ncpp = "clangd"\nrust = 3\n')
+
+    current = SettingsStore(tmp_path / "project", store.file).current
+
+    assert current.servers == {"python": "ty", "cpp": "ccls"}
+    assert tomllib.loads(store.file.read_text()) == {"theme": "light", "servers": current.servers}
+    assert not old.exists()
+
+
+def test_an_old_file_that_cannot_move_is_still_read(tmp_path):
+    store = _store(tmp_path, user="theme = light\n")
+    old = _old_choice(store, 'python = "ty"\n')
+
+    assert SettingsStore(tmp_path / "project", store.file).current.servers == {"python": "ty"}
+
+    assert old.read_text() == 'python = "ty"\n' and store.file.read_text() == "theme = light\n"
+    store.file.write_text('theme = "light"\n')
+    assert SettingsStore(tmp_path / "project", store.file).current == Settings(theme="light", servers={"python": "ty"})
+    assert not old.exists()
+
+
+def test_a_line_of_a_table_leaves_the_others(tmp_path):
+    store = _store(tmp_path)
+    other = SettingsStore(tmp_path / "project", store.file)
+    store.set_entry("servers", "python", "ty")
+    other.set_entry("servers", "cpp", "ccls")
+    assert other.current.servers == {"python": "ty", "cpp": "ccls"}
+
+
+def test_a_project_does_not_choose_the_programs_that_run(tmp_path):
+    store = _store(tmp_path, project='[servers]\npython = "ty"\n[formatters]\npython = "black"\n')
+    assert store.current == Settings()

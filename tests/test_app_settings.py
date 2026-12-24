@@ -5,6 +5,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core import server_choice, tools
 from candide.core.core import open_workspace
 from candide.core.location import Position, Range
 from candide.core.code_model import TextEdit
@@ -170,6 +171,43 @@ def _edited(window, app):
     app.wait_until(lambda: window.current_path == "a.py", 5)
     window._documents["a.py"].set_text("x = 2\n")
     app.wait_until(lambda: window.modified and window.current_text == "x = 2\n", 5)
+
+
+def test_the_languages_page_says_what_is_found_and_changes_it(make, monkeypatch):
+    monkeypatch.setattr(server_choice, "installed", lambda program: program.name in ("basedpyright", "ty", "ruff", "nothing"))
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._post(window._settings.show)
+        app.wait_until(lambda: window.st_popup.open, 5)
+        page = window._settings._languages
+        server, formatter = page._servers["python"], page._formatters["python"]
+        assert (server.value, formatter.value) == ("basedpyright", "ruff")
+        assert "black (not installed: install)" in formatter.options and "nothing" in formatter.options
+        server.value = "ty"
+        formatter.value = "nothing"
+        app.wait_until(lambda: window.core.settings.current.formatters and window.core.settings.current.servers, 5)
+        assert _saved() == {"servers": {"python": "ty"}, "formatters": {"python": "nothing"}}
+        app.wait_until(lambda: window.st_note.value == "", 5)
+        monkeypatch.setattr(tools, "install", _no_network)
+        page._formatters["cpp"].value = next(label for label in page._formatters["cpp"].options if label.startswith("clang-format"))
+        app.wait_until(lambda: "no network" in window.st_note.value, 5)
+        assert page._formatters["cpp"].value == "nothing"
+
+
+def _no_network(*_args):
+    raise tools.InstallError("no network")
+
+
+def test_a_save_that_cannot_format_says_so(make, tmp_path):
+    _settings("format_on_save = true\n")
+    window = make()
+    formats = _Formats(window)
+    with prism.headless(window, timeout=20) as app:
+        _edited(window, app)
+        window._post(window.save_current)
+        formats.future.set_exception(RuntimeError("black is not installed"))
+        app.wait_until(lambda: window.status.value == "Saved, but not formatted: black is not installed", 5)
+        assert (tmp_path / "a.py").read_text() == "x = 2\n"
 
 
 def test_format_on_save_writes_first_then_again_once_formatted(make, tmp_path):

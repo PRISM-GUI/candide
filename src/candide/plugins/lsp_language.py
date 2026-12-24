@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import concurrent.futures
 import pathlib
-import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,7 +26,7 @@ from candide.core.code_model import (
 from candide.core.core import Core
 from candide.core.documents import Document
 from candide.core.facts import Fact
-from candide.core.languages import Language, Server
+from candide.core.languages import Formatter, Language, Server
 from candide.core.location import Location, Position, Range, byte_to_utf16
 from candide.core.workspace import BuildFolder
 from candide.lsp.session import Diagnostic, LspSession
@@ -46,8 +45,6 @@ class Spec:
     language: str
     settings: Callable[[Core, BuildFolder | None, Server], dict] = _no_settings
     arguments: Callable[[BuildFolder | None], list[str]] = _no_arguments
-    # stdin in, formatted stdout out; "{path}" is replaced by the file's path
-    formatter: tuple[str, ...] = ()
 
     @property
     def source(self) -> str:
@@ -85,8 +82,28 @@ def install_server(
     return f"{language}: {server.name}"
 
 
+def choose_formatter(core: Core, language: str, name: str, run: tools.Run = subprocess.run) -> str:
+    """Saves what formats `language`, installed first into Candide's tools environment when it is missing."""
+    bundle = _bundle(core, language)
+    chosen = server_choice.named_formatter(bundle, name)
+    if not server_choice.installed(chosen):
+        _install_formatter(core, chosen, run)
+    core.settings.set_entry("formatters", bundle.name, name)
+    return f"{bundle.display_name} files are formatted by {name}"
+
+
+def _install_formatter(core: Core, formatter: Formatter, run: tools.Run) -> None:
+    if formatter.install is None:
+        raise ValueError(f"{formatter.name} is not installed")
+    core.post(partial(core.set_status, f"Installing {formatter.name}\u2026"))
+    try:
+        tools.install(formatter.install, run)
+    except tools.InstallError as error:
+        raise tools.InstallError(f"Could not install {formatter.name}: {error}") from error
+
+
 def update_servers(core: Core, run: tools.Run = subprocess.run) -> str:
-    """Update Language Servers: upgrades the servers installed in Candide's tools environment and
+    """Update Language Servers: upgrades the servers and formatters installed in Candide's tools environment and
     restarts the running ones that changed."""
     requirements = _installed_requirements(core)
     changed = tools.upgrade(requirements, run) if requirements else []
@@ -102,17 +119,17 @@ def _bundle(core: Core, language: str) -> Language:
 
 
 def _use(core: Core, bundle: Language, name: str) -> None:
-    server_choice.choose(bundle, name)
+    core.settings.set_entry("servers", bundle.name, name)
     provider = core.code_model.provider_of(bundle.name)
     core.post(partial(_switch, core, provider, bundle.display_name, name))
 
 
 def _installed_requirements(core: Core) -> list[str]:
     installed = [
-        server.install
+        program.install
         for language in core.languages.all()
-        for server in language.servers
-        if server.install and tools.executable(server.command[0]).exists()
+        for program in [*language.servers, *language.formatters]
+        if program.install and tools.executable(program.command[0]).exists()
     ]
     return list(dict.fromkeys(installed))
 
@@ -256,10 +273,10 @@ class LspLanguage:
     def formatting_async(
         self, path: str, tab_size: int, insert_spaces: bool
     ) -> concurrent.futures.Future[list[TextEdit]]:
-        formatter = self._spec.formatter
-        if formatter and shutil.which(formatter[0]) is not None:
-            return self._format_pool.submit(self._format_with, path)
-        if self._session is None:
+        formatter = self._formatter()
+        if formatter.command:
+            return self._format_pool.submit(self._format_with, formatter, path)
+        if formatter is server_choice.NO_FORMATTER or self._session is None:
             return _answered([])
         return self._session.formatting_async(path, tab_size, insert_spaces)
 
@@ -304,14 +321,20 @@ class LspLanguage:
             return failed
         return getattr(self._session, request)(loc)
 
-    def _format_with(self, path: str) -> list[TextEdit]:
+    def _formatter(self) -> Formatter:
+        bundle = self._core.languages.get(self._spec.language)
+        return server_choice.formatter(bundle) if bundle is not None else server_choice.NO_FORMATTER
+
+    def _format_with(self, formatter: Formatter, path: str) -> list[TextEdit]:
+        if not server_choice.installed(formatter):
+            raise RuntimeError(f"{formatter.name} is not installed")
         relative = self._relative(path)
         document = self._core.documents.get(path)
         if document is not None:
             text = document.text
         else:
             text = (self._core.workspace.root / relative).read_text(encoding="utf-8")
-        argv = [item if item != "{path}" else relative for item in self._spec.formatter]
+        argv = [item.replace("{path}", relative) for item in server_choice.command(formatter)]
         process = subprocess.run(
             argv,
             input=text.encode("utf-8"),
@@ -322,7 +345,7 @@ class LspLanguage:
         )
         if process.returncode != 0:
             stderr = process.stderr.decode("utf-8", errors="replace").strip()
-            message = stderr.splitlines()[0] if stderr else f"{argv[0]} failed"
+            message = stderr.splitlines()[0] if stderr else f"{formatter.name} failed"
             raise RuntimeError(message)
         return format_edits(path, text, process.stdout.decode("utf-8"))
 

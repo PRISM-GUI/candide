@@ -8,6 +8,14 @@ name = "clangd"
 command = ["clangd"]
 install = "clangd"
 
+[[formatters]]
+name = "language server"
+
+[[formatters]]
+name = "clang-format"
+command = ["clang-format", "--assume-filename={path}"]
+install = "clang-format"
+
 [[debuggers]]
 name = "lldb-dap"
 command = ["lldb-dap"]

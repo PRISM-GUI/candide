@@ -648,13 +648,12 @@ class _Window(prism.Model):
             lambda label: self._pick_server(language.name, names[label]),
         )
 
-    def _pick_server(self, language: str, name: str) -> None:
-        """A missing server with an install recipe is installed first, then used."""
+    def _pick_server(self, language: str, name: str):
+        """A missing server with an install recipe is installed first, then used. Returns the command's future."""
         server = server_choice.named(self.core.languages.get(language), name)
         if server.install and not server_choice.installed(server):
-            self._install(language, name)
-        else:
-            self._run_command(_CHOOSE_SERVER, language=language, server=name)
+            return self._install(language, name)
+        return self._run_command(_CHOOSE_SERVER, language=language, server=name)
 
     def _install_server(self) -> None:
         """The current file's language server is installed, then used."""
@@ -662,12 +661,12 @@ class _Window(prism.Model):
         if language is not None:
             self._install(language.name, server_choice.chosen(language).name)
 
-    def _install(self, language: str, server: str) -> None:
+    def _install(self, language: str, server: str):
         """Installs `server` on its own worker. A second install of the same server while the
         first runs is ignored."""
         if server in self._installing:
             self.status.value = f"Already installing {server}\u2026"
-            return
+            return None
         self._installing.add(server)
         future = self._run_command(
             _INSTALL_SERVER, worker=self._installer, language=language, server=server
@@ -675,6 +674,7 @@ class _Window(prism.Model):
         future.add_done_callback(
             lambda _future: self._post(functools.partial(self._installing.discard, server))
         )
+        return future
 
     def _open_text(self, path: str) -> str | None:
         document = self.core.documents.get(path)
@@ -1975,7 +1975,10 @@ class _Window(prism.Model):
         )
 
     def _saved_formatted(self, path: str, asked_on: str, future) -> None:
-        edits = answer_of(future)
+        if (error := future.exception()) is not None:
+            self.status.value = f"Saved, but not formatted: {error}"
+            return
+        edits = future.result()
         if edits and path in self._documents and self._documents[path].text == asked_on:
             self._apply_edits(path, edits)
             self._write(path)

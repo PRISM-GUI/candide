@@ -1,4 +1,4 @@
-"""The Settings window: the look, format on save, the preset the keys start from, and a table of
+"""The Settings window: the look, what serves and formats each language, the preset the keys start from, and a table of
 every action with its key, edited in place. A change is saved at once."""
 
 from __future__ import annotations
@@ -10,9 +10,12 @@ from typing import NamedTuple
 
 import prism
 
+from candide.core import server_choice
 from candide.core.keys import BadKey, check, layered, preset, usable
+from candide.core.languages import Language
 from candide.core.settings import Keymap, Settings, SettingsError, Theme
 from candide.ui import menus
+from candide.ui.late_fields import late_field
 from candide.ui.palette import runnable
 
 THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
@@ -92,6 +95,65 @@ class KeysTable:
         return col == _KEY and self.change(self._rows[row].name, text)
 
 
+class LanguagesPage:
+    """What serves and what formats each language. Held by the window, `w`."""
+
+    def __init__(self, window, note: Callable[[str], None]):
+        self.w = window
+        self._note = note
+        self._languages = [language for language in window.core.languages.all() if language.servers]
+        self._servers = {each.name: self._choice(f"st_server_{each.name}", each, self._server_chosen) for each in self._languages}
+        self._formatters = {each.name: self._choice(f"st_formatter_{each.name}", each, self._formatter_chosen) for each in self._languages}
+        self._names: dict[str, str] = {}  # what a choice says -> the program's name
+
+    def _choice(self, name: str, language: Language, chosen):
+        field = late_field(self.w, prism.choice([]), name)
+        field.observe(lambda label: label and chosen(language, self._names[label]))
+        return field
+
+    def build(self, vb) -> None:
+        w = self.w
+        vb.vstack(lambda: (vb.form(lambda: self._rows(vb)), vb.widget(w.st_format)))
+
+    def _rows(self, vb) -> None:
+        for language in self._languages:
+            vb.form_row(f"{language.display_name}: language server", self._servers[language.name])
+            vb.form_row(f"{language.display_name}: formatted by", self._formatters[language.name])
+
+    def show(self) -> None:
+        for language in self._languages:
+            self._offer(self._servers[language.name], language.servers, server_choice.chosen(language))
+            self._offer(self._formatters[language.name], server_choice.formatters(language), server_choice.formatter(language))
+
+    def _offer(self, field, programs: list, current) -> None:
+        labels = {program.name: server_choice.describe(program, current=False) for program in programs}
+        self._names |= {label: name for name, label in labels.items()}
+        field.options = list(labels.values())
+        field.value = labels[current.name]
+
+    def _server_chosen(self, language: Language, name: str) -> None:
+        if name != server_choice.chosen(language).name:
+            self._wait(self.w._pick_server(language.name, name))
+
+    def _formatter_chosen(self, language: Language, name: str) -> None:
+        if name != server_choice.formatter(language).name:
+            self._wait(self.w._run_command(
+                "language.choose_formatter", worker=self.w._installer, language=language.name, formatter=name
+            ))
+
+    def _wait(self, future) -> None:
+        """It may be installed first, or refused: the page then says what is used."""
+        if future is not None:
+            self._note("One moment\u2026")
+            future.add_done_callback(lambda done: self.w._post(lambda: self._done(done)))
+
+    def _done(self, future) -> None:
+        if future.cancelled():
+            return
+        self._note(str(future.exception() or ""))
+        self.show()
+
+
 class SettingsSide:
     """Held by the window, `w`: its st_* fields."""
 
@@ -109,6 +171,7 @@ class SettingsSide:
         window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
         for name in _NOTIFY:
             getattr(window, f"st_{name}").observe(lambda on, name=name: self._set(name, bool(on)))
+        self._languages = LanguagesPage(window, lambda text: setattr(window.st_note, "value", text))
         window.st_close.observe(lambda _clicks: setattr(window.st_popup, "open", False))
 
     def build(self, vb) -> None:
@@ -116,7 +179,7 @@ class SettingsSide:
         vb.vstack(
             lambda: (
                 vb.widget(w.st_title),
-                vb.tabs(w.st_page, [("General", self._build_general), ("Keys", self._build_keys)]),
+                vb.tabs(w.st_page, [("General", self._build_general), ("Languages", self._languages.build), ("Keys", self._build_keys)]),
                 vb.hstack(lambda: (vb.widget(w.st_note), vb.spacer(), vb.widget(w.st_close))),
             )
         )
@@ -132,7 +195,7 @@ class SettingsSide:
                     vb.form_row("Say when a program uses", w.st_memory_alert_percent),
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
                 )),
-                vb.hstack(w.st_format, w.st_close_pairs),
+                vb.widget(w.st_close_pairs),
                 vb.widget(w.st_web_pictures),
                 vb.widget(w.st_notify_label),
                 vb.hstack(*(getattr(w, f"st_{name}") for name in _NOTIFY)),
@@ -156,6 +219,7 @@ class SettingsSide:
         self._show_zoom(settings.zoom)
         for name in _NUMBERS:
             self._show_number(name, getattr(settings, name))
+        self._languages.show()
         self.w.st_format.value = settings.format_on_save
         self.w.st_close_pairs.value = settings.close_pairs
         self.w.st_web_pictures.value = settings.web_pictures

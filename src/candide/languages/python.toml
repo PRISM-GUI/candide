@@ -26,6 +26,19 @@ name = "pylsp"
 command = ["pylsp"]
 install = "python-lsp-server"
 
+[[formatters]]
+name = "ruff"
+command = ["ruff", "format", "--stdin-filename", "{path}", "-"]
+install = "ruff"
+
+[[formatters]]
+name = "language server"
+
+[[formatters]]
+name = "black"
+command = ["black", "--quiet", "--stdin-filename", "{path}", "-"]
+install = "black"
+
 [[debuggers]]
 name = "debugpy"
 command = ["{python}", "-P", "-m", "debugpy.adapter"]  # -P: never one from the project's folder

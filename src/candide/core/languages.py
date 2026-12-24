@@ -15,6 +15,16 @@ class Server:
 
 
 @dataclass(frozen=True)
+class Formatter:
+    """A program that reads a file's text and writes it formatted. "{path}" in the command is the file's path, for
+    the project's own rules. An empty command: the language server formats."""
+
+    name: str
+    command: list[str] = field(default_factory=list)
+    install: str | None = None  # a bare pip project name that installs the program
+
+
+@dataclass(frozen=True)
 class Debugger:
     """A Debug Adapter Protocol adapter. `{python}` in the command is a Python that has the
     adapter's module; the launch arguments take "{path}", "{root}", "{exe}", "{build}" and
@@ -33,6 +43,7 @@ class Language:
     highlight: str
     display: str = ""
     servers: list[Server] = field(default_factory=list)  # the first one is the default
+    formatters: list[Formatter] = field(default_factory=list)  # the first one found is the default
     debuggers: list[Debugger] = field(default_factory=list)  # the first one found is used
     # The command that runs a file, "{python}" and "{path}" filled in; empty: none to run.
     run: list[str] = field(default_factory=list)
@@ -46,7 +57,8 @@ def _load(path: pathlib.Path) -> Language:
     data = tomllib.loads(path.read_text())
     servers = [Server(**entry) for entry in data.pop("servers", [])]
     debuggers = [Debugger(**entry) for entry in data.pop("debuggers", [])]
-    return Language(**data, servers=servers, debuggers=debuggers)
+    formatters = [Formatter(**entry) for entry in data.pop("formatters", [])]
+    return Language(**data, servers=servers, formatters=formatters, debuggers=debuggers)
 
 
 class Languages:

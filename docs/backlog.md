@@ -69,8 +69,7 @@ Code and JetBrains, keys in the command palette.
 
 Left:
 - Keys that only apply in one place: needs PRISM. (Two keys in a row, Ctrl+K Ctrl+S: done 2026-12-22.)
-- The language servers' choice (`languages.toml`) moves into the settings.
-- More settings as features need them: the font of the editor, the formatter. (Zoom, indentation, the monitor's limits: done 2026-12-24.)
+- More settings as features need them: the font of the editor. (The language servers and the formatters: done 2026-12-25. Zoom, indentation, the monitor's limits: done 2026-12-24.)
 - Editing code, done 2026-12-24: indentation from `.editorconfig` or the file, lines moved, duplicated, put in comments.
   Brackets and quotes closed as they are typed: the same day (a setting turns it off).
   Several carets (Ctrl+D, Ctrl+Shift+L, Alt+click, Ctrl+Alt+Up and Down): 2026-12-25.

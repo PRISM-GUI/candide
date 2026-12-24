@@ -13,13 +13,14 @@ from candide.core.commands import Commands
 from candide.core.core import Core
 from candide.core.documents import Documents
 from candide.core.facts import Facts
-from candide.core.languages import Language, Languages, Server
+from candide.core.languages import Formatter, Language, Languages, Server
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
 from candide.plugins.lsp_language import (
     LspLanguage,
     Spec,
+    choose_formatter,
     choose_server,
     format_edits,
     install_server,
@@ -82,8 +83,12 @@ def test_format_edits_end_of_a_trailing_newline():
     assert edit.range == Range(Position(0, 0), Position(1, 0))
 
 
+def _formatted_by(*command):
+    """Languages whose Python files that command formats."""
+    return Languages([Language("python", ["*.py"], "", formatters=[Formatter("fake", [str(each) for each in command])])])
+
+
 def test_formatter_runs_on_the_open_text(tmp_path, started):
-    core = _core(tmp_path)
     script = _write_script(
         tmp_path,
         "import pathlib, sys\n"
@@ -91,13 +96,8 @@ def test_formatter_runs_on_the_open_text(tmp_path, started):
         "pathlib.Path(sys.argv[0]).with_name('argv.txt').write_text(sys.argv[1], encoding='utf-8')\n"
         "sys.stdout.buffer.write(data.upper().encode('utf-8'))\n",
     )
-    language = started(
-        core,
-        Spec(
-            language="python",
-            formatter=[sys.executable, script, "{path}"],
-        ),
-    )
+    core = _core(tmp_path, _formatted_by(sys.executable, script, "{path}"))
+    language = started(core, Spec(language="python"))
     (tmp_path / "a.py").write_text("on disk\n", encoding="utf-8")
     core.documents.open("a.py")
     core.documents.change("a.py", "x = 1\n")
@@ -109,18 +109,12 @@ def test_formatter_runs_on_the_open_text(tmp_path, started):
 
 
 def test_failing_formatter_raises_with_its_stderr(tmp_path, started):
-    core = _core(tmp_path)
     script = _write_script(
         tmp_path,
         "import sys\nprint('boom: not a python file', file=sys.stderr)\nsys.exit(1)\n",
     )
-    language = started(
-        core,
-        Spec(
-            language="python",
-            formatter=[sys.executable, script, "{path}"],
-        ),
-    )
+    core = _core(tmp_path, _formatted_by(sys.executable, script, "{path}"))
+    language = started(core, Spec(language="python"))
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
 
     with pytest.raises(RuntimeError, match="boom: not a python file"):
@@ -135,17 +129,31 @@ def test_formatting_without_a_session_answers_empty(tmp_path, started):
 
 
 def test_formatter_not_on_the_path_uses_the_session(tmp_path, started):
-    core = _core(tmp_path)
-    language = started(
-        core,
-        Spec(
-            language="python",
-            formatter=["no-such-formatter", "-"],
-        ),
-    )
+    core = _core(tmp_path, _formatted_by("no-such-formatter", "-"))
+    language = started(core, Spec(language="python"))
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
 
     assert language.formatting_async("a.py", 4, True).result(5) == []
+
+
+def test_a_chosen_formatter_that_is_missing_is_said(tmp_path, started):
+    core = _core(tmp_path, _formatted_by("no-such-formatter", "-"))
+    core.settings.set_entry("formatters", "python", "fake")
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="fake is not installed"):
+        started(core, Spec(language="python")).formatting_async("a.py", 4, True).result(5)
+
+
+def test_choosing_a_missing_formatter_installs_it(tmp_path):
+    core = _core(tmp_path)
+
+    choose_formatter(core, "python", "black", run=_pip("black"))
+
+    assert tools.executable("black").exists()
+    assert core.settings.current.formatters == {"python": "black"}
+    with pytest.raises(ValueError, match="no formatter"):
+        choose_formatter(core, "python", "rm")
 
 
 def test_code_actions_without_a_session_answers_empty(tmp_path, started):

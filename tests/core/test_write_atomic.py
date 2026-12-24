@@ -2,8 +2,8 @@ import os
 
 import pytest
 
-from candide.core import server_choice
 from candide.core.breakpoints import write_saved
+from candide.core.settings import user_only
 from candide.core.files import write_atomic
 
 
@@ -35,11 +35,12 @@ def test_a_planted_temporary_symlink_does_not_redirect_the_breakpoints_save(tmp_
     assert "a.py" in target.read_text(encoding="utf-8")
 
 
-def test_a_planted_temporary_symlink_does_not_redirect_the_server_choice(tmp_path, monkeypatch):
-    victim, target = _planted(tmp_path, "languages.toml")
+def test_a_planted_temporary_symlink_does_not_redirect_the_settings(tmp_path, monkeypatch):
+    victim, target = _planted(tmp_path, "settings.toml")
     monkeypatch.setenv("CANDIDE_CONFIG_DIR", str(target.parent))
 
-    server_choice._write({"python": "ty"})
+    target.write_text("", encoding="utf-8")
+    user_only().set_entry("servers", "python", "ty")
 
     assert victim.read_text(encoding="utf-8") == "precious"
     assert '"python" = "ty"' in target.read_text(encoding="utf-8")

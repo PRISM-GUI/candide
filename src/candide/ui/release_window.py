@@ -10,7 +10,7 @@ import prism
 
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import MARKS, Release, Run, visible
-from candide.ui.new_project import _field
+from candide.ui.late_fields import late_field
 
 _PREFIX = "release:"
 
@@ -86,7 +86,7 @@ class ReleaseSide:
         return {name for name in names if not is_release_key(name)}
 
     def _make_tab(self, key: str) -> _Tab:
-        make = lambda what, text: _field(
+        make = lambda what, text: late_field(
             self.w, prism.button(text, primary=False), f"release_{len(self._made)}_{what}"
         )
         tab = _Tab(self.w.new_document("Reading…"), make("browser", "Open in browser"), make("refresh", "Refresh"))

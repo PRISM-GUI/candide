@@ -1,37 +1,35 @@
-"""Which language server a language uses: the first one listed, unless the user chose another.
-The choice lives in the user's settings, one `language = "server"` line per language."""
+"""Which language server a language uses, the first one listed, and what formats it, the first one found, unless the
+user's settings name another."""
 
 from __future__ import annotations
 
-import json
 import pathlib
 import shutil
 import sys
-import tomllib
 
 from candide.core import tools
-from candide.core.files import write_atomic
-from candide.core.languages import Language, Server
-from candide.core.trust import user_settings
+from candide.core.languages import Formatter, Language, Server
+from candide.core.settings import user_only
 
-
-def _file() -> pathlib.Path:
-    return user_settings() / "languages.toml"
-
-
-def _saved() -> dict:
-    try:
-        return tomllib.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+_BY_SERVER = Formatter("language server")
+NO_FORMATTER = Formatter("nothing")
 
 
 def chosen(language: Language) -> Server:
-    saved = _saved().get(language.name)
-    return next(
-        (server for server in language.servers if server.name == saved),
-        language.servers[0],
-    )
+    saved = user_only().current.servers.get(language.name)
+    return next((server for server in language.servers if server.name == saved), language.servers[0])
+
+
+def formatters(language: Language) -> list[Formatter]:
+    by_server = [_BY_SERVER] if all(each.command for each in language.formatters) else []
+    return [*language.formatters, *by_server, NO_FORMATTER]
+
+
+def formatter(language: Language) -> Formatter:
+    """The one the user chose, there or not; else the first one found."""
+    saved = user_only().current.formatters.get(language.name)
+    known = formatters(language)
+    return next((each for each in known if each.name == saved), None) or next(filter(installed, known))
 
 
 def named(language: Language, name: str) -> Server:
@@ -41,22 +39,15 @@ def named(language: Language, name: str) -> Server:
     return server
 
 
-def choose(language: Language, name: str) -> None:
-    named(language, name)
-    _write({**_saved(), language.name: name})
+def named_formatter(language: Language, name: str) -> Formatter:
+    found = next((each for each in formatters(language) if each.name == name), None)
+    if found is None:
+        raise ValueError(f"{language.name} has no formatter {name!r}")
+    return found
 
 
-def _write(values: dict) -> None:
-    file = _file()
-    file.parent.mkdir(parents=True, exist_ok=True)
-    write_atomic(
-        file,
-        "".join(f"{json.dumps(key)} = {json.dumps(value)}\n" for key, value in values.items()),
-    )
-
-
-def command(server: Server) -> list[str]:
-    """The server's command with its executable found: in the tools environment first, then on
+def command(server: Server | Formatter) -> list[str]:
+    """Its command with the executable found: in the tools environment first, then on
     the PATH, then next to the interpreter."""
     return [_executable(server.command[0]), *server.command[1:]]
 
@@ -69,17 +60,19 @@ def _executable(name: str) -> str:
     return shutil.which(name) or str(pathlib.Path(sys.executable).with_name(name))
 
 
-def installed(server: Server) -> bool:
+def installed(server: Server | Formatter) -> bool:
+    if not server.command:  # the language server formats, or nothing does
+        return True
     return pathlib.Path(command(server)[0]).exists()
 
 
-def _missing_note(server: Server) -> list[str]:
+def _missing_note(server: Server | Formatter) -> list[str]:
     if installed(server):
         return []
     return ["not installed: install" if server.install else "not installed"]
 
 
-def describe(server: Server, current: bool) -> str:
+def describe(server: Server | Formatter, current: bool) -> str:
     notes = (["current"] if current else []) + _missing_note(server)
     return f"{server.name} ({', '.join(notes)})" if notes else server.name
 

@@ -11,6 +11,7 @@ from candide.core.workspace import BuildFolder, project_python
 from candide.plugins.lsp_language import (
     LspLanguage,
     Spec,
+    choose_formatter,
     choose_server,
     install_server,
     update_servers,
@@ -19,9 +20,6 @@ from candide.plugins.lsp_language import (
 LANGUAGE = "python"
 # the servers whose analysis.extraPaths comes from the build folder
 EXTRA_PATHS_SERVERS = ("basedpyright", "pyright")
-# the text comes in on stdin; --stdin-filename tells ruff which file it is, so the
-# project's ruff configuration applies
-FORMATTER = ("ruff", "format", "--stdin-filename", "{path}", "-")
 
 
 def _settings(core: Core, folder: BuildFolder | None, server: Server) -> dict:
@@ -63,6 +61,15 @@ def _choose_server_command(core: Core):
     return choose_language_server
 
 
+def _choose_formatter_command(core: Core):
+    def choose_language_formatter(language: str, formatter: str) -> str:
+        """What formats the files of `language`, by command and on save ("nothing": none of them); a missing one is
+        installed into Candide's tools environment."""
+        return choose_formatter(core, language, formatter)
+
+    return choose_language_formatter
+
+
 def _install_server_command(core: Core):
     def install_language_server(language: str = "", server: str = "") -> str:
         """Install Language Server\u2026: installs `server` (the chosen one by default) for `language`
@@ -74,21 +81,22 @@ def _install_server_command(core: Core):
 
 def _update_servers_command(core: Core):
     def update_language_servers() -> str:
-        """Update Language Servers: upgrades the servers installed in Candide's tools environment
-        and restarts the running ones that changed."""
+        """Update Language Servers: upgrades the servers and formatters installed in Candide's tools
+        environment and restarts the running ones that changed."""
         return update_servers(core)
 
     return update_language_servers
 
 
 def activate(core: Core):
-    plugin = LspLanguage(core, Spec(LANGUAGE, settings=_settings, formatter=FORMATTER))
+    plugin = LspLanguage(core, Spec(LANGUAGE, settings=_settings))
     # simplify: the Python plugin owns the language-neutral commands (diagnostics.list and the
     # language.* server commands); move them to the core when a build has no Python plugin.
     core.commands.command("diagnostics.list")(_diagnostics_list(core))
     core.commands.command("language.choose_server", mutating=True)(
         _choose_server_command(core)
     )
+    core.commands.command("language.choose_formatter", mutating=True)(_choose_formatter_command(core))
     core.commands.command("language.install_server", mutating=True)(
         _install_server_command(core)
     )

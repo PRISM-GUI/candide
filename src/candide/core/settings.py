@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import pathlib
+import threading
 import tomllib
 from collections.abc import Callable
 from typing import Literal
@@ -20,6 +21,7 @@ from candide.core.trust import user_settings
 _LOGGER = logging.getLogger(__name__)
 _MAX_BYTES = 256 * 1024
 _PROJECT_MAY_SET = frozenset({"format_on_save"})
+_SAVING = threading.Lock()  # a command's thread may choose a language server while the window saves a key
 _HEADER = "# Candide's settings. The Settings window rewrites this file: comments are not kept.\n"
 
 Theme = Literal["dark", "light", "system", "classic_dark", "classic_light"]
@@ -44,6 +46,8 @@ class Settings(pydantic.BaseModel):
     # One program uses that much of the machine's memory, or keeps a core busy that long (0: never told).
     memory_alert_percent: int = pydantic.Field(50, ge=1, le=100)
     cpu_alert_minutes: int = pydantic.Field(30, ge=0)
+    servers: dict[str, str] = {}  # a language's name -> its language server; without one, the first listed
+    formatters: dict[str, str] = {}  # a language's name -> what formats it; without one, the first found
     keys: dict[str, str] = {}  # a menu item's id or a command's name -> its key ("" for none)
 
 
@@ -59,19 +63,22 @@ class SettingsStore:
         self.file = file or user_settings() / "settings.toml"
         self._project_file = pathlib.Path(root) / ".candide" / "settings.toml"
         self._observers: list[Callable[[Settings], None]] = []
+        self._bring_old_servers()
         self.current = self._read()
 
     def set(self, name: str, value) -> None:
         """Checks and saves one of the user's settings; pydantic.ValidationError refuses a wrong
         value, SettingsError a file that does not parse."""
         valid = Settings.model_validate({name: value}).model_dump()[name]
-        try:
-            saved = _load(self.file, allow_symlink=True)
-        except (OSError, ValueError) as error:
-            raise SettingsError(f"{self.file} was not changed: {error}") from error
-        self.file.parent.mkdir(parents=True, exist_ok=True)
-        # through a link: a settings file kept in a dotfiles folder stays there
-        write_atomic(self.file.resolve(), _HEADER + _toml({**saved, name: valid}))
+        self._change(lambda saved: {**saved, name: valid})
+
+    def set_entry(self, table: str, key: str, value: str) -> None:
+        """One line of a table, such as the server of one language: the file's other lines are kept."""
+        Settings.model_validate({table: {key: value}})
+        self._change(lambda saved: {**saved, table: {**_table(saved, table), key: value}})
+
+    def _change(self, changed: Callable[[dict], dict]) -> None:
+        self._save(changed)
         self.current = self._read()
         for observer in list(self._observers):
             observer(self.current)
@@ -80,8 +87,41 @@ class SettingsStore:
         self._observers.append(callback)
         return lambda: self._observers.remove(callback) if callback in self._observers else None
 
+    def _save(self, changed: Callable[[dict], dict]) -> None:
+        with _SAVING:
+            try:
+                saved = _load(self.file, allow_symlink=True)
+            except (OSError, ValueError) as error:
+                raise SettingsError(f"{self.file} was not changed: {error}") from error
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            # through a link: a settings file kept in a dotfiles folder stays there
+            write_atomic(self.file.resolve(), _HEADER + _toml(changed(saved)))
+
+    @property
+    def _old_servers_file(self) -> pathlib.Path:
+        """Where the language servers' choice was kept until 2026-12."""
+        return self.file.with_name("languages.toml")
+
+    def _old_servers(self) -> dict[str, str]:
+        if not self._old_servers_file.exists():
+            return {}
+        saved = _load_or_nothing(self._old_servers_file, allow_symlink=True)
+        return {language: server for language, server in saved.items() if isinstance(server, str)}
+
+    def _bring_old_servers(self) -> None:
+        """The old file goes once its choices are in the settings; when they cannot be written, it is still read."""
+        if not (old := self._old_servers()):
+            return
+        try:
+            self._save(lambda saved: {**saved, "servers": {**old, **_table(saved, "servers")}})
+            self._old_servers_file.unlink(missing_ok=True)
+        except (OSError, SettingsError) as error:
+            _LOGGER.warning("the language servers' choice stays in %s: %s", self._old_servers_file, error)
+
     def _read(self) -> Settings:
+        old = self._old_servers()  # before the settings: another Candide may be moving it there
         user = _valid(_load_or_nothing(self.file, allow_symlink=True), self.file)
+        user["servers"] = {**old, **user.get("servers", {})}
         project = _valid(_load_or_nothing(self._project_file, allow_symlink=False), self._project_file)
         allowed = {name: value for name, value in project.items() if name in _PROJECT_MAY_SET}
         return Settings(**{**user, **allowed})
@@ -107,6 +147,11 @@ def _load_or_nothing(file: pathlib.Path, allow_symlink: bool) -> dict:
     except (OSError, ValueError) as error:
         _LOGGER.warning("ignoring %s: %s", file, error)
         return {}
+
+
+def _table(saved: dict, name: str) -> dict:
+    kept = saved.get(name)
+    return kept if isinstance(kept, dict) else {}
 
 
 def _valid(values: dict, file: pathlib.Path) -> dict:

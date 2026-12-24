@@ -192,6 +192,7 @@ _SAID_AS = {"test": "tests.run", "test_one": "window.run_test", "build_target": 
 
 
 _NOT_IN_MENUS = {
+    "language.choose_formatter": "Choosing the formatter",
     "python.create_environment": "Making the Python environment",
     "python.choose_environment": "Choosing the Python environment",
     "python.add_package": "Adding a package",

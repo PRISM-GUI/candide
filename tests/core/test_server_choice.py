@@ -5,7 +5,8 @@ import sys
 import pytest
 
 from candide.core import server_choice, tools
-from candide.core.languages import Language, Languages, Server
+from candide.core.languages import Formatter, Language, Languages, Server
+from candide.core.settings import user_only
 
 
 def _python():
@@ -13,7 +14,15 @@ def _python():
 
 
 def _saved_file() -> pathlib.Path:
-    return pathlib.Path(os.environ["CANDIDE_CONFIG_DIR"]) / "languages.toml"
+    return pathlib.Path(os.environ["CANDIDE_CONFIG_DIR"]) / "settings.toml"
+
+
+def _choose(language, server):
+    user_only().set_entry("servers", language.name, server)
+
+
+def _format_with(language, formatter):
+    user_only().set_entry("formatters", language.name, formatter)
 
 
 def test_the_first_server_is_the_default_without_a_file():
@@ -21,31 +30,31 @@ def test_the_first_server_is_the_default_without_a_file():
 
 
 def test_a_saved_choice_is_read_back():
-    server_choice.choose(_python(), "ty")
+    _choose(_python(), "ty")
 
     assert server_choice.chosen(_python()).name == "ty"
 
 
 def test_an_unknown_server_name_in_the_file_means_the_default():
-    _saved_file().write_text('python = "gone"\n', encoding="utf-8")
+    _choose(_python(), "gone")
 
     assert server_choice.chosen(_python()).name == "basedpyright"
 
 
-def test_choosing_an_unknown_server_is_refused():
+def test_an_unknown_server_has_no_name():
     with pytest.raises(ValueError):
-        server_choice.choose(_python(), "nope")
+        server_choice.named(_python(), "nope")
 
 
 def test_a_failed_replace_keeps_the_old_choice(monkeypatch):
-    server_choice.choose(_python(), "ty")
+    _choose(_python(), "ty")
 
     def fail(source, target):
         raise OSError("disk full")
 
     monkeypatch.setattr(os, "replace", fail)
     with pytest.raises(OSError):
-        server_choice.choose(_python(), "pylsp")
+        _choose(_python(), "pylsp")
 
     assert server_choice.chosen(_python()).name == "ty"
     assert not list(_saved_file().parent.glob("*.tmp"))
@@ -69,8 +78,8 @@ def test_a_name_that_is_not_a_bare_toml_key_keeps_the_other_choices():
         "",
         servers=[Server("a", [sys.executable]), Server("b", [sys.executable])],
     )
-    server_choice.choose(cpp, "b")
-    server_choice.choose(_python(), "ty")
+    _choose(cpp, "b")
+    _choose(_python(), "ty")
 
     assert server_choice.chosen(cpp).name == "b"
     assert server_choice.chosen(_python()).name == "ty"
@@ -120,3 +129,18 @@ def test_a_missing_server_with_an_install_recipe_offers_the_install():
         ("present (current)", "present"),
         ("ghost (not installed: install)", "ghost"),
     ]
+
+
+def test_the_first_formatter_found_is_the_default():
+    there, ghost = Formatter("there", [sys.executable]), Formatter("ghost", ["no-such-formatter"])
+    plain = Language("plain", ["*.p"], "", formatters=[ghost, there])
+
+    assert server_choice.formatter(plain) == there
+    _format_with(plain, "ghost")
+    assert server_choice.formatter(plain) == ghost  # the user's word, there or not
+    _format_with(plain, "nothing")
+    assert server_choice.formatter(plain) is server_choice.NO_FORMATTER
+
+
+def test_a_language_that_lists_no_formatter_has_its_server():
+    assert server_choice.formatter(Language("plain", ["*.p"], "")).name == "language server"
