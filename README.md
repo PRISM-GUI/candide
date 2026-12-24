@@ -35,7 +35,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **A project just opened?** The Start tab says what Candide found (build system, Python, tests, GitHub) and what is left
   to do, a build folder say; a click does it.
 - **Something failed?** The panel that shows a failed build, test run or program has "Ask an agent…": you read and
-  change what it is told, then a new agent takes it, or the conversation already open.
+  change what it is told, then a new agent takes it, or one that already runs: a conversation of the Agents panel, or an
+  agent in a Herdr terminal. Lines you select in the editor go the same way, by a right click.
 - **Missing a tool?** Candide says what a project needs and is not installed. "Set Up Tools…" lists everything in use and
   puts the right command for your system in a terminal; you run it, and the list looks again. It also says whether each agent
   is logged in, when that can be known, and offers again what you once refused for the project.
@@ -193,6 +194,8 @@ Herdr panel lists the terminals it keeps, here and on every machine you added, a
 over ssh. Double-click opens the terminal in a tab. The agent goes on when you close the tab, Candide or the
 laptop; its work comes back through git. These are plain terminals: no Candide tools and no Keep/Drop review.
 No agent can use this panel.
+A failure, an issue, a pull request or the lines you selected can go to an agent there that already runs. Candide offers only
+terminals whose program says what it does, and gives nothing to one that waits for your answer.
 
 **What agents know of GitHub.** In a trusted folder on GitHub, agents can read the open issues and pull requests, a
 discussion, the CI runs and the log of a failed one. They get it as quoted text, marked as written by others, and

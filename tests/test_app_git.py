@@ -428,7 +428,7 @@ def _on_a_pull(tmp_path, monkeypatch, label, done):
     try:
         with prism.headless(window, timeout=10) as app:
             _pulls(window, app)
-            assert window._github._menu() == ["Open", "Review…", "Check out", "Open in browser", "Copy link"]
+            assert window._github._menu() == ["Open", "Review…", "Check out", "Give to an agent…", "Open in browser", "Copy link"]
             assert not any("Pull" in row or "#12" in row for row in _labels(window))  # not among the changes
             window._post(lambda: window._github._menu_chosen(label))
             app.wait_until(done, 5)

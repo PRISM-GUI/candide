@@ -15,6 +15,10 @@ class ReviewTask(Task):
     key: str = ""  # which review, to find its session again
     asked: tuple[int, ...] = ()  # the conversations its prompt already asks about
 
+    @property
+    def needs_tools(self) -> bool:
+        return True
+
 
 def review_task(key: str, name: str, talks: Sequence[Talk], local: bool = False) -> ReviewTask:
     asked = tuple(talk.id for talk in talks if waits_for_agent(talk))

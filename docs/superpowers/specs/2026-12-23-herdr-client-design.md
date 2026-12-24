@@ -47,4 +47,6 @@ Attaching runs `hc attach` in Candide's own terminal: the framed protocol for sc
 - An ACP agent on another machine (`ssh box opencode acp` in a worktree there) would bring questions, diffs and
   review to remote agents. It needs file reading and git over ssh, and dies with the link.
 - A manager agent (see its design) using remote workers: only with that.
-- Sending a failed test or an issue to a running terminal.
+
+Done 2026-12-25: a failed test, an issue or the selected lines given to an agent in a terminal, by `terminal.send`, which refuses
+while the agent asks something. Only programs that say their status are offered, never a shell: it would run the lines.

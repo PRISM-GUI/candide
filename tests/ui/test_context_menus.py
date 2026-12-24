@@ -67,3 +67,8 @@ def test_editor_items_offer_show_diagram_in_markdown():
     assert "Show diagram" not in editor_items()
     items = editor_items(markdown=True)
     assert items[items.index("History of these lines") + 1] == "Show diagram"
+
+
+def test_the_editor_offers_agents_where_there_are_some():
+    items = editor_items(agents=True)
+    assert items[items.index("Format Document") + 1] == "Ask an agent\u2026" and "Ask an agent\u2026" not in editor_items()

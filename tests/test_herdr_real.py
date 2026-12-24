@@ -109,3 +109,17 @@ def test_a_terminal_on_another_machine(scratch, tmp_path):
         _until(lambda: changes[-1].terminals == ())
     finally:
         follower.close()
+
+
+_AGENT = "import sys\nprint('\\033]7501;state=%s\\033\\\\', flush=True)\nfor line in sys.stdin:\n    print('got', line, flush=True)\n"
+
+
+def test_an_agent_gets_a_prompt_unless_it_asks_something(scratch):
+    idle, asks, shell = (herdr.start(argv) for argv in (["python3", "-c", _AGENT % "idle"], ["python3", "-c", _AGENT % "blocked"], []))
+    _until(lambda: {each.address: each.status for each in herdr.snapshot().terminals} == {idle: "idle", asks: "blocked", shell: ""})
+    herdr.prompt(idle, "repair it\nplease")
+    _until(lambda: "got please" in herdr.call("terminal.read", terminal=idle)["text"])
+    for address, why in ((asks, "waits for your answer"), (shell, "no agent runs")):
+        with pytest.raises(herdr.HerdrError, match=why):
+            herdr.prompt(address, "repair it")
+        assert "repair" not in herdr.call("terminal.read", terminal=address)["text"]

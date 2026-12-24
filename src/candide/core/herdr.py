@@ -23,6 +23,7 @@ _SETTLE_SECONDS = 0.15  # events come in bursts
 _AGAIN_SECONDS = 3.0
 _QUIET = ("size", "foreground", "doc")  # changes the list does not show
 HERE = ""  # this computer, among the machines
+_SHELLS = ("sh", "bash", "dash", "zsh", "fish", "csh", "tcsh", "ksh", "nu", "pwsh", "powershell", "cmd")
 
 
 class HerdrError(Exception):
@@ -36,10 +37,17 @@ class Terminal:
     folder: str
     status: str = ""  # the program's own word: working, blocked, done, error, idle; "" when it says nothing
     message: str = ""
+    program: str = ""  # what runs in front there
 
     @property
     def machine(self) -> str:
         return self.address.rpartition("/")[0]
+
+    @property
+    def is_agent(self) -> bool:
+        """It says what it does, and is not a shell that shows the last word of an agent that has left: a shell would
+        run a prompt's lines."""
+        return bool(self.status) and pathlib.PurePosixPath(self.program).stem.lstrip("-") not in _SHELLS
 
 
 @dataclass(frozen=True)
@@ -123,6 +131,17 @@ def start(argv: list[str], machine: str = HERE, folder: str = "") -> str:
     where = {"on": machine} if machine else {}
     where |= {"cwd": folder} if folder else {}
     return str(call("terminal.run", argv=argv, no_parent=True, **where)["address"])
+
+
+def prompt(address: str, text: str) -> bool:
+    """Gives something to do to the agent in a terminal; False when it did not begin. Raises HerdrError, also when the
+    agent waits for an answer: Herdr's own call refuses then too, so no text of ours can answer a question."""
+    agent = _terminal(call("terminal.get", terminal=address))
+    if not agent.is_agent:
+        raise HerdrError(f"no agent runs in {address} any more")
+    if agent.status == "blocked":
+        raise HerdrError(f"{agent.title} ({address}) waits for your answer: give it in its terminal first")
+    return call("terminal.send", terminal=address, text=_typed(text)).get("started") is not False
 
 
 def templates() -> list[str]:
@@ -262,13 +281,19 @@ def _result(answer: dict) -> dict:
 
 def _terminal(said: dict) -> Terminal:
     status = said.get("status") or {}
-    running = (said.get("foreground") or {}).get("name") or next(iter(said.get("argv") or []), "")
+    running = str((said.get("foreground") or {}).get("name") or next(iter(said.get("argv") or []), ""))
     title = said.get("name") or status.get("title") or said.get("title") or running or said["address"]
     folder = (said.get("foreground") or {}).get("cwd") or said.get("cwd") or ""
     return Terminal(
         str(said["address"]), _plain(str(title)), _plain(str(folder)),
         _plain(str(status.get("state") or "")), _plain(str(status.get("msg") or "")),
+        _plain(running),
     )
+
+
+def _typed(text: str) -> str:
+    """No escape sequence, which could end the paste and press keys: tasks quote logs and strangers."""
+    return "".join(c for c in text.replace("\r\n", "\n") if c.isprintable() or c in "\n\t")
 
 
 def _plain(text: str) -> str:

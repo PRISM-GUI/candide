@@ -6,6 +6,7 @@ from __future__ import annotations
 import concurrent.futures
 import pathlib
 import shlex
+from collections.abc import Callable
 
 from candide.core import herdr
 from candide.core.herdr import HERE, Follower, HerdrError, Machine, Snapshot, Terminal
@@ -192,6 +193,20 @@ class HerdrSide:
                 w.hd_rows.expand(row)
         self._last = snapshot
 
+    def agents(self) -> list[Terminal]:
+        """The agents that can take something to do; one that waits for an answer cannot."""
+        shown = self._last.terminals if self._last is not None else ()
+        return [terminal for terminal in shown if terminal.is_agent and terminal.status != "blocked"]
+
+    def give(self, terminal: Terminal, text: str, refused: Callable[[], None]) -> None:
+        w = self.w
+
+        def sent(began: bool) -> None:
+            w.status.value = f"{terminal.title} ({terminal.address}) has it" + ("" if began else ", but did not begin: look at its terminal")
+
+        w.status.value = f"Sending it to {terminal.title} ({terminal.address})…"
+        self._submit(herdr.prompt, terminal.address, text, then=sent, failed=refused)
+
     def ask_start(self, machine: str) -> None:
         """The popup that starts an agent or a shell."""
         self.connect()
@@ -322,17 +337,19 @@ class HerdrSide:
             return
         self._in_tab(f"Add {word}", "machine", "add", word)
 
-    def _submit(self, call, *args, then, **more) -> None:
+    def _submit(self, call, *args, then, failed: Callable[[], None] | None = None, **more) -> None:
         def done(future: concurrent.futures.Future) -> None:
             if not future.cancelled():
-                self.w._post(lambda: self._done(future, then))
+                self.w._post(lambda: self._done(future, then, failed))
 
         self._worker.submit(call, *args, **more).add_done_callback(done)
 
-    def _done(self, future: concurrent.futures.Future, then) -> None:
+    def _done(self, future: concurrent.futures.Future, then, failed: Callable[[], None] | None) -> None:
         try:
             result = future.result()
         except (HerdrError, OSError, KeyError) as error:
             self.w.status.value = f"Herdr: {error}"
+            if failed is not None:
+                failed()
             return
         then(result)

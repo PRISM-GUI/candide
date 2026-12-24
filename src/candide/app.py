@@ -34,6 +34,7 @@ from candide.core.wrapping import wraps
 from candide.ui import breakpoint_marks, menus, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.console_window import ConsoleSide
+from candide.agents.issue_prompt import selection_task
 from candide.ui.context_menus import editor_items, output_items, selected_lines, selected_text, tab_items
 from candide.ui.editor_lsp import (
     EditorLsp,
@@ -751,6 +752,7 @@ class _Window(prism.Model):
             "Show diagram": self._show_diagram_here,
             "History of this file": lambda: self._show_history(self._path),
             "History of these lines": self._show_lines_history,
+            ASK: self._ask_about_selection,
         }.get(label)
         if action is not None:
             action()
@@ -760,6 +762,15 @@ class _Window(prism.Model):
         document = self._documents.get(self._path) if self._path else None
         if document is not None and self._path not in self._library:
             self._show_history(self._path, selected_lines(document.selection), document.text)
+
+    def _ask_about_selection(self) -> None:
+        """Whole lines; the caret's when nothing is selected."""
+        document = self._documents.get(self._path) if self._path else None
+        if document is None or self.core.agents is None:
+            return
+        first, last = selected_lines(document.selection)
+        text = "\n".join(document.text.split("\n")[first - 1 : last])
+        self._agents.start_for(selection_task(self._path, first, last, text), "folder", may_continue=True)
 
     def _show_history(self, path: str | None, lines: tuple[int, int] | None = None, text: str = "") -> None:
         if self._git.git is None:
@@ -1501,7 +1512,7 @@ class _Window(prism.Model):
                 self.open_files.erase(index)
 
     def _editor_menu_items(self) -> list[str]:
-        return editor_items(markdown=self._path is not None and _is_markdown(self._path))
+        return editor_items(markdown=self._path is not None and _is_markdown(self._path), agents=self.core.agents is not None)
 
     def _editor_menu_choice(self, label: str) -> None:
         self._go_chosen(label)
@@ -2696,6 +2707,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         rv_discard = prism.button("Discard", primary=False)
         ag_past = prism.choice([NEW_SESSION])
         ag_is_new = prism.field(True)
+        ag_place_show = prism.field(True)
+        ag_new_auto_show = prism.field(True)
         ag_agent = prism.choice([], placeholder="Agent")
         ag_place = prism.choice(["folder", "worktree"], default="folder")
         ag_project = prism.choice([], tooltip="Another project you trust: the agent gets a worktree there")

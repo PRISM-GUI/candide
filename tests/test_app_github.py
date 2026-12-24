@@ -301,3 +301,19 @@ def test_an_issue_shows_the_pictures_github_hosts_and_asks_nobody_else(window, g
         _opened(window, app)
         app.wait_until(lambda: window.status.value == f"no picture for {hosted}: none", 10)
         assert asked == [hosted] and window.core.facts.all("diagnostic") == []
+
+
+def test_a_pull_request_is_given_to_an_agent_from_its_menu(window, github):
+    with prism.headless(window, timeout=20) as app:
+        window.gh_kind.value = KINDS.index("Pull requests")
+        app.wait_until(lambda: _rows(window) == [("#9 Fix", "bob", "added")], 10)
+
+        def choose():
+            window.gh_rows.selected = 0
+            assert "Give to an agent…" in window._github._menu()
+            window._github._menu_chosen("Give to an agent…")
+
+        _on_logic_thread(window, app, choose)
+        app.wait_until(lambda: window.ag_popup.open, 10)
+        assert window.ag_issue.value.startswith("For pull request #9") and "> Look" in window.ag_task.value
+        assert "evil" not in window.ag_task.value  # what Markdown hides

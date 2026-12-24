@@ -2,6 +2,7 @@
 
 from candide.ui.git_window import DIFF
 from candide.ui.review_window import PREFIX as REVIEW
+from candide.ui.tests_panel import ASK
 
 
 def tab_items(name: str, documents: list[str]) -> list[str]:
@@ -31,7 +32,7 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
     return items
 
 
-def editor_items(markdown: bool = False) -> list[str]:
+def editor_items(markdown: bool = False, agents: bool = False) -> list[str]:
     return [
         "Go to Definition",
         "Find References",
@@ -43,6 +44,7 @@ def editor_items(markdown: bool = False) -> list[str]:
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",
+        *([ASK] if agents else []),
         "-",
         "Cut",
         "Copy",

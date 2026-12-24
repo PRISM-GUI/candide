@@ -39,6 +39,7 @@ from candide.agents.events import (
     permission_key,
 )
 from candide.core.agents import load_agents
+from candide.core.herdr import Terminal
 from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
@@ -50,6 +51,7 @@ from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
 from candide.ui.quick_open import distinct
 from candide.ui.start_window import shown
+from candide.ui.task_takers import conversations, terminals, told_elsewhere
 
 _LOGGER = logging.getLogger(__name__)
 MORE = "⋯"
@@ -249,7 +251,7 @@ class AgentsSide:
         self._past: dict[str, Past] = {}  # by label, in the new-session popup
         self._projects: dict[str, pathlib.Path | None] = {}  # by label; None for this one
         self._task: Task | None = None  # what the new-session popup is open for
-        self._continued: tuple[str, int] | None = None  # the open conversation that can take it: its label there, its id
+        self._takers: dict[str, int | Terminal] = {}  # who can take it without a new agent, by label
         self._leftovers: list = []
         self._current: int | None = None
         self._showing = False
@@ -298,6 +300,7 @@ class AgentsSide:
         w.ag_auto.observe(self._auto_changed)
         w.ag_past.observe(self._past_chosen)
         w.ag_project.observe(self._project_chosen)
+        w.ag_agent.observe(lambda _label: self._show_new_rows())
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
         self._images = PastedImages(w, self._completion.insert, self._image_refusal)
@@ -319,9 +322,17 @@ class AgentsSide:
             button.observe(lambda _clicks, act=act: act())
 
     def _past_chosen(self, label: str | None) -> None:
-        is_new = label not in self._past
-        self.w.ag_is_new.value = is_new
-        self.w.ag_projects_show.value = is_new and self._task is None and len(self._projects) > 1
+        self._show_new_rows()
+
+    def _show_new_rows(self) -> None:
+        """Only what the choices above leave to choose."""
+        w = self.w
+        is_new, taker = w.ag_past.value not in self._past, self._takers.get(w.ag_agent.value)
+        w.ag_is_new.value = is_new
+        w.ag_projects_show.value = is_new and self._task is None and len(self._projects) > 1
+        w.ag_place_show.value = is_new and taker is None
+        w.ag_new_auto_show.value = not isinstance(taker, Terminal)
+        w.ag_start.text = "Start" if taker is None else "Send"
 
     def _project_chosen(self, label: str | None) -> None:
         elsewhere = self._projects.get(label) is not None
@@ -401,10 +412,10 @@ class AgentsSide:
                         vb.visible_if(w.ag_may_continue, lambda: vb.form_row("Session", w.ag_past)),
                         vb.visible_if(w.ag_is_new, lambda: vb.form_row("Agent", w.ag_agent)),
                         vb.visible_if(w.ag_projects_show, lambda: vb.form_row("Project", w.ag_project)),
-                        vb.visible_if(w.ag_is_new, lambda: vb.form_row("Works in", w.ag_place)),
+                        vb.visible_if(w.ag_place_show, lambda: vb.form_row("Works in", w.ag_place)),
                     )
                 ),
-                vb.widget(w.ag_new_auto),
+                vb.visible_if(w.ag_new_auto_show, lambda: vb.widget(w.ag_new_auto)),
                 vb.hstack(
                     lambda: (vb.spacer(), vb.widget(w.ag_cancel_new), vb.widget(w.ag_start))
                 ),
@@ -670,23 +681,31 @@ class AgentsSide:
         self._open_new_popup(None)
 
     def start_for(self, task: Task, place: str = "worktree", may_continue: bool = False) -> None:
-        """Asks which agent takes `task`, then starts it there with the task's prompt, as the user left it.
-        `may_continue`: the conversation shown, which may well have made the change, can take it too."""
+        """Asks which agent takes `task`, a new one or one that runs, then gives it the task's prompt as the user left it.
+        `may_continue`: the conversation shown may well have made the change, so it is proposed."""
         self._open_new_popup(task)
-        view = self._current_view() if may_continue else None
-        if view is not None and not view.branch and not view.project and self._takes_more(view):
-            self._continued = (f"{view.label} (goes on)", view.id)
-            self.w.ag_agent.options = [self._continued[0], *self._agent_names]
-            self.w.ag_agent.value = self._continued[0]
+        self._offer_running(task, place, may_continue)
         self.w.ag_new_auto.value = False  # strangers write issues and logs: the user looks at each command
         if place == "folder":  # the task is about what this window shows, which a worktree has not
             self.w.ag_place.options = [place]
         if place in self.w.ag_place.options:
             self.w.ag_place.value = place
 
+    def _offer_running(self, task: Task, place: str, may_continue: bool) -> None:
+        w, root = self.w, pathlib.Path(self.w.core.workspace.root).resolve()
+        labels = {view.id: view.label for view in self._views.values()}
+        here = conversations(
+            [(labels[each.id], each) for each in self.sessions.running() if each.id in labels], task, place, root
+        )
+        self._takers = {**here, **terminals(w._herdr.agents(), task, root)}
+        w.ag_agent.options = [*here, *self._agent_names, *(label for label in self._takers if label not in here)]
+        shown_one = next((label for label, session_id in here.items() if session_id == self._current), None)
+        w.ag_agent.value = shown_one if may_continue and shown_one else next(iter(self._agent_names), None)
+        self._show_new_rows()
+
     def _open_new_popup(self, task: Task | None) -> None:
         w = self.w
-        self._task, self._continued = task, None
+        self._task, self._takers = task, {}
         self._fill_new_popup()
         w.ag_task.value = task.prompt if task else ""
         w.ag_issue.value = task.title if task else ""
@@ -718,8 +737,9 @@ class AgentsSide:
         w.ag_popup.open = False
         if self._task is not None:
             self._task = replace(self._task, prompt=w.ag_task.value)
-        if self._continued is not None and w.ag_agent.value == self._continued[0]:
-            self._go_on(self._continued[1], self._task.prompt)
+        taker = self._takers.get(w.ag_agent.value) if self._task is not None else None
+        if taker is not None:
+            self._give_to(taker, self._task)
             return
         if self._task is not None and agent is not None:
             self.starting.append(self._task)
@@ -742,18 +762,30 @@ class AgentsSide:
             worker=self._opener,
         )
 
-    def _takes_more(self, view: SessionView) -> bool:
-        try:
-            running = self.sessions.get(view.id)
-        except KeyError:
-            return False
-        return not running.ended and running.session is not None
+    def _give_to(self, taker: int | Terminal, task: Task) -> None:
+        if isinstance(taker, int):
+            self._go_on(taker, task)
+            return
+        if not task.prompt.strip():
+            self._ask_again(task, "Write what it has to do")
+            return
+        root = pathlib.Path(self.w.core.workspace.root).resolve()
+        self.w._herdr.give(taker, told_elsewhere(task.prompt, taker, root), refused=lambda: self._ask_again(task))
 
-    def _go_on(self, session_id: int, prompt: str) -> None:
+    def _ask_again(self, task: Task, why: str = "") -> None:
+        """With what was written, unless the user went on to something else."""
+        if why:
+            self.w.status.value = why
+        if self._task is task:
+            self.w.ag_popup.open = True
+
+    def _go_on(self, session_id: int, task: Task) -> None:
         if session_id not in self._closed:
             # As the popup says, whatever it was before: the task quotes what a program or a stranger wrote.
             self.sessions.set_auto(session_id, bool(self.w.ag_new_auto.value))
-        if session_id in self._closed or not self.sessions.submit(session_id, Waiting(prompt)):
+            running = self.sessions.get(session_id)
+            running.purpose = running.purpose or task
+        if session_id in self._closed or not self.sessions.submit(session_id, Waiting(task.prompt)):
             self.w.status.value = "That conversation has ended: ask again, and choose an agent"
             return
         self._select(session_id)

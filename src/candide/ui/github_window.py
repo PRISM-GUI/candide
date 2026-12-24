@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import prism
 
-from candide.agents.issue_prompt import Task, issue_task
+from candide.agents.issue_prompt import Task, issue_task, pull_task
 from candide.plugins.git import Git
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
@@ -114,11 +114,13 @@ class _Tab:
     thread: Thread | None = None
 
 
+GIVE = "Give to an agent…"
 # What a pull request's right-click item does, by its label: (the side, its number).
 _PULL_MENU = {
     "Open": lambda s, number: s.open("pr", number),
     "Review…": lambda s, number: s.pulls.start(number),
     "Check out": lambda s, number: s.w._git.check_out(number),
+    GIVE: lambda s, number: s._give_pull(number),
     "Open in browser": lambda s, number: s._with_link(number, open_web),
     "Copy link": lambda s, number: s._with_link(number, copy_text),
 }
@@ -135,6 +137,7 @@ class GitHubSide:
         self._github = github
         self._give = give
         self._entries: dict[str, list[Issue] | list[PullRequest] | list[Run] | list[Release]] = {kind: [] for kind in KINDS}
+        self._unseen = None  # a document no tab shows, to read a pull request's text with
         self._menu_pull: int | None = None  # the pull request the menu was opened on
         self._shown: list = []  # of the entries, those in the list now
         self._problems: dict[str, str] = {}
@@ -316,7 +319,8 @@ class GitHubSide:
 
     def _menu(self) -> list[str] | None:
         self._menu_pull = self._pull_selected()  # the list may be read again while the menu is open
-        return None if self._menu_pull is None else list(_PULL_MENU)
+        there = [label for label in _PULL_MENU if label != GIVE or self._give is not None]
+        return None if self._menu_pull is None else there
 
     def _menu_chosen(self, label: str) -> None:
         if self._menu_pull is not None and label in _PULL_MENU:
@@ -384,7 +388,7 @@ class GitHubSide:
             make("send", prism.button("Comment")),
             make("browser", prism.button("Open in browser", primary=False)),
             make("refresh", prism.button("Refresh", primary=False)),
-            make("act", prism.button("Check out" if is_pull else "Give to an agent…", primary=False)),
+            make("act", prism.button("Check out" if is_pull else GIVE, primary=False)),
             make("review", prism.button("Review…", primary=False)),
         )
         number = int(key.rpartition(":")[2])
@@ -424,6 +428,25 @@ class GitHubSide:
             self.w._git.check_out(tab.thread.number)
         elif self._give is not None:
             self._give(issue_task(tab.thread, tab.document.text))
+
+    def _give_pull(self, number: int) -> None:
+        def read(future) -> None:
+            try:
+                pull = future.result()
+            except (RuntimeError, OSError) as error:
+                self.w.status.value = f"gh: {error}"
+                return
+            self.w.status.value = ""
+            self._give(pull_task(pull, self._visible_text(pull)))
+
+        self.w.status.value = f"Reading pull request #{number}…"
+        self._submit(self._github.thread, "pr", number, then=read)
+
+    def _visible_text(self, thread: Thread) -> str:
+        """As its tab shows it: what Markdown hides from the user must not reach an agent."""
+        self._unseen = self._unseen or self.w.new_document("")
+        self._unseen.set_text(thread_markdown(thread), markdown=prism.has_markdown)
+        return self._unseen.text
 
     def _send_comment(self, key: str) -> None:
         tab = self._tabs[key]

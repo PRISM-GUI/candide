@@ -108,8 +108,10 @@ Done: the terminal (2026-12-22), and the Herdr panel (2026-12-23,
 `docs/superpowers/specs/2026-12-23-herdr-client-design.md`): machines, terminals and their status, opened in
 tabs, started with a task.
 
-Left: a failed test, an issue or a selection sent to a running agent; a real ACP agent over ssh, which would
-bring questions, diffs and the Keep/Drop review to other machines.
+Done 2026-12-25: a failure, an issue, a pull request, problems or the selected lines given to an agent that already runs, in the
+Agents panel or in a Herdr terminal (`ui/task_takers.py`).
+
+Left: a real ACP agent over ssh, which would bring questions, diffs and the Keep/Drop review to other machines.
 
 Keep in mind: core is a preview (0.x, "the API only grows"); a status is only known for programs that
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
