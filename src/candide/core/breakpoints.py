@@ -116,6 +116,16 @@ class Breakpoints:
             self._store(path, new)
         self._notify(path)
 
+    def move(self, old: str, new: str) -> None:
+        """The file `old` is named `new` now."""
+        with self._lock:
+            marks = self._marks.pop(old, None)
+            if marks is None:
+                return
+            self._store(new, marks)
+        self._notify(old)
+        self._notify(new)
+
     def edit(self, path: str, line: int, **fields) -> Breakpoint:
         """Sets the given fields (condition, hit_condition, log_message, enabled) of the
         breakpoint on a line, making it when there is none."""

@@ -48,8 +48,19 @@ class RecentFiles:
     def paths(self) -> list[str]:
         return [path for path in self._paths if (self._root / path).is_file()]
 
+    def paths_kept(self) -> list[str]:
+        """Also those not on the disk now."""
+        return list(self._paths)
+
     def add(self, path: str) -> None:
-        self._paths = [path, *(p for p in self._paths if p != path)][:KEPT_FILES]
+        self._keep([path, *(p for p in self._paths if p != path)])
+
+    def move(self, old: str, new: str) -> None:
+        if old in self._paths:
+            self._keep([new if path == old else path for path in self._paths if path != new])
+
+    def _keep(self, paths: list[str]) -> None:
+        self._paths = paths[:KEPT_FILES]
         if self._file is not None:
             write_atomic(self._file, json.dumps(self._paths, indent=1))
 

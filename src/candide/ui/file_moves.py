@@ -1,0 +1,152 @@
+"""Renaming a file or a folder: its tabs, breakpoints and place among the recent files follow, and so do
+the lines that name it: Python's imports, #include lines, the sources listed for Meson and CMake."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import functools
+import logging
+import pathlib
+import threading
+
+from candide.core.file_moves import moved, naming_edits
+from candide.core.imports import PYTHON_SUFFIXES
+from candide.core.languages import Languages
+from candide.ui.rename import by_file
+
+_LOGGER = logging.getLogger(__name__)
+_WAIT_SECONDS = 8.0  # for the language server; the file is renamed all the same
+
+
+class FileMoves:
+    """Held by the window, `w`."""
+
+    def __init__(self, window):
+        self.w = window
+
+    def rename(self, old: str, new: str) -> None:
+        """Logic thread. What names the file is looked for first: afterwards the language server
+        knows no file of that name."""
+        self.w.status.value = f"Renaming {old}\u2026"
+        texts = self.w.core.documents.texts()
+        threading.Thread(target=self._look, args=(old, new, texts), daemon=True).start()
+
+    def _look(self, old: str, new: str, texts: dict[str, str]) -> None:
+        try:
+            edits = self._edits(old, new, texts)
+        except Exception:
+            _LOGGER.exception("what names %s was not found", old)
+            edits = None
+        self.w._post(functools.partial(self._rename, old, new, texts, edits))
+
+    def _edits(self, old: str, new: str, texts: dict[str, str]) -> list:
+        files = self.w.core.workspace.files()
+        read = functools.partial(_text_of, self.w.core.workspace.root, texts)
+        return naming_edits(files, read, old, new) + self._import_edits(files, old, new)
+
+    def _import_edits(self, files: list[str], old: str, new: str) -> list:
+        core = self.w.core
+        sources = [path for path in files if _is_python(path)]
+        python = next((path for path in sources if moved(path, old, new)), None)
+        if python is None or len(sources) == 1:  # nothing else could import it
+            return []
+        language = _language_name(core.languages, python)
+        core.documents.open(python, lease=True)  # which starts its language server
+        try:
+            provider = core.code_model.provider_of(language)
+            ready = getattr(provider, "wait_ready", None)
+            if ready is not None and not ready(_WAIT_SECONDS):
+                return []
+            return core.code_model.file_moved_async(language, old, new).result(_WAIT_SECONDS)
+        except concurrent.futures.TimeoutError:
+            _LOGGER.warning("the language server did not say in time what imports %s", old)
+            return []
+        finally:
+            core.documents.release(python)
+
+    def _rename(self, old: str, new: str, asked_on: dict[str, str], edits: list | None) -> None:
+        root = self.w.core.workspace.root
+        try:
+            (root / old).rename(root / new)
+        except OSError as error:
+            self.w.status.value = f"Could not rename {old}: {error.strerror or error}"
+            return
+        self._follow(old, new)
+        self.w.status.value = f"Renamed to {new}{self._change_names(old, new, asked_on, edits)}"
+
+    def _change_names(self, old: str, new: str, asked_on: dict[str, str], edits: list | None) -> str:
+        """Edits the files that name `old`; what to say of it."""
+        if edits is None:
+            return "; what names it was not changed"
+        done, left = [], []
+        for path, some in by_file(edits).items():
+            now = moved(path, old, new) or path
+            (done if self._edit(path, now, some, asked_on) else left).append(now)
+        said = f", and in {_named(done)}" if done else ""
+        return f"{said}; still named in {_named(left)}" if left else said
+
+    def _edit(self, before: str, path: str, edits: list, asked_on: dict[str, str]) -> bool:
+        document = self.w._documents.get(path)
+        if document is not None and before in asked_on and document.text != asked_on[before]:
+            return False  # typed in meanwhile: the places are not the same any more
+        if pathlib.PurePath(path).is_absolute():
+            return False
+        try:
+            self.w._apply_edits(path, edits)
+        except (OSError, ValueError):
+            _LOGGER.exception("%s was not edited", path)
+            return False
+        return True
+
+    def _follow(self, old: str, new: str) -> None:
+        w = self.w
+        for path in w.core.breakpoints.paths():
+            if now := moved(path, old, new):
+                w.core.breakpoints.move(path, now)
+        for path in w._recent_files.paths_kept():
+            if now := moved(path, old, new):
+                w._recent_files.move(path, now)
+        shown = w.current_file.value
+        for path in [path for path in w._documents if moved(path, old, new)]:
+            self._open_again(path, moved(path, old, new))
+        w.current_file.value = moved(shown, old, new) or shown
+
+    def _open_again(self, old: str, new: str) -> None:
+        # simplify: a new document, which forgets what can be undone; PRISM's document would have to change its name.
+        w = self.w
+        tabs = w.open_files.to_list()
+        text, caret, edited = w._documents[old].text, w._documents[old].caret, old in w._modified
+        w._modified.discard(old)
+        if old in tabs or edited:
+            w._open(new, recent=False)
+            if edited and new in w._documents:
+                w._replace_text(new, text)
+            if new in w._documents:
+                w._documents[new].set_caret(*caret)
+        if old in tabs:
+            w.open_files.erase(tabs.index(old))
+        w.core.documents.close(old)
+        w._documents.pop(old, None)
+        w._rendered.pop(old, None)
+
+
+def _is_python(path: str) -> bool:
+    return pathlib.PurePosixPath(path).suffix.lower() in PYTHON_SUFFIXES
+
+
+def _language_name(languages: Languages, path: str) -> str:
+    language = languages.for_path(path)
+    return language.name if language is not None else ""
+
+
+def _text_of(root: pathlib.Path, texts: dict[str, str], path: str) -> str | None:
+    if path in texts:
+        return texts[path]
+    try:
+        return (root / path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _named(paths: list[str]) -> str:
+    return paths[0] if len(paths) == 1 else f"{len(paths)} files"

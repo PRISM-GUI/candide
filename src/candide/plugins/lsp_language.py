@@ -234,6 +234,11 @@ class LspLanguage:
             return _answered([])
         return self._session.rename_async(loc, new_name)
 
+    def file_moved_async(self, old: str, new: str) -> concurrent.futures.Future[list[TextEdit]]:
+        if self._session is None:
+            return _answered([])
+        return self._session.file_moved_async(old, new)
+
     def document_symbols_async(
         self, path: str
     ) -> concurrent.futures.Future[list[Symbol]]:

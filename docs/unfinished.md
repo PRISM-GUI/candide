@@ -95,6 +95,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - Python subclasses are "not available" (basedpyright has no type hierarchy).
 - A code action that creates, renames or deletes files is not offered, and one the editor itself must run is not either.
+- Renaming a file from the Files panel: its tab forgets what could be undone; an open diff keeps the old name; an `#include` that two
+  headers could answer is left as it was, and nothing says so; a source made of parts in a build file (`'src' / 'a.cpp'`, a list in a
+  loop) is not found. Python's imports need basedpyright or pyright. Files renamed outside Candide, by an agent too, are not followed.
+- A file cannot be moved to another folder from the Files panel.
 
 ## Builds and tests
 

@@ -62,8 +62,11 @@ class FilesSide:
                 self.w._show_module_map()
             return
         if label in ("New file", "New folder", "Rename"):
-            current = "" if label != "Rename" else path.split("/")[-1]
-            self._ask_name(label, self._folder_of(node), current)
+            *above, name = path.split("/")
+            if label == "Rename":
+                self._ask_name(label, tuple(above), name)
+            else:
+                self._ask_name(label, self._folder_of(node))
             return
         if label == "Delete":
             self._delete_path = path
@@ -101,12 +104,13 @@ class FilesSide:
         target = root.joinpath(*self._name_folder, name)
         if self._name_kind == "Rename" and name == self._name_current:
             return
-        if target.exists():
+        source = root.joinpath(*self._name_folder, self._name_current)
+        renamed = self._name_kind == "Rename"
+        if target.exists() and not (renamed and target.samefile(source)):  # macOS: a.py and A.py are one file
             self.w.status.value = f"{name} already exists"
             return
-        if self._name_kind == "Rename":
-            source = root.joinpath(*self._name_folder, self._name_current)
-            self._on_disk(lambda: source.rename(target), f"Renamed to {name}", f"Could not rename {self._name_current}")
+        if renamed:
+            self.w._moves.rename(source.relative_to(root).as_posix(), target.relative_to(root).as_posix())
         else:
             make = target.touch if self._name_kind == "New file" else target.mkdir
             self._on_disk(make, f"Created {name}", f"Could not create {name}")

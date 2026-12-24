@@ -1,0 +1,161 @@
+"""Renaming a file from the Files panel: its tab, its breakpoints and what names it follow."""
+
+import concurrent.futures
+import threading
+
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.code_model import TextEdit
+from candide.core.core import open_workspace
+from candide.core.location import Position, Range
+
+
+class _Server:
+    """What the Python server answers to `file_moved_async`."""
+
+    def __init__(self, edits=(), gate=None):
+        self._pool = concurrent.futures.ThreadPoolExecutor(1)
+        self._edits, self._gate, self.asked = list(edits), gate, []
+
+    def file_moved_async(self, old, new):
+        self.asked.append((old, new))
+        return self._pool.submit(lambda: (self._gate and self._gate.wait(5), self._edits)[1])
+
+    def __getattr__(self, name):
+        if not name.endswith("_async"):
+            raise AttributeError(name)
+        return lambda *_: self._pool.submit(lambda: [])
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    windows = []
+
+    def make(files, server=None):
+        for name, text in files.items():
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name).write_text(text, encoding="utf-8")
+        core = open_workspace(tmp_path)
+        monkeypatch.setitem(core.code_model._providers, "python", server or _Server())
+        windows.append(build_window(core))
+        return windows[-1]
+
+    yield make
+    for window in windows:
+        window.close()
+
+
+def _rename(app, window, path, name):
+    window.files.selected = window.tree_source.id_of(path)
+    app.wait_until(lambda: window.files.selected == window.tree_source.id_of(path), 5)
+    window._files.menu_choice("Rename")
+    app.wait_until(lambda: window.file_name_popup.open, 5)
+    window._files.name_submitted(name)
+    app.wait_until(lambda: window.status.value.startswith(("Renamed to", "Could not")), 15)
+
+
+def _edit(path, line, start, end, text):
+    return TextEdit(path, Range(Position(line, start), Position(line, end)), text)
+
+
+def test_the_tab_follows_with_what_was_not_saved(project, tmp_path):
+    window = project({"a.py": "x = 1\ny = 2\n", "b.py": ""})
+    with prism.headless(window, timeout=30) as app:
+        window.open_file("a.py")
+        app.wait_until(lambda: window.current_path == "a.py", 5)
+        window._post(lambda: window._documents["a.py"].replace((0, 0), (0, 0), "z = 0\n"))
+        app.wait_until(lambda: "a.py" in window._modified, 5)
+        window._post(lambda: window._documents["a.py"].set_caret(2, 3))
+        app.wait_until(lambda: window._documents["a.py"].caret == (2, 3), 5)
+
+        _rename(app, window, "a.py", "n.py")
+
+        app.wait_until(lambda: window.current_path == "n.py", 5)
+        assert window.open_files.to_list().count("n.py") == 1 and "a.py" not in window.open_files.to_list()
+        assert window._modified == {"n.py"}
+        assert (tmp_path / "n.py").read_text() == "x = 1\ny = 2\n"
+        app.wait_until(lambda: window._documents["n.py"].caret == (2, 3), 5)
+
+        window._post(window._save)
+        app.wait_until(lambda: not window._modified, 5)
+    assert (tmp_path / "n.py").read_text() == "z = 0\nx = 1\ny = 2\n"
+    assert not (tmp_path / "a.py").exists()
+
+
+def test_the_tab_in_front_stays_in_front(project):
+    window = project({"a.py": "", "b.py": ""})
+    with prism.headless(window, timeout=30) as app:
+        window.open_file("a.py")
+        app.wait_until(lambda: window.current_path == "a.py", 5)
+        window.open_file("b.py")
+        app.wait_until(lambda: window.current_path == "b.py", 5)
+        _rename(app, window, "a.py", "n.py")
+        app.wait_until(lambda: window.current_path == "b.py", 5)
+        assert {"b.py", "n.py"} <= set(window.open_files.to_list())
+
+
+def test_breakpoints_and_recent_files_follow_a_folder(project):
+    window = project({"src/a.py": "x = 1\n", "b.py": ""})
+    with prism.headless(window, timeout=30) as app:
+        window.open_file("src/a.py")
+        app.wait_until(lambda: window.current_path == "src/a.py", 5)
+        window._post(lambda: window.core.breakpoints.toggle("src/a.py", 0))
+        app.wait_until(lambda: window.core.breakpoints.paths(), 5)
+        _rename(app, window, "src", "lib")
+        assert window.core.breakpoints.lines("lib/a.py") == [0]
+        assert window.core.breakpoints.paths() == ["lib/a.py"]
+        assert window._recent_files.paths() == ["lib/a.py"]
+        app.wait_until(lambda: window.current_path == "lib/a.py", 5)
+
+
+def test_what_imports_it_is_edited_open_or_not(project, tmp_path):
+    edits = [_edit("b.py", 0, 7, 8, "n"), _edit("c.py", 0, 7, 8, "n"), _edit("pkg/a.py", 0, 7, 8, "k")]
+    server = _Server(edits)
+    window = project({"pkg/a.py": "import q\n", "b.py": "import a\n", "c.py": "import a\n"}, server)
+    with prism.headless(window, timeout=30) as app:
+        window.open_file("b.py")
+        app.wait_until(lambda: window.current_path == "b.py", 5)
+        _rename(app, window, "pkg/a.py", "n.py")
+        assert server.asked == [("pkg/a.py", "pkg/n.py")]
+        assert window._documents["b.py"].text == "import n\n"
+        assert (tmp_path / "c.py").read_text() == "import n\n"
+        assert (tmp_path / "pkg/n.py").read_text() == "import k\n"
+        assert window.status.value == "Renamed to pkg/n.py, and in 3 files"
+
+
+def test_a_file_typed_in_meanwhile_is_left_alone(project):
+    gate = threading.Event()
+    window = project({"a.py": "", "b.py": "import a\n"}, _Server([_edit("b.py", 0, 7, 8, "n")], gate))
+    with prism.headless(window, timeout=30) as app:
+        window.open_file("b.py")
+        app.wait_until(lambda: window.current_path == "b.py", 5)
+        window._files._name_kind, window._files._name_folder, window._files._name_current = "Rename", (), "a.py"
+        window._files.name_submitted("n.py")
+        window._post(lambda: window._documents["b.py"].replace((0, 0), (0, 0), "# "))
+        app.wait_until(lambda: window._documents["b.py"].text.startswith("# "), 5)
+        gate.set()
+        app.wait_until(lambda: window.status.value.startswith("Renamed"), 10)
+        assert window.status.value == "Renamed to n.py; still named in b.py"
+        assert window._documents["b.py"].text == "# import a\n"
+
+
+def test_a_source_and_its_header(project, tmp_path):
+    window = project({"a.hpp": "", "a.cpp": '#include "a.hpp"\n', "meson.build": "executable('a', 'a.cpp')\n"})
+    with prism.headless(window, timeout=30) as app:
+        _rename(app, window, "a.hpp", "b.hpp")
+        assert (tmp_path / "a.cpp").read_text() == '#include "b.hpp"\n'
+        assert window.status.value == "Renamed to b.hpp, and in a.cpp"
+        app.wait_until(lambda: window.tree_source.id_of("b.hpp") is not None, 5)
+        _rename(app, window, "a.cpp", "b.cpp")
+        app.wait_until(lambda: (tmp_path / "b.cpp").exists(), 5)
+        assert (tmp_path / "meson.build").read_text() == "executable('a', 'b.cpp')\n"
+
+
+def test_a_file_that_cannot_be_renamed_keeps_its_name(project, tmp_path):
+    window = project({"a.py": "", "b.py": "import a\n"}, _Server([_edit("b.py", 0, 7, 8, "n")]))
+    with prism.headless(window, timeout=30) as app:
+        window._post(lambda: window._moves._rename("gone.py", "n.py", {}, [_edit("b.py", 0, 7, 8, "n")]))
+        app.wait_until(lambda: window.status.value.startswith("Could not rename gone.py"), 5)
+        assert (tmp_path / "b.py").read_text() == "import a\n"

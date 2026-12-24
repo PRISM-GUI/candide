@@ -58,6 +58,7 @@ from candide.ui.pull_review_view import ReviewFiles
 from candide.ui.pull_review_window import PullReviewSide, is_pull_key, pull_title
 from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.release_window import is_release_key, release_title
+from candide.ui.file_moves import FileMoves
 from candide.ui.files_window import FilesSide
 from candide.ui.log_window import ChangedFiles, LogTable
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
@@ -427,6 +428,7 @@ class _Window(prism.Model):
         self.files.observe_activate(self._activated)
         self.rename_name.on_submit(self._rename)
         self._files = FilesSide(self)
+        self._moves = FileMoves(self)
         self.editor_menu.on_open(self._editor_menu_items)
         self.editor_menu.on_choice(self._editor_menu_choice)
         self.problems_menu.on_choice(self._problems_menu_choice)

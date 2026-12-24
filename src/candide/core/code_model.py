@@ -105,6 +105,10 @@ class CodeProvider(Protocol):
         self, loc: Location, new_name: str
     ) -> concurrent.futures.Future[list[TextEdit]]: ...
 
+    def file_moved_async(
+        self, old: str, new: str
+    ) -> concurrent.futures.Future[list[TextEdit]]: ...
+
     def document_symbols_async(
         self, path: str
     ) -> concurrent.futures.Future[list[Symbol]]: ...
@@ -219,6 +223,16 @@ class CodeModel:
         if provider is None:
             return _answered([])
         return provider.rename_async(loc, new_name)
+
+    def file_moved_async(
+        self, language: str, old: str, new: str
+    ) -> concurrent.futures.Future[list[TextEdit]]:
+        """What the project's files of `language` need when the file or folder `old` becomes `new`:
+        asked before it does, so the edits name the files as they were."""
+        provider = self._providers.get(language)
+        if provider is None:
+            return _answered([])
+        return provider.file_moved_async(old, new)
 
     def document_symbols_async(
         self, path: str

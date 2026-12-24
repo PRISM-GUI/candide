@@ -6,7 +6,7 @@ import ast
 import posixpath
 import re
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import PurePosixPath
 
 PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
@@ -141,6 +141,18 @@ def python_uses(
     return [pair for pair in sorted(found)]
 
 
+def includes(text: str) -> Iterator[tuple[int, str, str]]:
+    """The (0-based line, `"` or `<`, name) of each #include, those in comments and in `#if 0` left out."""
+    dead = 0
+    for i, code in enumerate(_without_comments(text).split("\n")):
+        if dead:
+            dead = _dead_depth(code, dead)
+        elif _IF0_RE.match(code):
+            dead = 1
+        elif m := _INCLUDE_RE.match(code):
+            yield i, m[1], m[2]
+
+
 def include_uses(
     path: str,
     text: str,
@@ -150,18 +162,7 @@ def include_uses(
 ) -> list[tuple[int, str]]:
     folder = _folder(path)
     found: dict[tuple[int, str], None] = {}
-    dead = 0
-    for i, code in enumerate(_without_comments(text).split("\n")):
-        if dead:
-            dead = _dead_depth(code, dead)
-            continue
-        if _IF0_RE.match(code):
-            dead = 1
-            continue
-        m = _INCLUDE_RE.match(code)
-        if not m:
-            continue
-        quote, name = m.groups()
+    for i, quote, name in includes(text):
         name = name.replace("\\", "/")
         if posixpath.isabs(name):
             continue

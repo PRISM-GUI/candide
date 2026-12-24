@@ -39,6 +39,7 @@ _KILL_SECONDS = 2.0
 _FIRST_LOOK_SECONDS = 120.0  # a server has read a large project by then
 # prepare and relation are two requests; the headless commands wait 20 s at most
 _HIERARCHY_TIMEOUT = 20.0
+_READING_SECONDS, _READING_PAUSE = 6.0, 0.25  # a server that just started reads the project first
 _INDEX_PROGRESS_TOKEN = "backgroundIndexProgress"
 
 
@@ -329,6 +330,34 @@ class LspSession:
             [],
             errors=RenameError,
         )
+
+    def file_moved_async(self, old: str, new: str) -> concurrent.futures.Future[list[TextEdit]]:
+        moves = types.RenameFilesParams(files=[types.FileRename(old_uri=self._uri(old), new_uri=self._uri(new))])
+
+        async def request(client: _Client) -> types.WorkspaceEdit | None:
+            if not self._follows_renames():
+                return None
+            while True:
+                answer = await client.workspace_will_rename_files_async(moves)
+                if time.monotonic() - self._started_at > _READING_SECONDS or self._read_the_project(answer):
+                    return answer
+                await asyncio.sleep(_READING_PAUSE)
+
+        return self._request_async(request, lambda result: _workspace_edits(result, self._path), [])
+
+    def _read_the_project(self, answer: types.WorkspaceEdit | None) -> bool:
+        """basedpyright names every file it looked in, those with nothing to change too: just started, it
+        knows the open ones only."""
+        if answer is None or answer.changes:
+            return True
+        named = {self._path(change.text_document.uri) for change in answer.document_changes or () if isinstance(change, types.TextDocumentEdit)}
+        with self._documents_lock:
+            return not named <= self._documents.keys()
+
+    def _follows_renames(self) -> bool:
+        workspace = self._capabilities and self._capabilities.workspace
+        operations = workspace and workspace.file_operations
+        return bool(operations and operations.will_rename)
 
     def document_symbols_async(
         self, path: str
@@ -840,6 +869,7 @@ class LspSession:
                     apply_edit=True,
                     execute_command=types.ExecuteCommandClientCapabilities(dynamic_registration=False),
                     workspace_folders=True,
+                    file_operations=types.FileOperationClientCapabilities(will_rename=True),
                     did_change_watched_files=types.DidChangeWatchedFilesClientCapabilities(
                         dynamic_registration=False  # every change is sent, asked for or not
                     ),

@@ -648,6 +648,8 @@ switch_error = "--switch-error" in sys.argv
 formats = "--formatting" in sys.argv
 quick_fixes = "--quick-fixes" in sys.argv
 commands = "--commands" in sys.argv
+renames_files = "--renames-files" in sys.argv
+asked_renames = 0
 hierarchy = "--hierarchy" in sys.argv
 hierarchy_error = "--hierarchy-error" in sys.argv
 hierarchy_hang = "--hierarchy-hang" in sys.argv
@@ -748,6 +750,8 @@ while True:
         capabilities = {"documentFormattingProvider": True} if formats else {}
         if quick_fixes:
             capabilities["codeActionProvider"] = {"provided": True, "resolveProvider": True}
+        if renames_files:
+            capabilities["workspace"] = {"fileOperations": {"willRename": {"filters": [{"pattern": {"glob": "**/*"}}]}}}
         if commands:
             capabilities["executeCommandProvider"] = {"commands": ["run.tool"]}
         if hierarchy:
@@ -859,6 +863,14 @@ while True:
                 "id": message["id"],
                 "error": {"code": -32602, "message": "cannot rename this symbol"},
             })
+    elif method == "workspace/willRenameFiles":
+        asked_renames += 1
+        change = {"textDocument": {"uri": uri(project + "/b.c"), "version": None}, "edits": [{"range": span(0, 1), "newText": "new"}]}
+        change["edits"][0]["range"]["end"] = change["edits"][0]["range"]["start"]
+        answer = {"documentChanges": [change] if asked_renames > 1 else []}  # the first time it still reads
+        with open(project + "/renames.log", "a", encoding="utf-8") as opened:
+            opened.write(json.dumps(message["params"]) + "\\n")
+        send({"jsonrpc": "2.0", "id": message["id"], "result": answer})
     elif method == "textDocument/formatting":
         with open(project + "/formatting.log", "a", encoding="utf-8") as opened:
             opened.write(json.dumps(message["params"]) + "\\n")
@@ -1036,6 +1048,7 @@ def _fixed_session(
     formatting: bool = False,
     quick_fixes: bool = False,
     commands: bool = False,
+    renames_files: bool = False,
     hierarchy: bool = False,
     hierarchy_error: bool = False,
     hierarchy_hang: bool = False,
@@ -1049,6 +1062,8 @@ def _fixed_session(
         args.append("--formatting")
     if commands:
         args.append("--commands")
+    if renames_files:
+        args.append("--renames-files")
     if quick_fixes:
         args.append("--quick-fixes")
     if hierarchy:
@@ -1238,6 +1253,34 @@ def test_rename_uses_document_changes_and_skips_file_operations(project):
         assert edits == [
             TextEdit("a.c", Range(Position(1, 0), Position(1, 2)), "c"),
         ]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_a_renamed_file_gives_the_edits_of_the_files_that_import_it(project):
+    server = _fixed_session(project, renames_files=True)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+
+        edits = server.file_moved_async("lib/a.c", "lib/n.c").result(5)
+
+        assert edits == [TextEdit("b.c", Range(Position(0, 1), Position(0, 1)), "new")]
+        asked = json.loads((project / "renames.log").read_text().splitlines()[0])["files"]
+        assert asked == [{"oldUri": from_fs_path(str(project / "lib/a.c")), "newUri": from_fs_path(str(project / "lib/n.c"))}]
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_a_server_that_does_not_follow_renames_is_not_asked(project):
+    server = _fixed_session(project)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        assert server.file_moved_async("a.c", "n.c").result(5) == []
+        assert not (project / "renames.log").exists()
     finally:
         server.stop()
 
