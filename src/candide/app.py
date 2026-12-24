@@ -85,6 +85,7 @@ from candide.ui.offers import Offers
 from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
 from candide.ui.python_window import PythonSide
+from candide.ui.dropped_files import take_dropped
 from candide.ui.problems import ProblemsTree, count_text
 from candide.ui.quit_window import QuitSide
 from candide.ui.quick_open import distinct
@@ -534,6 +535,9 @@ class _Window(prism.Model):
 
     def save_current(self) -> None:
         self._save()
+
+    def files_dropped(self, paths: list[str], _x: float, _y: float) -> None:
+        self._post(lambda: take_dropped(self, paths))
 
     def open_file(self, path: str) -> None:
         """Any thread: opens `path` on the logic thread."""

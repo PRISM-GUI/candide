@@ -102,6 +102,7 @@ def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:
     window.may_reopen = True
     failed = False
     prism.on_close_request(window.may_close)
+    prism.on_file_drop(window.files_dropped)
     try:
         prism.run(window, title=f"Candide - {workspace.name}")
     except BaseException:
@@ -109,6 +110,7 @@ def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:
         raise
     finally:
         prism.on_close_request(None)
+        prism.on_file_drop(None)
         try:
             window.close()
         except Exception:
@@ -124,9 +126,11 @@ def _start(said: str = "") -> None:
     start = start_window(RecentFolders())
     if said:
         start.message.value = said
+    prism.on_file_drop(start.folder_dropped)
     try:
         prism.run(start, title="Candide")
     finally:
+        prism.on_file_drop(None)
         start.close()
     if start.chosen is not None:
         _replace_process(start.chosen)

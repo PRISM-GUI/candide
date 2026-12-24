@@ -1,4 +1,4 @@
-"""The pictures pasted in the agent's prompt. The prompt holds "[Image #1]" where one was pasted:
+"""The pictures pasted or dropped in the agent's prompt. The prompt holds "[Image #1]" where one is:
 deleting that text takes the picture out."""
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ class PastedImages:
         self.w = window
         self._insert, self._refusal = insert, refusal
         self._images: list[PromptImage] = []
-        window.ag_prompt.on_paste_image(self._pasted)
+        window.ag_prompt.on_paste_image(self.add)
 
-    def _pasted(self, mime: str, data: bytes) -> None:
+    def add(self, mime: str, data: bytes) -> None:
         if refusal := self._refusal():
             self.w.status.value = refusal
             return

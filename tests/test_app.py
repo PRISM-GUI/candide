@@ -965,6 +965,7 @@ def test_a_close_error_does_not_hide_the_run_error(tmp_path, monkeypatch):
         def __init__(self, core):
             self.core = core
             self.may_close = lambda: True
+            self.files_dropped = lambda paths, x, y: None
 
         def close(self):
             self.core.close()

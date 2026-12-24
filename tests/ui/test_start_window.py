@@ -80,6 +80,16 @@ def test_open_folder_asks_for_a_folder_and_opens_the_one_picked(folders, tmp_pat
     assert fakes.quits == 1
 
 
+def test_a_dropped_folder_opens_and_a_file_does_not(folders, tmp_path):
+    recent, (one, _two) = folders
+    window, fakes = _window(recent)
+    (tmp_path / "file.txt").touch()
+    window.folder_dropped([str(tmp_path / "file.txt")], 0, 0)
+    assert window.chosen is None and "folder" in window.message.value
+    window.folder_dropped([str(one)], 0, 0)
+    assert window.chosen == one and fakes.quits == 1
+
+
 def test_a_cancelled_dialog_opens_nothing(folders):
     recent, _ = folders
     window, fakes = _window(recent)

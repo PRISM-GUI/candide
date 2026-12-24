@@ -88,11 +88,13 @@ class ProjectHost:
                 if self._quitting:
                     window._post(prism.quit)
             prism.on_close_request(window.may_close)
+            prism.on_file_drop(window.files_dropped)
             prism.run(window, title=f"Candide - {self._core.workspace.root.name}")
         finally:
             with self._changed:
                 self._window = None
             prism.on_close_request(None)
+            prism.on_file_drop(None)
             window.close(leave=True)
 
     def _take(self) -> None:

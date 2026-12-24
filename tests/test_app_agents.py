@@ -766,7 +766,7 @@ def test_a_picture_is_refused_when_the_agent_takes_none(window, monkeypatch):
     with prism.headless(window, timeout=20) as app:
         _start(window, app)
         app.wait_until(lambda: window._agents._commands(), 10)
-        _on_logic_thread(window, app, lambda: window._agents._images._pasted("image/png", b"one"))
+        _on_logic_thread(window, app, lambda: window._agents._images.add("image/png", b"one"))
         assert window.ag_prompt.value == ""
         assert window.status.value == "This agent takes no pictures"
 

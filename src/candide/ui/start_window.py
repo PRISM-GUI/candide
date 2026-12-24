@@ -148,6 +148,13 @@ class StartWindow(prism.Model):
         self.wants_manager = True
         self._quit()
 
+    def folder_dropped(self, paths: list[str], _x: float, _y: float) -> None:
+        dropped = pathlib.Path(paths[0]) if paths else None
+        if dropped is not None and dropped.is_dir():
+            self.open(dropped)
+        else:
+            self.message.value = "Drop a project's folder to open it"
+
     def open(self, folder: pathlib.Path) -> None:
         self.chosen = folder
         self._quit()

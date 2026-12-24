@@ -40,7 +40,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Agent sessions
 
 - File writes through the client (`fs/write_text_file`) are not supported.
-- Dropping an image file on the prompt does nothing.
 - Pasted pictures: never tried on a Mac.
 - A folder trusted after it was opened gets the git and GitHub commands only at the next start.
 

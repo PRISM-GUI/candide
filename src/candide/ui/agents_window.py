@@ -799,6 +799,14 @@ class AgentsSide:
             self.w.ag_prompt.value = message.text
         self._rendered_if_current(view.id)
 
+    @property
+    def takes_drops(self) -> bool:
+        """Whether a conversation shows, for a picture to go to."""
+        return self._current_view() is not None
+
+    def add_picture(self, mime: str, data: bytes) -> None:
+        self._images.add(mime, data)
+
     def _image_refusal(self) -> str:
         view = self._current_view()
         session = self.sessions.get(view.id).session if view is not None else None
