@@ -294,6 +294,9 @@ class GitSide:
         self.w.git_kind.value = _HISTORY_TAB
         self.w._reveal_panel(PANEL)
 
+    def history_shown(self) -> bool:
+        return self.w.git_kind.value == _HISTORY_TAB
+
     def build_branch(self, vb) -> None:
         vb.vstack(lambda: (vb.widget(self.w.log_branch_title), vb.widget(self.w.log_branch_name)))
 

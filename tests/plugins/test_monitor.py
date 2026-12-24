@@ -92,8 +92,10 @@ def test_the_peaks_join_the_facts_now_and_then_and_when_the_project_closes(tmp_p
     core.facts.observe_runs(lambda _run: recorded.extend(core.facts.query("select * from usage_history")))
     _read_until(core.monitor, lambda: recorded)  # by its own thread
     monkeypatch.setattr("candide.plugins.monitor.KEPT_EVERY", 1e6)
+    core.monitor.keep_peaks()
     recorded.clear()
-    _read_until(core.monitor, lambda: (p := _named(core.monitor, "hungry")) is not None and len(p.samples) > 9)
+    since = time.time()
+    _read_until(core.monitor, lambda: (p := _named(core.monitor, "hungry")) is not None and p.samples[-1][0] > since + 0.5)
     core.close()
     kept = {row["name"]: row for row in recorded}
     assert kept["hungry"]["memory_mb"] > 0 and kept["All together"]["memory_mb"] > kept["hungry"]["memory_mb"]

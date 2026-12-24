@@ -181,3 +181,20 @@ def test_two_commits_and_the_files_now_are_compared(repo):
     assert log.compare(new) == "No difference\n"
     with pytest.raises(ValueError, match="revision"):
         log.compare("--output=x")
+
+
+def test_the_history_up_to_a_moment_and_when_each_commit_was_made(repo):
+    for date in ("2020-01-05", "2020-03-05"):
+        env = {**os.environ, "GIT_COMMITTER_DATE": f"{date}T12:00:00", "GIT_AUTHOR_DATE": f"{date}T12:00:00"}
+        subprocess.run(["git", "commit", "--allow-empty", "-m", date], cwd=repo, check=True, capture_output=True, env=env)
+    log = GitLog(Git(repo))
+    times = log.times()
+    assert len(times) == 6 and sorted(times)[1] - sorted(times)[0] == pytest.approx(60 * 86400, abs=7200)
+    until = sorted(times)[0] + 1
+    assert [commit.subject for commit in log.page(0, 10, Scope(until=until))] == ["2020-01-05"]
+    assert len(log.times(Scope("b.py", until=until))) == 2  # the whole time of the file
+
+
+def test_no_commit_has_no_time(tmp_path):
+    git(tmp_path, "init")
+    assert GitLog(Git(tmp_path)).times() == []

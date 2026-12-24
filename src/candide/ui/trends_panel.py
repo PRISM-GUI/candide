@@ -9,8 +9,8 @@ from collections.abc import Callable
 
 from candide.core.core import NoWindow
 from candide.core.charts import (
-    BUILT_IN, FILE, Chart, ChartsError, Kind, labels, layered, numeric_columns, read_charts,
-    series, summary, table,
+    BUILT_IN, FILE, MOST_BARS, Chart, ChartsError, Kind, labels, layered, numeric_columns, read_charts,
+    series, summary, table, widths,
 )
 from candide.core.trust import user_settings
 
@@ -27,10 +27,12 @@ class TrendRows:
         self._titles: list[str] = []
         self._cells: list[list[str]] = []
         self._numbers: set[int] = set()
+        self._widths: list[float] = []
         self._actions: list[Callable[[], None]] = []
 
     def show(self, rows: list[dict], actions: list[Callable[[], None]]) -> None:
         (self._titles, self._cells), self._actions = table(rows), actions
+        self._widths = widths(self._cells)
         numbers = numeric_columns(rows)
         self._numbers = {index for index, name in enumerate(rows[0] if rows else {}) if name in numbers}
 
@@ -45,6 +47,10 @@ class TrendRows:
 
     def align_right(self, col: int) -> bool:
         return col in self._numbers
+
+    def column_width(self, col: int) -> float:
+        """Of the first one, which takes what the others leave, the usual least."""
+        return self._widths[col] if 0 < col < len(self._widths) else 0.0
 
     def cell_text(self, row: int, col: int) -> str:
         return self._cells[row][col]
@@ -211,7 +217,8 @@ class TrendsSide:
             plot.replace_series([(xs, ys) for xs, ys in drawn])
         plot.set_point_tips([float(x) for x in range(1, len(rows) + 1)], labels(rows))
         self._point_actions = actions
-        plot.set_labels(x=_X_LABELS[chart.kind], y=", ".join(chart.y))
+        first = f"the first {MOST_BARS}, " if chart.kind == "bars" and len(rows) > MOST_BARS else ""
+        plot.set_labels(x=first + _X_LABELS[chart.kind], y=", ".join(chart.y))
         plot.reset_view()
 
     def _open_point(self, index: int) -> None:

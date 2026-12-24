@@ -918,6 +918,37 @@ def test_one_files_history_then_every_branch_again(trusted):
         window.close()
 
 
+def test_a_click_on_the_bar_over_time_goes_to_that_day(trusted, monkeypatch):
+    for name in ("GIT_COMMITTER_DATE", "GIT_AUTHOR_DATE"):
+        monkeypatch.setenv(name, "2020-03-05T12:00:00")
+    _git(trusted, "commit", "--allow-empty", "-m", "long ago")
+    for name in ("GIT_COMMITTER_DATE", "GIT_AUTHOR_DATE"):
+        monkeypatch.delenv(name)
+    window = _history(trusted)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.log_table.row_count() == 3)
+            assert window.log_times.series_count() == 0  # nobody looks at it yet
+            log = window._git.log
+            window._post(lambda: log.show(""))
+            app.wait_until(lambda: window.log_times.series_count() == 1)
+            assert log._timeline.unit == "month"
+            window._post(lambda: log._jump(0))
+            app.wait_until(lambda: window.log_table.row_count() == 1)
+            assert window.log_table.cell_text(0, 0) == "long ago"
+            assert window.log_jumped.value and window.log_until.value == "Up to March 2020"
+            window._post(lambda: log._show_until(0, ""))
+            app.wait_until(lambda: window.log_table.row_count() == 3)
+            assert not window.log_jumped.value
+            window._post(lambda: log._jump(0))
+            app.wait_until(lambda: window.log_table.row_count() == 1)
+            window._post(lambda: log.show("new.py"))  # another history starts at its newest
+            app.wait_until(lambda: window.log_title.value == "History of new.py" and window.log_table.row_count() == 1)
+            assert not window.log_jumped.value and window.log_table.cell_text(0, 0) == "second"
+    finally:
+        window.close()
+
+
 def test_a_branch_made_from_an_old_commit_shows_in_the_history(trusted):
     window = _history(trusted)
     try:

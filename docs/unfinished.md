@@ -34,6 +34,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Agent sessions
 
+- The agents' preamble is about 11,200 characters in a trusted git repository; the test that keeps it under 7,500 measures a folder without git.
 - File writes through the client (`fs/write_text_file`): never tried with a real agent.
 - Pasted pictures: never tried on a Mac.
 
@@ -134,7 +135,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   processor time of compilers that live less than 3 seconds is missed.
 - Monitor: disk use is not known on macOS, nor for Candide itself; what the disk's cache answers is not counted. Peaks kept are lost for the
   last half hour when Candide is killed.
-- History: a search stops at the newest 200,000 commits, and says so.
+- History: a search stops at the newest 200,000 commits, and says so. The bar over time is a plot: no keyboard, and its axis counts days or
+  weeks back rather than naming dates (PRISM's named axes); a second read of the whole history draws it, about as long as the list's.
+- Trends: the churn reads the last year's newest 5,000 commits; its git commands were never timed on a repository as large as LLVM.
+- Trends: "Longest functions" opens every file in its language server, one at a time: slow for a large C++ project (it goes on while the
+  chart is shown, and keeps what it has).
 
 ## PRISM
 

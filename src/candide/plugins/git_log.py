@@ -117,6 +117,7 @@ class Scope:
     path: str = ""
     lines: tuple[int, int] | None = None  # from 1, both included
     text: str = ""
+    until: int = 0  # only commits made by then (seconds since 1970); 0: all of them
 
 
 class GitLog:
@@ -132,25 +133,29 @@ class GitLog:
 
     def page(self, skip: int, count: int, scope: Scope = Scope()) -> list[LoggedCommit]:
         """`count` commits after the first `skip`: of every branch, or of one file or lines of it through its renames."""
+        how = ["--date-order", "--decorate=full", f"--format={_FORMAT}", f"--skip={int(skip)}", f"-n{int(count)}"]
+        return parse_commits(self._walk(how, scope))
+
+    def times(self, scope: Scope = Scope()) -> list[int]:
+        """When each commit of `scope` was made, whatever its `until`."""
+        raw = self._walk(["--format=%ct"], dataclasses.replace(scope, until=0))
+        return [seconds(time) for time in raw.split("\0") if time]
+
+    def _walk(self, how: list[str], scope: Scope) -> str:
         what = ["--branches", "--remotes", "--tags", "HEAD", "--"]
         if scope.lines:
             if (lines := self._committed(scope)) is None:
-                return []
+                return ""
             what = ["-s", f"-L{lines[0]},{lines[1]}:{scope.path}", "HEAD", "--"]
         elif scope.path:
             what = ["--follow", "HEAD", "--", scope.path]
-        code, out, err = self._git._run(
-            [
-                "git", "log", "-z", "--date-order", "--no-show-signature", "--decorate=full", f"--format={_FORMAT}",
-                f"--skip={int(skip)}", f"-n{int(count)}", *what,
-            ],
-            _SECONDS,
-        )
-        if code != 0:
-            if self._git._run(["git", "rev-parse", "--verify", "-q", "HEAD"])[0] != 0:
-                return []  # no commit yet
-            raise RuntimeError(err.strip() or f"git log exited with code {code}")
-        return parse_commits(out)
+        until = [f"--until=@{int(scope.until)} +0000"] if scope.until else []
+        code, out, err = self._git._run(["git", "log", "-z", "--no-show-signature", *how, *until, *what], _SECONDS)
+        if code == 0:
+            return out
+        if self._git._run(["git", "rev-parse", "--verify", "-q", "HEAD"])[0] != 0:
+            return ""  # no commit yet
+        raise RuntimeError(err.strip() or f"git log exited with code {code}")
 
     def _committed(self, scope: Scope) -> tuple[int, int] | None:
         """Where the lines are in the last commit's version of the file; None when it has none of them."""

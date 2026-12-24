@@ -4,7 +4,7 @@ import pytest
 
 from candide.core.charts import (
     BUILT_IN, Chart, ChartsError, labels, layered, numeric_columns, read_charts,
-    series, summary, table,
+    series, summary, table, widths,
 )
 from candide.core.facts import Fact, Facts
 from candide.core.location import Location, Position, Range
@@ -153,3 +153,13 @@ def test_coverage_over_time_and_the_files_with_the_most_lines_not_run():
     facts.replace_source("pytest.coverage", now)
     rows = _rows(facts, "Lines no test ran, per file")
     assert rows == [{"path": "b.py", "missed": 2, "covered %": 50.0}, {"path": "a.py", "missed": 1, "covered %": 50.0}]
+
+
+def test_only_the_first_bars_are_drawn():
+    (drawn,) = series(Chart(name="n", sql="", kind="bars", y=("s",)), [{"s": 1}] * 1000)
+    assert max(drawn[0]) == 100.5
+
+
+def test_a_column_of_long_words_is_wider_within_reason():
+    assert widths([["a", "short", "x" * 20], ["b", "", "x" * 30]]) == [0.0, 0.0, 210.0]
+    assert widths([["x" * 500]]) == [360.0] and widths([]) == []

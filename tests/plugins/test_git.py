@@ -342,6 +342,7 @@ class _Core:
     def __init__(self, root):
         self.workspace = SimpleNamespace(root=pathlib.Path(root))
         self.commands = Commands()
+        self.facts, self.fact_readers = None, {}
 
 
 def test_a_folder_without_git_registers_nothing(tmp_path):
@@ -377,6 +378,8 @@ def test_a_trusted_repository_registers_the_git_commands(clones):
             "git.discard",
             "git.log",
             "git.commit_details",
+            "facts.hot_spots",
+            "facts.notes",
         }
         assert core.commands.run("git.status").branch == "main"
     finally:

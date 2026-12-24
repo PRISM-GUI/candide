@@ -3,12 +3,15 @@ files beside it, and what can be done from a commit. Git runs on the git side's 
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import functools
 import webbrowser
 
 from candide.agents.issue_prompt import Task
+from candide.core.charts import bars
 from candide.core.commit_lanes import CommitLanes, LaneRow
+from candide.core.commit_times import Timeline, timeline
 from candide.plugins.git_log import Branch, ChangedPath, GitLog, LoggedCommit, Scope
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import letter_tone
@@ -19,6 +22,7 @@ MOST_SEARCHED = 200_000  # commits: a search stops reading older ones there
 _NEAR_THE_END = 200  # rows: the next page is asked when one this close to the last is shown
 _REF_COLORS = {"head": 0, "branch": 2, "remote": 4, "tag": 1}
 _BRANCH_ITEMS = 4
+_TIME_LABELS = {"day": "days ago", "week": "weeks ago", "month": "year"}
 
 
 class LogTable:
@@ -163,6 +167,8 @@ class LogSide:
         self._chosen: LoggedCommit | None = None
         self._link: str | None = None  # the chosen commit on GitHub
         self._branch_at = ""
+        self._timeline = Timeline("day", ())
+        self._timed: tuple[str | None, Scope] | None = None  # what the bar over time was read for: branches and scope
         # every commit read so far; the table has those the search keeps
         self._commits: list[LoggedCommit] = []
         self._lanes: list[LaneRow] = []
@@ -177,6 +183,9 @@ class LogSide:
         w.log_files.observe_activate(w.log_files_source.activate)
         w.log_all.observe(lambda _clicks: self.show(""))
         w.log_branch_name.on_submit(self._new_branch)
+        w.log_times.observe_point_click(self._jump)
+        w.log_newest.observe(lambda _clicks: self._show_until(0, ""))
+        w.git_kind.observe(lambda _tab: self._read_times())
 
     def build(self, vb) -> None:
         w = self.w
@@ -187,7 +196,12 @@ class LogSide:
                 ),
                 vb.split(
                     [
+                        lambda: vb.canvas(w.log_times),
                         lambda: (
+                            vb.visible_if(
+                                w.log_jumped,
+                                lambda: vb.hstack(lambda: (vb.widget(w.log_until), vb.widget(w.log_newest), vb.spacer())),
+                            ),
                             vb.hstack(lambda: (vb.widget(w.log_query), vb.widget(w.log_note))),
                             vb.table(w.log_rows, stretch=0),
                             vb.context_menu(w.log_menu),
@@ -195,7 +209,7 @@ class LogSide:
                         lambda: vb.text_view(w.log_text),
                         lambda: vb.tree(w.log_files, detail=False),
                     ],
-                    sizes=[480, 180, 180],
+                    sizes=[150, 400, 150, 150],
                     vertical=True,
                 ),
             )
@@ -208,6 +222,7 @@ class LogSide:
         if text != self._heads:
             self._heads = text
             self._read_again()
+            self._read_times()
 
     def show(self, path: str, lines: tuple[int, int] | None = None, text: str = "") -> None:
         """The tab on one file's commits, or on those of some of its lines as they are in `text`; on every branch's with
@@ -220,9 +235,52 @@ class LogSide:
             self._scope = scope
             self.w.log_title.value = title(scope)
             self.w.log_one_file.value = bool(path)
+            self.w.log_jumped.value = False
             self._put([], [], [])
             self._read_again()
         self._git.show_history()
+        self._read_times()
+
+    def _read_times(self) -> None:
+        """The bar over time, for who looks at it: git walks the whole history again for it."""
+        wanted = (self._heads, dataclasses.replace(self._scope, until=0))
+        if self._log is None or wanted == self._timed or not self._git.history_shown():
+            return
+        self._timed = wanted
+        self._git._submit(self._read_timeline, self._scope, then=functools.partial(self._draw_times, wanted))
+
+    def _read_timeline(self, scope: Scope) -> Timeline:  # worker thread
+        return timeline(self._log.times(scope))
+
+    def _draw_times(self, wanted, future) -> None:
+        if wanted != self._timed:
+            return
+        try:
+            self._timeline = future.result()
+        except (RuntimeError, OSError):  # the list of commits says why
+            self._timeline = Timeline("day", ())
+        periods, places, plot = self._timeline.periods, self._timeline.places(), self.w.log_times
+        points = [(place, float(period.commits)) for place, period in zip(places, periods)]
+        plot.replace_series(*bars(points, self._timeline.width()), fill=True)
+        plot.set_point_tips(places, [f"{period.name}: {period.commits} commits (click to go there)" for period in periods])
+        plot.set_labels(x=_TIME_LABELS[self._timeline.unit])
+        plot.reset_view()
+
+    def _jump(self, index: int) -> None:
+        """The list from the end of a bar's day, week or month on."""
+        periods = self._timeline.periods
+        if index < len(periods):
+            newest = index + 1 == len(periods)
+            self._show_until(0 if newest else periods[index].end(periods[index + 1]), periods[index].name)
+
+    def _show_until(self, until: int, name: str) -> None:
+        """Only the commits made by then; 0: all of them."""
+        if until != self._scope.until:
+            self._scope = dataclasses.replace(self._scope, until=until)
+            self.w.log_until.value = f"Up to {name}"
+            self.w.log_jumped.value = bool(until)
+            self._put([], [], [])  # and the table is at its top again
+            self._read_again()
 
     def _read_again(self) -> None:
         self._ask(0, max(FIRST_PAGE, min(len(self._commits), LARGEST_PAGE)))
@@ -249,7 +307,7 @@ class LogSide:
         page = self._log.page(skip, count, scope)
         texts = [search_text(commit) for commit in page]
         if scope.path:
-            return page, _one_line(len(page), first=skip == 0, last=len(page) < count), texts
+            return page, _one_line(len(page), first=skip == 0 and not scope.until, last=len(page) < count), texts
         return page, [graph.row(commit.sha, commit.parents) for commit in page], texts
 
     def _arrived(self, asked: int, skip: int, count: int, future) -> None:

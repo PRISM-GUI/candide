@@ -15,6 +15,7 @@ FILE = "charts.toml"  # the user's own, in the settings folder
 
 Kind = Literal["line", "bars", "rows"]
 Series = tuple[list[float], list[float]]
+MOST_BARS = 100  # drawn: thousands side by side are a smear, and the list has them all
 
 
 class Chart(pydantic.BaseModel):
@@ -59,11 +60,13 @@ def series(chart: Chart, rows: list[dict]) -> list[Series]:
     """What to draw for each `y` column; a missing value is skipped."""
     if chart.kind == "rows":
         return []
+    if chart.kind == "bars":
+        rows = rows[:MOST_BARS]
     points = [
         [(index, float(row[column])) for index, row in enumerate(rows, 1) if _is_number(row.get(column))]
         for column in chart.y
     ]
-    shape = _bars if chart.kind == "bars" else _line
+    shape = bars if chart.kind == "bars" else _line
     return [shape(column) for column in points if column]
 
 
@@ -71,12 +74,12 @@ def _line(points: list[tuple[int, float]]) -> Series:
     return [float(x) for x, _y in points], [y for _x, y in points]
 
 
-def _bars(points: list[tuple[int, float]]) -> Series:
-    """The outline of touching bars, each one wide and centred on its row's number."""
+def bars(points: list[tuple[float, float]], width: float = 1.0) -> Series:
+    """The outline of touching bars, each centred on its x."""
     corners = [
         corner
         for x, y in points
-        for corner in ((x - 0.5, 0.0), (x - 0.5, y), (x + 0.5, y), (x + 0.5, 0.0))
+        for corner in ((x - width / 2, 0.0), (x - width / 2, y), (x + width / 2, y), (x + width / 2, 0.0))
     ]
     return [x for x, _y in corners], [y for _x, y in corners]
 
@@ -106,6 +109,13 @@ def _own_decimals(value: float) -> int:
     return len(f"{float(_text('', value)):.12f}".rstrip("0").partition(".")[2])
 
 
+def widths(cells: list[list[str]]) -> list[float]:
+    """What each column of words needs to show most of them; 0, the usual width, for a short one."""
+    longest = [max(map(len, column)) for column in zip(*cells[:_ROWS_MEASURED])]
+    return [min(_LETTER * length, _WIDEST) if length > _SHORT else 0.0 for length in longest]
+
+
+_ROWS_MEASURED, _LETTER, _WIDEST, _SHORT = 200, 7.0, 360.0, 11
 _LARGEST = 10
 
 
