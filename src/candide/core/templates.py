@@ -1,4 +1,4 @@
-"""The project templates New Project offers: the ones PRISM ships, and the online ones the user
+"""The project templates New Project offers: plain ones, those of PRISM apps, and the online ones the user
 used before. The list and the trust live in the user's settings, never in a project."""
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_settings
 
 _MAX_BYTES = 1_000_000
+_OWN = (("C++ or C project", "meson"), ("Python package", "python"))  # in Candide's templates/ folder
 _SHIPPED = (("PRISM C++ app", "cpp_app"), ("PRISM Python app", "python_app"))
 
 
@@ -23,6 +24,11 @@ class Template:
     preset: dict[str, object]
     shipped: bool
     trusted: bool
+
+
+def own_templates() -> list[Template]:
+    folder = pathlib.Path(__file__).parent.parent / "templates"
+    return [Template(title, str(folder / name), {}, True, True) for title, name in _OWN]
 
 
 def shipped_templates() -> list[Template]:
@@ -75,4 +81,4 @@ class TemplateStore:
 
 
 def all_templates(store: TemplateStore) -> list[Template]:
-    return [*shipped_templates(), *store.recent()]
+    return [*own_templates(), *shipped_templates(), *store.recent()]

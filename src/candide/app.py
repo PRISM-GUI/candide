@@ -606,6 +606,8 @@ class _Window(prism.Model):
             self._search.show()
         elif label == "Settings\u2026":
             self._settings.show()
+        elif label == "Update from Template":
+            self._run_command("project.update", worker=self._installer)
         elif label == "Set Up Tools\u2026":
             self._setup.show()
 
@@ -706,6 +708,10 @@ class _Window(prism.Model):
             return
         if name in _RUN_COMMANDS:
             self.status.value = summary(result)
+        elif name == "project.update":
+            self.status.value = f"{menus.said(name)}: {result['said']}"
+            if result["changed"]:
+                self._reveal_panel("git")
         elif name in _DEBUG_COMMANDS:
             if isinstance(result, str):
                 self.status.value = result

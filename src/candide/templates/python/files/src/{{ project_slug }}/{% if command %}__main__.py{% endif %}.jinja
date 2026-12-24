@@ -1,0 +1,15 @@
+import argparse
+
+from {{ project_slug }} import add
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="{{ project_slug | replace('_', '-') }}")
+    parser.add_argument("a", type=int)
+    parser.add_argument("b", type=int)
+    asked = parser.parse_args()
+    print(add(asked.a, asked.b))
+
+
+if __name__ == "__main__":
+    main()

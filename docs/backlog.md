@@ -4,16 +4,6 @@ New features and ideas. What is built but unfinished or wrong is in `unfinished.
 
 Ideas the user asked to keep, not yet designed. Each needs a short design before it is built.
 
-## Project templates with Copier
-
-Done 2026-12-08: "File > New Project…" with PRISM's C++ and Python app templates, online templates,
-the Copier questions as a form, and the command `project.new`.
-
-Left:
-- "Update from Template" runs `copier update` and shows conflicts like any other change in the
-  Changes tab. The command `project.update` does the same for agents.
-- Templates for a plain Meson C/C++ library or program, and for a Python package.
-
 ## CMake
 
 Done 2026-12-23: folders, options, targets, tests (ctest) and configure presets, in the panels Meson

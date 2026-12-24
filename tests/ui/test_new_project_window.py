@@ -12,7 +12,7 @@ from candide.core import copier_form
 from candide.core.copier_form import load_questions
 from candide.core.core import open_workspace
 from candide.core.new_project import Generated, NeedsTrust, NewProjectError
-from candide.core.templates import Template, TemplateStore, shipped_templates
+from candide.core.templates import Template, TemplateStore, all_templates, own_templates, shipped_templates
 from candide.ui import new_project as module
 from candide.ui.new_project import trust_question
 
@@ -52,7 +52,7 @@ def test_the_file_menu_offers_new_project_and_opens_the_list(window):
     with prism.headless(window, timeout=10) as app:
         window._menu_chosen("New Project…")
         app.wait_until(lambda: window.np_list_popup.open, 5)
-        assert window.np_list.to_list() == [t.title for t in shipped_templates()]
+        assert window.np_list.to_list() == [t.title for t in [*own_templates(), *shipped_templates()]]
 
 
 def test_the_start_tab_opens_the_list(window):
@@ -172,7 +172,7 @@ def test_an_online_source_is_remembered_and_listed_first_next_time(window, tmp_p
         window._menu_chosen("New Project…")
         app.wait_until(lambda: window.np_list_popup.open, 5)
         titles = window.np_list.to_list()
-    assert titles[len(shipped_templates())] == "gh:me/tpl"
+    assert titles[len(all_templates(window._new_project.store)) - 1] == "gh:me/tpl"
 
 
 def test_an_error_stays_in_the_form_and_nothing_launches(window, tmp_path):

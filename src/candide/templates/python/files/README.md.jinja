@@ -1,0 +1,18 @@
+# {{ project_name }}
+{% if description %}
+
+{{ description }}
+{% endif %}
+
+## Develop
+
+[uv](https://docs.astral.sh/uv/) makes the environment, with the package and its tests' tools in it:
+
+```sh
+uv sync
+uv run pytest
+```
+{% if command %}
+
+`uv run {{ project_slug | replace('_', '-') }} 2 3` runs it.
+{% endif %}

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from candide.core.new_project import ANSWERS
 from candide.ui import menus
 
 
@@ -63,6 +64,7 @@ class MenuBar:
             "python": w._python is not None and w._python.there,
             "review": w.rv_active.value,
             "git": w._pulls is not None,
+            "template": (w.core.workspace.root / ANSWERS).is_file(),
             "pull": pull,
             "diff": pull or w.rv_active.value,
             "file": w.current_path is not None,

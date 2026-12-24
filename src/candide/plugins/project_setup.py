@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 
-from candide.core import setup
+from candide.core import project_update, setup
 from candide.core.build_system import build_system
 from candide.core.core import Core
+from candide.core.new_project import NeedsTrust, NewProjectError
 from candide.core.python_env import read_project
+from candide.core.templates import TemplateStore
 from candide.core.trust import Trust
 from candide.plugins.github import GitHub
 
@@ -41,6 +44,29 @@ def add_command(core: Core) -> None:
     def tools() -> list[dict]:
         """What this project needs on this computer: whether each tool is there, and how the user gets one that is not."""
         return [_told(check) for check in project_checks(core)]
+
+
+def add_update_command(core: Core) -> None:
+    @core.commands.command("project.update", mutating=True)
+    def update() -> dict:
+        """Brings a project made from a template (File > New Project…, or Copier) up to the template's newest release. The
+        user's changes are kept; where both changed the same lines, the file holds both between <<<<<<< and >>>>>>>.
+        Nothing is committed: the files changed show in the Git panel."""
+        if not Trust().trusts(core.workspace.root):
+            raise NewProjectError("The project's folder is not trusted")
+        try:
+            done = project_update.update(core.workspace.root, TemplateStore().is_trusted)
+        except NeedsTrust as error:
+            raise NewProjectError(f"{error} is not trusted: make a project from it in File > New Project… once") from error
+        return {**dataclasses.asdict(done), "said": said_of(done)}
+
+
+def said_of(done: project_update.Updated) -> str:
+    if not done.changed:
+        return f"nothing new since {done.after or 'it was made'}"
+    files = f"{len(done.changed)} file{'' if len(done.changed) == 1 else 's'} changed"
+    clash = f", {len(done.conflicts)} to settle by hand: {', '.join(done.conflicts)}" if done.conflicts else ""
+    return f"now at {done.after}, {files}{clash}"
 
 
 def _told(check: setup.Check) -> dict:

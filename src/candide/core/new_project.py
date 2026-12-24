@@ -31,7 +31,7 @@ _GIT_ENV = {
     "GIT_CONFIG_KEY_1": "core.hooksPath",
     "GIT_CONFIG_VALUE_1": "/dev/null",
 }  # env config beats the config of the template's own repository, which could name programs to run
-_ANSWERS = ".copier-answers.yml"
+ANSWERS = ".copier-answers.yml"
 _COPY_LOCK = threading.Lock()  # `local.env` changes one environment for the whole process
 _IDENTITY = ["-c", "user.name=Candide", "-c", "user.email=candide@localhost"]
 
@@ -64,17 +64,17 @@ def _release_tag(version: str | None) -> str | None:
     return f"v{version}" if version and re.fullmatch(r"\d+(\.\d+)*", version) else None
 
 
-def _set_answers(dest: Path, replacements: dict[str, str]) -> None:
-    path = dest / _ANSWERS
-    kept = [line for line in path.read_text().splitlines() if line.split(":")[0] not in ("_src_path", "_commit")]
+def _set_answers(dest: Path, replacements: dict[str, str | None]) -> None:
+    """None: the answer goes."""
+    path = dest / ANSWERS
+    kept = [line for line in path.read_text().splitlines() if line.split(":")[0] not in replacements]
     header = [line for line in kept if line.startswith("#")]
     body = [line for line in kept if not line.startswith("#")]
-    path.write_text("\n".join([*header, *(yaml.safe_dump({k: v}, width=2**20).rstrip("\n") for k, v in replacements.items()), *body]) + "\n")
+    path.write_text("\n".join([*header, *(yaml.safe_dump({k: v}, width=2**20).rstrip("\n") for k, v in replacements.items() if v is not None), *body]) + "\n")
 
 
 def rewrite_answers(dest: Path, version: str | None) -> None:
-    tag = _release_tag(version)
-    _set_answers(dest, {"_src_path": _PRISM_SOURCE, **({"_commit": tag} if tag else {})})
+    _set_answers(dest, {"_commit": _release_tag(version), "_src_path": _PRISM_SOURCE})
 
 
 def local_folder(source: str) -> Path | None:
@@ -125,9 +125,9 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
 def _record_source(dest: Path, template: Template, version: str | None) -> str:
     """The answers file names the template the user chose, not a wheel's site-packages or a temporary copy.
     Returns a note for the user when the file is left alone."""
-    answers = dest / _ANSWERS
+    answers = dest / ANSWERS
     if answers.is_symlink():  # an untrusted template could point it at any file the user can write
-        return f"{_ANSWERS} is a symlink: left as the template made it."
+        return f"{ANSWERS} is a symlink: left as the template made it."
     if not answers.is_file():
         return ""
     if template.shipped:
@@ -144,7 +144,7 @@ def _refuse_dot_git(dest: Path) -> None:
 
 
 def _pin(template: Template, version: str | None) -> dict:
-    return {"prism_ref": _release_tag(version) or "main"} if template.shipped else {}
+    return {"prism_ref": _release_tag(version) or "main"} if template.shipped and template.preset else {}  # a PRISM app's
 
 
 def _clean(dest: Path, existed: bool) -> None:

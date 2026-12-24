@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "{{ project_slug | replace('_', '-') }}"
+version = "0.1.0"
+description = {{ description | tojson }}
+readme = "README.md"
+requires-python = ">={{ python }}"
+{% if license == 'MIT' %}
+license = "MIT"
+license-files = ["LICENSE"]
+{% endif %}
+authors = [{ name = {{ author | tojson }} }]
+dependencies = []
+{% if command %}
+
+[project.scripts]
+{{ project_slug | replace('_', '-') }} = "{{ project_slug }}.__main__:main"
+{% endif %}
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{ project_slug }}"]

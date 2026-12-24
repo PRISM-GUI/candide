@@ -1,0 +1,39 @@
+#include <{{ project_slug }}/{{ project_slug }}.{{ 'hpp' if language == 'cpp' else 'h' }}>
+
+{% if language == 'cpp' %}
+#include <iostream>
+
+namespace {
+
+int failed = 0;
+
+void check(bool good, const char* what) {
+    if (good) return;
+    std::cerr << "failed: " << what << '\n';
+    ++failed;
+}
+
+}
+
+int main() {
+    check({{ project_slug }}::add(2, 3) == 5, "2 + 3 is 5");
+    check({{ project_slug }}::add(-1, 1) == 0, "-1 + 1 is 0");
+    return failed;
+}
+{% else %}
+#include <stdio.h>
+
+static int failed = 0;
+
+static void check(int good, const char* what) {
+    if (good) return;
+    fprintf(stderr, "failed: %s\n", what);
+    ++failed;
+}
+
+int main(void) {
+    check({{ project_slug }}_add(2, 3) == 5, "2 + 3 is 5");
+    check({{ project_slug }}_add(-1, 1) == 0, "-1 + 1 is 0");
+    return failed;
+}
+{% endif %}

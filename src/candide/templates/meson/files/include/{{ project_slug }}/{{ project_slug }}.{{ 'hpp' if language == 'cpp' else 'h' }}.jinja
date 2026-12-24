@@ -1,0 +1,12 @@
+#pragma once
+{% if language == 'cpp' %}
+
+namespace {{ project_slug }} {
+
+int add(int a, int b);
+
+}
+{% else %}
+
+int {{ project_slug }}_add(int a, int b);
+{% endif %}

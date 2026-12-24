@@ -5,7 +5,7 @@ from candide.agents.sessions import Sessions
 from candide.agents.workers import Workers
 from candide.core.core import Core
 from candide.core.trust import Trust
-from candide.plugins.project_setup import add_command
+from candide.plugins.project_setup import add_command, add_update_command
 
 
 def activate(core: Core):
@@ -21,6 +21,7 @@ def activate(core: Core):
     core.agents = sessions
     core.commands.command("agents.list")(lambda: _list(sessions))
     add_command(core)
+    add_update_command(core)
     Workers(core, sessions)
     return lambda: _teardown(core, sessions)
 

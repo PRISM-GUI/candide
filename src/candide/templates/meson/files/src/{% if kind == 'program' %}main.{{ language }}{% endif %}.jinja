@@ -1,0 +1,11 @@
+#include <{{ project_slug }}/{{ project_slug }}.{{ 'hpp' if language == 'cpp' else 'h' }}>
+
+{% if language == 'cpp' %}
+#include <iostream>
+
+int main() { std::cout << "2 + 3 = " << {{ project_slug }}::add(2, 3) << '\n'; }
+{% else %}
+#include <stdio.h>
+
+int main(void) { printf("2 + 3 = %d\n", {{ project_slug }}_add(2, 3)); }
+{% endif %}

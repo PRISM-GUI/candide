@@ -1,0 +1,57 @@
+_subdirectory: files
+_exclude:
+  - "{% if not github_ci %}.github{% endif %}"
+  - "{% if license != 'MIT' %}LICENSE{% endif %}"
+_envops:
+  trim_blocks: true
+  lstrip_blocks: true
+
+project_name:
+  type: str
+  help: Your project's name
+  default: My project
+  validator: >-
+    {% if not project_name.strip() %}A project name is required.{% endif %}
+
+project_slug:
+  type: str
+  help: The name your code uses for it (package and folder)
+  default: >-
+    {%- set base = project_name | trim | lower | replace(' ', '_') | replace('-', '_') -%}
+    {%- if base and base[0].isdigit() -%}p_{{ base }}{%- else -%}{{ base }}{%- endif -%}
+  validator: >-
+    {% if not project_slug or project_slug[0].isdigit() or not (project_slug | replace('_', 'x')).isalnum() or not project_slug.isascii() or project_slug in ['test', 'tests', 'src', 'import', 'class', 'def', 'from', 'pass', 'lambda', 'global', 'async', 'await', 'json', 'site', 'string', 'random', 'types', 'email', 'code'] %}Use ASCII letters, digits and underscores, do not start with a digit, and not a name the language keeps for itself.{% endif %}
+
+command:
+  type: bool
+  help: A command to run it from a terminal
+  default: false
+
+python:
+  type: str
+  help: The oldest Python it runs on
+  choices: ["3.11", "3.12", "3.13", "3.14"]
+  default: "3.12"
+
+description:
+  type: str
+  help: One line about your project, for the README
+  default: ""
+
+author:
+  type: str
+  help: Your name, for the license
+  default: Your Name
+
+license:
+  type: str
+  help: The license of your project
+  choices:
+    MIT: MIT
+    None: none
+  default: MIT
+
+github_ci:
+  type: bool
+  help: Add a GitHub Actions workflow that builds and tests your project
+  default: true
