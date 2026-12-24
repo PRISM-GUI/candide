@@ -149,3 +149,21 @@ def test_a_package_is_never_installed_in_candides_own_python(window):
         app.wait_until(lambda: window.of_yes.text == "Create one\u2026")
         window.of_yes.value += 1
         app.wait_until(lambda: window.py_popup.open)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
+def test_the_status_bar_stops_an_install(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.plugins.python_envs.uv_program", lambda: None)
+    (tmp_path / "requirements.txt").touch()
+    _fake_environment(tmp_path, "#!/bin/sh\nsleep 60\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._python._install("pytest", lambda: None))
+            app.wait_until(lambda: window.py_state.text == "Stop installing", 10)
+            window.py_state.value += 1
+            app.wait_until(lambda: window.py_state.text == "Python 3.14.0" and window.status.value == "Stopped", 10)
+            assert not window.py_popup.open
+    finally:
+        window.close()

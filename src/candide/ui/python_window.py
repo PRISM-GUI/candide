@@ -23,7 +23,7 @@ class PythonSide:
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-python")
         self._unsubscribe = envs.observe(lambda: window._post(self.refresh))
         self._project = None
-        window.py_state.observe(lambda _clicks: self.show())
+        window.py_state.observe(lambda _clicks: envs.cancel() if envs.making else self.show())
         for field in (window.py_version, window.py_with, window.py_itself):
             field.observe(lambda _value: self._preview())
         window.py_go.observe(lambda _clicks: self._create())
@@ -40,8 +40,9 @@ class PythonSide:
     def refresh(self) -> None:
         now, w = self._envs.current, self.w
         w.py_there.value = self.there
-        lacking = " (incomplete)" if self._envs.unfinished else ""
-        w.py_state.text = f"Python {now.version}{lacking}" if now.python else "No Python environment"
+        lacking = " (incomplete)" if now.incomplete else ""
+        state = f"Python {now.version}{lacking}" if now.python else "No Python environment"
+        w.py_state.text = "Stop installing" if self._envs.making else state
         if now.python:
             w._offers.withdraw(_OFFER)
         elif self.there and not self._envs.making and Trust().trusts(self._envs.root):
@@ -99,7 +100,7 @@ class PythonSide:
             w.status.value = "The environment is being made: see its output"
             return
         w.py_title.value = (
-            f"Python {now.version} in {now.folder}. Making it again removes what was installed in .venv." if now.python
+            f"Python {now.version} in {now.folder}. Making it again replaces .venv, once the new one is ready." if now.python
             else "Makes .venv in the project's folder. Tests, runs, terminals and the language server use it at once."
         )
         w.py_version.value = ""

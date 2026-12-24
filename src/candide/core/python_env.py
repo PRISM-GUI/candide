@@ -4,6 +4,7 @@ With uv when it is there (Candide's own, in a bundle), else with `python -m venv
 
 from __future__ import annotations
 
+import logging
 import os
 import pathlib
 import re
@@ -15,6 +16,9 @@ from dataclasses import dataclass
 from candide.core.files import read_regular
 
 FOLDER = ".venv"
+_BEFORE = ".venv-before"  # the one being replaced
+_INCOMPLETE = "candide-incomplete"
+_LOGGER = logging.getLogger(__name__)
 _MOST_BYTES = 1_000_000
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")  # of an extra or a group: never an option of the command
 _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
@@ -144,6 +148,53 @@ def _each(option: str, names: list[str]) -> list[str]:
 
 def _python_of(environment: pathlib.Path) -> pathlib.Path:
     return environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+class Replacing:
+    """The environment that is made again: set aside, and put back when the new one is not finished. It works in
+    its own place only, so it is the old one that moves."""
+
+    def __init__(self, root: pathlib.Path):
+        self._folder, self._before = root / FOLDER, root / _BEFORE
+        self.set_aside = False
+
+    def __enter__(self) -> Replacing:
+        if self._folder.exists():
+            shutil.rmtree(self._before, ignore_errors=True)
+            try:
+                self._folder.rename(self._before)
+                self.set_aside = True
+            except OSError:  # Windows: a program runs from it. The new one is made over it.
+                _LOGGER.info("the environment is in use, and is not kept", exc_info=True)
+        return self
+
+    def finished(self) -> None:
+        self.set_aside = False
+        shutil.rmtree(self._before, ignore_errors=True)
+
+    def __exit__(self, *_error) -> None:
+        if self.set_aside:
+            shutil.rmtree(self._folder, ignore_errors=True)
+            self._before.rename(self._folder)
+
+
+def mark_incomplete(folder: pathlib.Path) -> None:
+    if (folder / "pyvenv.cfg").is_file():
+        (folder / _INCOMPLETE).touch()
+
+
+def is_incomplete(folder: pathlib.Path) -> bool:
+    """Not all its packages were installed, and none was since, by any program."""
+    marked = _changed(folder / _INCOMPLETE)
+    packages = [*folder.glob("lib/python*/site-packages"), *folder.glob("Lib/site-packages")]
+    return marked > 0 and all(_changed(place) <= marked for place in packages)
+
+
+def _changed(path: pathlib.Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 def version_of(python: pathlib.Path) -> str:

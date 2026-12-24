@@ -1,7 +1,17 @@
+import os
+import shutil
+import sys
+import threading
+import time
+
 import pytest
 
+from candide.core.core import open_workspace
+from candide.core.python_env import version_of
+from candide.core.trust import Trust
+from candide.plugins import python_envs
 from candide.plugins.meson_jobs import Finished
-from candide.plugins.python_envs import _reason
+from candide.plugins.python_envs import _reason, environment_of
 
 
 @pytest.mark.parametrize(
@@ -18,3 +28,65 @@ from candide.plugins.python_envs import _reason
 )
 def test_the_reason_is_the_error_and_not_the_last_line(lines, reason):
     assert _reason(Finished(1, False, 0.0, tuple(lines))) == reason
+
+
+@pytest.fixture
+def envs(tmp_path, monkeypatch):
+    """A project with an environment; `envs.commands_are(...)` says what making it again runs."""
+    (tmp_path / "requirements.txt").touch()
+    (tmp_path / ".venv" / "bin").mkdir(parents=True)
+    (tmp_path / ".venv" / "bin" / "python").touch()
+    (tmp_path / ".venv" / "pyvenv.cfg").write_text("version = 3.12.0\n")
+    Trust().trust(tmp_path)
+    core = open_workspace(tmp_path)
+    plugin = core.python_envs
+    plugin.commands_are = lambda *scripts: monkeypatch.setattr(
+        python_envs, "creation", lambda *_a, **_k: [[sys.executable, "-c", script, "--clear"] for script in scripts]
+    )
+    yield plugin
+    core.close()
+
+
+MAKE = "import pathlib; f = pathlib.Path('.venv/bin'); f.mkdir(parents=True); (f / 'python').touch(); (f.parent / 'pyvenv.cfg').write_text('version = 3.14.0')"
+
+
+def _versions(root):
+    return {folder.name: version_of(folder / "bin" / "python") for folder in root.iterdir() if folder.name.startswith(".venv")}
+
+
+def test_an_environment_made_again_replaces_the_old_one(envs):
+    envs.commands_are(MAKE, "pass")
+    assert envs.create() == "Python 3.14.0 in .venv"
+    assert _versions(envs.root) == {".venv": "3.14.0"}
+
+
+def test_the_old_environment_comes_back_when_the_new_one_fails(envs):
+    envs.commands_are(MAKE, "print('ERROR: no such package'); raise SystemExit(1)")
+    assert envs.create() == "The environment is not ready: ERROR: no such package. The one from before is still there"
+    assert _versions(envs.root) == {".venv": "3.12.0"}
+    assert not envs.current.incomplete
+
+
+def test_making_one_can_be_stopped(envs):
+    envs.commands_are(MAKE, "import pathlib, time; pathlib.Path('begun').touch(); time.sleep(60)")
+    answers = []
+    thread = threading.Thread(target=lambda: answers.append(envs.create()))
+    thread.start()
+    deadline = time.monotonic() + 20
+    while not (envs.root / "begun").exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    envs.cancel()
+    thread.join(15)
+    assert answers == ["Stopped. The one from before is still there"]
+    assert _versions(envs.root) == {".venv": "3.12.0"}
+
+
+def test_an_incomplete_environment_is_known_until_something_is_installed(envs):
+    shutil.rmtree(envs.root / ".venv")
+    envs.commands_are(MAKE, "import pathlib; pathlib.Path('.venv/lib/python3.14/site-packages').mkdir(parents=True); raise SystemExit(1)")
+    envs.create()
+    assert environment_of(envs.root).incomplete  # read from the folder: also after a restart
+    packages = envs.root / ".venv" / "lib" / "python3.14" / "site-packages"
+    later = time.time() + 5
+    os.utime(packages, (later, later))
+    assert not environment_of(envs.root).incomplete

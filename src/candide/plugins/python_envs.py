@@ -8,11 +8,14 @@ import pathlib
 import re
 import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
-from candide.core.python_env import PythonProject, creation, installation, read_project, uv_program, version_of
+from candide.core.python_env import (
+    FOLDER, PythonProject, Replacing, creation, installation, is_incomplete, mark_incomplete, read_project, uv_program, version_of,
+)
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 from candide.plugins.lsp_language import LspLanguage
@@ -20,12 +23,14 @@ from candide.plugins.meson_jobs import Finished, Jobs
 
 _LOGGER = logging.getLogger(__name__)
 _SECONDS = 2.0  # between two looks at the project's folder
+_LAST_SECONDS = 5.0  # what is being made has to stop when the project closes
 _KEY = "python"
 
 
 class Environment(NamedTuple):
     python: pathlib.Path | None  # None: the project has none
     version: str = ""
+    incomplete: bool = False  # making it stopped before its packages were all installed
 
     @property
     def folder(self) -> str:
@@ -34,7 +39,7 @@ class Environment(NamedTuple):
 
 def environment_of(root: pathlib.Path) -> Environment:
     python = environment_python(root)
-    return Environment(python, version_of(python) if python else "")
+    return Environment(python, version_of(python), is_incomplete(python.parent.parent)) if python else Environment(None)
 
 
 def _end(finished: Finished) -> str:
@@ -56,8 +61,8 @@ class PythonEnvs:
         self._making = threading.Lock()
         self._observers: list[Callable[[], None]] = []
         self._wake, self._stopped = threading.Event(), False
+        self._cancelled = False  # what runs under _making
         self.current = environment_of(self.root)
-        self.unfinished = False  # the last one made here lacks what could not be installed
         core.commands.command("python.environment")(self.environment)
         core.commands.command("python.create_environment", mutating=True)(self.create)
         self._thread = threading.Thread(target=self._watch, name="candide-python-env", daemon=True)
@@ -87,20 +92,31 @@ class PythonEnvs:
         return creation(self.root, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself)
 
     def create(self, include: list[str] | None = None, version: str = "", install_project: bool = True) -> str:
-        """Make the project's .venv and install its needs. One that is there is made again. `include`: extras, dependency groups or requirements files (python.environment lists them; those
+        """Make the project's .venv and install its needs. One that is there is replaced once the new one is ready. `include`: extras, dependency groups or requirements files (python.environment lists them; those
         for development and tests by default). `version`: of Python, "3.13". `install_project`: the project itself too, editable."""
         if not Trust().trusts(self.root):
             raise ValueError("installing a project runs its code: trust the folder first")
         project = self.project()
         wanted = list(project.suggested) if include is None and project else include or []
         commands = self.commands(wanted, version, install_project)
-        finished = self._run_alone(commands)
-        self.unfinished = finished.exit_code != 0
+        with self._alone():
+            finished, kept = self._replace(commands) if "--clear" in commands[0] else (self._run(commands), False)
+            if not (done := finished.exit_code == 0) and not kept:
+                mark_incomplete(self.root / FOLDER)
         self.look()
-        if finished.exit_code == 0 and not finished.cancelled:
+        if done:
             made = environment_of(self.root)
             return f"Python {made.version} in {made.folder}"
-        return f"The environment is not ready: {_reason(finished)}"
+        end = "Stopped" if finished.cancelled else f"The environment is not ready: {_reason(finished)}"
+        return f"{end}. The one from before is still there" if kept else end
+
+    def _replace(self, commands: list[list[str]]) -> tuple[Finished, bool]:
+        """How it ended, and whether the environment is the one from before."""
+        with Replacing(self.root) as replacing:
+            finished = self._run(commands)
+            if finished.exit_code == 0:
+                replacing.finished()
+            return finished, replacing.set_aside
 
     def install(self, package: str) -> None:
         """Add a package to the project's environment, never to the Python Candide runs on. ValueError says why not."""
@@ -109,23 +125,37 @@ class PythonEnvs:
         python = environment_of(self.root).python
         if python is None:
             raise ValueError("this project has no Python environment")
-        finished = self._run_alone([installation(python, package, uv=uv_program())])
+        with self._alone():
+            finished = self._run([installation(python, package, uv=uv_program())])
+        if finished.cancelled:
+            raise ValueError("Stopped")
         if finished.exit_code != 0:
             raise ValueError(f"{package} is not installed: {_reason(finished)}")
 
-    def _run_alone(self, commands: list[list[str]]) -> Finished:
+    def cancel(self) -> None:
+        """Stops making the environment, or adding to it."""
+        self._cancelled = True
+        self._jobs.cancel_all()
+
+    @contextmanager
+    def _alone(self):
         if not self._making.acquire(blocking=False):
             raise ValueError("an environment is being made already")
+        self._cancelled = False
         try:
-            return self._run(commands)
+            self._tell()
+            yield
         finally:
             self._making.release()
+            self._tell()
 
     def _run(self, commands: list[list[str]]) -> Finished:
         # One that is active around Candide, or named by the user's shell, is not this project's.
         env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": ""}
         for argv in commands:
-            finished = self._jobs.run(_KEY, argv, self.root, cancellable=False, env=env)
+            if self._cancelled or self._stopped:
+                return Finished(-1, True, 0.0, ())
+            finished = self._jobs.run(_KEY, argv, self.root, cancellable=True, env=env)
             if finished.exit_code != 0:
                 break
         return finished
@@ -156,12 +186,18 @@ class PythonEnvs:
         provider = self._core.code_model.provider_of("python")
         if isinstance(provider, LspLanguage):
             self._core.post(provider.restart)
+        self._tell()
+
+    def _tell(self) -> None:
         for observer in list(self._observers):
             observer()
 
     def stop(self) -> None:
         self._stopped = True
         self._wake.set()
+        self.cancel()
+        if self._making.acquire(timeout=_LAST_SECONDS):  # the environment from before is put back
+            self._making.release()
 
 
 def activate(core: Core):
