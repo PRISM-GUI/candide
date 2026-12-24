@@ -30,6 +30,7 @@ _DO = (
     _Do("Open a Terminal", "window.terminal", panel_icons.TERMINAL),
     _Do("New Project", "window.new_project", panel_icons.NEW_PROJECT),
     _Do("Settings", "window.settings", panel_icons.SETTINGS),
+    _Do("Set Up Tools", "window.set_up", panel_icons.MESON),
 )
 
 
@@ -47,6 +48,7 @@ class StartTab:
             "window.terminal": window._terminals.toggle,
             "window.new_project": lambda: window._menu_chosen("New Project\u2026"),
             "window.settings": lambda: window._menu_chosen("Settings\u2026"),
+            "window.set_up": lambda: window._setup.show(),
         }
         for tree, source in ((window.start_do, window.start_do_rows), (window.start_files, window.start_files_rows)):
             tree.observe_selection(lambda rows, tree=tree, source=source: self._chosen(tree, source, rows))

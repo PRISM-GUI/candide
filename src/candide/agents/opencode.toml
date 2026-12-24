@@ -1,3 +1,4 @@
 name = "opencode"
 title = "opencode"
 command = ["opencode", "acp"]
+install = "see https://opencode.ai/docs"

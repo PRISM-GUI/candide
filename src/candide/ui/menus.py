@@ -31,6 +31,7 @@ FILE_MENU = (
     Item("Command Palette\u2026", "window.command_palette", "Ctrl+Shift+P"),
     Item("Find in Files\u2026", "window.find_in_files", "Ctrl+Shift+F"),
     Item("Settings\u2026", "window.settings", "Ctrl+,"),
+    Item("Set Up Tools\u2026", "window.set_up"),
 )
 # The editor keeps Ctrl+Z, Ctrl+Shift+Z and the find keys while it has the focus; these act from elsewhere.
 EDIT_MENU = (

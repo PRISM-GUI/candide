@@ -97,6 +97,7 @@ from candide.ui.symbol_graph_panel import (
     MoreSource,
     SymbolGraphPanel,
 )
+from candide.ui.setup_window import SetupSide
 from candide.ui.start_tab import StartTab
 from candide.ui.symbols import (
     FILE_PREFIX,
@@ -371,6 +372,7 @@ class _Window(prism.Model):
         self._monitor = MonitorSide(self, core.monitor) if core.monitor is not None else None
         self._failures = FailureSide(self, self._agents.start_for if core.agents is not None else None)
         self._offers = Offers(self)
+        self._setup = SetupSide(self)
         self._python = PythonSide(self, core.python_envs) if core.python_envs is not None else None
         self._github: GitHubSide | None = None
         self._pulls: PullReviewSide | None = None
@@ -432,6 +434,7 @@ class _Window(prism.Model):
         self._agents.start()
         if self._python is not None:
             self._python.refresh()
+        self._setup.start()
         if self._github is not None:
             self._github.start()
         self._start_syntax()
@@ -499,6 +502,7 @@ class _Window(prism.Model):
                 vb.popup(self.np_form_popup, self._new_project.build_form),
                 vb.popup(self.np_trust_popup, self._new_project.build_trust),
                 vb.popup(self.st_popup, self._settings.build),
+                vb.popup(self.su_popup, self._setup.build),
                 self._python and vb.popup(self.py_popup, self._python.build),
                 self._offers.build(vb),
                 vb.dock(
@@ -585,6 +589,8 @@ class _Window(prism.Model):
             self._search.show()
         elif label == "Settings\u2026":
             self._settings.show()
+        elif label == "Set Up Tools\u2026":
+            self._setup.show()
 
     @property
     def _recent(self) -> list[str]:
@@ -929,6 +935,7 @@ class _Window(prism.Model):
             if self._monitor is not None:
                 self._monitor.close()
             self._failures.close()
+            self._setup.close()
             if self._python is not None:
                 self._python.close()
             self._new_project.stop()
@@ -2179,6 +2186,12 @@ def build_window(core: Core, initial=None) -> prism.Model:
         fl_tests = prism.field(False)
         fl_tests_text = prism.label("")
         fl_tests_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
+        su_popup = prism.popup(modal=True, width=640)
+        su_title = prism.label("What this project and Candide use", heading=True)
+        su_note = prism.label("")
+        su_rows = prism.list_field([])
+        su_again = prism.button("Look again", primary=False)
+        su_close = prism.button("Close")
         of_there = prism.field(False)
         of_text = prism.label("")
         of_yes = prism.button("", primary=False)

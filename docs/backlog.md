@@ -53,10 +53,10 @@ Asked by the user, 2026-12-24: Candide should see what is missing or went wrong,
 - A Python project without an environment: done, 2026-12-24. The line above the files (`ui/offers.py`) is there for the others.
 - A build, a test run or a program fails: "Ask an agent" in the panel that shows it, done 2026-12-24. Left: what changed since the last run
   that worked, one failed test alone (from its row), and the problems of a file.
-- A tool is missing or not set up: say which feature needs it, and offer to install it or to run its login in a terminal. For git, `gh`
-  (missing, or logged out), uv, Meson, CMake, Ninja, a compiler, clangd, a debugger, Herdr, and the agents (Claude Code, opencode, Vibe:
-  installed, logged in, a model chosen).
-- A "Set up" page, from the start window and the Help of the menus: each tool, its state, one button to fix it. The same checks as above.
+- Missing tools: "Set Up Tools…" (File menu, Start tab) lists what the project and Candide use, with one click for each; what a project
+  needs is offered above the files. Done 2026-12-24. Left: Herdr, a debugger for Python, whether each agent is logged in, a model chosen;
+  the same list in the start window, before a project is open; plugins that add their own checks; an agent's command to read it.
+- The messages elsewhere that say "not installed" (the Git and GitHub panels, pytest, coverage) could open it.
 - A first start: a few steps, each to be skipped (theme, keys of which editor, agents, a folder to open).
 - A project just opened: what Candide recognised (Meson, CMake, Python, tests, GitHub) and what is left to do, a build folder say.
 

@@ -73,6 +73,17 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Without uv, the environment has Candide's own version of Python.
 - Never run on macOS or Windows.
 
+## Set Up Tools
+
+- Never run on macOS or Windows; the package names of apt, pacman, Homebrew and winget were not tried.
+- On Windows a missing C++ compiler is not said.
+- After an install in the terminal, the list looks again only when asked.
+- An offer refused for a project cannot be asked back, except by the menus that do the same.
+
+## Terminal
+
+- A project closed with the Terminal panel open opens again with the panel empty: a shell should be there, without taking the keyboard.
+
 ## Diagrams
 
 - A label can cover a group's title; three or more parallel links touch each other's wires.

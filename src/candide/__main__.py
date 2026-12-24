@@ -17,6 +17,7 @@ from candide.core.core import open_workspace
 from candide.core.recent import RecentFolders
 from candide.core.registry import Claim, Taken, claim
 from candide.core.launch import candide_command
+from candide.core.setup import complete_path
 from candide.core.trust import user_state
 from candide.manager.chat import Chat
 from candide.manager.project_list import ProjectList
@@ -28,6 +29,7 @@ _STOPPING_SECONDS = 15.0  # a project that closes its agents and tools
 
 
 def main(argv=None):
+    complete_path()
     parser = argparse.ArgumentParser(
         prog="candide", description="A code editor where AI agents are peers."
     )

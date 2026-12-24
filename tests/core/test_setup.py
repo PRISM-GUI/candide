@@ -1,0 +1,84 @@
+import sys
+
+import pytest
+
+from candide.core import setup
+from candide.core.languages import Language, Server
+
+
+@pytest.fixture
+def machine(monkeypatch):
+    """A Linux with dnf, and the programs put in the set; none of this machine's is looked at."""
+    there = {"dnf"}
+    monkeypatch.setattr(setup.sys, "platform", "linux")
+    monkeypatch.setattr(setup.shutil, "which", lambda name, path=None: f"/bin/{name}" if name in there else None)
+    monkeypatch.setattr(setup, "uv_program", lambda: "/bin/uv" if "uv" in there else None)
+    monkeypatch.setattr(setup, "load_agents", list)
+    monkeypatch.setattr(setup, "_runs", lambda argv: " ".join(argv) in there)
+    monkeypatch.setattr(setup.server_choice, "installed", lambda server: server.name in there)
+    monkeypatch.setattr(setup.debug_adapters, "first_available", lambda language: None)
+    return there
+
+
+CPP = Language("cpp", ["*.cpp"], "cpp", "C++", [Server("clangd", ["clangd"], install="clangd")])
+
+
+def _found(languages=(), build=None, python=False, on_github=False):
+    return {check.title: check for check in setup.checks(list(languages), build=build, python=python, on_github=on_github)}
+
+
+def test_only_what_the_project_uses_is_looked_for(machine):
+    assert list(_found()) == ["Git"]
+    assert set(_found([CPP], "cmake", True, True)) == {
+        "Git", "CMake", "C++ compiler", "C++ debugger", "C++ language server", "uv", "GitHub",
+    }
+    assert "CMake" not in _found([CPP], "meson")
+
+
+def test_what_is_missing_comes_first_with_its_command(machine):
+    machine |= {"git", "clangd"}
+    found = _found([CPP], "cmake")
+    assert list(found) == ["CMake", "C++ compiler", "C++ debugger", "Git", "C++ language server"]  # there: as they are asked
+    assert found["CMake"].needed and found["CMake"].fix == setup.Typed("sudo dnf install cmake")
+    assert found["C++ compiler"].fix == setup.Typed("sudo dnf install gcc-c++")
+    assert not found["Git"].missing and not found["C++ debugger"].needed
+
+
+def test_a_server_is_installed_by_candide(machine):
+    assert _found([CPP])["C++ language server"].fix == setup.ServerInstall("cpp", "clangd")
+
+
+def test_github_missing_then_logged_out_then_there(machine):
+    assert _found(on_github=True)["GitHub"].fix == setup.Typed("sudo dnf install gh")
+    machine.add("gh")
+    assert _found(on_github=True)["GitHub"].fix == setup.Typed("gh auth login")
+    machine.add("gh auth status")
+    assert not _found(on_github=True)["GitHub"].missing
+
+
+def test_without_a_known_package_the_page_is_opened(machine):
+    assert setup.install("uv", "apt") == setup.Page("https://docs.astral.sh/uv/getting-started/installation/")
+    assert isinstance(setup.install("cmake", None), setup.Page)
+    assert set(setup._PACKAGES) == set(setup._PAGES)
+
+
+def test_on_a_mac_xcode_brings_the_compiler(machine, monkeypatch):
+    monkeypatch.setattr(setup.sys, "platform", "darwin")
+    machine |= {"brew", "c++"}
+    check = _found([CPP], "cmake")["C++ compiler"]
+    assert check.missing and check.fix == setup.Typed("xcode-select --install")
+    machine.add("xcode-select -p")
+    assert not _found([CPP], "cmake")["C++ compiler"].missing
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="its PATH is whole")
+def test_a_short_path_gets_the_usual_folders_at_its_end(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".local" / "bin").mkdir(parents=True)
+    environment = {"PATH": "/usr/bin"}
+    setup.complete_path(environment)
+    folders = environment["PATH"].split(":")
+    assert folders[0] == "/usr/bin" and str(tmp_path / ".local/bin") in folders and str(tmp_path / ".cargo/bin") not in folders
+    before = environment["PATH"]
+    setup.complete_path(environment)
+    assert environment["PATH"] == before

@@ -44,6 +44,7 @@ _POSTED = {
         lambda w: w._run_file(),
         "Runs the shown file with its language's run command.",
     ),
+    "window.set_up": (lambda w: w._setup.show(), "Shows the tools in use and what is missing."),
     "window.python_environment": (
         lambda w: w._python and w._python.show(),
         "Opens the Python environment's form.",
