@@ -136,3 +136,8 @@ def test_a_frozen_copy_does_not_see_later_changes():
     nb.set_source(book.cells[1], "changed")
     book.cells.pop()
     assert nb.write(copy).decode() == JUPYTER
+
+
+def test_an_empty_file_is_a_new_notebook():
+    book = nb.read(b"\n")
+    assert [cell["cell_type"] for cell in book.cells] == ["code"] and nb.read(nb.write(book)) == book

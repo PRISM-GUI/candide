@@ -57,6 +57,9 @@ class Notebook:
 
 
 def read(data: bytes) -> Notebook:
+    """An empty file is a new notebook."""
+    if not data.strip():
+        return empty()
     try:
         text = data.decode("utf-8")
         found = json.loads(text)
@@ -144,3 +147,11 @@ def of_kind(cell: dict, kind: str) -> dict:
     kept = {key: value for key, value in cell.items() if key not in ("execution_count", "outputs")}
     ran = {"execution_count": None, "outputs": []} if kind == "code" else {}
     return dict(sorted({**kept, **ran, "cell_type": kind}.items()))
+
+
+def empty() -> Notebook:
+    """As Jupyter makes a new one, for the project's Python."""
+    kernel = {"display_name": "Python 3 (ipykernel)", "language": "python", "name": "python3"}
+    book = Notebook({"cells": [], "metadata": {"kernelspec": kernel, "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    book.cells.append(new_cell(book))
+    return book

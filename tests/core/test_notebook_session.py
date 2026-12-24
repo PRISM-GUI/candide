@@ -1,0 +1,234 @@
+import json
+import os
+import pathlib
+import queue
+import subprocess
+import sys
+import time
+
+import pytest
+
+from candide.core import notebook as nb
+from candide.core.notebook_kernel import HELPER, Kernel, understood
+from candide.core.notebook_session import Session
+
+FAKE = pathlib.Path(__file__).with_name("fake_kernel.py")
+
+
+class Window:
+    """The window's thread: runs here what is posted."""
+
+    def __init__(self, tmp_path, command=(sys.executable, str(FAKE)), env=None):
+        self.posted: queue.Queue = queue.Queue()
+        self.kernels: list[Kernel] = []
+        self.session = Session(lambda hear: self._start(command, tmp_path, hear, env), self.posted.put, lambda: None)
+
+    def _start(self, command, folder, hear, env):
+        self.kernels.append(Kernel(list(command), folder, hear, env))
+        return self.kernels[-1]
+
+    def until(self, reached, seconds=20):
+        end = time.monotonic() + seconds
+        while not reached():
+            self.posted.get(timeout=max(0.01, end - time.monotonic()))()
+
+    def run(self, *cells):
+        self.session.run(list(cells))
+        self.until(lambda: not self.session.busy)
+
+
+@pytest.fixture
+def window(tmp_path):
+    window = Window(tmp_path)
+    yield window
+    window.session.stop()
+    for kernel in window.kernels:
+        kernel._process.wait(10)
+
+
+def _cells(*sources):
+    book = nb.empty()
+    return [nb.new_cell(book, "code", source) for source in sources]
+
+
+def _text(cell):
+    return "".join(nb.text_of(output.get("text", "")) for output in cell["outputs"])
+
+
+def test_cells_run_one_after_the_other_and_share_their_names(window):
+    first, second = _cells("x = 20\nprint('hello')", "x + 1")
+    window.run(first, second)
+    assert _text(first) == "hello\n" and first["execution_count"] == 1
+    assert second["outputs"][0]["data"] == {"text/plain": ["21"]} and second["execution_count"] == 2
+
+
+def test_the_kernel_works_in_the_folder_it_is_given(window, tmp_path):
+    (cell,) = _cells("import os; print(os.getcwd())")
+    window.run(cell)
+    assert pathlib.Path(_text(cell).strip()).samefile(tmp_path)
+
+
+def test_an_error_leaves_the_cells_that_waited(window):
+    bad, never = _cells("1 / 0", "print(1)")
+    window.run(bad, never)
+    assert bad["outputs"][0]["ename"] == "ZeroDivisionError" and never["execution_count"] is None
+    window.run(never)
+    assert _text(never) == "1\n"
+
+
+def test_a_cell_waits_once_and_markdown_never(window):
+    (cell,) = _cells("1")
+    window.session.run([cell, nb.new_cell(nb.empty(), "markdown", "# T")])
+    window.session.run([cell])
+    assert window.session.waiting == [cell]
+    window.until(lambda: not window.session.busy)
+    assert cell["execution_count"] == 1
+
+
+def test_a_dead_kernel_is_said_and_the_next_run_starts_another(window):
+    dies, after = _cells("die()", "print('again')")
+    window.run(dies, after)
+    assert "has ended" in window.session.trouble and not window.session.alive
+    window.run(after)
+    assert _text(after) == "again\n" and window.session.trouble == "" and after["execution_count"] == 1
+
+
+def test_a_restart_forgets_the_names_and_what_the_old_kernel_says(window):
+    (slow, name) = _cells("import time\nx = 1\nprint('on')\ntime.sleep(60)", "x")
+    window.session.run([slow])
+    window.until(lambda: _text(slow))
+    window.session.restart()
+    window.kernels[0]._process.wait(10)
+    window.run(name)
+    assert name["outputs"][0]["ename"] == "NameError" and len(window.kernels) == 2
+
+
+def test_a_cell_that_prints_a_lot_does_not_flood(window):
+    (cell,) = _cells("for n in range(20000): print(n)")
+    window.run(cell)
+    assert _text(cell).splitlines()[-1] == "19999"
+
+
+def test_a_program_that_cannot_start_is_said(tmp_path):
+    window = Window(tmp_path, ["/nowhere/python"])
+    window.run(*_cells("1"))
+    assert "does not start" in window.session.trouble
+
+
+def test_why_a_kernel_ended_is_what_it_said_last(tmp_path):
+    window = Window(tmp_path, [sys.executable, "-c", "raise SystemExit('no memory left')"])
+    window.run(*_cells("1"))
+    assert window.session.trouble == "The kernel has ended: no memory left"
+
+
+@pytest.mark.parametrize("line", [b"x\n", b"[]\n", b'{"say": 1}\n', b'{"say": "count"}\n', b'{"say": "count", "count": true}\n', b'{"say": "rm"}\n'])
+def test_what_is_not_the_helpers_language_is_left_out(line):
+    assert understood(line) is None
+
+
+# The helper itself, with stand-ins for ipykernel and jupyter_client that behave as jupyter_client 8 does.
+_MANAGER = """
+import queue
+class Client:
+    def __init__(self): self.io, self.shell, self.n = queue.Queue(), queue.Queue(), 0
+    def start_channels(self): pass
+    def wait_for_ready(self, timeout=None): print("noise on the output")
+    def execute(self, code, allow_stdin=None):
+        self.n += 1
+        me = {"msg_id": str(self.n)}
+        say = lambda kind, parent=me, **content: self.io.put({"msg_type": kind, "parent_header": parent, "content": content})
+        say("stream", {}, name="stdout", text="somebody else's")
+        say("status", execution_state="busy")
+        say("execute_input", code=code, execution_count=self.n)
+        if code == "loop": return "1"
+        if code == "die": Manager.alive = False; return me["msg_id"]
+        if code == "lost": self.shell.put({"parent_header": me}); return me["msg_id"]
+        say("stream", name="stdout", text=code)
+        say("comm_open", data={})
+        say("status", execution_state="idle")
+        return me["msg_id"]
+    def get_iopub_msg(self, timeout): return self.io.get(timeout=timeout)
+    def get_shell_msg(self, timeout): return self.shell.get_nowait()
+class Manager:
+    alive = has_kernel = True
+    def __init__(self, kernel_name, kernel_spec_manager): assert kernel_spec_manager.kernel_dirs == []
+    def start_kernel(self, cwd): pass
+    def client(self): self.one = Client(); return self.one
+    def is_alive(self): return Manager.alive
+    def interrupt_kernel(self): self.one.shell.put({"parent_header": {"msg_id": "1"}})
+    def shutdown_kernel(self, now): assert now; open("shut", "w").close()
+KernelManager = Manager
+"""
+
+
+@pytest.fixture
+def helper(tmp_path):
+    """Its Python finds the stand-ins by PYTHONPATH, so without -I here."""
+    package = tmp_path / "there" / "jupyter_client"
+    package.mkdir(parents=True)
+    (package.parent / "ipykernel.py").touch()
+    (package / "__init__.py").touch()
+    (package / "manager.py").write_text(_MANAGER)
+    (package / "kernelspec.py").write_text("class KernelSpecManager:\n    def __init__(self, kernel_dirs): self.kernel_dirs = kernel_dirs\n")
+    process = subprocess.Popen(
+        [sys.executable, str(HELPER)], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(package.parent)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    )
+    yield process
+    process.stdin.close()
+    process.wait(10)
+    process.stdout.close()
+    assert (tmp_path / "shut").exists()
+
+
+def _ask(process, **what):
+    process.stdin.write(json.dumps(what) + "\n")
+    process.stdin.flush()
+
+
+def _said(process, last):
+    told = []
+    while not told or told[-1]["say"] != last:
+        told.append(json.loads(process.stdout.readline()))
+    return told
+
+
+def test_the_helper_passes_on_what_the_cell_gives_and_nothing_else(helper):
+    _said(helper, "ready")
+    _ask(helper, do="run", code="print")
+    assert _said(helper, "done") == [
+        {"say": "count", "count": 1},
+        {"say": "output", "output": {"output_type": "stream", "name": "stdout", "text": "print"}},
+        {"say": "done"},
+    ]
+
+
+def test_the_helper_interrupts_notices_a_lost_end_and_a_death(helper):
+    _said(helper, "ready")
+    _ask(helper, do="run", code="loop")
+    _said(helper, "count")
+    _ask(helper, do="interrupt")
+    _said(helper, "done")
+    _ask(helper, do="run", code="lost")
+    _said(helper, "done")
+    _ask(helper, do="run", code="die")
+    _said(helper, "died")
+
+
+def test_a_python_without_ipykernel_says_so(tmp_path):
+    done = subprocess.run([sys.executable, "-I", "-S", str(HELPER)], input=b"", cwd=tmp_path, capture_output=True, timeout=20)
+    assert json.loads(done.stdout)["say"] == "missing" and json.loads(done.stdout)["package"] == "ipykernel"
+
+
+def test_a_real_kernel(tmp_path):
+    pytest.importorskip("ipykernel")
+    window = Window(tmp_path, [sys.executable, "-I", str(HELPER)])
+    first, second, slow = _cells("x = 6\nprint('hello')", "x * 7", "import time\ntime.sleep(60)")
+    window.run(first, second)
+    assert _text(first) == "hello\n" and second["outputs"][0]["data"]["text/plain"] == ["42"]
+    window.session.run([slow])
+    window.until(lambda: slow["execution_count"] == 3)
+    window.session.interrupt()
+    window.until(lambda: not window.session.busy)
+    assert slow["outputs"][0]["ename"] == "KeyboardInterrupt"
+    window.session.stop()
+    window.kernels[0]._process.wait(10)

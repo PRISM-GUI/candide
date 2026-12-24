@@ -1,0 +1,64 @@
+"""Speaks as notebook_helper/candide_kernel.py does, without Jupyter: runs a cell with exec. `die()` ends it at once,
+`show(mime, data)` displays; a last line that is an expression is the result."""
+
+import ast
+import contextlib
+import json
+import os
+import signal
+import sys
+import traceback
+
+
+class Out:
+    def __init__(self, name):
+        self.name = name
+
+    def write(self, text):
+        say("output", output={"output_type": "stream", "name": self.name, "text": text})
+
+    def flush(self):
+        pass
+
+
+real = sys.stdout
+
+
+def say(what, **more):
+    print(json.dumps({"say": what, **more}), file=real, flush=True)
+
+
+def show(mime, data):
+    say("output", output={"output_type": "display_data", "data": {mime: data, "text/plain": "<shown>"}, "metadata": {}})
+
+
+def run(code, names, count):
+    say("count", count=count)
+    tree = ast.parse(code)
+    last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+    exec(compile(tree, "cell", "exec"), names)
+    value = None if last is None else eval(compile(ast.Expression(last.value), "cell", "eval"), names)
+    if value is not None:
+        say("output", output={"output_type": "execute_result", "data": {"text/plain": repr(value)}, "metadata": {}, "execution_count": count})
+
+
+def main():
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    names = {"show": show, "die": lambda: os._exit(3)}
+    say("ready")
+    count = 0
+    for line in sys.stdin:
+        asked = json.loads(line)
+        if asked["do"] != "run":
+            continue
+        count += 1
+        try:
+            with contextlib.redirect_stdout(Out("stdout")), contextlib.redirect_stderr(Out("stderr")):
+                run(asked["code"], names, count)
+        except BaseException as error:
+            told = traceback.format_exception_only(error)
+            say("output", output={"output_type": "error", "ename": type(error).__name__, "evalue": str(error), "traceback": ["\x1b[31mTraceback\x1b[0m", *told]})
+        say("done")
+
+
+main()
