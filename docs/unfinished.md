@@ -137,7 +137,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## PRISM
 
 - Text: pictures show their alt text.
-- Code folding: what is closed is forgotten when the file closes. It goes by the indent: a class whose `public:` is as far left as its name, or a namespace whose content is not
+- Code folding: what is closed is kept when Candide closes, not when it is killed. It goes by the indent: a class whose `public:` is as far left as its name, or a namespace whose content is not
   further in, has nothing to fold. The "…" of a closed line is not read by a screen reader.
 - What changed since a command last worked is known only for the runs of this window: closed and opened again, Candide has forgotten them.
   A failed test asked about from its row does not say it.

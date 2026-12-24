@@ -24,6 +24,7 @@ from candide.core.mermaid import block_index_at
 from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
+from candide.core.closed_sections import ClosedSections
 from candide.core.panels import holds, shown
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
@@ -329,6 +330,7 @@ class _Window(prism.Model):
         self.reopening = False
         self._library: set[str] = set()  # absolute paths of files outside the workspace, read-only
         self._recent_files = RecentFiles(core.workspace.root, core.persist_dir)
+        self._closed_sections = ClosedSections(core.persist_dir)
         self._problem_files: set[int] = set()  # the rows already unfolded once
         # simplify: one command at a time; a second waits for the first. Cancel or run
         # side by side once a command takes long enough for that to matter.
@@ -937,8 +939,9 @@ class _Window(prism.Model):
             self._diagram_tabs.close()
         try:
             self._save_layout()
+            self._keep_closed_sections()
         except Exception:
-            _LOGGER.exception("cannot save the layout")
+            _LOGGER.exception("cannot save the layout, or what is folded")
         finally:
             self._leave_core()
             if leave:
@@ -1856,6 +1859,8 @@ class _Window(prism.Model):
         source = self.new_document(text)
         source.set_language(highlight_of(self.core, path))
         source.set_sections_by_indent()
+        if not library:
+            self._close_sections_again(source, path)
         breakpoint_marks.attach(source, path, self.core.breakpoints)
         self._documents[path] = source
         source.observe_caret(lambda _at, name=path: self._show_caret(name))
@@ -1863,6 +1868,21 @@ class _Window(prism.Model):
             self._set_typing(path)
             self._wire_project_document(source, path)
         return source
+
+    def _close_sections_again(self, source, path: str) -> None:
+        heads = {head for head, _count, _closed in source.sections}
+        for head in reversed(self._closed_sections.heads(path, source.text)):  # one in another first
+            if head in heads:
+                source.close_section(head)
+
+    def _keep_closed_sections(self) -> None:
+        for path in self._documents.keys() - self._library:
+            self._note_closed_sections(path)
+        self._closed_sections.save()
+
+    def _note_closed_sections(self, path: str) -> None:
+        document = self._documents[path]
+        self._closed_sections.note(path, document.text, [head for head, _count, closed in document.sections if closed])
 
     def _wire_project_document(self, source, path: str) -> None:
         source.observe(lambda *_, name=path: self._edited(name))

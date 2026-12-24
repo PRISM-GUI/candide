@@ -104,3 +104,28 @@ def test_the_tree_finds_the_open_file_in_a_large_project(tmp_path):
         _on_logic_thread(window, app, lambda: window._open("d49/f50.txt"))
         app.wait_until(lambda: window.files.selected == window.tree_source.id_of("d49/f50.txt"), 10)
     window.close()
+
+
+def test_what_is_folded_is_folded_again_when_the_project_is_opened_again(folder):
+    code = "def f():\n    if x:\n        y\n\ndef g():\n    z\n"
+    (folder / "a.py").write_text(code)
+    closed_heads = lambda window: [head for head, _count, closed in window._documents["a.py"].sections if closed]
+    window = build_window(open_workspace(folder))
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._open("a.py"))
+        for head in (1, 0):
+            window._documents["a.py"].close_section(head)
+        app.wait_until(lambda: closed_heads(window) == [0, 1], 5)
+    window.close()
+    (folder / "a.py").write_text("import x\n\n" + code)
+    window = build_window(open_workspace(folder))
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._open("a.py"))
+        app.wait_until(lambda: closed_heads(window) == [2, 3], 5)
+        _on_logic_thread(window, app, lambda: window._documents["a.py"].open_sections())
+    window.close()
+    window = build_window(open_workspace(folder))
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._open("a.py"))
+        assert closed_heads(window) == []
+    window.close()

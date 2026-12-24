@@ -114,6 +114,11 @@ class FileMoves:
         for path in w._recent_files.paths_kept():
             if now := moved(path, old, new):
                 w._recent_files.move(path, now)
+        for path in w._documents.keys() - w._library:
+            w._note_closed_sections(path)
+        for path in w._closed_sections.paths():
+            if now := moved(path, old, new):
+                w._closed_sections.move(path, now)
         shown = w.current_file.value
         for path in [path for path in w._documents if moved(path, old, new)]:
             self._open_again(path, moved(path, old, new))

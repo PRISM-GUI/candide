@@ -97,13 +97,16 @@ def test_the_tab_in_front_stays_in_front(project):
 
 
 def test_breakpoints_and_recent_files_follow_a_folder(project):
-    window = project({"src/a.py": "x = 1\n", "b.py": ""})
+    window = project({"src/a.py": "x = 1\ndef f():\n    y\n", "b.py": ""})
     with prism.headless(window, timeout=30) as app:
         window.open_file("src/a.py")
         app.wait_until(lambda: window.current_path == "src/a.py", 5)
         window._post(lambda: window.core.breakpoints.toggle("src/a.py", 0))
         app.wait_until(lambda: window.core.breakpoints.paths(), 5)
+        window._documents["src/a.py"].close_section(1)
+        app.wait_until(lambda: (1, 1, True) in [tuple(each) for each in window._documents["src/a.py"].sections], 5)
         _rename(app, window, "src", "lib")
+        assert [head for head, _count, closed in window._documents["lib/a.py"].sections if closed] == [1]
         assert window.core.breakpoints.lines("lib/a.py") == [0]
         assert window.core.breakpoints.paths() == ["lib/a.py"]
         assert window._recent_files.paths() == ["lib/a.py"]
