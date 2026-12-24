@@ -31,15 +31,17 @@ def diagram_of(key: str) -> str:
     return key.removeprefix(PREFIX)
 
 
-def diagram_title(key: str) -> str:
-    """`◇ name` for a file's diagram (`#n` after it for a Markdown block), `◇ name` for an agent's."""
+def diagram_title(key: str, index: int | None = None) -> str:
+    """`◇ name` for a file's diagram (`#n` after it for a Markdown block), `◇ name` for an agent's. `index`: where
+    the block is now, from 0; its key keeps the number it was opened under."""
     diagram = diagram_of(key)
     if diagram.startswith(AGENT):
         name = diagram.removeprefix(AGENT)
         return SIGN + ("agent diagram" if name == AGENT_DIAGRAM else name)
     path, hash_, block = diagram.rpartition("#")
-    if hash_ and block.isdigit():
-        return f"{SIGN}{pathlib.PurePosixPath(path).name} #{block}"
+    if hash_ and block.replace(".", "").isdigit():
+        number = block.partition(".")[0] if index is None or index < 0 else index + 1
+        return f"{SIGN}{pathlib.PurePosixPath(path).name} #{number}"
     return SIGN + pathlib.PurePosixPath(diagram).name
 
 
@@ -325,6 +327,8 @@ class DiagramTab:
             self.diagram.fit()
 
     def _summary(self, shown: Shown, boxes: dict, arrows: dict) -> str:
+        if trouble := self._plugin.trouble(self.key):
+            return f"Diagram: {trouble}; it is drawn as it was before"
         total = len(shown.parsed.boxes) + len(shown.parsed.arrows)
         report = self._plugin.checks(self.key)
         return diagram_summary(report, len(boxes) + len(arrows), total, report["partial"])
@@ -342,8 +346,10 @@ class DiagramTabs:
     `open_tab(key)` puts a tab in the dock and brings it forward. A tab's status line is a one-line
     document made by `new_document(text)`, shown above its board."""
 
-    def __init__(self, plugin, *, post, open_tab, open_at, new_document, new_diagram=None, menu_for=None):
-        self._plugin, self._post = plugin, post
+    def __init__(self, plugin, *, post, open_tab, open_at, new_document, new_diagram=None, menu_for=None, retitle=lambda key: None):
+        """`retitle(key)`: the title of a tab is another one now."""
+        self._plugin, self._post, self._retitle = plugin, post, retitle
+        self._titles: dict[str, str] = {}
         self._open_tab, self._open_at, self._new_document = open_tab, open_at, new_document
         self._new_diagram = new_diagram or _prism_diagram
         self._menu_for = menu_for  # (diagram getter, title) -> the ExportMenu of its board
@@ -364,6 +370,10 @@ class DiagramTabs:
         for diagram in self._plugin.known():
             self.show(diagram)
 
+    def title(self, key: str) -> str:
+        shown = self._plugin.current(diagram_of(key))
+        return diagram_title(key, shown.index if shown is not None else None)
+
     def keys(self) -> set[str]:
         return set(self._tabs)
 
@@ -381,7 +391,7 @@ class DiagramTabs:
 
     def show(self, diagram: str) -> None:
         """Brings the tab of the diagram under the plugin's key `diagram` forward, opening it first."""
-        self.tab(tab_key(diagram)).draw()
+        self._draw(tab_key(diagram))
         self._open_tab(tab_key(diagram))
 
     def build(self, vb, key: str) -> None:
@@ -402,7 +412,14 @@ class DiagramTabs:
     def closed(self, key: str) -> None:
         if self._tabs.pop(key, None) is not None:
             del self._statuses[key]
+            self._titles.pop(key, None)
             self._plugin.forget(diagram_of(key))
+
+    def _draw(self, key: str) -> None:
+        self.tab(key).draw()
+        before, self._titles[key] = self._titles.get(key), self.title(key)
+        if before not in (None, self._titles[key]):
+            self._retitle(key)
 
     def _changed(self, diagram: str) -> None:  # worker thread
         if self._closed or diagram in self._pending:
@@ -423,7 +440,7 @@ class DiagramTabs:
         if self._closed or self._plugin.current(diagram) is None:
             return
         if tab_key(diagram) in self._tabs:
-            self._tabs[tab_key(diagram)].draw()
+            self._draw(tab_key(diagram))
         else:
             self.show(diagram)
 

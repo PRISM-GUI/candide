@@ -78,7 +78,6 @@ from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tools import WindowTools
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
-from candide.plugins.diagrams import diagram_key
 from candide.plugins import coverage_model
 from candide.plugins.pytest_tests import has_tests
 from candide.ui.menu_bar import MenuBar
@@ -527,7 +526,7 @@ class _Window(prism.Model):
                     self.core.panels.dock_panels(),
                     documents=self.open_files,
                     document=self._build_document,
-                    title=lambda key: _tab_title(key, self._library),
+                    title=self._tab_title,
                     tooltip=self._tab_tooltip,
                     tab_menu=self._tab_menu,
                     on_tab_menu=self._tab_menu_chosen,
@@ -1020,6 +1019,7 @@ class _Window(prism.Model):
             open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
             new_document=self.new_document,
             menu_for=self._diagram_menu,
+            retitle=self._retitle,
         )
         self._post(self._diagram_tabs.show_known)
 
@@ -1136,7 +1136,7 @@ class _Window(prism.Model):
     def _show_and_report(self, plugin, path: str, index: int) -> None:
         report = plugin.show_file(path, index)
         if report["status"] == "ok":
-            diagram = diagram_key(self.core.workspace.root.resolve(), path, index)
+            diagram = plugin.key_of(path, index)
             self._post(lambda: self._diagram_tabs.show(diagram))
         if report["status"] == "error":
             error = report["errors"][0]
@@ -1768,7 +1768,15 @@ class _Window(prism.Model):
         )
 
     def _tab_title(self, key: str) -> str:
+        if is_diagram_key(key) and self._diagram_tabs is not None:
+            return self._diagram_tabs.title(key)
         return _tab_title(key, self._library)
+
+    def _retitle(self, key: str) -> None:
+        """The dock asks for the titles again when its list changes."""
+        names = self.open_files.to_list()
+        if key in names:
+            self.open_files.set(names.index(key), key)
 
     def _tab_tooltip(self, key: str) -> str:
         if key in (TRENDS_KEY, MODULES_KEY) or any(

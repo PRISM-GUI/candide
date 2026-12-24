@@ -4023,6 +4023,27 @@ def test_a_second_diagram_opens_a_second_tab_and_the_first_stays(tmp_path):
         window.close()
 
 
+def test_a_markdown_pages_diagram_keeps_its_tab_when_one_comes_above(tmp_path):
+    block = "```mermaid\nflowchart LR\n%s\n```\n"
+    page = tmp_path / "d.md"
+    page.write_text(block % "A --> B")
+    window = build_window(_core_with_diagrams(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._show_diagram_file("d.md", 0))
+            _wait_for_tab(app, window, "diagram:d.md#1")
+            page.write_text(block % "N --> M" + block % "A --> B")
+            app.wait_until(lambda: window._tab_title("diagram:d.md#1") == "◇ d.md #2", 10)
+            window._post(lambda: window._show_diagram_file("d.md", 0))
+            _wait_for_tab(app, window, "diagram:d.md#1.2")
+            assert window._tab_title("diagram:d.md#1.2") == "◇ d.md #1" and "diagram:d.md#1" in _tabs(window)
+            window._post(lambda: window._show_diagram_file("d.md", 1))
+            app.wait_until(lambda: window.current_file.value == "diagram:d.md#1", 10)
+            assert len([key for key in _tabs(window) if key.startswith("diagram:")]) == 2
+    finally:
+        window.close()
+
+
 def test_a_diagram_an_agent_shows_opens_an_agent_diagram_tab(tmp_path):
     window = build_window(_core_with_diagrams(tmp_path))
     try:

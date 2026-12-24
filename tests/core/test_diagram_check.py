@@ -325,3 +325,24 @@ def test_a_plain_word_names_code_only_when_a_symbol_has_that_name():
     assert resolve(word, FakeLsp()).status == "unanchored"
     assert resolve(word, FakeLsp(workspace_symbols=[sym("miss", "function")])).status == "ok"
     assert resolve(word, FakeLsp(indexing=True)).status == "unknown"
+
+
+@pytest.mark.parametrize("path, code, named", [
+    ("a.cpp", "void run() {\n  target(1);\n}", True),
+    ("a.cpp", "void run() {\n  // as target does\n}", False),
+    ("a.cpp", "void run() {\n  /* like\n target */ other(1'000);\n}", False),
+    ("a.cpp", 'void run() {\n  log("target failed");\n}', False),
+    ("a.cpp", "void run() {\n  a('\"'); target(); b('\"');\n}", True),
+    ("a.rs", "fn run<'a>(x: &'a str) {\n  target(x)\n}", True),
+    ("a.py", "def run():\n    '''Calls\n    target.'''\n    # target\n", False),
+    ("a.py", 'def run():\n    """Not here."""\n    return f"{target()} # 1"\n', True),
+    ("a.py", 'def run(x):\n    return getattr(x, "target")  # by name\n', True),
+])
+def test_only_code_names_a_target_not_a_comment_nor_a_string(path, code, named):
+    source, target = loc(path, 0), loc("b.cpp", 7)
+    ranges = (Location(path, rng(0, 0, code.count("\n"), 0)),)
+    r = check(
+        Arrow("A", "B", "uses", "solid", "arrow", "", 1, 0),
+        ok(source, ranges, "function", "run"), ok(target, (target,), "function", "target"), FakeLsp(text={path: code}),
+    )
+    assert (r.status, r.named) == (("unknown", True) if named else ("unconfirmed", False))

@@ -208,6 +208,7 @@ class FakePlugin:
     def __init__(self, **shown):
         self.shown = shown
         self._boxes, self._arrows = {}, {}
+        self.troubles: dict[str, str] = {}
         self.observers, self.shown_observers, self.selected, self.focused, self.forgotten = [], [], [], [], []
 
     def current(self, diagram=None):
@@ -218,6 +219,9 @@ class FakePlugin:
 
     def arrows(self, diagram=None):
         return self._arrows
+
+    def trouble(self, diagram):
+        return self.troubles.get(diagram, "")
 
     def checks(self, diagram, wait_seconds=0):
         return {**REPORT, "partial": self.partial}
@@ -418,7 +422,7 @@ class Tabs:
 
     def __init__(self):
         self.plugin = FakePlugin()
-        self.queue, self.opened, self.documents = [], [], []
+        self.queue, self.opened, self.documents, self.retitled = [], [], [], []
         self.tabs = DiagramTabs(
             self.plugin,
             post=self.queue.append,
@@ -426,6 +430,7 @@ class Tabs:
             open_at=lambda location: None,
             new_diagram=Recorder,
             new_document=self._new_document,
+            retitle=self.retitled.append,
         )
 
     def _new_document(self, text):
@@ -543,3 +548,18 @@ def test_the_board_shows_the_legend_of_its_colours():
     drawn = diagram.svg()
     assert ">not found in the code</text>" in drawn and ">class</text>" in drawn
     assert ">the code agrees</text>" not in drawn
+
+
+def test_a_tab_says_where_its_block_is_now_and_what_is_wrong_with_it():
+    env, key = Tabs(), "diagram:docs/n.md#1"
+    env.plugin.arrive(shown_of(FLOW, diagram="docs/n.md#1"))
+    env.run_posted()
+    assert env.tabs.title(key) == "◇ n.md #1" and env.retitled == []
+    env.plugin.arrive(dataclasses.replace(shown_of(FLOW, diagram="docs/n.md#1"), index=2))
+    env.run_posted()
+    assert env.tabs.title(key) == "◇ n.md #3" and env.retitled == [key]
+    env.plugin.troubles["docs/n.md#1"] = "line 9: cannot read this line: 'x'"
+    env.plugin.fire("docs/n.md#1")
+    env.run_posted()
+    assert env.documents[-1].text == "Diagram: line 9: cannot read this line: 'x'; it is drawn as it was before"
+    assert diagram_title("diagram:docs/n.md#1.2", -1) == "◇ n.md #1"

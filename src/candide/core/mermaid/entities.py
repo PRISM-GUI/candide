@@ -14,7 +14,8 @@ _RELATION = re.compile(
     rf"^(?P<a>{_NAME})\s*(?P<left>{'|'.join(map(re.escape, _LEFT))})(?P<line>--|\.\.)"
     rf"(?P<right>{'|'.join(map(re.escape, _RIGHT))})\s*(?P<b>{_NAME})(?:\s*:\s*(?P<label>.*))?$"
 )
-_ENTITY = re.compile(rf"^(?P<id>{_NAME})\s*{_ALIAS}\s*(?:\{{(?P<empty>\s*\}})?)?$")
+_ENTITY = re.compile(rf"^(?P<id>{_NAME})\s*{_ALIAS}\s*(?:\{{(?P<body>[^{{}}]*)(?P<close>\}})?)?$")
+_ATTRIBUTE = re.compile(r'(?<![^\s;"])[^\s;"]++\s++[^\s;"]++(?:[\s,]+[PFU]K\b)*(?:\s*"[^"]*")?')  # one of several on a line
 
 
 def read(b: Builder, stmt: str, line: int) -> bool:
@@ -29,14 +30,18 @@ def _id(name: str) -> str:
 
 
 def _attribute(b: Builder, stmt: str) -> None:
-    """`string name PK "the full name"`, a line of the entity's card."""
-    if stmt == "}":
+    if stmt.startswith("%%"):
+        return
+    if attribute := stmt.removesuffix("}").strip():
+        _add_attribute(b.boxes[b.open_block[0]], attribute)
+    if stmt.endswith("}"):
         b.open_block = None
-    elif not stmt.startswith("%%"):
-        fields, quote, comment = stmt.partition('"')
-        b.boxes[b.open_block[0]]["members"].append(
-            f"{fields.strip()} — {text(comment.rstrip(quote))}" if quote else fields.strip()
-        )
+
+
+def _add_attribute(box: dict, stmt: str) -> None:
+    """`string name PK "the full name"`, a line of the entity's card."""
+    fields, quote, comment = stmt.partition('"')
+    box["members"].append(f"{fields.strip()} — {text(comment.rstrip(quote))}" if quote else fields.strip())
 
 
 def _relation(b: Builder, stmt: str, line: int) -> bool:
@@ -54,6 +59,8 @@ def _entity(b: Builder, stmt: str, line: int) -> bool:
     if m is None:
         return False
     box = b.mention(_id(m["id"]), line, text(m["title"]) if m["title"] else None)
-    if "{" in stmt and m["empty"] is None:
+    for attribute in _ATTRIBUTE.findall(m["body"] or ""):
+        _add_attribute(box, attribute)
+    if m["body"] is not None and not m["close"]:
         b.open_block = (box["id"], line)
     return True

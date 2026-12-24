@@ -194,7 +194,6 @@ def _relation_holds(arrow: Arrow, source: Resolution, target: Resolution, lsp: L
 def _names(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
     """Whether the source's code has the target's name in it: a call a language server cannot tie to
     the target, such as one through a template parameter."""
-    # simplify: text only, so a comment naming the target counts; upgrade with the server's semantic tokens.
     if not target.name:
         return False
     word = re.compile(rf"(?<!\w){re.escape(target.name)}(?!\w)")
@@ -208,7 +207,26 @@ def _names(source: Resolution, target: Resolution, lsp: Lsp) -> bool:
 
 def _lines(part: Location, lsp: Lsp):
     first, last = part.range.start.line, part.range.end.line
-    return enumerate(lsp.text(part.path).split("\n")[first : last + 1], first)
+    text = "\n".join(lsp.text(part.path).split("\n")[first : last + 1])
+    return enumerate(_code_of(text, part.path).split("\n"), first)
+
+
+# simplify: by the form of the text, so what a macro or a preprocessor line leaves out counts; upgrade with the server's semantic tokens.
+_PYTHON = re.compile(
+    r"""#[^\n]*|(?P<docs>(?<!\w)[rRbBuU]*(?:\"{3}.*?(?:\"{3}|\Z)|'{3}.*?(?:'{3}|\Z)))|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.DOTALL
+)
+_LIKE_C = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\\n])*"|'(?:\\[^'\n]+|[^'\\\n])'""", re.DOTALL)
+
+
+def _code_of(text: str, path: str) -> str:
+    """`text` without its comments, nor what strings say; a Python name in one line's quotes stays, which `getattr` may take."""
+    python = path.endswith((".py", ".pyi"))
+
+    def left(found: re.Match) -> str:
+        says = python and not found[0].startswith("#") and found["docs"] is None
+        return found[0] if says else " " + "\n" * found[0].count("\n")
+
+    return (_PYTHON if python else _LIKE_C).sub(left, text)
 
 
 def _still_indexing(source: Resolution, target: Resolution, lsp: Lsp) -> bool:

@@ -3,12 +3,12 @@
 import re
 
 from candide.core.mermaid.builder import Builder, common_line
-from candide.core.mermaid.text import IDENT, one_line, shape_label, text
+from candide.core.mermaid.text import IDENT, one_line, shape_label, statements, text
 
 HEADER = re.compile(r"^classDiagram(?:-v2)?$")
 _NAME = rf"(?:{IDENT}|`[^`]+`)(?:~[^~]*~)?"  # `Name~T~` is Name<T>
 _CLASS = re.compile(
-    rf'^class\s+(?P<id>{_NAME})\s*(?P<shape>\["[^"]*"\])?\s*(?:<<(?P<note>[^>]+)>>)?(?::::[\w-]+)?\s*(?P<open>\{{\s*\}}?)?$'
+    rf'^class\s+(?P<id>{_NAME})\s*(?P<shape>\["[^"]*"\])?\s*(?:<<(?P<note>[^>]+)>>)?(?::::[\w-]+)?\s*(?:\{{(?P<body>[^{{}}]*)(?P<close>\}})?)?$'
 )
 _MEMBER = re.compile(rf"^(?P<id>{_NAME})\s*:\s*(?P<member>.+)$")
 _ANNOTATION = re.compile(rf"^<<(?P<note>[^>]+)>>\s*(?P<id>{_NAME})$")
@@ -47,16 +47,20 @@ def _class(b: Builder, stmt: str, line: int) -> bool:
     box = b.mention(_id(m["id"]), line, shape_label(m["shape"]) if m["shape"] else None)
     if m["note"]:
         box["members"].append(f"<<{m['note']}>>")
-    if m["open"] and not m["open"].endswith("}"):
+    box["members"] += map(_member_text, statements(m["body"] or ""))
+    if m["body"] is not None and not m["close"]:
         b.open_block = (box["id"], line)
     return True
 
 
 def _body(b: Builder, stmt: str) -> None:
-    if stmt == "}":
+    if stmt.startswith("%%"):
+        return
+    closes = stmt.endswith("}") and "{" not in stmt
+    if member := stmt.removesuffix("}").strip() if closes else stmt:
+        b.boxes[b.open_block[0]]["members"].append(_member_text(member))
+    if closes:
         b.open_block = None
-    elif not stmt.startswith("%%"):
-        b.boxes[b.open_block[0]]["members"].append(_member_text(stmt))
 
 
 def _member_text(raw: str) -> str:

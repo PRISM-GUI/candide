@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import difflib
 import logging
 import pathlib
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -16,11 +17,12 @@ from candide.core.code_model import HierarchyItem, Symbol, Unavailable
 from candide.core.core import Core
 from candide.core.diagram_check import FAILURES, ArrowCheck, Lsp, Resolution, check, resolve
 from candide.core.location import Location
-from candide.core.mermaid import CARD_LINES, Box, Parsed, card_lines, mermaid_blocks, parse
+from candide.core.mermaid import CARD_LINES, Block, Box, Parsed, card_lines, mermaid_blocks, parse
 from candide.core.picture import Picture
 from candide.plugins.symbol_graph import WAIT_SECONDS
 
 ArrowKey = tuple[str, str, int]
+_LIKE = 0.6  # how much of a changed block must be left to be the same one
 _log = logging.getLogger(__name__)
 
 
@@ -29,11 +31,32 @@ class Shown:
     parsed: Parsed
     source: str
     path: str | None  # where it came from (show_file), else None
-    index: int  # the Markdown block, 0 otherwise
+    index: int  # the Markdown block, 0 otherwise; -1 once it is no longer there
     first_line: int  # the file line of the source's first line
     generation: int  # which source: a recheck keeps it
     run: int = 0  # which checking job: a recheck takes a new one
     diagram: str = ""  # the key of the diagram it is shown as
+    blocks: tuple[str, ...] = ()  # the texts of all those of the file, to find this one again in a newer version
+
+
+def followed(before: Sequence[str], now: Sequence[str], index: int) -> int | None:
+    """Where the block that was at `index` is now: among those that did not change, or in the place of one that did."""
+    for what, start, end, first, last in difflib.SequenceMatcher(None, before, now, autojunk=False).get_opcodes():
+        if start <= index < end and what == "equal" or start <= index < end and end - start == last - first:
+            return first + index - start
+        if start <= index < end:
+            best = max(range(first, last), key=lambda at: _likeness(before[index], now[at]), default=None)
+            if best is None or max(_likeness(before[index], now[best])) < _LIKE:
+                return None
+            nearest = max(range(start, end), key=lambda at: _likeness(before[at], now[best]))
+            return best if nearest == index else None
+    return None
+
+
+def _likeness(one: str, other: str) -> tuple[float, float]:
+    """By their lines after the first, which says only what a diagram is; then by their letters."""
+    lines = (text.splitlines()[1:] for text in (one, other))
+    return difflib.SequenceMatcher(None, *lines).ratio(), difflib.SequenceMatcher(None, one, other).ratio()
 
 
 def workspace_key(root: pathlib.Path, path: str) -> str:
@@ -231,6 +254,7 @@ class _State:
     selection: tuple[str, object] = ("none", None)
     finished: int = 0
     retries: tuple[int, int] = (0, 0)  # (generation, attempts so far)
+    trouble: str = ""  # why a newer source is not the one on show
 
 
 AGENT_DIAGRAM = "diagram"
@@ -241,7 +265,8 @@ def agent_key(name: str = "") -> str:
 
 
 def diagram_key(root: pathlib.Path, path: str, index: int = 0) -> str:
-    """The key of a file's diagram: the file, plus `#n` (1-based) for a Markdown file's n-th block."""
+    """The key of a file's diagram: the file, plus `#n` (1-based) for a Markdown file's n-th block. One on show keeps
+    its key when its block moves: see `DiagramsPlugin.key_of`."""
     key = workspace_key(root, path)
     return key if key.lower().endswith(".mmd") else f"{key}#{index + 1}"
 
@@ -308,7 +333,7 @@ class DiagramsPlugin:
         {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows}.
         On an error nothing is shown. Read the checks with diagram.check, and look at the drawing with
         diagram.picture."""
-        return self._show(source, agent_key(name), None, 0, 1)
+        return self._show(Block(1, source), agent_key(name), None, 0, (source,))
 
     def show_file(self, path: str, index: int = 0) -> dict:
         """Shows the Mermaid diagram of a `.mmd` file, or the `index`-th (from 0) mermaid block of a
@@ -319,10 +344,21 @@ class DiagramsPlugin:
             return _failure("outside the workspace")
         key = workspace_key(self._root, path)
         try:
-            source, first_line = self._read(key, index)
+            blocks = self._blocks(key)
+            if not 0 <= index < len(blocks):
+                raise LookupError(f"no mermaid block {index}")
         except LookupError as error:
             return _failure(str(error))
-        return self._show(source, diagram_key(self._root, path, index), key, index, first_line)
+        return self._show(blocks[index], self.key_of(path, index), key, index, _texts(blocks))
+
+    def key_of(self, path: str, index: int) -> str:
+        """The key of a file's `index`-th block: the one it is on show under, or a free one."""
+        with self._cond:
+            shown = {(state.shown.path, state.shown.index): key for key, state in self._diagrams.items()}
+            wanted = diagram_key(self._root, path, index)
+            if (held := shown.get((workspace_key(self._root, path), index))) is not None or wanted not in self._diagrams:
+                return held or wanted
+            return next(key for n in range(2, len(shown) + 3) if (key := f"{wanted}.{n}") not in self._diagrams)
 
     def picture(self, name: str = "", max_side: int = 1600) -> Picture | str:
         """A picture of the diagram as the user sees it, to look at and improve: crossing arrows, long
@@ -462,37 +498,39 @@ class DiagramsPlugin:
             except Exception:
                 _log.exception("a diagram observer failed")
 
-    def _read(self, key: str, index: int) -> tuple[str, int]:
+    def trouble(self, diagram: str) -> str:
+        """Why the diagram on show is not the newest: its file has a mistake now, or lost it."""
+        with self._cond:
+            state = self._diagrams.get(diagram)
+            return state.trouble if state else ""
+
+    def _blocks(self, key: str) -> list[Block]:
         text = self._text_of(key)
-        if not key.lower().endswith(".mmd"):
-            blocks = mermaid_blocks(text)
-            if not 0 <= index < len(blocks):
-                raise LookupError(f"no mermaid block {index}")
-            return blocks[index].text, blocks[index].first_line
-        return text, 1
+        return [Block(1, text)] if key.lower().endswith(".mmd") else mermaid_blocks(text)
 
     def _text_of(self, key: str) -> str:
         return _text_of(self._core, self._root, key)
 
-    def _show(self, source: str, diagram: str, path: str | None, index: int, first_line: int, reshow: bool = False) -> dict:
-        parsed = parse(source, first_line)
+    def _show(self, block: Block, diagram: str, path: str | None, index: int, blocks: tuple[str, ...], reshow: bool = False) -> dict:
+        parsed = parse(block.text, block.first_line)
         if parsed.errors:
             return _report("error", _errors(parsed))
-        if not self._install(parsed, source, diagram, path, index, first_line, reshow):
+        if not self._install(Shown(parsed, block.text, path, index, block.first_line, 0, diagram=diagram, blocks=blocks), reshow):
             return _failure("the diagrams plugin is stopped")
         return _report("ok", [], len(parsed.boxes), len(parsed.arrows))
 
-    def _install(self, parsed: Parsed, source: str, diagram: str, path: str | None, index: int, first_line: int, reshow: bool) -> bool:
+    def _install(self, shown: Shown, reshow: bool) -> bool:
+        diagram = shown.diagram
         with self._cond:
             if self._stopped:
                 return False
             if reshow and diagram not in self._diagrams:
                 return True  # forgotten while its file was read: a re-show must not bring it back
             self._generations += 1
-            shown = Shown(parsed, source, path, index, first_line, self._generations, diagram=diagram)
             state = self._diagrams.setdefault(diagram, _State())
-            state.selection = _kept_selection(state.selection, parsed)
-            self._start(state, shown)
+            state.trouble = ""
+            state.selection = _kept_selection(state.selection, shown.parsed)
+            self._start(state, dataclasses.replace(shown, generation=self._generations))
             if not reshow:
                 self._use(diagram)
         self._notify(diagram)
@@ -669,13 +707,34 @@ class DiagramsPlugin:
         if shown.path not in {workspace_key(self._root, p) for p in paths}:
             return False
         try:
-            source, first_line = self._read(shown.path, shown.index)
+            blocks = self._blocks(shown.path)
         except LookupError:
             return False
-        if source == shown.source:
-            return False
-        self._show(source, shown.diagram, shown.path, shown.index, first_line, reshow=True)
-        return True
+        texts = _texts(blocks)
+        index = followed(shown.blocks, texts, shown.index)
+        if index is None:  # put back after it was gone, say
+            index = texts.index(shown.source) if shown.source in texts else -1
+        placed = dataclasses.replace(shown, index=index, blocks=texts)
+        if index < 0:
+            self._keep(placed, f"it is no longer in {shown.path}")
+        elif texts[index] == shown.source:
+            first_line = blocks[index].first_line
+            self._keep(dataclasses.replace(placed, parsed=parse(shown.source, first_line), first_line=first_line), "")
+        else:
+            report = self._show(blocks[index], shown.diagram, shown.path, index, texts, reshow=True)
+            if report["errors"]:
+                self._keep(placed, "line {line}: {message}".format(**report["errors"][0]))
+            return True
+        return False
+
+    def _keep(self, shown: Shown, trouble: str) -> None:
+        """The same drawing, whose block may have moved."""
+        with self._cond:
+            if not self._is_current(shown):
+                return
+            state = self._diagrams[shown.diagram]
+            state.shown, state.trouble = shown, trouble
+        self._notify(shown.diagram)
 
     def _report_checks(self, state: _State | None) -> dict:
         if state is None:
@@ -723,6 +782,10 @@ class DiagramsPlugin:
             "mermaid_line": arrow.line,
             "check": found.status if found else "pending",
         }
+
+
+def _texts(blocks: list[Block]) -> tuple[str, ...]:
+    return tuple(block.text for block in blocks)
 
 
 def _kept_selection(selection: tuple[str, object], parsed: Parsed) -> tuple[str, object]:

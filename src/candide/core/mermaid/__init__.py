@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from candide.core.mermaid import classes, entities, flowchart, mindmap, sequence, states
 from candide.core.mermaid.builder import DIRECTIONS, Builder
 from candide.core.mermaid.model import Arrow, Box, Group, Parsed, ParseError, Step
-from candide.core.mermaid.text import CARD_LINES, card_lines, is_identifier
+from candide.core.mermaid.text import CARD_LINES, card_lines, is_identifier, statements, without_end
 
 __all__ = [
     "CARD_LINES", "Arrow", "Block", "Box", "Group", "ParseError", "Parsed", "Step", "block_index_at", "card_lines",
@@ -52,7 +52,8 @@ def parse(text: str, first_line: int = 1) -> Parsed:
         b.error(first_line, f"no diagram header; accepted: {_ACCEPTED}")
         return b.result()
     (line, raw), rest = lines[0], lines[1:]
-    header = raw.strip().rstrip(";").rstrip()
+    header, _, more = (part.strip() for part in raw.partition(";"))
+    rest = [(line, more), *rest] if more else rest
     for kind, module in _BY_LINES:
         if module.HEADER.match(header):
             b = Builder(kind=kind, direction="left_to_right", lookup=False)
@@ -86,7 +87,10 @@ def _body(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
 def _read(b: Builder, type: _Type, lines: list[tuple[int, str]]) -> Parsed:
     for line, stmt in _statements(lines):
         if not type.read(b, stmt, line):
-            b.error(line, f"cannot read this line: {stmt!r}")
+            parts = statements(stmt)
+            for part in parts:
+                if len(parts) == 1 or not type.read(b, part, line):
+                    b.error(line, f"cannot read this line: {part!r}")
     for g in b.open_groups:
         closing = "end" if b.kind == "flowchart" else "}"
         b.error(g.line, f'"{g.id}" is never closed with "{closing}"')
@@ -108,7 +112,7 @@ def _statements(lines: list[tuple[int, str]]) -> Iterator[tuple[int, str]]:
                 if longer.count('"') % 2 == 0:
                     stmt, at = longer, more + 1
                     break
-        stmt = stmt.rstrip(";").rstrip() if not stmt.endswith("}") else stmt
+        stmt = without_end(stmt)
         if stmt:
             yield line, stmt
 

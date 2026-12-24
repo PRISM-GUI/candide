@@ -173,3 +173,46 @@ def test_what_cannot_be_read_is_said_on_its_line(text, line):
 @pytest.mark.parametrize("line", ["A" + " -- x" * 4000, "A[" * 4000, "A & " * 4000, 'A["' + "x" * 50_000, "A --" + "-" * 20_000 + " "])
 def test_a_long_broken_line_is_refused_quickly(line):
     assert parse(f"flowchart LR\n{line}\n").errors
+
+
+@pytest.mark.parametrize("header, arrows", [
+    ("graph TD; A-->B; B-->C;", [("A", "B"), ("B", "C")]),
+    ("stateDiagram-v2\nA --> B; B --> C;", [("A", "B"), ("B", "C")]),
+    ("classDiagram\nA <|-- B; C --> D;", [("B", "A"), ("C", "D")]),
+    ("sequenceDiagram\nA->>B: ask; B-->>A: answer;", [("A", "B"), ("B", "A")]),
+    ("sequenceDiagram; A->>B: one; loop again; B->>A: two; end", [("A", "B"), ("B", "A")]),
+])
+def test_statements_of_one_line(header, arrows):
+    assert ends(read(header + "\n")) == arrows
+
+
+def test_a_semicolon_that_ends_no_statement_stays():
+    assert read("sequenceDiagram\nA->>B: wait; then go\n").arrows[0].label == "wait; then go"
+    assert read("stateDiagram\nA --> B: x #lt;\nB --> C: #gt; y;\n").arrows[0].label == "x <"
+    assert labels(read('flowchart LR\nA["one; two"]; B[#quot;b#quot;]\n')) == {"A": "one; two", "B": '"b"'}
+
+
+def test_a_part_of_a_line_that_cannot_be_read_is_said_alone():
+    assert [(e.line, e.message) for e in parse("stateDiagram\nA --> B; what is this\n").errors] == [
+        (2, "cannot read this line: 'what is this'")
+    ]
+
+
+def test_a_class_written_on_one_line():
+    parsed = read("classDiagram\nclass A { +int x; +run() List~int~ }\nclass B[\"The B\"] {}\nclass C {\n+y\n+z }\nclass D { +w\n+v\n}\nA --> D\n")
+    assert {box.id: box.members for box in parsed.boxes} == {
+        "A": ("+int x", "+run() List<int>"), "B": (), "C": ("+y", "+z"), "D": ("+w", "+v"),
+    }
+
+
+def test_an_entity_written_on_one_line():
+    parsed = read('erDiagram\nCAR { string plate PK "its plate" int doors }\nOWNER { }\nROAD {\nstring name\nint length }\n')
+    assert {box.id: box.members for box in parsed.boxes} == {
+        "CAR": ("string plate PK — its plate", "int doors"), "OWNER": (), "ROAD": ("string name", "int length"),
+    }
+
+
+@pytest.mark.timeout(10)
+@pytest.mark.parametrize("line", ["A { " + "a" * 50_000, "A { " + "a " * 50_000, "A " + ";" * 50_000 + "x", "#" * 50_000, " " * 50_000 + ";" * 50_000])
+def test_a_long_broken_line_of_an_entity_is_answered_quickly(line):
+    parse(f"erDiagram\n{line}\n")

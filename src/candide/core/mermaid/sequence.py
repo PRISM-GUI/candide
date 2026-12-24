@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from candide.core.mermaid.builder import Builder, common_line
 from candide.core.mermaid.model import Step
-from candide.core.mermaid.text import one_line, text
+from candide.core.mermaid.text import one_line, statements, text, without_end
 
 HEADER = re.compile(r"^sequenceDiagram$", re.IGNORECASE)
 _ARROW = re.compile(r"<<-->>|<<->>|-->>|->>|-->|->|--x|-x|--\)|-\)")
@@ -17,6 +17,7 @@ _SECTION = re.compile(r"^(?P<word>else|and|option)(?:\s+(?P<title>.*))?$", re.IG
 _NUMBERS = re.compile(r"^autonumber(?:\s+(?P<first>\d+)(?:\s+(?P<step>\d+))?|\s+(?P<off>off))?$", re.IGNORECASE)
 _LOOKS = re.compile(r"^(?:activate|deactivate|destroy|links?|properties|details|title)(?=\s|:)", re.IGNORECASE)
 _FRAME_OF = {"else": "alt", "and": "par", "option": "critical"}
+_LIKE_ONE = (_ARROW, _PARTICIPANT, _NOTE, _FRAME, _SECTION, _NUMBERS, _LOOKS, re.compile("^end$", re.IGNORECASE))
 _NOTE_WIDTH = 44  # characters
 
 
@@ -31,12 +32,17 @@ class _Reading:
 def read(b: Builder, lines: list[tuple[int, str]]) -> None:
     """`lines`: those after the header, numbered."""
     r = _Reading(b)
-    for line, raw in lines:
-        stmt = raw.strip().rstrip(";").rstrip()
-        if stmt and not any(form(r, stmt, line) for form in _FORMS):
+    for line, stmt in ((line, stmt) for line, raw in lines for stmt in _statements(without_end(raw.strip()))):
+        if not any(form(r, stmt, line) for form in _FORMS):
             b.error(line, f"cannot read this line: {stmt!r}")
     for word, line in r.open:
         b.error(line, f'"{word}" is never closed with "end"')
+
+
+def _statements(line: str) -> list[str]:
+    """Those `;` parts, when each reads as one; else the `;` belongs to what is said."""
+    parts = statements(line)
+    return parts if all(any(form.search(part) for form in _LIKE_ONE) for part in parts) else [line]
 
 
 def _ignored(r: _Reading, stmt: str, line: int) -> bool:

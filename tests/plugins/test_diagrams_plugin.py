@@ -237,14 +237,14 @@ def test_a_reshow_never_brings_back_a_forgotten_diagram(tmp_path):
     plugin.checks("d.mmd", 5)
     told = []
     plugin.observe(told.append)
-    read = plugin._read
+    read = plugin._blocks
 
-    def read_then_close(key, index):
-        found = read(key, index)
+    def read_then_close(key):
+        found = read(key)
         plugin.forget("d.mmd")
         return found
 
-    plugin._read = read_then_close
+    plugin._blocks = read_then_close
     (tmp_path / "d.mmd").write_text("flowchart LR\nA --> B\nB --> C\n")
     for callback in list(core.workspace._observers):
         callback({"d.mmd"})
@@ -934,3 +934,48 @@ def test_the_check_says_which_labels_are_too_long(tmp_path):
     source = "flowchart TD\nA[short]\nB[\"" + "<br/>".join("one two three four five".split()) + "\"]\n"
     assert plugin.show(source)["status"] == "ok"
     assert plugin.check(wait_seconds=5)["long_labels"] == [{"id": "B", "line": 3, "lines": 5}]
+
+
+_BLOCK = "```mermaid\nflowchart LR\n%s\n```\n\n"
+
+
+def _written(core, tmp_path, *drawn, name="d.md"):
+    (tmp_path / name).write_text("".join(_BLOCK % each for each in drawn))
+    for callback in list(core.workspace._observers):
+        callback({name})
+
+
+def _drawn(plugin, key):
+    shown = plugin.current(key)
+    return shown.index, shown.first_line, [box.id for box in shown.parsed.boxes], [a.line for a in shown.parsed.arrows]
+
+
+def test_a_diagram_follows_its_block_when_others_come_and_go(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    _written(core, tmp_path, "A --> B", "X --> Y")
+    plugin.show_file("d.md", 0)
+    plugin.show_file("d.md", 1)
+    _written(core, tmp_path, "N --> M", "A --> B", "X --> Y")
+    assert (_drawn(plugin, "d.md#1"), _drawn(plugin, "d.md#2")) == ((1, 7, ["A", "B"], [8]), (2, 12, ["X", "Y"], [13]))
+    assert plugin.checks("d.md#1", 5)["unanchored"][0]["line"] == 8
+    assert (plugin.key_of("d.md", 1), plugin.key_of("d.md", 0), plugin.key_of("d.md", 2)) == ("d.md#1", "d.md#1.2", "d.md#2")
+    plugin.show_file("d.md", 0)
+    assert _drawn(plugin, "d.md#1.2") == (0, 2, ["N", "M"], [3])
+    _written(core, tmp_path, "X --> Y --> Z")
+    assert _drawn(plugin, "d.md#2")[:3] == (0, 2, ["X", "Y", "Z"])
+    assert _drawn(plugin, "d.md#1")[2] == ["A", "B"] and plugin.trouble("d.md#1") == "it is no longer in d.md"
+    _written(core, tmp_path, "X --> Y --> Z", "A --> B")
+    assert _drawn(plugin, "d.md#1")[:2] == (1, 7) and plugin.trouble("d.md#1") == ""
+    plugin.stop()
+
+
+def test_a_mistake_in_a_newer_version_is_said_with_its_line_until_it_is_gone(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    _written(core, tmp_path, "A --> B")
+    plugin.show_file("d.md")
+    _written(core, tmp_path, "N --> M", "A --> B\nwhat is this")
+    assert plugin.trouble("d.md#1") == "line 9: cannot read this line: 'what is this'"
+    assert _drawn(plugin, "d.md#1")[2] == ["A", "B"]
+    _written(core, tmp_path, "N --> M", "A --> B\nB --> C")
+    assert plugin.trouble("d.md#1") == "" and _drawn(plugin, "d.md#1")[:3] == (1, 7, ["A", "B", "C"])
+    plugin.stop()

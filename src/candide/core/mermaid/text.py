@@ -41,6 +41,20 @@ def text(raw: str) -> str:
     return html.unescape(code).strip()
 
 
+_STATEMENT = re.compile(r'(?:"[^"]*"|#\w+;|[^;])+')
+
+
+def statements(line: str) -> list[str]:
+    """Those of one line, which `;` parts; not the one that ends an entity, `#lt;`, nor one in quotes."""
+    return [part.strip() for part in _STATEMENT.findall(line) if part.strip()]
+
+
+def without_end(stmt: str) -> str:
+    """Without the `;` a line may end with."""
+    bare = stmt.rstrip().rstrip(";").rstrip()
+    return f"{bare};" if stmt[len(bare) :].startswith(";") and re.search(r"#\w+$", bare) else bare
+
+
 def _unquoted(label: str, quote: str) -> str:
     return label[1:-1].strip() if len(label) > 1 and label[0] == label[-1] == quote else label
 

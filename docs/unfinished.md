@@ -87,12 +87,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A label can cover a group's title; three or more parallel links touch each other's wires.
 - Two arrows cross as they leave a box when one of them goes round a group: their order at the box ignores the detour.
 - An arrow of a whole group runs from one of its boxes.
-- Sequence diagrams: lost, asynchronous and two-way messages have a plain head.
-- Diagram tabs of a Markdown page are keyed by their position: adding one above changes which one shows.
+- Sequence diagrams: lost, asynchronous and two-way messages have a plain head (PRISM's Diagram has no other).
 - A picture of a diagram for an agent has Latin letters only.
-- A call the language server cannot see is told from the name in the source's text: a comment naming the target counts.
+- A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
 - An SVG names its font (Noto Sans) and does not carry it: another font shows where it is not installed.
-- Mermaid: one-line class blocks, `;` line ends, charts; the error shown again lacks its line number.
+- Mermaid: charts are not read.
 
 ## Symbols, search, code
 

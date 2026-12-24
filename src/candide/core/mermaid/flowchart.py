@@ -43,10 +43,7 @@ def read(b: Builder, stmt: str, line: int) -> bool:
     if stmt == "end":
         b.close_group(line, "end", "subgraph")
         return True
-    if _open_subgraph(b, stmt, line) or _chain(b, stmt, line):
-        return True
-    parts = [part.strip() for part in stmt.split(";") if part.strip()]
-    return len(parts) > 1 and all(read(b, part, line) for part in parts)
+    return _open_subgraph(b, stmt, line) or _chain(b, stmt, line)
 
 
 def _open_subgraph(b: Builder, stmt: str, line: int) -> bool:
