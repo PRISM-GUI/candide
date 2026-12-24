@@ -1,10 +1,8 @@
 """Facts kept over time: each run (a build, a test run, a snapshot asked for) keeps a copy of its
-facts with its date and commit. The `facts` table stays the latest state; these tables only grow.
+facts with its date and commit. The `facts` table stays the latest state. The oldest runs go when a
+project opens (`Facts._forget_old_runs`).
 
 The views at the end are what queries and charts read."""
-
-# simplify: nothing is ever pruned (1000 runs of 300 tests are 300 000 small rows). Drop the oldest
-# runs here if a project's facts.duckdb gets too big.
 
 RUN_COLUMNS = ("run", "taken", "source", "commit_id", "complete", "ok", "seconds")
 

@@ -36,6 +36,21 @@ create table if not exists facts(
 )
 """
 
+_MOST_KEPT = 1_000_000  # facts in the history
+_LAST_RUNS = 50  # of each source, however much they hold
+_OLD_RUNS = """
+create or replace temp table old_runs as
+with sizes as (
+    select runs.run, runs.source, count(fact_history.run) as facts
+    from runs left join fact_history on fact_history.run = runs.run group by all
+), ranked as (
+    select run, source, sum(facts) over (order by run desc) as so_far,
+           row_number() over (partition by source order by run desc) as nth
+    from sizes
+)
+select run from ranked where so_far > ? and nth > ? and source <> 'snapshot'
+"""
+
 _COLUMNS = (
     "kind",
     "path",
@@ -99,12 +114,20 @@ class Facts:
         self._connection.execute("set lock_configuration = true")
         for statement in (_SCHEMA, *HISTORY_SCHEMA):
             self._connection.execute(statement)
+        self._forget_old_runs()
         self._lock = threading.Lock()
         # The window reads through its own: a write to the disk by a background job does not hold it.
         self._reader = self._connection.cursor()
         self._reading = threading.Lock()
         self._observers: list[tuple[Callable[[str], None], frozenset[str] | None]] = []  # and the kinds it wants
         self._run_observers: list[Callable[[int], None]] = []
+
+    def _forget_old_runs(self) -> None:
+        """Whole runs, the oldest first. The last ones of each source stay, and what the user asked to keep."""
+        self._connection.execute(_OLD_RUNS, [_MOST_KEPT, _LAST_RUNS])
+        with self._transaction():
+            for table in ("fact_history", "runs"):
+                self._connection.execute(f"delete from {table} where run in (select run from old_runs)")
 
     def close(self) -> None:
         with self._reading, self._lock:

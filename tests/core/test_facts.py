@@ -309,3 +309,21 @@ def test_a_file_is_read_while_another_thread_writes():
         reader.join(5)
         assert [each.message for each in found] == ["old", "old"]
     assert facts.of("a.py") == []
+
+
+def test_the_oldest_runs_are_forgotten_when_a_project_opens(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.core.facts._MOST_KEPT", 10)
+    monkeypatch.setattr("candide.core.facts._LAST_RUNS", 2)
+    facts = Facts(tmp_path / "facts.duckdb")
+    facts.replace("lsp", "a.py", [fact()])
+    rare = facts.record("rare", [fact()])
+    kept = facts.snapshot()
+    runs = [facts.record("tests", [fact(), fact(), fact()]) for _ in range(6)]
+    facts.close()
+
+    again = Facts(tmp_path / "facts.duckdb")
+    left = "select distinct run from {} order by run"
+    for table in ("runs", "fact_history"):
+        assert [row["run"] for row in again.query(left.format(table))] == [rare, kept, *runs[-3:]]
+    assert again.record("tests", []) == runs[-1] + 1
+    again.close()
