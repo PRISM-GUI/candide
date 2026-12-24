@@ -330,6 +330,13 @@ def test_write_text_file_stays_in_the_folder_and_out_of_git(make_rig, tmp_path):
     assert list((root / ".git/hooks").iterdir()) == [] and not (root / "sub").exists()
 
 
+def test_write_text_file_stays_out_of_a_git_folder_that_is_a_link(make_rig, tmp_path):
+    (tmp_path / "store/hooks").mkdir(parents=True)
+    (tmp_path / ".git").symlink_to(tmp_path / "store")
+    assert "write error:" in _write(make_rig(), ".git/hooks/pre-commit hello")
+    assert list((tmp_path / "store/hooks").iterdir()) == []
+
+
 def test_write_text_file_says_why_it_failed(make_rig, tmp_path):
     (tmp_path / "folder").mkdir()
     assert "write error: Cannot write folder" in _write(make_rig(), "folder hello")
