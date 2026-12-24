@@ -94,3 +94,17 @@ def test_a_source_and_a_folder_in_cmake():
 
 def test_a_file_that_is_not_text_is_passed_over():
     assert naming_edits(["a.hpp", "x.cpp"], lambda _path: None, "a.hpp", "b.hpp") == []
+
+
+def test_a_source_moved_to_another_folder_takes_its_includes_along():
+    files = {
+        "src/a.cpp": '#include "a.hpp"\n#include "deep/d.hpp"\n#include <a.hpp>\n#include "../top.hpp"\n',
+        "src/a.hpp": "",
+        "src/deep/d.hpp": "",
+        "top.hpp": "",
+        "meson.build": "x = files('src/a.cpp')\n",
+    }
+    assert _after(files, "src/a.cpp", "lib/new/a.cpp") == {
+        "src/a.cpp": '#include "../../src/a.hpp"\n#include "../../src/deep/d.hpp"\n#include <a.hpp>\n#include "../../top.hpp"\n',
+        "meson.build": "x = files('lib/new/a.cpp')\n",
+    }

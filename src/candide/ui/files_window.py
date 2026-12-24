@@ -9,6 +9,9 @@ from candide.ui.clipboard import copy_text
 from candide.ui.files import menu_items
 
 
+_TOP = "(the project's folder)"
+
+
 class FilesSide:
     """Held by the window, `w`: its files_menu, file_name_* and delete_* fields."""
 
@@ -68,7 +71,9 @@ class FilesSide:
             else:
                 self._ask_name(label, self._folder_of(node))
             return
-        if label == "Delete":
+        if label == "Move to\u2026":
+            self._ask_folder(path)
+        elif label == "Delete":
             self._delete_path = path
             self.w.delete_text.value = f"Delete {path}? This cannot be undone."
             self.w.delete_confirm.open = True
@@ -86,6 +91,21 @@ class FilesSide:
             self.w._git._open_diff(("file", path, False))
         elif label == "Stage":
             self.w._git._act_named("stage", path)
+
+    def _ask_folder(self, path: str) -> None:
+        """The quick-open popup, picking among the project's folders."""
+        *above, name = path.split("/")
+        own = "/".join(above)
+        inside = {folder for folder in self.w.tree_source.folders() if folder == path or folder.startswith(f"{path}/")}
+        folders = sorted({"", *self.w.tree_source.folders()} - inside - {own})
+        self.w._choose([folder or _TOP for folder in folders], lambda label: self._move(path, "" if label == _TOP else label, name))
+
+    def _move(self, path: str, folder: str, name: str) -> None:
+        new = f"{folder}/{name}" if folder else name
+        if (self.w.core.workspace.root / new).exists():
+            self.w.status.value = f"{new} already exists"
+            return
+        self.w._moves.rename(path, new)
 
     def _ask_name(self, kind: str, folder: tuple[str, ...], current: str = "") -> None:
         self._name_kind = kind

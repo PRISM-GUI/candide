@@ -10,6 +10,7 @@ def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
         "New file",
         "New folder",
         "Rename",
+        "Move to\u2026",
         "Delete",
         "-",
         "Copy path",
@@ -101,6 +102,10 @@ class FileTree:
         }
         for parts in nodes:
             self._id(parts)
+
+    def folders(self) -> list[str]:
+        """Every folder but the project's own."""
+        return ["/".join(parts) for parts in self._children if parts]
 
     def root_count(self) -> int:
         return 1

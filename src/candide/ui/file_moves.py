@@ -7,6 +7,7 @@ import concurrent.futures
 import functools
 import logging
 import pathlib
+import posixpath
 import threading
 
 from candide.core.file_moves import moved, naming_edits
@@ -40,7 +41,16 @@ class FileMoves:
         except Exception:
             _LOGGER.exception("what names %s was not found", old)
             edits = None
-        self.w._post(functools.partial(self._rename, old, new, texts, edits))
+        left = self._importers(old, new) if edits is not None else []
+        self.w._post(functools.partial(self._rename, old, new, texts, edits, left))
+
+    def _importers(self, old: str, new: str) -> list[str]:
+        """The Python files that import `old`, when it goes to another folder: basedpyright changes the
+        imports of a new name only."""
+        module_map = self.w.core.module_map
+        if module_map is None or posixpath.dirname(old) == posixpath.dirname(new):
+            return []
+        return sorted({path for path, used in module_map.uses() if _is_python(path) and moved(used, old, new) and not moved(path, old, new)})
 
     def _edits(self, old: str, new: str, texts: dict[str, str]) -> list:
         files = self.w.core.workspace.files()
@@ -67,7 +77,7 @@ class FileMoves:
         finally:
             core.documents.release(python)
 
-    def _rename(self, old: str, new: str, asked_on: dict[str, str], edits: list | None) -> None:
+    def _rename(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, importers: list[str] = ()) -> None:
         root = self.w.core.workspace.root
         try:
             (root / old).rename(root / new)
@@ -75,9 +85,9 @@ class FileMoves:
             self.w.status.value = f"Could not rename {old}: {error.strerror or error}"
             return
         self._follow(old, new)
-        self.w.status.value = f"Renamed to {new}{self._change_names(old, new, asked_on, edits)}"
+        self.w.status.value = f"Renamed to {new}{self._change_names(old, new, asked_on, edits, importers)}"
 
-    def _change_names(self, old: str, new: str, asked_on: dict[str, str], edits: list | None) -> str:
+    def _change_names(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, importers: list[str]) -> str:
         """Edits the files that name `old`; what to say of it."""
         if edits is None:
             return "; what names it was not changed"
@@ -85,6 +95,7 @@ class FileMoves:
         for path, some in by_file(edits).items():
             now = moved(path, old, new) or path
             (done if self._edit(path, now, some, asked_on) else left).append(now)
+        left += [path for path in importers if path not in done and path not in left]
         said = f", and in {_named(done)}" if done else ""
         return f"{said}; still named in {_named(left)}" if left else said
 

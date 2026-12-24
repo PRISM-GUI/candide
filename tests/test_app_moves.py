@@ -181,3 +181,29 @@ def test_a_link_out_of_the_project_is_not_written_through(project, tmp_path):
     finally:
         window.close()
     assert outside.read_text() == '#include "a.hpp"\n'
+
+
+def test_a_file_moves_to_a_folder_picked_in_the_quick_popup(project, tmp_path):
+    window = project({"src/a.cpp": '#include "a.hpp"\n', "src/a.hpp": "", "lib/x.txt": "", "src/in/y.txt": ""})
+    with prism.headless(window, timeout=30) as app:
+        window.files.selected = window.tree_source.id_of("src")
+        app.wait_until(lambda: window.files.selected == window.tree_source.id_of("src"), 5)
+        window._post(lambda: window._files.menu_choice("Move to\u2026"))
+        app.wait_until(lambda: window.quick_open.open, 5)
+        assert [label for label, _ in window._quick.choices] == ["lib"]  # not where it is, nor in itself
+        window._post(lambda: setattr(window.quick_open, "open", False))
+
+        window._post(lambda: window._files._move("src/a.cpp", "lib", "a.cpp"))
+        app.wait_until(lambda: window.status.value.startswith("Renamed"), 10)
+        assert (tmp_path / "lib/a.cpp").read_text() == '#include "../src/a.hpp"\n'
+        window._post(lambda: window._files._move("lib/a.cpp", "", "a.cpp"))
+        app.wait_until(lambda: (tmp_path / "a.cpp").exists(), 10)
+
+
+def test_a_python_file_moved_says_who_still_imports_it(project, tmp_path):
+    window = project({"a.py": "", "b.py": "import a\n", "lib/x.txt": ""})
+    with prism.headless(window, timeout=30) as app:
+        app.wait_until(lambda: window.core.module_map is not None and ("b.py", "a.py") in window.core.module_map.uses(), 10)
+        window._post(lambda: window._files._move("a.py", "lib", "a.py"))
+        app.wait_until(lambda: window.status.value.startswith("Renamed"), 10)
+        assert window.status.value == "Renamed to lib/a.py; still named in b.py"

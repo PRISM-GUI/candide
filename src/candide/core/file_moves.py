@@ -62,16 +62,17 @@ class _Headers:
             self._by_name.setdefault(posixpath.basename(path), []).append(path)
         self.names = {posixpath.basename(path) for path in going}
 
-    def after(self, folder: str, quote: str, name: str) -> str | None:
-        """What an #include of `name` in a file of `folder` becomes; None when it stays."""
-        if posixpath.basename(name) not in self.names:
+    def after(self, path: str, quote: str, name: str) -> str | None:
+        """What an #include of `name` in the file `path` becomes; None when it stays."""
+        goes = moved(path, self.old, self.new)
+        if goes is None and posixpath.basename(name) not in self.names:
             return None
-        beside = posixpath.normpath(posixpath.join(folder, name))
+        beside = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
         if quote == '"' and beside in self._files:
-            target = moved(beside, self.old, self.new)
-            return target and self._changed(name, posixpath.relpath(target, moved(folder, self.old, self.new) or folder or "."))
+            target = moved(beside, self.old, self.new) or beside
+            return self._changed(name, posixpath.relpath(target, posixpath.dirname(goes or path) or "."))
         # simplify: the include folders of the build are not read; an #include that two files could answer is left alone.
-        ends = [path for path in self._by_name[posixpath.basename(name)] if path == name or path.endswith(f"/{name}")]
+        ends = [path for path in self._by_name.get(posixpath.basename(name), ()) if path == name or path.endswith(f"/{name}")]
         target = moved(ends[0], self.old, self.new) if len(ends) == 1 else None
         if target is None:
             return None
@@ -86,7 +87,7 @@ class _Headers:
 def _include_changes(path: str, text: str, headers: _Headers) -> Iterator[tuple[int, int, int, str]]:
     lines = text.split("\n")
     for line, quote, name in includes(text):
-        instead = headers.after(posixpath.dirname(path), quote, name.replace("\\", "/"))
+        instead = headers.after(path, quote, name.replace("\\", "/"))
         if instead is not None:
             start = lines[line].index(name, lines[line].index(quote) + 1)
             yield line, start, start + len(name), instead
