@@ -3,12 +3,14 @@ the form that makes it, with the commands it runs. Held by the window, `w`: its 
 
 from __future__ import annotations
 
+import pathlib
 import re
 import shlex
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
-from candide.core.python_env import uv_program
+from candide.core.python_choice import candidates, chosen, python_in
+from candide.core.python_env import uv_program, version_of
 from candide.core.trust import Trust
 from candide.ui.offers import Offer
 from candide.ui.packages_window import PackagesSide
@@ -16,10 +18,18 @@ from candide.ui.packages_window import PackagesSide
 _OFFER = "python.environment"
 _CREATE = "python.create_environment"
 _OUTDATED = "python.dependencies"
+_ANOTHER = "Another folder\u2026"
+_AUTOMATIC = "The one in the project's folder"
 
 
 def _lacking(environment) -> str:
     return " (incomplete)" if environment.incomplete else " (out of date)" if environment.outdated else ""
+
+
+def _named(folder: pathlib.Path, root: pathlib.Path) -> str:
+    """Each its own: two may have one name."""
+    where = folder.name if folder.parent == root else str(folder)
+    return f"Python {version_of(python_in(folder))}   {where}"
 
 
 class PythonSide:
@@ -33,6 +43,7 @@ class PythonSide:
         window.py_state.observe(lambda _clicks: envs.cancel() if envs.making else self.show())
         for field in (window.py_version, window.py_with, window.py_itself):
             field.observe(lambda _value: self._preview())
+        window.py_get_uv.observe(lambda _clicks: self._get_uv())
         window.py_go.observe(lambda _clicks: self._create())
         window.py_cancel.observe(lambda _clicks: setattr(window.py_popup, "open", False))
 
@@ -118,6 +129,7 @@ class PythonSide:
                     )
                 ),
                 vb.widget(w.py_commands),
+                vb.visible_if(w.py_no_uv, lambda: vb.hstack(w.py_uv_text, w.py_get_uv)),
                 vb.hstack(lambda: (vb.spacer(), vb.widget(w.py_cancel), vb.enabled_if(w.py_ready, lambda: vb.widget(w.py_go)))),
             )
         )
@@ -136,6 +148,7 @@ class PythonSide:
             else "Makes .venv in the project's folder. Tests, runs, terminals and the language server use it at once."
         )
         w.py_version.value = ""
+        w.py_no_uv.value = uv_program() is None
         w.py_with.value = ", ".join(project.suggested)
         w.py_choices.value = f"The project has: {', '.join(project.choices)}" if project.choices else "The project has no extras"
         w.py_itself.value = project.package and (uv_program() is None or not project.compiles)
@@ -143,6 +156,32 @@ class PythonSide:
         w.py_go.text = ("Make it again" if now.python else "Create") if trusted else "Trust this folder and create"
         self._preview()
         w.py_popup.open = True
+
+    def choose(self) -> None:
+        """The quick popup, with the environments there are."""
+        root = self._envs.root
+        there = {_named(folder, root): folder for folder in candidates(root)}
+        picks = {**({_AUTOMATIC: None} if chosen(root) else {}), **there}
+        self.w._choose([*picks, _ANOTHER], lambda label: self._browse() if label == _ANOTHER else self._chosen(picks[label]))
+
+    def _browse(self) -> None:
+        self.w.choose_files(self._browsed, kind="folder", title="Choose the environment's folder")
+
+    def _browsed(self, folders: list[str], error: str) -> None:
+        if error:
+            self.w.status.value = error
+        elif folders:
+            self._chosen(pathlib.Path(folders[0]))
+
+    def _chosen(self, folder: pathlib.Path | None) -> None:
+        try:
+            self.w.status.value = self._envs.choose(str(folder or ""))
+        except ValueError as error:
+            self.w.status.value = str(error)
+
+    def _get_uv(self) -> None:
+        self.w.py_popup.open = False
+        self.w._setup.show()
 
     def _asked(self) -> dict:
         w = self.w

@@ -49,6 +49,10 @@ _POSTED = {
         lambda w: w._python and w._python.show(),
         "Opens the Python environment's form.",
     ),
+    "window.choose_python_environment": (
+        lambda w: w._python and w._python.choose(),
+        "Picks the Python environment of the project, among those there are.",
+    ),
     "window.terminal": (lambda w: w._terminals.toggle(), "Shows or hides the Terminal panel."),
     "window.new_terminal": (lambda w: w._terminals.new(), "Opens a new shell in the Terminal panel."),
     "window.reset_layout": (lambda w: w._reset_layout(), "Folds every tool panel away on its side of the window."),

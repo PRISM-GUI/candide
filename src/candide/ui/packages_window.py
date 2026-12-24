@@ -74,6 +74,7 @@ class PackagesSide:
         self._newest: dict[str, str] = {}
         w = window
         w.pk_change.observe(lambda _clicks: python.show())
+        w.pk_choose.observe(lambda _clicks: python.choose())
         w.pk_add.observe(lambda _clicks: self._add())
         w.pk_name.on_submit(lambda _text: self._add())
         w.pk_newer.observe(lambda _clicks: self._look_for_newer())
@@ -88,7 +89,7 @@ class PackagesSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: (vb.widget(w.pk_environment), vb.spacer(), vb.widget(w.pk_change))),
+                vb.hstack(lambda: (vb.widget(w.pk_environment), vb.spacer(), vb.widget(w.pk_choose), vb.widget(w.pk_change))),
                 vb.enabled_if(
                     w.pk_idle,
                     lambda: vb.vstack(

@@ -14,6 +14,7 @@ import prism
 
 from candide.core.panels import is_shown
 from candide.core.trust import Trust
+from candide.core.python_choice import folder_of, is_conda, is_environment
 from candide.core.workspace import project_python
 from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.run import python_env
@@ -41,12 +42,12 @@ def free_name(base: str, taken: Collection[str]) -> str:
 
 
 def project_environment(python: pathlib.Path, inherited: Mapping[str, str]) -> dict[str, str]:
-    """What activating `python`'s virtual environment sets; nothing when it is in none."""
-    folder = python.parent.parent
-    if not (folder / "pyvenv.cfg").is_file():
+    """What activating `python`'s environment sets; nothing when it is in none."""
+    folder = folder_of(python)
+    if not is_environment(folder):
         return {}
     path = os.pathsep.join([str(python.parent), *filter(None, [inherited.get("PATH")])])
-    return {"VIRTUAL_ENV": str(folder), "PATH": path}
+    return {"CONDA_PREFIX" if is_conda(folder) else "VIRTUAL_ENV": str(folder), "PATH": path}
 
 
 def paste_preview(text: str) -> str:

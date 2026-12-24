@@ -196,3 +196,18 @@ def test_dependencies_that_changed_are_offered_and_installed_in_one_click(window
         assert window.py_state.text == "Python 3.14.0 (out of date)"
         window.of_yes.value += 1
         app.wait_until(lambda: asked and window.status.value.endswith("are installed"))
+
+
+def test_a_folder_that_is_no_environment_is_said(window, tmp_path):
+    with prism.headless(window, timeout=20) as app:
+        window._post(lambda: window._python._browsed([str(tmp_path)], ""))
+        app.wait_until(lambda: "is not a Python environment" in window.status.value)
+
+
+def test_without_uv_the_form_offers_it(window, monkeypatch):
+    monkeypatch.setattr("candide.ui.python_window.uv_program", lambda: None)
+    with prism.headless(window, timeout=20) as app:
+        window._post(window._python.show)
+        app.wait_until(lambda: window.py_popup.open and window.py_no_uv.value)
+        window.py_get_uv.value += 1
+        app.wait_until(lambda: window.su_popup.open and not window.py_popup.open)

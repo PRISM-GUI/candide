@@ -14,6 +14,7 @@ import tomllib
 from dataclasses import dataclass
 
 from candide.core.files import read_regular
+from candide.core.python_choice import folder_of, is_conda
 
 FOLDER = ".venv"
 _BEFORE = ".venv-before"  # the one being replaced
@@ -23,6 +24,7 @@ PIP = ("-I", "-m", "pip")  # isolated: a pip.py in the project's folder is not t
 _MOST_BYTES = 1_000_000
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")  # of an extra or a group: never an option of the command
 _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
+_SCRIPT = re.compile(r"^# /// script[ \t]*\r?\n(?:#(?: .*)?\r?\n)*?# ///[ \t]*\r?$", re.MULTILINE)
 _FOR_WORK = ("dev", "test", "tests", "testing")
 # Building one of these compiles the project's C, C++ or Rust: not done without being asked.
 _COMPILES = ("mesonpy", "scikit_build_core", "maturin", "setuptools_rust", "sipbuild", "pybind11")
@@ -83,6 +85,14 @@ def pyproject_of(root: pathlib.Path) -> dict:
 
 def _names(table: object) -> tuple[str, ...]:
     return tuple(name for name in table if _NAME.fullmatch(name)) if isinstance(table, dict) else ()
+
+
+def names_its_needs(script: pathlib.Path) -> bool:
+    """Whether it says which packages it runs with (PEP 723, `# /// script`): uv makes an environment for it alone."""
+    try:
+        return _SCRIPT.search(read_regular(script, _MOST_BYTES, allow_symlink=True).decode("utf-8", errors="replace")) is not None
+    except OSError:
+        return False
 
 
 def uv_program() -> str | None:
@@ -210,8 +220,12 @@ def _changed(path: pathlib.Path) -> float:
 
 def version_of(python: pathlib.Path) -> str:
     """What the environment's own file says ("3.14.2"); "" when it does not, or for a Python in none."""
+    folder = folder_of(python)
+    if is_conda(folder):
+        said = (re.fullmatch(r"python-(\d[\d.]*)-.*\.json", path.name) for path in (folder / "conda-meta").glob("python-*.json"))
+        return next((found[1] for found in said if found), "")
     try:
-        lines = (python.parent.parent / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = (folder / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return ""
     said = {key.strip(): value.strip() for key, _, value in (line.partition("=") for line in lines)}

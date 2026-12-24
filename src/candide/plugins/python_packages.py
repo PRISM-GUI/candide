@@ -9,12 +9,12 @@ import pathlib
 import subprocess
 
 from candide.core.core import Core
+from candide.core.python_choice import folder_of
 from candide.core.python_env import uv_program
 from candide.core.python_packages import (
     PROJECT, Package, adding, asked_by, canonical, forget_requirement, name_in, newest_in, note_requirement, outdated_command,
     packages, removing, requirement, updating, wanted_as,
 )
-from candide.core.python_needs import read_note
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 
@@ -33,7 +33,7 @@ class PythonPackages:
 
     def installed(self) -> list[Package]:
         python = environment_python(self._root)
-        return packages(self._root, python.parent.parent, self._envs.project()) if python else []
+        return packages(self._root, folder_of(python), self._envs.project()) if python else []
 
     def told(self) -> list[dict]:
         """The packages of the project's Python environment, those the project asks for first. `asked`: where its files
@@ -80,7 +80,7 @@ class PythonPackages:
         name, project = requirement(package), self._envs.project()
         asked = self._asked().get(canonical(name), ())
         self._envs.change(
-            lambda python: removing(project, python, name, asked, uv=uv_program(), kept=read_note(python.parent.parent)),
+            lambda python: removing(project, python, name, asked, uv=uv_program(), kept=self._envs.note_of(folder_of(python))),
             f"{name} is not removed",
             lambda: [forget_requirement(self._root / place, name) for place in asked if project and place in project.files],
         )

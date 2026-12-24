@@ -100,7 +100,7 @@ def test_the_command_lists_them_for_an_agent(window):
 def test_an_agent_asks_before_a_program_of_the_project_runs(window):
     asks = {info.name: info.needs_approval({}) for info in window.core.commands.list() if info.name.startswith("python.")}
     assert asks == {
-        "python.environment": False, "python.packages": False, "python.create_environment": True, "python.outdated_packages": True,
+        "python.environment": False, "python.packages": False, "python.create_environment": True, "python.choose_environment": True, "python.outdated_packages": True,
         "python.add_package": True, "python.remove_package": True, "python.update_package": True,
     }
 
@@ -120,3 +120,24 @@ def test_a_pip_of_the_project_never_runs(tmp_path):
     (tmp_path / "pip.py").write_text("print('the pip of the project')\n")
     run = subprocess.run(installation(pathlib.Path(sys.executable), "--help", uv=None), cwd=tmp_path, capture_output=True, text=True)
     assert "the pip of the project" not in run.stdout + run.stderr
+
+
+def test_another_environment_is_chosen(window, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.core.python_choice._shared", lambda: [])
+    other = tmp_path / "env312" / "bin"
+    other.mkdir(parents=True)
+    (other.parent / "pyvenv.cfg").write_text("version = 3.12.0\n")
+    (other / "python").touch()
+    with prism.headless(window, timeout=40) as app:
+        window.pk_choose.value += 1
+        app.wait_until(lambda: window.quick_open.open, 5)
+        labels = [label for label, _act in window._quick.choices]
+        assert labels[:2] == ["Python 3.14.0   .venv", "Python 3.12.0   env312"]
+        window._post(window._quick.choices[1][1])
+        app.wait_until(lambda: window.py_state.text == "Python 3.12.0", 10)
+        app.wait_until(lambda: window.pk_environment.value == "3.12.0 in env312", 10)
+        assert window.core.commands.run("python.environment")["others"] == [str(tmp_path / ".venv")]
+        window._post(window._python.choose)
+        app.wait_until(lambda: window._quick.choices[0][0] == "The one in the project's folder", 5)
+        window._post(window._quick.choices[0][1])
+        app.wait_until(lambda: window.py_state.text == "Python 3.14.0", 10)

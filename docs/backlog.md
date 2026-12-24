@@ -70,11 +70,8 @@ that is not trusted. One place for all of it: a list of checks (what is needed, 
 Making one, with uv or pip, is there since 2026-12-24: offered when a project has none, and from the status bar.
 Dependencies that changed since are offered too. Left:
 
-- Choosing between several environments of a project, or one elsewhere (conda, a shared one).
-- A packages panel: done 2026-12-24, the Python panel (`ui/packages_window.py`, `core/python_packages.py`): add, remove, update, newer
-  versions, who asks for each; `python.packages` and its like for agents.
-- Scripts that carry their own dependencies (PEP 723), run with `uv run`.
-- No uv: offer to install it.
+- A packages panel, choosing between environments (conda's too), scripts with their own dependencies (PEP 723), getting uv: all done
+  2026-12-24: the Python panel (`ui/packages_window.py`, `core/python_packages.py`, `core/python_choice.py`).
 
 ## Facts over time
 

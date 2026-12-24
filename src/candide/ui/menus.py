@@ -84,6 +84,7 @@ RUN_MENU = (
     Item("Run Test at Cursor", "window.run_test_at_cursor", "Ctrl+Alt+T", needs="tests"),
     SEPARATOR,
     Item("Python Environment\u2026", "window.python_environment", needs="python"),
+    Item("Choose Python Environment\u2026", "window.choose_python_environment", needs="python"),
     SEPARATOR,
     Item("Stop", "window.stop", "Ctrl+F2"),
 )
@@ -174,6 +175,7 @@ _SAID_AS = {"test": "tests.run", "test_one": "window.run_test", "build_target": 
 
 _NOT_IN_MENUS = {
     "python.create_environment": "Making the Python environment",
+    "python.choose_environment": "Choosing the Python environment",
     "python.add_package": "Adding a package",
     "python.remove_package": "Removing a package",
     "python.update_package": "Updating a package",

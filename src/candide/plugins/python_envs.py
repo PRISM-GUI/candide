@@ -13,6 +13,7 @@ from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
+from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
     FOLDER, PythonProject, Replacing, creation, installation, is_incomplete, is_making, mark_incomplete, read_project, uv_program,
     version_of,
@@ -39,15 +40,18 @@ class Environment(NamedTuple):
 
     @property
     def folder(self) -> str:
-        return self.python.parent.parent.name if self.python else ""
+        return folder_of(self.python).name if self.python else ""
 
 
 def environment_of(root: pathlib.Path) -> Environment:
     python = environment_python(root)
     if python is None:
         return Environment(None)
-    folder, project = python.parent.parent, read_project(root)
-    return Environment(python, version_of(python), is_incomplete(folder), is_outdated(root, folder, project), changed_at(root, folder, project))
+    folder, project = folder_of(python), read_project(root)
+    ours = folder == root / FOLDER  # another's notes are of what another project asks for
+    return Environment(
+        python, version_of(python), ours and is_incomplete(folder), ours and is_outdated(root, folder, project), changed_at(root, folder, project)
+    )
 
 
 def _end(finished: Finished) -> str:
@@ -73,6 +77,7 @@ class PythonEnvs:
         self.current = environment_of(self.root)
         core.commands.command("python.environment")(self.environment)
         core.commands.command("python.create_environment", mutating=True)(self.create)
+        core.commands.command("python.choose_environment", mutating=True)(self.choose)
         self._thread = threading.Thread(target=self._watch, name="candide-python-env", daemon=True)
         self._thread.start()
 
@@ -86,10 +91,11 @@ class PythonEnvs:
     def environment(self) -> dict:
         """The project's Python environment. {folder, python, version}: empty without one; `choices`: what can be
         installed with it (extras, dependency groups, requirements files); `uv`: whether it is there to make one;
-        `outdated`: the project's dependencies changed since."""
+        `others`: the environments there are to choose from; `outdated`: the project's dependencies changed since."""
         now, project = environment_of(self.root), self.project()
         return {
             "folder": now.folder, "python": str(now.python or ""), "version": now.version,
+            "others": [str(folder) for folder in candidates(self.root) if now.python is None or folder != folder_of(now.python)],
             "choices": list(project.choices) if project else [], "suggested": list(project.suggested) if project else [],
             "uv": uv_program() is not None, "outdated": now.outdated,
         }
@@ -111,6 +117,7 @@ class PythonEnvs:
         with self._alone():
             finished, kept = self._replace(commands) if "--clear" in commands[0] else (self._run(commands), False)
             if done := finished.exit_code == 0:
+                choose(self.root, None)  # the new one is the one to use
                 self._note(wanted, install_project)
             elif not kept:
                 mark_incomplete(self.root / FOLDER)
@@ -141,6 +148,19 @@ class PythonEnvs:
             raise ValueError(f"The dependencies are not installed: {_reason(finished)}")
         return "The project's dependencies are installed"
 
+    def note_of(self, folder: pathlib.Path) -> Installed | None:
+        """What Candide made this environment with, for this project; None for any other."""
+        return read_note(folder) if folder == self.root / FOLDER else None
+
+    def choose(self, folder: str = "") -> str:
+        """Use another Python environment for this project: its folder (python.environment lists those there are). None
+        given, the one in the project's folder."""
+        picked = pathlib.Path(folder).expanduser() if folder else None
+        choose(self.root, self.root / picked if picked else None)
+        self.look()
+        now = environment_of(self.root)
+        return f"Python {now.version} in {now.folder}" if now.python else "The project has no Python environment"
+
     def _note(self, include: list[str], itself: bool) -> None:
         if (project := self.project()) is not None:
             write_note(self.root / FOLDER, Installed(needs_of(self.root, project), tuple(include), itself))
@@ -165,13 +185,13 @@ class PythonEnvs:
         python = environment_of(self.root).python
         if python is None:
             raise ValueError("this project has no Python environment")
-        folder = python.parent.parent
+        folder = folder_of(python)
         with self._alone():
             finished = self._run(commands_for(python), {"UV_PROJECT_ENVIRONMENT": str(folder)})
             if finished.exit_code == 0:
                 if then is not None:
                     then()
-                if (note := read_note(folder)) is not None:  # the project's files changed with its packages
+                if (note := self.note_of(folder)) is not None:  # the project's files changed with its packages
                     self._note(list(note.include), note.itself)
         self.look()
         if finished.cancelled:

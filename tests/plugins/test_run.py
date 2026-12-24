@@ -7,6 +7,7 @@ import pytest
 
 from conftest import write_program
 
+from candide.core.python_env import names_its_needs
 from candide.core.core import open_workspace
 from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
@@ -72,6 +73,33 @@ def test_a_non_zero_exit_shows_its_code_and_stderr_too(tmp_path):
     core.commands.run("run.file", path="bad.py")
 
     assert _shown(events)[1:] == ["out", "bad", "exited with code 3"]
+
+
+_NEEDS = "# /// script\n# requires-python = \">=3.12\"\n# dependencies = [\"rich\"]\n# ///\nprint(1)\n"
+
+
+def test_a_script_that_names_its_packages_runs_with_uv(tmp_path, monkeypatch):
+    _script(tmp_path, "tool.py", _NEEDS)
+    fake = tmp_path / "uv"
+    fake.write_text('#!/bin/sh\necho "uv $@"\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr("candide.plugins.run.uv_program", lambda: str(fake))
+    core = _core(tmp_path)
+    events = _capture(core)
+    assert core.commands.run("run.file", path="tool.py").startswith("exit")
+    assert "uv run --script tool.py" in "".join(str(event) for event in events)
+    monkeypatch.setattr("candide.plugins.run.uv_program", lambda: None)
+    assert "Set Up Tools" in core.commands.run("run.file", path="tool.py")
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [(_NEEDS, True), (_NEEDS.replace("\n", "\r\n"), True), ("#!/usr/bin/env python\n" + _NEEDS, True), ("# /// script\nprint(1)\n# ///\n", False),
+     ("print('# /// script')\n", False), ("# /// script\n" + "# a\n" * 20000, False)],
+)
+def test_which_scripts_name_their_packages(tmp_path, text, expected):
+    (tmp_path / "a.py").write_bytes(text.encode())
+    assert names_its_needs(tmp_path / "a.py") is expected
 
 
 def test_run_file_of_a_language_with_no_run_command_says_so(tmp_path):

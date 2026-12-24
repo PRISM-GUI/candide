@@ -7,6 +7,7 @@ import pathlib
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.core import Core
 from candide.core.languages import Language
+from candide.core.python_env import names_its_needs, uv_program
 from candide.core.workspace import project_python
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.build_model import BuildModel
@@ -70,8 +71,13 @@ class RunPlugin:
         language = self._core.languages.for_path(path)
         if language is None or not language.run:
             return f"No way to run {kind_of(path, language)} files"
-        argv = [part.format(python=project_python(self._core.workspace.root), path=path) for part in language.run]
-        return self._start(argv, self._core.workspace.root, python_env(self._core))
+        root = self._core.workspace.root
+        if language.name == "python" and names_its_needs(root / path):
+            if (uv := uv_program()) is None:
+                return f"{path} names the packages it needs, and uv is what installs them: see File > Set Up Tools"
+            return self._start([uv, "run", "--script", path], root)
+        argv = [part.format(python=project_python(root), path=path) for part in language.run]
+        return self._start(argv, root, python_env(self._core))
 
     def target(self, target: str) -> str:
         """Build an executable target of the active build folder, then run it there."""
