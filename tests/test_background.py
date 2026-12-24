@@ -6,11 +6,13 @@ import signal
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 
 import pytest
 
-from candide.agents.door import Client, DoorError
+from candide.__main__ import _claim_or_show
+from candide.agents.door import Client, Door, DoorError
 from candide.core.registry import claim, entries
 from candide.core.trust import Trust
 
@@ -265,3 +267,23 @@ def test_the_start_window_becomes_the_manager(monkeypatch):
     monkeypatch.setattr(os, "execv", lambda program, command: ran.append(command))
     __main__.main([])
     assert ran[0][-1] == "--manager"
+
+
+def test_a_folder_whose_project_is_starting_is_opened_once_it_has(folder):
+    held = claim(folder, background=True)
+    shown = []
+    door = Door({"show": lambda file=None: shown.append(file)}, None)
+    threading.Timer(0.7, held.announce, [door.address, door.key]).start()
+    try:
+        assert _claim_or_show(folder, None) == (None, "")
+        assert shown == [None]
+    finally:
+        door.close()
+        held.release()
+
+
+def test_a_project_that_never_finishes_starting_is_said_so(folder, monkeypatch):
+    monkeypatch.setattr("candide.__main__._STARTING_SECONDS", 0.3)
+    held = claim(folder, background=True)
+    assert _claim_or_show(folder, None) == (None, "project is starting in the background, but does not finish")
+    held.release()

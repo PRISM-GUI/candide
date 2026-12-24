@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from candide.agents.door import Client, DoorError
+from candide.agents.door import Client, DoorError, Gone
 from candide.agents.project_calls import how_it_is
 from candide.core.registry import Entry
 from candide.ui import panel_icons
@@ -17,6 +17,7 @@ from candide.ui.meson_panel import Rows
 
 _LOGGER = logging.getLogger(__name__)
 _ANSWER_SECONDS = 2.0  # one that is stuck
+_STOP_SECONDS = 10.0  # its window may take 5 to say whether something would be lost
 _AGAIN_SECONDS = 2.0
 _SILENT = "not answering"
 _MOST_AT_ONCE = 8
@@ -87,10 +88,10 @@ class AtWorkList:
         except DoorError:
             return AtWork(entry, _SILENT)
 
-    def _call(self, entry: Entry, name: str):
+    def _call(self, entry: Entry, name: str, seconds: float = _ANSWER_SECONDS):
         client = self._client(entry, seconds=_ANSWER_SECONDS)
         try:
-            return client.call(name, seconds=_ANSWER_SECONDS)
+            return client.call(name, seconds=seconds)
         finally:
             client.close()
 
@@ -115,12 +116,15 @@ class AtWorkList:
 
     def _stop(self) -> None:
         if (project := self._answered()) is not None:
+            self.w.message.value = f"Stopping {project.entry.folder.name}…"
             threading.Thread(target=self._end, args=(project.entry,), name="candide-stop", daemon=True).start()
 
     def _end(self, entry: Entry) -> None:
         name = entry.folder.name
         try:
-            said = "" if self._call(entry, "quit") else f"{name} has something to lose: it asks you in its window"
+            said = "" if self._call(entry, "quit", _STOP_SECONDS) else f"{name} has something to lose: it asks you in its window"
+        except Gone:
+            said = ""
         except DoorError as error:
             said = f"Cannot stop {name}: {error}"
         self.w.post(lambda: setattr(self.w.message, "value", said))

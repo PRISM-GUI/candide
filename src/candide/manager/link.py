@@ -22,7 +22,7 @@ from candide.agents.events import (
 )
 from candide.agents.project_calls import how_it_is
 from candide.core.launch import background_command, detached
-from candide.core.registry import Entry, entries
+from candide.core.registry import Entry, entries, the_folder
 from candide.core.trust import Trust, user_state
 from candide.manager.project_list import Project
 
@@ -243,7 +243,8 @@ class Link:
         self._news.set()
 
     def _entry(self) -> Entry | None:
-        return next((entry for entry in entries() if entry.folder == self.project.folder), None)
+        folder = the_folder(self.project.folder)
+        return next((entry for entry in entries() if entry.folder == folder), None)
 
     def _join(self) -> Client | None:
         """Its door, followed; None when it has none now."""

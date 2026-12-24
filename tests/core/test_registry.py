@@ -132,3 +132,42 @@ def test_a_background_project_without_its_door_yet_is_starting(tmp_path):
     held = claim(tmp_path)
     assert not entries()[0].starting
     held.release()
+
+
+def test_a_folder_has_the_name_the_disk_gives_it():
+    disk = {"/": ["Users", "tmp"], "/Users": ["Ana", "bob"], "/Users/Ana": ["Prog", "Cafe\u0301", "lib", "Lib"]}
+
+    def names(folder):
+        if str(folder) not in disk:
+            raise PermissionError(folder)
+        return disk[str(folder)]
+
+    def named(text):
+        return registry.as_on_disk(pathlib.PurePosixPath(text), names).as_posix()
+
+    assert named("/users/ana/prog") == "/Users/Ana/Prog"
+    assert named("/Users/Ana/Prog") == "/Users/Ana/Prog"
+    assert named("/Users/ana/caf\u00e9") == "/Users/Ana/Cafe\u0301"
+    assert (named("/Users/Ana/lib"), named("/Users/Ana/Lib")) == ("/Users/Ana/lib", "/Users/Ana/Lib")
+    assert named("/users/BOB/Hidden/x") == "/Users/bob/Hidden/x"
+
+
+def test_on_a_mac_two_cases_are_one_folder(tmp_path, monkeypatch):
+    (tmp_path / "Prog").mkdir()
+    monkeypatch.setattr(registry.sys, "platform", "darwin")
+    held = claim(tmp_path / "Prog")
+    with pytest.raises(Taken):
+        claim(tmp_path / "prog")
+    held.release()
+
+
+def test_a_file_that_cannot_be_removed_does_not_keep_the_folder(tmp_path, monkeypatch):
+    held = claim(tmp_path)
+
+    def refuse(*_args, **_how):
+        raise PermissionError("another process reads it")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(pathlib.Path, "unlink", refuse)
+        held.release()
+    claim(tmp_path).release()

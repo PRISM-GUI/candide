@@ -58,7 +58,7 @@ class ProjectHost:
 
     def quit(self, ask: bool = False) -> bool:
         """Any thread but the window's own: ends the window, if any, then the project. With `ask`, a
-        window that would lose something shows its question instead, and the answer is False."""
+        window that would lose something shows its question instead, and the answer is False; RuntimeError when it is too busy to tell."""
         window = self._window
         if ask and window is not None and not window.may_stop():
             prism.raise_window()

@@ -7,11 +7,13 @@ import logging
 import os
 import pathlib
 import re
-import time
 import stat
 import tempfile
+import time
+from collections.abc import Callable
 
 _LOGGER = logging.getLogger(__name__)
+_READ_SECONDS = 0.5 if os.name == "nt" else 0.0
 _ENDINGS = re.compile(r"(\r\n|\r|\n)")
 
 
@@ -57,10 +59,22 @@ def _write_then_rename(path: pathlib.Path, fill) -> None:
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
         fill(descriptor)
-        os.replace(temporary, path)
+        when_not_read(lambda: os.replace(temporary, path))
     except BaseException:
         pathlib.Path(temporary).unlink(missing_ok=True)
         raise
+
+
+def when_not_read(change: Callable[[], None]) -> None:
+    """Windows refuses to replace or remove a file while another process reads it, for an instant here."""
+    give_up = time.monotonic() + _READ_SECONDS
+    while True:
+        try:
+            return change()
+        except PermissionError:
+            if time.monotonic() >= give_up:
+                raise
+        time.sleep(0.01)
 
 
 def _fill(descriptor: int, mode: str, content, permissions: int | None) -> None:

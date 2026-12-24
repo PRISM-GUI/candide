@@ -9,10 +9,13 @@ import json
 import logging
 import os
 import pathlib
+import sys
 import time
+import unicodedata
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from candide.core.files import read_json, write_atomic
+from candide.core.files import read_json, when_not_read, write_atomic
 from candide.core.trust import user_state
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,8 +62,12 @@ class Claim:
         self._write()
 
     def release(self) -> None:
-        self._file.unlink(missing_ok=True)
-        os.close(self._lock)
+        try:
+            when_not_read(lambda: self._file.unlink(missing_ok=True))
+        except OSError:  # whoever reads it next sees that nobody holds the lock
+            _LOGGER.warning("cannot remove %s", self._file, exc_info=True)
+        finally:
+            os.close(self._lock)
 
     def _write(self) -> None:
         write_atomic(self._file, json.dumps(dataclasses.asdict(self._entry), default=str))
@@ -68,7 +75,7 @@ class Claim:
 
 def claim(folder: pathlib.Path, background: bool = False) -> Claim:
     """Raises Taken when another Candide has it. `background`: it will `announce` its door."""
-    folder = pathlib.Path(folder).resolve()
+    folder = the_folder(folder)
     lock_file, file = _files(folder)
     lock = _open_lock(lock_file)
     give_up = time.monotonic() + _PATIENCE
@@ -81,6 +88,33 @@ def claim(folder: pathlib.Path, background: bool = False) -> Claim:
     except OSError:  # a disk without locks: opening the folder matters more than who else has it
         _LOGGER.warning("cannot lock %s", lock_file, exc_info=True)
     return Claim(folder, lock, file, background)
+
+
+def the_folder(folder: pathlib.Path) -> pathlib.Path:
+    """`folder` under its one name: a Mac's disk finds `Prog` as `prog` too, and `resolve` keeps what was typed."""
+    folder = pathlib.Path(folder).resolve()
+    return as_on_disk(folder) if sys.platform == "darwin" else folder
+
+
+def as_on_disk(folder: pathlib.Path, names: Callable[[pathlib.Path], Iterable[str]] = os.listdir) -> pathlib.Path:
+    """An absolute folder that exists, each part written as the disk has it. A disk that tells two cases apart has the
+    exact name, which stays."""
+    found = pathlib.Path(folder.anchor)
+    for part in folder.parts[1:]:
+        found /= _name_on_disk(part, found, names)
+    return found
+
+
+def _name_on_disk(part: str, parent: pathlib.Path, names: Callable[[pathlib.Path], Iterable[str]]) -> str:
+    try:
+        there = set(names(parent))
+    except OSError:  # a folder one may cross but not list
+        return part
+    return part if part in there else next((name for name in sorted(there) if _same_name(name) == _same_name(part)), part)
+
+
+def _same_name(name: str) -> str:
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
 
 
 def entries() -> list[Entry]:

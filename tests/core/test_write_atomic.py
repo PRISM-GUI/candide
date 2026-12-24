@@ -3,6 +3,7 @@ import os
 import pytest
 
 from candide.core.breakpoints import write_saved
+from candide.core import files
 from candide.core.settings import user_only
 from candide.core.files import write_atomic
 
@@ -83,3 +84,23 @@ def test_a_candide_folder_resolving_outside_the_workspace_is_not_used(tmp_path):
     (root / ".candide").symlink_to(outside)
 
     assert _persist_dir(root) is None
+
+
+def test_a_file_read_just_now_is_replaced_a_little_later(tmp_path, monkeypatch):
+    target, refused, replace = tmp_path / "data.json", [], os.replace
+
+    def busy(old, new):
+        if len(refused) < 3:
+            refused.append(new)
+            raise PermissionError("another process reads it")
+        replace(old, new)
+
+    monkeypatch.setattr(files, "_READ_SECONDS", 5.0)
+    monkeypatch.setattr(os, "replace", busy)
+    write_atomic(target, "new")
+    assert target.read_text() == "new" and len(refused) == 3
+    monkeypatch.setattr(files, "_READ_SECONDS", 0.05)
+    monkeypatch.setattr(os, "replace", lambda *_: (_ for _ in ()).throw(PermissionError("for good")))
+    with pytest.raises(PermissionError):
+        write_atomic(target, "newer")
+    assert target.read_text() == "new" and [each.name for each in tmp_path.iterdir()] == ["data.json"]

@@ -1,6 +1,7 @@
 """The door of a background project: other processes of the same user talk to it."""
 
 import dataclasses
+import errno
 import inspect
 import json
 import multiprocessing.connection as connection
@@ -308,3 +309,20 @@ def test_the_whole_diff_is_one_call(opened):
     whole = client().call("whole_diff")
     assert all(f"+++ b/new{number}.txt" in whole for number in range(3))
     assert "more files" in client().call("whole_diff", most_files=1) and "cut here" in client().call("whole_diff", most_characters=50)
+
+
+def test_a_door_that_gets_no_file_descriptor_waits_a_little(opened):
+    _rig, door, client, _window = opened
+    real, tries = door._listener, []
+
+    class Refusing:
+        def accept(self):
+            tries.append(1)
+            raise OSError(errno.EMFILE, "Too many open files")
+
+    door._listener = Refusing()
+    client()  # ends the wait that goes on
+    time.sleep(0.5)
+    door._listener = real
+    assert 1 <= len(tries) <= 10
+    assert client().call("add", a=1, b=2) == 3

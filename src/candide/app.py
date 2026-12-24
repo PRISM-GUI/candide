@@ -1555,14 +1555,22 @@ class _Window(prism.Model):
         self._quitting.goes_on(stop_project)
 
     def may_stop(self) -> bool:
-        """Any thread but the logic one: whether the project can stop with nothing lost. False shows the question."""
+        """Any thread but the logic one: whether the project can stop with nothing lost. False shows the question.
+        RuntimeError when the window is too busy to tell; it asks nothing later."""
         answer: concurrent.futures.Future = concurrent.futures.Future()
-        if not self._post(lambda: answer.set_result(self._quitting.may_stop()), owed=True):
+
+        def look() -> None:
+            if answer.set_running_or_notify_cancel():
+                answer.set_result(self._quitting.may_stop())
+
+        if not self._post(look, owed=True):
             return True  # it is gone
         try:
             return answer.result(_STOP_SECONDS)
         except concurrent.futures.TimeoutError:
-            return False
+            if answer.cancel():
+                raise RuntimeError("its window is busy, try again in a moment") from None
+            return answer.result(_STOP_SECONDS)  # it looks just now
 
     def unsaved_files(self) -> list[str]:
         """Any thread."""

@@ -19,13 +19,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Projects in the background
 
-- Stop from the start window gives up after 2 s while a busy project may take 5: it says "Cannot stop", then the
-  project stops. "Busy" and "asks you in its window" are told apart nowhere.
-- `candide FOLDER` while the folder's background project is still starting says it is open in another window.
-- The door takes a full CPU if the system refuses it new connections (no file descriptors left).
-- macOS: a folder written in two cases (`Prog`, `prog`) is probably two folders for the lock.
-- Windows: replacing a project's entry file while a start window reads it may fail; a short retry would do.
-- Never run on macOS or Windows.
+- Never run on macOS or Windows; there, a folder written in two cases (`Prog`, `prog`) and an entry file replaced while another
+  process reads it are handled, but tested on Linux only.
 
 ## Manager window
 
@@ -129,8 +124,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Terminal and consoles
 
 - Windows has no terminal (ConPTY not written).
-- No pictures; the cursor does not blink; an open terminal keeps the key settings it started with.
-- Background colours in logs are dropped; a colour opened before the kept part of a log is lost.
+- No pictures; the cursor does not blink; an open terminal keeps the key settings it started with, also after Restart (PRISM
+  takes them when a terminal is made; a new one has the new keys).
+- Background colours in logs are dropped (PRISM's `AnsiDecoder` has no style for them).
 
 ## History and monitor
 

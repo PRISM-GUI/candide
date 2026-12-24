@@ -7,7 +7,7 @@ import threading
 import prism
 import pytest
 
-from candide.agents.door import DoorError
+from candide.agents.door import DoorError, Gone
 from candide.core.recent import RecentFolders
 from candide.core.first_start import is_first
 from candide.core.registry import Entry
@@ -234,6 +234,7 @@ class FakeProject:
     def __init__(self, folder, waiting=0, busy=False, stops=True):
         self.entry = Entry(folder, 1, "address", "00")
         self.agent = {"agent": "Fake", "busy": busy, "waiting": waiting, "auto": False, "ended": False}
+        self.takes, self.error = 0.0, None  # seconds before "quit" answers, and what it answers then
         self.stops, self.stopped, self.silent = stops, False, threading.Event()
 
     def call(self, name, *, seconds=30.0):
@@ -241,6 +242,11 @@ class FakeProject:
             threading.Event().wait(min(seconds, 2))
             raise DoorError("the project does not answer")
         if name == "quit":
+            if self.takes > seconds:
+                raise DoorError("the project does not answer")
+            if self.error is not None:
+                self.stopped = isinstance(self.error, Gone)
+                raise self.error
             self.stopped = self.stops
             return self.stops
         return {"agent": self.agent, "sessions": [{"busy": self.agent["busy"], "waiting": 1, "questions": self.agent["waiting"], "ended": False}]}
@@ -370,3 +376,30 @@ def test_the_users_theme_is_the_start_windows(folders, monkeypatch):
         app.wait_until(lambda: applied == ["light"])
         assert not window.fs_there.value
     window.close()
+
+
+def test_a_busy_project_has_the_time_to_stop(at_work):
+    make, projects = at_work
+    projects[1].takes = 6.0
+    window, _ = make()
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: len(_at_work(window)) == 3, 5)
+        window.at_work_rows.run_action(1, 0)
+        window.stop_go.value += 1
+        app.wait_until(lambda: len(_at_work(window)) == 2, 5)
+        assert window.message.value == ""
+
+
+@pytest.mark.parametrize("error, said, left", [
+    (DoorError("its window is busy, try again in a moment"), "Cannot stop idle: its window is busy, try again in a moment", 3),
+    (Gone(), "", 2),
+])
+def test_a_project_too_busy_to_stop_says_so_and_one_that_ended_did_stop(at_work, error, said, left):
+    make, projects = at_work
+    projects[1].error = error
+    window, _ = make()
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: len(_at_work(window)) == 3, 5)
+        window.at_work_rows.run_action(1, 0)
+        window.stop_go.value += 1
+        app.wait_until(lambda: window.message.value == said and len(_at_work(window)) == left, 5)

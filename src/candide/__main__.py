@@ -26,6 +26,7 @@ from candide.ui.manager_window import manager_window
 from candide.ui.start_window import start_window
 
 _LOGGER = logging.getLogger(__name__)
+_STARTING_SECONDS = 30.0  # a background project that opens its door
 _STOPPING_SECONDS = 15.0  # a project that closes its agents and tools
 
 
@@ -77,13 +78,19 @@ def main(argv=None):
 
 def _claim_or_show(workspace: pathlib.Path, initial: pathlib.Path | None) -> tuple[Claim | None, str]:
     """The folder, for this process; else "" once the background project that has it shows its window, or
-    why nothing shows. One that is stopping is waited for."""
+    why nothing shows. One that is starting or stopping is waited for."""
     give_up = time.monotonic() + _STOPPING_SECONDS
+    starts_until = time.monotonic() + _STARTING_SECONDS
     while True:
         try:
             return claim(workspace), ""
         except Taken as taken:
             entry = taken.entry
+        if entry is not None and entry.starting:
+            if time.monotonic() > starts_until:
+                return None, f"{workspace.name} is starting in the background, but does not finish"
+            time.sleep(0.2)
+            continue
         if entry is None or not entry.background:
             return None, f"{workspace.name} is open in another Candide window"
         try:

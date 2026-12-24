@@ -17,6 +17,7 @@ import queue
 import secrets
 import socket
 import threading
+import time
 from collections.abc import Callable, Collection, Mapping
 
 import pydantic
@@ -29,6 +30,7 @@ _LOGGER = logging.getLogger(__name__)
 _LARGEST = 16 * 1024 * 1024
 _BEHIND = 10_000  # events a client may leave unread, besides the past it asked for
 _CLOSING_SECONDS = 1.0
+_REFUSED_SECONDS = 0.1  # before the next try: one refused still waits there
 
 
 class DoorError(RuntimeError):
@@ -37,6 +39,13 @@ class DoorError(RuntimeError):
 
 class Silent(DoorError):
     """It is there, but stuck or busy."""
+
+
+class Gone(DoorError):
+    """It ended before it answered."""
+
+    def __init__(self) -> None:
+        super().__init__("the project is gone")
 
 
 def event_data(event: object) -> dict:
@@ -104,8 +113,9 @@ class Door:
         while not self._closed:
             try:
                 conn = self._listener.accept()
-            except (OSError, EOFError):
-                continue  # one that left before it was welcome
+            except (OSError, EOFError):  # one that left before it was welcome, or no file descriptor left for it
+                time.sleep(_REFUSED_SECONDS)
+                continue
             if self._closed:
                 conn.close()
                 return
@@ -245,12 +255,12 @@ class Client:
         number = next(self._numbers)
         with self._lock:
             if self._gone:
-                raise DoorError("the project is gone")
+                raise Gone()
             self._waiting[number] = future
             try:
                 self._conn.send_bytes(json.dumps({"id": number, "call": name, "args": args}).encode())
             except OSError as error:
-                raise DoorError("the project is gone") from error
+                raise Gone() from error
         try:
             return future.result(seconds)
         except concurrent.futures.TimeoutError:
@@ -282,7 +292,7 @@ class Client:
                 self._gone = True
                 waiting = list(self._waiting.values())
             for future in waiting:
-                future.set_exception(DoorError("the project is gone"))
+                future.set_exception(Gone())
 
     def _got(self, message: dict) -> None:
         if "event" in message:

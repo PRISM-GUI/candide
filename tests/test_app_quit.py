@@ -1,6 +1,7 @@
 """Closing Candide's window: it asks when that would lose something."""
 
 import sys
+import threading
 
 import prism
 import pytest
@@ -112,4 +113,25 @@ def test_a_project_asked_to_stop_can_be_saved_then_stopped(tmp_path):
         window.may_close()
         assert window.qt_save.text == "Save all and close"
     finally:
+        window.close()
+
+
+def test_a_window_too_busy_to_say_what_it_loses_is_not_a_question(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.app._STOP_SECONDS", 0.2)
+    window = build_window(open_workspace(tmp_path))
+    window._modified.add("a.txt")
+    go_on = threading.Event()
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._post(lambda: go_on.wait(10))
+            with pytest.raises(RuntimeError, match="busy"):
+                window.may_stop()
+            go_on.set()
+            done = []
+            window._post(lambda: done.append(1))
+            app.wait_until(lambda: done, 5)
+            assert not window.qt_popup.open  # nobody waits for the answer now
+    finally:
+        go_on.set()
+        window._modified.clear()
         window.close()
