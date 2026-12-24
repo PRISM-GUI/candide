@@ -81,7 +81,7 @@ from candide.ui.meson_panel import Items, OptionsTable, Rows
 from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_export import ExportMenu
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
-from candide.ui.offers import Offers
+from candide.ui.offers import Offer, Offers
 from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
 from candide.ui.python_window import PythonSide
@@ -1491,6 +1491,17 @@ class _Window(prism.Model):
         self.reopening = True
         prism.quit()
         return True
+
+    def offer_reopen(self) -> None:
+        """The folder is trusted since this window opened."""
+        if self.may_reopen:
+            text = "This folder is trusted now: agents and GitHub start when it opens again."
+            self._offers.make(Offer("reopen", text, "Open again", self._reopen_or_say))
+
+    def _reopen_or_say(self) -> None:
+        if not self.reopen():
+            self.status.value = "Save your files and end what runs first"
+            self.offer_reopen()
 
     def _open_link(self, target: str) -> None:
         place = _PLACE.match(target)

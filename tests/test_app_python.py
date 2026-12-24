@@ -58,6 +58,17 @@ def test_the_form_shows_the_commands_and_makes_the_environment(window, tmp_path,
         assert not window.of_there.value
 
 
+def test_making_the_environment_of_a_folder_not_trusted_yet_offers_to_open_it_again(window, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.plugins.python_envs.creation", lambda *a, **k: _only_the_folder(*a, **k))
+    monkeypatch.setattr(Trust, "trusts", lambda self, root: False)
+    window.may_reopen = True
+    with prism.headless(window, timeout=60) as app:
+        window._post(window._python.show)
+        app.wait_until(lambda: window.py_popup.open)
+        window.py_go.value += 1
+        app.wait_until(lambda: window.of_there.value and "opens again" in window.of_text.value, 10)
+
+
 def _only_the_folder(*args, **more):
     from candide.core.python_env import creation
 

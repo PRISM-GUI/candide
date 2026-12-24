@@ -251,8 +251,7 @@ class GitSide:
             return
         if not self.w.reopen():
             self.start()
-            if self.w.may_reopen:
-                self.w.status.value = "Open this folder again to get agents and GitHub"
+            self.w.offer_reopen()
 
     def stop(self) -> None:
         self._stopped.set()

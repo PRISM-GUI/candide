@@ -137,6 +137,7 @@ class PythonSide:
         self.w._offers.withdraw(_OFFER)
         if not Trust().trusts(self._envs.root):
             Trust().trust(self._envs.root)
+            self.w.offer_reopen()
         self.w._reveal_panel("build")
         future = self.w._run_command(_CREATE, worker=self._worker, **self._asked())
         future.add_done_callback(lambda _future: self.w._post(self.refresh))

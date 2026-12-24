@@ -296,9 +296,18 @@ def test_trusting_keeps_the_window_that_has_edits_or_a_running_program(repo, bus
             else:
                 window.core.output.start("sleep", "run")
             window.trust_yes.value += 1
-            app.wait_until(lambda: "Open this folder again" in window.status.value, 5)
+            app.wait_until(lambda: window.of_there.value and "opens again" in window.of_text.value, 5)
             app.wait_until(lambda: window.git_branch.value == "main", 5)
+            window.of_yes.value += 1  # still busy
+            app.wait_until(lambda: "first" in window.status.value and window.of_there.value, 5)
             assert not window.reopening
+            if busy == "edits":
+                window._post(window._save)
+                app.wait_until(lambda: not window._modified, 5)
+                window.of_yes.value += 1
+                with pytest.raises(RuntimeError, match="app quit"):
+                    app.wait_until(lambda: False, 5)
+                assert window.reopening
     finally:
         window.close()
 

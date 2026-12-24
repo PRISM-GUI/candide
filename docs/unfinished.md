@@ -41,7 +41,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - File writes through the client (`fs/write_text_file`): never tried with a real agent.
 - Pasted pictures: never tried on a Mac.
-- A folder trusted after it was opened gets the git and GitHub commands only at the next start.
 
 ## Dots and notifications
 
