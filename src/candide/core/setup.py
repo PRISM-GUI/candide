@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -118,7 +119,9 @@ def install(program: str, manager: str | None) -> Fix:
     return Typed(_INSTALLS[manager].format(package)) if manager and package else Page(_PAGES[program])
 
 
-def checks(languages: list[Language], *, build: str | None, python: bool, on_github: bool) -> list[Check]:
+def checks(
+    languages: list[Language], *, build: str | None, python: bool, on_github: bool, project: pathlib.Path | None = None, trusted: bool = False
+) -> list[Check]:
     """For a project that has files of these languages; the missing first, those it needs before the others.
     Runs programs: not on the window's thread."""
     manager = package_manager()
@@ -140,7 +143,7 @@ def checks(languages: list[Language], *, build: str | None, python: bool, on_git
         asked.append(program("uv", "uv", "Makes Python environments, fast, with any version of Python", found=uv_program()))
     if on_github:
         asked.append(_github(manager))
-    asked += agents(logins=True)
+    asked += agents(project, trusted=trusted)
     return in_order(asked)
 
 
@@ -193,14 +196,16 @@ def _github(manager: str | None) -> Check:
     return Check(title, why, found)
 
 
-def agents(*, logins: bool = False) -> list[Check]:
-    """`logins`: whether each is logged in too, which may run its program."""
-    found = [(spec, _agent(spec)) for spec in load_agents()]
-    return [check if check.missing or not logins else _with_login(spec, check) for spec, check in found]
+def agents(project: pathlib.Path | None = None, *, trusted: bool = False) -> list[Check]:
+    """For a project, also whether each is logged in, which may run its program: unknown in a folder not trusted."""
+    found = [(spec, _agent(spec, [project] if project else [])) for spec in load_agents()]
+    if project is None:
+        return [check for _spec, check in found]
+    return [check if check.missing else _with_login(spec, check, logged_in(spec, project) if trusted else None) for spec, check in found]
 
 
-def _agent(spec: AgentSpec) -> Check:
-    command = resolve_command(spec)
+def _agent(spec: AgentSpec, outside: list[pathlib.Path]) -> Check:
+    command = resolve_command(spec, outside=outside)
     if not isinstance(command, AgentMissing):
         return Check(spec.title, "An agent", command[0])
     if spec.npm:
@@ -208,9 +213,9 @@ def _agent(spec: AgentSpec) -> Check:
     return Check(spec.title, "An agent", fix=_said(spec.install))
 
 
-def _with_login(spec: AgentSpec, check: Check) -> Check:
+def _with_login(spec: AgentSpec, check: Check, known: bool | None) -> Check:
     log_in = Typed(spec.login) if spec.login else None
-    match logged_in(spec):
+    match known:
         case True:
             return replace(check, note="logged in")
         case False:

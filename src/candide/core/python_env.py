@@ -13,6 +13,7 @@ import sys
 import tomllib
 from dataclasses import dataclass
 
+from candide.core import programs
 from candide.core.files import read_regular
 from candide.core.python_choice import folder_of, is_conda
 
@@ -162,7 +163,7 @@ def _with_pip(root, project, version, extras, groups, files, itself) -> list[lis
 
 def _python_named(version: str) -> str:
     """One of this computer's Pythons. simplify: found on the PATH as python3.13, a name Windows does not give it."""
-    if found := shutil.which(f"python{version}"):
+    if found := programs.find(f"python{version}"):
         return found
     raise ValueError(f"Python {version} is not on this computer; uv gets any: https://docs.astral.sh/uv")
 

@@ -763,7 +763,7 @@ def _installable(monkeypatch):
 
     state = SimpleNamespace(installed=False, calls=0, active=0, most=0)
 
-    def resolve(spec):
+    def resolve(spec, outside):
         if state.installed:
             return [sys.executable, str(FAKE_AGENT)]
         return AgentMissing("not installed yet")

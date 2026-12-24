@@ -56,7 +56,7 @@ def test_the_commands_for_a_package(tmp_path):
 
 
 def test_without_uv_another_python_of_this_computer_makes_it(tmp_path, monkeypatch):
-    monkeypatch.setattr("candide.core.python_env.shutil.which", lambda name: "/bin/python3.12" if name == "python3.12" else None)
+    monkeypatch.setattr("candide.core.python_env.programs.find", lambda name: "/bin/python3.12" if name == "python3.12" else None)
     found = _project(tmp_path, PACKAGE)
     assert creation(tmp_path, found, uv=None, version="3.12")[0] == ["/bin/python3.12", "-I", "-m", "venv", ".venv"]
     with pytest.raises(ValueError, match="not on this computer"):
@@ -80,7 +80,7 @@ def test_requirements_files(tmp_path):
 
 
 def test_what_cannot_be_asked(tmp_path, monkeypatch):
-    monkeypatch.setattr("candide.core.python_env.shutil.which", lambda name: None)
+    monkeypatch.setattr("candide.core.python_env.programs.find", lambda name: None)
     found = _project(tmp_path, PACKAGE)
     for asked in ({"with_": ("--index-url",)}, {"with_": ("nope",)}, {"version": "--clear"}, {"version": "3.13", "uv": None}, {"itself": False, "uv": None}):
         with pytest.raises(ValueError):

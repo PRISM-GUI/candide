@@ -127,7 +127,7 @@ def nobody(tmp_path, monkeypatch):
     for spec in load_agents():
         for name in (*spec.login_variables, "CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "VIBE_HOME"):
             monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(agents, "find_program", lambda name: None)
+    monkeypatch.setattr(agents, "find_program", lambda name, outside: None)
     return tmp_path
 
 
@@ -139,29 +139,29 @@ def test_a_kept_login_is_seen_and_its_absence_is_not_a_no(nobody, monkeypatch):
     opencode = _agent_named("opencode")
     kept = nobody / ".local" / "share" / "opencode" / "auth.json"
     kept.parent.mkdir(parents=True)
-    assert logged_in(opencode) is None
+    assert logged_in(opencode, nobody / "p") is None
     kept.write_text("{}\n")  # logged out
-    assert logged_in(opencode) is None
+    assert logged_in(opencode, nobody / "p") is None
     kept.write_text('{"a": "secret"}')
-    assert logged_in(opencode) is True
+    assert logged_in(opencode, nobody / "p") is True
     monkeypatch.setenv("XDG_DATA_HOME", str(nobody / "elsewhere"))  # the other is not read then
-    assert logged_in(opencode) is None
+    assert logged_in(opencode, nobody / "p") is None
 
 
 def test_an_agents_own_command_says_whether_it_is_logged_in(nobody, monkeypatch):
-    monkeypatch.setattr(agents, "find_program", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(agents, "find_program", lambda name, outside: outside == [nobody / "p"] and f"/bin/{name}")
     asked = []
 
     def ends_with(code):
         return lambda argv, **how: asked.append((argv, how["cwd"])) or _result(code)
 
-    assert logged_in(_agent_named("claude"), run=ends_with(0)) is True
-    assert logged_in(_agent_named("claude"), run=ends_with(1)) is False
+    assert logged_in(_agent_named("claude"), nobody / "p", run=ends_with(0)) is True
+    assert logged_in(_agent_named("claude"), nobody / "p", run=ends_with(1)) is False
     assert asked[0] == (["/bin/claude", "auth", "status"], nobody)
 
     def hangs(argv, **how):
         raise subprocess.TimeoutExpired(argv, 1)
 
-    assert logged_in(_agent_named("claude"), run=hangs) is None
+    assert logged_in(_agent_named("claude"), nobody / "p", run=hangs) is None
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
-    assert logged_in(_agent_named("claude"), run=ends_with(1)) is True
+    assert logged_in(_agent_named("claude"), nobody / "p", run=ends_with(1)) is True

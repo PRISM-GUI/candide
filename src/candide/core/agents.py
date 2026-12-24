@@ -1,14 +1,15 @@
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import tomllib
+from collections.abc import Collection
 from dataclasses import dataclass, fields
+from functools import partial
 
 import nodejs_wheel.executable as _nodejs
 
-from candide.core import tools
+from candide.core import programs, tools
 
 _STATUS_SECONDS = 10
 _BUNDLED = pathlib.Path(__file__).parent.parent / "agents"
@@ -50,11 +51,12 @@ def _load(path: pathlib.Path) -> AgentSpec:
     return AgentSpec(**{key: tuple(value) if isinstance(value, list) else value for key, value in data.items()})
 
 
-def logged_in(spec: AgentSpec, run: tools.Run = subprocess.run) -> bool | None:
-    """None when it cannot be known: an agent may also be set up for a model that needs no login."""
+def logged_in(spec: AgentSpec, project: pathlib.Path, run: tools.Run = subprocess.run) -> bool | None:
+    """None when it cannot be known: an agent may also be set up for a model that needs no login. May run the agent's
+    own program: only for a `project` the user trusts, and never one that the project brought."""
     if any(os.environ.get(name) for name in spec.login_variables):
         return True
-    if spec.login_status and (program := find_program(spec.login_status[0])):
+    if spec.login_status and (program := find_program(spec.login_status[0], outside=[project])):
         return _ends_well([program, *spec.login_status[1:]], run)
     return True if _has_credentials(spec) else None
 
@@ -87,15 +89,17 @@ def _uv_tool_folders() -> list[str]:
     return [folder for folder in folders if folder]
 
 
-def find_program(name: str) -> str | None:
-    """On the PATH, or where uv puts tools: an app started from the macOS Dock has a short PATH."""
-    return shutil.which(name) or shutil.which(name, path=os.pathsep.join(_uv_tool_folders()))
+def find_program(name: str, outside: Collection[pathlib.Path] = ()) -> str | None:
+    """On the PATH, or where uv puts tools: an app started from the macOS Dock has a short PATH. Never one in a folder
+    of `outside`, the project's."""
+    return programs.find(name, outside=outside) or programs.find(name, _uv_tool_folders(), outside=outside)
 
 
-def resolve_command(spec: AgentSpec, which=find_program) -> list[str] | AgentMissing:
+def resolve_command(spec: AgentSpec, which=None, *, outside: Collection[pathlib.Path] = ()) -> list[str] | AgentMissing:
+    """`outside`: the project's folders, whose programs are not the agent."""
     if spec.command[0] == "{npm-bin}":
         return _resolve_npm_bin(spec)
-    found = which(spec.command[0])
+    found = (which or partial(find_program, outside=outside))(spec.command[0])
     if found is None:
         how = spec.install or f"install {spec.title} and put {spec.command[0]} on PATH"
         return AgentMissing(f"{spec.name} is not installed: {how}")

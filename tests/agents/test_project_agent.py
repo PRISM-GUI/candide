@@ -104,7 +104,7 @@ def test_the_questions_of_every_session_are_told(make):
 
 def test_a_missing_agent_says_so_at_start(make, monkeypatch):
     rig, agent = make()
-    monkeypatch.setattr("candide.agents.sessions.resolve_command", lambda spec: AgentMissing("Fake is not installed"))
+    monkeypatch.setattr("candide.agents.sessions.resolve_command", lambda spec, outside: AgentMissing("Fake is not installed"))
     with pytest.raises(RuntimeError, match="Fake is not installed"):
         agent.start("fake")
     assert agent.id is None and rig.sessions.running() == []

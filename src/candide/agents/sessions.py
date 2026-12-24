@@ -362,7 +362,7 @@ class Sessions:
             raise ValueError("this past session does not say which worktree it had")
         spec = self._spec(agent)
         session_id = next(self._ids)
-        command, placeholder = self._command(session_id, spec, place)
+        command, placeholder = self._command(session_id, spec, place, (root, own))
         if self._superseded(session_id, placeholder):
             return session_id
         if isinstance(command, AgentMissing):
@@ -381,7 +381,7 @@ class Sessions:
                 session_core, cwd = self._core, root
             url, token = self._start_mcp(session_id, session_core)
             session = self._make_session(
-                session_id, spec, cwd, auto, url, token, session_core, place, past
+                session_id, spec, cwd, auto, url, token, session_core, place, past, (root, own)
             )
             running = Running(
                 session_id, spec, place, wt, session, session_core, url,
@@ -429,23 +429,23 @@ class Sessions:
             raise ValueError(f"unknown agent: {agent!r}")
         return spec
 
-    def _command(self, session_id: int, spec: AgentSpec, place: str):
+    def _command(self, session_id: int, spec: AgentSpec, place: str, projects: tuple[Path, ...]):
         """The agent's command and, when it had to be installed first, the placeholder
-        session that stood in meanwhile."""
-        command = resolve_command(spec)
+        session that stood in meanwhile. It is never a program of `projects`."""
+        command = resolve_command(spec, outside=projects)
         if not isinstance(command, AgentMissing) or not spec.npm:
             return command, None
         placeholder = self._register_installing(session_id, spec, place)
         self._emit(session_id, Notice(f"Installing {spec.title}'s adapter…", key="install"))
         try:
             with self._install_lock:
-                if isinstance(resolve_command(spec), AgentMissing):
+                if isinstance(resolve_command(spec, outside=projects), AgentMissing):
                     self._installer(spec)
         except Exception as error:
             self._emit(session_id, Notice(f"{spec.title}'s adapter did not install", key="install"))
             return AgentMissing(str(error)), placeholder
         self._emit(session_id, Notice(f"{spec.title}'s adapter installed", key="install"))
-        return resolve_command(spec), placeholder
+        return resolve_command(spec, outside=projects), placeholder
 
     def _register_installing(self, session_id: int, spec: AgentSpec, place: str) -> Running:
         placeholder = Running(session_id, spec, place, None, None, self._core, "")
@@ -483,13 +483,14 @@ class Sessions:
         )
 
     def _make_session(
-        self, session_id, spec, cwd, auto, url, token, session_core, place, past
+        self, session_id, spec, cwd, auto, url, token, session_core, place, past, projects
     ) -> AgentSession:
         commands = session_core.commands.list()
         return AgentSession(
             spec,
             cwd,
             lambda event, sid=session_id: self._handle_event(sid, event),
+            projects=projects,
             auto=auto,
             mcp=(url, token),
             preamble=preamble(commands, place),

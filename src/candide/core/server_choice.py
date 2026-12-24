@@ -4,10 +4,9 @@ user's settings name another."""
 from __future__ import annotations
 
 import pathlib
-import shutil
 import sys
 
-from candide.core import tools
+from candide.core import programs, tools
 from candide.core.languages import Formatter, Language, Server
 from candide.core.settings import user_only
 
@@ -57,7 +56,7 @@ def _executable(name: str) -> str:
     installed_here = tools.executable(name)
     if installed_here.exists():
         return str(installed_here)
-    return shutil.which(name) or str(pathlib.Path(sys.executable).with_name(name))
+    return programs.find(name) or str(pathlib.Path(sys.executable).with_name(name))
 
 
 def installed(server: Server | Formatter) -> bool:

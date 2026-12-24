@@ -1,3 +1,4 @@
+import pathlib
 import sys
 
 import pytest
@@ -24,8 +25,8 @@ def machine(monkeypatch):
 CPP = Language("cpp", ["*.cpp"], "cpp", "C++", [Server("clangd", ["clangd"], install="clangd")])
 
 
-def _found(languages=(), build=None, python=False, on_github=False):
-    return {check.title: check for check in setup.checks(list(languages), build=build, python=python, on_github=on_github)}
+def _found(languages=(), build=None, python=False, on_github=False, **more):
+    return {check.title: check for check in setup.checks(list(languages), build=build, python=python, on_github=on_github, **more)}
 
 
 def test_only_what_the_project_uses_is_looked_for(machine):
@@ -107,13 +108,20 @@ def test_on_windows_visual_studio_is_asked_for_its_compiler(machine, monkeypatch
 def test_an_agent_says_whether_it_is_logged_in(machine, monkeypatch, known, missing, note, then):
     vibe = AgentSpec("vibe", "Vibe", ("vibe-acp",), install="run `uv tool install vibe`", login="vibe --setup")
     monkeypatch.setattr(setup, "load_agents", lambda: [vibe])
-    monkeypatch.setattr(setup, "resolve_command", lambda spec: ["/bin/vibe-acp"])
-    monkeypatch.setattr(setup, "logged_in", lambda spec: known)
-    check = _found()["Vibe"]
+    monkeypatch.setattr(setup, "resolve_command", lambda spec, outside: ["/bin/vibe-acp"])
+    monkeypatch.setattr(setup, "logged_in", lambda spec, project: known)
+    check = _found(project=pathlib.Path("/p"), trusted=True)["Vibe"]
     assert (check.missing, check.note, check.then) == (missing, note, then)
     if missing:
         assert (check.problem, check.fix) == ("not logged in", setup.Typed("vibe --setup"))
     assert setup.agents()[0].note == ""  # the start window does not wait for that
+
+
+def test_an_agent_is_not_asked_about_its_login_in_a_folder_not_trusted(machine, monkeypatch):
+    monkeypatch.setattr(setup, "load_agents", lambda: [AgentSpec("vibe", "Vibe", ("vibe-acp",), login="vibe --setup")])
+    monkeypatch.setattr(setup, "resolve_command", lambda spec, outside: ["/bin/vibe-acp"])
+    monkeypatch.setattr(setup, "logged_in", lambda *_args: pytest.fail("asked"))
+    assert _found(project=pathlib.Path("/p"))["Vibe"].note == "cannot tell whether it is logged in"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="its PATH is whole")

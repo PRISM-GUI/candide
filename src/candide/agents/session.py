@@ -121,7 +121,7 @@ class AgentSession:
     `write_file(path, text, seen)` writes a file that has unsaved edits, unless they are not in `seen`,
     what the agent last read: False then, and None for any other file, which is written on disk.
     `conversation` continues a past one, which the agent replays as events; `on_prompt` is told
-    the conversation's id with each prompt sent.
+    the conversation's id with each prompt sent. `projects`: folders whose programs are never run as the agent.
     """
 
     def __init__(
@@ -130,6 +130,7 @@ class AgentSession:
         cwd: Path,
         on_event: Callable[[object], None],
         *,
+        projects: tuple[Path, ...] = (),
         auto: bool = False,
         mcp: tuple[str, str] | None = None,
         preamble: str = "",
@@ -145,6 +146,7 @@ class AgentSession:
     ):
         self._spec = spec
         self._cwd = Path(cwd)
+        self._projects = (self._cwd, *projects)
         self._on_event = on_event
         self._auto = auto
         self._mcp = mcp
@@ -245,7 +247,7 @@ class AgentSession:
 
     async def _main(self) -> None:
         try:
-            command = resolve_command(self._spec)
+            command = resolve_command(self._spec, outside=self._projects)
             if isinstance(command, AgentMissing):
                 self._end_session(str(command))
                 return

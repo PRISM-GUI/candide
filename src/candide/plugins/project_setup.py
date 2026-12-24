@@ -19,14 +19,16 @@ _LOGGER = logging.getLogger(__name__)
 
 def project_checks(core: Core) -> list[setup.Check]:
     """Runs programs: not on a window's thread."""
-    root = core.workspace.root
+    root, trusted = core.workspace.root, Trust().trusts(core.workspace.root)
     suffixes = {path.rpartition(".")[2] for path in core.workspace.files()}
     there = {language.name: language for suffix in suffixes if (language := core.languages.for_path(f"a.{suffix}"))}
     found = setup.checks(
         [there[name] for name in sorted(there)],
         build=build_system(core),
         python=read_project(root) is not None,
-        on_github=Trust().trusts(root) and GitHub(root).on_github(),
+        on_github=trusted and GitHub(root).on_github(),
+        project=root,
+        trusted=trusted,
     )
     return setup.in_order([*found, *(check for looks in core.tool_checks for check in _of_plugin(looks))])
 
