@@ -31,11 +31,16 @@ from candide.core.new_project import (
     local_folder,
 )
 from candide.core.templates import Template, TemplateStore, all_templates
+from candide.core.project_update import made_from, needs_trust
 from candide.core.trust import Trust
 
 CANNOT_SHOW = "Candide cannot show this template's questions: it will use their defaults"
 OTHER_PLACEHOLDER = "Other: URL, gh:owner/repo, folder"
 _NAME_QUESTIONS = ("project_slug", "project_name", "name")
+
+
+def update_question(source: str) -> str:
+    return f"This project was made from {source}. Updating runs what that template says on your computer. Trust it and continue?"
 
 
 def trust_question(source: str) -> str:
@@ -137,7 +142,7 @@ class NewProjectSide:
         self._token = 0  # which form a result belongs to: a newer form makes older results stale
         self._refreshing = False
         self._listing = False
-        self._pending: tuple | None = None  # what the trust question is about
+        self._when_trusted = lambda: None  # what waits for the trust question's yes
         window.np_list.observe_selected(self._row_selected)
         window.np_next.observe(lambda _clicks: self._other())
         window.np_create.observe(lambda _clicks: self.create())
@@ -373,10 +378,11 @@ class NewProjectSide:
         try:
             made = done.result()
         except NeedsTrust:
-            self._pending = (template, dest, answers)
-            w.np_trust_text.value = trust_question(template.source)
             w.np_form_popup.open = False
-            w.np_trust_popup.open = True
+            self.ask_trust(
+                template.source, trust_question(template.source),
+                lambda: self._generate(template, dest, answers, unsafe=True),
+            )
             w.status.value = ""
         except Exception as error:
             w.np_message.value = str(error) if isinstance(error, NewProjectError) else f"Could not generate: {error}"
@@ -417,9 +423,25 @@ class NewProjectSide:
 
     def _trusted(self) -> None:
         self.w.np_trust_popup.open = False
-        if self._pending is None:
-            return
-        template, dest, answers = self._pending
-        self._pending = None
-        self.store.trust(template.source)
-        self._generate(template, dest, answers, unsafe=True)
+        then, self._when_trusted = self._when_trusted, lambda: None
+        then()
+
+    def ask_trust(self, source: str, question: str, then) -> None:
+        def trusted() -> None:
+            self.store.trust(source)
+            then()
+
+        self._when_trusted = trusted
+        self.w.np_trust_text.value = question
+        self.w.np_trust_popup.open = True
+
+    def update_project(self) -> None:
+        """Brings the open project up to its template's newest release; asks first about a template never trusted."""
+        made = made_from(self.w.core.workspace.root)
+        if made is not None and needs_trust(made, self.store.is_trusted):
+            self.ask_trust(made.source, update_question(made.source), self._update_project)
+        else:
+            self._update_project()
+
+    def _update_project(self) -> None:
+        self.w._run_command("project.update", worker=self.w._installer)

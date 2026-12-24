@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 import subprocess
 from pathlib import Path
 
 import copier
-import copier.errors
 import yaml
 from plumbum import local
 
-from candide.core.new_project import ANSWERS, _COPY_LOCK, _GIT_ENV, _GIT_SAFE, _PRISM_SOURCE, NeedsTrust, NewProjectError, local_folder
+from candide.core.new_project import ANSWERS, _COPY_LOCK, _GIT_ENV, _GIT_SAFE, _PRISM_SOURCE, NeedsTrust, NewProjectError
 
 _MAX_BYTES = 1_000_000
+# A tag's name, never a commit's: GitHub serves the commits of a project's forks as if they were its own, and the
+# commands of the release named here run too.
+_RELEASE = re.compile(r"(v\d+|v?\d+(\.\d+)+)((a|b|rc|\.post)\d+)?")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -46,6 +49,11 @@ def made_from(root: Path) -> Made | None:
     return Made(said["_src_path"], str(said.get("_commit") or ""))
 
 
+def needs_trust(made: Made, trusts) -> bool:
+    """Even a template without commands: it writes in a repository, where a `.git/config` of its own would run programs."""
+    return made.source != _PRISM_SOURCE and not trusts(made.source)
+
+
 def update(root: Path, trusts, *, run=copier.run_update) -> Updated:
     """`trusts(source)`: whether the user trusts this template. The project must be one the user trusts."""
     made = made_from(root)
@@ -53,14 +61,13 @@ def update(root: Path, trusts, *, run=copier.run_update) -> Updated:
         raise NewProjectError("This project was not made from a template")
     if made.source.startswith("-"):  # git would read it as an option
         raise NewProjectError(f"Not a template: {made.source}")
-    trusted = made.source == _PRISM_SOURCE or trusts(made.source)
-    if local_folder(made.source) is not None and not trusted:  # git would run what that repository's config names
+    if needs_trust(made, trusts):
         raise NeedsTrust(made.source)
+    if not _RELEASE.fullmatch(made.release):
+        raise NewProjectError(f"The project does not say which release of {made.source} it was made from")
     try:
         with _COPY_LOCK, local.env(**_GIT_ENV):
-            run(str(root), defaults=True, overwrite=True, skip_answered=True, unsafe=trusted, quiet=True)
-    except copier.errors.UnsafeTemplateError as error:
-        raise NeedsTrust(made.source) from error
+            run(str(root), defaults=True, overwrite=True, skip_answered=True, unsafe=True, quiet=True)
     except Exception as error:
         raise NewProjectError(_said(str(error))) from error
     now = made_from(root) or made

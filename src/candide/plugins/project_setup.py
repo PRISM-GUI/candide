@@ -57,7 +57,7 @@ def add_update_command(core: Core) -> None:
         try:
             done = project_update.update(core.workspace.root, TemplateStore().is_trusted)
         except NeedsTrust as error:
-            raise NewProjectError(f"{error} is not trusted: make a project from it in File > New Project… once") from error
+            raise NewProjectError(f"{error} is not trusted: only the user grants that, in File > Update from Template") from error
         return {**dataclasses.asdict(done), "said": said_of(done)}
 
 

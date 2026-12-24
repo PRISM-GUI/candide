@@ -607,7 +607,7 @@ class _Window(prism.Model):
         elif label == "Settings\u2026":
             self._settings.show()
         elif label == "Update from Template":
-            self._run_command("project.update", worker=self._installer)
+            self._new_project.update_project()
         elif label == "Set Up Tools\u2026":
             self._setup.show()
 

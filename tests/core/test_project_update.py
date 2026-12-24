@@ -1,3 +1,4 @@
+import json
 import subprocess
 
 import pytest
@@ -62,23 +63,28 @@ def test_changes_not_committed_stop_the_update(made):
     assert (folder / "a.txt").read_text() == "mine\n"
 
 
-def test_a_folder_that_is_not_trusted_is_not_read_by_git(made):
-    _template, folder = made
+@pytest.mark.parametrize("source", ["", "gh:x/y", "git+file://{}", "file://{}/.git", "https://example.org/x.git"])
+def test_nothing_of_a_template_that_is_not_trusted_is_read(made, source):
+    template, folder = made
+    if source:
+        (folder / ".copier-answers.yml").write_text(f"_src_path: {source.format(template)}\n_commit: v1.0\n")
     with pytest.raises(NeedsTrust):
         update(folder, lambda source: False, run=lambda *_args, **_said: pytest.fail("ran"))
 
 
-def test_a_template_that_runs_commands_needs_trust(made):
-    def refuse(*_args, **said):
-        import copier.errors
+@pytest.mark.parametrize("release", ["", "4f2a91c", "1234567", "v1.0-3-g4f2a91c", "refs/pull/3/head", "--orphan=x", "v1.0\nx"])
+def test_a_project_that_names_no_release_is_not_updated(tmp_path, release):
+    (tmp_path / ".copier-answers.yml").write_text(f"_src_path: gh:PRISM-GUI/PRISM\n_commit: {json.dumps(release)}\n")
+    with pytest.raises(NewProjectError, match="which release"):
+        update(tmp_path, lambda source: True, run=lambda *_args, **_said: pytest.fail("ran"))
 
-        assert said["unsafe"] is False
-        raise copier.errors.UnsafeTemplateError(["tasks"])
 
-    _template, folder = made
-    (folder / ".copier-answers.yml").write_text("_src_path: gh:x/y\n_commit: v1\n")
-    with pytest.raises(NeedsTrust):
-        update(folder, lambda source: False, run=refuse)
+@pytest.mark.parametrize("release", ["v1", "1.0", "v0.1.16", "v2.0rc1"])
+def test_releases_as_projects_name_them(tmp_path, release):
+    (tmp_path / ".copier-answers.yml").write_text(f"_src_path: gh:PRISM-GUI/PRISM\n_commit: {release!r}\n")
+    ran = []
+    update(tmp_path, lambda source: False, run=lambda *_args, **said: ran.append(said["unsafe"]))
+    assert ran == [True]
 
 
 @pytest.mark.parametrize("answers", ["", "- a", "_src_path: 3", "_src_path: [", None])
