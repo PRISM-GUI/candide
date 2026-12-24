@@ -1,3 +1,4 @@
+import json
 import pathlib
 
 import prism
@@ -89,3 +90,19 @@ def test_a_broken_install_without_the_template_folder_ships_none(monkeypatch):
 
     monkeypatch.setattr(prism, "project_template_dir", missing, raising=False)
     assert shipped_templates() == []
+
+
+def test_only_the_last_ones_used_are_kept(tmp_path):
+    store = TemplateStore(tmp_path / "templates.json")
+    for n in range(30):
+        store.remember(f"gh:a/{n}")
+    assert [t.source for t in store.recent()] == [f"gh:a/{n}" for n in range(29, 19, -1)]
+    assert len(json.loads(store.path.read_text())["recent"]) == 10
+
+
+def test_a_folder_that_is_gone_is_not_offered(tmp_path):
+    store = TemplateStore(tmp_path / "templates.json")
+    (tmp_path / "there").mkdir()
+    for source in (str(tmp_path / "there"), str(tmp_path / "gone"), "https://example.org/x.git"):
+        store.remember(source)
+    assert [t.source for t in store.recent()] == ["https://example.org/x.git", str(tmp_path / "there")]

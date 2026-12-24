@@ -239,7 +239,7 @@ def test_fetch_questions_clones_and_cleans_up(tmp_path):
     seen = []
     questions = fetch_questions(url, {}, run=lambda cmd, **kw: seen.append(cmd[-1]) or subprocess.run(cmd, **kw))
     assert [q.name for q in questions] == ["project_name"]
-    assert not Path(seen[0]).exists()
+    assert Path(seen[-1]).name.startswith("candide-template-") and not Path(seen[-1]).exists()
 
 
 def test_fetch_questions_without_a_readable_copier_yml_is_none(tmp_path):
@@ -441,3 +441,49 @@ def test_answers_values_are_quoted(tmp_path):
     generate(Template("T", str(tpl), {}, False, False), tmp_path / "out", {})
     answers = yaml.safe_load((tmp_path / "out" / ".copier-answers.yml").read_text())
     assert answers["_src_path"] == str(tpl)
+
+
+def _tagged(tmp_path, *tags):
+    """A template whose question is named after the commit's tag, `newest` for the commit after them all."""
+    work = tmp_path / "tagged"
+    work.mkdir()
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(work)]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    for tag in (*tags, None):
+        (work / "copier.yml").write_text(f"{'q' + tag.replace('.', '_').replace('-', '_') if tag else 'newest'}:\n  type: str\n")
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "x"], check=True)
+        if tag:
+            subprocess.run([*git, "tag", tag], check=True)
+    return work
+
+
+@pytest.mark.parametrize("tags, asked", [
+    (("v1.9", "v1.10", "v1.2"), "qv1_10"),
+    (("v1.0", "v2.0rc1", "nightly"), "qv1_0"),
+    (("nightly",), "newest"),
+    ((), "newest"),
+])
+def test_the_questions_are_those_of_the_release_copier_generates_from(tmp_path, tags, asked):
+    from candide.core.new_project import fetch_questions
+
+    work = _tagged(tmp_path, *tags)
+    assert [q.name for q in fetch_questions(f"file://{work}", {})] == [asked]
+    assert [q.name for q in fetch_questions(str(work), {})] == [asked]
+
+
+def test_git_plus_is_what_copier_takes_it_for(tmp_path):
+    from candide.core.new_project import clone_url, fetch_questions
+
+    assert clone_url("git+https://example.org/x") == "https://example.org/x"
+    assert clone_url("git+ssh://git@example.org/x.git") == "ssh://git@example.org/x.git"
+    url = _bare_repo(tmp_path, {"copier.yml": "n:\n  type: str\n"})
+    assert [q.name for q in fetch_questions(f"git+{url}", {})] == ["n"]
+
+
+@pytest.mark.parametrize("source", ["-u./x", "git+--upload-pack=touch x"])
+def test_a_source_is_never_an_option_of_git(tmp_path, source):
+    from candide.core.new_project import fetch_questions
+
+    with pytest.raises(NewProjectError):
+        fetch_questions(source, {}, run=lambda *_args, **_said: pytest.fail("ran"))

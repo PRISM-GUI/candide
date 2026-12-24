@@ -247,13 +247,18 @@ class NewProjectSide:
     def choose(self, template: Template) -> None:
         self._token += 1
         folder = local_folder(template.source)
-        if folder is not None:
+        if folder is not None and not self._made_from_a_release(template, folder):
             self._open_form(template, load_questions(questions_file(folder), template.preset))
             return
         token = self._token
         self._list_message("Reading the template…")
         future = self._worker.submit(fetch_questions, template.source, template.preset)
         future.add_done_callback(lambda done: self.w._post(lambda: self._fetched(done, template, token)))
+
+    def _made_from_a_release(self, template: Template, folder: pathlib.Path) -> bool:
+        """Copier takes the newest release of a repository on this disk too, except of one not trusted: `generate`
+        gives it a copy of the folder as it is."""
+        return not template.shipped and self._trusts(template) and (folder / ".git").exists()
 
     def _fetched(self, done, template: Template, token: int) -> None:
         if token != self._token:
@@ -280,7 +285,7 @@ class NewProjectSide:
         self.w.np_form_popup.open = True
 
     def _fields_of(self, template: Template, questions: list[Question]) -> list[Field]:
-        key = (template.source, tuple(sorted(template.preset.items())))
+        key = (template.source, repr(sorted(template.preset.items())), repr(questions))
         if key not in self._cache:
             prefix = f"t{len(self._cache)}"
             self._cache[key] = [Field(self, q, prefix) for q in questions]

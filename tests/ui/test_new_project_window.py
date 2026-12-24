@@ -473,3 +473,31 @@ def test_a_trusted_form_renders_and_follows(window, tmp_path):
     window._new_project.store.trust(template.source)
     window._new_project.choose(template)
     assert _slug(window) == "DEMO"
+
+
+def test_questions_that_changed_since_the_form_was_last_open_are_asked(window, tmp_path):
+    template = _fake_template(tmp_path)
+    with prism.headless(window, timeout=10):
+        window._new_project.choose(template)
+        first = window._new_project._fields
+        window._new_project.choose(template)
+        assert window._new_project._fields is first
+        (pathlib.Path(template.source) / "copier.yml").write_text(
+            "project_name:\n  type: str\n  default: other\nflavour:\n  type: str\n  default: mint\n"
+        )
+        window._new_project.choose(template)
+        assert [(f.q.name, f.value()) for f in window._new_project._fields] == [("project_name", "other"), ("flavour", "mint")]
+
+
+def test_a_trusted_repository_on_disk_is_asked_about_its_release_as_copier_uses_that(window, tmp_path, monkeypatch):
+    _online(window, monkeypatch, _questions(tmp_path, "of_the_release:\n  type: str\n"))
+    template = _fake_template(tmp_path)
+    (pathlib.Path(template.source) / ".git").mkdir()
+    with prism.headless(window, timeout=10) as app:
+        window._new_project.choose(template)  # not trusted: Copier gets a copy of the folder as it is
+        assert [f.q.name for f in window._new_project._fields] == ["project_name"]
+        window.np_form_popup.open = False
+        window._new_project.store.trust(template.source)
+        window._new_project.choose(template)
+        app.wait_until(lambda: window.np_form_popup.open, 5)
+        assert [f.q.name for f in window._new_project._fields] == ["of_the_release"]

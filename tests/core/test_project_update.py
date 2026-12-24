@@ -1,8 +1,10 @@
 import json
+import shutil
 import subprocess
 
 import pytest
 
+from candide.core import new_project, project_update
 from candide.core.new_project import NeedsTrust, NewProjectError, generate
 from candide.core.project_update import Made, made_from, update
 from candide.core.templates import Template
@@ -100,3 +102,56 @@ def test_a_source_that_git_would_take_for_an_option(tmp_path):
     (tmp_path / ".copier-answers.yml").write_text('_src_path: "--upload-pack=x.git"\n')
     with pytest.raises(NewProjectError, match="Not a template"):
         update(tmp_path, lambda source: True, run=lambda *_args, **_said: pytest.fail("ran"))
+
+
+PRISM_QUESTIONS = """name:
+  type: str
+  default: x
+prism_ref:
+  type: str
+  when: false
+  default: "{{ _copier_conf.vcs_ref_hash or 'main' }}"
+"""
+FLOOR = """{% if prism_ref.startswith('v') %}"prism-gui>={{ prism_ref[1:] }}"{% else %}"prism-gui"{% endif %}"""
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    """A PRISM app, as New Project makes it: from the wheel's copy of the templates, pinned to its release."""
+    template, folder, wheel = tmp_path / "PRISM", tmp_path / "app", tmp_path / "wheel"
+    monkeypatch.setattr(new_project, "_PRISM_SOURCE", str(template))
+    monkeypatch.setattr(project_update, "_PRISM_SOURCE", str(template))
+    (template / "subprojects").mkdir(parents=True)
+    git(template, "init", "-b", "main")
+    (template / "{{ _copier_conf.answers_file }}.jinja").write_text("{{ _copier_answers | to_nice_yaml }}")
+    (template / "subprojects" / "prism.wrap.jinja").write_text("[wrap-git]\nrevision = {{ prism_ref }}\n")
+    (template / "pyproject.toml.jinja").write_text(f"[project]\ndependencies = [{FLOOR}]\n")
+    release(template, "v0.1.9", copier__yml=PRISM_QUESTIONS, a__txt="one\n")
+    shutil.copytree(template, wheel, ignore=shutil.ignore_patterns(".git"))
+    generate(Template("T", str(wheel), {"kind": "python_app"}, True, True), folder, {"name": "mine"}, version="0.1.9")
+    return template, folder
+
+
+def _pins(folder):
+    return (folder / "pyproject.toml").read_text(), (folder / "subprojects" / "prism.wrap").read_text()
+
+
+def test_an_update_raises_the_version_of_prism_an_app_asks_for(app):
+    template, folder = app
+    assert ">=0.1.9" in _pins(folder)[0] and "revision = v0.1.9" in _pins(folder)[1]
+    for tag in ("v0.1.10", "v0.2.0"):
+        release(template, tag, a__txt=f"{tag}\n")
+        done = update(folder, lambda source: False)
+        assert done.conflicts == () and done.after == tag
+        assert f'"prism-gui>={tag[1:]}"' in _pins(folder)[0] and f"revision = {tag}\n" in _pins(folder)[1]
+        git(folder, "commit", "-am", tag)
+
+
+def test_an_app_that_does_not_pin_a_release_is_left_so(app):
+    template, folder = app
+    (folder / "pyproject.toml").write_text('[project]\ndependencies = ["prism-gui"]\n')
+    (folder / "subprojects" / "prism.wrap").unlink()
+    git(folder, "commit", "-am", "mine")
+    release(template, "v0.2.0", a__txt="two\n")
+    assert update(folder, lambda source: False).conflicts == ()
+    assert '"prism-gui"' in (folder / "pyproject.toml").read_text()

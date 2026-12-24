@@ -118,9 +118,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Project templates
 
-- The form does not see questions that changed, and reads the newest commit while Copier uses the latest tag.
-- `copier update` loses the Python application's version floor; the list of recent templates only grows; `git+`
-  addresses are not understood.
+- An update of a PRISM app where the user changed the lines next to PRISM's version leaves the old version in that
+  file: PRISM's template should name the release itself.
 
 ## Notifications
 

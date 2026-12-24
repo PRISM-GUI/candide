@@ -16,6 +16,7 @@ from pathlib import Path
 import copier
 import copier.errors
 import yaml
+from packaging.version import InvalidVersion, Version
 from plumbum import local
 
 from candide.core.copier_form import Question, load_questions, questions_file
@@ -183,24 +184,51 @@ _ALIASES = {"gh:": "https://github.com/{}.git", "gl:": "https://gitlab.com/{}.gi
 
 
 def clone_url(source: str) -> str:
-    """The URL git clones for a Copier source: gh:owner/repo and gl:owner/repo expand as in Copier."""
+    """The URL git clones for a Copier source: gh:owner/repo, gl:owner/repo and git+URL are read as in Copier."""
     for prefix, pattern in _ALIASES.items():
         if source.startswith(prefix):
             return pattern.format(source.removeprefix(prefix).removesuffix(".git"))
-    return source
+    return source.removeprefix("git+")
+
+
+def newest_release(source: str, run=subprocess.run) -> str | None:
+    """The tag Copier makes a project from; None when the template has no release: from its newest commit then."""
+    said = _ask_git(source, ["ls-remote", "--tags", "--refs", "--", _url(source)], run)
+    tags = [line.partition("\trefs/tags/")[2] for line in said.splitlines()]
+    releases = [(version, tag) for tag in tags if (version := _version_of(tag)) and not version.is_prerelease]
+    return max(releases)[1] if releases else None
+
+
+def _version_of(tag: str) -> Version | None:
+    try:
+        return Version(tag)
+    except InvalidVersion:
+        return None
 
 
 def fetch_questions(source: str, preset: dict, run=subprocess.run) -> list[Question] | None:
-    """The questions of an online template: a shallow clone into a temporary folder that is
-    removed afterwards. None when its copier.yml cannot be shown; NewProjectError when the clone fails."""
-    git = ["git", *_GIT_SAFE, "clone", "--depth", "1", "--quiet"]
-    env = {**os.environ, **_GIT_ENV, "GIT_TERMINAL_PROMPT": "0"}
+    """The questions of the release a project is made from: a shallow clone into a temporary folder that is
+    removed afterwards. None when its copier.yml cannot be shown; NewProjectError when git fails."""
+    release = newest_release(source, run)
+    chosen = ["--branch", release] if release else []
     with tempfile.TemporaryDirectory(prefix="candide-template-") as folder:
-        try:
-            run([*git, "--", clone_url(source), folder], check=True, capture_output=True, text=True, env=env)
-        except FileNotFoundError as error:
-            raise NewProjectError("git is not installed: cannot read the template") from error
-        except subprocess.CalledProcessError as error:
-            last = (error.stderr or "").strip().splitlines()[-1:] or ["git clone failed"]
-            raise NewProjectError(f"Could not read {source}: {last[0]}") from error
+        _ask_git(source, ["clone", "--depth", "1", "--quiet", *chosen, "--", _url(source), folder], run)
         return load_questions(questions_file(Path(folder)), preset)
+
+
+def _url(source: str) -> str:
+    url = clone_url(source)
+    if url.startswith("-"):  # git, or Copier's git, would read it as an option
+        raise NewProjectError(f"Not a template: {source}")
+    return url
+
+
+def _ask_git(source: str, asked: list[str], run) -> str:
+    env = {**os.environ, **_GIT_ENV, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        return run(["git", *_GIT_SAFE, *asked], check=True, capture_output=True, text=True, env=env).stdout
+    except FileNotFoundError as error:
+        raise NewProjectError("git is not installed: cannot read the template") from error
+    except subprocess.CalledProcessError as error:
+        last = (error.stderr or "").strip().splitlines()[-1:] or [f"git {asked[0]} failed"]
+        raise NewProjectError(f"Could not read {source}: {last[0]}") from error

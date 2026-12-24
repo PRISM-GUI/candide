@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import pathlib
 
 import prism
@@ -13,6 +14,7 @@ from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_settings
 
 _MAX_BYTES = 1_000_000
+_MOST_RECENT = 10
 _OWN = (("C++ or C project", "meson"), ("Python package", "python"))  # in Candide's templates/ folder
 _SHIPPED = (("PRISM C++ app", "cpp_app"), ("PRISM Python app", "python_app"))
 
@@ -49,10 +51,11 @@ class TemplateStore:
 
     def recent(self) -> list[Template]:
         trusted = self._strings("trusted")
-        return [Template(source, source, {}, False, source in trusted) for source in self._strings("recent")]
+        there = (source for source in self._strings("recent") if not _is_gone(source))
+        return [Template(source, source, {}, False, source in trusted) for source in there]
 
     def remember(self, source: str) -> None:
-        self._update(recent=[source, *(s for s in self._strings("recent") if s != source)])
+        self._update(recent=[source, *(s for s in self._strings("recent") if s != source)][:_MOST_RECENT])
 
     def trust(self, source: str) -> None:
         self._update(trusted=[*(s for s in self._strings("trusted") if s != source), source])
@@ -78,6 +81,10 @@ class TemplateStore:
     def _update(self, **changes: object) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         write_atomic(self.path, json.dumps({**self._data(), **changes}))
+
+
+def _is_gone(source: str) -> bool:
+    return os.path.isabs(source) and not os.path.exists(source)
 
 
 def all_templates(store: TemplateStore) -> list[Template]:

@@ -11,9 +11,13 @@ import copier
 import yaml
 from plumbum import local
 
-from candide.core.new_project import ANSWERS, _COPY_LOCK, _GIT_ENV, _GIT_SAFE, _PRISM_SOURCE, NeedsTrust, NewProjectError
+from candide.core.files import read_regular
+from candide.core.new_project import (
+    ANSWERS, _COPY_LOCK, _GIT_ENV, _GIT_SAFE, _PRISM_SOURCE, NeedsTrust, NewProjectError, newest_release,
+)
 
 _MAX_BYTES = 1_000_000
+_PINS = {"pyproject.toml": '"prism-gui>={}"', "subprojects/prism.wrap": "revision = v{}\n"}
 # A tag's name, never a commit's: GitHub serves the commits of a project's forks as if they were its own, and the
 # commands of the release named here run too.
 _RELEASE = re.compile(r"(v\d+|v?\d+(\.\d+)+)((a|b|rc|\.post)\d+)?")
@@ -54,7 +58,7 @@ def needs_trust(made: Made, trusts) -> bool:
     return made.source != _PRISM_SOURCE and not trusts(made.source)
 
 
-def update(root: Path, trusts, *, run=copier.run_update) -> Updated:
+def update(root: Path, trusts, *, run=copier.run_update, newest=newest_release) -> Updated:
     """`trusts(source)`: whether the user trusts this template. The project must be one the user trusts."""
     made = made_from(root)
     if made is None:
@@ -65,15 +69,39 @@ def update(root: Path, trusts, *, run=copier.run_update) -> Updated:
         raise NeedsTrust(made.source)
     if not _RELEASE.fullmatch(made.release):
         raise NewProjectError(f"The project does not say which release of {made.source} it was made from")
+    pins = _pinned(newest(made.source), made.release) if _pins_prism(root, made) else {}
     try:
         with _COPY_LOCK, local.env(**_GIT_ENV):
-            run(str(root), defaults=True, overwrite=True, skip_answered=True, unsafe=True, quiet=True)
+            run(str(root), defaults=True, overwrite=True, skip_answered=True, unsafe=True, quiet=True, **pins)
     except Exception as error:
         raise NewProjectError(_said(str(error))) from error
     now = made_from(root) or made
     conflicts = _names(root, "diff", "--name-only", "--diff-filter=U")
     changed = {*_names(root, "diff", "--name-only", "HEAD"), *_names(root, "ls-files", "--others", "--exclude-standard")}
     return Updated(made.source, made.release, now.release, tuple(sorted(changed)), tuple(sorted(set(conflicts))))
+
+
+def _pins_prism(root: Path, made: Made) -> bool:
+    """New Project pins the PRISM of an app to a release, where the template by itself takes a commit's name."""
+    release = made.release.removeprefix("v")
+    return made.source == _PRISM_SOURCE and any(pin.format(release) in _text(root / name) for name, pin in _PINS.items())
+
+
+def _pinned(release: str | None, before: str) -> dict:
+    """What makes Copier write `before` in the project as it was, so that it matches what New Project made, and
+    `release` in the new one. The template never writes it in the answers: it is not asked."""
+    if release is None:
+        return {}
+    # simplify: Copier's merge of a file changed on the same lines by the user keeps `before` in it; the way out is a
+    # template that names the release itself.
+    return {"vcs_ref": release, "data": {"prism_ref": release}, "user_defaults": {"prism_ref": before}}
+
+
+def _text(path: Path) -> str:
+    try:
+        return read_regular(path, _MAX_BYTES, allow_symlink=False).decode("utf-8", errors="replace").replace("\r\n", "\n")
+    except (OSError, ValueError):
+        return ""
 
 
 def _said(problem: str) -> str:
