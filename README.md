@@ -69,6 +69,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Monitor.** What each program started here uses, with its children: builds, tests, runs, agents, language servers. Curves of
   the last hour, peaks, disk use, and Stop; the peaks of the days before are in the Trends tab. A notification when one takes half of the machine's memory or keeps a core busy for 30
   minutes (`memory_alert_percent` and `cpu_alert_minutes` in the settings file). Agents can read all of it.
+  Memory that several processes share is split between them on Linux; elsewhere it counts in each.
 - **Git and GitHub.** The Git panel stages, commits, pulls, pushes, switches and makes branches, with diffs in tabs and
   change bars in the editor. The GitHub panel lists, checks out and opens pull requests, through `gh`.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest) with their last results:
@@ -132,6 +133,9 @@ The next session of the same agent starts with the model and effort you last pic
 **In the prompt**, `/` lists the agent's commands, `@` the project's files, `#` its symbols and its GitHub
 issues and pull requests (by number, or a word of the title). Up and Down choose, Enter completes. A file
 named with `@` goes to the agent along with the prompt.
+
+**Pictures** the agent names show when they are files of the project. One on the web is not asked for by itself, since its
+address can carry out what the agent read: right-click the chat, and choose it by its address.
 
 **While the agent works** you can go on writing: Enter puts the message in line, and it goes when the turn ends.
 The line above the prompt shows the next one; its button brings it back to the prompt. When you cancel the turn,

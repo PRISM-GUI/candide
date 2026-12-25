@@ -209,3 +209,29 @@ def test_an_address_of_another_machine_or_drive_is_refused_before_the_disk_is_as
     monkeypatch.setattr(pathlib.Path, "resolve", lambda *_: pytest.fail("the disk was asked"))
     with pytest.raises(ValueError, match="no file of the project"):
         page_pictures.file_of(address, tmp_path / "a.md", tmp_path)
+
+
+def test_an_address_is_told_as_it_is_asked_for():
+    assert page_pictures.asked_as("https://a.org/x\u202egnp.é?q=1&b") == "https://a.org/x%E2%80%AEgnp.%C3%A9?q=1&b"
+    assert page_pictures.asked_as("//a.org/x.png") == "https://a.org/x.png"
+    for address in ("http://a.org/x.png", "a.png", "file:///etc/passwd", "https:///x.png", "https://[x/y.png"):
+        assert page_pictures.asked_as(address) is None
+    assert page_pictures.host_of("https://github.com@evil.org/x.png") == "evil.org"
+
+
+def test_a_picture_picked_by_its_address_is_not_sent_on_to_another_host():
+    allowed = page_pictures.same_place("https://a.org/x.png")
+    assert allowed("https://a.org/y.png") and not allowed("https://b.org/x.png")
+    of_github = page_pictures.same_place("https://github.com/a/b/raw/main/x.png")
+    assert of_github("https://raw.githubusercontent.com/a/b/main/x.png") and not of_github("https://b.org/x.png")
+
+
+def test_a_file_of_the_project_is_found_by_its_whole_path(tmp_path):
+    root = tmp_path / "project"
+    (root / "out").mkdir(parents=True)
+    (root / "out" / "a b.png").write_bytes(PNG)
+    (tmp_path / "secret.png").write_bytes(PNG)
+    assert load(page_pictures.in_project(str(root / "out" / "a b.png"), root), root / "chat", root) == (PNG, 1.0)
+    for outside in (str(tmp_path / "secret.png"), str(root / ".." / "secret.png")):
+        with pytest.raises((OSError, ValueError)):
+            load(page_pictures.in_project(outside, root), root / "chat", root)

@@ -47,6 +47,41 @@ def is_on_github(address: str) -> bool:
         return False
 
 
+def asked_as(address: str) -> str | None:
+    """The web address as it is asked for, with what does not show in it written out; None when it is not asked at all."""
+    asked = _quoted(_whole(address))
+    return asked if asked.lower().startswith("https://") and host_of(asked) else None
+
+
+def host_of(address: str) -> str:
+    try:
+        return urllib.parse.urlsplit(_whole(address)).hostname or ""
+    except ValueError:
+        return ""
+
+
+def same_place(address: str) -> Callable[[str], bool]:
+    """What may be asked for `address`: its own host, or GitHub's others for one of GitHub's."""
+    host, on_github = host_of(address), is_on_github(address)
+    return lambda other: host_of(other) == host or (on_github and is_on_github(other))
+
+
+def in_project(address: str, root: pathlib.Path) -> str:
+    """An agent names a file of the project by its whole path too: that one as a page of the project writes it."""
+    path = pathlib.Path(urllib.parse.unquote(address))
+    if path.is_absolute() and path.is_relative_to(root):
+        return "/" + urllib.parse.quote(path.relative_to(root).as_posix())
+    return address
+
+
+def _whole(address: str) -> str:
+    return f"https:{address}" if address.startswith("//") else address
+
+
+def _quoted(address: str) -> str:
+    return urllib.parse.quote(address, safe="%/:=&?~#+!$,;'@()*[]")
+
+
 def places_of(address: str, text: str) -> list[tuple[int, int, int]]:
     """Where `text` names it: the line, from 0, and its first and last column, in UTF-16 as facts count."""
     named = re.compile(rf"(?<![\w./%-]){re.escape(address)}(?![\w%-])")
@@ -111,10 +146,10 @@ def _check(address: str, allowed: Callable[[str], bool]) -> None:
 
 
 def _from_web(address: str, allowed: Callable[[str], bool]) -> bytes:
-    address = f"https:{address}" if address.startswith("//") else address
+    address = _whole(address)
     _check(address, allowed)
     address = _GITHUB_PAGE.sub(r"\1/raw/", address)  # the file, not the page that shows it
-    request = urllib.request.Request(urllib.parse.quote(address, safe="%/:=&?~#+!$,;'@()*[]"), headers={"User-Agent": "Candide"})
+    request = urllib.request.Request(_quoted(address), headers={"User-Agent": "Candide"})
     with urllib.request.build_opener(_OnlyAllowed(allowed)).open(request, timeout=_SECONDS) as answer:
         data = answer.read(_MOST_BYTES + 1)
     if len(data) > _MOST_BYTES:

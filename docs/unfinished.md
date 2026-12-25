@@ -40,8 +40,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Markdown pages
 
 - AVIF and animated WebP pictures, animated GIFs, videos: the words, or the first picture.
-- Pictures in agents' answers show their words, and nothing loads them on request. They must never load by themselves: an address
-  can carry out what the agent read.
 - In issues, pull requests, releases and reviews, only the pictures GitHub hosts load (another host would learn who reads): not a
   badge, nor those pasted in a private repository, which GitHub gives to a signed-in browser only.
 - PRISM's own SVG decoder (nanosvg) draws no text: a C++ program has no badge. Candide draws SVG with resvg.
@@ -139,10 +137,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## History and monitor
 
-- Monitor: memory shared between processes is counted in each (a pytest with many workers reads too high); on macOS and Windows the
-  processor time of compilers that live less than 3 seconds is missed.
-- Monitor: disk use is not known on macOS, nor for Candide itself; what the disk's cache answers is not counted. Peaks kept are lost for the
-  last half hour when Candide is killed.
+- Monitor: on macOS and Windows, memory shared between processes is counted in each (it is said there), and the processor time of compilers
+  that live less than 3 seconds is missed.
+- Monitor: disk use is not known on macOS, nor for Candide itself; what the disk's cache answers is not counted.
 - History: a search stops at the newest 200,000 commits, and says so. The bar over time is a plot: no keyboard, and its axis counts days or
   weeks back rather than naming dates (PRISM's named axes); a second read of the whole history draws it, about as long as the list's.
 - Trends: the churn reads the last year's newest 5,000 commits; its git commands were never timed on a repository as large as LLVM.

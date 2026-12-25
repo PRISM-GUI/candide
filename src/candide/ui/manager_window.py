@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 
 import prism
 
-from candide.agents.events import OptionsChanged, Prompted, SessionEnded
+from candide.agents.events import OptionsChanged, Prompted, SessionEnded, TurnEnded
 from candide.agents.history import History, Past
 from candide.core.agents import AgentSpec, load_agents
 from candide.core.last_word import LastWord
@@ -35,6 +35,7 @@ from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
 from candide.ui.agent_transcript import THINKING_LINK
 from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
+from candide.ui.chat_pictures import ChatPictures
 from candide.ui.manager_desk import ManagerDesk
 from candide.ui.manager_rows import ProjectRows
 from candide.ui.manager_talk import Talk
@@ -213,6 +214,7 @@ class ManagerWindow(prism.Model):
     plus = prism.button("+", primary=False, tooltip="Add a project")
     menu = prism.context_menu([])
     shown_text = prism.document("")
+    chat_menu = prism.context_menu([])
     ask_has = prism.field(False)
     ask_text = prism.label("", wrap=True)
     ask_whole = prism.document("")  # what is asked, when it is not all in the line above: nothing is allowed unseen
@@ -314,6 +316,7 @@ class ManagerWindow(prism.Model):
         self.menu.on_open(self.menu_items)
         self.menu.on_choice(self.menu_choice)
         self.shown_text.set_link_click(self.link_clicked)
+        self._pictures = ChatPictures(self.shown_text, self.chat_menu, self.post, lambda text: setattr(self.status, "value", text))
         self.prompt.on_submit(lambda _text: self.submit())
         self.prompt.observe(self._typed)
         self.prompt.on_key(self._key)
@@ -359,7 +362,7 @@ class ManagerWindow(prism.Model):
 
     def _build_chat(self, vb) -> None:
         vb.vstack(lambda: (
-            vb.text_view(self.shown_text, follow_tail=True),
+            vb.vstack(lambda: (vb.text_view(self.shown_text, follow_tail=True), vb.context_menu(self.chat_menu))),
             vb.visible_if(self.ask_has, lambda: self._build_question(vb)),
             vb.visible_if(self.matches_show, lambda: vb.text_view(self.matches, rows=2)),
             vb.widget(self.prompt),
@@ -520,6 +523,8 @@ class ManagerWindow(prism.Model):
 
     def _happened(self, project: _Followed, session: int, event: object, past: bool) -> None:
         project.talk.add(session, event, past)
+        if isinstance(event, TurnEnded):
+            self._pictures.files_changed()
         if project is not self.manager:
             ours = not past and isinstance(event, Prompted) and self._pending_as(project, cut(event.text)) is not None
             self.desk.happened(project, session, event, ours, past)
@@ -712,6 +717,8 @@ class ManagerWindow(prism.Model):
             self._draw_later.cancel()
         begin = time.monotonic()
         self.shown_text.set_text(self._text(), markdown=prism.has_markdown)
+        project = self._selected()
+        self._pictures.drawn(project.project.folder if project is not None else None)
         end = time.monotonic()
         self._draw_later, self._draw_after = None, end + _pause(end - begin)
 
@@ -1072,6 +1079,7 @@ class ManagerWindow(prism.Model):
         if self._draw_later is not None:
             self._draw_later.cancel()
         self.desk.close()
+        self._pictures.stop()
         for project in self._everyone():
             project.link.close()
         if not self._saver.close(_LAST_WRITE_SECONDS):

@@ -866,3 +866,24 @@ def test_a_session_can_start_in_another_trusted_project(window, tmp_path_factory
         assert (other / "b.txt").read_text() == "bee\n"
         assert (window.core.workspace.root / "b.txt").read_text() == "mine\n"
         window._modified.discard("b.txt")
+
+
+@pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
+def test_a_picture_an_agent_names_is_shown_from_the_project_and_offered_from_the_web(window, tmp_path, monkeypatch):
+    loaded = []
+
+    def load(address, page, root, allowed=None):
+        loaded.append((address, page.parent))
+        raise ValueError("none")
+
+    monkeypatch.setattr("candide.core.page_pictures.load", load)
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        _send(window, app, "![plot](plot.png) ![web](https://example.org/a.png)")
+        app.wait_until(lambda: loaded and "echo:" in window.ag_transcript.text, 10)
+        assert set(loaded) == {("plot.png", tmp_path)}
+        items = []
+        _on_logic_thread(window, app, lambda: items.extend(window._agents._pictures.menu_items()))
+        assert items == ["Load the picture from example.org: https://example.org/a.png"]
+        _on_logic_thread(window, app, lambda: window._agents._pictures._picked(items[0]))
+        app.wait_until(lambda: window.status.value == "no picture for https://example.org/a.png: none", 10)

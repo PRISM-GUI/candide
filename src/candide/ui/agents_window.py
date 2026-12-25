@@ -47,6 +47,7 @@ from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_images import PastedImages
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import THINKING_LINK, Transcript, approval_line
+from candide.ui.chat_pictures import ChatPictures
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
 from candide.ui.quick_open import distinct
@@ -309,6 +310,7 @@ class AgentsSide:
         for name, (menu, _show) in self._menus.items():
             menu.on_choice(lambda label, name=name: self._option_chosen(name, label))
         w.ag_transcript.set_link_click(self.link_clicked)
+        self._pictures = ChatPictures(w.ag_transcript, w.ag_menu, w._post, lambda text: setattr(w.status, "value", text))
         for index, (button, _show) in enumerate(self._ask):
             button.observe(lambda clicks, index=index: self._ask_clicked(index, clicks))
         for button, act in (
@@ -363,7 +365,7 @@ class AgentsSide:
                 vb.widget(w.ag_session),
                 vb.widget(w.ag_header),
                 vb.visible_if(w.rv_active, lambda: w._review.build_section(vb)),
-                vb.text_view(w.ag_transcript, follow_tail=True),
+                vb.vstack(lambda: (vb.text_view(w.ag_transcript, follow_tail=True), vb.context_menu(w.ag_menu))),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
                 vb.visible_if(
                     w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
@@ -465,6 +467,7 @@ class AgentsSide:
             return
         if isinstance(event, (TurnEnded, SessionEnded)):
             self.w._review.turn_ended(session_id)
+            self._pictures.files_changed()
             view.unread = session_id != self._current and not (isinstance(event, TurnEnded) and event.stop_reason == "cancelled")
             if session_id == self._current and not (isinstance(event, TurnEnded) and event.went_well):
                 self._take_back()
@@ -549,6 +552,7 @@ class AgentsSide:
         w.ag_transcript.set_text(
             view.transcript.markdown() if view else "", markdown=prism.has_markdown
         )
+        self._pictures.drawn(self._folder_of(view) if view else None)
         self._show_pending(view.pending[0] if view and view.pending else None)
         busy = view is not None and view.busy
         w.ag_busy.value = busy
@@ -558,6 +562,11 @@ class AgentsSide:
         self._show_options(view.options if view else ())
         w.ag_usage.value = self._status(view) if view else ""
         w.ag_usage_show.value = bool(w.ag_usage.value)
+
+    def _folder_of(self, view: SessionView) -> pathlib.Path:
+        """Where its agent works."""
+        running = self.sessions.get(view.id)
+        return running.worktree.path if running.worktree is not None else running.root or self.w.core.workspace.root
 
     def _status(self, view: SessionView) -> str:
         lines = [options_text(view.options), usage_text(view.usage, self._quota(view), time.time())]
@@ -1073,6 +1082,7 @@ class AgentsSide:
     def stop(self) -> None:
         if self.sessions is not None:
             self.sessions.disconnect()
+            self._pictures.stop()
         self._opener.shutdown(wait=False, cancel_futures=True)
 
     def _submit(self, call, *args, then, worker=None, **more) -> None:

@@ -2730,6 +2730,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_auto = prism.checkbox(False, "Auto-approve", tooltip="Say yes to everything this session asks")
         ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Pull request…", "Discard", "Stop", "Close"], tooltip="What to do with this agent")
         ag_transcript = prism.document("")
+        ag_menu = prism.context_menu([])
         ag_left_source = agent_leftovers
         ag_left = prism.tree_field(agent_leftovers)
         ag_has_left = prism.field(False)
