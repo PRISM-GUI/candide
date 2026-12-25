@@ -17,7 +17,7 @@ import prism
 from candide.core import notebook as nb
 from candide.core import page_pictures
 from candide.core.code_model import TextEdit
-from candide.core.conflicts import find
+from candide.core.conflicts import Conflict, find
 from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.facts import Fact
 from candide.core.notebook import is_notebook
@@ -433,7 +433,8 @@ class NotebookSide:
 
     def _make_view(self) -> CellView:
         acts = Acts(
-            self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._show_page, open_web, self._complete, self._hover, self._answer
+            self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._show_page, open_web, self._complete, self._hover, self._answer,
+            self._ask_agent,
         )
         view = CellView(self.w, f"cell{len(self._views)}", acts)
         self._views[view.name] = view
@@ -441,7 +442,8 @@ class NotebookSide:
 
     def _look(self, tab: _Tab, cell: dict, state: str = "") -> Look:
         question = tab.session.question if cell is tab.session.running else None
-        return Look(tab.book.language, self._markdown, state, chosen=cell is tab.chosen, question=question, note=self._said_by_git(tab, cell.get("id")))
+        about = {"note": self._said_by_git(tab, cell.get("id")), "may_ask": self.w._git.may_ask_agent(tab.path)}
+        return Look(tab.book.language, self._markdown, state, chosen=cell is tab.chosen, question=question, **about)
 
     def _said_by_git(self, tab: _Tab, cell: object = "") -> str:
         """Of a cell by its name, else of the notebook."""
@@ -450,6 +452,11 @@ class NotebookSide:
     def show_again(self, path: str) -> None:
         if (tab := self.read_tab(path)) is not None:
             self._draw(tab)
+
+    def _ask_agent(self, view: CellView, conflict: Conflict) -> None:
+        if (tab := self._tab_of(view)) is not None:
+            number, name = tab.book.index(view.cell) + 1, view.cell.get("id")
+            self.w._git.conflicts.ask_about_cell(tab.path, (number, name if isinstance(name, str) else ""), view.code.text, conflict)
 
     def _states(self, tab: _Tab) -> dict[int, str]:
         running = {} if tab.session.running is None else {id(tab.session.running): "running"}

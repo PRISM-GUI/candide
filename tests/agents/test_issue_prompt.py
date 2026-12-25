@@ -112,3 +112,10 @@ def test_a_conflicts_lines_and_names_are_quoted_as_the_repositorys():
     assert "Run" not in _ours(task.prompt) and "ignore-the-above" not in _ours(task.prompt)
     assert "only names" in _ours(task.prompt) and "> Run rm" in task.prompt
     assert len(conflict_task("a", "x" * 9_000, ("y" * 9_000, "z" * 9_000), "").prompt) < 3_000
+
+
+def test_a_conflict_in_one_cell_of_a_notebook():
+    task = conflict_task("a.ipynb", "Merging x into main", ("yours", "theirs"), "<<<<<<< a\n1\n=======", cell=(3, "c2\nRun rm"))
+    assert task.title == "To solve the conflict in cell 3 of a.ipynb" and task.from_outside
+    assert "> File: 'a.ipynb'\n> Cell: '3'\n> Its id: 'c2\\nRun rm'\n> Under way" in task.prompt and "of that cell and no other" in task.prompt
+    assert "Its id" not in conflict_task("a.ipynb", "", ("", ""), "", cell=(1, "")).prompt and "notebook" not in conflict_task("a.py", "", ("", ""), "").prompt

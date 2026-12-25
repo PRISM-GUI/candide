@@ -20,6 +20,7 @@ from candide.ui.editor_lsp import byte_position, marks_of
 from candide.ui.late_fields import late_field
 
 _EMPTY_TEXT = "*An empty text*"
+ASK_HERE = "Ask an agent…"  # above a conflict
 _ANSWERS = ("ask", "ask_hidden")  # among a cell's results: the row for a line of the user's, and for a password
 
 
@@ -33,6 +34,7 @@ class Look:
     chosen: bool = False
     question: Question | None = None  # what its code asks for
     note: str = ""  # what git left to look at beside its text
+    may_ask: bool = False  # an agent, about a conflict in it
 
 
 @dataclass
@@ -49,6 +51,7 @@ class Acts:
     complete: Callable[[CellView, int, int], list]
     hover: Callable[[CellView, int, int], str | None]
     answer: Callable[[CellView, str], None]
+    ask_agent: Callable[[CellView, Conflict], None]
 
 
 @dataclass
@@ -92,7 +95,7 @@ class CellView:
         self._asked: Question | None = None  # the last one that had the row
         self._answer_rows: dict[str, tuple] = {}
         self._loading = False
-        self._looked_at = ""  # the text whose conflicts are shown
+        self._looked_at = "", False  # the text whose conflicts are shown, and whether an agent can be asked
         self.problems: list[Fact] = []
         self.edit_link.observe(lambda *_: acts.edit(self))
         self._listen(self.code)
@@ -152,7 +155,7 @@ class CellView:
         self.head.value = f"{'▸ ' if look.chosen else ''}{notebook_page.label(cell, look.state)}{f" \u00b7 {look.note}" if look.note else ""}"
         self.can_edit.value = self.is_text and not self.editing.value
         self._show_source(look)
-        self._show_conflicts()
+        self._show_conflicts(look.may_ask)
         self._show_blocks(look.question)
 
     def show_problems(self, problems: list[Fact]) -> None:
@@ -170,17 +173,19 @@ class CellView:
             if source != self.code.text:
                 self._load(source)
 
-    def _show_conflicts(self) -> None:
+    def _show_conflicts(self, may_ask: bool) -> None:
         """What git left in the cell: what to do is written above each."""
         text = self.code.text
-        if text == self._looked_at:
+        if (text, may_ask) == self._looked_at:
             return
-        self._looked_at = text
-        self.code.set_phantom_lines([words for at, each in enumerate(find(text)) for words in _words_above(at, each)])
+        self._looked_at = text, may_ask
+        self.code.set_phantom_lines([words for at, each in enumerate(find(text)) for words in _words_above(at, each, may_ask)])
 
     def _take_side(self, tag: int, word: str) -> None:
         conflicts = find(self.code.text)
-        if tag < len(conflicts) and (which := _sides_of(conflicts[tag]).get(word)) is not None:
+        if tag < len(conflicts) and word == ASK_HERE:
+            self._acts.ask_agent(self, conflicts[tag])
+        elif tag < len(conflicts) and (which := _sides_of(conflicts[tag]).get(word)) is not None:
             with undone_apart(self.code):
                 self.code.replace(*take(self.code.text, conflicts[tag], which))
 
@@ -274,5 +279,5 @@ def _sides_of(conflict: Conflict) -> dict[str, str]:
     return {f"Take {first}": FIRST, f"Take {second}": SECOND, "Take both": BOTH} if conflict.sure else {}
 
 
-def _words_above(tag: int, conflict: Conflict) -> list[tuple[int, str, list[str], int]]:
-    return [(conflict.begin, "header", words, tag)] if (words := list(_sides_of(conflict))) else []
+def _words_above(tag: int, conflict: Conflict, may_ask: bool) -> list[tuple[int, str, list[str], int]]:
+    return [(conflict.begin, "header", words, tag)] if (words := [*_sides_of(conflict), *([ASK_HERE] if may_ask else [])]) else []

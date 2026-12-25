@@ -15,8 +15,8 @@ from candide.plugins.git_ongoing import GitOngoing, Ongoing, set_aside
 from candide.ui.clipboard import copy_text
 from candide.ui.editor_keys import undone_apart
 from candide.ui.git_view import ASK_CONFLICT, MARK_SOLVED, MERGE_CELLS, after_discarding
+from candide.ui.notebook_cells import ASK_HERE
 
-_ASK = "Ask an agent…"
 _TAKE_BOTH = "Take both"
 _KEEP, _DELETE = "Keep the file", "Delete it"
 _WHOLE_FILE = -1  # the tag of the words above the first line
@@ -24,7 +24,7 @@ _WHOLE_FILE = -1  # the tag of the words above the first line
 
 def headers(conflicts: list[Conflict], sides: tuple[str, str], ask: bool) -> list[tuple[int, str, list[str], int]]:
     """The words above each conflict, as `set_phantom_lines` takes them."""
-    asks = [_ASK] if ask else []
+    asks = [ASK_HERE] if ask else []
     takes = [f"Take {sides[0]}", f"Take {sides[1]}", _TAKE_BOTH]
     unsure = ["More than one ======= here: solve it by hand"]
     return [(each.begin, "header", [*(takes if each.sure else unsure), *asks], tag) for tag, each in enumerate(conflicts)]
@@ -82,13 +82,15 @@ class ConflictsSide:
 
     def now(self, ongoing: Ongoing | None, status: GitStatus) -> None:
         self._ongoing = ongoing
-        self._files = {change.path: change for change in status.files if change.kind == "conflicted"}
+        before, self._files = self._files, {change.path: change for change in status.files if change.kind == "conflicted"}
         self._changed = [change.path for change in status.files if change.kind != "untracked"]
         self._sides = (ongoing or set_aside(status.branch)).sides
         self._show_line()
         self._read_notebooks()
         for path in self._shown | self._files.keys():
             self._show(path)
+        for path in filter(is_notebook, before.keys() ^ self._files.keys()):
+            self.w._notebooks.show_again(path)
         self.w._menu_bar.refresh()
 
     def said_beside(self, path: str) -> dict[str, str]:
@@ -119,6 +121,15 @@ class ConflictsSide:
 
     def has(self, path: str) -> bool:
         return path in self._shown
+
+    def may_ask(self, path: str) -> bool:
+        return self._give is not None and path in self._files
+
+    def ask_about_cell(self, path: str, cell: tuple[int, str], text: str, conflict: Conflict) -> None:
+        """`text`: the source of this cell of a notebook, told by its number and its id."""
+        if self.may_ask(path) and not self._is_unsaved([path]):
+            lines = "\n".join(text.split("\n")[conflict.begin : conflict.end + 1])
+            self._give(conflict_task(path, self._under_way, self._sides, lines, cell=cell), "folder", may_continue=True)
 
     def open(self, path: str) -> None:
         """At its first conflict."""
@@ -209,7 +220,7 @@ class ConflictsSide:
             which = {f"Take {self._sides[0]}": FIRST, f"Take {self._sides[1]}": SECOND, _TAKE_BOTH: BOTH}.get(word)
             if which is not None:
                 self._take(path, conflicts[tag], which)
-            elif word == _ASK:
+            elif word == ASK_HERE:
                 self._ask_agent(path, conflicts[tag])
 
     def _take(self, path: str, conflict: Conflict, which: str) -> None:
@@ -247,8 +258,11 @@ class ConflictsSide:
 
     def _task(self, path: str, text: str, conflict: Conflict | None) -> Task:
         lines = text.split("\n")[conflict.begin : conflict.end + 1] if conflict else text.split("\n")
-        said = self._ongoing.said if self._ongoing else "Changes that were set aside were taken back"
-        return conflict_task(path, said, self._sides, "\n".join(lines), 1 if conflict else max(len(find(text)), 1))
+        return conflict_task(path, self._under_way, self._sides, "\n".join(lines), 1 if conflict else max(len(find(text)), 1))
+
+    @property
+    def _under_way(self) -> str:
+        return self._ongoing.said if self._ongoing else "Changes that were set aside were taken back"
 
     def _go_on(self) -> None:
         if self._ongoing is not None and not self._is_unsaved(self._changed):

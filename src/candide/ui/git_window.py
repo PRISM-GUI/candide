@@ -780,6 +780,10 @@ class GitSide:
         """What a merge left to look at in a notebook beside its cells' text, by the cell's name, "" for the notebook."""
         return self.conflicts.said_beside(path) if self.repository else {}
 
+    def may_ask_agent(self, path: str) -> bool:
+        """About a conflict in this file."""
+        return self.repository and self.conflicts.may_ask(path)
+
     def step(self, forward: bool) -> None:
         (self.parts if self.parts.has(self.w.current_file.value) else self.conflicts).step(forward)
 

@@ -218,8 +218,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Who wrote each line: off for a file over 1 MB, and not in the cells of a notebook.
 - A binary file with a conflict: only a whole side can be taken, from its row.
 - Conflicts inside notebooks (`.ipynb`), merged cell by cell: when both sides changed the kernel or a cell's tags, yours stay, which the
-  notebook says: theirs is not one click away; in an older notebook, whose cells have no names, only the kernel is told; an agent can be
-  asked about the file, not about one cell.
+  notebook says: theirs is not one click away; in an older notebook, whose cells have no names, only the kernel is told.
 - Staging one hunk is not offered for a submodule or a binary file. A notebook is staged by cells: a new one, or a change of its kernel, goes as a
   whole, and agents have no command for one cell (`git.stage_lines` counts the lines of the file).
 - A commit is moved one step at a time, and not across a merge; nor are commits joined across one.

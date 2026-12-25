@@ -3,10 +3,10 @@
 import pytest
 
 from candide.core import notebook as nb
+from candide.plugins.git_model import FileChange, GitStatus
 from git_help import choose, commit, git, made, notebook, rows, shown
 
-_MARKED = "<<<<<<< "
-
+_MARKED = "
 
 @pytest.fixture
 def repo(tmp_path):
@@ -161,6 +161,7 @@ def test_a_notebook_is_merged_cell_by_cell_and_opens_as_one(tmp_path):
         app.wait_until(lambda: window.og_ready.value, 10)
 
 
+<<<<<<< HEAD
 def _with_beside(text, kernel, tags):
     book = nb.read(text.encode())
     book.set_kernel(kernel, kernel, "python")
@@ -186,3 +187,47 @@ def test_a_notebook_says_what_both_sides_changed_beside_its_text(tmp_path):
         assert "both sides changed the tags: fast was kept" in first.head.value and "both sides" not in second.head.value
         window._post(lambda: window._git.conflicts._solved("a.ipynb"))
         app.wait_until(lambda: not tab.note_there.value and "both sides" not in first.head.value, 10)
+
+
+def test_an_agent_is_asked_about_one_cell_of_a_notebook(tmp_path, monkeypatch):
+    made(tmp_path, a_ipynb=notebook("a", "b = 1"))
+    git(tmp_path, "switch", "-c", "fix")
+    commit(tmp_path, "theirs", a_ipynb=notebook("a", "b = 3"))
+    git(tmp_path, "switch", "main")
+    commit(tmp_path, "mine", a_ipynb=notebook("a", "b = 2"))
+    git(tmp_path, "merge", "fix", check=False)
+    given = []
+    with shown(tmp_path) as (window, app):
+        monkeypatch.setattr(window._agents, "start_for", lambda task, *args, **more: given.append(task))
+        app.wait_until(lambda: "  U a.ipynb" in rows(window), 10)
+        window._post(lambda: window._git.conflicts._merge_cells("a.ipynb"))
+        app.wait_until(lambda: (tab := window._notebooks.read_tab("a.ipynb")) is not None and len(tab.views) == 2, 10)
+        tab = window._notebooks.read_tab("a.ipynb")
+        view = tab.views[id(tab.book.cells[1])]
+        app.wait_until(lambda: view.code.phantom_lines, 10)
+        assert view.code.phantom_lines[0][2] == ["Take yours (main)", "Take theirs (fix)", "Take both", "Ask an agent…"]
+        window._post(lambda: view._take_side(0, "Ask an agent…"))
+        app.wait_until(lambda: given, 10)
+        window._post(lambda: view.code.set_text(view.code.text + "\n# more"))
+        app.wait_until(lambda: "a.ipynb" in window._modified, 10)
+        window._post(lambda: view._take_side(0, "Ask an agent…"))
+        app.wait_until(lambda: "Save a.ipynb first" in window.status.value, 10)
+    (task,) = given
+    assert task.title == "To solve the conflict in cell 2 of a.ipynb"
+    assert "> b = 2\n> =======\n> b = 3" in task.prompt and "> Its id: 'c1'" in task.prompt
+
+
+def test_the_words_above_a_cell_s_conflict_follow_git(tmp_path, monkeypatch):
+    """The notebook was open before git was read, and an agent is asked only while the file is in conflict."""
+    text = notebook("<<<<<<< a\n1\n=======\n2\n    made(tmp_path, a_ipynb=text)
+    with shown(tmp_path) as (window, app):
+        window.open_file("a.ipynb")
+        app.wait_until(lambda: (tab := window._notebooks.read_tab("a.ipynb")) is not None and tab.views, 10)
+        (view,) = window._notebooks.read_tab("a.ipynb").views.values()
+        app.wait_until(lambda: view.code.phantom_lines, 10)
+        assert "Ask an agent…" not in view.code.phantom_lines[0][2]
+        monkeypatch.setattr(window._git, "_apply", lambda _read: None)  # what git really says comes no more
+        conflicted = GitStatus("main", "", 0, 0, [FileChange("a.ipynb", "U", "U", "conflicted")])
+        window._post(lambda: window._git.conflicts.now(None, conflicted))
+        app.wait_until(lambda: "Ask an agent…" in view.code.phantom_lines[0][2], 10)
+>>>>>>> f413bde (feat: an agent can be asked about the conflict in one cell of a notebook, from the words above it)
