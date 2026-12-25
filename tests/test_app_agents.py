@@ -66,10 +66,15 @@ def _on_logic_thread(window, app, call):
     app.wait_until(done.is_set, 5)
 
 
-def _start(window, app):
+def _fill_and_start(window, place):
+    """On the logic thread, as the user's clicks: a value set from the test's thread may come after the click."""
     window.ag_agent.value = "Fake"
-    window.ag_place.value = "folder"
-    _on_logic_thread(window, app, lambda: setattr(window.ag_start, "value", window.ag_start.value + 1))
+    window.ag_place.value = place
+    window.ag_start.value += 1
+
+
+def _start(window, app):
+    _on_logic_thread(window, app, lambda: _fill_and_start(window, "folder"))
     app.wait_until(lambda: window.ag_session.value is not None, 10)
 
 
@@ -259,10 +264,8 @@ def test_closing_the_window_leaves_no_fake_agent_process(window, tmp_path):
 
 
 def _start_session(window, app, place="folder"):
-    window.ag_agent.value = "Fake"
-    window.ag_place.value = place
     before = len(window.core.agents.running())
-    _on_logic_thread(window, app, lambda: setattr(window.ag_start, "value", window.ag_start.value + 1))
+    _on_logic_thread(window, app, lambda: _fill_and_start(window, place))
     app.wait_until(lambda: len(window.core.agents.running()) > before, 10)
     app.wait_until(lambda: window._agents._current == window.core.agents.running()[-1].id, 10)
     return window.core.agents.running()[-1]
