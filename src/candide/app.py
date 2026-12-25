@@ -89,7 +89,7 @@ from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
 from candide.ui.kept_rows import TAKE_BACK
 from candide.ui.kept_versions import KeptVersions
-from candide.ui.tabs import TabsSide
+from candide.ui.tabs import TabsSide, reads_files
 from candide.ui.tidy_code import TidyCode
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
@@ -134,6 +134,7 @@ from candide.ui.symbol_graph_panel import (
 )
 from candide.ui.setup_window import SetupSide
 from candide.ui.start_tab import StartTab
+from candide.ui.unsaved import Unsaved
 from candide.ui.symbols import (
     FILE_PREFIX,
     WORKSPACE_PREFIX,
@@ -360,7 +361,7 @@ class _Window(prism.Model):
         self.core = core
         self.tree_source = tree_source
         self._path: str | None = None
-        self._modified: set[str] = set()
+        self._modified = Unsaved(lambda _path: self._post(self._say_unsaved))
         self._documents: dict[str, object] = {}
         self._wrapped: dict[str, bool] = {}  # the files the user chose it for: whether long lines wrap
         self._names: dict[str, OpenName] = {}  # of the same files: what their documents' callbacks go by
@@ -506,6 +507,7 @@ class _Window(prism.Model):
         self.editor_menu.on_choice(self._editor_menu_choice)
         self.problems_menu.on_choice(self._problems_menu_choice)
         self.problems_menu.on_open(self._problems_menu_items)
+        self.unsaved.observe(lambda _clicks: self._tabs.save_all())
         self._refresh_status()
         self._start = StartTab(self, self._keys)
         self._git.start()
@@ -604,6 +606,7 @@ class _Window(prism.Model):
                         vb.widget(self.git_branch),
                         vb.widget(self.server),
                         vb.spacer(),
+                        vb.visible_if(self.has_unsaved, lambda: vb.widget(self.unsaved)),
                         vb.visible_if(self.nv_there, lambda: vb.widget(self.nv_mode)),
                         vb.widget(self.problem_count),
                         vb.widget(self.caret_place),
@@ -765,12 +768,22 @@ class _Window(prism.Model):
 
     def _run_command(self, name: str, /, *, worker=None, **args):
         self.status.value = f"{menus.said(name)}\u2026"
-        worker = worker or self._runner
-        future = worker.submit(self.core.commands.run, name, **args)
+        future = self._submitted(name, worker or self._runner, args)
         future.add_done_callback(
             lambda future: self._post(lambda: self._command_done(name, future))
         )
         return future
+
+    def _submitted(self, name: str, worker, args: dict) -> concurrent.futures.Future:
+        """What reads the project's files finds there what the editors show."""
+        if reads_files(name):
+            try:
+                self._tabs.save_edited()
+            except OSError as error:
+                refused: concurrent.futures.Future = concurrent.futures.Future()
+                refused.set_exception(error)
+                return refused
+        return worker.submit(self.core.commands.run, name, **args)
 
     def _command_done(self, name: str, future) -> None:
         try:
@@ -2223,6 +2236,9 @@ class _Window(prism.Model):
         self._save_file(self._path)
 
     def _save_file(self, path: str) -> None:
+        if self._notebooks.has(path):
+            self._write(path)
+            return
         self._tidy(path)
         self._write(path)
         self._tidy_code.saved(path)
@@ -2390,6 +2406,12 @@ class _Window(prism.Model):
 
     def _apply_status(self, message: str) -> None:
         self.server.value = message
+
+    def _say_unsaved(self) -> None:
+        count = len(self._modified)
+        self.has_unsaved.value = count > 0
+        if count:
+            self.unsaved.text = f"{count} file{'s' if count > 1 else ''} not saved"
 
     def _refresh_status(self) -> None:
         if self._notebooks.has(shown := self.current_file.value):
@@ -2770,6 +2792,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pk_newer = prism.button("Look for newer versions", primary=False)
         pk_said = prism.label("", wrap=True)
         pk_idle = prism.field(True)
+        has_unsaved = prism.field(False)
+        unsaved = prism.button("", primary=False, tooltip="Files with edits that are not on the disk yet: click to save them all")
         nv_there = prism.field(False)
         nv_mode = prism.label("", tooltip="The mode of Neovim, which has the editors' keys")
         py_there = prism.field(False)

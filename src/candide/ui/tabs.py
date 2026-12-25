@@ -7,6 +7,21 @@ from candide.ui.quit_window import listed
 _KEPT_CLOSED = 50
 
 
+_READERS = frozenset(
+    {
+        "run.file", "run.target", "run.again", "tests.run", "tests.run_failed", "tests.find",
+        "debug.file", "debug.target", "debug.test", "debug.restart",
+    }
+)
+_BUILDERS = ("meson.", "cmake.", "fpga.")
+_NOT_READING = ("cancel", "select")
+
+
+def reads_files(command: str) -> bool:
+    """Whether `command` runs, tests, debugs or builds what is on the disk."""
+    return command in _READERS or (command.startswith(_BUILDERS) and command.partition(".")[2] not in _NOT_READING)
+
+
 def question(unsaved: list[str]) -> str:
     return f"Not saved:\n{listed(unsaved)}"
 
@@ -46,6 +61,17 @@ class TabsSide:
                 return False
         w.status.value = f"Saved {paths[0] if len(paths) == 1 else f'{len(paths)} files'}" if paths else "Nothing to save"
         return True
+
+    def save_edited(self) -> None:
+        """Before a run: the files as the editors show them. Not the notebooks, nor one deleted meanwhile, which
+        would come back. OSError, with the name, for one that cannot be saved."""
+        w = self.w
+        for path in sorted(w._modified & w._documents.keys()):
+            if (w.core.workspace.root / path).is_file():
+                try:
+                    w._save_file(path)
+                except OSError as error:
+                    raise OSError(f"cannot save {path}: {error.strerror or error}") from error
 
     def close_shown(self) -> None:
         names = self.w.open_files.to_list()

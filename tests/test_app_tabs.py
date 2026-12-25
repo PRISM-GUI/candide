@@ -5,6 +5,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.ui.tabs import reads_files
 from test_app_agents import _on_logic_thread
 
 pytestmark = pytest.mark.timeout(60)
@@ -117,3 +118,46 @@ def test_a_new_file_from_the_menu_is_beside_the_one_shown(window):
         app.wait_until(lambda: window.current_path == "src/deep/d.txt", 5)
         _on_logic_thread(window, app, lambda: (window._files.new_file(), window._files.name_submitted("../../../x.txt")))
         assert "not a place in the project" in window.status.value
+
+
+def test_the_status_bar_counts_the_files_not_saved_and_saves_them(window):
+    with prism.headless(window, timeout=20) as app:
+        assert not window.has_unsaved.value
+        _open_all(window, app, edited=("a.txt", "b.txt"))
+        app.wait_until(lambda: window.has_unsaved.value and window.unsaved.text == "2 files not saved", 5)
+        _on_logic_thread(window, app, lambda: setattr(window.unsaved, "value", window.unsaved.value + 1))
+        app.wait_until(lambda: not window.has_unsaved.value and not window._modified, 5)
+    assert _read(window, "a.txt") == "new one\n"
+
+
+def test_what_runs_the_files_saves_them_first(window, monkeypatch):
+    seen = []
+    monkeypatch.setattr(window.core.commands, "run", lambda _name, path: seen.append(_read(window, path)))
+    with prism.headless(window, timeout=20) as app:
+        _open_all(window, app, edited=("a.txt", "b.txt"))
+        (window.core.workspace.root / "b.txt").unlink()  # deleted while it is edited: it does not come back
+        _on_logic_thread(window, app, lambda: window._run_command("run.file", path="a.txt"))
+        app.wait_until(lambda: seen == ["new one\n"], 5)
+        assert window._modified == {"b.txt"} and not (window.core.workspace.root / "b.txt").exists()
+
+
+def test_nothing_runs_with_a_file_that_cannot_be_saved(window, monkeypatch):
+    def refuse(_path, _text):
+        raise OSError(28, "disk full")
+
+    ran = []
+    monkeypatch.setattr(window.core.commands, "run", lambda _name, path: ran.append(path))
+    monkeypatch.setattr("candide.app.save_text", refuse)
+    with prism.headless(window, timeout=20) as app:
+        _open_all(window, app, edited=("a.txt",))
+        _on_logic_thread(window, app, lambda: window._run_command("run.file", path="a.txt"))
+        app.wait_until(lambda: window.status.value == "Run File failed: cannot save a.txt: disk full", 5)
+    assert not ran
+
+
+@pytest.mark.parametrize(
+    ("command", "reads"),
+    [("meson.build", True), ("cmake.test", True), ("debug.test", True), ("meson.cancel", False), ("debug.continue", False), ("window.stop", False)],
+)
+def test_which_commands_read_the_files(command, reads):
+    assert reads_files(command) is reads

@@ -1,5 +1,7 @@
 """What each project gets in its menus, and what is grey."""
 
+import pytest
+
 from candide.ui import menus
 
 
@@ -33,7 +35,20 @@ def test_only_linux_profiles_a_target():
 def test_the_words_of_a_cmake_command_are_the_menus():
     assert menus.said("cmake.wipe_rebuild") == menus.said("meson.wipe_rebuild") == "Wipe and Rebuild"
     assert menus.said("cmake.test") == menus.said("meson.test") == "Run All Tests"
-    assert menus.said("cmake.setup_preset") == "cmake.setup_preset"
+    assert menus.said("cmake.setup_preset") == "Setting up the preset" and menus.said("cmake.other") == "cmake.other"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "run.file", "run.target", "run.again", "debug.file", "debug.target", "debug.test", "debug.install_adapter", "debug.continue",
+        "tests.run", "tests.run_failed", "tests.find", "tests.stop", "language.install_server", "language.choose_server",
+        "language.update_servers", "meson.setup", "meson.configure", "meson.select", "cmake.build_preset", "meson.build_target",
+        "python.create_environment", "project.update", "window.stop",
+    ],
+)
+def test_what_the_window_runs_has_words(command):
+    assert menus.said(command) != command
 
 
 def test_c_and_cpp_projects_alone_switch_to_a_header():

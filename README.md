@@ -73,6 +73,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   panel, which also sets up the first build folder; CMake's presets are in the Build menu.
   The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran.
   Run a file or a target from the Run menu. The menus only show what fits the project.
+  Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
   Python and gdb or lldb-dap for C and C++.
 - **Profiles.** "Run > Profile File" runs the shown Python file, "Profile Target…" a C or C++ program (Linux, with `perf`), and shows where

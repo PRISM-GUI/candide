@@ -247,7 +247,26 @@ _BUILDERS = ("meson.", "cmake.", "fpga.")
 _SAID_AS = {"simulate": "window.simulate", "test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target"}
 
 
+_ITEM_OF = {
+    "run.file": "window.run_file",
+    "run.target": "window.run_target",
+    "debug.file": "window.debug_file",
+    "debug.target": "window.debug_target",
+}
 _NOT_IN_MENUS = {
+    "debug.test": "Debugging the test",
+    "debug.install_adapter": "Installing the debugger",
+    "language.install_server": "Installing the language server",
+    "language.choose_server": "Choosing the language server",
+    "language.update_servers": "Updating the language servers",
+    "tests.find": "Looking for tests",
+    "tests.stop": "Stopping the tests",
+    "meson.setup": "Setting up the build folder",
+    "meson.configure": "Changing the build option",
+    "meson.select": "Choosing the build folder",
+    "meson.setup_preset": "Setting up the preset",
+    "meson.build_preset": "Building the preset",
+    "meson.test_preset": "Testing the preset",
     "language.choose_formatter": "Choosing the formatter",
     "window.neovim_keys": "Turning Neovim keys on or off",
     "python.create_environment": "Making the Python environment",
@@ -268,8 +287,9 @@ _NOT_IN_MENUS = {
 def said(name: str) -> str:
     """The command `name` in the user's words: its menu item, or the name itself."""
     # The ids are Meson's, whatever builds the project: the users' key files name them.
-    menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(_BUILDERS) else "", re.sub(r"^(cmake|fpga)\.", "meson.", name))
-    return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id in (name, menu_id)), _NOT_IN_MENUS.get(name, name))
+    by_meson = re.sub(r"^(cmake|fpga)\.", "meson.", name)
+    menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(_BUILDERS) else "", _ITEM_OF.get(name, by_meson))
+    return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id in (name, menu_id)), _NOT_IN_MENUS.get(name) or _NOT_IN_MENUS.get(by_meson, name))
 
 
 def default_keys() -> dict[str, str]:
