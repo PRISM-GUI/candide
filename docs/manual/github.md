@@ -11,7 +11,7 @@ search them, or type `owner/name` or any git address. The clone opens when it is
 ## The GitHub panel
 
 In a trusted folder that has a GitHub remote, it lists the open issues or pull requests. Double-click
-one to read it with its comments, write a comment, or check a pull request out. The + makes a new issue or a new pull request.
+one to read it with its comments, write a comment, or check a pull request out. The + makes a new issue or a new pull request, its title and text taken from the commits of the branch.
 
 ## Reviewing a pull request
 

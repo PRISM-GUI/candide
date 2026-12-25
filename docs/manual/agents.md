@@ -8,7 +8,7 @@ graph, the debugger, diagrams, git, GitHub's issues and failed runs, what you ar
 and every other Candide command. A preamble tells the agent what they are for and when to use
 them. A command that changes something asks you first, unless auto mode is on.
 
-A session works either in the open folder or in its own git worktree on a new branch. Merge
+A session works in the open folder ("This folder") or on "Its own copy": a git worktree on a new branch, from your last commit. Merge
 commits whatever the agent left and merges its branch into yours. Discard removes the worktree and
 its branch. Leftover worktrees stay on disk when you close Candide; the panel lists them so you
 can merge or discard them later.

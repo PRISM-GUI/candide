@@ -67,7 +67,7 @@ installs what the project asks for; it shows the commands first. When the depend
 ## Search
 
 Ctrl+Shift+F searches the project's files as you type: whole words, case, regular
-expressions, in the folders or file patterns you name. It replaces too, in one go; lines you leave
+expressions, in the folders or file patterns you name. Ctrl+Shift+H replaces too, in one go; lines you leave
 out stay as they are. Files git ignores are skipped unless you give a path to them (`./build`).
 
 ## Languages
