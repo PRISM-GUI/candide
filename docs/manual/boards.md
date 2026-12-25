@@ -23,7 +23,14 @@ and when you open the project again. The right-click menu of a signal has the sa
 for the waves of a file too when the folder has the sources; when several modules have a signal of that name and it is not known which is meant, a list asks.
 A `.vcd` file made by another program opens there too, from Files, in any project, and is read again when it changes; so does an `.fst` file where
 `fst2vcd` is installed (GTKWave has it, and so have the FPGA tools of Set Up Tools).
-Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`, those of another program's file with `fpga.waves(file=...)`.
+
+To see what a change did, simulate again and choose "Compare > …, the run before": each signal has the one of that run below it, grey, and red
+where it differs. The cursor goes to the first difference; D goes to the next one, Shift+D back; the right-click menu adds the signals that differ. Any
+two waves compare: another test bench's, or another file's. The button with their name lists all those there are: the simulations,
+the run before of each, each simulation of a Python file that has several, and the files you opened.
+
+Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`, those of another program's file with `fpga.waves(file=...)`;
+`against="counter_tb, the run before"` tells them what differs and when.
 
 ### Amaranth and LiteX
 
