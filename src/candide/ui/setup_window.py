@@ -3,7 +3,7 @@ window, `w`: its su_* fields."""
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from candide.core import setup
 from candide.core.trust import Trust
@@ -38,6 +38,7 @@ class SetupSide:
         self.w = window
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-setup")
         self._closed = False
+        self._looking: Future | None = None  # the last look: what one before it finds is out of date
         self._shown: list[setup.Check] = []
         self.needed: list[setup.Check] = []  # by the project, and missing
         window.su_rows.observe_selected(self._chosen)
@@ -60,13 +61,14 @@ class SetupSide:
 
     def show(self) -> None:
         self.w.su_refused.value = self.w._offers.any_refused
-        self.w.su_popup.open = True
         self.look()
+        self.w.su_popup.open = True
 
     def look(self) -> None:
         if not self._closed:
             self.w.su_note.value = "Looking…"
-            self._worker.submit(self._checks).add_done_callback(lambda future: self.w._post(lambda: self._show(future)))
+            self._looking = self._worker.submit(self._checks)
+            self._looking.add_done_callback(lambda future: self.w._post(lambda: self._show(future)))
 
     def build(self, vb) -> None:
         w = self.w
@@ -84,7 +86,7 @@ class SetupSide:
         return project_checks(self.w.core)
 
     def _show(self, future) -> None:
-        if self._closed or future.cancelled():
+        if self._closed or future is not self._looking or future.cancelled():
             return
         if future.exception() is not None:
             self.w.su_note.value = f"Cannot look: {future.exception()}"

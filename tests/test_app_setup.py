@@ -1,5 +1,7 @@
 """The Set Up window and its offer, with made-up checks."""
 
+import threading
+
 import prism
 import pytest
 
@@ -59,6 +61,33 @@ def test_a_command_is_typed_and_not_run_and_what_is_there_does_nothing(window, m
         assert not window.su_popup.open
 
 
+def test_only_what_the_last_look_found_shows(window, found, monkeypatch):
+    gates, looks = [threading.Event(), threading.Event()], []
+
+    def look(*_a, **_k):
+        there = list(found)
+        looks.append(there)
+        gates[len(looks) - 1].wait(20)
+        return there
+
+    with prism.headless(window, timeout=30) as app:
+        app.wait_until(lambda: window.su_note.value == "2 missing", 10)  # the look it does by itself
+        monkeypatch.setattr(setup, "checks", look)
+        window._post(window._setup.look)
+        app.wait_until(lambda: len(looks) == 1, 10)
+        window._post(window._setup.show)
+        app.wait_until(lambda: window.su_popup.open, 10)
+        found.pop()
+        gates[0].set()
+        app.wait_until(lambda: len(looks) == 2, 10)
+        after = []
+        window._post(lambda: after.append(window.su_note.value))
+        app.wait_until(lambda: after, 10)
+        assert after == ["Looking…"]
+        gates[1].set()
+        app.wait_until(lambda: window.su_note.value == "2 missing" and len(window.su_rows.to_list()) == 2, 10)
+
+
 @pytest.mark.skipif(not prism.has_terminal, reason="built without a terminal")
 def test_the_terminal_shows_the_command(window):
     with prism.headless(window, timeout=20) as app:
@@ -73,7 +102,7 @@ def test_the_list_looks_again_when_the_command_has_ended(window, found, tmp_path
     found[0] = setup.Check("CMake", "Builds this project", needed=True, fix=setup.Typed("sleep 1"))
     with prism.headless(window, timeout=40) as app:
         window._post(window._setup.show)
-        app.wait_until(lambda: window.su_note.value == "2 missing", 10)
+        app.wait_until(lambda: window.su_popup.open and window.su_note.value == "2 missing", 10)
         window.su_rows.selected = 0
         app.wait_until(lambda: window._terminals.in_front() is not None and "sleep 1" in window._terminals.in_front().text, 10)
         found[0] = setup.Check("CMake", "Builds this project", "/usr/bin/cmake", True)
