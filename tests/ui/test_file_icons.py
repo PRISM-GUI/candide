@@ -48,7 +48,7 @@ def test_changed_files_show_their_git_letter_and_folders_holding_them_a_dot(tmp_
 
     tree = FileTree(tmp_path, ["src/a.py", "src/b.py", "README.md"])
     tree.set_letters({"src/a.py": "M", "new.txt": "?"})
-    marks = {tree.path_of(node): (tree.note(node), tree.tone(node)) for node in tree._paths}
+    marks = {path: (tree.note(node), tree.tone(node)) for path in ("src/a.py", "src/b.py", "src", "README.md") for node in [tree.id_of(path)]}
     assert marks["src/a.py"] == ("M", "modified")
     assert marks["src/b.py"] == ("", None)
     assert marks["src"] == ("•", "modified")

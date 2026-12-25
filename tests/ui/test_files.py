@@ -1,3 +1,5 @@
+import time
+
 from candide.ui.files import FileTree, menu_items
 
 
@@ -96,3 +98,14 @@ def test_a_folder_with_no_file_is_shown_before_the_files(tmp_path):
     assert set(tree.folders()) == {"src", "empty", "empty/deep"}
     tree.set_files(["a.py"], [])
     assert tree.parent(empty) is None and tree.folders() == []
+
+
+def test_a_file_that_comes_in_a_large_project_costs_little():
+    """It took 1.5 s with 30,000: each had its row made again."""
+    names = [f"src/m{d % 20}/d{d}/f{f}.py" for d in range(300) for f in range(100)]
+    tree = FileTree("/work", names)
+    started = time.process_time()
+    tree.set_files([*names, "src/m1/new.py"])
+    folder = tree.id_of("src/m1")
+    assert [tree.label(tree.child_at(folder, i)) for i in range(tree.child_count(folder))][-2:] == ["d81", "new.py"]
+    assert time.process_time() - started < 0.4

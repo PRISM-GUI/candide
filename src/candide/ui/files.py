@@ -49,7 +49,8 @@ class FileTree:
         self._next_id = 1
         self._files = set()
         self._folders: set[tuple] = set()
-        self._children = {}
+        self._children: dict[tuple, list[tuple]] = {}
+        self._sorted: set[tuple] = set()  # the folders whose children are in order
         self._letters: dict[tuple, str] = {}
         self._changed_folders: set[tuple] = set()
         self._ran: dict[tuple, tuple[int, int]] = {}  # by file: the lines the tests ran and missed
@@ -87,24 +88,22 @@ class FileTree:
     def set_files(self, files, folders=()) -> None:
         """`folders`: those with no file in them need naming, the others may be."""
         self._totals = None
-        self._files = {pathlib.PurePosixPath(str(path)).parts for path in files}
-        directories = {pathlib.PurePosixPath(path).parts for path in folders}
-        for parts in self._files:
-            for length in range(1, len(parts)):
-                directories.add(parts[:length])
-        self._folders = directories
-        nodes = directories | self._files
-        children: dict[tuple, set[tuple]] = {}
-        for parts in nodes:
-            children.setdefault(parts[:-1], set()).add(parts)
-        self._children = {
-            parent: sorted(
-                group, key=lambda parts: (parts not in directories, parts[-1].lower())
-            )
-            for parent, group in children.items()
-        }
-        for parts in nodes:
-            self._id(parts)
+        self._files = {tuple(str(path).split("/")) for path in files}
+        self._folders = {tuple(path.split("/")) for path in folders}
+        for parts in [*self._folders, *self._files]:
+            while (parts := parts[:-1]) and parts not in self._folders:
+                self._folders.add(parts)
+        self._children, self._sorted = {}, set()
+        for parts in self._folders | self._files:
+            self._children.setdefault(parts[:-1], []).append(parts)
+
+    def _below(self, parts: tuple) -> list[tuple]:
+        """Sorted when asked: one folder of a large project is looked at, not all, at each file that comes or goes."""
+        group = self._children.get(parts, [])
+        if parts not in self._sorted:
+            self._sorted.add(parts)
+            group.sort(key=lambda each: (each not in self._folders, each[-1].lower(), each[-1]))
+        return group
 
     def folders(self) -> list[str]:
         """Every folder but the project's own."""
@@ -120,8 +119,7 @@ class FileTree:
         return len(self._children.get(self._paths[node], ()))
 
     def child_at(self, node: int, index: int) -> int:
-        parts = self._children[self._paths[node]][index]
-        return self._id(parts)
+        return self._id(self._below(self._paths[node])[index])
 
     def label(self, node: int) -> str:
         parts = self._paths[node]
@@ -166,8 +164,7 @@ class FileTree:
 
     def id_of(self, path: str) -> int | None:
         parts = pathlib.PurePosixPath(str(path)).parts
-        node = self._ids.get(parts)
-        return node
+        return self._id(parts) if parts in self._files or parts in self._folders else self._ids.get(parts)
 
     def _id(self, parts: tuple) -> int:
         if parts not in self._ids:
