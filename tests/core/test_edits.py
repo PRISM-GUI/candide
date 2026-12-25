@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from candide.core.code_model import TextEdit
@@ -110,3 +112,9 @@ def test_no_change_no_span():
 )
 def test_a_text_tells_how_it_is_indented(text, expected):
     assert indentation_found(text) == expected
+
+
+def test_the_beginning_of_a_long_text_says_how_it_is_indented():
+    started = time.process_time()
+    assert indentation_found("if a:\n  b\n" * 300_000) == (2, True)
+    assert time.process_time() - started < 0.1

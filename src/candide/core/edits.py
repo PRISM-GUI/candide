@@ -28,11 +28,14 @@ def apply_edits(text: str, edits: list[TextEdit]) -> str:
     return text
 
 
+_READ_LINES = 5000  # a long file is indented as its beginning is
+
+
 def indentation_found(text: str) -> tuple[int, bool] | None:
     """How `text` is indented: the width of a step, and whether with spaces. The most common step in
     from one line to the next; None when nothing tells."""
     steps, tabs, spaces, before = collections.Counter(), 0, 0, 0
-    for line in text.split("\n"):
+    for line in text.split("\n", _READ_LINES)[:_READ_LINES]:
         code = line.lstrip(" \t")
         if not code:
             continue

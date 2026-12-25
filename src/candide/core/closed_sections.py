@@ -20,6 +20,9 @@ Line = tuple[int, str]  # its number, from 0, and its text
 
 def found_again(kept: Iterable[Line], lines: Sequence[str]) -> list[int]:
     """Where the lines are now: at their place, or at the only one with their text."""
+    kept = list(kept)
+    if all(number < len(lines) and lines[number][:_LONGEST] == text for number, text in kept):  # nothing moved
+        return sorted(number for number, _text in kept)
     places: dict[str, list[int]] = {}
     for number, line in enumerate(lines):
         places.setdefault(line[:_LONGEST], []).append(number)

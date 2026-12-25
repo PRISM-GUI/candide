@@ -87,3 +87,11 @@ def test_long_texts_that_differ_much_are_compared_at_once():
     started = time.process_time()
     assert _rebuilt(before, after) == after
     assert time.process_time() - started < 1.0
+
+
+def test_a_long_text_that_is_new_costs_nothing_to_compare():
+    lines = [f"{n}" for n in range(400_000)]
+    started = time.process_time()
+    assert steps([], lines) == [("insert", 0, 0, 0, 400_000)] and steps(lines, []) == [("delete", 0, 400_000, 0, 0)]
+    assert steps(["other"], lines) == [("replace", 0, 1, 0, 400_000)]
+    assert time.process_time() - started < 0.4

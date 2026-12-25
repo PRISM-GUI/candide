@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 _COMPARED_CLOSELY = 250_000  # lines of the one times those of the other: difflib's time grows with it
+_LONG = 20_000  # lines: it reads both to the end even when one is short
 _DEEPEST = 20  # a text can be made to have thousands, one in the other
 
 Step = tuple[str, int, int, int, int]
@@ -36,7 +37,9 @@ def _matches(before: list[str], after: list[str], a: int, b: int, depth: int = 0
         yield a, b, head
     tail = _same(before[head:][::-1], after[head:][::-1])
     old, new = before[head : len(before) - tail], after[head : len(after) - tail]
-    if len(old) * len(new) <= _COMPARED_CLOSELY:
+    if not old or not new:
+        pass
+    elif len(old) * len(new) <= _COMPARED_CLOSELY and max(len(old), len(new)) <= _LONG:
         blocks = difflib.SequenceMatcher(None, old, new, autojunk=False).get_matching_blocks()
         yield from ((a + head + i, b + head + j, size) for i, j, size in blocks if size)
     elif depth < _DEEPEST and (anchors := _anchors(old, new)):
