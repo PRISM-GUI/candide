@@ -160,3 +160,18 @@ a test bench in Verilog for a module in VHDL, or the other way.
 Step 5 is built (`hdl_helper/`, `plugins/hdl_python.py`, Amaranth and LiteX in the two templates), and step 6, the Board panel (`core/board.py`, `core/serial_port.py`, `ui/board_window.py`).
 Step 7 is built (`boards/mcu/`, `plugins/mcu.py`, `plugins/esp_idf.py`, the "Microcontroller board" template): nineteen STM32, ESP32, Raspberry Pi Pico and Arduino (`plugins/arduino.py`) boards, all compiled
 with the real tools; whether the LEDs blink is for the user to say. "Debug on the Board" (`plugins/mcu_debug.py`) is built too, tried on an emulator.
+
+Asked by the user, 2026-12-25, in the evening of the first version:
+
+- **Better waves**, closer to GTKWave or ModelSim: groups and dividers, colours, several radixes and enumerations by name, analogue traces,
+  two cursors with the time between them, a search for the next edge or value, signals dragged from the code or the design's tree, the
+  arrangement kept with the project.
+- **Better diagrams** of a design: a module's inside as a schematic (registers, multiplexers, operators), state machines, a bus as one wire,
+  going into a module and back in place.
+- **Better LiteX support**: to look at first, whether LiteX has tooling for diagrams of a SoC and for links from them to the code (its
+  exported `csr.json` and memory map, Migen's names and source lines); the SoC as a diagram (processor, bus, peripherals, their addresses),
+  each box a link to its Python class.
+- **The chip after place and route**, linked to the code and to the diagrams, as the Assembly tab links a function to its instructions:
+  the die with what each cell and wire comes from, a click on a line of code lights its cells, a click on a cell opens its line; use and
+  timing by module, the critical path drawn on the chip. To look at first: how nextpnr's own window gets the layout of the chip, and what
+  nextpnr writes to files (placed and routed JSON, its report, SVG) for each family the user has (Gowin, ECP5, GateMate).
