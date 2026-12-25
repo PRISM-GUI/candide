@@ -185,6 +185,7 @@ microcontrollers, some ESP32 and STM32: those PRISM supports, and other common o
 
 Asked the same day: "being able to quickly setup a small project with a simple module and simulating and seeing the waves in Candide
 would be awesome". It needs no board, so it is the first step.
+And: "diagram view of the code for FPGA would make a lot of sense": the modules as boxes with the wires between them, the second step.
 
 Draft of the design, with the boards and the steps: `docs/superpowers/specs/2026-12-25-boards-design.md`.
 Nothing built.

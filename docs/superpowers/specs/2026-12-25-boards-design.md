@@ -7,6 +7,7 @@ Draft: the user answered its questions on 2026-12-25 and has not read it whole. 
 - "For languages, I use VHDL, LiteX (migen) and Amaranth but Verilog should be supported too, I also own the olimex cologne chip
   gatemate plus the ULX3S, and yes a shared copy of the tool is preferable given the size"
 - "being able to quickly setup a small project with a simple module and simulating and seeing the waves in Candide would be awesome"
+- "diagram view of the code for FPGA would make a lot of sense"
 
 Aims, without reading a toolchain's manual:
 1. New Project, a small module and its test bench, Simulate, and the waves show in Candide. No board needed.
@@ -89,15 +90,35 @@ from Verilog on, and a language is only what comes before it:
   kind of their own, in PRISM. A million changes must stay smooth.
 - Surfer or GTKWave, which the suite brings, can still open the file.
 
+## The design as a diagram
+
+The text of a design hides what it is: blocks with wires between them. Three views of it, each a tab like the module map's:
+
+- Blocks, first: one module, the modules inside it as boxes with their ports, and the wires between them with their widths. Double-click goes
+  in, Back comes out, as in the module map. Clock and reset go everywhere: they are listed on the box, not drawn, unless asked.
+- Inside a module: registers, choices, sums and memories, as a schematic, after `prep` and before any mapping to a chip's cells. For
+  small modules: past a size that stays readable, the blocks and a filter are shown, and it is said.
+- State machines: states and what leads from one to the other, when Yosys recognises one.
+
+How: Yosys reads the design, `prep -top <module>` without flattening, `write_json`. That is one reader for the four languages, since all
+become Verilog. PRISM's Diagram draws it; whether it shows named ports on the sides of a box well enough, or the node board does, is
+to be tried first.
+
+- From a box or a wire to its line in the code, and back: Yosys keeps the place in Verilog. For VHDL, Amaranth and LiteX that place is in the Verilog
+  made from them, so the way back is by the names of modules and signals. What cannot be led back says so.
+- With a simulation open: a wire chosen shows in the Waves tab, and the wires carry their value at the cursor's time. Later.
+- Agents get the same view as text (`fpga.blocks`), as they do for the module map.
+
 ## Steps
 
 1. A module, its test bench and the waves, in VHDL and Verilog: the template, Set Up Tools, Simulate, the Waves tab. All of it can be
    tested here, without a board.
-2. Tang Nano 20K: the board file, a blinky, build, load. Done when the user's LED blinks.
-3. The same on the ULX3S and the GateMateA1-EVB: data, and what each family's build needs.
-4. Amaranth, then LiteX: simulated, then on the three boards.
-5. The panel: use of the chip, serial monitor. Python has no serial port today: PRISM's `io` has one in C++ to bind, or pyserial.
-6. PRISM's three microcontroller boards, then the common ESP32 and STM32 ones.
-7. The other FPGA boards of the table: data. Without the boards here, only the build can be tested.
+2. The blocks of a design as a diagram. No board needed either. The schematic of a module and the state machines come later.
+3. Tang Nano 20K: the board file, a blinky, build, load. Done when the user's LED blinks.
+4. The same on the ULX3S and the GateMateA1-EVB: data, and what each family's build needs.
+5. Amaranth, then LiteX: simulated, then on the three boards.
+6. The panel: use of the chip, serial monitor. Python has no serial port today: PRISM's `io` has one in C++ to bind, or pyserial.
+7. PRISM's three microcontroller boards, then the common ESP32 and STM32 ones.
+8. The other FPGA boards of the table: data. Without the boards here, only the build can be tested.
 
 A build can be tested without a board. Loading, the serial port and the LED need the user's hands.
