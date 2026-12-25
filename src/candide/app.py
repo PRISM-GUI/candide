@@ -1231,8 +1231,8 @@ class _Window(prism.Model):
         )
         self._post(self._diagram_tabs.show_known)
 
-    def _diagram_menu(self, diagram_of, title: str) -> ExportMenu:
-        return ExportMenu(diagram_of, title, self.core.workspace.root, lambda text: setattr(self.status, "value", text))
+    def _diagram_menu(self, diagram_of, title: str, acts=None) -> ExportMenu:
+        return ExportMenu(diagram_of, title, self.core.workspace.root, lambda text: setattr(self.status, "value", text), acts)
 
     def _open_tool_tab(self, key: str) -> None:
         if key in self.open_files.to_list():
@@ -2988,6 +2988,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ch_note = prism.label("", wrap=True)
         ch_has_note = prism.field(False)
         ch_plot = prism.plot_field()
+        ch_menu = prism.context_menu([])
         ch_list = prism.tabs()
         ch_parts_source = parts
         ch_parts = prism.table_field(parts)

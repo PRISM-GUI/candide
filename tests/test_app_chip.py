@@ -114,3 +114,21 @@ def test_the_path_goes_through_the_middle_of_its_cells(window):
     xs, ys = path_line(shown, shown.layout.path)
     assert len(xs) == len(ys) == 2 and 44 < xs[0] < xs[1] < 45 and ys == [-0.5, -0.5]
     assert drawn(shown.layout).colours["d1"] != shown.colours["d2"]
+
+
+def test_a_module_lights_its_cells_and_a_cell_goes_back_to_its_box(window):
+    window._post(lambda: window._chip.show_part("d1", None, whole=True))
+    window.app.wait_until(lambda: window.ch_title.value == "d1: 2 cells", 20)
+    window._post(lambda: window._chip.show_part("d1", ("src/div.v", 4), whole=False))
+    window.app.wait_until(lambda: window.ch_title.value == "d1 src/div.v:5: 2 cells", 20)
+    window._post(lambda: window._chip.show_part("gone", None, whole=True))
+    window.app.wait_until(lambda: window.ch_note.value.startswith("No cell of the chip is from gone"), 20)
+    asked = []
+    window._blocks.show_part = asked.append
+    assert "Show in Block Diagram" not in window._chip._offered()
+    window._post(lambda: window._chip._choose(next(iter(window._chip._drawn.layout.own_of("d1")))))
+    window.app.wait_until(lambda: "Show in Block Diagram" in window._chip._offered(), 5)
+    window._post(lambda: window._chip._acts()["Show in Block Diagram"]())
+    window.app.wait_until(lambda: asked == ["d1"], 5)
+    window._post(lambda: window._chip._acts()["Light Its Module"]())
+    window.app.wait_until(lambda: window.ch_title.value == "d1: 2 cells", 5)

@@ -80,3 +80,18 @@ def test_a_line_of_the_code_shows_its_box_and_a_port_asks_for_waves(window):
     led = window.bl_diagram.cards()[0]
     window._post(lambda: (window.bl_diagram.select(led), window._blocks._show_in_waves()))
     window.app.wait_until(lambda: "Nothing was simulated yet" in window.status.value, 5)
+
+
+def test_a_box_asks_for_its_cells_on_the_chip_and_a_module_is_shown_by_its_names(window):
+    asked = []
+    window._chip.show_part = lambda part, code, whole: asked.append((part, code, whole))
+    window._post(lambda: window._blocks.show_part("number"))
+    window.app.wait_until(lambda: window.bl_diagram.selected_card() is not None, 20)
+    window._post(lambda: window._blocks._menu.chosen("Show on the Chip"))
+    window.app.wait_until(lambda: asked == [("number", None, True)], 5)
+    window._post(lambda: window._blocks.show_part("nobody"))
+    window.app.wait_until(lambda: window.bl_note.value == "The design has no nobody", 5)
+    window._post(lambda: window._blocks.show_part(""))
+    window.app.wait_until(lambda: window._blocks.diagram._boxes.get(window.bl_diagram.selected_card()).name == "logic", 5)
+    window._post(lambda: window._blocks._menu.chosen("Show on the Chip"))
+    window.app.wait_until(lambda: asked[1:] == [("", None, False)], 5)

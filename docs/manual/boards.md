@@ -62,7 +62,8 @@ writes the program, read the whole map with `fpga.soc`.
 Once a project was built for a board, "View > Chip" shows where nextpnr put it: each cell is a box in its tile, registers on the right, in
 the colour of its module. The red line is the slowest path, the one that limits the clock; the "Slowest Path" list says how long each step of
 it takes, and a double click on one opens its line. A click on a cell says what it is and "Code" opens its line; a click on a module, in the
-list, lights its cells. "Show on the Chip", in the code's right-click menu, lights what the line under the caret became. The wheel zooms, a
+list, lights its cells. "Show on the Chip", in the code's right-click menu, lights what the line under the caret became, and in
+the one of a box of the block diagram the cells of that module. A right click on a cell goes the other way, to its box. The wheel zooms, a
 double click shows the whole chip. Agents read the modules' sizes and the slowest path with `fpga.chip`.
 
 ### Boards

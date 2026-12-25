@@ -305,3 +305,12 @@ def test_a_test_that_another_module_reads_stays_a_box():
     design = _design(leaf=leaf, top=_module([("n", "input", [3, 4])], [("$e", test), ("one", used)], top="1"))
     (inside,) = design.schematics.values()
     assert [box.name for box in inside.boxes][:1] == ["="]
+
+
+def test_a_module_is_found_by_the_names_to_it(design):
+    names = [box.name for box in design.modules["top"].boxes if box.kind == "module"]
+    assert design.way_to_part(names[0]) == ((), names[0])
+    assert design.way_to_part("") == ((), "logic") and design.way_to_part("nobody.fifo") is None
+    leaf, inner = _module([("a", "input", [2])]), _module([("a", "input", [2])], [("fifo.x", _cell("leaf", {"a": [2]}, inputs="a"))])
+    deep = _design(leaf=leaf, inner=inner, top=_module([("a", "input", [2])], [("gen.u1", _cell("inner", {"a": [2]}, inputs="a"))], top="1"))
+    assert deep.way_to_part("gen.u1.fifo.x") == (("gen.u1",), "fifo.x") and deep.way_to_part("gen.u1.fifo") is None

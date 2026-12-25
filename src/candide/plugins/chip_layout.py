@@ -73,10 +73,12 @@ class Layout:
     cells: tuple[Cell, ...]
     path: Path | None  # the slowest
 
-    def of_line(self, path: str, line: int) -> frozenset[int]:
-        """The cells made from this line, or when none is from the nearest one above it."""
+    def of_line(self, path: str, line: int, part: str | None = None) -> frozenset[int]:
+        """The cells made from this line, or when none is from the nearest one above it. `part`: only those that are a module's own."""
         by_line = defaultdict(set)
         for number, cell in enumerate(self.cells):
+            if part is not None and cell.part != part:
+                continue
             for source in cell.sources:
                 if source.path == path and source.line <= line:
                     by_line[source.line].add(number)
@@ -85,6 +87,10 @@ class Layout:
     def of_part(self, part: str) -> frozenset[int]:
         """Those of a module, with the modules inside it."""
         return frozenset(number for number, cell in enumerate(self.cells) if not part or f"{cell.part}.".startswith(f"{part}."))
+
+    def own_of(self, part: str) -> frozenset[int]:
+        """Those of a module, without the modules inside it; "": the top one."""
+        return frozenset(number for number, cell in enumerate(self.cells) if cell.part == part)
 
     def parts(self) -> list[tuple[str, int, int]]:
         """Each module's logic and registers, its own only; the largest first."""
@@ -202,6 +208,10 @@ class Plan:
         left, right, first, last = columns[few], columns[-1 - few] + 1, lanes[few], lanes[-1 - few] + 1
         aside, above = max((right - left) / 20, 1), max((last - first) / 20, 2)
         return (left - aside, right + aside), (-last - above, -first + above)
+
+    def at(self, x: float, y: float) -> Box | None:
+        """The one there on the plot."""
+        return next((box for box in self.boxes if box.left <= x < box.right and 0 <= -y - box.lane < 1), None)
 
     def middle(self, box: Box) -> tuple[float, float]:
         """Of the plot, whose rows go down from 0."""

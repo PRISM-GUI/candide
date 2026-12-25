@@ -41,7 +41,7 @@ class BlockDiagram:
         self.system = True  # the processor and its addresses, for a design of LiteX's, and not the top module
         self.words = ""  # only what has them in a name is drawn
         self._around = ""  # a box that has to be drawn, of a module with too many
-        self._wanted: tuple[str, int] | None = None  # code whose box is shown once the design is read
+        self._wanted: tuple[Callable[[Design], tuple[tuple[str, ...], str] | None], str] | None = None  # the box to show once the design is read, and what to say without one
         self._reading = self._read_again = self._asked = False
         self._unsubscribe: Callable[[], None] | None = None
         board.on_activate(self.activated)
@@ -57,17 +57,24 @@ class BlockDiagram:
 
     def show_code(self, path: str, line: int) -> None:
         """The box that this code is, or is in."""
-        self._wanted = path, line
+        self._show_wanted(lambda design: design.way_to(path, line), f"No box comes from line {line + 1} of {path}, nor from above it")
+
+    def show_part(self, part: str) -> None:
+        """The box of a module by the names to it, as "u1.fifo"."""
+        self._show_wanted(lambda design: design.way_to_part(part), f"The design has no {part or 'logic of its own'}")
+
+    def _show_wanted(self, way_in: Callable[[Design], tuple[tuple[str, ...], str] | None], without: str) -> None:
+        self._wanted = way_in, without
         if self._design is None:
             self.show()
         else:
             self._go_to_wanted()
 
     def _go_to_wanted(self) -> None:
-        (path, line), self._wanted = self._wanted, None
-        found = self._design.way_to(path, line)
+        (way_in, without), self._wanted = self._wanted, None
+        found = way_in(self._design)
         if found is None:
-            self._said(f"No box comes from line {line + 1} of {path}, nor from above it")
+            self._said(without)
             return
         self.system = self.system and bool(found[0])
         self._go(list(found[0]), around=found[1])
@@ -81,6 +88,14 @@ class BlockDiagram:
         names = wire.names if wire is not None else (box.name,) if box is not None and box.kind in ("input", "output", "register") else ()
         way = zip(self._inside, self._modules_shown()[1:])
         return list(dict.fromkeys(map(signal_name, names))), tuple(name for name, (_, shown) in way if _is_among(shown, self._design.modules))
+
+    def on_the_chip(self) -> tuple[str, Box] | None:
+        """The chosen box, and the names to the module that it is, or is in."""
+        if (box := self._boxes.get(self.board.selected_card())) is None or box.kind in ("input", "output"):
+            return None
+        way = zip(self._inside, self._modules_shown()[1:])
+        names = [name for name, (_, shown) in way if _is_among(shown, self._design.modules)]
+        return ".".join([*names, box.name] if box.module in self._design.modules else names), box
 
     def _families(self) -> dict[str, str]:
         shown = self._modules_shown()[-1][1]
@@ -254,7 +269,7 @@ class BlocksSide:
             spawn=window.core.builder.submit,
             post=window._post,
         )
-        self._menu = window._diagram_menu(lambda: window.bl_diagram, "block diagram")
+        self._menu = window._diagram_menu(lambda: window.bl_diagram, "block diagram", {"Go to Code": self.diagram.code, "Show in Waves": self._show_in_waves, "Show on the Chip": self._show_on_the_chip})
         window.bl_back.observe(lambda _clicks: self.diagram.back())
         window.bl_again.observe(lambda _clicks: self.diagram.show())
         window.bl_code.observe(lambda _clicks: self.diagram.code())
@@ -270,12 +285,24 @@ class BlocksSide:
         self.w._open_tool_tab(BLOCKS_KEY)
         self.diagram.show_code(path, line)
 
+    def show_part(self, part: str) -> None:
+        self.w._open_tool_tab(BLOCKS_KEY)
+        self.diagram.show_part(part)
+
     def _show_in_waves(self) -> None:
         names, inside = self.diagram.signals()
         if names:
             self.w._waves.show_named(names, inside)
         else:
             self._say(self.w.bl_path.value, "Choose a wire or a port first: its waves then show")
+
+    def _show_on_the_chip(self) -> None:
+        if (found := self.diagram.on_the_chip()) is None:
+            self._say(self.w.bl_path.value, "Choose a box first: its cells then light up on the chip")
+            return
+        part, box = found
+        of_a_line = box.kind not in ("logic", "module") and box.path
+        self.w._chip.show_part(part, (box.path, box.line) if of_a_line else None, whole=box.kind == "module")
 
     def build(self, vb) -> None:
         w = self.w

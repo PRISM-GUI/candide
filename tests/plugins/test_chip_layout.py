@@ -126,3 +126,13 @@ def test_what_shows_first_is_where_most_cells_are():
     (left, right), (low, high) = plan(read_layout(json.dumps({"modules": {"top": {"cells": near | pins}}}), "", ROOT).cells).busy()
     assert 98 <= left < 100 and 110 < right <= 112
     assert high <= -30 and low >= -90
+
+
+def test_the_cells_of_a_module_and_the_one_at_a_place():
+    layout = read_layout(PLACED, REPORT, ROOT)
+    names = lambda cells: sorted(layout.cells[number].name for number in cells)
+    assert names(layout.own_of("d1")) == names(layout.of_part("d1")) == ["d1.n_FF_Q_3", "d1.n_LUT_10"]
+    assert layout.own_of("u2") == frozenset() and len(layout.of_part("u2")) == 1
+    assert names(layout.of_line("src/div.v", 4, "d1")) == ["d1.n_FF_Q_3", "d1.n_LUT_10"] and not layout.of_line("src/div.v", 4, "d2")
+    made = plan(layout.cells)
+    assert all(made.at(*made.middle(box)) == box for box in made.boxes) and made.at(-50, 50) is None

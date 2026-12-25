@@ -3,6 +3,7 @@ slowest path is a line over them; a cell, a module and a step of the path lead t
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass
 
@@ -96,10 +97,13 @@ class ChipSide:
         self._cells: dict[str, Cell] = {}  # by name
         self._chosen: int | None = None  # the cell a click was on
         self._lit: frozenset[int] | None = None  # None: all, in their colours
-        self._wanted: tuple[str, int] | None = None  # the code whose cells are lit once the design is read
+        self._wanted: tuple[Callable[[Layout], frozenset[int]], str, str] | None = None  # cells to light once the design is read: which, what they are, what to say without any
         self._reading = self._again = False
         self._unsubscribe = None
         window.ch_plot.observe_click(self._clicked)
+        window.ch_plot.right_click_resets = False
+        window.ch_menu.on_open(self._offered)
+        window.ch_menu.on_choice(lambda label: self._acts()[label]())
         window.ch_code.observe(lambda _clicks: self._open_code())
         window.ch_all.observe(lambda _clicks: self._light(None, ""))
         window.ch_path.observe(lambda _shown: self._draw_path())
@@ -115,7 +119,7 @@ class ChipSide:
                 vb.visible_if(w.ch_has_note, lambda: vb.widget(w.ch_note)),
                 vb.split(
                     [
-                        lambda: vb.canvas(w.ch_plot),
+                        lambda: vb.vstack(lambda: (vb.canvas(w.ch_plot), vb.context_menu(w.ch_menu))),
                         lambda: vb.tabs(
                             w.ch_list,
                             [
@@ -142,7 +146,16 @@ class ChipSide:
 
     def show_code(self, path: str, line: int) -> None:
         """The cells this line of code became."""
-        self._wanted = path, line
+        self._wanted = lambda layout: layout.of_line(path, line), f"{path}:{line + 1}", f"No cell comes from line {line + 1} of {path}, nor from above it"
+        self.show()
+
+    def show_part(self, part: str, code: tuple[str, int] | None, whole: bool) -> None:
+        """The cells of a module, by the names to it, as "u1.fifo"; `code`: only what this line of it became; `whole`: with the modules inside it."""
+        def cells(layout: Layout) -> frozenset[int]:
+            return layout.of_part(part) if whole else layout.own_of(part) if code is None else layout.of_line(*code, part)
+
+        what = " ".join(filter(None, [part, f"{code[0]}:{code[1] + 1}" if code else "" if part else "the top module's own"]))
+        self._wanted = cells, what, f"No cell of the chip is from {what}: it may have become part of others, or this was built before"
         self.show()
 
     def leave(self) -> None:
@@ -237,20 +250,41 @@ class ChipSide:
             self._say_title(what)
 
     def _light_wanted(self) -> None:
-        (path, line), self._wanted = self._wanted, None
-        cells = self._drawn.layout.of_line(path, line)
-        if cells:
-            self._light(cells, f"{path}:{line + 1}: {len(cells)} cells")
+        (cells_in, what, without), self._wanted = self._wanted, None
+        if cells := cells_in(self._drawn.layout):
+            self._light(cells, f"{what}: {len(cells)} cells")
         else:
-            self._say(f"No cell comes from line {line + 1} of {path}, nor from above it")
+            self._say(without)
 
     # What the user chooses
 
     def _clicked(self, hit) -> None:
         if self._drawn is None or not hasattr(hit, "lane") or not 0 <= hit.index < len(self._drawn.plan.boxes):
             return
-        self._chosen = self._drawn.plan.boxes[hit.index].cell
-        self._say_title(place_text(self._drawn.layout.cells[self._chosen]).replace("\n", "   "))
+        self._choose(self._drawn.plan.boxes[hit.index].cell)
+
+    def _choose(self, cell: int) -> None:
+        self._chosen = cell
+        self._say_title(place_text(self._drawn.layout.cells[cell]).replace("\n", "   "))
+
+    def _offered(self) -> list[str]:
+        """Of the cell under the pointer, or of the one chosen before."""
+        if self._drawn is not None and (there := self.w.ch_plot.pointer) is not None and (box := self._drawn.plan.at(*there)) is not None:
+            self._choose(box.cell)
+        return list(self._acts())
+
+    def _acts(self) -> dict[str, Callable[[], None]]:
+        whole = {"Show the Whole Chip": self.w.ch_plot.reset_view, "All Modules": lambda: self._light(None, "")}
+        if self._chosen is None or self._drawn is None:
+            return whole
+        part = self._drawn.layout.cells[self._chosen].part
+        cells = self._drawn.layout.own_of(part)
+        of_cell = {
+            "Go to Code": self._open_code,
+            "Show in Block Diagram": lambda: self.w._blocks.show_part(part),
+            "Light Its Module": lambda: self._light(cells, f"{part or self._drawn.layout.top}: {len(cells)} cells"),
+        }
+        return of_cell | whole
 
     def _open_code(self) -> None:
         if self._chosen is None or self._drawn is None:

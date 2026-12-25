@@ -50,13 +50,20 @@ class ExportMenu(prism.Model):
 
     menu = prism.context_menu(list(LOOKS))
 
-    def __init__(self, diagram_of: Callable[[], object], title: str, folder: pathlib.Path, say: Callable[[str], None]):
+    def __init__(self, diagram_of: Callable[[], object], title: str, folder: pathlib.Path, say: Callable[[str], None], acts: dict[str, Callable[[], None]] | None = None):
+        """`acts`: what the menu offers before the pictures."""
         super().__init__()
+        self._acts = acts or {}
+        if acts:
+            self.menu.on_open(lambda: [*acts, "-", *LOOKS])
         self._diagram_of, self._title, self._folder, self._say = diagram_of, title, folder, say
         self.menu.on_choice(self.chosen)
 
     def chosen(self, label: str) -> None:
-        _save(label, self._diagram_of(), self._title, self._folder, self._say)
+        if act := self._acts.get(label):
+            act()
+        else:
+            _save(label, self._diagram_of(), self._title, self._folder, self._say)
 
 
 def _save(label: str, diagram, title: str, folder: pathlib.Path, say: Callable[[str], None]) -> None:

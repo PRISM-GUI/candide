@@ -188,7 +188,7 @@ Asked by the user, 2026-12-25, in the evening of the first version:
   the code, names that are only in an included file or a package.
 - **Better diagrams** of a design: a module's inside as a schematic (registers, multiplexers, operators), state machines, a bus as one wire,
   going into a module and back in place.
-  Built (`plugins/hdl_schematic.py`, `plugins/hdl_states.py`). Left: identical parts as one, an operator called by the name of what it gives.
+  Built (`plugins/hdl_schematic.py`, `plugins/hdl_states.py`).
 - **Better LiteX support**: to look at first, whether LiteX has tooling for diagrams of a SoC and for links from them to the code (its
   exported `csr.json` and memory map, Migen's names and source lines); the SoC as a diagram (processor, bus, peripherals, their addresses),
   each box a link to its Python class.
@@ -196,8 +196,7 @@ Asked by the user, 2026-12-25, in the evening of the first version:
 - **The chip after place and route**, linked to the code and to the diagrams, as the Assembly tab links a function to its instructions:
   the die with what each cell and wire comes from, a click on a line of code lights its cells, a click on a cell opens its line; use and
   timing by module, the critical path drawn on the chip.
-  Built the same day: View > Chip (docs/manual/boards.md). Left: the wires of a net or of the slowest path as they are routed, from a box of the
-  block diagram to its cells and back, the whole chip's outline with what is free, two builds compared, more than one path.
+  Built the same day: View > Chip (docs/manual/boards.md). Left: the wires of a net or of the slowest path as they are routed, the whole chip's outline with what is free, two builds compared, more than one path.
 
 Looked into the same day. nextpnr writes all of it without its window, for every family: `--write` a JSON with the place of each cell
 (`NEXTPNR_BEL`: `X3Y43/LUT0`, a tile and a slot in it) and the route of each net (`ROUTING`), `--report` the use and the critical paths,

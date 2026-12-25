@@ -58,6 +58,23 @@ class Design:
                     waiting.append(((*way, box.name), box.module))
         return None if best is None else best[1:]
 
+    def way_to_part(self, part: str) -> tuple[tuple[str, ...], str] | None:
+        """The box of a module by the names to it, as "u1.fifo"; "" for the logic of the top one. A name may have dots of its own."""
+        way, key, left = [], self.top, part
+        while key in self.modules:
+            boxes = self.modules[key].boxes
+            if not left:
+                logic = next((box.name for box in boxes if box.kind == "logic"), None)
+                return (tuple(way), logic) if logic else None
+            box = max((box for box in boxes if f"{left}.".startswith(f"{box.name}.") and box.kind not in ("input", "output", "logic")), key=lambda box: len(box.name), default=None)
+            if box is None:
+                return None
+            left = left[len(box.name) + 1 :]
+            if not left:
+                return tuple(way), box.name
+            way, key = [*way, box.name], box.module
+        return None
+
 
 def read_design(netlist: bytes, language: str = VERILOG, read_text: Callable[[str], str | None] = lambda _path: None) -> Design:
     """`read_text`: a file of the project, where the names of states are looked for."""
