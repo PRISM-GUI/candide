@@ -1,5 +1,7 @@
 """The pictures an agent names in its words; nothing here goes on the web."""
 
+import os
+import pathlib
 import threading
 import time
 
@@ -11,6 +13,7 @@ from candide.ui.chat_pictures import ChatPictures
 
 pytestmark = pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
 WEB = "https://example.org/b.png?a=1&b=2"
+_LOAD = page_pictures.load
 
 
 class Document:
@@ -121,3 +124,29 @@ def test_without_a_folder_no_file_is_read(chat):
     chat.drawn(None, "plot.png")
     time.sleep(0.05)
     assert chat.loaded == []
+
+
+@pytest.mark.parametrize("address", ["%5C%5Chost%5Cshare%5Cx.png", "\\\\host\\share\\x.png", "/%5C%5Chost%5Cshare%5Cx.png"])
+def test_the_disk_is_not_asked_for_an_address_before_it_is_checked(chat, tmp_path, monkeypatch, address):
+    """On Windows, only asking whether a file of a share is there tells its host who the user is."""
+    asked, checked = [], []
+
+    def refuse(given, page, root):
+        checked.append(given)
+        raise ValueError("it is no file of the project")
+
+    def watched(call):
+        def one(path, *args, **how):
+            if "host" in str(path):
+                asked.append(str(path))
+            return call(path, *args, **how)
+
+        return one
+
+    monkeypatch.setattr(page_pictures, "load", _LOAD)
+    monkeypatch.setattr(page_pictures, "file_of", refuse)
+    for owner, name in ((os, "stat"), (os, "lstat"), (os, "open"), (pathlib.Path, "resolve"), (pathlib.Path, "exists")):
+        monkeypatch.setattr(owner, name, watched(getattr(owner, name)))
+    chat.drawn(tmp_path, address)
+    chat.wait(lambda: chat.document.given)
+    assert chat.document.given == [(address, None)] and checked == [address] and asked == []
