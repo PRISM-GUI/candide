@@ -258,8 +258,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   boxes only those nearest the module's ports are drawn, and it is said (a filter shows the others). A clock is drawn to what reads it as data; what a
   block of the chip does with one is not known, so its pins only name it.
 - FPGA boards: nothing was loaded into a real board yet, nor written to a flash. The size of a ULX3S's chip is asked in New Project, and checked
-  against the board before loading, by a name openFPGALoader is expected to say; its flash is not written when the board does not say it. Yosys and nextpnr name lines of the Verilog
-  GHDL makes, not of the VHDL.
+  against the board before loading, by a name openFPGALoader is expected to say; its flash is not written when the board does not say it.
+- The chip and VHDL: a cell leads to its line with the GHDL that Set Up Tools gets; older ones, as the distributions have, were not tried.
 - Amaranth and LiteX: Candide's own steps make the bitstream (Amaranth's for Gowin asks for a `nextpnr-gowin` that is no longer in the tools). What a
   platform adds to Yosys's synthesis is taken when it is an option Candide knows that names no file; the others are said in the build's result. What it
   adds to nextpnr or to the packer (`nextpnr_opts`, `ecppack_opts`), and scripts of its own, are not taken. The place of a

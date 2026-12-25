@@ -10,6 +10,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Chip.** A box of the block diagram lights its cells on the chip, and a cell leads back to its box. The slowest path follows its real
   wires, a chosen cell shows the wires it drives, and a list says how much of the chip is taken.
   With several clocks, a path of each is offered, the nearest to its limit first, and those between clocks and to the pins.
+  Nearly every cell leads to the code: logic whose line the synthesis forgot leads to that of the register it feeds.
   Each build says what it changed since the one before: cells by module, and the speed of the clock.
 - **Builds.** "As the free memory allows" for the files compiled at once. A long build ends with the two files that took the most.
 - **XML and SVG files** have an outline of their elements, and xmllint formats them.

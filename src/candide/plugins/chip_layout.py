@@ -27,6 +27,7 @@ _BUFFER = re.compile(r"^\$(?:glbnet|iopadmap)\$|_IBUF_.*$")  # around the name o
 _FALLING = ", falling"
 _NUMBERS = re.compile(r"(\d+)")
 _MOST_TILES = 1000  # of a wire that is followed: the time grows with their square
+_LONGEST_NAME = 2000  # followed to a register: the time grows with its square
 _MOST_STEPS = 60  # of a path, in what an agent reads
 _MOST_PARTS = 40
 _PLAIN = {  # the makers' names of what a chip has
@@ -58,6 +59,7 @@ class Cell:
     slot: str  # where in its tile
     part: str  # the modules it is inside, from the top one: "u1.fifo"; "" for the top one's own
     sources: tuple[Source, ...]  # the project's, in the order of the synthesis
+    feeds: str = ""  # the register or the wire the sources are those of, when nothing says its own
 
     @property
     def is_register(self) -> bool:
@@ -172,13 +174,30 @@ def read_layout(placed: str | bytes, report: str, root: pathlib.Path) -> Layout:
 
 
 def _cells(module: dict, root: pathlib.Path) -> Iterator[Cell]:
-    wires = _wire_names(module.get("netnames", {}))
+    nets = module.get("netnames", {})
+    wires = _wire_names(nets)
+    own = {name: _sources_in(said, root) for name, said in module["cells"].items()}
     for name, said in module["cells"].items():
-        attributes = said.get("attributes", {})
-        if place := _PLACE.fullmatch(str(attributes.get("NEXTPNR_BEL", "")).strip()):
-            sources = tuple(_sources(str(attributes.get("src", "")).split("|"), root))
+        if place := _PLACE.fullmatch(str(said.get("attributes", {}).get("NEXTPNR_BEL", "")).strip()):
+            feeds = "" if own[name] else _fed_by(name, own)
+            wire = plain(name)
+            sources = own[feeds or name] or _sources_in(nets.get(wire, {}), root)
             part = _part(name) or _part(_drives(said, wires))
-            yield Cell(name, str(said.get("type", "")), int(place[1]), int(place[2]), place[3], part, sources)
+            named = plain(feeds) if feeds else wire if sources and not own[name] else ""
+            yield Cell(name, str(said.get("type", "")), int(place[1]), int(place[2]), place[3], part, sources, named)
+
+
+def _sources_in(said: dict, root: pathlib.Path) -> tuple[Source, ...]:
+    return tuple(_sources(str(said.get("attributes", {}).get("src", "")).split("|"), root))
+
+
+def _fed_by(name: str, own: dict[str, tuple[Source, ...]]) -> str:
+    """The register that logic without a line is for: the synthesis forgets the line, but names it after the register, `sum_FF_Q_5_DI_LUT4_Z`."""
+    while len(name) <= _LONGEST_NAME and not name.startswith("$") and "_" in name:
+        name = name.rpartition("_")[0]
+        if own.get(name):
+            return name
+    return ""
 
 
 def _routed(module: dict) -> dict[str, list[str]]:
@@ -474,7 +493,8 @@ def _natural(slot: str) -> list[tuple[int, str]]:
 
 
 def place_text(cell: Cell) -> str:
-    lines = [cell.name, f"{cell.kind}, at X{cell.x} Y{cell.y}, {cell.slot}", f"in {cell.part}" if cell.part else "", said_of(cell.sources)]
+    lines = [cell.name, f"{cell.kind}, at X{cell.x} Y{cell.y}, {cell.slot}", f"in {cell.part}" if cell.part else "",
+             (f"for {cell.feeds}: " if cell.feeds else "") + said_of(cell.sources)]
     return "\n".join(filter(None, lines))
 
 

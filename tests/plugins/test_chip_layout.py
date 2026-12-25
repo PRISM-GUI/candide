@@ -228,3 +228,27 @@ def test_an_agent_reads_every_path(layout):
     said = layout_text(layout)
     assert "Slowest path, clk: 1.75 ns, from a to d1.n_FF_Q_3" in said
     assert said.endswith("Others:\n  slow: 1.00 ns, from a to led_LUT\n  clk to pins: 90.00 ns, from a to pin")
+
+
+def test_logic_without_a_line_has_that_of_what_it_feeds():
+    """The synthesis forgets where logic comes from, but names it after the register or the wire it is for."""
+    cells = {
+        "u.sum_TRELLIS_FF_Q_5": _cell("TRELLIS_FF", "X1/Y1/SLICEA.FF0", "src/top.v:11.3-12.9"),
+        "u.sum_TRELLIS_FF_Q_5_DI_CCU2C_S0_A0_LUT4_Z": _cell("TRELLIS_COMB", "X1/Y1/SLICEA.K0"),
+        "u.go_LUT4_F": _cell("LUT4", "X1/Y1/SLICEA.K1"),
+        "nobody_LUT4_F": _cell("LUT4", "X1/Y1/SLICEB.K1"),
+        "$nextpnr_CCU2C_0": _cell("LUT4", "X1/Y1/SLICEB.K0"),
+        "own_LUT4_F": _cell("LUT4", "X1/Y1/SLICEC.K0", "src/top.v:2.1-2.4"),
+        "_".join(["a"] * 100_000): _cell("LUT4", "X1/Y1/SLICEC.K1"),
+    }
+    nets = {"u.go": {"bits": [3], "attributes": {"src": "src/top.v:4.8-4.10"}}, "own": {"bits": [4], "attributes": {"src": "src/top.v:9.1-9.2"}}}
+    started = time.monotonic()
+    layout = read_layout(json.dumps({"modules": {"top": {"cells": cells, "netnames": nets}}}), "", ROOT)
+    assert time.monotonic() - started < 1
+    at = {cell.name: ([source.line + 1 for source in cell.sources], cell.feeds) for cell in layout.cells if len(cell.name) < 100}
+    assert at == {
+        "u.sum_TRELLIS_FF_Q_5": ([11], ""), "u.sum_TRELLIS_FF_Q_5_DI_CCU2C_S0_A0_LUT4_Z": ([11], "u.sum"), "u.go_LUT4_F": ([4], "u.go"),
+        "nobody_LUT4_F": ([], ""), "$nextpnr_CCU2C_0": ([], ""), "own_LUT4_F": ([2], ""),
+    }
+    assert place_text(layout.cells[1]).endswith("for u.sum: src/top.v:11")
+    assert len(layout.of_line("src/top.v", 10)) == 2
