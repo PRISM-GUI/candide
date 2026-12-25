@@ -41,6 +41,8 @@ class ProjectSummary:
         w, system = self.w, self.w._meson.system
         if system is None:
             return None
+        if system == "fpga":
+            return Found(TITLES[system], "simulate its test benches", panel_icons.BUILD, w._waves.simulate)
         folder = w.core.workspace.active_build
         if folder is None:
             return Found(TITLES[system], "no build folder: set one up", panel_icons.MESON, lambda: w._build_chosen("New Build Folder\u2026"))

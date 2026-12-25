@@ -61,6 +61,8 @@ class MenuBar:
         pull = w._pulls is not None and w._pulls.active
         now = {
             "builds": w._meson.system is not None,
+            "build_folders": w._meson.system in ("meson", "cmake"),
+            "simulates": w._waves.there,
             "no_build": w._meson.system is None,
             "presets": w._meson.system == "cmake" and self._has_presets,
             "cpp": self._has_cpp,
@@ -85,6 +87,7 @@ class MenuBar:
             "New Terminal": self.w._terminals.new,
             "Module Map": self.w._show_module_map,
             "Trends": self.w._show_trends,
+            "Waves": self.w._waves.show,
             "Reset Layout": self.w._reset_layout,
         }
         if label in actions:

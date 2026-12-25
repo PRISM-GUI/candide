@@ -2,12 +2,13 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "simulates" (an FPGA project), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Collection, Iterable, Mapping
 from typing import NamedTuple
@@ -90,19 +91,20 @@ GO_MENU = (
 )
 BUILD_MENU = (
     Item("Build", "meson.build", "Ctrl+B", needs="builds"),
-    Item("Build Target\u2026", "window.build_target", needs="builds"),
-    Item("Run Test\u2026", "window.run_test", needs="builds"),
-    Item("Reconfigure", "meson.reconfigure", needs="builds"),
-    Item("Wipe and Rebuild", "meson.wipe_rebuild", needs="builds"),
+    Item("Build Target\u2026", "window.build_target", needs="build_folders"),
+    Item("Run Test\u2026", "window.run_test", needs="build_folders"),
+    Item("Reconfigure", "meson.reconfigure", needs="build_folders"),
+    Item("Wipe and Rebuild", "meson.wipe_rebuild", needs="build_folders"),
     Item("Cancel", "meson.cancel", needs="builds"),
     SEPARATOR,
-    Item("New Build Folder\u2026", "window.new_build_folder", needs="builds"),
+    Item("New Build Folder\u2026", "window.new_build_folder", needs="build_folders"),
     Item("Preset\u2026", "window.configure_preset", needs="presets"),
-    Item("Build Folder\u2026", "window.choose_build_folder", needs="builds"),
+    Item("Build Folder\u2026", "window.choose_build_folder", needs="build_folders"),
 )
 RUN_MENU = (
     Item("Run File", "window.run_file", "Ctrl+Shift+F10", needs="file"),
-    Item("Run Target\u2026", "window.run_target", needs="builds"),
+    Item("Run Target\u2026", "window.run_target", needs="build_folders"),
+    Item("Simulate", "window.simulate", "F5", needs="simulates"),
     Item("Run Again", "run.again", "Shift+F10"),
     SEPARATOR,
     Item("Run All Tests", "tests.run", "Ctrl+T", needs="tests"),
@@ -141,6 +143,7 @@ VIEW_MENU = (
     SEPARATOR,
     Item("Module Map", "window.module_map"),
     Item("Trends", "window.trends"),
+    Item("Waves", "window.waves", needs="simulates"),
     SEPARATOR,
     Item("Wrap Long Lines", "window.wrap_lines", "Alt+Z", needs="file"),
     Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),
@@ -174,7 +177,7 @@ NOTEBOOK_MENU = tuple(
 # With JetBrains' keys. Stop is the Run menu's.
 DEBUG_MENU = (
     Item("Debug File", "window.debug_file", "Shift+F9", needs="file"),
-    Item("Debug Target\u2026", "window.debug_target", needs="builds"),
+    Item("Debug Target\u2026", "window.debug_target", needs="build_folders"),
     Item("Debug Test at Cursor", "window.debug_test_at_cursor", needs="tests"),
     SEPARATOR,
     Item("Continue", "debug.continue", "F9", needs="debugging"),
@@ -226,7 +229,8 @@ def items() -> list[Item]:
     return [item for menu in BAR.values() for item in menu if item != SEPARATOR and item.id]
 
 
-_SAID_AS = {"test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target"}
+_BUILDERS = ("meson.", "cmake.", "fpga.")
+_SAID_AS = {"simulate": "window.simulate", "test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target"}
 
 
 _NOT_IN_MENUS = {
@@ -245,7 +249,7 @@ _NOT_IN_MENUS = {
 def said(name: str) -> str:
     """The command `name` in the user's words: its menu item, or the name itself."""
     # The ids are Meson's, whatever builds the project: the users' key files name them.
-    menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(("meson.", "cmake.")) else "", name.replace("cmake.", "meson."))
+    menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(_BUILDERS) else "", re.sub(r"^(cmake|fpga)\.", "meson.", name))
     return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id == menu_id), _NOT_IN_MENUS.get(name, name))
 
 

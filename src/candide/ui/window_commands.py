@@ -19,6 +19,7 @@ _MUTATING = frozenset(
         "window.save",
         "window.run_file",
         "window.run_target",
+        "window.simulate",
         "window.debug_file",
         "window.debug_target",
         "window.show_assembly",  # it runs the compiler the project names
@@ -74,6 +75,8 @@ _POSTED = {
         "Shows, beside the C or C++ file, the assembly of its selected lines or of the function at the caret.",
     ),
     "window.trends": (lambda w: w._show_trends(), "Shows the charts of the kept builds, tests and snapshots."),
+    "window.waves": (lambda w: w._waves.show(), "Shows the waves of the last simulation."),
+    "window.simulate": (lambda w: w._waves.simulate(), "Runs the shown file's test bench, else the last one, and shows its waves."),
     "window.run_target": (
         lambda w: w._show_run_targets(),
         "Builds an executable target of the build folder and runs it: picks one.",

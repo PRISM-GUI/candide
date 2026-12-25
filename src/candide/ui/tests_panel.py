@@ -18,10 +18,11 @@ PANEL = "tests"
 MENU = ["Run", "Debug", "Open", "-", "Copy name", "Copy error"]
 BUILD_MENU = ["Run", "-", "Copy name", "Copy error"]
 ASK = "Ask an agent\u2026"
-_COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}"}
+_COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}", "fpga": "fpga.simulate {id}"}
 NO_TESTS = "This project has no test Candide can run"
 _NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
 _NO_BUILD_TEST = "The build folder has no test."
+_NO_BENCH = "No test bench: a module without a port, in the files of tests in fpga.toml."
 _NO_PLACE = "The build does not tell which lines a test is: run it from the Tests panel"
 
 
@@ -112,7 +113,7 @@ class TestsSide:
 
     def _summary(self, tests: Tests) -> str:
         if self._by_build() and not tests:
-            return _NO_BUILD_FOLDER if self._model is None else _NO_BUILD_TEST
+            return _NO_BENCH if self._system == "fpga" else _NO_BUILD_FOLDER if self._model is None else _NO_BUILD_TEST
         return summary(tests.values(), self._is_running())
 
     def _menu(self) -> list[str]:
@@ -205,6 +206,8 @@ class TestsSide:
         result = None if done.cancelled() or done.exception() else done.result()
         if self.w._python is not None and (missing := getattr(result, "missing", "")):
             self.w._python.offer_package(missing, again)
+        if self._system == "fpga" and (failed := getattr(result, "failed_tests", ())):
+            self.w._waves.show(failed[0])
 
     def _show_running(self) -> None:
         running = self._is_running()
