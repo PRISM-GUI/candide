@@ -464,7 +464,7 @@ class Sessions:
         core = None
         try:
             inner = worktree.working_path(root, wt)
-            core = open_workspace(inner)
+            core = open_workspace(inner, host=self._core)
             return wt, core, inner
         except Exception:
             if core is not None:

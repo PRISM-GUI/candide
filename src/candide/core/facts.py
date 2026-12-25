@@ -36,6 +36,8 @@ create table if not exists facts(
 )
 """
 
+# By default each open project starts a thread a processor and 64 more, that wait. A million rows are no slower with two.
+_FEW_THREADS = {"threads": 2, "async_threads": 1}
 _MOST_KEPT = 1_000_000  # facts in the history
 _LAST_RUNS = 50  # of each source, however much they hold
 _OLD_RUNS = """
@@ -109,7 +111,7 @@ def _fact(row: tuple) -> Fact:
 
 class Facts:
     def __init__(self, path: pathlib.Path | None):
-        self._connection = duckdb.connect(str(path) if path is not None else ":memory:")
+        self._connection = duckdb.connect(str(path) if path is not None else ":memory:", config=_FEW_THREADS)
         self._connection.execute("set enable_external_access = false")
         self._connection.execute("set lock_configuration = true")
         for statement in (_SCHEMA, *HISTORY_SCHEMA):

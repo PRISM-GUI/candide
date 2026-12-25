@@ -199,8 +199,8 @@ def test_worktree_session_builds_in_its_worktree(window, monkeypatch):
 
     real_open = sessions_module.open_workspace
 
-    def opening(path):
-        opened = real_open(path)
+    def opening(path, **told):
+        opened = real_open(path, **told)
         opened.commands.command("demo.where")(
             lambda: str(opened.workspace.root)
         )
@@ -212,6 +212,7 @@ def test_worktree_session_builds_in_its_worktree(window, monkeypatch):
     worktree_id = rig.sessions.open("fake", "worktree", False)
     folder = rig.sessions.get(folder_id)
     worktree = rig.sessions.get(worktree_id)
+    assert worktree.core.host is window["core"]
 
     assert worktree.place == "worktree" and worktree.worktree is not None
     assert worktree.core is not window["core"]
@@ -386,10 +387,10 @@ def test_close_during_a_slow_open_leaves_nothing_running(window, monkeypatch):
     servers = []
     created_sessions = []
 
-    def slow_open(path):
+    def slow_open(path, **told):
         started.set()
         release.wait(10)
-        return real_open(path)
+        return real_open(path, **told)
 
     def recording_start(core, approve=None, caller=None):
         url, token = real_start(core, approve=approve, caller=caller)
@@ -437,7 +438,7 @@ def test_close_during_a_slow_open_leaves_nothing_running(window, monkeypatch):
 def test_worktree_core_failure_leaves_the_window_core_open(window, monkeypatch):
     import candide.agents.sessions as sessions_module
 
-    def failing(path):
+    def failing(path, **told):
         raise RuntimeError("worktree core failed")
 
     monkeypatch.setattr(sessions_module, "open_workspace", failing)

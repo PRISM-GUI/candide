@@ -725,3 +725,33 @@ def test_a_header_found_by_a_build_change_is_linked(tmp_path):
     _told(told, 1)
     assert core.module_map.uses() == [("a.cpp", "new.h")]
     core.module_map.stop()
+
+
+@pytest.mark.timeout(60)
+def test_a_worktrees_files_are_read_when_first_asked_for(tmp_path):
+    _write(tmp_path, "src/p/a.py", "import p.b\n")
+    _write(tmp_path, "src/p/b.py", "y = 2\n")
+    core = _core(tmp_path)
+    core.host = _core(tmp_path)
+    module_map.activate(core)
+    plugin = core.module_map
+    plugin._changed({"src/p/a.py"})
+    plugin._build_changed(None)
+    assert plugin._thread is None and core.facts.of("src/p/a.py", "uses") == []
+    answer = core.commands.run("graph.modules", folder="src/p")
+    assert not answer["partial"]
+    assert answer["links"] == [{"from": 0, "to": 1, "weight": 1}]
+    plugin.stop()
+    core.close()
+    core.host.close()
+
+
+@pytest.mark.timeout(60)
+def test_one_never_asked_stops_and_starts_no_more(tmp_path):
+    core = _core(tmp_path)
+    core.host = _core(tmp_path)
+    stop = module_map.activate(core)
+    stop()
+    assert core.commands.run("graph.modules")["partial"] and core.module_map._thread is None
+    core.close()
+    core.host.close()

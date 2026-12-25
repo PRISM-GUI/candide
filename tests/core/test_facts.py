@@ -2,6 +2,7 @@ import threading
 import time
 
 import duckdb
+import psutil
 import pytest
 
 from candide.core.facts import Fact, Facts
@@ -327,3 +328,12 @@ def test_the_oldest_runs_are_forgotten_when_a_project_opens(tmp_path, monkeypatc
         assert [row["run"] for row in again.query(left.format(table))] == [rare, kept, *runs[-3:]]
     assert again.record("tests", []) == runs[-1] + 1
     again.close()
+
+
+def test_an_open_project_does_not_start_a_thread_for_each_processor():
+    process = psutil.Process()
+    before = process.num_threads()
+    facts = Facts(None)
+    started = process.num_threads() - before
+    facts.close()
+    assert started <= 4

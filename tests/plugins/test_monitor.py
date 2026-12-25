@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -109,3 +110,22 @@ def test_the_disk_is_read_where_the_system_tells():
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only some systems tell")
 def test_the_disk_of_a_real_process():
     assert isinstance(_disk(psutil.Process()), int)
+
+
+def test_a_worktrees_core_answers_with_the_monitor_of_its_project(tmp_path):
+    (tmp_path / "own").mkdir()
+    (tmp_path / "tree").mkdir()
+    own = open_workspace(tmp_path / "own")
+    try:
+        watching = [thread.name for thread in threading.enumerate()].count("candide-monitor")
+        tree = open_workspace(tmp_path / "tree", host=own)
+        try:
+            assert tree.monitor is own.monitor
+            assert [thread.name for thread in threading.enumerate()].count("candide-monitor") == watching
+            own.monitor.read()
+            assert tree.commands.run("monitor.programs") == own.commands.run("monitor.programs") != []
+        finally:
+            tree.close()
+        assert not own.monitor._stopped.is_set()
+    finally:
+        own.close()

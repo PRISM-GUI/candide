@@ -27,6 +27,7 @@ from candide.core.module_map import FolderView, folder_view, normalize_folder
 
 MAX_BYTES = 2 * 1024 * 1024
 _AT_ONCE = 200  # files whose uses are stored in one step
+_FIRST_SCAN_SECONDS = 20.0  # what a command waits for it; its answer says when it is partial
 _STOP = object()
 
 
@@ -64,10 +65,12 @@ def _keys(facts: list[Fact]) -> list[tuple[int, str]]:
 
 
 class ModuleMapPlugin:
-    def __init__(self, core: Core):
+    """What uses what, from the imports. Every file is read at the first question, or at once with `at_once`."""
+
+    def __init__(self, core: Core, at_once: bool = True):
         self._core = core
         self._root = core.workspace.root
-        self.partial = True
+        self._scanned = threading.Event()  # all the files, once
         self._stopping = threading.Event()
         self._lock = threading.Lock()
         self._include_dirs_cache: tuple[dict[str, list[str]], list[str]] | None = None
@@ -81,14 +84,29 @@ class ModuleMapPlugin:
         ]
         core.commands.command("graph.modules")(self.modules)
         self._jobs: queue.Queue = queue.Queue()
-        self._thread = threading.Thread(target=self._run_jobs, daemon=True)
-        self._thread.start()
-        self._put(self._scan)  # the first scan is the worker's first job
+        self._starting = threading.Lock()
+        self._thread: threading.Thread | None = None
+        if at_once:
+            self._start()
+
+    def _start(self) -> None:
+        with self._starting:
+            if self._thread is None and not self._stopping.is_set():
+                self._jobs.put(self._scan)  # the worker's first job
+                self._thread = threading.Thread(target=self._run_jobs, name="candide-modules", daemon=True)
+                self._thread.start()
+
+    @property
+    def partial(self) -> bool:
+        self._start()
+        return not self._scanned.is_set()
 
     def stop(self) -> None:
-        self._stopping.set()
-        self._jobs.put(_STOP)  # the sentinel is drained after the current job
-        self._thread.join()
+        with self._starting:
+            self._stopping.set()
+        if self._thread is not None:
+            self._jobs.put(_STOP)  # the sentinel is drained after the current job
+            self._thread.join()
         for unsubscribe in self._unsubscribers:
             unsubscribe()
 
@@ -105,10 +123,11 @@ class ModuleMapPlugin:
                 _log.exception("a module map job failed")
 
     def _put(self, job) -> None:
-        if not self._stopping.is_set():
+        if self._thread is not None and not self._stopping.is_set():  # not started: the scan will see it
             self._jobs.put(job)
 
     def uses(self) -> list[tuple[str, str]]:
+        self._start()
         return [
             (row["path"], json.loads(row["data"])["target"])
             for row in self._core.facts.query(
@@ -121,6 +140,7 @@ class ModuleMapPlugin:
 
     def observe(self, callback: Callable[[], None]) -> Callable[[], None]:
         self._observers.append(callback)
+        self._start()
 
         def unsubscribe() -> None:
             if callback in self._observers:
@@ -131,6 +151,8 @@ class ModuleMapPlugin:
     def modules(self, folder: str = "") -> dict:
         """One folder's view of what uses what: nodes (path, kind, files) and weighted links."""
         folder = normalize_folder(folder)
+        if self.partial and not self._stopping.is_set():
+            self._scanned.wait(_FIRST_SCAN_SECONDS)
         view = self.view(folder)
         return {
             "folder": folder,
@@ -154,7 +176,7 @@ class ModuleMapPlugin:
             self._scan_files(paths)
         finally:
             self._scannable_set = None
-            self.partial = False
+            self._scanned.set()
             self._notify()
 
     def _scannable(self) -> list[str]:
@@ -367,6 +389,6 @@ class ModuleMapPlugin:
 
 
 def activate(core: Core):
-    plugin = ModuleMapPlugin(core)
+    plugin = ModuleMapPlugin(core, at_once=core.host is None)
     core.module_map = plugin
     return plugin.stop

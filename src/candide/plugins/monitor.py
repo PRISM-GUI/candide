@@ -31,8 +31,6 @@ class MonitorPlugin:
         self.machine = machine()
         self._observers: list[Callable[[list[Alert]], None]] = []
         self._stopped = threading.Event()
-        core.commands.command("monitor.programs")(self.programs_command)
-        core.commands.command("monitor.history")(self.history_command)
         self._thread = threading.Thread(target=self._watch, name="candide-monitor", daemon=True)
         self._thread.start()
 
@@ -204,6 +202,8 @@ def _name(process: psutil.Process) -> str:
 
 
 def activate(core: Core):
-    plugin = MonitorPlugin(core)
-    core.monitor = plugin
-    return plugin.stop
+    shared = core.host.monitor if core.host is not None else None  # it reads this same process
+    core.monitor = shared or MonitorPlugin(core)
+    core.commands.command("monitor.programs")(core.monitor.programs_command)
+    core.commands.command("monitor.history")(core.monitor.history_command)
+    return None if shared else core.monitor.stop

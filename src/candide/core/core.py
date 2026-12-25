@@ -69,6 +69,7 @@ class Core:
         # The symbol graph plugin, once loaded: the window's Symbol graph panel draws on it.
         self.symbol_graph: "SymbolGraphPlugin | None" = None
         self.module_map = None  # the module map plugin, once loaded
+        self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
         self.diagrams: "DiagramsPlugin | None" = None
         self.tests = None  # the pytest plugin, once loaded
         self.monitor = None  # what the programs use, once its plugin is loaded
@@ -196,7 +197,8 @@ class Core:
         return lines[0].strip() if code == 0 and lines else ""
 
 
-def open_workspace(root: pathlib.Path) -> Core:
+def open_workspace(root: pathlib.Path, host: Core | None = None) -> Core:
+    """`host`: for an agent's worktree, the project that opens it; what they can share is not started twice."""
     root = pathlib.Path(root).resolve()
     workspace = Workspace(root)
     languages = Languages.load_builtin()
@@ -213,6 +215,7 @@ def open_workspace(root: pathlib.Path) -> Core:
         languages,
     )
     core.persist_dir = persist_dir
+    core.host = host
     if persist_dir is not None:
         _keep_breakpoints(core.breakpoints, persist_dir / "breakpoints.json", root)
         _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.json")
