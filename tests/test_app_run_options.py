@@ -14,7 +14,7 @@ SAYS = "import os, sys\nprint('got', sys.argv[1:], os.environ.get('MODE'))\n"
 @pytest.fixture
 def window(tmp_path):
     (tmp_path / "a.py").write_text(SAYS)
-    (tmp_path / "asks.py").write_text("name = input('Who? ')\nprint('hello', name)\n")
+    (tmp_path / "asks.py").write_text("name = input('Who? ')\nprint('hello', name)\nimport time; time.sleep(.3)  # long enough to profile\n")
     (tmp_path / "notes.txt").write_text("")
     Trust().trust(tmp_path)
     window = build_window(open_workspace(tmp_path))
