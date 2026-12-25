@@ -1,22 +1,40 @@
-"""A diagram's right-click menu: the whole of it saved as a picture, not only what is in view."""
+"""A diagram's pictures: for an agent, and saved from its right-click menu, the whole of it, not only what is in view."""
 
 import pathlib
 import re
+import threading
 from collections.abc import Callable
 
 import prism
 
-from candide.core.svg_text import steady
+from candide.core.svg_draw import draw_svg
+from candide.core.svg_text import is_measured, steady
 
 
 def svg_of(diagram, *, light: bool = False) -> bytes:
     return steady(diagram.svg(light=light)).encode()
 
 
+def png_from_svg(diagram, max_side: int = 4000) -> bytes:
+    """Unlike PRISM's own picture, in any script, and a diagram on show stays where the user moved it."""
+    return draw_svg(svg_of(diagram), max_side)[0]
+
+
+def png_of(diagram, max_side: int) -> bytes:
+    """Of a diagram no window shows: PRISM's own picture, or one with the computer's fonts when PRISM's lack a letter."""
+    own = diagram.png(max_side=max_side)  # first: it lays the cards out, which an SVG does not
+    if is_measured(diagram.svg()):
+        return own
+    try:
+        return png_from_svg(diagram, max_side)
+    except ValueError:
+        return own
+
+
 LOOKS = {
     "Save as SVG…": ("svg", svg_of),
     "Save as SVG, light…": ("svg", lambda diagram: svg_of(diagram, light=True)),
-    "Save as PNG…": ("png", lambda diagram: diagram.png(max_side=4000)),
+    "Save as PNG…": ("png", png_from_svg),
 }
 _KINDS = {"svg": "SVG picture", "png": "PNG picture"}
 
@@ -51,7 +69,8 @@ def _save(label: str, diagram, title: str, folder: pathlib.Path, say: Callable[[
         if error:
             say(f"Cannot choose a file: {error}")
         elif paths:
-            say(_written(pathlib.Path(paths[0]), ending, picture(diagram)))
+            path = pathlib.Path(paths[0])
+            threading.Thread(target=lambda: say(_written(path, ending, lambda: picture(diagram))), name="candide-picture").start()
 
     prism.choose_files(
         chosen,
@@ -62,10 +81,10 @@ def _save(label: str, diagram, title: str, folder: pathlib.Path, say: Callable[[
     )
 
 
-def _written(path: pathlib.Path, ending: str, picture: bytes) -> str:
+def _written(path: pathlib.Path, ending: str, picture: Callable[[], bytes]) -> str:
     path = path if path.suffix else path.with_suffix(f".{ending}")
     try:
-        path.write_bytes(picture)
-    except OSError as error:
+        path.write_bytes(picture())
+    except (OSError, ValueError) as error:
         return f"Cannot save the diagram: {error}"
     return f"Saved {path}"

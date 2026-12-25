@@ -364,7 +364,7 @@ class DiagramsPlugin:
         """A picture of the diagram as the user sees it, to look at and improve: crossing arrows, long
         labels, a drawing too tall or too wide. `name` is the one given to diagram.show; without it,
         the focused diagram. `max_side` (200 to 4000): the longest side in pixels; ask for more when the
-        text of a big diagram is too small to read. Only Latin letters are drawn."""
+        text of a big diagram is too small to read."""
         from candide.ui.diagram_tab import diagram_picture  # the drawing is the tab's
 
         key = agent_key(name) if name else self._focus

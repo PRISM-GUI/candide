@@ -11,6 +11,7 @@ from candide.core.diagram_check import ArrowCheck, Resolution
 from candide.core.location import Location
 from candide.core.mermaid import Arrow, Box, Group, Step, card_lines
 from candide.plugins.diagrams import AGENT_DIAGRAM, ArrowKey, Shown
+from candide.ui.diagram_export import png_of
 from candide.ui.diagram_legend import CHECKED, FAMILIES, NAMES_NO_CODE
 from candide.ui.symbol_graph_panel import FAMILY_OF_KIND, register_family_colors, where
 
@@ -270,7 +271,7 @@ def diagram_picture(plugin, key: str | None, max_side: int) -> bytes | None:
         return None
     diagram = _prism_diagram()
     paint(diagram, diagram_plan(shown, plugin.boxes(key), plugin.arrows(key)))
-    return diagram.png(max_side=max_side)
+    return png_of(diagram, max_side)
 
 
 class DiagramTab:

@@ -95,7 +95,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Two arrows cross as they leave a box when one of them goes round a group: their order at the box ignores the detour.
 - An arrow of a whole group runs from one of its boxes.
 - Sequence diagrams: lost, asynchronous and two-way messages have a plain head (PRISM's Diagram has no other).
-- A picture of a diagram for an agent has Latin letters only.
+- In a saved picture, or one for an agent, Chinese, Japanese and Korean letters are narrow: PRISM measures them as Latin ones there.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
 - Mermaid: charts are not read.
 

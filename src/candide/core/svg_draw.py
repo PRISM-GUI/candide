@@ -20,11 +20,11 @@ _ROOT = re.compile(r"<(?:[\w.-]+:)?svg\b[^>]*>")
 _UNITS = {"": 1, "px": 1, "pt": 96 / 72, "pc": 16, "in": 96, "cm": 96 / 2.54, "mm": 96 / 25.4}
 
 
-def draw_svg(svg: bytes) -> tuple[bytes, float]:
-    """The PNG and its pixels per unit; ValueError when it cannot be drawn."""
+def draw_svg(svg: bytes, longest: int = _LONGEST) -> tuple[bytes, float]:
+    """The PNG, no side of more than `longest` pixels, and its pixels per unit; ValueError when it cannot be drawn."""
     text = svg.decode("utf-8", errors="replace")
     width, height = size_of(text)
-    scale = min(SCALE, _LONGEST / max(width, height))
+    scale = min(SCALE, longest / max(width, height))
     return _drawn(without_references(text), width, height, scale), scale
 
 
