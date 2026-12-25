@@ -118,5 +118,8 @@ def test_a_file_shown_later_has_its_authors_too(tmp_path):
         (root / "new.txt").write_text("x\n")
         window._post(lambda: window.open_file("new.txt"))
         app.wait_until(lambda: "new.txt" in window._documents, 10)
+    with shown(root) as (window, app):  # the choice is kept
+        window.open_file("a.txt")
+        app.wait_until(lambda: "a.txt" in window._documents and window._documents["a.txt"].margin_texts, 10)
         assert window._documents["new.txt"].margin_texts == []
         assert git(root, "status", "--short").strip() == "?? new.txt"

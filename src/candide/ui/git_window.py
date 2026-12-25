@@ -392,6 +392,10 @@ class GitSide:
         if self.repository:
             self.authors.look(path)
 
+    def settings_changed(self) -> None:
+        if self.repository:
+            self.authors.settings_changed()
+
     def edited(self, path: str) -> None:
         if self.repository:
             self.conflicts.edited(path)

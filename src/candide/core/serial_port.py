@@ -24,7 +24,8 @@ except ImportError:  # Windows
 
 THERE = termios is not None
 SPEEDS = (9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
-ENTER = b"\r"  # what a terminal sends for the Enter key
+# What follows a line that is sent, by its name in the settings: how it is shown, and the bytes. A terminal sends a carriage return.
+ENDINGS = {"return": ("CR", b"\r"), "newline": ("LF", b"\n"), "both": ("CR LF", b"\r\n"), "none": ("No ending", b"")}
 KEPT_LINES = 5000
 _SYS, _DEVICES = pathlib.Path("/sys"), pathlib.Path("/dev")
 _AGAIN = 0.5  # seconds between two tries to open a port
@@ -157,12 +158,12 @@ class SerialMonitor:
     def clear(self) -> None:
         self.lines.clear()
 
-    def send(self, line: str) -> None:
-        """OSError when it cannot be written."""
+    def send(self, line: str, ending: str = "return") -> None:
+        """`ending`: one of ENDINGS. OSError when it cannot be written."""
         reader = self._reader
         if reader is None:
             raise OSError("no serial port is open")
-        reader.write(line.encode() + ENTER)
+        reader.write(line.encode() + ENDINGS[ending][1])
 
     @contextlib.contextmanager
     def lent(self) -> Iterator[None]:

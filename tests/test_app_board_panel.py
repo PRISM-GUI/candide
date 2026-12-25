@@ -90,6 +90,11 @@ def test_what_the_board_writes_is_shown_and_a_line_is_sent(project, opened, end)
     assert window.core.commands.run("board.serial") == "LiteX BIOS\nlitex> "
     window._post(lambda: window._board._send("help"))
     window.app.wait_until(lambda: os.read(end, 100) == b"help\r", 10)
+    for label, sent in {"LF": b"on\n", "CR LF": b"on\r\n", "No ending": b"on"}.items():
+        window._post(window._board._next_ending)
+        window.app.wait_until(lambda label=label: window.bo_ending.text == label, 10)
+        window._post(lambda: window._board._send("on"))
+        window.app.wait_until(lambda sent=sent: os.read(end, 100) == sent, 10)
     window._post(lambda: window._board._menu_chosen("Clear"))
     window.app.wait_until(lambda: not window.bo_lines.text and not window.core.serial.lines, 10)
 

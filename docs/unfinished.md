@@ -212,7 +212,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Git panel
 
-- Who wrote each line: off for a file over 1 MB, and not in the cells of a notebook. It is chosen again in each window.
+- Who wrote each line: off for a file over 1 MB, and not in the cells of a notebook.
 - A binary file with a conflict: only a whole side can be taken, from its row.
 - Conflicts inside notebooks (`.ipynb`), merged cell by cell: a cell that was moved is one deleted and one added; when both sides changed
   the kernel or a cell's tags, yours stay, which the notebook says: theirs is not one click away; in an older notebook, whose cells have no
@@ -262,7 +262,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - LiteX: its processor was built for the three boards with xPack's RISC-V GCC only; those of the distributions were not tried.
 - Board panel: no serial monitor on Windows (Python has none of its own there); whether the board is plugged in is known on Linux only, by the USB numbers
   of its own socket: two kinds of boards with the same chip (a Tang Nano 20K shows as any FT2232) look the same. The monitor was tried on a
-  pseudo-terminal, never on a real port, nor on a Mac. A line is sent with a carriage return, as a terminal does: no other ending can be chosen.
+  pseudo-terminal, never on a real port, nor on a Mac.
 - Microcontroller boards: no program was loaded into a real board yet, by OpenOCD, dfu-util, esptool, picotool or arduino-cli; the LEDs were seen to blink in
   emulators only; the ESP32 ones and the Pico 2's only compiled. The chip is asked before an STM32 is written, tried with the real
   OpenOCD but no chip; by its USB, a Black Pill says only its flash: an STM32F401CE passes for an STM32F411CE. An STM32H745 or H747 has the number of

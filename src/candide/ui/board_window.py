@@ -7,7 +7,7 @@ import threading
 
 from candide.core.ansi import strip_ansi
 from candide.core.board import Board
-from candide.core.serial_port import THERE, Port, is_plugged, port_of, ports
+from candide.core.serial_port import ENDINGS, THERE, Port, is_plugged, port_of, ports
 from candide.ui import panel_icons
 
 PANEL = "board"
@@ -39,6 +39,8 @@ class BoardSide:
         w.bo_listen.observe(lambda _clicks: self._serial.close() if self._serial.device else self._open())
         w.bo_port.observe(self._port_picked)
         w.bo_speed.observe(lambda _speed: self._open_again())
+        w.bo_ending.observe(lambda _clicks: self._next_ending())
+        self._show_ending()
         w.bo_line.on_submit(self._send)
         w.bo_serial.value = THERE
         self._stops = [w.core.board.observe(lambda: w._post(self.refresh)), self._serial.observe(self._said)]
@@ -77,7 +79,7 @@ class BoardSide:
         vb.log_view(w.bo_lines)
         vb.context_menu(w.bo_menu)
         vb.widget(w.bo_state)
-        vb.hstack(lambda: (vb.widget(w.bo_unfinished), vb.widget(w.bo_line)))
+        vb.hstack(lambda: (vb.widget(w.bo_unfinished), vb.widget(w.bo_line), vb.widget(w.bo_ending)))
 
     # The board
 
@@ -167,9 +169,17 @@ class BoardSide:
         if self._serial.device and device and (device, speed) != (self._serial.device, self._serial.speed):
             self._serial.open(device, speed)
 
+    def _next_ending(self) -> None:
+        names, settings = list(ENDINGS), self.w.core.settings
+        settings.set("serial_ending", names[(names.index(settings.current.serial_ending) + 1) % len(names)])
+        self._show_ending()
+
+    def _show_ending(self) -> None:
+        self.w.bo_ending.text = ENDINGS[self.w.core.settings.current.serial_ending][0]
+
     def _send(self, line: str) -> None:
         try:
-            self._serial.send(line)
+            self._serial.send(line, self.w.core.settings.current.serial_ending)
             self.w.bo_line.value = ""
         except OSError as error:
             self.w.bo_state.value = f"Not sent: {error}"

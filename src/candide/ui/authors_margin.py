@@ -30,11 +30,16 @@ class AuthorsMargin:
     def __init__(self, window, side):
         self.w, self._side = window, side
         self._git = GitBlame(Git(side.root))
-        self._on = False
+        self._on = window.core.settings.current.line_authors
         self._shown: dict[str, str] = {}  # path -> the last commit then
 
     def toggle(self) -> None:
-        self._on = not self._on
+        self.w.core.settings.set("line_authors", not self._on)
+
+    def settings_changed(self) -> None:
+        if self._on == (wanted := self.w.core.settings.current.line_authors):
+            return
+        self._on = wanted
         if self._on:
             self.look(self.w._path)
             return

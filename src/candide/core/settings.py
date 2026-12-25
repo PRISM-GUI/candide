@@ -26,6 +26,7 @@ _HEADER = "# Candide's settings. The Settings window rewrites this file: comment
 
 Theme = Literal["dark", "light", "system", "classic_dark", "classic_light"]
 Wrap = Literal["prose", "always", "never"]
+SerialEnding = Literal["return", "newline", "both", "none"]
 Keymap = Literal["candide", "vscode", "jetbrains"]
 
 
@@ -41,9 +42,11 @@ class Settings(pydantic.BaseModel):
     wrap: Wrap = "prose"  # the files whose long lines go on in the next row
     close_pairs: bool = True  # a bracket or a quote typed brings the one that closes it
     code_hints: bool = False  # types and names of arguments, from the language server, within the lines
+    line_authors: bool = False  # who wrote each line, left of the line numbers
     review_talk_below: bool = False  # a review's conversation is under the changes, not beside them
     keymap: Keymap = "candide"
     shell: str = ""  # of the terminals, by its name or its path; "": the system's own
+    serial_ending: SerialEnding = "return"  # what follows a line sent to a board
     neovim: bool = False  # the user's own Neovim edits the text
     web_pictures: bool = True  # of a Markdown page, in a trusted folder: whoever hosts them sees they are asked for
     # Desktop notifications, while another program is in front.

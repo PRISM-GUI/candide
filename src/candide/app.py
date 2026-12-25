@@ -2466,6 +2466,7 @@ class _Window(prism.Model):
         for path in self._open_paths:
             self._look_again(path, after=0.0)
         self._neovim.apply(settings)
+        self._git.settings_changed()
         keys, _problems = keys_of(settings)
         if keys != self._keys:
             self._keys = keys
@@ -3026,6 +3027,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         bo_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
         bo_state = prism.label("", wrap=True)
         bo_unfinished = prism.label("")
+        bo_ending = prism.button("", primary=False, tooltip="What follows the line that is sent: CR, LF, both or nothing. A click takes the next one")
         bo_line = prism.text_field("", placeholder="Send a line to the board")
         pk_source = package_rows
         pk_rows = prism.table_field(package_rows)
