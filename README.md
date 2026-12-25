@@ -75,7 +75,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   or more flags there; Compare puts a second result beside the first and marks what differs. Nothing is written in the build folder.
 - **Building and running.** Meson, CMake, Cargo, Go and Node projects build and test from the Build menu,
   with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
-  panel, which also sets up the first build folder; CMake's presets are in the Build menu.
+  panel. The first build asks how to set the build folder up, then goes on by itself; CMake's presets are in the Build menu.
   The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran.
   Run a file or a target from the Run menu. The menus only show what fits the project.
   Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
@@ -101,7 +101,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   minutes (`memory_alert_percent` and `cpu_alert_minutes` in the settings file). Agents can read all of it.
   Memory that several processes share is split between them on Linux; elsewhere it counts in each.
 - **Git and GitHub.** The Git panel stages, commits, pulls, pushes, switches and makes branches, with diffs in tabs and
-  change bars in the editor. The GitHub panel lists, checks out and opens pull requests, through `gh`.
+  change bars in the editor. With nothing staged, its button commits every change. The GitHub panel lists, checks out and opens pull requests, through `gh`.
   - *Part of a file.* In a file's diff, "Stage" and "Discard" stand above each change; a right click, or Ctrl+Alt+A and Ctrl+Alt+Z,
     does it for the selected lines.
   - *The last commit.* The "…" menu of the Changes tab amends it (its message comes back in the box) or undoes it. When the server has it
@@ -138,7 +138,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   (`kanban`), packets, flows (`sankey`), and charts (`xychart`, and `pie` drawn as bars). A box linked to code opens it with a double click, and
   one whose link leads nowhere turns red. Agents draw them too. A right click saves the whole of a
   diagram, or of the symbol graph and the module map, as SVG or PNG.
-- **Terminals.** Real ones (Ghostty's engine), from View > Terminal, in the project's folder. Not on Windows yet.
+- **Terminals.** Real ones (Ghostty's engine), from View > Terminal or the Terminal's tab, in the project's folder. Not on Windows yet.
 - **Trends.** Every build and test run is kept with its date and commit. "Build > Trends" plots
   them: warnings, compile time per file, time per test, tests that got slower or fail now and then. It also has the files
   that change most and have problems, and the project's TODO, FIXME and HACK notes.

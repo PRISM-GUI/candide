@@ -205,6 +205,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   does not have (its margin takes dots and bars only). Off for a file over 1 MB.
 - PRISM draws no right-click menu over a modal popup: a branch's actions take the place of the list.
 - A long question makes its popup as wide as the window before its text wraps (PRISM).
+- A removed line of a diff is struck through, which makes it hard to read (PRISM's `deleted` style).
+- A button changed while its folded side panel is hidden shows its old text until the mouse passes over it (PRISM).
+- A row picked in a list that leads to another cell of a notebook often leaves the caret in the first one: PRISM gives the keyboard back to
+  who had it before the popup, also when somebody asked for it since (`close_popup_content`). A test shows it, about one run in two.
+- Enter does nothing in a popup without a text field, as the one that starts an agent: a button cannot be given the keyboard (PRISM).
 - A binary file with a conflict: only a whole side can be taken, from its row.
 - Conflicts inside notebooks (`.ipynb`), merged cell by cell: a cell that was moved is one deleted and one added; when both sides changed
   the kernel or a cell's tags, yours stay and nothing says so; an agent can be asked about the file, not about one cell.
