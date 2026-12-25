@@ -22,6 +22,7 @@ from candide.plugins.cmake_model import (
     QUERY_FILE,
     RESULTS_FILE,
     TESTS_FILE,
+    compile_flags,
     compiler_of,
     configuration_of,
     has_reply,
@@ -248,7 +249,9 @@ class CMakePlugin(BuildPlugin):
 
     def _counts_lines(self, model: BuildModel) -> bool:
         """The project may have an option of its own for it: what the compiler is told is what counts."""
-        return _COUNTED.search(self._core.runner.read_text(model.folder / "compile_commands.json") or "") is not None
+        read = self._core.runner.read_text
+        flags = compile_flags(model.folder, read, "".join(self._build.configuration(model.folder)))
+        return any(map(_COUNTED.search, [*flags, read(model.folder / "compile_commands.json") or ""]))
 
     def _compiler(self, folder: pathlib.Path) -> tuple[str, str]:
         return compiler_of(folder, self._core.runner.read_text)

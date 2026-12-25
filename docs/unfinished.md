@@ -174,11 +174,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Builds and tests
 
-- CMake: line coverage needs a compile_commands.json
-  (the Makefile and Ninja generators); Visual Studio's configurations were never tried.
-- A failed test of Meson or CMake opens at its line when it says it as doctest, Catch2, GoogleTest, Boost.Test or assert() do (read from written examples).
-- A compiler's column after a tab or a non-ASCII letter: in the terminal, a message whose source line wraps on two rows is read as clang's (bytes). MSVC's
-  errors were read from written examples, never from a real build.
+- CMake: Visual Studio's configurations were never tried.
+- A failed test of Meson or CMake opens at its line when it says it as one of the frameworks `plugins/failing_place.py` lists does (read from
+  written examples, never from a real run of each).
+- MSVC's errors were read from written examples, never from a real build. A compiler's message is put together again from the rows of a narrow
+  terminal by GCC's and clang's caret line: without one (`-fno-diagnostics-show-caret`), a column after a tab or a non-ASCII letter is read as clang's.
 
 ## Project templates
 

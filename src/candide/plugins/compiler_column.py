@@ -11,6 +11,8 @@ from candide.core.workspace import is_network_path
 
 _TAB = 8
 _SOURCE_LINE = re.compile(r"^\s*\d+ \| ")
+_UNDER = re.compile(r"^\s*\|(?:\s|$)")
+_MOST_ROWS = 24  # of a message, its source line and its caret, on a narrow terminal
 _CARET_LINE = re.compile(r"^\s*\| [^^]*\^")
 
 
@@ -55,7 +57,33 @@ def column_said(said: str, path: str, row: int, column: int, code: str) -> int:
     lines = said.split("\n")
     place = re.compile(rf"{re.escape(pathlib.PurePath(path).name)}:{row + 1}:{column + 1}: ")
     at = next((number for number, line in enumerate(lines) if place.search(line)), None)
-    return column if at is None else editor_column(code, column, lines[at + 1 : at + 3])
+    if at is None:
+        return column
+    shown_under = lines[at + 1 : at + 3]
+    if _caret(shown_under) is None:
+        shown_under = _rejoined(lines[at + 1 : at + 1 + _MOST_ROWS], max(_width(line) for line in lines[at : at + 1 + _MOST_ROWS]))
+    return editor_column(code, column, shown_under)
+
+
+def _rejoined(rows: Sequence[str], width: int) -> list[str]:
+    """The source line and its caret line, of rows that a terminal `width` cells wide may have cut them into."""
+    source = next((at for at, row in enumerate(rows) if _SOURCE_LINE.match(row)), None)
+    if source is None:
+        return []
+    bar = rows[source].index("|")
+    under = next((at for at in range(source + 1, len(rows)) if _UNDER.match(rows[at]) and rows[at].index("|") == bar), None)
+    if under is None:
+        return []
+    caret = ""
+    for row in rows[under:]:
+        if "^" in row:
+            return [rows[source], caret + row]
+        caret += row.ljust(width)  # a terminal leaves out the blanks at the end of a row
+    return []
+
+
+def _width(row: str) -> int:
+    return sum(_cells(letter, at) for at, letter in enumerate(row))
 
 
 def _caret(shown_under: Sequence[str]) -> int | None:

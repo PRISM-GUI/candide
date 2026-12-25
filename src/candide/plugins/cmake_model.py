@@ -128,6 +128,14 @@ def _targets(folder: pathlib.Path, configuration: dict, read_text: ReadText) -> 
     return targets
 
 
+def compile_flags(folder: pathlib.Path, read_text: ReadText, chosen: str) -> list[str]:
+    """What the compilers are told for the project's targets, whatever the generator."""
+    configuration = _configuration(_replies(folder, read_text).get("codemodel"), chosen)
+    replies = (json_of(read_text, folder / _REPLY / str(entry.get("jsonFile"))) for entry in configuration.get("targets", []))
+    groups = (group for said in replies if isinstance(said, dict) for group in said.get("compileGroups", []))
+    return [str(part.get("fragment", "")) for group in groups for part in group.get("compileCommandFragments", [])]
+
+
 def _options(cache: dict | None) -> list[Option]:
     options = []
     flags = [str(entry.get("value", "")) for entry in (cache or {}).get("entries", []) if entry.get("name") in FLAGS]

@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from candide.plugins.failing_place import failing_place
@@ -26,6 +28,23 @@ def root(tmp_path):
         # assert()
         "app: ../tests/t.cpp:7: int main(): Assertion `f() == 2' failed.\n",
         "Assertion failed: (f() == 2), function main, file ../tests/t.cpp, line 7.",
+        # Qt Test
+        "PASS   : T::initTestCase()\nFAIL!  : T::adds() Compared values are not the same\n   Actual   (f()): 1\n   Expected (2)  : 2\n   Loc: [../tests/t.cpp(7)]\n",
+        # Unity, Check, Boost.UT, Criterion
+        "../tests/t.cpp:3:test_other:PASS\n../tests/t.cpp:7:test_adds:FAIL: Expected 2 Was 1\n",
+        "50%: Checks: 2, Failures: 1, Errors: 0\n../tests/t.cpp:7:F:Core:test_adds:0: Assertion 'f() == 2' failed\n",
+        'Running "adds"...\n  ../tests/t.cpp:7:FAILED [1 == 2]\nFAILED\n',
+        "[----] ../tests/t.cpp:7: Assertion Failed\n[----]\n[FAIL] suite::adds: (0.00s)\n",
+        # GLib
+        "ERROR:../tests/t.cpp:7:test_adds: assertion failed (f () == 2): (1 == 2)\nBail out! ERROR:../tests/t.cpp:9:x: assertion\n",
+        # UBSan
+        "../tests/t.cpp:7:14: runtime error: signed integer overflow: 1 + 2147483647\n",
+        # Rust, now and before 1.73
+        "thread 'adds' panicked at ../tests/t.cpp:7:5:\nassertion failed\n",
+        "thread 'adds' (4242) panicked at ../tests/t.cpp:7:5:\nassertion failed\n",
+        "thread 'adds' panicked at 'no', ../tests/t.cpp:7:5\n",
+        # Python: the last call of the project
+        'Traceback (most recent call last):\n  File "{root}/tests/t.cpp", line 3, in <module>\n    main()\n  File "{root}/tests/t.cpp", line 7, in main\n    run()\n  File "/usr/lib/python3/sub.py", line 9, in run\nValueError\n',
     ],
 )
 def test_where_each_framework_says_it_failed(root, output):
@@ -39,3 +58,10 @@ def test_what_says_nothing_of_the_project(root, output):
 
 def test_a_header_of_a_library_is_passed_over(root):
     assert failing_place("/usr/include/x.h:1: Failure\n../tests/t.cpp:7: Failure", root / "build", root) == ("tests/t.cpp", 6)
+
+
+def test_a_long_output_is_read_fast(root):
+    lines = ["thread '" * 20_000, "panicked at '" * 20_000, "[" + "-" * 200_000, "ERROR:" * 40_000, "a:" * 100_000, 'File "' * 40_000]
+    started = time.monotonic()
+    assert failing_place("\n".join(lines), root / "build", root) is None
+    assert time.monotonic() - started < 3

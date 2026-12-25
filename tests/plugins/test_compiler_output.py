@@ -1,6 +1,9 @@
 import pathlib
 
+import pytest
+
 from candide.core.location import Position
+from candide.plugins.compiler_column import column_said
 from candide.plugins.compiler_output import diagnostics, location_of
 
 ROOT = pathlib.Path("/w")
@@ -109,3 +112,27 @@ def test_without_a_caret_the_column_counts_bytes(tmp_path):
 def test_a_column_past_the_line_is_its_end_and_msvcs_is_kept(tmp_path):
     assert _column_of(tmp_path, "é;", "a.cpp:2:99: error: x")[0] == 2
     assert _column_of(tmp_path, _TABBED, "a.cpp(2,30): error C2065: x")[0] == 29
+
+
+def _on_a_terminal(width, *lines):
+    """The rows of a terminal that wide, which leaves out the blanks at the end of each."""
+    return "\n".join(line[at : at + width].rstrip() for line in lines for at in range(0, len(line), width))
+
+
+@pytest.mark.parametrize("width", [28, 30, 40, 44, 60, 200])
+def test_a_message_cut_in_rows_by_a_terminal(width):
+    code = "\tint é = 1; int a_long_name = 2; int z = nope;"
+    column = code.expandtabs(8).index("nope")
+    source = f"   12 | {code.expandtabs(8)}"
+    caret = f"      | {' ' * column}^~~~"
+    said = _on_a_terminal(width, "$ make", f"a.cpp:12:{column + 1}: error: 'nope' was not declared in this scope", source, caret, "$ ")
+    assert column_said(said, "src/a.cpp", 11, column, code) == code.index("nope")
+
+
+def test_clangs_bytes_in_a_message_cut_in_rows():
+    code = "\tint é = 1; int a_long_name = 2; int z = nope;"
+    column = len(code[: code.index("nope")].encode())
+    shown = code.expandtabs(8)
+    said = _on_a_terminal(40, f"a.cpp:12:{column + 1}: error: no 'nope'", f"   12 | {shown}", f"      | {' ' * shown.index('nope')}^~~~")
+    assert column_said(said, "src/a.cpp", 11, column, code) == code.index("nope")
+    assert column_said(f"a.cpp:12:{column + 1}: error: no", "src/a.cpp", 11, column, code) == code.index("nope")

@@ -169,6 +169,7 @@ def test_the_lines_the_tests_run_are_counted(opened, project):
     assert run("cmake.test").coverage == ""
     assert run("cmake.configure", name="--coverage", value="true").exit_code == 0
     assert _options(run)["--coverage"].value is True and _options(run)["CMAKE_CXX_FLAGS"].value == "-DA=1 --coverage"
+    (project / "build" / "compile_commands.json").unlink()  # some generators make none
     assert run("cmake.test").coverage.endswith("% of the lines run")
     (fact,) = core.facts.of("util.cpp", "coverage")
     assert fact.data["missed"] == []
