@@ -158,6 +158,24 @@ def test_a_display_whose_results_were_cleared_stays_away(window):
     assert first["outputs"] == second["outputs"] == []
 
 
+def test_what_an_ended_cells_threads_print_goes_to_that_cell(window):
+    first, silent, other = _cells("print('a')", "x = 1", "late(1, 'b'); late(1, 'c\\n'); late(2, 'd'); print('other')")
+    window.run(first, silent, other)
+    assert [_text(cell) for cell in (first, silent, other)] == ["a\nbc\n", "d", "other\n"]
+
+
+def test_what_comes_late_for_results_that_are_gone_is_let_go(window):
+    first, other = _cells("print('a')", "late(1, 'b'); late(7, 'c'); late(3, 'd')")
+    window.run(first)
+    window.run(first)
+    window.run(other)
+    assert _text(first) == "a\n" and _text(other) == "d"
+    first["outputs"] = []  # cleared by the user
+    (again,) = _cells("late(2, 'e')")
+    window.run(again)
+    assert first["outputs"] == []
+
+
 def test_results_cleared_for_what_comes_next_stay_until_it_comes(window):
     (cell,) = _cells("for n in range(5):\n    clear(wait=True)\n    print(n)\nclear(wait=True)")
     window.run(cell)
@@ -360,6 +378,15 @@ def _profiled(window, cell, out):
     window.session.profile(cell, str(out))
     window.until(lambda: not window.session.busy)
     return profiles.read(out.read_text(), "cell", unit="s", per_unit=1e6, threads=True)
+
+
+def test_what_a_thread_prints_once_the_cells_have_ended_is_kept(real):
+    """Python threads do not know their cell: as in Jupyter, it is the last one that ran."""
+    code = "import threading, time\n\ndef later():\n    time.sleep(2)\n    print('late')\n\nthreading.Thread(target=later).start()"
+    first, second = _cells(code, "print('second')")
+    real.run(first, second)
+    real.until(lambda: "late\n" in _text(second))
+    assert (_text(first), _text(second)) == ("", "second\nlate\n")
 
 
 def test_a_cell_is_profiled_in_its_kernel(real, tmp_path):

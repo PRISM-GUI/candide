@@ -22,6 +22,7 @@ _WORDS = {
     "failed": {"why": str},
     "count": {"count": int},
     "output": {"output": dict},
+    "late": {"run": int, "output": dict},
     "update": {"display": str, "output": dict},
     "ask": {"prompt": str, "password": bool},
     "clear": {"wait": bool},

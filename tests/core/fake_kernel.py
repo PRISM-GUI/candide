@@ -1,5 +1,5 @@
 """Speaks as notebook_helper/candide_kernel.py does, without Jupyter: runs a cell with exec. `die()` ends it at once,
-`show(mime, data, name)` displays, `again(mime, data, name)` draws it again, `clear(wait)` clears, `input` and `getpass`
+`show(mime, data, name)` displays, `again(mime, data, name)` draws it again, `late(run, text)` prints for a cell that has ended, `clear(wait)` clears, `input` and `getpass`
 ask; a cell that is profiled took half a second in `work`, a function of the first cell. `KERNEL` is the kernelspec it was given; a last line that is an expression is the result."""
 
 import _thread
@@ -42,6 +42,10 @@ def again(mime, data, name):
     say("update", display=name, output={"output_type": "display_data", "data": {mime: data, "text/plain": "<shown>"}, "metadata": {}})
 
 
+def late(run, text):
+    say("late", run=run, output={"output_type": "stream", "name": "stdout", "text": text})
+
+
 def ask(prompt="", password=False):
     say("ask", prompt=prompt, password=password)
     while answers.empty():
@@ -75,7 +79,7 @@ def main():
     asked = queue.Queue()
     threading.Thread(target=listen, args=(asked,), daemon=True).start()
     names = {
-        "show": show, "again": again, "input": ask, "getpass": lambda prompt: ask(prompt, True), "die": lambda: os._exit(3),
+        "show": show, "again": again, "late": late, "input": ask, "getpass": lambda prompt: ask(prompt, True), "die": lambda: os._exit(3),
         "clear": lambda wait=False: say("clear", wait=wait), "KERNEL": json.loads(sys.argv[1]) if len(sys.argv) > 1 else None,
     }
     say("ready")

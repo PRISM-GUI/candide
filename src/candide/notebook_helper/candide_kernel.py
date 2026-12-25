@@ -5,7 +5,7 @@ a line. Only the standard library and what ipykernel brings.
 In:  {"do": "run", "code": "..."}, one at a time, with "profile": a file that tells afterwards where its time went; {"do": "interrupt"}; {"do": "answer", "text": "..."} to what the cell
      asks. The end of the input ends the kernel.
 Out: {"say": ...}: ready, missing (package), failed (why), count (count), output (output, and its display when it has a
-     name), update (display, output), ask (prompt, password), clear (wait), done, died.
+     name), late (output, and run: the number of the run that has ended, from 1, whose threads give it), update (display, output), ask (prompt, password), clear (wait), done, died.
 """
 
 import json
@@ -16,6 +16,9 @@ import threading
 
 _READY_SECONDS = 60
 _TURN_SECONDS = 0.2
+_IDLE_SECONDS = 0.5  # between two looks at what an ended cell's threads say
+_MOST_RUNS = 1000  # whose threads are still heard
+_LATE = ("stream", "display_data")
 _MOST_OF_A_MESSAGE = 24_000_000  # characters; Candide reads no longer line
 _SAMPLER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sampler.py")
 _NOTE = """\
@@ -107,11 +110,14 @@ class _Conversation:
         self._can_note = can_note  # the kernel is a Python
         self._manager, self._client, self._asked, self._say = manager, client, asked, say
         self._waits_for_answer = False
+        self._runs = {}  # the message that asked for each -> its number
+        self._ran = 0
 
     def go_on(self):
         try:
             while self._manager.is_alive():
-                wanted = self._next(1)
+                self._hear_late()
+                wanted = self._next(_IDLE_SECONDS)
                 if wanted is not None and wanted["do"] == "run" and not self._run(wanted["code"], wanted.get("profile")):
                     break
         except _Ended:
@@ -133,6 +139,7 @@ class _Conversation:
         if noted:
             self._aside(_NOTE % {"path": _SAMPLER, "out": profile})
         sent = self._client.execute(code, allow_stdin=True)
+        self._remember(sent)
         self._waits_for_answer = False
         while True:
             self._obey(self._next(0))
@@ -146,12 +153,39 @@ class _Conversation:
                 if not self._manager.is_alive():
                     return False
                 continue
-            if message["parent_header"].get("msg_id") == sent and self._pass_on(message["msg_type"], message["content"]):
+            if message["parent_header"].get("msg_id") != sent:
+                self._pass_on_late(message)
+            elif self._pass_on(message["msg_type"], message["content"]):
                 break
         if noted:
             self._aside(_NOTED)
         self._say("done")
         return True
+
+    def _remember(self, sent):
+        self._ran += 1
+        self._runs[sent] = self._ran
+        if len(self._runs) > _MOST_RUNS:
+            del self._runs[next(iter(self._runs))]
+
+    def _hear_late(self):
+        """What came while no cell runs. A thread that prints without end does not keep Candide waiting."""
+        for _ in range(_MOST_RUNS):
+            try:
+                self._pass_on_late(self._client.get_iopub_msg(timeout=0))
+            except queue.Empty:
+                return
+
+    def _pass_on_late(self, message):
+        """From a thread of a cell that has ended, when it is known which."""
+        kind, content = message["msg_type"], message["content"]
+        run = self._runs.get(message["parent_header"].get("msg_id"))
+        if run is None:
+            return
+        if kind == "update_display_data" and _display_of(content):
+            self._pass_on(kind, content)
+        elif kind in _LATE:
+            self._say("late", run=run, output=_output(kind, content))
 
     def _aside(self, code):
         """Runs what is no cell: it has no number and nothing of it shows."""

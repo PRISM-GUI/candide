@@ -34,6 +34,16 @@ class Question(NamedTuple):
     hidden: bool  # a password
 
 
+class _Ran(NamedTuple):
+    cell: dict
+    results: Results
+
+    @property
+    def shows(self) -> bool:
+        """The cell did not run again since, nor were its results cleared."""
+        return self.cell["outputs"] is self.results.outputs
+
+
 class _Display(NamedTuple):
     """An output that has a name, by which the kernel draws it again."""
 
@@ -51,6 +61,8 @@ class Session:
         self._turn = 0  # of the kernel: what an ended one still says is not heard
         self._results = Results()
         self._displays: dict[str, list[_Display]] = {}  # by name
+        self._ran: dict[int, _Ran] = {}  # by its number in this kernel, as the helper counts them
+        self._runs = 0
         self.question: Question | None = None
         self.gave = 0  # goes up when a cell's results or number change
         self.ready = False
@@ -124,6 +136,7 @@ class Session:
 
     def _open(self) -> None:
         self._turn += 1
+        self._ran, self._runs = {}, 0
         turn = self._turn
         self.missing = self.trouble = ""
         box = _Mailbox(self._post, lambda messages: self._told(turn, messages))
@@ -138,7 +151,9 @@ class Session:
         cell = self.running = self.waiting.pop(0)
         self._results = Results()
         self._forget_displays(cell)
-        cell["outputs"], cell["execution_count"] = [], None
+        cell["outputs"], cell["execution_count"] = self._results.outputs, None
+        self._runs += 1
+        self._ran = {number: ran for number, ran in self._ran.items() if ran.shows} | {self._runs: _Ran(cell, self._results)}
         self.gave += 1
         profiled, out = self._profiled or (None, "")
         self._kernel.run(source_of(cell), out if profiled is cell else "")
@@ -163,6 +178,8 @@ class Session:
             case "output" if self.running is not None:
                 self._name_display(message.get("display"), self._results.add(message["output"]))
                 self._write_results()
+            case "late":
+                self._came_late(message["run"], message["output"])
             case "update":
                 self._draw_again(message["display"], message["output"])
             case "ask" if self.running is not None:
@@ -182,6 +199,13 @@ class Session:
     def _write_results(self) -> None:
         self.running["outputs"] = self._results.outputs
         self.gave += 1
+
+    def _came_late(self, number: int, output: dict) -> None:
+        ran = self._ran.get(number)
+        if ran is not None and ran.shows:
+            ran.results.add(output)
+            ran.cell["outputs"] = ran.results.outputs
+            self.gave += 1
 
     def _name_display(self, name: object, output: dict | None) -> None:
         if isinstance(name, str) and output is not None:
@@ -219,7 +243,7 @@ def _merged(messages: list[dict]) -> list[dict]:
         name = _stream_of(message)
         if name is not None and merged and _stream_of(merged[-1]) == name:
             before, text = merged[-1]["output"], message["output"]["text"]
-            merged[-1] = {"say": "output", "output": {**before, "text": before["text"] + text}}
+            merged[-1] = {**message, "output": {**before, "text": before["text"] + text}}
         elif message["say"] == "update" and merged and merged[-1]["say"] == "update" and merged[-1]["display"] == message["display"]:
             merged[-1] = message
         else:
@@ -227,9 +251,10 @@ def _merged(messages: list[dict]) -> list[dict]:
     return merged
 
 
-def _stream_of(message: dict) -> str | None:
-    output = message["output"] if message["say"] == "output" else {}
-    return str(output.get("name")) if output.get("output_type") == "stream" and isinstance(output.get("text"), str) else None
+def _stream_of(message: dict) -> tuple[int | None, str] | None:
+    """The ended run it is late for, if it is, and the stream's name."""
+    output = message["output"] if message["say"] in ("output", "late") else {}
+    return (message.get("run"), str(output.get("name"))) if output.get("output_type") == "stream" and isinstance(output.get("text"), str) else None
 
 
 def _ended(why: str) -> str:
