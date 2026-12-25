@@ -2,6 +2,7 @@ title = "Nucleo-F411RE"
 family = "stm32"
 chip = "STM32F411RE"
 usb = "0483:374b"
+chip_id = { at = 0xE0042000, says = 0x431 }
 loader = "openocd"
 scripts = ["board/st_nucleo_f4.cfg"]
 flash = { start = 0x08000000, size = 524288 }
@@ -10,4 +11,5 @@ read_in = [
   "https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/st/nucleo_f411re/nucleo_f411re.dts",
   "https://github.com/STMicroelectronics/cmsis-device-f4/blob/master/Include/stm32f411xe.h",
   "https://github.com/openocd-org/openocd/blob/v0.12.0/tcl/board/st_nucleo_f4.cfg",
+  "https://github.com/openocd-org/openocd/blob/v0.12.0/src/flash/nor/stm32f2x.c",
 ]

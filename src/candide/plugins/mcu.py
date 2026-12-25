@@ -16,6 +16,7 @@ from dataclasses import replace
 
 from candide.core.board import Board as ProjectsBoard
 from candide.core.build_system import build_command
+from candide.core.files import write_bytes_atomic
 from candide.core.programs import find
 from candide.core.setup import Check, Page, Typed, install, package_manager
 from candide.core.trust import Trust
@@ -24,7 +25,7 @@ from candide.plugins.cmake import program as cmake_program
 from candide.plugins.firmware import FirmwareError, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage
 from candide.plugins.fpga_boards import BoardError, usb_rights
 from candide.plugins.mcu_boards import (
-    ESP32, FILE, LOADERS, RP2, Board, Project, esp_chip, idf_target, is_idf, load_argv, names, read_board, read_project,
+    ESP32, FILE, LOADERS, RP2, Board, Project, dfu_flash, esp_chip, idf_target, is_idf, load_argv, names, other_chip, read_board, read_project,
 )
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.build_plugin import result_of
@@ -251,7 +252,7 @@ class McuPlugin:
         """What ESP-IDF's Python answers, "" when it does not."""
         environment, lines = self.environment(), []
         try:
-            handle = self._core.runner.run([esp_idf.python(environment), *arguments], self._root, lines.append, env=environment)
+            handle = self._core.runner.run([esp_idf.python(environment), *arguments], self._root, lines.append, env={**environment, "PYTHONSAFEPATH": "1"})
             return "\n".join(lines) if handle.wait(_SECONDS) == 0 else ""
         except OSError:
             return ""
@@ -273,11 +274,22 @@ class McuPlugin:
             raise BoardError(f'which board is this for? Write board = "..." in {FILE}: {", ".join(names())}')
         argv = self._load_argv(board, folder.path)
         environment = {**self.environment(), **self._port(board)}
+        if board.loader == "dfu-util":
+            self._check_flash(board, folder.name, argv[0])
         with self._core.serial.lent():
             loaded = self._jobs.run(folder.name, argv, self._root, cancellable=False, env=environment)
+        if there := other_chip(loaded.lines):
+            raise BoardError(_other(board, there))
         if loaded.exit_code != 0:
             self._show_help(board, loaded)
         return replace(result_of(loaded, command=" ".join(argv)), note=built.note if loaded.exit_code == 0 else "")
+
+    def _check_flash(self, board: Board, folder: str, program: str) -> None:
+        """All dfu-util says of a chip is its flash. One that does not answer is dfu-util's to say, when it loads."""
+        # simplify: another chip with as much flash is not noticed. Upgrade: read its number, which its own loader does not give.
+        size = dfu_flash(self._jobs.run(folder, [program, "-l"], self._root, cancellable=True).lines, board)
+        if size not in (None, board.flash.size):
+            raise BoardError(_other(board, f"one with {size // 1024} KB of flash, not {board.flash.size // 1024}"))
 
     def _port(self, board: Board) -> dict[str, str]:
         """The one open in the Board panel is the board to load; without one, Espressif's tool looks for it."""
@@ -304,7 +316,7 @@ class McuPlugin:
         check_goes_in(found, board.flash)
         if not LOADERS[board.loader].reads_elf:
             path = path.with_suffix(".bin")
-            path.write_bytes(flash_image(found, board.flash))
+            write_bytes_atomic(path, flash_image(found, board.flash), 0o644)  # never through a link
         return load_argv(board, self._loader(board), path.relative_to(self._root).as_posix())
 
     def _program(self, board: Board) -> tuple[pathlib.Path, list[Segment]]:
@@ -409,10 +421,16 @@ def _idf_compilers(text: str | None) -> list[str]:
     return [str(compiler), str(compiler.with_name(compiler.name.replace("-gcc", "-g++")))]
 
 
+def _other(board: Board, there: str) -> str:
+    return f"nothing was written: the project is for the {board.title}, which has the {board.chip}, and the chip that answers is {there}"
+
+
 def _help(board: Board, said: tuple[str, ...], system: str = sys.platform) -> list[str]:
     """For the user to read and do: Candide never does."""
     if board.family == ESP32:
         return serial_rights() if system == "linux" and any("ermission denied" in line for line in said) else []
+    if any('invalid command name "read_memory"' in line for line in said):
+        return ["Candide asks the chip which one it is before it writes, and this OpenOCD cannot: version 0.12 or newer does."]
     first = LOADERS[board.loader].first
     usb = replace(board, usb=board.usb.split(":")[0]) if board.family == RP2 else board  # it has another number while its program runs
     return [*([f"To load it, {first}."] if first else []), *(usb_rights(usb) if system == "linux" else [])]

@@ -4,10 +4,11 @@ reading the boards and the project."""
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 import re
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from candide.core.trust import user_settings
@@ -21,10 +22,22 @@ _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 _USB = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
 _IDF = re.compile(r"^[^#\n]*include\s*\([^)\n]*/tools/cmake(?:v2)?/(?:project|idf)\.cmake", re.MULTILINE)
 _IDF_TARGET = re.compile(r'^CONFIG_IDF_TARGET="(esp32\w*)"', re.MULTILINE)
+OTHER_CHIP = "Candide: another chip answers, "  # what the loader prints, and its number
 _COMMON = {"title", "family", "chip", "read_in"}
 _LOADED_BY_USB = _COMMON | {"usb", "loader", "flash", "ram"}
-_KEYS = {STM32: _LOADED_BY_USB, ESP32: _COMMON, RP2: _LOADED_BY_USB}
+_KEYS = {STM32: _LOADED_BY_USB | {"chip_id"}, ESP32: _COMMON, RP2: _LOADED_BY_USB}
+_DFU_FLASH = re.compile(r'name="@Internal Flash\s*/(0x[0-9A-Fa-f]+)/([^"/]+)')
+_DFU_SECTORS = re.compile(r"(\d+)\*(\d+)([ KM])")
+_UNITS = {" ": 1, "K": 1024, "M": 1 << 20}
 _PROJECT_KEYS = {"board", "program", "cross"}
+
+
+@dataclass(frozen=True)
+class ChipId:
+    """The register (DBGMCU_IDCODE) by which a chip says which one it is, and what it says."""
+
+    at: int
+    says: int
 
 
 @dataclass(frozen=True)
@@ -38,6 +51,7 @@ class Board:
     scripts: tuple[str, ...] = ()  # OpenOCD's own files for it
     flash: Memory = Memory(0, 0)
     ram: Memory = Memory(0, 0)
+    chip_id: ChipId | None = None
 
 
 @dataclass(frozen=True)
@@ -52,7 +66,17 @@ class Project:
 
 def _openocd(board: Board, program: str, image: str) -> list[str]:
     scripts = [part for script in board.scripts for part in ("-f", script)]
-    return [program, *scripts, "-c", f"program {{{image}}} verify reset exit"]
+    return [program, *scripts, *_same_chip(board), "-c", f"program {{{image}}} verify reset exit"]
+
+
+def _same_chip(board: Board) -> list[str]:
+    """OpenOCD stops here, before it writes, when another chip answers: a program that sets the power supply of the wrong one can
+    lock it. The one there goes on with its own program."""
+    if board.chip_id is None:
+        return []
+    ask = f"set chip [expr {{[lindex [read_memory {board.chip_id.at:#x} 32 1] 0] & 0xfff}}]"
+    wrong = f'if {{$chip != {board.chip_id.says:#x}}} {{echo [format "{OTHER_CHIP}0x%x" $chip]; reset run; shutdown error}}'
+    return ["-c", "init", "-c", "reset halt", "-c", ask, "-c", wrong]
 
 
 def _dfu_util(board: Board, program: str, image: str) -> list[str]:
@@ -87,6 +111,27 @@ def load_argv(board: Board, program: str, image: str) -> list[str]:
     return LOADERS[board.loader].argv(board, program, image)
 
 
+# Which chip is there
+
+
+def other_chip(lines: Iterable[str]) -> str:
+    """The chip OpenOCD found in place of the board's, by the boards Candide knows; "" when it was the right one."""
+    said = next((line.partition(OTHER_CHIP)[2].strip() for line in lines if OTHER_CHIP in line), "")
+    if not said:
+        return ""
+    known = {f"{board.chip_id.says:#x}": board.chip for board in map(read_board, _readable()) if board.chip_id}
+    return f"an {known[said]} or one of its kind" if said in known else f"another kind ({said})"
+
+
+def dfu_flash(lines: Iterable[str], board: Board) -> int | None:
+    """The bytes of flash of the chip dfu-util lists, by the sectors it has: "@Internal Flash  /0x08000000/04*016Kg,01*064Kg".
+    None when none answers. https://dfu-util.sourceforge.net/dfuse.html"""
+    said = next((found for line in lines if board.usb in line and (found := _DFU_FLASH.search(line))), None)
+    if said is None or int(said.group(1), 16) != board.flash.start:
+        return None
+    return sum(int(count) * int(size) * _UNITS[unit] for count, size, unit in _DFU_SECTORS.findall(said.group(2)))
+
+
 # The files
 
 
@@ -102,6 +147,16 @@ def read_board(name: str) -> Board:
         return _board(name, tomllib.loads(files[name].read_text(encoding="utf-8")))
     except (OSError, ValueError) as error:
         raise BoardError(f"{files[name].name}: {error}") from error
+
+
+def _readable() -> list[str]:
+    """Without those of the user that do not read: said when they are used."""
+    found = []
+    for name in names():
+        with contextlib.suppress(BoardError):
+            read_board(name)
+            found.append(name)
+    return found
 
 
 def _files() -> dict[str, pathlib.Path]:
@@ -125,7 +180,15 @@ def _board(name: str, said: dict) -> Board:
     if not _USB.fullmatch(str(said["usb"])):
         raise ValueError('usb is as "0483:374b"')
     flash, ram = _memory(said["flash"]), _memory(said["ram"])
-    return Board(name, str(said["title"]), family, said["chip"], said["usb"], said["loader"], tuple(said.get("scripts", [])), flash, ram)
+    chip_id = _chip_id(said["chip_id"]) if "chip_id" in said else None
+    return Board(name, str(said["title"]), family, said["chip"], said["usb"], said["loader"], tuple(said.get("scripts", [])), flash, ram, chip_id)
+
+
+def _chip_id(said) -> ChipId:
+    match said:
+        case {"at": int(at), "says": int(says)} if at >= 0 and 0 < says <= 0xFFF and len(said) == 2:
+            return ChipId(at, says)
+    raise ValueError("chip_id is as { at = 0xE0042000, says = 0x421 }")
 
 
 def _is_word(said) -> bool:

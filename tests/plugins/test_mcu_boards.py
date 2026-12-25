@@ -8,7 +8,7 @@ import pytest
 from candide.core.trust import user_settings
 from candide.plugins import mcu_boards
 from candide.plugins.fpga_boards import BoardError
-from candide.plugins.mcu_boards import Project, esp_chip, idf_target, is_idf, load_argv, names, read_board, read_project
+from candide.plugins.mcu_boards import Project, dfu_flash, esp_chip, idf_target, is_idf, load_argv, names, other_chip, read_board, read_project
 
 STM32 = ["blackpill_f411", "nucleo_f411re", "nucleo_f446re", "nucleo_g474re", "nucleo_h743zi", "stm32f746g_disco", "stm32h7b3i_dk"]
 ESP32 = ["esp32_devkitc", "esp32c3_devkitm", "esp32c6_devkitc", "esp32s31_korvo", "esp32s3_devkitc"]
@@ -26,8 +26,39 @@ def test_every_board_reads_and_says_where_it_was_read():
 
 def test_openocd_writes_checks_and_starts_the_program():
     assert load_argv(read_board("nucleo_f446re"), "/bin/openocd", "build/blink.elf") == [
-        "/bin/openocd", "-f", "board/st_nucleo_f4.cfg", "-c", "program {build/blink.elf} verify reset exit",
+        "/bin/openocd", "-f", "board/st_nucleo_f4.cfg", "-c", "init", "-c", "reset halt",
+        "-c", "set chip [expr {[lindex [read_memory 0xe0042000 32 1] 0] & 0xfff}]",
+        "-c", 'if {$chip != 0x421} {echo [format "Candide: another chip answers, 0x%x" $chip]; reset run; shutdown error}',
+        "-c", "program {build/blink.elf} verify reset exit",
     ]
+
+
+def test_every_stm32_says_which_chip_it_waits_for():
+    ids = {name: read_board(name).chip_id for name in STM32}
+    assert {name: hex(id.says) for name, id in ids.items()} == {
+        "blackpill_f411": "0x431", "nucleo_f411re": "0x431", "nucleo_f446re": "0x421", "nucleo_g474re": "0x469",
+        "nucleo_h743zi": "0x450", "stm32f746g_disco": "0x449", "stm32h7b3i_dk": "0x480",
+    }
+    assert {id.at for name, id in ids.items() if "h7" in name} == {0x5C001000}
+
+
+def test_the_chip_that_is_there_is_named():
+    assert other_chip(["Info : a", "Candide: another chip answers, 0x480"]) == "an STM32H7B3LI or one of its kind"
+    assert other_chip(["Candide: another chip answers, 0x433"]) == "another kind (0x433)"
+    assert other_chip(["** Verified OK **"]) == ""
+    _own("nonsense")
+    assert "STM32H7B3LI" in other_chip(["Candide: another chip answers, 0x480"])
+
+
+DFU = 'Found DFU: [0483:df11] ver=2200, devnum=9, cfg=1, intf=0, path="1-1", alt=0, name="@Internal Flash  /0x08000000/{}", serial="3"'
+
+
+def test_the_flash_dfu_util_lists_is_counted():
+    board = read_board("blackpill_f411")
+    assert dfu_flash([DFU.format("04*016Kg,01*064Kg,03*128Kg")], board) == board.flash.size
+    assert dfu_flash([DFU.format("04*016Kg,01*064Kg,01*128Kg")], board) == 256 * 1024
+    assert dfu_flash(["No DFU capable USB device available"], board) is None
+    assert dfu_flash([DFU.format("04*016Kg").replace("0483:df11", "1209:0001")], board) is None
 
 
 def test_a_board_without_a_programmer_is_loaded_by_its_own_usb():
@@ -67,6 +98,8 @@ def test_the_users_own_board_takes_the_place_of_candides():
         ('"board/st_nucleo_f4.cfg"', '"../evil.cfg"'),
         ('"board/st_nucleo_f4.cfg"', '"-c shutdown"'),
         ('"0483:374b"', '"0483"'),
+        ('says = 0x421', 'says = 0x1421'),
+        ('chip_id = ', 'chip = '),
         ("size = 524288", "size = 0"),
         ("size = 524288", 'size = "a"'),
         ('title = "Nucleo-F446RE"', ""),

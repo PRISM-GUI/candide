@@ -255,8 +255,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   of its own socket: two kinds of boards with the same chip (a Tang Nano 20K shows as any FT2232) look the same. The monitor was tried on a
   pseudo-terminal, never on a real port, nor on a Mac. A line is sent with a carriage return, as a terminal does: no other ending can be chosen.
 - Microcontroller boards: no program was loaded into a real board yet, by OpenOCD, dfu-util, esptool, picotool or arduino-cli; the LEDs were seen to blink in
-  emulators only; the ESP32 ones and the Pico 2's only compiled. A chip that is not the project's is not noticed before an STM32 is written. The two H7
-  boards feed their chip in different ways: a program made for one can lock the other until it is started with BOOT0 held.
+  emulators only; the ESP32 ones and the Pico 2's only compiled. The chip is asked before an STM32 is written, tried with the real
+  OpenOCD but no chip; by its USB, a Black Pill says only its flash: an STM32F401CE passes for an STM32F411CE. An STM32H745 or H747 has the number of
+  the H743, and some boards feed it as the H7B3I-DK does: there, the Nucleo-H743ZI's program can still lock it until it is started with BOOT0 held.
 - Microcontroller boards: the RAM counted is the chip's main one. The Board panel does not say whether an ESP32 is plugged in: boards of the
   same name were sold with several USB chips; nor a Black Pill or a Pico, which show on USB as a board to load only while they wait for a program. A Pico 2 is built for its ARM cores,
   not its RISC-V ones, and `picotool` is not told which chip to expect. There is no debugging on the board yet.

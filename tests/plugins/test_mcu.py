@@ -11,7 +11,7 @@ from candide.core.new_project import generate
 from candide.core.setup import Page, Typed
 from candide.core.templates import own_templates
 from candide.core.trust import Trust
-from candide.plugins import cmake, esp_idf, mcu, meson, pico_sdk
+from candide.plugins import cmake, esp_idf, mcu, mcu_boards, meson, pico_sdk
 from candide.plugins.cpp_lang import _arguments
 from candide.plugins.fpga_boards import BoardError
 from candide.plugins.mcu import _help
@@ -41,7 +41,9 @@ LOADER = """
 import os, pathlib, sys
 with open("asked", "a") as asked:
     print(pathlib.Path(sys.argv[0]).name, *sys.argv[1:], *filter(None, [os.environ.get("ESPPORT")]), file=asked)
-said = pathlib.Path("said_loader")
+said, listed = pathlib.Path("said_loader"), pathlib.Path(__file__).with_name("listed")
+if sys.argv[1:] == ["-l"] and listed.exists():
+    print(listed.read_text())
 if said.exists():
     sys.exit(said.read_text())
 """
@@ -89,6 +91,11 @@ def _asked(core):
     return path.read_text().splitlines() if path.exists() else []
 
 
+def _openocd(scripts, board, image):
+    asks = " ".join(mcu_boards._same_chip(read_board(board)))
+    return f"openocd -f {scripts} {asks} -c program {{{image}}} verify reset exit"
+
+
 def test_the_first_build_sets_the_folder_up_and_says_how_full_the_chip_is(core):
     board = core.board.now
     assert (board.title, board.usb, board.build, board.load, board.flash) == ("Nucleo-F446RE", ("0483:374b",), "meson.build", "mcu.load", "")
@@ -122,7 +129,7 @@ def test_what_does_not_compile_is_a_problem_and_is_not_loaded(core):
 def test_load_builds_first_and_writes_the_flash(core):
     result = core.commands.run("mcu.load")
     assert result.exit_code == 0 and "% of the flash used" in str(result)
-    assert _asked(core) == ["openocd -f board/st_nucleo_f4.cfg -c program {build/blink.elf} verify reset exit"]
+    assert _asked(core) == [_openocd("board/st_nucleo_f4.cfg", "nucleo_f446re", "build/blink.elf")]
 
 
 def test_a_board_that_does_not_answer_is_said_with_its_usb_rights(core, monkeypatch):
@@ -134,6 +141,25 @@ def test_a_board_that_does_not_answer_is_said_with_its_usb_rights(core, monkeypa
     assert result.exit_code == 1 and str(result).startswith("failed (")
     last = shown[max(shown)]  # a console shows the last run only: the loader's own words are there too
     assert last[:3] == ["Error: open failed", "", "Is the Nucleo-F446RE plugged in?"] and any("70-nucleo_f446re.rules" in line for line in last)
+
+
+def test_another_chip_is_not_written_and_the_two_are_named(core):
+    (core.workspace.root / "said_loader").write_text("Info : a\nCandide: another chip answers, 0x431")
+    with pytest.raises(BoardError, match="nothing was written: the project is for the Nucleo-F446RE, which has the STM32F446RE, and the chip that answers is an STM32F411"):
+        core.commands.run("mcu.load")
+
+
+def test_a_chip_with_less_flash_is_not_written_by_its_usb(tmp_path, tools):
+    core = opened(made(tmp_path, "blackpill_f411"))
+    (tools / "listed").write_text('Found DFU: [0483:df11] ver=2200, alt=0, name="@Internal Flash  /0x08000000/04*016Kg,01*064Kg,01*128Kg"')
+    with pytest.raises(BoardError, match="nothing was written.* one with 256 KB of flash, not 512"):
+        core.commands.run("mcu.load")
+    assert _asked(core) == ["dfu-util -l"]
+    core.close()
+
+
+def test_an_openocd_too_old_to_ask_the_chip_is_said():
+    assert "0.12" in _help(read_board("nucleo_f446re"), ('invalid command name "read_memory"',), "linux")[0]
 
 
 def test_the_help_says_what_to_do_and_is_never_run():
@@ -149,7 +175,7 @@ def test_the_help_says_what_to_do_and_is_never_run():
 def test_a_board_without_a_programmer_gets_the_bytes_of_its_flash(tmp_path, tools):
     core = opened(made(tmp_path, "blackpill_f411"))
     assert core.commands.run("mcu.load").exit_code == 0
-    assert _asked(core) == ["dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/blink.bin"]
+    assert _asked(core) == ["dfu-util -l", "dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/blink.bin"]
     assert (core.workspace.root / "build" / "blink.bin").read_bytes() == b"code\xff\xff\xff\xffvar"
     core.close()
 
@@ -241,7 +267,7 @@ def test_a_firmware_for_several_boards_is_recognised_and_loaded(tmp_path, tools)
     assert core.board.now.title == "STM32H7B3I-DK"
     assert [check.title for each in core.tool_checks for check in each()] == ["OpenOCD"]
     assert core.commands.run("mcu.load").exit_code == 0
-    assert _asked(core) == ["openocd -f interface/stlink.cfg -f target/stm32h7x_dual_bank.cfg -c program {one/stm32h7b3i_dk.elf} verify reset exit"]
+    assert _asked(core) == [_openocd("interface/stlink.cfg -f target/stm32h7x_dual_bank.cfg", "stm32h7b3i_dk", "one/stm32h7b3i_dk.elf")]
     core.close()
 
 

@@ -2,6 +2,7 @@ title = "STM32H7B3I-DK"
 family = "stm32"
 chip = "STM32H7B3LI"
 usb = "0483:374e"
+chip_id = { at = 0x5C001000, says = 0x480 }
 loader = "openocd"
 scripts = ["interface/stlink.cfg", "target/stm32h7x_dual_bank.cfg"]
 flash = { start = 0x08000000, size = 2097152 }
@@ -11,4 +12,5 @@ read_in = [
   "https://github.com/STMicroelectronics/cmsis-device-h7/blob/master/Include/stm32h7b3xxq.h",
   "https://github.com/STMicroelectronics/stm32h7b3i-dk-bsp",
   "https://github.com/openocd-org/openocd/blob/v0.12.0/tcl/target/stm32h7x_dual_bank.cfg",
+  "https://github.com/openocd-org/openocd/blob/v0.12.0/src/flash/nor/stm32h7x.c",
 ]

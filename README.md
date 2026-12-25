@@ -591,6 +591,10 @@ and says how much of the flash and the RAM is used; errors go to Problems. "Buil
 the board's flash, where it takes the place of the one before, and starts it. An agent's request to load always waits for your yes.
 "File > Set Up Tools…" says what is missing and how to get it.
 
+Before an STM32 is written, OpenOCD (0.12 or newer) asks the chip which one it is: when it is not the project's, nothing is written and Candide
+says which one answers. This matters most for the two H7 boards, whose chips are fed in different ways: the program of one can lock the other.
+By its own USB, the Black Pill's chip only says how much flash it has.
+
 - **STM32**: Meson and `arm-none-eabi-gcc`, with a start-up file, a memory layout and a `board.h` short enough to read; nothing of ST's is
   downloaded. OpenOCD loads the boards that have an ST-LINK. The Black Pill has none: `dfu-util` loads it by its own USB port, once BOOT0
   is held while NRST is pressed.
