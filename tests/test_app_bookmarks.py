@@ -28,13 +28,16 @@ def _run(window, command):
 
 
 def test_put_go_from_one_to_the_next_pick_and_take_off(window):
-    greyed = lambda: next(item for item in window.go_menu.items if item["text"].startswith("Next Bookmark"))["enabled"]
-    assert not greyed()
+    def offered():
+        items = window._menu_bar._shown["go_menu"]
+        return next(item["enabled"] for item in items if item != "-" and item["text"].startswith("Next Bookmark"))
+
+    assert not offered()
     _caret(window, "a.py", 1)
     _run(window, "window.toggle_bookmark")
     _caret(window, "b.py", 0)
     _run(window, "window.toggle_bookmark")
-    window.app.wait_until(lambda: window.core.bookmarks.paths() == ["a.py", "b.py"] and greyed(), 20)
+    window.app.wait_until(lambda: window.core.bookmarks.paths() == ["a.py", "b.py"] and offered(), 20)
     assert [mark[:2] for mark in window._documents["a.py"].gutter_marks()] == [(1, "bookmark")]
 
     _run(window, "window.next_bookmark")
