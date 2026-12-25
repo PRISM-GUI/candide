@@ -1,5 +1,5 @@
 from candide.core.commands import Commands
-from candide.ui.palette import command_query, label, runnable, summary
+from candide.ui.palette import IN_WORDS, command_query, label, matching, runnable, summary
 
 
 def _commands():
@@ -59,3 +59,33 @@ def test_summary_says_what_a_command_returned():
     assert summary("pong") == "pong"
     assert summary("line one\nline two") == "line one"
     assert summary("x" * 200) == "x" * 79 + "…"
+
+
+_ITEMS = [
+    "File: Settings…  (Ctrl+,)", "View: Terminal  (Ctrl+`)", "Go: Commit of This Line", "Git: Commit…", "Edit: Toggle Comment  (Ctrl+/)",
+    "debug.edit_breakpoint — Set the condition of a breakpoint, whatever the theme",
+]  # fmt: skip
+
+
+def test_an_item_is_found_by_what_other_programs_call_it():
+    assert matching(_ITEMS, "dark theme") == ["File: Settings…  (Ctrl+,)"]
+    assert matching(_ITEMS, "shell") == ["View: Terminal  (Ctrl+`)"]
+    assert matching(_ITEMS, "blame") == ["Go: Commit of This Line"]
+
+
+def test_what_a_command_says_of_itself_is_not_searched():
+    assert matching(_ITEMS, "condition") == [] and matching(_ITEMS, "edit_br") == [_ITEMS[-1]]
+
+
+def test_an_items_own_name_comes_before_another_word_for_it():
+    assert matching(["View: Search", "File: Find in Files…"], "find") == ["File: Find in Files…", "View: Search"]
+
+
+def test_a_command_for_the_user_shows_in_words():
+    commands = Commands()
+
+    @commands.command("window.update_syntax")
+    def update():
+        """Downloads the newest KDE syntax definitions."""
+
+    assert label(commands.list()[0]) == IN_WORDS["window.update_syntax"]

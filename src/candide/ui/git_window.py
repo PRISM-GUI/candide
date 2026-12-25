@@ -57,7 +57,8 @@ _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
 PANEL = "git"
 _HISTORY_TAB = 1
 TAKE_LAST_BACK = "Take back: "
-_MORE = ["Review changes", "Review branch", "Stage all", "Unstage all"]
+_REVIEWS = ["Review changes", "Review branch"]  # in the Review menu too
+_MORE = [*_REVIEWS, "Stage all", "Unstage all"]
 _OFF = "Git is off: activate to trust this folder"
 
 
@@ -575,6 +576,19 @@ class GitSide:
             self.branches.names.push_all()
         else:
             self._choose(None, label)
+
+    def actions(self) -> list[tuple[str, Callable[[], None]]]:
+        """What its buttons and its … menu do, for the palette."""
+        if self.git is None:
+            return []
+        buttons = [("Commit…", self._write_message), ("Fetch", lambda: self._act_named("fetch")), ("Pull", self.branches.pull), ("Push", self.branches.push)]
+        more = [(label, functools.partial(self._more_choice, label)) for label in self.w.git_more.items if label not in ("-", *_REVIEWS)]
+        return [(f"Git: {label}", act) for label, act in (*buttons, *more)]
+
+    def _write_message(self) -> None:
+        self.w._reveal_panel("git")
+        self.w.git_kind.value = 0
+        self.w.git_message.focus()
 
     def _show_in_files(self, path: str) -> None:
         node = self.w.tree_source.id_of(path)

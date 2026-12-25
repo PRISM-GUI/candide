@@ -160,13 +160,23 @@ class GitHubSide:
         window.gh_kind.observe(lambda _kind: self._show())
         window.gh_mine.observe(lambda _on: self._show())
         window.gh_refresh.observe(lambda _clicks: self.refresh())
-        window.gh_new.observe(lambda _clicks: setattr(window.gh_popup, "open", True))
-        window.gh_new_pull.observe(lambda _clicks: window._git.new_pull_request(github))
+        window.gh_new.observe(lambda _clicks: self.new_issue())
+        window.gh_new_pull.observe(lambda _clicks: self.new_pull())
         window.gh_menu.on_open(self._menu)
         window.gh_menu.on_choice(self._menu_chosen)
         window.gh_create.observe(lambda _clicks: self._create())
         window.gh_cancel.observe(lambda _clicks: setattr(window.gh_popup, "open", False))
         window.gh_rows.observe_activate(window.gh_rows_source.activate)
+
+    def new_issue(self) -> None:
+        self.w.gh_popup.open = True
+
+    def new_pull(self) -> None:
+        self.w._git.new_pull_request(self._github)
+
+    def actions(self) -> list[tuple[str, Callable[[], None]]]:
+        """What its buttons do, for the palette."""
+        return [("GitHub: New Pull Request…", self.new_pull), ("GitHub: New Issue…", self.new_issue)]
 
     def start(self) -> None:
         """Reads the lists, then again from time to time for what is new."""

@@ -11,7 +11,7 @@ from candide.core.place import place_of
 from candide.ui import go_to_place
 from candide.ui.editor_lsp import answer_of
 from candide.ui.menus import is_in_menus
-from candide.ui.palette import command_query, label, matching as matching_actions, runnable
+from candide.ui.palette import IN_WORDS, command_query, label, matching as matching_actions, runnable
 from candide.ui.project_files import ProjectFiles
 from candide.ui.quick_open import displayable, moved, rank
 from candide.ui.search import Wanted, find, hit_label, pattern_of, text_query
@@ -144,9 +144,10 @@ class QuickOpenSide:
         return _KEYS if self.w.quick_query.value else _WAYS
 
     def _show_commands(self, search: str) -> None:
-        """The menus' items first, in their words, then what no menu has."""
-        others = [info for info in runnable(self.w.core.commands.list()) if not is_in_menus(info.name)]
-        actions = dict(self.w._menu_bar.actions())
+        """The menus' items first, in their words, then what no menu has: the Git pane's, then the commands."""
+        others = [info for info in runnable(self.w.core.commands.list()) if not (is_in_menus(info.name) or info.name.startswith("git."))]
+        others.sort(key=lambda info: info.name not in IN_WORDS)
+        actions = dict([*self.w._menu_bar.actions(), *self.w._git.actions(), *(self.w._github.actions() if self.w._github is not None else [])])
         actions |= {label(info, self.w._keys.get(info.name, "")): self.w._command_action(info.name) for info in others}
         labels = matching_actions(list(actions), search)
         self._show_rows(labels, [actions[text] for text in labels])

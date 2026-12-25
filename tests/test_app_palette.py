@@ -5,6 +5,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from git_help import made
 from test_app_agents import _on_logic_thread
 
 pytestmark = pytest.mark.timeout(60)
@@ -60,3 +61,24 @@ def test_a_list_with_nothing_in_it_does_not_open_and_says_why(window):
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, lambda: window._choose([], print, "Target to run", none="There is no program to run"))
         assert not window.quick_open.open and window.status.value == "There is no program to run"
+
+
+def test_the_git_panes_actions_are_in_the_palette_in_its_words(tmp_path):
+    window = build_window(open_workspace(made(tmp_path / "project", a_py="x = 1\n")))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            app.wait_until(lambda: window.git_branch.value, 10)
+            assert _palette(window, app, "push")[0] == "Git: Push" and _palette(window, app, "stash") == ["Git: Set changes aside…"]
+            assert "Git: Amend the last commit" in _palette(window, app, "commit")
+            assert not [row for row in _palette(window, app, "") if row.startswith("git.")]
+            _on_logic_thread(window, app, lambda: setattr(window.git_more, "items", ["Take back: a merge", "-", *window.git_more.items]))
+            assert _palette(window, app, "merge")[0] == "Git: Take back: a merge"
+            assert not [row for row in _palette(window, app, "review") if row.startswith("Git: Review")]  # the Review menu has them
+            _on_logic_thread(window, app, lambda: window._quick.show(">commit"))
+            assert window.quick_results.to_list()[0] == "Git: Commit…"
+            _on_logic_thread(window, app, window._quick.accept)
+            app.wait_until(lambda: window.layout.auto_open == "git", 5)
+            app.type_text("a message")
+            app.wait_until(lambda: window.git_message.value == "a message", 5)
+    finally:
+        window.close()

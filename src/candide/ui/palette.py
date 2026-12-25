@@ -1,5 +1,6 @@
 """The command palette: the quick-open popup with a query starting with ">"."""
 
+import functools
 import re
 
 import prism
@@ -8,6 +9,42 @@ from candide.core.commands import CommandInfo
 
 PROMPT = ">"
 _WIDTH = 80
+
+# Commands without a menu item that are for the user too; the others are found by their own name.
+IN_WORDS = {
+    "language.choose_server": "Language: Choose Language Server…",
+    "language.install_server": "Language: Install Language Server…",
+    "language.update_servers": "Language: Update Language Servers",
+    "window.update_syntax": "Language: Update the Colours of the Code",
+    "window.neovim_keys": "Edit: Neovim Keys On or Off",
+    "debug.toggle_inline_values": "Debug: Show or Hide Values in the Code",
+    "tests.find": "Run: Look for Tests",
+}
+# What else people call the item of that name.
+_ALSO = {
+    "Settings…": "preferences options theme dark light font size indent tab keys keyboard shortcuts",
+    "Commit of This Line": "blame annotate author who",
+    "Choose Python Environment…": "interpreter venv conda",
+    "Python Environment…": "interpreter venv conda packages pip",
+    "Terminal": "shell bash",
+    "New Terminal": "shell bash",
+    "Set Up Tools…": "install",
+    "Move Tab to the Other Side": "split editor beside",
+    "Compare With…": "diff",
+    "Review Uncommitted Changes": "diff git",
+    "Set changes aside…": "stash",
+    "Go to File…": "open file quick open",
+    "Toggle Comment": "uncomment",
+    "Search": "find in files",
+    "Find in Files…": "search grep replace",
+    "Files": "explorer project tree",
+    "Zoom In": "font bigger larger",
+    "Zoom Out": "font smaller",
+    "Find References": "usages uses callers",
+    "Profile File": "performance slow",
+    "Problems": "errors warnings diagnostics",
+}
+_SHORTCUT = re.compile(r"  \([^()]*\)$")
 
 
 def runnable(infos: list[CommandInfo]) -> list[CommandInfo]:
@@ -20,17 +57,38 @@ def command_query(query: str) -> str | None:
     return query[len(PROMPT) :] if query.startswith(PROMPT) else None
 
 
+def _name(label: str) -> str:
+    """Without what a command says of itself, long enough to hold any letters."""
+    return label.partition(" — ")[0]
+
+
+def _words(label: str) -> str:
+    """What it is searched by: its name, and what else people call it."""
+    name = _name(label)
+    return f"{name} {_ALSO.get(_SHORTCUT.sub('', name).partition(': ')[2], '')}".lower()
+
+
 def matching(labels: list[str], search: str) -> list[str]:
-    """The labels with every word of `search` in them, in their order, those where a word starts so first; with
-    none, those with its letters."""
+    """The labels with every word of `search` in them, in their order, those that start so first, then those where a
+    word does; those known by another word last; with none, those with its letters."""
     words = search.lower().split()
-    found = [label for label in labels if all(word in label.lower() for word in words)]
+    found = [label for label in labels if all(word in _words(label) for word in words)]
     if words and not found:
-        return [label for label, _score in prism.fuzzy_rank(labels, "".join(words), limit=len(labels))]
-    return sorted(found, key=lambda label: not all(re.search(rf"\b{re.escape(word)}", label.lower()) for word in words))
+        return [label for label, _score in prism.fuzzy_rank(labels, "".join(words), limit=len(labels), key=_name)]
+    return sorted(found, key=functools.partial(_distance, words))
+
+
+def _distance(words: list[str], label: str) -> tuple[int, int]:
+    name = _name(label).lower()
+    starts = lambda text: all(re.search(rf"\b{re.escape(word)}", text) for word in words)
+    if words and name.rpartition(": ")[2].startswith(" ".join(words)):
+        return 0, len(name)  # "Save" before "Save All"
+    return (1 if starts(name) else 2 if starts(_words(label)) else 3), 0
 
 
 def label(info: CommandInfo, key: str = "") -> str:
+    if info.name in IN_WORDS:
+        return f"{IN_WORDS[info.name]}  ({key})" if key else IN_WORDS[info.name]
     first = info.doc.strip().splitlines()[0] if info.doc.strip() else ""
     text = f"{info.name} — {first}" if first else info.name
     return f"{text}  ({key})" if key else text
