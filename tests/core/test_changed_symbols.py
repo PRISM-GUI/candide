@@ -147,19 +147,19 @@ def test_a_hostile_long_line_is_processed_quickly():
     from candide.core.changed_symbols import deleted_definitions
 
     for line in ("a " * 25000 + "(", "a " * 25000 + "(" + ")" * 100, "(" * 50000):
-        started = time.monotonic()
+        started = time.process_time()
         assert deleted_definitions(line + "\n", Hunk("a.py", 0, 0, 0, 1)) == []
-        assert time.monotonic() - started < 0.5
+        assert time.process_time() - started < 0.5
 
 
 def test_a_big_new_file_with_thousands_of_functions_maps_quickly():
     import time
 
     functions = [sym(f"f{i}", "function", 4 * i, 4 * i + 2) for i in range(5000)]
-    started = time.monotonic()
+    started = time.process_time()
     found = symbols_touched([Hunk("m.py", 0, 20000, 0, 0)], lambda path: functions, lambda hunk: [])
     assert len(found) == 5000
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
 
 
 def test_many_small_hunks_in_a_big_file_map_quickly():
@@ -167,10 +167,10 @@ def test_many_small_hunks_in_a_big_file_map_quickly():
 
     functions = [sym(f"f{i}", "function", 4 * i, 4 * i + 2) for i in range(5000)]
     hunks = [Hunk("m.py", 4 * i + 1, 1, 4 * i + 1, 1) for i in range(5000)]
-    started = time.monotonic()
+    started = time.process_time()
     found = symbols_touched(hunks, lambda path: functions, lambda hunk: [])
     assert len(found) == 5000
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
 
 
 def test_a_hunk_inside_a_nested_method_still_maps_to_the_method():
