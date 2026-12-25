@@ -1,28 +1,42 @@
 # FPGA and microcontroller boards
 
-Draft, not approved. The user's words, 2026-12-25: "I have a tang nano 20k and you could support the most common FPGA boards for
-opensource toolchains. On MCU side, I would say some ESP32 and STM32, the ones supported by PRISM would make sense and other common ones".
+Draft: the user answered its questions on 2026-12-25 and has not read it whole. In their words:
+
+- "I have a tang nano 20k and you could support the most common FPGA boards for opensource toolchains. On MCU side, I would say some
+  ESP32 and STM32, the ones supported by PRISM would make sense and other common ones"
+- "For languages, I use VHDL, LiteX (migen) and Amaranth but Verilog should be supported too, I also own the olimex cologne chip
+  gatemate plus the ULX3S, and yes a shared copy of the tool is preferable given the size"
 
 Aim: New Project, pick a board, and a LED blinks on it, without reading a toolchain's manual.
 
 ## Boards
 
-First the Tang Nano 20K, from New Project to the LED: the user can try it. The rest of a row comes when its first board works.
+In bold, the user's three, one of each family: they come first, since they can be tried. The rest of a row comes when its first board works.
 
 | Family | Boards | Build | Load |
 |---|---|---|---|
 | Gowin | **Tang Nano 20K**, then Tang Nano 9K, Tang Primer 20K and 25K | yosys, nextpnr-himbaechel, gowin_pack (Apicula) | openFPGALoader |
+| Lattice ECP5 | **ULX3S** (12F to 85F), then OrangeCrab, Colorlight i5 | yosys, nextpnr-ecp5, ecppack | openFPGALoader |
+| Cologne Chip GateMate | **Olimex GateMateA1-EVB**, then Cologne Chip's own board | yosys, nextpnr-himbaechel, gmpack | openFPGALoader |
 | Lattice iCE40 | iCEBreaker, iCEstick, UPduino, iCESugar | yosys, nextpnr-ice40, icepack | openFPGALoader; UPduino and iCESugar are not in its list of boards: to look at |
-| Lattice ECP5 | ULX3S, OrangeCrab, Colorlight i5 | yosys, nextpnr-ecp5, ecppack | openFPGALoader |
 | ESP32 | ESP32-S31-Korvo-1 (PRISM's), then the common ESP32, S3, C3 and C6 development boards | ESP-IDF (`idf.py`) | esptool |
 | STM32 | STM32F746G-DISCO and STM32H7B3I-DK (PRISM's), then common Nucleo boards and the Black Pill | Meson or CMake, arm-none-eabi-gcc | st-flash or OpenOCD |
 
-The user asked for "common" boards; which ones is this draft's choice, but for PRISM's three and the Tang Nano 20K.
+The user asked for "common" boards; which ones is this draft's choice, but for PRISM's three and the user's three.
 
-Known of the Tang Nano 20K (Apicula, openFPGALoader and litex-boards, read on 2026-12-25, nothing run):
-device `GW2AR-LV18QN88C8/I7`; nextpnr and gowin_pack also want the family (its exact name is in Apicula's examples/Makefile),
-`synth_gowin -family gw2a`, board `tangnano20k` for openFPGALoader. Clock of 27 MHz on pin 4; six LEDs, on when low, on pins 15 to 20;
-buttons on 88 and 87; serial port on 69 (sent) and 70 (received).
+Read on 2026-12-25 in Apicula, openFPGALoader, litex-boards and Cologne Chip's quick start; nothing was run.
+
+Tang Nano 20K: `synth_gowin -family gw2a`; `nextpnr-himbaechel --device GW2AR-LV18QN88C8/I7 --vopt family=GW2A-18C --vopt cst=<pins>`;
+`gowin_pack -c -d GW2A-18C`; board `tangnano20k` for openFPGALoader. Clock of 27 MHz on pin 4; six LEDs, on when low, on pins 15 to 20;
+buttons on 88 and 87; serial port on 69 (sent) and 70 (received). Apicula lists some uses of its block RAM as known to be broken (byte
+enables among them): a LiteX processor may meet them.
+
+GateMateA1-EVB: `synth_gatemate -luttree -nomx8`; `nextpnr-himbaechel --device=CCGM1A1 --router router2 -o ccf=<pins>`; `gmpack`; board
+`olimex_gatemateevb`. Clock of 10 MHz on `IO_SB_A8`; LED, on when low, on `IO_SB_B6`; button on `IO_SB_B7`; serial port on `IO_SA_B6`
+(sent) and `IO_SA_A6` (received). openFPGALoader has not tested writing its flash.
+
+ULX3S: board `ulx3s` for openFPGALoader, memory and flash both work. It is sold with four sizes of chip: Candide asks the
+board which one it has.
 
 ## How it is made
 
@@ -34,32 +48,37 @@ buttons on 88 and 87; serial port on 69 (sent) and 70 (received).
 - Load writes the FPGA's memory, lost at power off. "Write to flash" is a separate choice, and asks. For an agent both ask, always.
 - Set Up Tools gets the family's tools through `core.tool_checks`. For FPGAs one download has them all, simulators and openFPGALoader too:
   [oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build) (Linux, Windows, Apple M chips; no longer Intel Macs). ESP-IDF
-  and the ARM compiler have their own installers. The command is shown first, as everywhere. On Linux the USB rights (udev) need an
+  and the ARM compiler have their own installers. One copy for all projects, in Candide's own folder (the user's choice); one already on
+  the PATH is used as it is. The command is shown first, as everywhere. On Linux the USB rights (udev) need an
   administrator: Candide shows the lines, it does not run them.
 - Nothing is built, loaded or searched for on USB in a folder that is not trusted.
 
 ## Languages
 
-- Verilog first: its language server and highlighting, and yosys's messages in Problems.
-- Then Amaranth and LiteX, as Python projects with Candide's environments. amaranth-boards has the Tang Nano 9K and Primer 20K but not
-  the Nano 20K: our template would carry its description. litex-boards has the 20K, with Gowin's own tools by default: whether its open
-  path builds is to be tried.
-- Simulation: Verilator or Icarus with cocotb, shown in the Tests panel. Waves open in Surfer or GTKWave, which the suite brings; a viewer
-  in PRISM's plots is a later idea.
+The user writes VHDL, LiteX (Migen) and Amaranth; Verilog is there too. All of them can become Verilog, so each family has one build,
+from Verilog on, and a language is only what comes before it:
+
+- Verilog and SystemVerilog: nothing before.
+- VHDL: `ghdl synth --out=verilog`, the way Cologne Chip documents. Yosys also has a GHDL plugin, which its authors call experimental. What
+  comes out names lines of the Verilog made, not of the VHDL: GHDL's own errors are right, later ones are to be led back if possible.
+  Windows: sources disagree on whether the suite has GHDL there; to look at before promising it.
+- Amaranth: a Python project with Candide's environment; its build runs the same tools. amaranth-boards has the ULX3S, the Tang Nano 9K and
+  the Primer 20K, not the Tang Nano 20K: our template carries its description. Amaranth has no GateMate among its
+  vendors: there, it writes Verilog and Candide builds it.
+- LiteX: a Python project too. litex-boards has the user's three boards. The Tang Nano 20K takes Gowin's own tools unless told
+  `apicula`: our template says it.
+- Editing: highlighting with KDE's definitions, as for other languages; the language servers are `vhdl_ls` (rust_hdl) and Verible, in Set Up Tools.
+- Simulation: GHDL for VHDL, Verilator or Icarus for Verilog, Amaranth's own; cocotb over them, shown in the Tests panel. Waves open in
+  Surfer or GTKWave, which the suite brings; a viewer in PRISM's plots is a later idea.
 
 ## Steps
 
-1. Tang Nano 20K: the board file, a Verilog blinky template, Set Up Tools, build, load. Done when the user's LED blinks.
-2. The panel: use of the chip, serial monitor. Python has no serial port today: PRISM's `io` has one in C++ to bind, or pyserial.
-3. A test bench in the template, run in the Tests panel.
-4. iCE40 and ECP5 boards: data and one template. Without the boards here, only the build can be tested.
-5. PRISM's three boards, then the common ESP32 and STM32 ones.
-6. Amaranth, then LiteX.
+1. Tang Nano 20K: the board file, a blinky template in VHDL or Verilog, Set Up Tools, build, load. Done when the user's LED blinks.
+2. The same on the ULX3S and the GateMateA1-EVB: data, and what each family's build needs.
+3. Amaranth, then LiteX, on the three boards.
+4. The panel: use of the chip, serial monitor. Python has no serial port today: PRISM's `io` has one in C++ to bind, or pyserial.
+5. A test bench in the templates, run in the Tests panel.
+6. PRISM's three microcontroller boards, then the common ESP32 and STM32 ones.
+7. The other FPGA boards of the table: data. Without the boards here, only the build can be tested.
 
 A build can be tested without a board. Loading, the serial port and the LED need the user's hands.
-
-## Questions for the user
-
-- Verilog first, or Amaranth first?
-- Which other boards are on your desk, besides the Tang Nano 20K and PRISM's three? Those come first, since they can be tried.
-- oss-cad-suite is a large download: shared by all projects in Candide's own folder, is that right?

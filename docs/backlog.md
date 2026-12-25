@@ -151,8 +151,9 @@ Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run expe
 - First run: the plugin finds what is missing (toolchain, board support) and offers to install it, then a template
   gives a project that builds and flashes at once.
 
-Answered by the user, 2026-12-25: they have a Tang Nano 20K; then the most common FPGA boards that open source tools support. For
+Answered by the user, 2026-12-25: they have a Tang Nano 20K, a ULX3S and an Olimex GateMateA1-EVB, and write VHDL, LiteX and Amaranth;
+Verilog too should work. One copy of the tools for all projects. Then the most common FPGA boards that open source tools support. For
 microcontrollers, some ESP32 and STM32: those PRISM supports, and other common ones.
 
-Draft of the design, with the boards, the steps and what is still to ask: `docs/superpowers/specs/2026-12-25-boards-design.md`.
-Not approved, nothing built.
+Draft of the design, with the boards and the steps: `docs/superpowers/specs/2026-12-25-boards-design.md`.
+Nothing built.
