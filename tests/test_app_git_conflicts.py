@@ -1,0 +1,139 @@
+"""A merge and a rebase with conflicts, solved in the window."""
+
+import pytest
+
+from git_help import choose, commit, git, made, rows, shown
+
+_MARKED = "<<<<<<< "
+
+
+@pytest.fixture
+def repo(tmp_path):
+    made(tmp_path, a_txt="a\nb\nc\nd\ne\nf\ng\nh\nb2\nz\n", keep_txt="x\n")
+    git(tmp_path, "switch", "-c", "fix")
+    commit(tmp_path, "fix one", a_txt="a\nfix\nc\nd\ne\nf\ng\nh\nFIX\nz\n")
+    git(tmp_path, "switch", "main")
+    commit(tmp_path, "main one", a_txt="a\nmain\nc\nd\ne\nf\ng\nh\nMAIN\nz\n")
+    return tmp_path
+
+
+def _open_conflict(window, app):
+    app.wait_until(lambda: "  U a.txt" in rows(window), 10)
+    window._post(lambda: window.git_rows_source.activate(rows(window).index("  U a.txt")))
+    app.wait_until(lambda: "a.txt" in window._documents and window._documents["a.txt"].phantom_lines, 10)
+    return window._documents["a.txt"]
+
+
+def _click(window, document, tag, word):
+    assert word in next(words for _at, _kind, words, a_tag in document.phantom_lines if a_tag == tag)
+    window._post(lambda: window._git.conflicts._word_clicked("a.txt", tag, word))
+
+
+def test_a_merge_is_solved_conflict_by_conflict_then_goes_on(repo):
+    git(repo, "merge", "fix", check=False)
+    with shown(repo) as (window, app):
+        document = _open_conflict(window, app)
+        assert window.og_there.value and window.og_text.value == "Merging fix into main"
+        assert not window.og_ready.value and not window.og_can_skip.value
+        assert document.phantom_lines[0][2][:3] == ["Take yours (main)", "Take theirs (fix)", "Take both"]
+        app.wait_until(lambda: document.caret[0] == 1, 5)
+        app.press_keys(["Alt+F5"])
+        app.wait_until(lambda: document.text.split("\n")[document.caret[0]].startswith(_MARKED) and document.caret[0] > 1, 5)
+
+        _click(window, document, 1, "Take both")
+        app.wait_until(lambda: len(document.phantom_lines) == 1, 5)
+        _click(window, document, 0, "Take theirs (fix)")
+        app.wait_until(lambda: document.phantom_lines[0][2] == ["No conflict is left", "Mark as solved"], 5)
+        assert document.text == "a\nfix\nc\nd\ne\nf\ng\nh\nMAIN\nFIX\nz\n"
+        document.undo()
+        app.wait_until(lambda: len(document.phantom_lines) == 1 and "Take both" in document.phantom_lines[0][2], 5)
+        _click(window, document, 0, "Take yours (main)")
+        app.wait_until(lambda: "Mark as solved" in document.phantom_lines[0][2], 5)
+        _click(window, document, -1, "Mark as solved")
+        app.wait_until(lambda: window.og_ready.value, 10)
+        assert document.phantom_lines == []
+        assert "Staged (1)" in rows(window)
+
+        window.og_go.value += 1
+        app.wait_until(lambda: not window.og_there.value, 10)
+    assert git(repo, "show", "HEAD:a.txt") == "a\nmain\nc\nd\ne\nf\ng\nh\nMAIN\nFIX\nz\n"
+    assert git(repo, "log", "-1", "--format=%s") == "Merge branch 'fix'\n"
+
+
+def test_a_rebase_says_whose_is_whose_and_can_be_given_up(repo):
+    git(repo, "switch", "fix")
+    git(repo, "rebase", "main", check=False)
+    with shown(repo) as (window, app):
+        document = _open_conflict(window, app)
+        assert window.git_branch.value.startswith("fix")
+        assert document.phantom_lines[0][2][:2] == ["Take theirs (main)", "Take yours (fix)"]
+        _click(window, document, 0, "Take yours (fix)")
+        app.wait_until(lambda: "\nfix\nc" in document.text and "a.txt" in window._modified, 5)
+        window.og_abort.value += 1
+        app.wait_until(lambda: "Save a.txt first" in window.status.value, 5)
+        window._post(window._save)
+        app.wait_until(lambda: "a.txt" not in window._modified, 5)
+        solved = document.text
+        window.og_abort.value += 1
+        app.wait_until(lambda: window.discard_popup.open, 10)
+        assert "fix goes back to where it was" in window.discard_text.value
+        window.discard_yes.value += 1
+        app.wait_until(lambda: not window.og_there.value, 10)
+        assert (repo / "a.txt").read_text() == "a\nfix\nc\nd\ne\nf\ng\nh\nFIX\nz\n"
+        kept = window.core.local_history.read(
+            lambda history: [history.data(version.id)[1].decode() for version in history.versions("a.txt")]
+        ).result()
+        assert solved in kept
+
+
+def test_a_whole_file_is_taken_from_the_menu_and_what_it_was_is_kept(repo):
+    git(repo, "merge", "fix", check=False)
+    marked = (repo / "a.txt").read_text()
+    with shown(repo) as (window, app):
+        app.wait_until(lambda: "  U a.txt" in rows(window), 10)
+        choose(window, "  U a.txt", "Take theirs (fix)")
+        app.wait_until(lambda: "Staged (1)" in rows(window), 10)
+        assert (repo / "a.txt").read_text() == "a\nfix\nc\nd\ne\nf\ng\nh\nFIX\nz\n"
+        kept = window.core.local_history.read(
+            lambda history: [history.data(version.id)[1].decode() for version in history.versions("a.txt")]
+        ).result()
+        assert marked in kept
+
+
+def test_a_file_with_markers_is_not_solved(repo):
+    git(repo, "merge", "fix", check=False)
+    with shown(repo) as (window, app):
+        app.wait_until(lambda: "  U a.txt" in rows(window), 10)
+        choose(window, "  U a.txt", "Mark as solved")
+        app.wait_until(lambda: "still has conflicts" in window.status.value, 10)
+        assert "  U a.txt" in rows(window)
+
+
+def test_an_agent_is_told_whose_each_side_is(repo, monkeypatch):
+    git(repo, "merge", "fix", check=False)
+    given = []
+    with shown(repo) as (window, app):
+        monkeypatch.setattr(window._agents, "start_for", lambda task, *args, **more: given.append(task))
+        document = _open_conflict(window, app)
+        _click(window, document, 1, "Ask an agent…")
+        app.wait_until(lambda: given, 10)
+    (task,) = given
+    assert task.title == "To solve the conflict in a.txt"
+    assert "Merging fix into main. Above each \"=======\" is yours (main), below it theirs (fix)." in task.prompt
+    assert "> MAIN\n> =======\n> FIX" in task.prompt and "> main" not in task.prompt
+
+
+def test_a_file_that_one_side_deleted_is_kept_or_deleted(repo):
+    git(repo, "switch", "fix")
+    commit(repo, "changed", keep_txt="changed\n")
+    git(repo, "switch", "main")
+    git(repo, "rm", "keep.txt")
+    git(repo, "commit", "-m", "deleted")
+    git(repo, "merge", "fix", check=False)
+    with shown(repo) as (window, app):
+        window.open_file("keep.txt")
+        app.wait_until(lambda: "keep.txt" in window._documents and window._documents["keep.txt"].phantom_lines, 10)
+        assert window._documents["keep.txt"].phantom_lines[0][2] == ["Deleted in yours (main):", "Keep the file", "Delete it"]
+        window._post(lambda: window._git.conflicts._word_clicked("keep.txt", -1, "Delete it"))
+        app.wait_until(lambda: not (repo / "keep.txt").exists(), 10)
+        app.wait_until(lambda: "  U keep.txt" not in rows(window), 10)

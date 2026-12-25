@@ -1,0 +1,146 @@
+"""What git is in the middle of, on real repositories: a merge, a rebase, a commit copied or taken back."""
+
+import pytest
+
+from candide.core.conflicts import FIRST, SECOND
+from candide.plugins.git import Git
+from candide.plugins.git_ongoing import GitOngoing, set_aside, why
+from git_help import commit, git, made
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """main and fix changed the same line; fix has two commits."""
+    made(tmp_path, a_txt="a\nb\nc\n", gone_txt="here\n")
+    git(tmp_path, "switch", "-c", "fix")
+    commit(tmp_path, "fix one", a_txt="a\nfix\nc\n")
+    commit(tmp_path, "fix two", b_txt="new\n")
+    git(tmp_path, "switch", "main")
+    commit(tmp_path, "main one", a_txt="a\nmain\nc\n")
+    return tmp_path
+
+
+def _now(root):
+    status = Git(root).status()
+    return GitOngoing(Git(root)).now(status.branch, status.upstream)
+
+
+def _side(root, which):
+    """The text of the first or the second side of a.txt's conflict."""
+    lines = (root / "a.txt").read_text().split("\n")
+    return lines[lines.index("=======") + (-1 if which == FIRST else 1)]
+
+
+def test_nothing(repo):
+    assert _now(repo) is None
+
+
+def test_a_merge(repo):
+    git(repo, "merge", "fix", check=False)
+    now = _now(repo)
+    assert (now.said, now.can_skip) == ("Merging fix into main", False)
+    assert now.sides == ("yours (main)", "theirs (fix)")
+    assert (_side(repo, FIRST), _side(repo, SECOND)) == ("main", "fix")
+
+
+def test_in_a_rebase_yours_is_the_second_side(repo):
+    git(repo, "switch", "fix")
+    git(repo, "rebase", "main", check=False)
+    now = _now(repo)
+    assert (now.said, now.can_skip) == ("Rebasing fix onto main, 1 of 2", True)
+    assert now.sides == ("theirs (main)", "yours (fix)")
+    assert (_side(repo, FIRST), _side(repo, SECOND)) == ("main", "fix")
+
+
+def test_a_rebase_by_patches(repo):
+    git(repo, "switch", "fix")
+    git(repo, "rebase", "--apply", "main", check=False)
+    assert _now(repo).said == "Rebasing fix onto main, 1 of 2"
+
+
+def test_commits_copied_and_taken_back(repo):
+    one = git(repo, "rev-parse", "fix~1").strip()
+    git(repo, "cherry-pick", "fix~1", check=False)
+    assert _now(repo).said == f"Copying commit {one[:7]} to main"
+    git(repo, "cherry-pick", "--abort")
+    first = git(repo, "rev-parse", "HEAD").strip()
+    commit(repo, "again", a_txt="a\nagain\nc\n")
+    git(repo, "revert", "--no-edit", first, check=False)
+    now = _now(repo)
+    assert now.said == f"Taking commit {first[:7]} back from main"
+    assert now.sides[1] == f"the one without {first[:7]}"
+
+
+def test_in_a_worktree_of_its_own(repo, tmp_path_factory):
+    other = tmp_path_factory.mktemp("other") / "tree"
+    git(repo, "worktree", "add", str(other), "fix")
+    git(other, "merge", "main", check=False)
+    assert _now(other).said == "Merging main into fix"
+    assert _now(repo) is None
+
+
+def test_a_rebase_goes_on_to_its_end_without_an_editor(repo, monkeypatch):
+    monkeypatch.setenv("GIT_EDITOR", "false")
+    git(repo, "switch", "fix")
+    git(repo, "rebase", "main", check=False)
+    ongoing = GitOngoing(Git(repo))
+    now = _now(repo)
+    assert ongoing.solved("a.txt") == (False, "a.txt still has conflicts")
+    (repo / "a.txt").write_text("a\nboth\nc\n")
+    assert ongoing.solved("a.txt")[0]
+    ok, said = ongoing.go_on(now)
+    assert ok, said
+    assert _now(repo) is None
+    assert git(repo, "log", "--format=%s").split("\n")[:3] == ["fix two", "fix one", "main one"]
+
+
+def test_the_next_commit_may_have_conflicts_too(repo):
+    git(repo, "switch", "fix")
+    commit(repo, "fix three", a_txt="a\nthird\nc\n")
+    git(repo, "rebase", "main", check=False)
+    ongoing = GitOngoing(Git(repo))
+    (repo / "a.txt").write_text("a\nboth\nc\n")
+    ongoing.solved("a.txt")
+    ok, said = ongoing.go_on(_now(repo))
+    assert (ok, said) == (False, "There are conflicts: they are in the Changes tab")
+    assert _now(repo).step == 3
+
+
+def test_skip_and_abort(repo):
+    git(repo, "switch", "fix")
+    before = git(repo, "rev-parse", "HEAD")
+    ongoing = GitOngoing(Git(repo))
+    git(repo, "rebase", "main", check=False)
+    assert ongoing.abort(_now(repo))[0]
+    assert (git(repo, "rev-parse", "HEAD"), _now(repo)) == (before, None)
+    git(repo, "rebase", "main", check=False)
+    assert ongoing.skip(_now(repo))[0]
+    assert git(repo, "log", "--format=%s").split("\n")[:2] == ["fix two", "main one"]
+
+
+def test_a_merge_with_its_own_message(repo):
+    git(repo, "merge", "fix", check=False)
+    ongoing = GitOngoing(Git(repo))
+    assert ongoing.take("a.txt", SECOND)[0]
+    assert (repo / "a.txt").read_text() == "a\nfix\nc\n"
+    assert ongoing.go_on(_now(repo))[0]
+    assert git(repo, "log", "-1", "--format=%B").strip() == "Merge branch 'fix'"
+
+
+@pytest.mark.parametrize("which, there", [(FIRST, False), (SECOND, True)])
+def test_a_file_that_one_side_deleted(repo, which, there):
+    git(repo, "switch", "fix")
+    commit(repo, "changed", gone_txt="changed\n")
+    git(repo, "switch", "main")
+    git(repo, "rm", "gone.txt")
+    git(repo, "commit", "-m", "deleted")
+    git(repo, "merge", "fix", check=False)
+    (change,) = [each for each in Git(repo).status().files if each.path == "gone.txt"]
+    assert why(change, _now(repo).sides) == "deleted in yours (main)"
+    assert GitOngoing(Git(repo)).take("gone.txt", which)[0]
+    assert (repo / "gone.txt").exists() is there
+    assert "gone.txt" not in git(repo, "ls-files", "-u")
+
+
+def test_what_was_set_aside_meets_other_changes():
+    assert set_aside("main").sides == ("yours (main)", "what was set aside")

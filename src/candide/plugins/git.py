@@ -133,9 +133,10 @@ class Git:
         """What changed in a notebook since `revision` ("": the index), where its name was `old`; None for another file."""
         if not is_notebook(path):
             return None
-        return notebook_diff(path, self.text_at(revision, old), self.text_at("", path) if staged else self._text(path))
+        return notebook_diff(path, self.text_at(revision, old), self.text_at("", path) if staged else self.file_text(path))
 
-    def _text(self, path: str) -> str | None:
+    def file_text(self, path: str) -> str | None:
+        """As it is on the disk; None when it is no text."""
         try:
             return read_regular(self.root / path, MOST_BYTES, allow_symlink=False).decode()
         except (OSError, ValueError):

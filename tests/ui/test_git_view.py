@@ -4,6 +4,7 @@ from candide.ui.git_view import (
     DISCARD,
     REMOVE,
     REVIEW,
+    SOLVED,
     Row,
     branch_summary,
     change_rows,
@@ -64,7 +65,7 @@ def test_rows_list_conflicts_first_then_staged_changes_and_incoming():
         ("", "  fix it", "Ann, 0123456"),
     ]
     assert rows[0].target is None
-    assert rows[1].target == ("file", "c.py", False)
+    assert rows[1].target == ("conflict", "c.py", "yours", "theirs")
     assert rows[3].target == ("file", "both.py", True)
     assert rows[5].target == ("file", "both.py", False)
     assert rows[8].target == ("commit", "0123456789abcdef")
@@ -108,6 +109,23 @@ def test_the_menu_of_a_commit():
         "Open diff",
         "Copy hash",
     ]
+
+
+def test_a_conflicted_file_offers_each_side_by_its_name():
+    status = _status(FileChange("a.py", "D", "U", "conflicted"))
+    row = change_rows(status, [], ("yours (main)", "theirs (fix)"))[1]
+    assert row.note == "deleted in yours (main)"
+    assert menu_items(row) == [
+        "Open file",
+        "Take yours (main)",
+        "Take theirs (fix)",
+        "Ask an agent about it…",
+        "Mark as solved",
+        "-",
+        "Copy path",
+        "Show in Files",
+    ]
+    assert row_actions(row) == [("Mark as solved", SOLVED)]
 
 
 def test_the_headings_offer_their_actions_in_the_menu():

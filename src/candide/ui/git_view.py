@@ -3,8 +3,10 @@ panel's rows. Pure: a GitStatus in, text out."""
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
+from candide.plugins.git_ongoing import why
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
 
 DIFF = "diff:"  # what a diff tab's name begins with
@@ -18,12 +20,15 @@ PULL = "\U0000EB40"
 PUSH = "\U0000EB41"
 MORE = "\U0000EA7C"
 REVIEW = "\U0000EA70"
+SOLVED = "\U0000EAB2"
+MARK_SOLVED, ASK_CONFLICT = "Mark as solved", "Ask an agent about it…"
 
 
 @dataclass(frozen=True)
 class Row:
     label: str
-    # ("file", path, staged) opens the file's diff; ("commit", sha) the commit's; None: a heading or a message.
+    # ("file", path, staged) opens the file's diff; ("commit", sha) the commit's; ("conflict", path, whose the first side
+    # is, whose the second) the file; None: a heading or a message.
     target: tuple | None
     note: str = ""  # dimmed after the label
     letter: str = ""  # git's status letter, in its colour before the label
@@ -48,6 +53,14 @@ def check_look(state: str) -> tuple[str | None, str | None]:
 def letter_tone(letter: str) -> str | None:
     """The colour of a status letter, by name; a conflict's letters are an error's."""
     return _TONES.get(letter, "error") if letter else None
+
+
+def after_discarding(lost: list[str]) -> str:
+    """`lost`: the files the local history does not keep."""
+    if not lost:
+        return "What it was stays in its history."
+    others = "" if len(lost) == 1 else f" and {len(lost) - 1} more"
+    return f"This cannot be undone: {lost[0]}{others} is not kept in the local history."
 
 
 def branch_summary(status: GitStatus) -> str:
@@ -85,6 +98,12 @@ def _file_rows(changes, staged: bool) -> list[Row]:
     return [_file_row(change, staged) for change in changes]
 
 
+def _conflict_row(change: FileChange, sides: tuple[str, str]) -> Row:
+    row = _file_row(change, False)
+    note = ", ".join(filter(None, (row.note, why(change, sides))))
+    return dataclasses.replace(row, target=("conflict", change.path, *sides), note=note)
+
+
 def _file_row(change: FileChange, staged: bool) -> Row:
     folder, _, name = change.path.rstrip("/").rpartition("/")
     return Row(name, ("file", change.path, staged), folder, status_letter(change))
@@ -104,7 +123,7 @@ def row_actions(row: Row) -> list[tuple[str, str]]:
         if row.target[2]:
             return [("Unstage", REMOVE)]
         return [("Discard changes", DISCARD), ("Stage", ADD)]
-    return []
+    return [(MARK_SOLVED, SOLVED)] if kind == "conflict" else []
 
 
 def menu_items(row: Row) -> list[str]:
@@ -123,17 +142,22 @@ def menu_items(row: Row) -> list[str]:
             "Copy path",
             "Show in Files",
         ]
+    if kind == "conflict":
+        _kind, _path, first, second = row.target
+        takes = [f"Take {first}", f"Take {second}"]
+        return ["Open file", *takes, ASK_CONFLICT, MARK_SOLVED, "-", "Copy path", "Show in Files"]
     return ["Open diff", "Copy hash"]
 
 
 def change_rows(
     status: GitStatus,
     incoming: list[Commit],
+    sides: tuple[str, str] = ("yours", "theirs"),
 ) -> list[Row]:
     conflicts = [c for c in status.files if c.kind == "conflicted"]
     others = [c for c in status.files if c.kind != "conflicted"]
     rows = [
-        *_section("Conflicts", _file_rows(conflicts, False)),
+        *_section("Conflicts", [_conflict_row(change, sides) for change in conflicts]),
         *_section("Staged", _file_rows(filter(_staged, others), True)),
         *_section("Changes", _file_rows(filter(_unstaged, others), False)),
         *_section(

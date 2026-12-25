@@ -11,22 +11,26 @@ import pathlib
 import sqlite3
 import threading
 from collections.abc import Callable
+from typing import NamedTuple
 
 from candide.core.file_moves import moved
 from candide.core.notebook import is_notebook
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_log import GitLog
-from candide.plugins.git_model import line_changes
+from candide.plugins.git_model import Commit, GitStatus, line_changes
+from candide.plugins.git_ongoing import GitOngoing, Ongoing
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_box import CommitBox
+from candide.ui.conflicts_side import ConflictsSide
 from candide.ui.diff_parts import DiffParts
 from candide.ui.git_view import (
     DIFF,
     Row,
+    after_discarding,
     branch_summary,
     change_rows,
     letter_tone,
@@ -76,14 +80,6 @@ def tab_title(key: str) -> str:
     return "Δ " + (name[:7] if is_sha else pathlib.PurePosixPath(name).name)
 
 
-def after_discarding(lost: list[str]) -> str:
-    """`lost`: the files the local history does not keep."""
-    if not lost:
-        return "What it was stays in its history."
-    others = "" if len(lost) == 1 else f" and {len(lost) - 1} more"
-    return f"This cannot be undone: {lost[0]}{others} is not kept in the local history."
-
-
 def _hold(keeper, paths: list[str]) -> list[str]:  # worker thread
     try:
         return keeper.keep(paths).result() if keeper is not None else paths
@@ -108,6 +104,17 @@ def _create(github: GitHub, before, target: PrTarget, title: str, body: str, dra
         if not ok:
             return ok, message
     return github.create(target, title, body, draft)
+
+
+class _Seen(NamedTuple):
+    """What the worker read of the repository."""
+
+    status: GitStatus
+    incoming: list[Commit]
+    heads: dict[str, str | None]  # the open files as committed
+    refs: str
+    diffs: dict[str, bytes]
+    ongoing: Ongoing | None
 
 
 class ChangeRows(Items):
@@ -183,12 +190,14 @@ class GitSide:
         window.git_rows_source.choose = self._choose
         if not self.repository:
             return
+        self._ongoing = GitOngoing(Git(root))
         self._worker = concurrent.futures.ThreadPoolExecutor(
             1, thread_name_prefix="candide-git"
         )
         self.log = LogSide(window, self)
         self.parts = DiffParts(window, self)
         self.box = CommitBox(window, self)
+        self.conflicts = ConflictsSide(window, self)
         window.core.panels.add(PANEL, "Git", self.build_panel, area="right", icon=panel_icons.CHANGES)
         for button, name in (
             (window.git_fetch, "fetch"),
@@ -308,6 +317,7 @@ class GitSide:
         vb.shortcuts(
             {"Ctrl+Enter": self.box.commit},
             lambda: (
+                self.conflicts.build(vb),
                 vb.widget(w.git_message),
                 vb.widget(w.git_commit),
                 vb.tree(w.git_rows, detail=False, filter=True),
@@ -352,6 +362,8 @@ class GitSide:
             self.refresh()
 
     def edited(self, path: str) -> None:
+        if self.repository:
+            self.conflicts.edited(path)
         if path not in self._heads:
             return
         if self._bars_timer is not None:
@@ -377,31 +389,41 @@ class GitSide:
         if self.w._github is not None:
             self.w._github.refresh()
 
-    def _read(self, paths: list[str], diffs: dict[str, tuple[str, bool]]):
-        heads = {path: self.git.head_text(path) for path in paths}
-        seen = {key: self.git.raw_diff(path, staged) for key, (path, staged) in diffs.items()}
-        return self.git.status(), self.git.incoming(), heads, GitLog(self.git).heads(), seen
+    def _read(self, paths: list[str], diffs: dict[str, tuple[str, bool]]) -> _Seen:
+        status = self.git.status()
+        return _Seen(
+            status,
+            self.git.incoming(),
+            {path: self.git.head_text(path) for path in paths},
+            GitLog(self.git).heads(),
+            {key: self.git.raw_diff(path, staged) for key, (path, staged) in diffs.items()},
+            self._ongoing.now(status.branch, status.upstream),
+        )
 
     def _apply(self, future) -> None:
         w = self.w
         try:
-            status, incoming, heads, refs, diffs = future.result()
+            seen = future.result()
         except (
             RuntimeError,
             OSError,
         ) as error:  # a broken repository: say so, keep the last state
             w.status.value = f"git: {error}"
             return
+        status = seen.status
+        if seen.ongoing is not None:  # a rebase works on no branch: the status has none
+            status = dataclasses.replace(status, branch=seen.ongoing.branch)
         w.git_branch.value = branch_summary(status)
         w.git_branches.text = f"{w.git_branch.value} \u25be"
         self._letters = tree_letters(status)
         w.tree_source.set_letters(self._letters)
         w.files.refresh()
-        self._rows = change_rows(status, incoming)
+        self.conflicts.now(seen.ongoing, status)
+        self._rows = change_rows(status, seen.incoming, self.conflicts.sides)
         w.git_rows_source.show(
             self._rows,
             [
-                functools.partial(self._open_diff, row.target)
+                functools.partial(self._open_row, row.target)
                 if row.target
                 else _nothing
                 for row in self._rows
@@ -409,10 +431,10 @@ class GitSide:
         )
         self.box.show_staged(staged_count(status))
         w.git_rows.refresh()
-        self._heads.update(heads)
-        self.log.heads(refs, self.git)
-        self.parts.read_again(diffs)
-        for path in heads:
+        self._heads.update(seen.heads)
+        self.log.heads(seen.refs, self.git)
+        self.parts.read_again(seen.diffs)
+        for path in seen.heads:
             self._show_bars(path)
         if w._pulls is not None:
             w._pulls.changed()
@@ -473,6 +495,9 @@ class GitSide:
             self.w._review_own(label.removeprefix("Review "))
             return
         if row is None or row.target is None:
+            return
+        if row.target[0] == "conflict":
+            self.conflicts.choose(label, *row.target[1:])
             return
         action = _CHOOSE.get(row.target[0], {}).get(label)
         if action is None:
@@ -588,6 +613,12 @@ class GitSide:
                 then=self._reread_pulls,
             )
 
+    def _open_row(self, target: tuple) -> None:
+        if target[0] == "conflict":
+            self.conflicts.open(target[1])
+        else:
+            self._open_diff(target)
+
     def _open_diff(self, target: tuple) -> None:
         if target[0] == "file":
             _kind, path, staged = target
@@ -660,13 +691,13 @@ class GitSide:
 
     def has_steps(self, key: str) -> bool:
         """Whether there are changes to go through in the tab `key`."""
-        return self.repository and self.parts.has(key)
+        return self.repository and (self.parts.has(key) or self.conflicts.has(key))
 
     def is_file_diff(self, key: str) -> bool:
         return self.repository and self.parts.has(key)
 
     def step(self, forward: bool) -> None:
-        self.parts.step(forward)
+        (self.parts if self.parts.has(self.w.current_file.value) else self.conflicts).step(forward)
 
     def part_of_diff(self, *words: str) -> None:
         if self.repository:
