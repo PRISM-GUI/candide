@@ -5,6 +5,7 @@ import copy
 import functools
 import pathlib
 import sys
+import threading
 from collections.abc import Sequence
 
 from candide.core.code_model import HierarchyItem
@@ -33,6 +34,7 @@ EXTRA_PATHS_SERVERS = ("basedpyright", "pyright")
 class PythonLanguage(LspLanguage):
     def __init__(self, core: Core):
         self._scripts = OpenScripts(core, self.restart)
+        self._stopping = threading.Event()
         self._reader = concurrent.futures.ThreadPoolExecutor(1)
         super().__init__(core, Spec(LANGUAGE, settings=self._settings))
 
@@ -40,6 +42,7 @@ class PythonLanguage(LspLanguage):
         return _settings(core, folder, server, self._scripts.packages())
 
     def stop(self) -> None:
+        self._stopping.set()
         self._scripts.stop()
         super().stop()
         self._reader.shutdown(cancel_futures=True)
@@ -53,7 +56,8 @@ class PythonLanguage(LspLanguage):
 
     def _subclasses(self, loc: Location) -> list[HierarchyItem]:
         workspace, texts = self._core.workspace, self._core.documents.texts()
-        return subclasses(workspace.files(), functools.partial(project_text, workspace.root, texts), loc.path, loc.range.start.line)
+        read = functools.partial(project_text, workspace.root, texts)
+        return subclasses(workspace.files(), read, loc.path, loc.range.start.line, self._stopping.is_set)
 
 
 def _settings(core: Core, folder: BuildFolder | None, server: Server, of_scripts: Sequence[pathlib.Path] = ()) -> dict:

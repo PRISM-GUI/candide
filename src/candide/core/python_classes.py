@@ -16,6 +16,9 @@ from candide.core.location import Location, Position, Range
 
 _CLASS = re.compile(r"class\s+")
 _HAS_BASES = re.compile(r"^[^\S\n]*class\s+\w+\s*[(\[]", re.MULTILINE)
+_WORD = re.compile(r"\w+")
+_AS = re.compile(r"\b(\w++)\s++as\s++(\w++)")
+_GIVEN = re.compile(r"^[^\S\n]*+(\w++)[^=\n]*+=[^\S\n]*+(?:\w++\.)*+(\w++)", re.MULTILINE)
 _DEEPEST = 40  # names that stand for another, one after the other
 
 
@@ -37,9 +40,17 @@ _Meaning = _Class | _Package
 Binding = ast.ClassDef | ast.expr | tuple[ast.Import | ast.ImportFrom, ast.alias]
 
 
-def subclasses(files: Iterable[str], read: Callable[[str], str | None], path: str, line: int) -> list[HierarchyItem]:
-    """The classes that name the one at `line` (from 0) of `path` among their bases. [] where no class starts."""
-    project = _Project(files, read)
+def subclasses(
+    files: Iterable[str], read: Callable[[str], str | None], path: str, line: int, stopped: Callable[[], bool] = lambda: False,
+) -> list[HierarchyItem]:
+    """The classes that name the one at `line` (from 0) of `path` among their bases. [] where no class starts.
+    `stopped` is asked between two files."""
+    def read_on(other: str) -> str | None:
+        if stopped():
+            raise Unavailable("the language server was stopped")
+        return read(other)
+
+    project = _Project(files, read_on)
     if path not in project.files:
         raise Unavailable("only the classes made from one of the project's own are known")
     if (module := project.module(path)) is None:
@@ -49,6 +60,8 @@ def subclasses(files: Iterable[str], read: Callable[[str], str | None], path: st
         return []
     found, unread = [], []
     for other in project.may_name(target.name):
+        if stopped():
+            raise Unavailable("the language server was stopped")
         if (reader := project.module(other)) is None:
             unread.append(other)
             continue
@@ -114,6 +127,22 @@ def _bindings(scope: ast.AST) -> Iterator[tuple[str, Binding]]:
             yield from _bindings(child)
 
 
+def _with_aliases(name: str, texts: Iterable[str]) -> set[str]:
+    """`name`, and what `as` and `=` make of it, one after another. Each text is read once."""
+    aliases: dict[str, set[str]] = {}
+    for text in texts:
+        for before, after in _AS.findall(text):
+            aliases.setdefault(before, set()).add(after)
+        for after, before in _GIVEN.findall(text):
+            aliases.setdefault(before, set()).add(after)
+    names, waiting = {name}, [name]
+    while waiting:
+        new = aliases.pop(waiting.pop(), set()) - names
+        names |= new
+        waiting += new
+    return names
+
+
 class _Project:
     def __init__(self, files: Iterable[str], read: Callable[[str], str | None]):
         self.files = {path for path in files if PurePosixPath(path).suffix.lower() in PYTHON_SUFFIXES}
@@ -137,14 +166,9 @@ class _Project:
 
     def may_name(self, name: str) -> list[str]:
         """The files with a class that has bases and the name, or one the class goes by elsewhere."""
-        names, new = {name}, {name}
-        while new:
-            said = "|".join(map(re.escape, sorted(new)))
-            other = re.compile(rf"\b(?:{said})\s+as\s+(\w+)|^[^\S\n]*+(\w++)[^=\n]*+=[^\S\n]*+(?:\w++\.)*+(?:{said})\b", re.MULTILINE)
-            new = {"".join(groups) for path in self.files for groups in other.findall(self.text(path))} - names
-            names |= new
-        named = re.compile(rf"\b(?:{'|'.join(map(re.escape, sorted(names)))})\b")
-        return [path for path in sorted(self.files) if named.search(self.text(path)) and _HAS_BASES.search(self.text(path))]
+        names = _with_aliases(name, (self.text(path) for path in self.files))
+        with_bases = (path for path in sorted(self.files) if _HAS_BASES.search(self.text(path)))
+        return [path for path in with_bases if not names.isdisjoint(_WORD.findall(self.text(path)))]
 
     def is_made_from(self, found: _Class, path: str, target: ast.ClassDef) -> bool:
         means = (self._meaning(base, found.path, found.scopes, 0) for base in found.node.bases)

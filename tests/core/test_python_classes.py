@@ -103,3 +103,20 @@ def test_a_file_made_to_be_slow_is_not(text):
     started = time.monotonic()
     assert found({"main.py": text}) == [("main.py", "A")]
     assert time.monotonic() - started < 3
+
+
+def test_a_long_chain_of_aliases_reads_each_file_once():
+    files = {"pkg/base.py": BASE, "end.py": "from pkg.base import Base\nclass A(Base): pass\n"}
+    files |= {f"m{at}.py": f"A{at + 1} = {f'A{at}' if at else 'Base'}\n" + "x = 1\n" * 200 for at in range(2000)}
+    read = []
+    started = time.monotonic()
+    items = subclasses(files, lambda path: read.append(path) or files[path], "pkg/base.py", 0)
+    assert [item.name for item in items] == ["A"]
+    assert sorted(read) == sorted(files) and time.monotonic() - started < 3
+
+
+def test_it_stops_between_two_files_when_asked():
+    files, read = {"pkg/base.py": BASE} | {f"m{at}.py": "class A(Base): pass\n" for at in range(50)}, []
+    with pytest.raises(Unavailable, match="stopped"):
+        subclasses(files, lambda path: read.append(path) or files[path], "pkg/base.py", 0, lambda: len(read) == 3)
+    assert len(read) == 3
