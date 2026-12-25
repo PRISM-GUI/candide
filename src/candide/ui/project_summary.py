@@ -51,6 +51,8 @@ class ProjectSummary:
             return Found(TITLES[system], "trust this folder to build it", panel_icons.MESON, w._git.ask_trust)
         folder, firmware = w.core.workspace.active_build, w.core.firmware
         title = w.core.board.now.title if w.core.board.now else TITLES[system]
+        if system == "arduino":
+            return Found(title, "build it, then Build > Load into the Board", panel_icons.MESON, lambda: w._build_chosen("Build"))
         if folder is None and firmware is not None and firmware.sets_itself_up():
             return Found(title, "build it, then Build > Load into the Board", panel_icons.MESON, lambda: w._build_chosen("Build"))
         if folder is None:

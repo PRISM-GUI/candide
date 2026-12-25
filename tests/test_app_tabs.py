@@ -157,7 +157,7 @@ def test_nothing_runs_with_a_file_that_cannot_be_saved(window, monkeypatch):
 
 @pytest.mark.parametrize(
     ("command", "reads"),
-    [("meson.build", True), ("cmake.test", True), ("debug.test", True), ("meson.cancel", False), ("debug.continue", False), ("window.stop", False)],
+    [("meson.build", True), ("cmake.test", True), ("mcu.load", True), ("arduino.load", True), ("arduino.use_board", False), ("debug.test", True), ("meson.cancel", False), ("debug.continue", False), ("window.stop", False)],
 )
 def test_which_commands_read_the_files(command, reads):
     assert reads_files(command) is reads

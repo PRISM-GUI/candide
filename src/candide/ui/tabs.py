@@ -14,8 +14,8 @@ _READERS = frozenset(
         "run.profile_file", "run.profile_target", "run.profile_test", "run.profile_build_test", "run.profile_compiling",
     }
 )
-_BUILDERS = ("meson.", "cmake.", "fpga.")
-_NOT_READING = ("cancel", "select")
+_BUILDERS = ("meson.", "cmake.", "cargo.", "fpga.", "mcu.", "arduino.")
+_NOT_READING = ("cancel", "select", "use_board")
 
 
 def reads_files(command: str) -> bool:

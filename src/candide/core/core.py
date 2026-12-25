@@ -37,7 +37,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 NO_WINDOW = "no window is open"
-STOPS = ("meson.cancel", "cmake.cancel", "cargo.cancel", "fpga.cancel", "run.stop", "tests.stop", "debug.stop")
+STOPS = ("meson.cancel", "cmake.cancel", "cargo.cancel", "fpga.cancel", "arduino.cancel", "run.stop", "tests.stop", "debug.stop")
 
 
 class NoWindow(RuntimeError):

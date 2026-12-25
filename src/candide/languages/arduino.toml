@@ -1,0 +1,12 @@
+name = "arduino"
+display = "Arduino"
+# simplify: no language server. clangd alone does not know what arduino-cli adds to a sketch, and would underline all of it.
+# Upgrade: arduino-language-server, which gives clangd the file arduino-cli makes.
+patterns = ["*.ino"]
+highlight = "cpp"
+
+[[formatters]]
+name = "clang-format"
+command = ["clang-format", "--assume-filename={path}.cpp"]
+lines = ["--lines={first}:{last}"]
+install = "clang-format"

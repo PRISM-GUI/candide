@@ -75,6 +75,7 @@ class MenuBar:
             "programs": w._meson.system in WITH_TARGETS,
             "checks": w._meson.system in CHECKED,
             "wipes": w._meson.system in WIPED,
+            "boards": w._meson.system == "arduino",
             "profiles": w._meson.system == "cargo",
             "perf": sys.platform == "linux" and w._meson.system in COMPILED,
             "runs": w.current_path is not None or w._meson.system in WITH_TARGETS,

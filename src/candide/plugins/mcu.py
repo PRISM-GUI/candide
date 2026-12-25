@@ -412,13 +412,13 @@ def _idf_compilers(text: str | None) -> list[str]:
 def _help(board: Board, said: tuple[str, ...], system: str = sys.platform) -> list[str]:
     """For the user to read and do: Candide never does."""
     if board.family == ESP32:
-        return _serial_rights() if system == "linux" and any("ermission denied" in line for line in said) else []
+        return serial_rights() if system == "linux" and any("ermission denied" in line for line in said) else []
     first = LOADERS[board.loader].first
     usb = replace(board, usb=board.usb.split(":")[0]) if board.family == RP2 else board  # it has another number while its program runs
     return [*([f"To load it, {first}."] if first else []), *(usb_rights(usb) if system == "linux" else [])]
 
 
-def _serial_rights() -> list[str]:
+def serial_rights() -> list[str]:
     group = "uucp" if package_manager() == "pacman" else "dialout"
     return [
         "On Linux an administrator must allow you to use serial ports once. In a terminal:",

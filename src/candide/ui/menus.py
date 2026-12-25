@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "boards" (an Arduino sketch), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -114,6 +114,7 @@ BUILD_MENU = (
     Item("New Build Folder\u2026", "window.new_build_folder", needs="build_folders"),
     Item("Preset\u2026", "window.configure_preset", needs="presets"),
     Item("Build Folder\u2026", "window.choose_build_folder", needs="build_folders"),
+    Item("Board\u2026", "window.choose_board", needs="boards"),
     Item("Build Profile\u2026", "window.choose_build_profile", needs="profiles"),
 )
 RUN_MENU = (
@@ -265,7 +266,7 @@ def id_of(menu: str, text: str) -> str:
     return next((item.id for item in BAR[menu] if item != SEPARATOR and item.text.replace("&", "") == text), "")
 
 
-_BUILDERS = ("meson.", "cmake.", "cargo.", "go.", "node.", "fpga.", "mcu.")
+_BUILDERS = ("meson.", "cmake.", "cargo.", "go.", "node.", "fpga.", "mcu.", "arduino.")
 _SAID_AS = {"load": "fpga.load", "simulate": "window.simulate", "test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target", "check": "window.check_code"}
 
 
@@ -288,6 +289,7 @@ _NOT_IN_MENUS = {
     "meson.setup": "Setting up the build folder",
     "meson.configure": "Changing the build option",
     "meson.select": "Choosing the build folder",
+    "arduino.use_board": "Choosing the board",
     "cargo.select": "Choosing the build profile",
     "meson.build_test": "Building the test",
     "meson.setup_preset": "Setting up the preset",
@@ -318,7 +320,7 @@ _NOT_IN_MENUS = {
 def said(name: str) -> str:
     """The command `name` in the user's words: its menu item, or the name itself."""
     # The ids are Meson's, whatever builds the project: the users' key files name them.
-    by_meson = re.sub(r"^(cmake|cargo|go|node|fpga)\.", "meson.", name)
+    by_meson = re.sub(r"^(cmake|cargo|go|node|fpga|arduino)\.", "meson.", name)
     menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(_BUILDERS) else "", _ITEM_OF.get(name, by_meson))
     return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id in (name, menu_id)), _NOT_IN_MENUS.get(name) or _NOT_IN_MENUS.get(by_meson, name))
 

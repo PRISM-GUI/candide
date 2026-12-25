@@ -16,7 +16,7 @@ import prism
 
 from candide.core import navigation, server_choice, setup, tools
 from candide.core.formulas import with_formulas
-from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS
+from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -442,8 +442,8 @@ class _Window(prism.Model):
         self._file_pages = FilePages(self)
         self._comparison = FileComparison(self)
         by_pytest = core.tests is not None and has_tests(core.workspace.files())
-        if system or by_pytest:
-            self._tests = TestsSide(self, copy_text, system, by_pytest)
+        if system in WITH_TESTS or by_pytest:
+            self._tests = TestsSide(self, copy_text, system if system in WITH_TESTS else None, by_pytest)
         self._terminals = TerminalSide(self)
         if prism.has_terminal:
             core.run_in_terminal = self._terminals.run
@@ -1385,6 +1385,14 @@ class _Window(prism.Model):
         self._meson.refresh()
         self._start.project.refresh()
 
+    def _choose_arduino_board(self) -> None:
+        def offer(future) -> None:
+            boards = {f"{title}  {name}": name for name, title in future.result().items()}
+            self._choose(list(boards), lambda row: self._run_command("arduino.use_board", board=boards[row]), "Which board is the sketch for?")
+
+        asked = self._runner.submit(self.core.commands.run, "arduino.boards")
+        asked.add_done_callback(lambda future: self._post(lambda: offer(future)))
+
     def _build_chosen(self, label: str) -> None:
         if label in _NEED_FOLDER and not self._meson.has_folder(lambda: self._build_chosen(label)):
             return
@@ -1429,6 +1437,8 @@ class _Window(prism.Model):
                 lambda name: self._run_command(self._meson.command("select"), name=name),
                 "Which build folder is used from now on?",
             )
+        elif label == "Board\u2026":
+            self._choose_arduino_board()
         elif label == "Build Profile\u2026":
             self._choose(
                 self._meson.call("folders") or [],

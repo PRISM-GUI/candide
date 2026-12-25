@@ -1,0 +1,189 @@
+"""Arduino sketches, built and loaded by a fake arduino-cli that answers as the real one. Nothing is plugged in."""
+
+import os
+import sys
+
+import pytest
+
+from candide.core.new_project import generate
+from candide.core.serial_port import Port
+from candide.core.setup import Page, Typed
+from candide.core.templates import own_templates
+from candide.core.trust import Trust
+from candide.plugins import arduino
+from candide.plugins.arduino_sketch import ArduinoError
+from conftest import write_program
+from plugins.test_fpga import new_core
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake arduino-cli is a script")
+
+CLI = """
+import json, os, pathlib, sys
+here, args = pathlib.Path(__file__).parent, sys.argv[1:]
+with open(here / "asked", "a") as asked:
+    print(*args, file=asked)
+if args[:2] == ["core", "list"]:
+    print(json.dumps({"platforms": [{"id": "arduino:avr", "installed_version": "1.8.8"}]}))
+elif args[:2] == ["board", "listall"]:
+    print(json.dumps({"boards": [{"name": "Arduino Leonardo", "fqbn": "arduino:avr:leonardo"}]}))
+elif args[0] == "compile":
+    folder = pathlib.Path(args[-1]).resolve()
+    main = folder / (folder.name + ".ino")
+    if not main.is_file():
+        sys.exit(f"Can't open sketch: main file missing from sketch: {main}")
+    if "bad" in main.read_text():
+        for _ in range(2):
+            print(f"{main}:2:3: error: 'bad' was not declared in this scope")
+        print("/core/Arduino.h:3:1: warning: not yours")
+        sys.exit("exit status 1")
+    print("Sketch uses 1612 bytes (5%) of program storage space. Maximum is 32256 bytes.")
+    print("Global variables use 205 bytes (10%) of dynamic memory, leaving 1843 bytes for local variables. Maximum is 2048 bytes.")
+elif args[0] == "upload" and (here / "said").exists():
+    sys.exit((here / "said").read_text())
+"""
+
+
+@pytest.fixture
+def tools(tmp_path, monkeypatch):
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    write_program(bin, "arduino-cli", CLI)
+    monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
+    return bin
+
+
+def made(tmp_path, board="arduino_uno", name="blink", trusted=True):
+    root = tmp_path / name
+    generate(own_templates()[-1], root, {"project_name": "Blink", "board": board})
+    if trusted:
+        Trust().trust(root)
+    return root
+
+
+def opened(root):
+    core = new_core(root)
+    core.add_teardown(arduino.activate(core) or (lambda: None))
+    return core
+
+
+@pytest.fixture
+def core(tmp_path, tools, monkeypatch):
+    monkeypatch.setattr(arduino, "ports", lambda: [Port("/dev/ttyACM3", "2341:0043", "Arduino Uno")])
+    core = opened(made(tmp_path))
+    yield core
+    core.close()
+
+
+def _asked(tools):
+    path = tools / "asked"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def test_a_build_says_how_full_the_chip_is(core, tools):
+    board, root = core.board.now, core.workspace.root
+    assert (board.title, board.build, board.load, board.speed) == ("Arduino Uno", "arduino.build", "arduino.load", 9600) and "2341:0043" in board.usb
+    result = core.commands.run("arduino.build")
+    assert result.exit_code == 0 and result.note == core.board.now.note == "5.0 % of the flash used, 10.0 % of the RAM"
+    assert _asked(tools) == [f"compile --no-color --warnings more --build-path {root / 'build' / 'arduino'} {root}"]
+
+
+def test_what_does_not_compile_is_a_problem_once_and_is_not_loaded(core, tools):
+    root = core.workspace.root
+    (root / "blink.ino").write_text("void setup() {}\nbad\n")
+    result = core.commands.run("arduino.load")
+    assert (result.exit_code, result.errors, result.warnings) == (1, 1, 0) and not any("upload" in line for line in _asked(tools))
+    (fact,) = core.facts.all("diagnostic")
+    assert (fact.location.path, fact.location.range.start.line) == ("blink.ino", 1)
+
+
+def test_a_copy_of_the_project_in_a_folder_of_another_name_is_built_too(tmp_path, tools):
+    core = opened(made(tmp_path, name="agent-1"))
+    assert core.commands.run("arduino.build").exit_code == 0
+    main = core.workspace.root / "blink.ino"
+    main.write_text("void setup() {}\nbad\n")
+    assert core.commands.run("arduino.build").errors == 1
+    (fact,) = core.facts.all("diagnostic")
+    assert fact.location.path == "blink.ino"
+    core.close()
+
+
+def test_load_builds_first_and_writes_to_the_boards_port(core, tools):
+    root, build = core.workspace.root, core.workspace.root / "build" / "arduino"
+    assert core.commands.run("arduino.load").exit_code == 0
+    assert [line.split()[0] for line in _asked(tools)] == ["compile", "upload"]
+    assert _asked(tools)[-1] == f"upload --no-color --port /dev/ttyACM3 --input-dir {build} {root}"
+    core.serial.device = "/dev/ttyUSB7"  # opened in the Board panel
+    core.commands.run("arduino.load")
+    assert "--port /dev/ttyUSB7" in _asked(tools)[-1]
+
+
+@pytest.mark.parametrize(
+    ("there", "why"), [([], "No serial port is plugged in"), ([Port("/dev/a", "1:1"), Port("/dev/b", "2:2")], "open the board's in the Board panel")]
+)
+def test_a_board_that_is_not_found_is_said_before_anything_is_built(core, tools, monkeypatch, there, why):
+    monkeypatch.setattr(arduino, "ports", lambda: there)
+    with pytest.raises(ArduinoError, match=f"where is the Arduino Uno.*{why}"):
+        core.commands.run("arduino.load")
+    assert _asked(tools) == []
+
+
+def test_an_agent_asks_each_time_it_loads(core):
+    info = next(info for info in core.commands.list() if info.name == "arduino.load")
+    assert info.mutating and info.always_asks
+
+
+def test_a_sketch_without_a_board_asks_for_one_and_keeps_it(core, tools):
+    root = core.workspace.root
+    (root / "sketch.yaml").unlink()
+    with pytest.raises(ArduinoError, match="Build > Board"):
+        core.commands.run("arduino.build")
+    boards = core.commands.run("arduino.boards")
+    assert boards["arduino:avr:nano"] == "Arduino Nano" and boards["arduino:avr:leonardo"] == "Arduino Leonardo"
+    core.commands.run("arduino.use_board", board="arduino:avr:mega")
+    assert (root / "sketch.yaml").read_text() == "default_fqbn: arduino:avr:mega\n" and core.board.now.title == "Arduino Mega 2560"
+
+
+def test_nothing_runs_in_a_folder_that_is_not_trusted(tmp_path, tools):
+    core = opened(made(tmp_path, trusted=False))
+    for command in ("arduino.build", "arduino.load"):
+        with pytest.raises(ArduinoError, match="trust this folder first"):
+            core.commands.run(command)
+    assert _asked(tools) == []
+    core.close()
+
+
+def test_what_is_missing_is_said_with_how_to_get_it(core, tools):
+    assert [(check.title, check.missing) for each in core.tool_checks for check in each()] == [("arduino-cli", False), ("Arduino Uno compiler", False)]
+    core.commands.run("arduino.use_board", board="arduino:renesas_uno:minima")
+    (check,) = [check for each in core.tool_checks for check in each() if check.missing]
+    assert check.title == "Arduino Uno R4 Minima compiler" and check.fix == Typed("arduino-cli core install arduino:renesas_uno")
+
+
+def test_without_arduino_cli_the_build_says_how_to_get_it(core, monkeypatch):
+    monkeypatch.setattr(arduino, "find", lambda *_args, **_more: None)
+    with pytest.raises(ArduinoError, match="arduino-cli is not installed: File > Set Up Tools"):
+        core.commands.run("arduino.build")
+    (check,) = [check for each in core.tool_checks for check in each()]
+    assert check.missing and check.needed and isinstance(check.fix, (Typed, Page))
+
+
+def test_a_board_that_does_not_answer_is_helped(core, tools):
+    (tools / "said").write_text("avrdude: ser_open(): can't open device \"/dev/ttyACM3\": Permission denied")
+    shown = {}
+    core.output.write = lambda run, lines, write=core.output.write: (shown.setdefault(run, []).extend(lines), write(run, lines))
+    assert core.commands.run("arduino.load").exit_code == 1
+    last = shown[max(shown)]
+    assert "Permission denied" in last[0] and "Is the Arduino Uno plugged in?" in last and any("usermod" in line for line in last)
+    core.commands.run("arduino.use_board", board="arduino:avr:nano")
+    (tools / "said").write_text("avrdude: stk500_getsync() attempt 10 of 10: not in sync: resp=0x00")
+    core.commands.run("arduino.load")
+    assert "old bootloader" in shown[max(shown)][-1]
+
+
+def test_other_projects_are_left_alone(tmp_path):
+    (tmp_path / "a.ino").write_text("")
+    (tmp_path / "platformio.ini").write_text("")
+    assert arduino.activate(new_core(tmp_path)) is None
+    (tmp_path / "platformio.ini").unlink()
+    (tmp_path / "a.ino").unlink()
+    assert arduino.activate(new_core(tmp_path)) is None

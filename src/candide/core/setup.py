@@ -107,6 +107,7 @@ _PACKAGES = {
     "openocd": {"dnf": "openocd", "apt": "openocd", "pacman": "openocd", "brew": "open-ocd", "winget": "xpack-dev-tools.openocd-xpack"},
     "dfu-util": {"dnf": "dfu-util", "apt": "dfu-util", "pacman": "dfu-util", "brew": "dfu-util"},
     "picotool": {"brew": "picotool"},  # Debian's is older than the SDK asks for
+    "arduino-cli": {"pacman": "arduino-cli", "brew": "arduino-cli", "winget": "ArduinoSA.CLI"},
     "eim": {"brew": "espressif/eim/eim"},  # installs ESP-IDF; elsewhere it asks for one more place to install from
     "cargo": {"dnf": "cargo", "apt": "cargo", "pacman": "rust", "brew": "rust", "winget": "Rustlang.Rustup"},
     "rust-analyzer": {"dnf": "rust-analyzer", "pacman": "rust-analyzer", "brew": "rust-analyzer"},
@@ -129,6 +130,7 @@ _PAGES = {
     "openocd": "https://openocd.org/pages/getting-openocd.html",
     "dfu-util": "https://dfu-util.sourceforge.net",
     "picotool": "https://github.com/raspberrypi/pico-sdk-tools/releases",
+    "arduino-cli": "https://arduino.github.io/arduino-cli/latest/installation/",
     "eim": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/",
     "cargo": "https://rustup.rs",
     "rust-analyzer": "https://rust-analyzer.github.io/book/installation.html",

@@ -254,7 +254,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Board panel: no serial monitor on Windows (Python has none of its own there); whether the board is plugged in is known on Linux only, by the USB numbers
   of its own socket: two kinds of boards with the same chip (a Tang Nano 20K shows as any FT2232) look the same. The monitor was tried on a
   pseudo-terminal, never on a real port, nor on a Mac. A line is sent with a carriage return, as a terminal does: no other ending can be chosen.
-- Microcontroller boards: no program was loaded into a real board yet, by OpenOCD, dfu-util, esptool or picotool; the LEDs were seen to blink in
+- Microcontroller boards: no program was loaded into a real board yet, by OpenOCD, dfu-util, esptool, picotool or arduino-cli; the LEDs were seen to blink in
   emulators only; the ESP32 ones and the Pico 2's only compiled. A chip that is not the project's is not noticed before an STM32 is written. The two H7
   boards feed their chip in different ways: a program made for one can lock the other until it is started with BOOT0 held.
 - Microcontroller boards: the RAM counted is the chip's main one. The Board panel does not say whether an ESP32 is plugged in: boards of the
@@ -262,6 +262,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   not its RISC-V ones, and `picotool` is not told which chip to expect. There is no debugging on the board yet.
   An agent cannot name a target that loads (`flash`, `erase-flash`): it builds programs and libraries only, and `mcu.load` asks. One that may edit
   the build files could still make the ordinary build do it, and one with a shell of its own runs what that shell is allowed. ESP-IDF on Windows and on a Mac is as its documents say, not tried.
+- Arduino: a sketch has no language server (no completion, no errors while typing): arduino-language-server would do it, with clangd. The .cpp and .h
+  files beside a sketch have clangd without the board's headers. A folder of several sketches is not built: open the folder of one. A sketch in a
+  folder of another name, as an agent's copy, is built from a copy in `build/sketch`. Libraries are installed in a terminal (`arduino-cli lib install`).
 - FPGA tools: the download was tried on Linux only; there is no GHDL in it for Windows. Old copies are replaced when asked, never by themselves.
 
 ## PRISM

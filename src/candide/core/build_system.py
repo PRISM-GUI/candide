@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 # The first one a project has is its own.
-TITLES = {"meson": "Meson", "cmake": "CMake", "cargo": "Cargo", "go": "Go", "fpga": "FPGA", "node": "Node"}
+TITLES = {"meson": "Meson", "cmake": "CMake", "cargo": "Cargo", "go": "Go", "fpga": "FPGA", "node": "Node", "arduino": "Arduino"}
 SET_UP = ("meson", "cmake")  # the user sets up their build folders
 COMPILED = (*SET_UP, "cargo", "go")  # they have programs to build, run, debug and profile
 # One tool knows all of the project (plugins/toolchain.py): nothing to set up, tests read from the sources, and it runs
 # what the project brings, so in a trusted folder only.
 TOOLCHAINS = ("cargo", "go", "node")
 WITH_TARGETS = (*COMPILED, "node")  # they have something to run
+WITH_TESTS = (*WITH_TARGETS, "fpga")
 CHECKED = ("cargo", "go")  # with a linter of their own: `<name>.check`
 WIPED = (*SET_UP, "cargo")  # what was built can be deleted, and built again
 NO_BUILD = "Candide builds Meson, CMake, Cargo, Go and Node projects, and this is none of them"

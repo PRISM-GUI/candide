@@ -1,4 +1,4 @@
-_subdirectory: "files/{{ 'esp32' if board.startswith('esp32') else 'rp2' if board.startswith('pico') else 'stm32' }}"
+_subdirectory: "files/{{ 'esp32' if board.startswith('esp32') else 'rp2' if board.startswith('pico') else 'arduino' if board.startswith('arduino') else 'stm32' }}"
 _envops:
   trim_blocks: true
   lstrip_blocks: true
@@ -37,6 +37,11 @@ board:
     ESP32-S31-Korvo-1: esp32s31_korvo
     Raspberry Pi Pico: pico
     Raspberry Pi Pico 2: pico2
+    Arduino Uno: arduino_uno
+    Arduino Nano: arduino_nano
+    Arduino Mega 2560: arduino_mega
+    Arduino Uno R4 Minima: arduino_uno_r4_minima
+    Arduino Uno R4 WiFi: arduino_uno_r4_wifi
   default: nucleo_f446re
 
 led_pin:
@@ -53,3 +58,4 @@ language:
     C++: cpp
     C: c
   default: cpp
+  when: "{{ not board.startswith('arduino') }}"

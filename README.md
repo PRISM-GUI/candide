@@ -128,7 +128,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   "FPGA board" makes a blinking LED for a Tang Nano 20K, a ULX3S or an Olimex GateMateA1-EVB: Ctrl+B makes the bitstream with Yosys and
   nextpnr, "Build > Load into the Board" runs it, and the Board panel shows how full the chip is and what the board writes on its serial port. With LiteX, it can be a small processor with a serial port.
 - **Microcontrollers.** "New Project… > Microcontroller board" makes a blinking LED, in C++ or C, for an STM32 (two Discovery kits, four
-  Nucleos, the Black Pill), a Raspberry Pi Pico or Pico 2, or an ESP32 (DevKits of the ESP32, S3, C3 and C6, the ESP32-S31-Korvo-1). Ctrl+B builds it and says how full
+  Nucleos, the Black Pill), a Raspberry Pi Pico or Pico 2, an Arduino (Uno, Nano, Mega, Uno R4), or an ESP32 (DevKits of the ESP32, S3, C3 and C6, the ESP32-S31-Korvo-1). Ctrl+B builds it and says how full
   the chip is, "Build > Load into the Board" writes it to the board, and the Board panel shows what it writes on its serial port. A firmware of
   your own is recognised too.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake, Cargo, Go, vitest, jest, node or pytest, and test benches) with their last results:
@@ -601,6 +601,10 @@ the board's flash, where it takes the place of the one before, and starts it. An
   where the Visual Studio Code extension puts it, with CMake, `arm-none-eabi-gcc` and `picotool`. `picotool` loads the board: hold BOOTSEL while
   you plug it in the first time; the program made here lets the next ones in without the button. The build also leaves a `.uf2` file, to copy
   to the drive the board shows with BOOTSEL held.
+- **Arduino**: any folder with a sketch, `blink/blink.ino`, built and loaded by
+  [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/). `sketch.yaml` keeps the board: "Build > Board…" writes it there, from the
+  usual ones and those of the platforms you installed. "File > Set Up Tools…" gives the command that installs the board's compiler. The
+  Board panel listens to the serial port at the speed of the sketch's `Serial.begin`. With several boards plugged in, open the port of the one to load there.
 
 `board.toml` makes a Meson or CMake project one for a board:
 

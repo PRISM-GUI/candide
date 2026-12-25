@@ -10,6 +10,7 @@ SERVED = "language server"  # the formatter that is the server itself: the serve
 # What each program that starts anywhere reads of the project, and why that is harmless. A new one is either `trusted_only`
 # in its toml, or here with its reason, looked up in what it does.
 HARMLESS = {
+    ("arduino", "clang-format"): "as cpp",
     ("cpp", "clangd"): ".clangd and .clang-tidy give flags and checks; a remote index is refused from a project, and it asks a compiler only with --query-driver, given in a trusted folder",
     ("cpp", "clang-format"): ".clang-format gives a layout",
     ("fortran", "fprettify"): ".fprettify.rc gives a layout: its options name no program and no other file",

@@ -1,0 +1,25 @@
+{% set title = {
+  'arduino_uno': 'Arduino Uno', 'arduino_nano': 'Arduino Nano', 'arduino_mega': 'Arduino Mega 2560',
+  'arduino_uno_r4_minima': 'Arduino Uno R4 Minima', 'arduino_uno_r4_wifi': 'Arduino Uno R4 WiFi',
+}[board] %}
+{% set platform = 'arduino:renesas_uno' if 'r4' in board else 'arduino:avr' %}
+# {{ project_name }}
+
+A LED that blinks once a second on the {{ title }}, which also says it on its serial port, at 9600 bauds.
+
+`{{ project_slug }}.ino` is the sketch: its folder must have the same name for the Arduino IDE and for `arduino-cli`. `sketch.yaml` names the board.
+
+In Candide, Ctrl+B builds, and says how full the chip is. "Build > Load into the Board" writes the sketch to the board and starts it, and
+the Board panel shows what it says. "Build > Board…" chooses another board.
+{% if board == 'arduino_nano' %}
+When a Nano does not answer, choose "Arduino Nano (old bootloader)" there: many have that one.
+{% endif %}
+
+In a terminal, in this folder:
+
+```sh
+arduino-cli core install {{ platform }}
+arduino-cli compile
+arduino-cli upload --port /dev/ttyACM0
+arduino-cli monitor --port /dev/ttyACM0
+```

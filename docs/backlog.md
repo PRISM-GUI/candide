@@ -141,7 +141,6 @@ Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run expe
 
 - FPGA: LiteX and Amaranth projects; the tools from YosysHQ's
   [oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build); simulation; flashing a board; and so on.
-- Microcontrollers: Arduino, ESP32 and others.
 - First run: the plugin finds what is missing (toolchain, board support) and offers to install it, then a template
   gives a project that builds and flashes at once.
 
@@ -159,6 +158,6 @@ Built 2026-12-25: step 1, VHDL and Verilog (`plugins/fpga.py`, `core/vcd.py`, `u
 template), their three bitstreams made with the real tools: whether the LEDs blink is for the user to say. Left of step 1:
 a test bench in Verilog for a module in VHDL, or the other way.
 Step 5 is built (`hdl_helper/`, `plugins/hdl_python.py`, Amaranth and LiteX in the two templates), and step 6, the Board panel (`core/board.py`, `core/serial_port.py`, `ui/board_window.py`).
-Step 7 is built (`boards/mcu/`, `plugins/mcu.py`, `plugins/esp_idf.py`, the "Microcontroller board" template): fourteen STM32, ESP32 and Raspberry Pi Pico boards, all compiled
+Step 7 is built (`boards/mcu/`, `plugins/mcu.py`, `plugins/esp_idf.py`, the "Microcontroller board" template): nineteen STM32, ESP32, Raspberry Pi Pico and Arduino (`plugins/arduino.py`) boards, all compiled
 with the real tools; whether the LEDs blink is for the user to say. Left of it: debugging on the board (OpenOCD has a server for gdb), the chip
-asked before an STM32 is written, Arduino.
+asked before an STM32 is written.

@@ -153,7 +153,8 @@ class LanguagesPage:
         self._filling = True
         try:
             field.options = list(labels.values())  # says the value again when the new ones have it too
-            field.value = labels[current.name] if current is not None else None
+            if current is not None:
+                field.value = labels[current.name]
         finally:
             self._filling = False
 

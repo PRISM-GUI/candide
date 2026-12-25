@@ -268,13 +268,28 @@ def test_a_blinking_led_is_ready_for_its_pico(tmp_path, board, language):
     assert read_board(board).title in (folder / "README.md").read_text() and f"src/main.{language})" in cmake
 
 
+@pytest.mark.parametrize(
+    ("board", "name"),
+    [
+        ("arduino_uno", "Arduino Uno"), ("arduino_nano", "Arduino Nano"), ("arduino_mega", "Arduino Mega 2560"),
+        ("arduino_uno_r4_minima", "Arduino Uno R4 Minima"), ("arduino_uno_r4_wifi", "Arduino Uno R4 WiFi"),
+    ],
+)
+def test_a_blinking_led_is_ready_for_its_arduino(tmp_path, board, name):
+    from candide.plugins.arduino_sketch import said_board
+
+    folder = made(tmp_path, MCU_BOARD, board=board, project_slug="made")
+    assert files(folder) - {".copier-answers.yml"} == {"README.md", ".gitignore", "sketch.yaml", "made.ino"}
+    assert said_board((folder / "sketch.yaml").read_text()).title == name and name in (folder / "README.md").read_text()
+
+
 def test_the_form_offers_every_microcontroller_board():
     import pathlib
 
     from candide.plugins.mcu_boards import names
 
     questions = {q.name: q for q in load_questions(pathlib.Path(MCU_BOARD.source) / "copier.yml", {})}
-    assert sorted(value for _, value in questions["board"].choices) == names()
+    assert sorted(value for _, value in questions["board"].choices if not value.startswith("arduino")) == names()
     slug = questions["project_slug"]
     assert default_of(slug, {"project_name": "3D Things"}) == "p_3d_things"
     assert all(error_of(slug, {"project_slug": wrong}) for wrong in ("a-b", "3a", "", "flash", "test", "picotool", "\u00e9t\u00e9")) and not error_of(slug, {"project_slug": "blink_2"})

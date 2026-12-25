@@ -1,0 +1,27 @@
+# The usual Arduino boards, by the name arduino-cli has for each: how Candide calls it, and what it shows as on USB. arduino-cli
+# knows the rest, and the other boards. Read in https://github.com/arduino/ArduinoCore-avr/blob/1.8.8/boards.txt and
+# https://github.com/arduino/ArduinoCore-renesas/blob/1.6.0/boards.txt
+
+["arduino:avr:uno"]
+title = "Arduino Uno"
+usb = ["2341:0043", "2341:0001", "2a03:0043", "2341:0243", "2341:006a"]
+
+["arduino:avr:nano"]
+title = "Arduino Nano"
+usb = []  # it shows as its serial chip, which many other boards have
+
+["arduino:avr:nano:cpu=atmega328old"]
+title = "Arduino Nano (old bootloader)"
+usb = []
+
+["arduino:avr:mega"]
+title = "Arduino Mega 2560"
+usb = ["2341:0010", "2341:0042", "2a03:0010", "2a03:0042", "2341:0210", "2341:0242"]
+
+["arduino:renesas_uno:minima"]
+title = "Arduino Uno R4 Minima"
+usb = ["2341:0069", "2341:0369"]
+
+["arduino:renesas_uno:unor4wifi"]
+title = "Arduino Uno R4 WiFi"
+usb = ["2341:1002", "2341:006d"]
