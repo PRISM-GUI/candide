@@ -10,6 +10,7 @@ from candide.app import build_window
 from candide.core.code_model import TextEdit
 from candide.core.core import open_workspace
 from candide.core.location import Position, Range
+from candide.core.panels import is_shown, panel_names
 
 
 class _Server:
@@ -94,6 +95,27 @@ def test_the_tab_in_front_stays_in_front(project):
         _rename(app, window, "a.py", "n.py")
         app.wait_until(lambda: window.current_path == "b.py", 5)
         assert {"b.py", "n.py"} <= set(window.open_files.to_list())
+
+
+def _tabs(window):
+    return [name for name in panel_names(window.layout.value) if name in window.open_files.to_list()]
+
+
+def test_the_tab_keeps_its_place_in_the_row(project):
+    window = project({name: "" for name in ("a.py", "b.py", "c.py", "nb.ipynb")})
+    with prism.headless(window, timeout=30) as app:
+        for name in ("a.py", "b.py", "c.py"):
+            window.open_file(name)
+            app.wait_until(lambda: window.current_path == name, 5)
+        assert _tabs(window) == ["a.py", "b.py", "c.py"]
+        _rename(app, window, "a.py", "n.py")
+        app.wait_until(lambda: _tabs(window) == ["n.py", "b.py", "c.py"], 5)
+        assert window.current_path == "c.py" and is_shown(window.layout.value, "c.py")
+        window._post(lambda: setattr(window.current_file, "value", "b.py"))
+        app.wait_until(lambda: window.current_path == "b.py", 5)
+        _rename(app, window, "b.py", "m.py")
+        app.wait_until(lambda: _tabs(window) == ["n.py", "m.py", "c.py"] and window.current_path == "m.py", 5)
+        assert is_shown(window.layout.value, "m.py")
 
 
 def test_breakpoints_and_recent_files_follow_a_folder(project):
@@ -300,3 +322,15 @@ def test_what_candide_renames_is_not_offered(project, tmp_path, monkeypatch):
         app.wait_until(lambda: "n.py" in window._moves.outside._known, 10)
         app.wait_until(lambda: not window._moves.outside._ours, 5)
         assert not window._moves.outside._waiting and not window.of_there.value
+
+
+def test_a_typescript_file_renamed_outside(project, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.ui.outside_moves._QUIET_SECONDS", 0.2)
+    window = project({"a.ts": "export const x = 1\n", "main.ts": "import { x } from './a'\n"})
+    with prism.headless(window, timeout=60) as app:
+        _look_begun(app, window)
+        (tmp_path / "a.ts").rename(tmp_path / "n.ts")
+        app.wait_until(lambda: window.of_there.value, 10)
+        assert window.of_text.value == "a.ts is now n.ts: 1 file still names it as before."
+        window._post(lambda: setattr(window.of_yes, "value", window.of_yes.value + 1))
+        app.wait_until(lambda: (tmp_path / "main.ts").read_text() == "import { x } from './n'\n", 10)

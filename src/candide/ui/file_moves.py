@@ -13,7 +13,9 @@ import threading
 from candide.core.file_moves import moved, naming_edits
 from candide.core.files import project_text
 from candide.core.imports import PYTHON_SUFFIXES
+from candide.core.include_folders import include_folders
 from candide.core.languages import Languages
+from candide.core.panels import panel_names, with_names
 from candide.core.python_moves import import_edits
 from candide.core.python_names import string_edits
 from candide.ui.editor_lsp import is_outside
@@ -22,6 +24,25 @@ from candide.ui.rename import by_file
 
 _LOGGER = logging.getLogger(__name__)
 _WAIT_SECONDS = 8.0  # for the language server; the file is renamed all the same
+
+
+class _Arranged:
+    """Where the tabs are: the dock puts one with a new name last, so what it had is put back with the new names."""
+
+    def __init__(self, layout):
+        self._docked, self._floating = layout.value, layout.floating
+        self._auto_hidden, self._places = layout.auto_hidden, layout.places
+
+    def names(self) -> list[str]:
+        return [*panel_names(self._docked), *self._floating, *(entry["name"] for entry in self._auto_hidden)]
+
+    def put_back(self, layout, names: dict[str, str]) -> None:
+        def renamed(entries: list[dict]) -> list[dict]:
+            return [{**entry, "name": names.get(entry["name"], entry["name"])} for entry in entries]
+
+        layout.value = with_names(self._docked, names)
+        layout.floating = [names.get(name, name) for name in self._floating]
+        layout.auto_hidden, layout.places = renamed(self._auto_hidden), renamed(self._places)
 
 
 class FileMoves:
@@ -50,7 +71,7 @@ class FileMoves:
         """The edits, and the files left to change by hand."""
         files = self.w.core.workspace.files()
         read = functools.partial(project_text, self.w.core.workspace.root, texts)
-        named, left = _named_in(files, read, old, new)
+        named, left = self._named_in(files, read, old, new)
         # basedpyright follows a new name, in the code below the imports too, but not another folder.
         same_folder = posixpath.dirname(old) == posixpath.dirname(new)
         if same_folder and (asked := self._server_edits(files, old, new)):
@@ -65,9 +86,16 @@ class FileMoves:
 
         workspace = self.w.core.workspace
         files = [moved(path, new, old) or path for path in workspace.files()]
-        named, left = _named_in(files, read, old, new)
+        named, left = self._named_in(files, read, old, new)
         edits, others = import_edits(files, read, old, new)
         return named + edits, _once(left + others)
+
+    def _named_in(self, files: list[str], read, old: str, new: str) -> tuple[list, list[str]]:
+        """What names it but Python's imports."""
+        workspace = self.w.core.workspace
+        named, left = naming_edits(files, read, old, new, include_folders(workspace.active_build, workspace.root))
+        strings, others = string_edits(files, read, old, new)
+        return named + strings, _once(left + others)
 
     def _server_edits(self, files: list[str], old: str, new: str) -> list:
         core = self.w.core
@@ -139,13 +167,17 @@ class FileMoves:
                 w.core.run_options.move(path, now)
         files = {*w._documents.keys() - w._library, *w._folded.paths()}
         w._folded.moved({path: now for path in files if (now := moved(path, old, new))})
-        shown = w.current_file.value
+        shown, arranged = w.current_file.value, _Arranged(w.layout)
         for path in [path for path in w._documents if moved(path, old, new)]:
             self._open_again(path, moved(path, old, new))
         for path in w._notebooks.paths():
             if now := moved(path, old, new):
                 w._notebooks.moved(path, now)
         diffs = w._git.renamed(old, new)
+        tabs = set(w.open_files.to_list())
+        names = {name: now for name in arranged.names() if (now := moved(name, old, new) or diffs.get(name)) in tabs}
+        if names:
+            arranged.put_back(w.layout, names)
         w.current_file.value = moved(shown, old, new) or diffs.get(shown, shown)
 
     def _open_again(self, old: str, new: str) -> None:
@@ -160,13 +192,6 @@ class FileMoves:
             w.core.documents.open(new)
         if new in w._modified and w.core.documents.get(new) is not None:
             w.core.documents.change(new, w._documents[new].text)
-
-
-def _named_in(files: list[str], read, old: str, new: str) -> tuple[list, list[str]]:
-    """What names it but Python's imports."""
-    named, left = naming_edits(files, read, old, new)
-    strings, others = string_edits(files, read, old, new)
-    return named + strings, _once(left + others)
 
 
 def _once(paths: list[str]) -> list[str]:

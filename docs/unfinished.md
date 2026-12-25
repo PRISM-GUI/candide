@@ -151,11 +151,15 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   is computed; a project whose packages are neither in its folder nor in `src` is followed by relative imports only.
 - A code action that deletes a folder is refused. Of what a server asks its editor to do after an edit, only a rename is done. Never seen with a
   real server: clangd, basedpyright and pylsp give no action that creates, renames or deletes a file.
-- Renaming a file: an `#include` that two headers could answer, and a source whose path a build file puts together from a variable or in a
-  loop, are said ("still named in ...") and not changed: neither the build's include folders nor its variables are read. The tab goes to the end of the row.
-- Files renamed outside Candide: only Python's, C's and C++'s are followed, and not one written again under its new name (a new file, for the disk).
-- A Python module named in a string is changed in Python's files, `pyproject.toml` and `setup.cfg`, not elsewhere (CI files, pages, `setup.py`'s
-  "name = pkg.a:f" strings); one word alone (`import_module("a")`) and strings put together of parts are neither changed nor said.
+- Renaming a file: an `#include` is settled by the include folders of `compile_commands.json`; without one, or in a header the build's folders give
+  two answers to, it is said ("still named in ...") and not changed. Of the variables of `meson.build` and `CMakeLists.txt`, those with one value
+  in that file and the loops over a list are followed; one with two values, or from another file, is said or missed.
+- JavaScript and TypeScript: imports by a path (`./a`) follow; one by an alias (`@/a`) is said, and `paths` of a `tsconfig.json` is not read.
+  Rust's `mod a;` and `use`, and Java's, Go's and other languages' names do not follow a file renamed here or outside.
+- Files renamed outside Candide: Python's, C's, C++'s, JavaScript's and TypeScript's are followed, not one written again under its new name
+  (a new file, for the disk).
+- A Python module named in a page or a CI file: in a page called CHANGELOG, HISTORY, NEWS or RELEASE it stays, as what it was called then; one
+  word alone (`import_module("a")`, `a.py` in the text of a page of another folder) and names put together of parts are neither changed nor said.
 
 ## Assembly
 

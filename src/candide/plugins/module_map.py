@@ -8,7 +8,6 @@ import json
 import logging
 import pathlib
 import queue
-import shlex
 import threading
 from collections.abc import Callable, Sequence
 
@@ -22,6 +21,7 @@ from candide.core.imports import (
     python_roots,
     python_uses,
 )
+from candide.core.include_folders import IncludeFolders, include_folders
 from candide.core.location import Location, Position, Range
 from candide.core.module_map import FolderView, folder_view, normalize_folder
 
@@ -34,18 +34,6 @@ _STOP = object()
 _log = logging.getLogger(__name__)
 
 
-def _include_flags(tokens: list[str]) -> list[str]:
-    """The -I/-isystem/-iquote dirs of a compile line, joined or separate."""
-    names: list[str] = []
-    for i, token in enumerate(tokens):
-        for prefix in ("-I", "-isystem", "-iquote"):
-            if token == prefix and i + 1 < len(tokens):
-                names.append(tokens[i + 1])
-            elif token.startswith(prefix) and len(token) > len(prefix):
-                names.append(token[len(prefix) :])
-    return names
-
-
 def _is_text(path: str) -> bool:
     """A file's name may be any bytes on Linux: the database takes text only."""
     try:
@@ -53,11 +41,6 @@ def _is_text(path: str) -> bool:
     except UnicodeEncodeError:
         return False
     return True
-
-
-def _dirs_of(include_dirs: tuple[dict[str, list[str]], list[str]], path: str) -> list[str]:
-    per_entry, union = include_dirs
-    return per_entry.get(path, union)
 
 
 def _keys(facts: list[Fact]) -> list[tuple[int, str]]:
@@ -73,7 +56,7 @@ class ModuleMapPlugin:
         self._scanned = threading.Event()  # all the files, once
         self._stopping = threading.Event()
         self._lock = threading.Lock()
-        self._include_dirs_cache: tuple[dict[str, list[str]], list[str]] | None = None
+        self._include_dirs_cache: IncludeFolders | None = None
         self._scannable_set: frozenset[str] | None = None
         self._known: frozenset[str] = frozenset()
         self._unresolved: dict[str, frozenset[str]] = {}
@@ -305,7 +288,7 @@ class ModuleMapPlugin:
         code = [path for path in known if self._suffix(path) in CPP_SUFFIXES]
         paths = [
             path for path in code
-            if before is None or path not in previous or _dirs_of(before, path) != _dirs_of(self._include_dirs_cache, path)
+            if before is None or path not in previous or before.of(path) != self._include_dirs_cache.of(path)
         ]
         self._scannable_set = self._known
         try:
@@ -335,57 +318,10 @@ class ModuleMapPlugin:
         """The -I dirs that resolve `path`'s includes: its own entry's, or the first-seen union."""
         if self._include_dirs_cache is None:
             self._include_dirs_cache = self._compute_include_dirs()
-        return _dirs_of(self._include_dirs_cache, path)
+        return self._include_dirs_cache.of(path)
 
-    def _compute_include_dirs(self) -> tuple[dict[str, list[str]], list[str]]:
-        build = self._core.workspace.active_build
-        if build is None or build.compile_commands is None:
-            return {}, []
-        try:
-            entries = json.loads(build.compile_commands.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}, []
-        per_entry: dict[str, list[str]] = {}
-        union: list[str] = []
-        for entry in entries:
-            try:
-                directory = pathlib.Path(entry.get("directory") or self._root)
-                if "arguments" in entry:
-                    tokens = list(entry["arguments"])
-                else:
-                    tokens = shlex.split(entry.get("command", ""))
-            except (ValueError, TypeError):
-                continue  # a broken entry: skip it, keep the rest
-            dirs = self._entry_dirs(directory, tokens)
-            for name in dirs:
-                if name not in union:
-                    union.append(name)
-            file = entry.get("file")
-            if file:
-                key = self._entry_file(directory, file)
-                if key is not None:
-                    known = per_entry.setdefault(key, [])
-                    for name in dirs:
-                        if name not in known:
-                            known.append(name)
-        return per_entry, union
-
-    def _entry_dirs(self, directory: pathlib.Path, tokens: list[str]) -> list[str]:
-        dirs: list[str] = []
-        for name in _include_flags(tokens):
-            try:
-                relative = (directory / name).resolve().relative_to(self._root)
-            except (ValueError, OSError):
-                continue  # outside the workspace
-            if relative.as_posix() not in dirs:
-                dirs.append(relative.as_posix())
-        return dirs
-
-    def _entry_file(self, directory: pathlib.Path, file: str) -> str | None:
-        try:
-            return (directory / file).resolve().relative_to(self._root).as_posix()
-        except (ValueError, OSError):
-            return None  # outside the workspace
+    def _compute_include_dirs(self) -> IncludeFolders:
+        return include_folders(self._core.workspace.active_build, self._root)
 
 
 def activate(core: Core):

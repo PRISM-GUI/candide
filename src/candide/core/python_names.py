@@ -1,10 +1,13 @@
-"""Python modules named in strings, once a file or a folder has another name: `mock.patch("pkg.a.f")`, and the
-entry points, the tools' modules and the paths in a pyproject.toml or a setup.cfg."""
+"""Python modules named elsewhere than in imports, once a file or a folder has another name: in strings
+(`mock.patch("pkg.a.f")`), the entry points, the tools' modules and the paths of a pyproject.toml, a setup.cfg or a
+setup.py, the commands of CI files, and Markdown pages."""
 
 from __future__ import annotations
 
 import ast
 import functools
+import itertools
+import posixpath
 import re
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import PurePosixPath
@@ -15,11 +18,22 @@ from candide.core.imports import PYTHON_SUFFIXES, folder_of, parsed
 from candide.core.location import Position, Range
 from candide.core.python_moves import Left, Modules, names_of, utf16
 
+_LONGEST = 500  # letters of a name, or of an import read for its names
 _DOTTED = re.compile(r"[^\W\d]\w*(?:\.[^\W\d]\w*)*(?::[\w.]+)?")
 _CONFIGURATIONS = {
     "pyproject.toml": re.compile(r"""(?P<quote>["'])(?P<name>[^"'\n]+)(?P=quote)"""),
     "setup.cfg": re.compile(r"=[ \t]*(?P<name>[\w.]+:[\w.]+)"),
+    "setup.py": re.compile(r"""["'][\w.-]{1,100}[ \t]{0,9}=[ \t]{0,9}(?P<name>[\w.]+:[\w.]+)"""),
 }
+_CI = re.compile(r"(?:^|/)(?:\.github/(?:workflows|actions)/.+\.ya?ml|\.circleci/.+\.ya?ml|(?:\.gitlab-ci|azure-pipelines|\.travis)\.ya?ml|tox\.ini)$")
+_PAGE = re.compile(r"\.(?:md|markdown)$", re.IGNORECASE)
+_HISTORY = re.compile(r"(?:^|/)(?:change|history|news|release)[^/]*$", re.IGNORECASE)  # what it was called then
+# `python -m a`, a path of two parts or more or that ends with .py, `pkg.a.f`, `pkg.a:f`
+_IN_WORDS = re.compile(
+    r"""(?<![\w./:@-])(?:-m[ \t]++(?P<module>[\w.]++)(?![/\w-])|(?P<path>(?:[\w.-]++/)++[\w.-]*+|\w[\w-]*+\.pyi?(?![\w.:/-]))"""
+    r"""|(?P<name>[^\W\d]\w*+(?:\.[^\W\d]\w*+)++(?::[^\W\d][\w.]*+)?)(?![\w/-]))"""
+)
+_IMPORTED = re.compile(r"\bfrom[ \t]++([\w.]++)[ \t]++import[ \t]++([^\n`]++)")
 
 
 def string_edits(files: Iterable[str], read: Callable[[str], str | None], old: str, new: str) -> tuple[list[TextEdit], list[str]]:
@@ -32,19 +46,52 @@ def string_edits(files: Iterable[str], read: Callable[[str], str | None], old: s
     named, names = names_of(going), _Names(Modules(sources, old, new), read)
     edits, left = [], []
     for path in files:
-        configuration = _CONFIGURATIONS.get(PurePosixPath(path).name)
-        text = read(path) if configuration or _is_python(path) else None
+        find = _finder(path, names)
+        text = read(path) if find else None
         if text is None or not named.search(text):
             continue
-        found = _configured(configuration, text) if configuration else _strings(text)
-        now = functools.partial(names.configured, folder=folder_of(path)) if configuration else names.now
-        for place, before in found:
-            after = now(before)
+        for place, before, after in find(text):
             if after is None:
                 left.append(path)
             elif after != before:
                 edits.append(TextEdit(path, place, after))
     return edits, list(dict.fromkeys(left))
+
+
+Found = Iterator[tuple[Range, str, str | None]]  # a name, and what it becomes: None when only the user can tell
+
+
+def _finder(path: str, names: _Names) -> Callable[[str], Found] | None:
+    folder = folder_of(path)
+    if configuration := _CONFIGURATIONS.get(PurePosixPath(path).name):
+        def configured(text: str) -> Found:
+            found = _configured(configuration, text)
+            strings = [(place, name, names.now(name)) for place, name in _strings(text)] if _is_python(path) else []
+            return itertools.chain(strings, ((place, name, names.configured(name, folder)) for place, name in found))
+
+        return configured
+    if _is_python(path):
+        return lambda text: ((place, name, names.now(name)) for place, name in _strings(text))
+    if _CI.search(path):
+        return lambda text: _in_words(text, names, "", skipped="#")
+    if _PAGE.search(path) and not _HISTORY.search(path):
+        return lambda text: _in_words(text, names, folder)
+    return None
+
+
+def _in_words(text: str, names: _Names, folder: str, skipped: str = "\0") -> Found:
+    """The names among other words. Lines that start with `skipped` are comments."""
+    for number, line in enumerate(text.split("\n")):
+        if line.lstrip().startswith(skipped):
+            continue
+        for match in _IN_WORDS.finditer(line):
+            kind = match.lastgroup
+            said = match[kind].rstrip(".")
+            after = names.path(said, folder) if kind == "path" else names.now(said, is_module=kind == "module")
+            yield _span(number, line[: match.start(kind)], said), said, after
+        for match in _IMPORTED.finditer(line):
+            if any(names.goes(f"{match[1]}.{name}") for name in re.findall(r"\w+", match[2][:_LONGEST])):
+                yield _span(number, "", ""), match[0], None
 
 
 def _is_python(path: str) -> bool:
@@ -62,14 +109,27 @@ class _Names:
         after = moved(path, self._modules.old, self._modules.new)
         return after.removeprefix(f"{folder}/") if after else self.now(name)
 
-    def now(self, name: str) -> str | None:
+    def path(self, name: str, folder: str) -> str:
+        """From the file's folder, or from the project's own when it has several parts."""
+        for base in dict.fromkeys([folder, ""] if "/" in name else [folder]):
+            whole = posixpath.normpath(posixpath.join(base, name))
+            if after := moved(whole, self._modules.old, self._modules.new):
+                return posixpath.relpath(after, base or ".") + ("/" if name.endswith("/") else "")
+        return name
+
+    def goes(self, name: str) -> bool:
+        """Whether `name` is a module that moved."""
+        found = self._modules.find(name.split("."), self._modules.roots)
+        return found is not None and self._modules.goes(found[1])
+
+    def now(self, name: str, is_module: bool = False) -> str | None:
         """What `name` becomes: itself when it stays, None when it may name what moved and only the user can tell."""
-        if not _DOTTED.fullmatch(name):
+        if len(name) > _LONGEST or not _DOTTED.fullmatch(name):
             return name
         module, colon, inside = name.partition(":")
         parts = module.split(".")
         found = self._modules.longest(parts, self._modules.roots)
-        if found is None or (len(parts) == 1 and not colon):  # one word can be anything
+        if found is None or (len(parts) == 1 and not colon and not is_module):  # one word can be anything
             return name
         base, path, length = found
         try:

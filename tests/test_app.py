@@ -20,11 +20,12 @@ from candide.core.output import OutputEvent
 
 prism = pytest.importorskip("prism")
 
-from candide.app import _LAYOUT_VERSION, _panel_names, build_window
+from candide.app import _LAYOUT_VERSION, build_window
 from candide.core import server_choice, tools
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
+from candide.core.panels import panel_names
 from candide.core.trust import Trust
 from candide.core.syntax_download import INDEX_URL
 from candide.ui.files import FileTree
@@ -337,7 +338,7 @@ def test_auto_hidden_panels_are_saved_and_restored(tmp_path):
                 "beside": "start",
             }
         ]
-        assert "files" not in _panel_names(restored.layout.value)
+        assert "files" not in panel_names(restored.layout.value)
     finally:
         restored.close()
 

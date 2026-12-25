@@ -207,6 +207,16 @@ def shown(layout: dict, name: str) -> dict:
     return {**layout, "parts": [shown(part, name) for part in layout.get("parts", [])]}
 
 
+def panel_names(layout: dict) -> list[str]:
+    return [*layout.get("panels", []), *(name for part in layout.get("parts", []) for name in panel_names(part))]
+
+
+def with_names(layout: dict, names: dict[str, str]) -> dict:
+    """`layout` with the panels in `names` called by their new name, each in its place."""
+    panels = [names.get(name, name) for name in layout.get("panels", [])]
+    return {**layout, "panels": panels, "parts": [with_names(part, names) for part in layout.get("parts", [])]}
+
+
 def is_shown(layout: dict, name: str) -> bool:
     """Whether panel `name`'s tab is the one its group shows."""
     panels = layout.get("panels", [])

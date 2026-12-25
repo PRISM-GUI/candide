@@ -1,8 +1,9 @@
-"""A file or a folder that gets another name: what its paths become, and the lines of the C and C++
-sources and of the build files that name it. For Python's imports, see `python_moves`."""
+"""A file or a folder that gets another name: what its paths become, and the lines of the C, C++, JavaScript and
+TypeScript sources and of the build files that name it. For Python's imports, see `python_moves`."""
 
 from __future__ import annotations
 
+import bisect
 import itertools
 import posixpath
 import re
@@ -10,8 +11,11 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import PurePosixPath
 from typing import NamedTuple
 
+from candide.core.build_paths import Move, Span, cmake_edits, meson_edits
 from candide.core.code_model import TextEdit
 from candide.core.imports import CPP_SUFFIXES, includes
+from candide.core.include_folders import IncludeFolders
+from candide.core.js_moves import READERS, imports_changed
 from candide.core.location import Position, Range
 
 _MESON_JOINT = r"(?:/|'\s*/\s*')"
@@ -34,12 +38,17 @@ class _Place(NamedTuple):
     instead: str | None
 
 
-def naming_edits(files: Iterable[str], read: Callable[[str], str | None], old: str, new: str) -> tuple[list[TextEdit], list[str]]:
+_NO_FOLDERS = IncludeFolders({}, [])
+
+
+def naming_edits(
+    files: Iterable[str], read: Callable[[str], str | None], old: str, new: str, folders: IncludeFolders = _NO_FOLDERS,
+) -> tuple[list[TextEdit], list[str]]:
     """The edits, and the files with a name left to change by hand. `read` gives the text of a file, None
-    when it has none. The files have their names of before."""
+    when it has none. The files, and the build's include `folders`, have their names of before."""
     files = list(files)
     going = [path for path in files if moved(path, old, new)]
-    headers = _Headers(files, going, old, new)
+    headers = _Headers(files, going, old, new, folders)
     edits, left = [], []
     for path in files:
         some, all_done = _edits_of(path, read, headers)
@@ -55,6 +64,8 @@ def _edits_of(path: str, read: Callable[[str], str | None], headers: _Headers) -
         find = _include_changes
     elif name.name in _BUILD_FILES:
         find = _build_changes
+    elif name.suffix.lower() in READERS:
+        find = _js_changes
     else:
         return [], True
     text = read(path)
@@ -76,8 +87,8 @@ def _at(lines: list[str], line: int, column: int) -> Position:
 class _Headers:
     """The files of the project and the ones that go, to tell which file an #include means."""
 
-    def __init__(self, files: list[str], going: list[str], old: str, new: str):
-        self.old, self.new = old, new
+    def __init__(self, files: list[str], going: list[str], old: str, new: str, folders: IncludeFolders):
+        self.old, self.new, self.going, self._folders = old, new, going, folders
         self.files = set(files)
         self.is_file = old in self.files
         self._by_name: dict[str, list[str]] = {}
@@ -95,7 +106,9 @@ class _Headers:
         if quote == '"' and beside in self.files:
             target = moved(beside, self.old, self.new) or beside
             return self._changed(name, posixpath.relpath(target, posixpath.dirname(goes or path) or "."))
-        # simplify: the include folders of the build are not read, so an #include that two files could answer is the user's.
+        if answers := self._in_folders(path, name):
+            return self._from_folder(path, name, answers)
+        # The build does not say: one that two files could answer is the user's.
         ends = [path for path in self._by_name.get(posixpath.basename(name), ()) if path == name or path.endswith(f"/{name}")]
         targets = [moved(path, self.old, self.new) for path in ends]
         if not any(targets):
@@ -105,6 +118,27 @@ class _Headers:
         base = ends[0][: len(ends[0]) - len(name)]
         base = base if targets[0].startswith(base) else targets[0][: len(targets[0]) - len(name)]
         return self._changed(name, targets[0][len(base) :])
+
+    def move(self, path: str) -> str | None:
+        return moved(path, self.old, self.new)
+
+    def _in_folders(self, path: str, name: str) -> list[str]:
+        """The headers the build's folders give `name`: the first one, or for a file no command compiles, all it could be."""
+        found = [answer for folder in self._folders.of(path) if (answer := posixpath.normpath(posixpath.join(folder, name))) in self.files]
+        return found[:1] if path in self._folders.by_file else list(dict.fromkeys(found))
+
+    def _from_folder(self, path: str, name: str, answers: list[str]) -> list[str | None]:
+        """Of `answers`, one goes, or none does; its new name is said from the deepest folder that has it."""
+        targets = [moved(answer, self.old, self.new) for answer in answers]
+        if not any(targets):
+            return []
+        folders = {moved(folder, self.old, self.new) or folder for folder in self._folders.of(path)}
+        above = [folder for folder in folders if folder == "." or targets[0] and targets[0].startswith(f"{folder}/")]
+        if len(answers) > 1 or not above:
+            return [None]
+        same = moved(answers[0].removesuffix(f"/{name}"), self.old, self.new) or answers[0].removesuffix(f"/{name}")
+        folder = same if same in above else max(above, key=len)
+        return self._changed(name, posixpath.relpath(targets[0], folder))
 
     def _changed(self, name: str, instead: str) -> list[str | None]:
         return [instead] if instead != posixpath.normpath(name) else []
@@ -118,6 +152,21 @@ def _include_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place
             yield _Place(line, start, start + len(name), instead)
 
 
+def _js_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place]:
+    starts = _line_starts(text)
+    for start, end, instead in imports_changed(path, text, headers.files, headers.going, headers.move):
+        yield _placed(starts, start, end, instead)
+
+
+def _line_starts(text: str) -> list[int]:
+    return [0, *(match.end() for match in re.finditer("\n", text))]
+
+
+def _placed(starts: list[int], start: int, end: int, instead: str | None) -> _Place:
+    line = bisect.bisect_right(starts, start) - 1
+    return _Place(line, start - starts[line], end - starts[line], instead)
+
+
 def _build_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place]:
     folder = posixpath.dirname(path)
     if folder and not headers.old.startswith(f"{folder}/"):
@@ -125,14 +174,21 @@ def _build_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place]:
     old, new = (posixpath.relpath(name, folder or ".") for name in (headers.old, headers.new))
     build_file = _BUILD_FILES[posixpath.basename(path)]
     pattern, joint = build_file.pattern(old, headers.is_file), re.compile(build_file.joint)
-    found = False
+    starts = _line_starts(text)
+    found: list[tuple[int, int]] = []
     for line, code in enumerate(text.split("\n")):
         for match in pattern.finditer(code):
-            found = True
+            found.append((starts[line] + match.start("name"), starts[line] + match.end("name")))
             yield _Place(line, match.start("name"), match.end("name"), _joined_alike(match["name"], new, joint))
+    edits, all_done = build_file.followed(text, lambda name: moved(name, old, new), not folder)
+    for (start, end), instead in edits.items():
+        if not any(start < last and first < end for first, last in found):
+            yield _placed(starts, start, end, instead)
+    if not all_done:
+        yield _Place(0, 0, 0, None)
     # simplify: only a file's own name is looked for, and a file that names it both ways is not said.
     name = posixpath.basename(old)
-    if not found and headers.is_file and posixpath.join(folder, name) not in headers.files:
+    if not found and not edits and all_done and headers.is_file and posixpath.join(folder, name) not in headers.files:
         if match := build_file.in_parts(name).search(text):
             yield _Place(text.count("\n", 0, match.start()), 0, 0, None)
 
@@ -149,6 +205,7 @@ class _BuildFile(NamedTuple):
     pattern: Callable[[str, bool], re.Pattern]
     joint: str  # what can hold two parts of a path together
     in_parts: Callable[[str], re.Pattern]  # what may be a source whose path is put together
+    followed: Callable[[str, Move, bool], tuple[dict[Span, str], bool]]  # the paths its simple variables put together
 
 
 def _in_meson(name: str, _is_file: bool) -> re.Pattern:
@@ -184,6 +241,6 @@ def _cmake_parts(name: str) -> re.Pattern:
 
 
 _BUILD_FILES = {
-    "meson.build": _BuildFile(_in_meson, _MESON_JOINT, _meson_parts),
-    "CMakeLists.txt": _BuildFile(_in_cmake, "/", _cmake_parts),
+    "meson.build": _BuildFile(_in_meson, _MESON_JOINT, _meson_parts, lambda text, move, _at_top: meson_edits(text, move)),
+    "CMakeLists.txt": _BuildFile(_in_cmake, "/", _cmake_parts, cmake_edits),
 }

@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 
 from candide.core.file_moves import moved
 from candide.core.imports import CPP_SUFFIXES, PYTHON_SUFFIXES
+from candide.core.js_moves import JS_SUFFIXES
 from candide.core.outside_moves import Stamp, moves, stamps
 from candide.core.refused import is_refused
 from candide.ui.offers import Offer
@@ -17,7 +18,7 @@ from candide.ui.offers import Offer
 _LOGGER = logging.getLogger(__name__)
 _QUIET_SECONDS = 3.0  # without a change on disk: an agent that renames often changes the imports next
 _MOST_OFFERS = 5
-_FOLLOWED = PYTHON_SUFFIXES | CPP_SUFFIXES  # simplify: others are only named in build files; every file could be looked at
+_FOLLOWED = PYTHON_SUFFIXES | CPP_SUFFIXES | JS_SUFFIXES  # simplify: others are only named in build files; every file could be looked at
 
 
 class OutsideMoves:

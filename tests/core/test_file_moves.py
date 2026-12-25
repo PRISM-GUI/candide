@@ -1,7 +1,10 @@
+import time
+
 import pytest
 
 from candide.core.edits import apply_edits
 from candide.core.file_moves import moved, naming_edits
+from candide.core.include_folders import IncludeFolders
 
 
 def _after(files, old, new):
@@ -145,3 +148,133 @@ def test_a_source_only_the_user_can_find_in_a_build_file_is_said(path, text, is_
     files = {"src/a.cpp": "", path: text}
     assert naming_edits(files, files.get, "src/a.cpp", "src/b.cpp") == ([], [path] if is_said else [])
     assert _left(files | {"a.cpp": ""}, "src/a.cpp", "src/b.cpp") == []  # another file it can mean
+
+
+HEADERS = {"one/lib/a.hpp": "", "two/lib/a.hpp": "", "src/x.cpp": "#include <lib/a.hpp>\n", "src/y.cpp": '#include "lib/a.hpp"\n', "src/z.hpp": "#include <lib/a.hpp>\n"}
+
+
+def _with_folders(old, new, by_file, every):
+    edits, left = naming_edits(HEADERS, HEADERS.get, old, new, IncludeFolders(by_file, every))
+    return {edit.path: apply_edits(HEADERS[edit.path], [edit]) for edit in edits}, left
+
+
+def test_the_builds_include_folders_say_which_header_an_include_means():
+    by_file = {"src/x.cpp": ["one", "two"], "src/y.cpp": ["two", "one"]}
+    assert _with_folders("one/lib/a.hpp", "one/lib/b.hpp", by_file, ["one", "two"]) == (
+        {"src/x.cpp": "#include <lib/b.hpp>\n"}, ["src/z.hpp"],
+    )
+    assert _with_folders("one/lib/a.hpp", "one/lib/b.hpp", by_file, ["one"])[0]["src/z.hpp"] == "#include <lib/b.hpp>\n"
+    assert _with_folders("one", "three", by_file, ["one"]) == ({}, [])  # the folder goes with it
+    assert _with_folders("one/lib", "one/bil", by_file, ["one"])[0]["src/x.cpp"] == "#include <bil/a.hpp>\n"
+
+
+def test_a_header_moved_where_the_build_does_not_look_is_said():
+    by_file = {"src/x.cpp": ["one"], "src/y.cpp": ["two"]}
+    assert _with_folders("one/lib/a.hpp", "other/a.hpp", by_file, ["two"]) == ({}, ["src/x.cpp"])
+    assert _with_folders("one/lib/a.hpp", "two/deep/a.hpp", {"src/x.cpp": ["one", "two", "two/deep"], "src/y.cpp": ["two"]}, ["two"]) == (
+        {"src/x.cpp": "#include <a.hpp>\n"}, [],
+    )
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        ("d = 'src'\nx = files(d / 'a.cpp', d / 'c.cpp')\n", "d = 'src'\nx = files(d / 'b.cpp', d / 'c.cpp')\n"),
+        ("d = 'src'\nx = join_paths(d, 'a.cpp')  # d / 'a.cpp'\n", "d = 'src'\nx = join_paths(d, 'b.cpp')  # d / 'a.cpp'\n"),
+        ("n = ['c.cpp', 'a.cpp']\nforeach s : n\n  x += files('src' / s)\nendforeach\n", "n = ['c.cpp', 'b.cpp']\nforeach s : n\n  x += files('src' / s)\nendforeach\n"),
+        ("foreach s : [\n  'a.cpp',\n]\n  x += files('src' / s)\nendforeach\n", "foreach s : [\n  'b.cpp',\n]\n  x += files('src' / s)\nendforeach\n"),
+        ("m = 'src/a.cpp'\nx = files(m)\n", "m = 'src/b.cpp'\nx = files(m)\n"),
+    ],
+)
+def test_a_path_a_meson_variable_starts(before, after):
+    assert _after({"src/a.cpp": "", "meson.build": before}, "src/a.cpp", "src/b.cpp") == {"meson.build": after}
+    assert _left({"src/a.cpp": "", "meson.build": before}, "src/a.cpp", "src/b.cpp") == []
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        ("set(D src)\nadd_library(l ${D}/a.cpp ${D}/c.cpp)\n", "set(D src)\nadd_library(l ${D}/b.cpp ${D}/c.cpp)\n"),
+        ("set(D ${CMAKE_CURRENT_SOURCE_DIR}/src)\nadd_library(l \"${D}/a.cpp\") # ${D}/a.cpp\n", "set(D ${CMAKE_CURRENT_SOURCE_DIR}/src)\nadd_library(l \"${D}/b.cpp\") # ${D}/a.cpp\n"),
+        ("set(S c.cpp\n  a.cpp)\nforeach(s ${S})\n  target_sources(l src/${s})\nendforeach()\n", "set(S c.cpp\n  b.cpp)\nforeach(s ${S})\n  target_sources(l src/${s})\nendforeach()\n"),
+        ("set(S c.cpp a.cpp)\nforeach(s IN LISTS S)\n  f(${PROJECT_SOURCE_DIR}/src/${s})\nendforeach()\n", "set(S c.cpp b.cpp)\nforeach(s IN LISTS S)\n  f(${PROJECT_SOURCE_DIR}/src/${s})\nendforeach()\n"),
+        ("set(S c.cpp a.cpp)\nlist(TRANSFORM S PREPEND src/)\n", "set(S c.cpp b.cpp)\nlist(TRANSFORM S PREPEND src/)\n"),
+    ],
+)
+def test_a_path_a_cmake_variable_starts(before, after):
+    assert _after({"src/a.cpp": "", "CMakeLists.txt": before}, "src/a.cpp", "src/b.cpp") == {"CMakeLists.txt": after}
+    assert _left({"src/a.cpp": "", "CMakeLists.txt": before}, "src/a.cpp", "src/b.cpp") == []
+
+
+def test_a_source_that_goes_to_another_folder_no_longer_takes_the_variable_of_the_first():
+    cmake, meson = "set(D src)\nf(${D}/a.cpp ${D}/c.cpp)\n", "d = 'src'\nx = files(d / 'a.cpp', d / 'c.cpp')\n"
+    assert _after({"src/a.cpp": "", "CMakeLists.txt": cmake, "meson.build": meson}, "src/a.cpp", "src2/a.cpp") == {
+        "CMakeLists.txt": "set(D src)\nf(src2/a.cpp ${D}/c.cpp)\n", "meson.build": "d = 'src'\nx = files('src2/a.cpp', d / 'c.cpp')\n",
+    }
+
+
+def test_a_folder_a_variable_holds():
+    cmake = "set(D src)\nset(E ${CMAKE_CURRENT_SOURCE_DIR}/src/in)\nf(${D}/a.cpp ${E}/c.cpp)\nset(src 1)\n"
+    meson = "d = 'src'\nx = files(d / 'a.cpp')\n"
+    assert _after({"src/a.cpp": "", "src/in/c.cpp": "", "CMakeLists.txt": cmake, "meson.build": meson}, "src", "lib") == {
+        "CMakeLists.txt": "set(D lib)\nset(E ${CMAKE_CURRENT_SOURCE_DIR}/lib/in)\nf(${D}/a.cpp ${E}/c.cpp)\nset(src 1)\n",
+        "meson.build": "d = 'lib'\nx = files(d / 'a.cpp')\n",
+    }
+
+
+@pytest.mark.parametrize(
+    "path, text",
+    [
+        ("meson.build", "d = 'src'\nif x\n  d = 'other'\nendif\ny = files(d / 'a.cpp')\n"),
+        ("meson.build", "foreach d : ['src', 'lib']\n  y += files(d / 'a.cpp')\nendforeach\n"),
+        ("CMakeLists.txt", "set(D src)\nset(D lib)\nf(${D}/a.cpp)\n"),
+        ("CMakeLists.txt", "foreach(d src lib)\n  f(${d}/a.cpp)\nendforeach()\n"),
+        ("CMakeLists.txt", "set(D src CACHE PATH \"\")\nf(${D}/a.cpp)\n"),
+    ],
+)
+def test_a_variable_with_two_values_is_not_followed_but_said(path, text):
+    files = {"src/a.cpp": "", path: text}
+    assert naming_edits(files, files.get, "src/a.cpp", "src/b.cpp") == ([], [path])
+
+
+@pytest.mark.parametrize("path", ["meson.build", "CMakeLists.txt"])
+@pytest.mark.parametrize("text", ["a(" * 50_000, "a / " * 50_000, "'" * 50_001, "${" * 50_000, 'x("' * 50_000, "d = [" * 30_000, "set(a ${a}${a})\n" * 5000, "a" * 200_000,
+                                  "".join(f"set(a{at + 1} ${{a{at}}}${{a{at}}})\n" for at in range(60)).replace("${a0}", "x"),
+                                  "set(a x y)\n" + "set(a${a} ${a} ${a})\n" * 50, "a = 'x'\n" + "".join(f"{'b' * at}a = {'b' * (at - 1)}a / {'b' * (at - 1)}a\n" for at in range(1, 60))])
+def test_a_build_file_made_to_be_slow_is_not(path, text):
+    started = time.monotonic()
+    naming_edits(files := {"src/a.cpp": "", path: text}, files.get, "src/a.cpp", "src/b.cpp")
+    assert time.monotonic() - started < 3
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        ("import { f } from './lib/a';\n", "import { f } from './lib/b';\n"),
+        ("import {\n  f,\n} from \"./lib/a.js\"\n", "import {\n  f,\n} from \"./lib/b.js\"\n"),
+        ("import './lib/a.ts'; export * from './lib/a'\n", "import './lib/b.ts'; export * from './lib/b'\n"),
+        ("const a = require('./lib/a'), x = await import('./lib/a')\n", "const a = require('./lib/b'), x = await import('./lib/b')\n"),
+        ("import a from 'a'; import c from './lib/ab'; import d from './a'\n", None),
+    ],
+)
+def test_the_imports_of_javascript_and_typescript(before, after):
+    files = {"lib/a.ts": "", "lib/ab.ts": "", "main.ts": before}
+    assert _after(files, "lib/a.ts", "lib/b.ts") == ({"main.ts": after} if after else {})
+
+
+def test_a_javascript_file_that_goes_to_another_folder():
+    files = {
+        "lib/index.js": "import x from './deep/x.js'\nimport y from '../y'\n", "lib/deep/x.js": "import lib from '..'\n", "y.jsx": "",
+        "main.js": "import lib from './lib'\nimport l from './lib/'\nimport m from './lib/index'\n",
+    }
+    assert _after(files, "lib/index.js", "src/index.js") == {
+        "lib/index.js": "import x from '../lib/deep/x.js'\n" + "import y from '../y'\n", "lib/deep/x.js": "import lib from '../../src'\n",
+        "main.js": "import lib from './src'\nimport l from './src'\nimport m from './src/index'\n",
+    }
+    assert _after(files, "lib", "src")["main.js"].startswith("import lib from './src'\n")
+    assert _after(files, "lib/index.js", "lib/all.js")["main.js"] == "import lib from './lib/all'\nimport l from './lib/all'\nimport m from './lib/all'\n"
+
+
+def test_an_import_by_an_alias_is_said():
+    files = {"src/lib/a.ts": "", "src/App.vue": "<script>\nimport a from '@/lib/a'\n</script>\n", "src/z.ts": "import a from '@/lib/z'\nimport b from '@org/lib/a'\n"}
+    assert _left(files, "src/lib/a.ts", "src/lib/b.ts") == ["src/App.vue"]

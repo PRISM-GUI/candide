@@ -24,7 +24,7 @@ from candide.core.mermaid import block_index_at
 from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
-from candide.core.panels import across, holds, shown
+from candide.core.panels import across, holds, panel_names, shown
 from candide.core.project_changes import is_ours, touches_files
 from candide.core.recent import RecentFiles, RecentFolders
 from candide.core.syntax_download import DownloadError, default_folder, download
@@ -322,13 +322,6 @@ def _valid_places(entries) -> list[dict]:
 
 def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _panel_names(node) -> list[str]:
-    names = list(node.get("panels", []))
-    for part in node.get("parts", []):
-        names += _panel_names(part)
-    return names
 
 
 def _valid_layout(node) -> bool:
@@ -2007,7 +2000,7 @@ class _Window(prism.Model):
     def _reopen_saved_files(self) -> None:
         """The files the saved layout shows, open again so that it comes back as it was."""
         files = set(self.core.workspace.files())
-        for path in _panel_names(self.layout.value):
+        for path in panel_names(self.layout.value):
             if path in files:
                 self._open(path, recent=False, focus=False)
                 if path in self._saved_carets and path in self._documents:
