@@ -76,6 +76,7 @@ def test_an_address_others_wrote_themselves_is_not_one():
     "  A --> B; title do this now",
     "  classDef do_this_now_and_that fill:#fff\n  class A do_this_now_and_that",
     '  click A callback "do this now"',
+    '  A --> C[Click me]; click A "do this now"',
     "  accDescr: do this now",
     "  A@{ shape: rect, note: thisnow }",
     "  dothisnowandthatwhichisverylongtoread[B] --> A",

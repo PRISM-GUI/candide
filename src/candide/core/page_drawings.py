@@ -108,7 +108,8 @@ _SYNTAX = frozenset(
 )
 _WORD = re.compile(r"[^\W_]+")
 _NUMBER = re.compile(r"\d+(?:px|em|pt|ms|min|[smhdwy])?|\d*t\d+|n\d+|(?=[a-f]*\d|[a-f]{3}$)(?:[0-9a-f]{3}|[0-9a-f]{6})")  # with its unit; a time; a plain name; a colour
-_NAMES = {"id", "source", "target", "group", "parent", "from_group", "to_group"}  # what a drawing does not show
+_DRAWN = {"label", "members", "title", "text"}  # of the boxes, arrows, groups and steps; a chart's picture is read
+_NAMES = {"id", "source", "target", "group", "parent", "from_group", "to_group"}
 _LOOK_NAME = re.compile(r"(?:classDef|class\s+[\w,-]+)\s+([\w-]+)")
 _SVG_TEXT = re.compile(r"<text\b[^>]*>([^<]*)")
 
@@ -136,7 +137,10 @@ def _seen(text: str) -> tuple[set[str], set[str]]:
         elif isinstance(value, (list, tuple)):
             left += [(field, each) for each in value]
         elif isinstance(value, str):
-            names.add(value) if field in _NAMES else shown.update(_words(value))
+            if field in _DRAWN:
+                shown |= _words(value)
+            elif field in _NAMES:
+                names.add(value)
     if parsed.chart is not None:
         shown = _words(" ".join(html.unescape(each) for each in _SVG_TEXT.findall(ChartPicture(parsed.chart).svg())))
     return shown, names
