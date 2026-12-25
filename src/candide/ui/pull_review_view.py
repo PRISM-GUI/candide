@@ -40,6 +40,7 @@ class Diff:
     bars: list[tuple[int, int, str]]
     file: PullFile  # as it is read: a notebook's lines are those of its cells
     language: str = ""  # of these cells; "" for a file that tells it by its name
+    code: tuple[tuple[int, int], ...] | None = None  # the lines of those with code
 
 
 def diff_of(file: PullFile) -> Diff:
@@ -61,7 +62,7 @@ def diff_of(file: PullFile) -> Diff:
         for hunk in file.hunks
         if hunk.new_count
     ]
-    return Diff(phantoms, gone, got, bars, file, reading.language if reading is not None else "")
+    return Diff(phantoms, gone, got, bars, file, *((reading.language, reading.code) if reading is not None else ()))
 
 
 def folds_of(file: PullFile, said: Iterable[Said]) -> list[tuple[int, int, str]]:

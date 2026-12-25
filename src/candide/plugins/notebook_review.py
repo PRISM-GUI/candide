@@ -27,6 +27,7 @@ class Reading:
     cells: tuple[tuple[int, int, str], ...]  # of each: the first line of its source, from 0, how many, and what it is
     also: frozenset[int]  # lines beside the sources that show
     language: str  # of its cells with code
+    code: tuple[tuple[int, int], ...]  # of each cell with code, as in `cells`
     results: tuple[tuple[int, int], ...]  # where results changed that do not show: the lines, from the first to before the last
 
 
@@ -56,6 +57,7 @@ class _Book:
         self.lines = _Lines(text)
         self.shown = list(self.lines.all)  # as they read
         self.cells: list[tuple[int, int, str]] = []
+        self.code: list[tuple[int, int]] = []
         self.kinds: dict[int, range] = {}  # the line that says the kind of a cell alone, and the lines of that cell
         self.results: list[range] = []
         self.whole: list[tuple[range, int]] = []  # the lines of a cell, and its number
@@ -74,6 +76,7 @@ class _Book:
             self.shown[row] = word
         if rows:
             self._named[number] = len(self.cells)
+            self.code += [(rows[0][0], len(rows))] if cell.kind == "code" else []
             self.cells.append((rows[0][0], len(rows), f"Cell {number}{_KIND.get(cell.kind, f' ({cell.kind})')}"))
         # its braces left out: a diff may take those of the cell beside it
         whole = range(min(self.lines.at(begin) for _, begin, _ in cell.members), max(self.lines.at(end - 1) for *_, end in cell.members) + 1)
@@ -147,7 +150,7 @@ def reading_of(file: PullFile) -> Reading | None:
     shown = sorted(now.sources | also)
     hunks = tuple(_from_what_shows(new, hunk, shown, len(now.shown) - 1) for new, hunk in changes)
     also.update(_anchor(hunk) for index, hunk in enumerate(hunks) if index not in only)  # its last line stands for the end
-    return Reading(replace(file, text="\n".join(now.shown), hunks=hunks), only, tuple(now.cells), frozenset(also), now.read.language, tuple(results))
+    return Reading(replace(file, text="\n".join(now.shown), hunks=hunks), only, tuple(now.cells), frozenset(also), now.read.language, tuple(now.code), tuple(results))
 
 
 def _gone(file: PullFile) -> Reading | None:
@@ -158,7 +161,7 @@ def _gone(file: PullFile) -> Reading | None:
     except (ValueError, RecursionError):
         return None
     hunks = tuple(replace(hunk, removed=tuple(_lost(before, _lines_of(hunk.old_start, hunk.old_count), plain=False))) for hunk in file.hunks)
-    return Reading(replace(file, hunks=hunks), {}, (), frozenset({0}), before.read.language, ())
+    return Reading(replace(file, hunks=hunks), {}, (), frozenset({0}), before.read.language, (), ())
 
 
 def _say_moved(before: _Book, now: _Book, hunks: tuple[PullHunk, ...]) -> None:

@@ -61,6 +61,12 @@ def test_the_cells_have_the_colours_of_their_language():
     assert (reading_of(_changed(OLD, OLD)).language, diff_of(_changed(OLD, in_r)).language) == ("python", "r")
 
 
+def test_only_its_cells_with_code_are_code():
+    file = _changed(OLD, OLD.replace("# Title", "# import this"))
+    lines = diff_of(file).file.text.split("\n")
+    assert [lines[first : first + count] for first, count in diff_of(file).code] == [["import a", 'b = "é"', "b"], ["c"]]
+
+
 def test_results_that_changed_are_said_and_not_shown():
     file = _changed(OLD, _text(("markdown", "# Title"), ("code", "import a\nb = \"é\"\nb"), ("code", "c", "1", "3")))
     assert _shown(file) == ["[3 cells, after 5 unchanged lines; results changed]"]

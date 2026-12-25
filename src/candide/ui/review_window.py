@@ -15,6 +15,7 @@ from candide.agents.worktree import AgentWorktree, working_path
 from candide.core.files import read_regular
 from candide.core.notebook import is_notebook
 from candide.core.ssh import SshError
+from candide.ui.cell_colours import colour
 from candide.ui.review_view import Shown, change_block, hunk_at, line_changes, phantoms, shown
 
 PREFIX = "review:"
@@ -99,6 +100,7 @@ class ReviewSide:
     def __init__(self, window, highlight: Callable[[str], str]):
         self.w = window
         self._highlight = highlight
+        self._aside = window.new_document("")  # shown nowhere: a notebook's colours are read in it
         self.documents: dict[str, object] = {}  # review tab key -> the agent's file
         self._loaded: dict[str, str] = {}  # review tab key -> the agent's text it was loaded from
         self._read_only: set[str] = set()
@@ -466,6 +468,7 @@ class ReviewSide:
         document.set_line_changes(line_changes(view.changes), tint=True)
         if is_notebook(path):
             document.set_folds(view.folds)
+            colour(document, self._aside, view.language or self._highlight(path), view.code)
 
     def _kind(self, path: str) -> str:
         return next(f.kind for f in self._snapshot.files if f.path == path)

@@ -23,6 +23,7 @@ from candide.plugins.github_model import Draft, LineComment
 from candide.plugins.local_review import CHANGES, NoOtherBranch, branch_is_gone, read_local
 from candide.plugins.pull_review import Pull, PullFile, commentable, read_pull
 from candide.plugins.review_kept import Kept, KeptReviews
+from candide.ui.cell_colours import colour
 from candide.ui.pull_review_view import (
     Diff,
     PICTURE,
@@ -84,6 +85,7 @@ class PullReviewSide:
         self._review: ChangeReview = window.core.change_review
         self._review.on_change = lambda: window._post(self._talks_changed)
         self._people = window.new_document("")  # shown nowhere
+        self._aside = window.new_document("")  # nor is it: a notebook's colours are read in it
         self._agent = ReviewAgent(window, self._review, self._show_agent)
         self._read_one: _Read | None = None
         self._path = ""  # the file shown
@@ -522,7 +524,7 @@ class PullReviewSide:
         if file.text is None:
             self._show_versions(file)
         document.set_text(diff.file.text or "")
-        document.set_language(diff.language or self._highlight(path))
+        colour(document, self._aside, diff.language or self._highlight(path), diff.code)
         document.set_phantom_lines(diff.phantoms, words=diff.removed_words)
         document.set_line_changes(diff.bars, tint=True)
         document.set_changed_words(diff.added_words)

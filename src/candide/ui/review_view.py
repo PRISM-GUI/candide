@@ -21,6 +21,7 @@ class Shown:
     folds: list[tuple[int, int, str]] = field(default_factory=list)
     names: Mapping[int, str] = field(default_factory=dict)  # of the changes that show nothing
     language: str = ""  # of its cells; "" for a file that tells it by its name
+    code: tuple[tuple[int, int], ...] | None = None  # the lines of a notebook's cells with code
 
     def together(self, index: int) -> tuple[int, ...]:
         """The changes decided with this one: a cell that ran again has another number, and other results."""
@@ -44,7 +45,7 @@ def shown(changes: FileChanges, text: str) -> Shown:
     )
     folds = folds_of_cells(reading, far_lines(reading.file, []))
     names = {index: f"results of {whose}" for index, whose in reading.only.items()}
-    return Shown(reading.file.text, replace(changes, hunks=placed), folds, names, reading.language)
+    return Shown(reading.file.text, replace(changes, hunks=placed), folds, names, reading.language, reading.code)
 
 
 def _are_of(changes: FileChanges, text: str) -> bool:
