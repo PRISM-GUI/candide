@@ -104,7 +104,7 @@ class QuickOpenSide:
             self._show_rows([label for label, _go in rows], [go for _label, go in rows])
         else:
             paths = rank(self.w.core.workspace.files(), query, self.w._recent)
-            self._show_rows(paths, [functools.partial(self.w._open, path) for path in paths])
+            self._show_rows(paths, [functools.partial(self.w._see, path) for path in paths])
 
     def _show_rows(self, labels: list[str], actions: list) -> None:
         self._actions = actions

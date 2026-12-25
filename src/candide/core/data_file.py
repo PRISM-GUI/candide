@@ -1,0 +1,129 @@
+"""A file of rows and columns (CSV, TSV, JSON lines, Parquet), read into memory by DuckDB, then asked for a part of its
+rows, their order, or the points of a plot. `rows` and `order` are for one thread, all else for another."""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Sequence
+from typing import NamedTuple
+
+import duckdb
+
+MOST_ROWS = 2_000_000
+MOST_POINTS = 200_000
+_MOST_BYTES = 2 << 30
+_MEMORY = "4GB"
+_LONGEST = 300  # letters of a cell
+_READERS = {
+    ".csv": "read_csv(?, sample_size = 50000)",
+    ".tsv": "read_csv(?, sample_size = 50000)",
+    ".jsonl": "read_json(?, format = 'newline_delimited')",
+    ".ndjson": "read_json(?, format = 'newline_delimited')",
+    ".parquet": "read_parquet(?)",
+}
+SUFFIXES = tuple(_READERS)
+_NUMBERS = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT", "FLOAT", "DOUBLE", "DECIMAL")
+_TIMES = ("DATE", "TIMESTAMP")
+
+
+class DataError(ValueError):
+    """The message says why, in one line."""
+
+
+class Column(NamedTuple):
+    name: str
+    type: str
+
+    @property
+    def is_number(self) -> bool:
+        return self.type.startswith(_NUMBERS)
+
+    @property
+    def is_time(self) -> bool:
+        return self.type.startswith(_TIMES)
+
+
+class Points(NamedTuple):
+    x: list[float]
+    y: list[list[float]]  # of each column; nan where it has no value
+    every: int  # 1: all the rows; n: one row in n
+
+
+class DataFile:
+    def __init__(self, path: pathlib.Path):
+        if not path.is_file():
+            raise DataError(f"{path.name} is no file")
+        if (size := path.stat().st_size) > _MOST_BYTES:
+            raise DataError(f"{path.name} is too large to be shown: {size >> 20} MB")
+        self._database = duckdb.connect(":memory:", config={"memory_limit": _MEMORY})
+        self._pages = self._database.cursor()
+        try:
+            read = f"select * from {_READERS[path.suffix.lower()]} limit {MOST_ROWS + 1}"
+            self._database.execute(f"create table data as {read}", [str(path)])
+        except duckdb.Error as error:
+            self.close()
+            raise DataError(_first_line(error)) from error
+        # What the user types from here on is SQL: it reads this table and nothing else.
+        self._database.execute("set enable_external_access = false")
+        self._database.execute("set lock_configuration = true")
+        self.cut = self._count("data") > MOST_ROWS  # the rest of the file is left out
+        self._database.execute(f"delete from data where rowid >= {MOST_ROWS}")
+        self.columns = [Column(name, type_) for name, type_, *_ in self._database.execute("describe data").fetchall()]
+        self.where("")
+
+    def close(self) -> None:
+        self._database.close()
+
+    def where(self, condition: str) -> int:
+        """Shows only the rows `condition` holds for, or in the order it ends with (`order by x`); "": all. Their number."""
+        said = condition.strip().rstrip(";")
+        after = "" if not said else said if said.lower().startswith(("order by ", "where ")) else f"where {said}"
+        try:
+            if len(self._database.extract_statements(f"select 1 {after}")) != 1:
+                raise DataError("One condition at a time, without a ;")
+            # simplify: the rows are copied, for pages to be found by their number at once: twice the memory
+            if after:
+                self._database.execute(f"create or replace table shown as select * from data {after}")
+        except duckdb.Error as error:
+            raise DataError(_first_line(error)) from error
+        self._shown = "shown" if after else "data"
+        self.count = self._count(self._shown)
+        return self.count
+
+    def rows(self, first: int, count: int) -> list[tuple[str, ...]]:
+        """As text; "" for no value."""
+        cells = ", ".join(f"coalesce(left(cast({_name(column.name)} as varchar), {_LONGEST}), '')" for column in self.columns)
+        asked = f"select {cells} from {self._shown} where rowid >= ? and rowid < ? order by rowid"
+        return self._pages.execute(asked, [first, first + count]).fetchall()
+
+    def order(self, column: int, descending: bool) -> list[int]:
+        """The rows, by the values of a column; those without one last."""
+        way = "desc" if descending else "asc"
+        asked = f"select rowid from {self._shown} order by {_name(self.columns[column].name)} {way} nulls last, rowid"
+        return self._pages.execute(asked).fetchnumpy()["rowid"].tolist()
+
+    def points(self, x: str | None, y: Sequence[str]) -> Points:
+        """`x`: None for the number of the row. At most MOST_POINTS rows, one in so many."""
+        every = max(1, -(-self.count // MOST_POINTS))
+        across = "cast(rowid as double)" if x is None else self._as_number(x)
+        columns = ", ".join([across, *map(self._as_number, y)])
+        asked = f"select {columns} from {self._shown} where rowid % {every} = 0 and {across} is not null order by rowid"
+        found = self._database.execute(asked).fetchall()
+        nan = float("nan")
+        lines = [[nan if value is None else value for value in column] for column in zip(*found)] or [[] for _ in range(1 + len(y))]
+        return Points(lines[0], lines[1:], every)
+
+    def _as_number(self, name: str) -> str:
+        column = next(column for column in self.columns if column.name == name)
+        return f"epoch({_name(name)})" if column.is_time else f"cast({_name(name)} as double)"
+
+    def _count(self, table: str) -> int:
+        return self._database.execute(f"select count(*) from {table}").fetchone()[0]
+
+
+def _name(column: str) -> str:
+    return '"' + column.replace('"', '""') + '"'
+
+
+def _first_line(error: Exception) -> str:
+    return next((line.strip() for line in str(error).splitlines() if line.strip()), "It cannot be read")

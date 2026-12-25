@@ -83,7 +83,7 @@ class StartTab:
             return name, folder, icon_for(name)
 
         paths = paths[:_MOST_FILES]
-        self.w.start_files_rows.show_noted([row(path) for path in paths], [lambda path=path: self.w._open(path) for path in paths])
+        self.w.start_files_rows.show_noted([row(path) for path in paths], [lambda path=path: self.w._see(path) for path in paths])
         self._changed()
 
     def build(self, vb) -> None:

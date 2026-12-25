@@ -15,6 +15,13 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - One review open in two windows keeps the drafts the last one wrote.
 - A file that is not text, or one of new files over 64 MB together, is only said to have changed.
 
+## Pictures and data files
+
+- The time axis of a data file's plot shows seconds since 1970 until PRISM has dates on its axes (written, not connected yet), and
+  the two plots are not lined up nor zoomed together.
+- Sorting a table by a click on a column reads every cell: slow on a file of millions of rows ("order by" in the field is quick).
+- A picture cannot be zoomed. CDF, HDF5, NetCDF and FITS files are not read.
+
 ## Run options
 
 - A debugged or profiled program cannot be answered: "in the Terminal panel" is for Run only.

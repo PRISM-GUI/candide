@@ -19,7 +19,7 @@ def take_dropped(window, paths: list[str]) -> None:
         elif mime is not None and window._agents.takes_drops:
             _to_the_prompt(window, path, mime)
         else:
-            window._open(_as_the_project_names_it(window.core.workspace.root, path))
+            window._see(_as_the_project_names_it(window.core.workspace.root, path))
 
 
 def _to_the_prompt(window, path: pathlib.Path, mime: str) -> None:

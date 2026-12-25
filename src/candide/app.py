@@ -71,6 +71,7 @@ from candide.ui.pull_review_window import PullReviewSide, is_pull_key, pull_titl
 from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.release_window import is_release_key, release_title
 from candide.ui.file_moves import FileMoves
+from candide.ui.file_pages import FilePages, is_page_key, page_path
 from candide.ui.files_window import FilesSide
 from candide.ui.folded_code import FoldedCode
 from candide.ui.log_window import ChangedFiles, LogTable
@@ -216,6 +217,8 @@ def _tab_title(key: str, library: set[str]) -> str:
         return "Block Diagram"
     if key == PROFILE_KEY:
         return "Profile"
+    if is_page_key(key):
+        return pathlib.PurePath(page_path(key)).name
     if is_diagram_key(key):
         return diagram_title(key)
     if is_review_key(key):
@@ -414,6 +417,7 @@ class _Window(prism.Model):
         self._blocks = BlocksSide(self)
         self._profile = ProfileSide(self)
         self._runs = RunSide(self)
+        self._file_pages = FilePages(self)
         by_pytest = core.tests is not None and has_tests(core.workspace.files())
         if system or by_pytest:
             self._tests = TestsSide(self, copy_text, system, by_pytest)
@@ -1041,6 +1045,7 @@ class _Window(prism.Model):
             self._terminals.close()
             self._herdr.close()
             self._notebooks.close()
+            self._file_pages.close()
             self._trends.stop()
             self._waves.stop()
             self._blocks.diagram.leave()
@@ -1795,6 +1800,9 @@ class _Window(prism.Model):
         if path == PROFILE_KEY:
             self._profile.build(vb)
             return
+        if is_page_key(path):
+            self._file_pages.build_tab(vb, path)
+            return
         if is_diagram_key(path):
             self._diagram_tabs.build(vb, path)
             return
@@ -1933,7 +1941,7 @@ class _Window(prism.Model):
 
     def _tab_tooltip(self, key: str) -> str:
         if key in (TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, PROFILE_KEY) or any(
-            is_one(key) for is_one in (is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
+            is_one(key) for is_one in (is_page_key, is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
         ):
             return key
         return str(self.core.workspace.root / key)
@@ -1979,6 +1987,10 @@ class _Window(prism.Model):
             self.status.value = f"{path} is gone"
             return
         except NotTextError:
+            if self._file_pages.takes(path):
+                self._file_pages.open(path)
+                self._note_recent(path, recent)
+                return
             self.status.value = f"{path} is not a text file"
             return
         except OSError as error:
@@ -2005,6 +2017,14 @@ class _Window(prism.Model):
         self._path = key
         self._refresh_status()
         self._refresh_problems()
+
+    def _see(self, path: str) -> None:
+        """Opened to be looked at: a table as one, not as its text, unless that is open already."""
+        if self._file_pages.takes(path) and path not in self.open_files.to_list():
+            self._file_pages.open(path)
+            self._note_recent(path, True)
+        else:
+            self._open(path)
 
     def _note_recent(self, path: str, recent: bool) -> None:
         if recent:
@@ -2089,7 +2109,7 @@ class _Window(prism.Model):
             if path.endswith(PROFILES):
                 self._profile.open_file(path)
             else:
-                self._open(path)
+                self._see(path)
 
     def _current_changed(self, path: str) -> None:
         self._path = path if path in self._documents else None  # a diff tab is no file
@@ -2126,6 +2146,7 @@ class _Window(prism.Model):
         if BLOCKS_KEY not in names:
             self._blocks.diagram.leave()
         names = self._notebooks.tabs_closed(names)
+        names = self._file_pages.tabs_closed(names)
         if ASSEMBLY_KEY not in names:
             self._assembly.leave()
         names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, PROFILE_KEY}
@@ -2229,6 +2250,7 @@ class _Window(prism.Model):
         edits of its own."""
         self._page_pictures.files_changed(set(paths))
         self._notebooks.files_changed(set(paths))
+        self._file_pages.files_changed(set(paths))
         shown = {path: document.text for path, document in self._documents.items()}
         keep = self._modified | self._library
         for path, text in changed_texts(self.core.workspace.root, paths, shown, keep).items():
