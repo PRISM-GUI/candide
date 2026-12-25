@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "boards" (an Arduino sketch), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "boards" (an Arduino sketch), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -209,6 +209,7 @@ DEBUG_MENU = (
     Item("Debug File", "window.debug_file", "Shift+F9", needs="file"),
     Item("Debug Target\u2026", "window.debug_target", needs="targets"),
     Item("Debug Test at Cursor", "window.debug_test_at_cursor", needs="tests"),
+    Item("Debug on the Board", "mcu.debug", needs="board_debug"),
     SEPARATOR,
     Item("Continue", "debug.continue", "F9", needs="debugging"),
     Item("Step Over", "debug.step_over", "F8", needs="debugging"),

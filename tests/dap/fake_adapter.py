@@ -151,6 +151,8 @@ class Adapter:
         self.start_debuggee()
         event("initialized")
 
+    on_attach = on_launch
+
     def on_runInTerminal(self, response):
         log({"command": "runInTerminal answered", "arguments": {"success": response["success"]}})
 

@@ -129,8 +129,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   nextpnr, "Build > Load into the Board" runs it, and the Board panel shows how full the chip is and what the board writes on its serial port. With LiteX, it can be a small processor with a serial port.
 - **Microcontrollers.** "New Project… > Microcontroller board" makes a blinking LED, in C++ or C, for an STM32 (two Discovery kits, four
   Nucleos, the Black Pill), a Raspberry Pi Pico or Pico 2, an Arduino (Uno, Nano, Mega, Uno R4), or an ESP32 (DevKits of the ESP32, S3, C3 and C6, the ESP32-S31-Korvo-1). Ctrl+B builds it and says how full
-  the chip is, "Build > Load into the Board" writes it to the board, and the Board panel shows what it writes on its serial port. A firmware of
-  your own is recognised too.
+  the chip is, "Build > Load into the Board" writes it to the board, the Board panel shows what it writes on its serial port, and
+  "Debug > Debug on the Board" stops it at your breakpoints. A firmware of your own is recognised too.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake, Cargo, Go, vitest, jest, node or pytest, and test benches) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
@@ -595,6 +595,11 @@ Before an STM32 is written, OpenOCD (0.12 or newer) asks the chip which one it i
 says which one answers. This matters most for the two H7 boards, whose chips are fed in different ways: the program of one can lock the other.
 By its own USB, the Black Pill's chip only says how much flash it has.
 
+"Debug > Debug on the Board" builds, writes the program and stops it before its first instruction: Continue goes to your breakpoints, and the Debug
+panel shows the variables, as for any program. Stop lets the board run on by itself. OpenOCD speaks to the chip, and gdb has to be one made with
+Python (`arm-none-eabi-gdb-py3` in some toolchains). The Discovery kits and the Nucleos have what it takes on them, and so do the ESP32-S3, C3, C6 and
+S31, by their own USB port. The Black Pill needs an ST-LINK, a Pico a Raspberry Pi Debug Probe. An agent asks each time.
+
 - **STM32**: Meson and `arm-none-eabi-gcc`, with a start-up file, a memory layout and a `board.h` short enough to read; nothing of ST's is
   downloaded. OpenOCD loads the boards that have an ST-LINK. The Black Pill has none: `dfu-util` loads it by its own USB port, once BOOT0
   is held while NRST is pressed.
@@ -624,7 +629,8 @@ Without it, an ESP-IDF project is recognised by its `CMakeLists.txt` and its `sd
 
 A board is a file of plain data. For one of your own, copy
 [one of Candide's](src/candide/boards/mcu) into `boards/mcu/` beside your `settings.toml`. For a Black Pill with an ST-LINK on its four pins, copy
-`blackpill_f411.toml` there and write in it `usb = "0483:3748"`, `loader = "openocd"` and `scripts = ["interface/stlink.cfg", "target/stm32f4x.cfg"]`.
+`blackpill_f411.toml` there and write in it `usb = "0483:3748"`, `loader = "openocd"` and `scripts = ["interface/stlink.cfg", "target/stm32f4x.cfg"]`. `debug` names
+OpenOCD's files to debug a board with, when they are not those that load it.
 
 ## New Project
 

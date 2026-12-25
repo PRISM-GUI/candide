@@ -6,6 +6,8 @@ chip_id = { at = 0xE0042000, says = 0x431 }
 loader = "dfu-util"
 flash = { start = 0x08000000, size = 524288 }
 ram = { start = 0x20000000, size = 131072 }
+debug = ["interface/stlink.cfg", "target/stm32f4x.cfg"]
+probe = "an ST-LINK on its four pins"
 read_in = [
   "https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/weact/blackpill_f411ce/blackpill_f411ce.dts",
   "https://github.com/STMicroelectronics/cmsis-device-f4/blob/master/Include/stm32f411xe.h",

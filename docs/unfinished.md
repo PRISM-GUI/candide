@@ -260,9 +260,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   the H743, and some boards feed it as the H7B3I-DK does: there, the Nucleo-H743ZI's program can still lock it until it is started with BOOT0 held.
 - Microcontroller boards: the RAM counted is the chip's main one. The Board panel does not say whether an ESP32 is plugged in: boards of the
   same name were sold with several USB chips; nor a Black Pill or a Pico, which show on USB as a board to load only while they wait for a program. A Pico 2 is built for its ARM cores,
-  not its RISC-V ones, and `picotool` is not told which chip to expect. There is no debugging on the board yet.
+  not its RISC-V ones, and `picotool` is not told which chip to expect.
   An agent cannot name a target that loads (`flash`, `erase-flash`): it builds programs and libraries only, and `mcu.load` asks. One that may edit
   the build files could still make the ordinary build do it, and one with a shell of its own runs what that shell is allowed. ESP-IDF on Windows and on a Mac is as its documents say, not tried.
+- Debugging on a board: tried with the real gdb on an emulated STM32F4, never with a probe nor a chip; an ESP32 and a Pico only with stand-ins. An ESP32,
+  an ESP32-S2, an ESP32-C2 and an Arduino are not debugged: they need a probe Candide does not know. The chip's registers have no names (no SVD file), its tasks
+  no list, and what the program prints comes by its serial port only. Stop does not cut the writing of the program short.
 - Arduino: a sketch has no language server (no completion, no errors while typing): arduino-language-server would do it, with clangd. The .cpp and .h
   files beside a sketch have clangd without the board's headers. A folder of several sketches is not built: open the folder of one. A sketch in a
   folder of another name, as an agent's copy, is built from a copy, made again each time. Libraries are installed in a terminal (`arduino-cli lib install`).

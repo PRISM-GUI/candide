@@ -104,6 +104,10 @@ _PACKAGES = {
         "apt": "gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib",
         "pacman": "arm-none-eabi-gcc arm-none-eabi-newlib", "brew": "--cask gcc-arm-embedded", "winget": "Arm.GnuArmEmbeddedToolchain",
     },
+    "arm-gdb": {
+        "dnf": "gdb", "apt": "gdb-multiarch", "pacman": "arm-none-eabi-gdb", "brew": "--cask gcc-arm-embedded",
+        "winget": "Arm.GnuArmEmbeddedToolchain",
+    },
     "openocd": {"dnf": "openocd", "apt": "openocd", "pacman": "openocd", "brew": "open-ocd", "winget": "xpack-dev-tools.openocd-xpack"},
     "dfu-util": {"dnf": "dfu-util", "apt": "dfu-util", "pacman": "dfu-util", "brew": "dfu-util"},
     "picotool": {"brew": "picotool"},  # Debian's is older than the SDK asks for
@@ -127,6 +131,7 @@ _PAGES = {
     "gdb": "https://lldb.llvm.org/use/lldbdap.html",
     "perf": "https://perfwiki.github.io/main/",
     "arm-none-eabi-gcc": "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads",
+    "arm-gdb": "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads",
     "openocd": "https://openocd.org/pages/getting-openocd.html",
     "dfu-util": "https://dfu-util.sourceforge.net",
     "picotool": "https://github.com/raspberrypi/pico-sdk-tools/releases",

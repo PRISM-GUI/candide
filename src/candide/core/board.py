@@ -16,6 +16,7 @@ class Board:
     build: str = ""
     load: str = ""
     flash: str = ""
+    debug: str = ""  # the command that debugs its program there
     note: str = ""  # of the last build: how full the chip is
     speed: int = 115200  # of its serial port
 

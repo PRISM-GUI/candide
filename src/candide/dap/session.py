@@ -149,13 +149,13 @@ class DebugSession:
         return True
 
     def stop(self) -> None:
-        """Ends the program and the adapter. Idempotent; any thread but the session's own."""
+        """Ends the adapter, and the program unless it was attached to. Idempotent; any thread but the session's own."""
         if not self._begin_end():
             return
         client = self._client
         if client is not None:
             try:
-                client.request("disconnect", {"terminateDebuggee": True}).result(_STOP_GRACE)
+                client.request("disconnect", {"terminateDebuggee": self._request == "launch"}).result(_STOP_GRACE)
             except Exception:
                 _LOGGER.debug("disconnect did not complete", exc_info=True)
             client.close()

@@ -81,6 +81,7 @@ class MenuBar:
             "runs": w.current_path is not None or w._meson.system in WITH_TARGETS,
             "simulates": w._waves.there,
             "board": board is not None and bool(board.load),
+            "board_debug": board is not None and bool(board.debug),
             "flash": board is not None and bool(board.flash),
             "no_build": w._meson.system is None,
             "presets": w._meson.system == "cmake" and self._has_presets,

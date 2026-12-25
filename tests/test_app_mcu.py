@@ -38,3 +38,12 @@ def test_one_press_builds_and_loads(window):
     window.app.wait_until(lambda: window.bo_title.value == "Nucleo-F446RE" and "% of the flash used" in window.bo_note.value, 20)
     assert window.bo_loads.value and not window.bo_flashes.value
     window.app.wait_until(lambda: ("Nucleo-F446RE", "builds in build") in _rows(window), 20)
+
+
+def test_the_debug_menu_debugs_on_the_board(window):
+    assert "board_debug" in window._menu_bar._there()
+    window._post(lambda: window._debug.chosen("Debug on the Board"))
+    window.app.wait_until(lambda: window.core.debugger.state.status == "paused", 60)
+    (window.core.workspace.root / "gdb_left").touch()
+    window._post(lambda: window._debug.chosen("Stop"))
+    window.app.wait_until(lambda: window.core.debugger.state.status == "ended", 20)

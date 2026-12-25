@@ -29,7 +29,7 @@ def wait_for(condition, seconds=10.0):
 
 
 class Rig:
-    def __init__(self, tmp_path, argv=None, env=None):
+    def __init__(self, tmp_path, argv=None, env=None, launch=None):
         self.root = tmp_path
         self.log = tmp_path / "dap.log"
         self.breakpoints = Breakpoints()
@@ -40,7 +40,7 @@ class Rig:
             argv or FAKE,
             tmp_path,
             {"FAKE_DAP_LOG": str(self.log), **(env or {})},
-            {"request": "launch", "type": "python", "program": str(tmp_path / "a.py"), "justMyCode": True},
+            launch or {"request": "launch", "type": "python", "program": str(tmp_path / "a.py"), "justMyCode": True},
             self.breakpoints,
             tmp_path,
             self.states.append,
@@ -229,6 +229,16 @@ def test_stop_disconnects_ends_the_debuggee_and_the_adapter(rig):
     assert disconnect["arguments"] == {"terminateDebuggee": True}
     assert r.last().status == "ended" and r.last().text == "Debug stopped"
     wait_for(lambda: r.session.adapter_gone)
+
+
+def test_a_program_that_was_attached_to_is_left_running(rig):
+    r = rig(launch={"request": "attach", "program": "a.elf", "target": "127.0.0.1:1"})
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.stop()
+
+    assert next(q for q in r.requests if q["command"] == "disconnect")["arguments"] == {"terminateDebuggee": False}
 
 
 def test_an_adapter_that_dies_ends_the_session(rig, monkeypatch):

@@ -1,22 +1,26 @@
 """Microcontroller projects made from Candide's template, built by the real Meson and CMake: only the compilers, ESP-IDF and what
 loads a board are fake ones. Nothing is plugged in."""
 
+import json
 import os
 import shutil
 import sys
 
 import pytest
 
+from candide.core.commands import CALLER
 from candide.core.new_project import generate
 from candide.core.setup import Page, Typed
 from candide.core.templates import own_templates
 from candide.core.trust import Trust
-from candide.plugins import cmake, esp_idf, mcu, mcu_boards, meson, pico_sdk
+from candide.plugins import cmake, debug, esp_idf, mcu, mcu_boards, mcu_debug, meson, pico_sdk
 from candide.plugins.cpp_lang import _arguments
 from candide.plugins.fpga_boards import BoardError
 from candide.plugins.mcu import _help
 from candide.plugins.mcu_boards import read_board
+from candide.plugins.mcu_debug import READY
 from conftest import write_program
+from plugins.test_debug import FAKE, _paused, _status, _wait
 from plugins.test_esp_idf import make_idf, make_python
 from plugins.test_firmware import BLINK, elf
 from plugins.test_fpga import new_core
@@ -47,6 +51,20 @@ if sys.argv[1:] == ["-l"] and listed.exists():
 if said.exists():
     sys.exit(said.read_text())
 """
+OPENOCD = LOADER + f"""
+if any(word.startswith("gdb_port ") for word in sys.argv):
+    print({READY!r}, flush=True)
+    import time
+    while not pathlib.Path("gdb_left").exists():
+        time.sleep(0.02)
+"""
+GDB = f"""
+import os, sys
+if "-batch" in sys.argv:
+    print("candide: yes")
+else:
+    os.execv({sys.executable!r}, [{sys.executable!r}, {FAKE!r}])
+"""
 AR = 'print("GNU ar (Fake) 2.45")'
 
 
@@ -56,8 +74,8 @@ def tools(tmp_path, monkeypatch):
     bin.mkdir()
     for name, code in (("gcc", GCC), ("g++", GCC), ("ar", AR), ("strip", "")):
         write_program(bin, f"arm-none-eabi-{name}", code)
-    for name in ("openocd", "dfu-util", "picotool"):
-        write_program(bin, name, LOADER)
+    for name, code in (("openocd", OPENOCD), ("dfu-util", LOADER), ("picotool", LOADER), ("arm-none-eabi-gdb", GDB)):
+        write_program(bin, name, code)
     monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
     for name in ("IDF_PATH", "PICO_SDK_PATH", "PICO_TOOLCHAIN_PATH", "PICO_SDK_FETCH_FROM_GIT"):
         monkeypatch.delenv(name, raising=False)
@@ -202,7 +220,7 @@ def test_a_loader_that_is_missing_is_said_before_anything_is_built(core, tools, 
 def test_the_tools_are_looked_for(core, tools):
     checks = {check.title: check for each in core.tool_checks for check in each()}
     assert {title: check.found for title, check in checks.items()} == {
-        "ARM compiler": str(tools / "arm-none-eabi-gcc"), "OpenOCD": str(tools / "openocd"),
+        "ARM compiler": str(tools / "arm-none-eabi-gcc"), "OpenOCD": str(tools / "openocd"), "ARM debugger": str(tools / "arm-none-eabi-gdb"),
     }
 
 
@@ -265,7 +283,7 @@ def test_a_firmware_for_several_boards_is_recognised_and_loaded(tmp_path, tools)
     assert "no build folder" in str(core.commands.run("mcu.load"))
     core.commands.run("meson.setup", name="one", cross_files=["cross.ini"])
     assert core.board.now.title == "STM32H7B3I-DK"
-    assert [check.title for each in core.tool_checks for check in each()] == ["OpenOCD"]
+    assert [check.title for each in core.tool_checks for check in each()] == ["OpenOCD", "ARM debugger"]
     assert core.commands.run("mcu.load").exit_code == 0
     assert _asked(core) == [_openocd("interface/stlink.cfg -f target/stm32h7x_dual_bank.cfg", "stm32h7b3i_dk", "one/stm32h7b3i_dk.elf")]
     core.close()
@@ -439,7 +457,7 @@ def test_without_the_pico_sdk_the_build_says_how_to_get_it(tmp_path, tools, monk
     with pytest.raises(BoardError, match="the Pico SDK is not installed: File > Set Up Tools"):
         core.commands.run("cmake.build")
     checks = {check.title: check for each in core.tool_checks for check in each()}
-    assert {title: check.missing for title, check in checks.items()} == {"Pico SDK": True, "ARM compiler": False, "picotool": False}
+    assert {title: check.missing for title, check in checks.items()} == {"Pico SDK": True, "ARM compiler": False, "picotool": False, "OpenOCD": False, "ARM debugger": False}
     assert isinstance(checks["Pico SDK"].fix, (Typed, Page))
     core.close()
 
@@ -457,3 +475,145 @@ def test_a_pico_that_does_not_answer_is_said_with_its_button():
     assert "hold BOOTSEL" in said[0]
     (rule,) = [line for line in said if "udev/rules.d" in line]
     assert "2e8a" in rule and "idProduct" not in rule  # another number while its program runs
+
+
+# Debugging on the board
+
+
+@pytest.fixture
+def log(tmp_path, monkeypatch):
+    path = tmp_path / "dap.log"
+    monkeypatch.setenv("FAKE_DAP_LOG", str(path))
+    return lambda: [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@pytest.fixture
+def debugged(core):
+    """The board's project, with the Debug panel's plugin."""
+    core.add_teardown(debug.activate(core))
+    core.breakpoints.toggle("src/main.cpp", 1)
+    yield core
+    (core.workspace.root / "gdb_left").touch()
+
+
+def _servers(core):
+    return [line for line in _asked(core) if "gdb_port" in line]
+
+
+def test_the_program_is_written_and_debugged_on_the_board(debugged, log):
+    assert debugged.board.now.debug == "mcu.debug"
+    assert debugged.commands.run("mcu.debug") is None
+    _paused(debugged)
+    (server,) = _servers(debugged)
+    port = int(server.split("gdb_port ")[1].split()[0])
+    asks = " -c ".join(mcu_boards._same_chip(read_board("nucleo_f446re"))[1::2])
+    assert server.startswith(f"openocd -f board/st_nucleo_f4.cfg -c gdb_port {port} -c telnet_port disabled -c tcl_port disabled -c {asks} -c program {{build/blink.elf}} verify -c reset halt")
+    (attached,) = [said["arguments"] for said in log() if said.get("command") == "attach"]
+    assert attached == {"program": str(debugged.workspace.root / "build" / "blink.elf"), "target": f"127.0.0.1:{port}"}
+
+
+def test_openocd_goes_with_the_session(debugged):
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    server = debugged.firmware._server
+    debugged.commands.run("debug.stop")
+    _wait(lambda: server._gone.is_set())
+    assert _status(debugged) == "ended" and server._handle.cancelled  # this one does not end by itself
+
+
+def test_loading_again_first_leaves_the_board(debugged):
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    server = debugged.firmware._server
+    assert debugged.commands.run("mcu.load").exit_code == 0
+    assert server._gone.is_set() and _status(debugged) == "ended"
+
+
+def test_restart_writes_the_program_again_and_an_agent_must_ask_for_it(debugged, monkeypatch):
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    token = CALLER.set("an agent")
+    try:
+        assert "mcu.debug does it, and asks the user" in debugged.commands.run("debug.restart")
+    finally:
+        CALLER.reset(token)
+    assert len(_servers(debugged)) == 1
+    assert debugged.commands.run("debug.restart") is None
+    _paused(debugged)
+    assert len(_servers(debugged)) == 2
+
+
+def test_an_agent_asks_each_time_it_debugs_on_the_board(debugged):
+    (info,) = [info for info in debugged.commands.list() if info.name == "mcu.debug"]
+    assert info.mutating and info.always_asks is True
+
+
+def test_an_agent_evaluates_expressions_on_a_board_never_gdbs_own_commands(debugged, log, as_agent):
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    contexts = lambda: [said["arguments"]["context"] for said in log() if said.get("command") == "evaluate"]
+    as_agent(debugged, "debug.evaluate", expression="x")
+    assert contexts() == ["watch"]
+    debugged.commands.run("debug.evaluate", expression="x + 1")
+    assert contexts() == ["watch", "repl"]
+
+
+def test_another_chip_or_none_is_not_debugged(debugged):
+    said = debugged.workspace.root / "said_loader"
+    said.write_text("Candide: another chip answers, 0x431")
+    with pytest.raises(BoardError, match="nothing was written.*STM32F411"):
+        debugged.commands.run("mcu.debug")
+    said.write_text("Error: open failed")
+    assert debugged.commands.run("mcu.debug") == "Not started: OpenOCD could not hold the Nucleo-F446RE, its output says why"
+    said.unlink()
+    (debugged.workspace.root / "src" / "main.cpp").write_text("bad\nbad\nbad\n")
+    assert "Not started: failed: 1 error" in debugged.commands.run("mcu.debug")
+
+
+def test_what_is_missing_to_debug_is_said_before_anything_is_built(debugged, tools, monkeypatch):
+    monkeypatch.setattr(mcu, "arm_gdb", lambda _outside: None)
+    with pytest.raises(BoardError, match="gdb for its chip, with Python, is not installed: File > Set Up Tools"):
+        debugged.commands.run("mcu.debug")
+    assert not (debugged.workspace.root / "build").exists()
+
+
+def test_a_gdb_without_python_is_passed_over(tools, monkeypatch):
+    monkeypatch.setenv("PATH", str(tools))
+    write_program(tools, "arm-none-eabi-gdb", 'print("Python scripting is not supported in this copy of GDB.")')
+    assert mcu_debug.arm_gdb() is None
+    write_program(tools, "gdb-multiarch", GDB)
+    assert mcu_debug.arm_gdb() == str(tools / "gdb-multiarch")
+
+
+@pytest.mark.skipif(not shutil.which("cmake"), reason="no CMake")
+def test_an_esp32_is_loaded_by_its_own_tools_then_debugged_with_them(tmp_path, idf, tools, log, monkeypatch):
+    for name in ("g++", "gcc"):
+        write_program(tools, f"riscv32-esp-elf-{name}", "")
+    write_program(tools, "riscv32-esp-elf-gdb", GDB)
+    monkeypatch.setenv("C_FOR_THE_BOARD", str(tools / "riscv32-esp-elf-gcc"))
+    core = opened(made(tmp_path, "esp32c3_devkitm"), cmake)
+    core.add_teardown(debug.activate(core))
+    assert core.commands.run("mcu.debug") is None
+    _wait(lambda: _status(core) in ("running", "paused"))
+    first, server = _asked(core)
+    assert first == "load.py" and server.startswith("openocd -f board/esp32c3-builtin.cfg") and "-c init -c reset halt" in server and "program" not in server
+    (attached,) = [said["arguments"] for said in log() if said.get("command") == "attach"]
+    assert attached["program"] == str(core.workspace.root / "build" / "blink.elf")
+    (core.workspace.root / "gdb_left").touch()
+    description = core.workspace.root / "build" / "project_description.json"
+    description.write_text('{"app_elf": "../../other.elf"}')
+    assert core.firmware._debugged_program(core.firmware._board()) == description.with_name("other.elf")
+    for said in ('{"app_elf": 3}', "[]", "{", "{}"):
+        description.write_text(said)
+        with pytest.raises(BoardError, match="does not say which program"):
+            core.firmware._debugged_program(core.firmware._board())
+    core.close()
+
+
+def test_the_boards_that_need_a_probe_say_which():
+    assert "ST-LINK" in read_board("blackpill_f411").probe and "Debug Probe" in read_board("pico").probe
+    assert [mcu_boards.esp_chip(chip).debug for chip in ("esp32c2", "esp32s2", "esp32c6")] == [(), (), ("board/esp32c6-builtin.cfg",)]
+    assert read_board("esp32_devkitc").debug == () and read_board("nucleo_f446re").debug == ("board/st_nucleo_f4.cfg",)
+    assert mcu_boards.debug_steps(read_board("pico"), "build/a.elf") == ["adapter speed 5000", "init", "program {build/a.elf} verify", "reset halt"]
+    with pytest.raises(BoardError, match="letters, digits"):
+        mcu_boards.debug_steps(read_board("pico"), "a}; exec x.elf")

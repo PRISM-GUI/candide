@@ -25,6 +25,8 @@ _IDF_TARGET = re.compile(r'^CONFIG_IDF_TARGET="(esp32\w*)"', re.MULTILINE)
 OTHER_CHIP = "Candide: another chip answers, "  # what the loader prints, and its number
 _COMMON = {"title", "family", "chip", "read_in"}
 _LOADED_BY_USB = _COMMON | {"usb", "loader", "flash", "ram"}
+_NO_USB = ("esp32", "esp32s2", "esp32c2")  # for a debugger: the ESP32-S2 has one for the programs only
+_MAY_SAY = {"debug", "probe"}
 _KEYS = {STM32: _LOADED_BY_USB | {"chip_id"}, ESP32: _COMMON, RP2: _LOADED_BY_USB}
 _DFU_FLASH = re.compile(r'name="@Internal Flash\s*/(0x[0-9A-Fa-f]+)/([^"/]+)')
 _DFU_SECTORS = re.compile(r"(\d+)\*(\d+)([ KM])")
@@ -52,6 +54,8 @@ class Board:
     flash: Memory = Memory(0, 0)
     ram: Memory = Memory(0, 0)
     chip_id: ChipId | None = None
+    debug: tuple[str, ...] = ()  # OpenOCD's files to debug it with; none: it cannot be
+    probe: str = ""  # what that needs between the computer and the board, when it is not on it
 
 
 @dataclass(frozen=True)
@@ -77,6 +81,15 @@ def _same_chip(board: Board) -> list[str]:
     ask = f"set chip [expr {{[lindex [read_memory {board.chip_id.at:#x} 32 1] 0] & 0xfff}}]"
     wrong = f'if {{$chip != {board.chip_id.says:#x}}} {{echo [format "{OTHER_CHIP}0x%x" $chip]; reset run; shutdown error}}'
     return ["-c", "init", "-c", "reset halt", "-c", ask, "-c", wrong]
+
+
+def debug_steps(board: Board, image: str) -> list[str]:
+    """What OpenOCD does before gdb comes: the program is written, unless another tool did it, and the chip is held at its start."""
+    speed = ["adapter speed 5000"] if board.family == RP2 else []  # in kHz; the probe has none of its own
+    if board.family == ESP32:
+        return ["init", "reset halt"]
+    _check_plain(image)
+    return [*speed, *(_same_chip(board)[1::2] or ["init"]), f"program {{{image}}} verify", "reset halt"]
 
 
 def _dfu_util(board: Board, program: str, image: str) -> list[str]:
@@ -106,9 +119,13 @@ LOADERS = {
 
 def load_argv(board: Board, program: str, image: str) -> list[str]:
     """`image`: from the project's folder. OpenOCD reads its command as Tcl: only plain names go in."""
+    _check_plain(image)
+    return LOADERS[board.loader].argv(board, program, image)
+
+
+def _check_plain(image: str) -> None:
     if not re.fullmatch(r"[\w./ +-]+", image) or image.startswith("-"):
         raise BoardError(f"{image}: a program to load has letters, digits, spaces and . _ + - in its path")
-    return LOADERS[board.loader].argv(board, program, image)
 
 
 # Which chip is there
@@ -169,19 +186,25 @@ def _board(name: str, said: dict) -> Board:
     if family not in _KEYS:
         raise ValueError(f"family is {' or '.join(_KEYS)}")
     keys, more = _KEYS[family], {"scripts"} if said.get("loader") == "openocd" else set()
-    if set(said) - {"read_in"} != (keys | more) - {"read_in"}:
+    if set(said) - {"read_in"} - _MAY_SAY != (keys | more) - {"read_in"}:
         raise ValueError(f"a board of this family has {', '.join(sorted(keys | more))}")
-    if wrong := [word for word in (name, said["chip"], *said.get("scripts", [])) if not _is_word(word)]:
+    if wrong := [word for word in (name, said["chip"], *said.get("scripts", []), *said.get("debug", [])) if not _is_word(word)]:
         raise ValueError(f"{wrong[0]!r} is not a plain word")
+    debug, probe = tuple(said.get("debug", said.get("scripts", []))), str(said.get("probe", ""))
     if family == ESP32:
-        return Board(name, str(said["title"]), family, said["chip"])
+        return Board(name, str(said["title"]), family, said["chip"], debug=debug or _esp_debug(said["chip"]), probe=probe)
     if said["loader"] not in LOADERS:
         raise ValueError(f"loader is {' or '.join(LOADERS)}")
     if not _USB.fullmatch(str(said["usb"])):
         raise ValueError('usb is as "0483:374b"')
     flash, ram = _memory(said["flash"]), _memory(said["ram"])
     chip_id = _chip_id(said["chip_id"]) if "chip_id" in said else None
-    return Board(name, str(said["title"]), family, said["chip"], said["usb"], said["loader"], tuple(said.get("scripts", [])), flash, ram, chip_id)
+    return Board(name, str(said["title"]), family, said["chip"], said["usb"], said["loader"], tuple(said.get("scripts", [])), flash, ram, chip_id, debug, probe)
+
+
+def _esp_debug(chip: str) -> tuple[str, ...]:
+    """Espressif's OpenOCD has a file for each chip that is debugged through its own USB; the others need a probe."""
+    return () if chip in _NO_USB else (f"board/{chip}-builtin.cfg",)
 
 
 def _chip_id(said) -> ChipId:
@@ -228,4 +251,4 @@ def idf_target(*configurations: str) -> str:
 def esp_chip(chip: str) -> Board:
     """An ESP-IDF project says its chip, and not on which board it is."""
     family, version = chip[:5], chip[5:]
-    return Board("", "-".join(filter(None, [family.upper(), version.upper()])), ESP32, chip)
+    return Board("", "-".join(filter(None, [family.upper(), version.upper()])), ESP32, chip, debug=_esp_debug(chip))

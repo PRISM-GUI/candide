@@ -134,6 +134,7 @@ class DebugSide:
             "Restart": "debug.restart",
             "Run to Cursor": "debug.run_to_cursor",
             "Stop": "window.stop",
+            "Debug on the Board": "mcu.debug",
         }
         if label in commands:
             self.w._run_command(commands[label], worker=self.w.core.builder)

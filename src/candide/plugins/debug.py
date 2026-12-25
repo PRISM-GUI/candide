@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from candide.core import debug_adapters
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
+from candide.core.commands import CALLER
 from candide.core.core import Core
 from candide.core.debugger import DebugState
 from candide.core.languages import Debugger, Language
@@ -47,6 +48,7 @@ class DebugPlugin:
         self._session: DebugSession | None = None
         self._building = False  # a target's build is running, and so Stop has it to cancel
         self._stopped = False  # Stop came while a target was building: it must not start
+        self._elsewhere = False  # the program is held by another one, as on a board
         self._again: Callable[[], str | None] | None = None  # the start the user made, for Restart
         for name, function, mutating in (
             ("debug.file", self.file, True),
@@ -74,6 +76,7 @@ class DebugPlugin:
             ("debug.toggle_inline_values", self.toggle_inline_values, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
+        core.attach_debugger = self.attach
         core.breakpoints.observe(self._breakpoints_changed)
         core.exception_filters.observe(self._filters_changed)
 
@@ -173,6 +176,17 @@ class DebugPlugin:
         said = {"args": list(test.command[1:]), "env": dict(test.environment)}
         return self._begin(adapter, {**launch, **{key: value for key, value in said.items() if value}}, folder, f"Debugging {name}")
 
+    def attach(self, adapter: Debugger, launch: dict, title: str, again: str, ended: Callable[[], None], env: dict[str, str] | None = None) -> None:
+        """Debug a program that is held elsewhere. `again`: the command to start it again with; `ended`: called when the session
+        is over, whatever ended it."""
+        self._again = functools.partial(self._ask_again, again)
+        self._begin(adapter, launch, self._core.workspace.root, title, ended=ended, env=env)
+
+    def _ask_again(self, command: str) -> str | None:
+        if CALLER.get() is not None:
+            return f"Not restarted: {command} does it, and asks the user"
+        return self._core.commands.run(command)
+
     def _terminal_for(self, program: str, adapter: Debugger, tab: str) -> str:
         """The tab its program is to run in, "" when the user does not want one or there is none."""
         if not self._core.run_options.of(program).terminal or self._core.run_in_terminal is None:
@@ -211,7 +225,7 @@ class DebugPlugin:
         if self._building:
             return "A build is running: not restarting"
         session = self._live()
-        if session is not None and session.restart():
+        if session is not None and not self._elsewhere and session.restart():
             return None
         return "Nothing to restart" if self._again is None else self._again()
 
@@ -356,7 +370,9 @@ class DebugPlugin:
         """Evaluate an expression in the paused program's selected frame; its result as text."""
         if self._core.debugger.state.status != "paused":
             return "Not paused"
-        future = self._core.debugger.evaluate(expression, context="repl")
+        # On a board, the debugger's own commands also write it, which an agent asks for each time.
+        commands_too = not self._elsewhere or CALLER.get() is None
+        future = self._core.debugger.evaluate(expression, context="repl" if commands_too else "watch")
         try:
             return future.result(_EVALUATE_TIMEOUT).value
         except TimeoutError:
@@ -410,7 +426,9 @@ class DebugPlugin:
             return f"Not started: {build}"
         return None
 
-    def _begin(self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "") -> None:
+    def _begin(
+        self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "", ended: Callable[[], None] | None = None, env: dict[str, str] | None = None
+    ) -> None:
         argv = debug_adapters.resolve(adapter)
         if self._session is not None:
             self._session.stop()
@@ -419,16 +437,16 @@ class DebugPlugin:
         session = DebugSession(
             argv,
             cwd,
-            None,
+            env,
             {**launch, **adapter.in_terminal} if tab else launch,
             self._core.breakpoints,
             self._core.workspace.root,
-            lambda state: self._changed(run, session, state),
+            lambda state: self._changed(run, session, state, ended),
             lambda lines: None if session.ended else self._core.output.write(run, lines),
             self._core.exception_filters,
             functools.partial(self._run_in_terminal, tab) if tab else None,
         )
-        self._session = session
+        self._session, self._elsewhere = session, ended is not None
         self._core.debugger.source = session
         session.start()
 
@@ -442,12 +460,14 @@ class DebugPlugin:
         if "run.stop" in {info.name for info in self._core.commands.list()}:
             self._core.commands.run("run.stop")
 
-    def _changed(self, run: int, session: DebugSession, state: DebugState) -> None:
+    def _changed(self, run: int, session: DebugSession, state: DebugState, ended: Callable[[], None] | None) -> None:
         if state.status == "ended":
             self._core.output.finish(run, state.text, "error" if state.failed else "muted")
             self._core.breakpoints.reset_verification()
             if session is self._session:
                 self._core.exception_filters.offer([])
+            if ended is not None:
+                ended()
         if session is self._session:
             self._core.debugger.publish(state)
 

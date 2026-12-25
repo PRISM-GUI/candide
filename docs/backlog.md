@@ -159,4 +159,4 @@ template), their three bitstreams made with the real tools: whether the LEDs bli
 a test bench in Verilog for a module in VHDL, or the other way.
 Step 5 is built (`hdl_helper/`, `plugins/hdl_python.py`, Amaranth and LiteX in the two templates), and step 6, the Board panel (`core/board.py`, `core/serial_port.py`, `ui/board_window.py`).
 Step 7 is built (`boards/mcu/`, `plugins/mcu.py`, `plugins/esp_idf.py`, the "Microcontroller board" template): nineteen STM32, ESP32, Raspberry Pi Pico and Arduino (`plugins/arduino.py`) boards, all compiled
-with the real tools; whether the LEDs blink is for the user to say. Left of it: debugging on the board (OpenOCD has a server for gdb).
+with the real tools; whether the LEDs blink is for the user to say. "Debug on the Board" (`plugins/mcu_debug.py`) is built too, tried on an emulator.
