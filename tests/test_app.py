@@ -628,13 +628,13 @@ def test_a_facts_change_from_another_thread_updates_the_problems(tmp_path):
             fact = Fact(
                 kind="diagnostic",
                 location=Location("a.py", Range(Position(0, 0), Position(0, 1))),
-                source="lsp:python",
+                source="a test",
                 version=0,
                 message="bad type",
                 data={"severity": "error"},
             )
             thread = threading.Thread(
-                target=core.facts.replace, args=("lsp:python", "a.py", [fact])
+                target=core.facts.replace, args=("a test", "a.py", [fact])
             )
             thread.start()
             thread.join()
