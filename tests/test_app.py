@@ -1355,6 +1355,12 @@ class _FakeServer:
 
         return self._pool.submit(lambda: Signature("area(width, height)", (5, 10), "Of a box."))
 
+    def colours_async(self, path):
+        return self._pool.submit(list)
+
+    def hints_async(self, path, lines):
+        return self._pool.submit(list)
+
     def uses_async(self, loc):
         return self._pool.submit(lambda: [each.range for each in self._references if each.path == loc.path])
 

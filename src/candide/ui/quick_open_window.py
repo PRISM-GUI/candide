@@ -38,6 +38,7 @@ class QuickOpenSide:
         self.choices: list[tuple[str, object]] | None = None
         self._title = ""  # what is asked, over the rows
         self._menus: dict[str, list[tuple[str, object]]] = {}  # what a right click on some of them offers
+        self._menu: dict[str, object] = {}  # the one that is open
         self._search: concurrent.futures.Future | None = None
         self._searcher = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="candide-search"
@@ -49,6 +50,7 @@ class QuickOpenSide:
         window.quick_query.on_key(self._key)
         window.quick_results.observe_click(self.open_row)
         window.quick_menu.on_open(self._right_clicked)
+        window.quick_menu.on_choice(self._menu_choice)
 
     def close(self) -> None:
         self._searcher.shutdown(wait=True, cancel_futures=True)
@@ -69,7 +71,7 @@ class QuickOpenSide:
 
     def choose(self, rows: list[tuple[str, object]], title: str = "", menus: dict[str, list[tuple[str, object]]] | None = None) -> None:
         """Picks among `rows`, each a label and what choosing it calls. `title`: what is asked. `menus`: what a right
-        click on a row offers, by its label, as rows that take their place."""
+        click on a row offers, by its label."""
         self._open("", rows, title, menus)
 
     def _open(self, query: str, choices: list[tuple[str, object]] | None, title: str, menus: dict | None = None) -> None:
@@ -90,12 +92,14 @@ class QuickOpenSide:
         self._actions[index]()
 
     def _right_clicked(self) -> list[str]:
-        """No item, so no menu: PRISM draws none over a modal popup. What it would have takes the rows' place."""
         row = self.w.quick_results.selected
-        rows = self._menus.get(self._labels[row]) if row is not None and row < len(self._labels) else None
-        if rows:
-            self.w._post(lambda: self.choose(rows))
-        return []
+        self._menu = dict(self._menus.get(self._labels[row], [])) if row is not None and row < len(self._labels) else {}
+        return list(self._menu)
+
+    def _menu_choice(self, label: str) -> None:
+        if (act := self._menu.get(label)) is not None:
+            self.w.quick_open.open = False
+            act()
 
     def _key(self, key: str) -> bool:
         row = moved(self.w.quick_results.selected, key, len(self._actions))

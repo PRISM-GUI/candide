@@ -76,10 +76,8 @@ def marks_of(text: str, facts: list[Fact]) -> list[tuple[int, int, int, str, str
     return sorted((_mark(text, fact) for fact in facts), key=lambda mark: _WORST_LAST.index(mark[3]))
 
 
-def completion_items(completions: list[Completion]) -> list[tuple[str, str, str]]:
-    return [
-        (item.label, item.insert or item.label, item.detail) for item in completions
-    ]
+def completion_items(completions: list[Completion]) -> list[tuple[str, str, str, bool]]:
+    return [(item.label, item.insert or item.label, item.detail, item.snippet) for item in completions]
 
 
 def is_outside(path: str) -> bool:
@@ -147,7 +145,7 @@ class EditorLsp:
 
     def completions(
         self, path: str, document, block: int, byte: int
-    ) -> list[tuple[str, str, str]]:
+    ) -> list[tuple[str, str, str, bool]]:
         return self._answer(
             self._completions,
             self._code_model.completions_async,

@@ -72,6 +72,13 @@ class GitBlame:
             asked = self._asked
         return self._worker.submit(self._line, asked, path, text, line, commit)
 
+    def whole(self, path: str, text: str) -> concurrent.futures.Future:
+        """Every line of the file as `text`; None when git does not know, or another question came."""
+        self.cancel()
+        with self._lock:
+            asked = self._asked
+        return self._worker.submit(self._whole, asked, path, text)
+
     def cancel(self) -> None:
         with self._lock:
             self._asked += 1
@@ -92,6 +99,10 @@ class GitBlame:
                 del self._kept[next(iter(self._kept))]
             self._kept[key] = next(iter(parse_blame(raw)), None)
         return self._kept[key]
+
+    def _whole(self, asked: int, path: str, text: str) -> list[Blamed] | None:
+        raw = self._run(asked, blame_argv(path), _as_saved(self._git.root / path, text))
+        return parse_blame(raw) if raw is not None else None
 
     def _run(self, asked: int, argv: list[str], text: str) -> str | None:
         with self._lock:
@@ -118,9 +129,10 @@ def _as_saved(file: pathlib.Path, text: str) -> str:
         return text
 
 
-def blame_argv(path: str, first: int, last: int) -> list[str]:
+def blame_argv(path: str, first: int = 1, last: int | None = None) -> list[str]:
+    lines = f"{int(first)}," if last is None else f"{int(first)},{int(last)}"
     """Of what is read on the standard input. `path` is taken as it is, not as a pattern."""
-    return ["git", "blame", *_HOW, "--contents", "-", "-L", f"{int(first)},{int(last)}", "--", path]
+    return ["git", "blame", *_HOW, "--contents", "-", "-L", lines, "--", path]
 
 
 def blame_lines(git: Git, path: str, first: int, last: int) -> list[dict]:

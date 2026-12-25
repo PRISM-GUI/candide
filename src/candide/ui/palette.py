@@ -24,6 +24,8 @@ IN_WORDS = {
 _ALSO = {
     "Settings…": "preferences options theme dark light font size indent tab keys keyboard shortcuts",
     "Commit of This Line": "blame annotate author who",
+    "Types and Argument Names": "inlay hints parameters",
+    "Who Wrote Each Line": "blame annotate author commit",
     "Choose Python Environment…": "interpreter venv conda",
     "Python Environment…": "interpreter venv conda packages pip",
     "Terminal": "shell bash",

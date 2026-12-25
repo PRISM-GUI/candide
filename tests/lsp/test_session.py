@@ -13,6 +13,9 @@ from lsprotocol import types
 from pygls.uris import from_fs_path
 
 from candide.core.code_model import (
+    Coloured,
+    Completion,
+    Hint,
     Call,
     CodeAction,
     FileChange,
@@ -26,7 +29,7 @@ from candide.core.code_model import (
     Unavailable,
 )
 from candide.core.location import Location, Position, Range
-from candide.lsp.session import LspSession, _Places, _hover_text, _signature, _symbol_kind, _workspace_symbol
+from candide.lsp.session import LspSession, _coloured, _completions, _hint, _Places, _hover_text, _signature, _symbol_kind, _workspace_symbol
 
 CONTENT = 'x: int = "a"\ndef f():\n    return 1\nf()\n'
 
@@ -2102,6 +2105,40 @@ def test_what_a_call_takes_and_where_a_name_is_used(session):
     on = Position(3, 1)
     uses = _wait(lambda: server.uses_async(Location("a.py", Range(on, on))).result(20))
     assert sorted(use.start.line for use in uses) == [0, 3]
+
+
+@pytest.mark.timeout(60)
+def test_what_names_are_and_what_the_code_leaves_out(session):
+    server, _, _ = session
+    text = "class Road:\n    pass\n\ndef area(width):\n    return width\n\nx = area(2)\ny = Road()\n"
+    server.open("a.py", "python", text, 0)
+
+    names = _wait(lambda: server.colours_async("a.py").result(20))
+    assert {(name.line, name.characters, name.kind) for name in names} >= {(0, (6, 10), "class"), (3, (4, 8), "function"), (7, (4, 8), "class")}
+    hints = _wait(lambda: server.hints_async("a.py", 9).result(20))
+    assert {(hint.at, hint.text) for hint in hints} >= {(Position(7, 1), ": Road"), (Position(6, 9), "width=")}
+
+
+def test_the_places_of_coloured_names_are_counted_from_the_one_before():
+    data = [0, 4, 3, 0, 0, 0, 5, 2, 1, 0, 2, 1, 6, 0, 0, 0, 9, 1, 7, 0]
+    assert _coloured(data, ["class", "function"]) == [
+        Coloured(0, (4, 7), "class"),
+        Coloured(0, (9, 11), "function"),
+        Coloured(2, (1, 7), "class"),
+    ]
+
+
+def test_a_hint_in_parts_with_room_round_it():
+    parts = [types.InlayHintLabelPart(": "), types.InlayHintLabelPart("Road")]
+    assert _hint(types.InlayHint(types.Position(1, 2), parts, padding_right=True)) == Hint(Position(1, 2), ": Road ")
+
+
+def test_a_completion_says_whether_it_has_places_to_fill_in():
+    def one(**what):
+        return _completions([types.CompletionItem("area", **what)])[0]
+
+    assert one(insert_text="area($1)$0", insert_text_format=types.InsertTextFormat.Snippet) == Completion("area", "area($1)$0", "", True)
+    assert not one(insert_text="area").snippet
 
 
 def test_a_servers_answer_about_a_call():

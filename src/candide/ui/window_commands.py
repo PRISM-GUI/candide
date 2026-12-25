@@ -64,6 +64,14 @@ _POSTED = {
         "Picks the Python environment of the project, among those there are.",
     ),
     "window.wrap_lines": (lambda w: w._toggle_wrap(), "The shown file's long lines go on in the next row, or not."),
+    "window.code_hints": (
+        lambda w: w.toggle_code_hints(),
+        "Shows types and the names of arguments within the code, as the language server knows them, or not.",
+    ),
+    "window.authors": (
+        lambda w: w._of_git(lambda git: git.authors.toggle()),
+        "Shows who wrote each line, and when, left of the line numbers, or not.",
+    ),
     "window.neovim_keys": (
         lambda w: w._neovim.toggle(),
         "Turns Neovim keys on or off: the user's own Neovim then edits the text.",

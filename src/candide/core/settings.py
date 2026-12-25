@@ -40,6 +40,7 @@ class Settings(pydantic.BaseModel):
     tab_size: int = pydantic.Field(4, ge=1, le=16)  # columns, for a file that is not indented yet
     wrap: Wrap = "prose"  # the files whose long lines go on in the next row
     close_pairs: bool = True  # a bracket or a quote typed brings the one that closes it
+    code_hints: bool = False  # types and names of arguments, from the language server, within the lines
     review_talk_below: bool = False  # a review's conversation is under the changes, not beside them
     keymap: Keymap = "candide"
     neovim: bool = False  # the user's own Neovim edits the text

@@ -8,7 +8,7 @@ name = "gopls"
 command = ["gopls"]
 get = "go install golang.org/x/tools/gopls@latest"
 trusted_only = true  # it runs go, which may fetch the modules the project names
-settings = { env = { GOTOOLCHAIN = "local" } }  # but not another version of go
+settings = { env = { GOTOOLCHAIN = "local" }, semanticTokens = true, hints = { assignVariableTypes = true, parameterNames = true, rangeVariableTypes = true } }  # but not another version of go
 
 [[debuggers]]
 name = "delve"

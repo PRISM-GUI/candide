@@ -50,6 +50,13 @@ def test_each_line_has_its_commit(two, blame):
     assert _line(blame, text, 2) == Blamed(2, bob, "Bob", 1_100_000_000, "fix it")
 
 
+def test_the_whole_file_at_once(two, blame):
+    _repo, ada, bob = two
+    lines = blame.whole("a.txt", "one\n2\nmine\nthree\n").result(20)
+    assert [(line.line, line.sha) for line in lines] == [(1, ada), (2, bob), (3, ""), (4, ada)]
+    assert blame.whole("no.txt", "x").result(20) is None
+
+
 def test_a_line_that_is_not_saved_is_yours_and_the_others_keep_theirs(two, blame):
     _repo, ada, _bob = two
     text = "mine\none\n2\nthree\n"

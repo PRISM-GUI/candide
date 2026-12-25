@@ -21,10 +21,12 @@ from candide.core.code_model import (
     Call,
     Change,
     CodeAction,
+    Coloured,
     CommandError,
     Completion,
     FileChange,
     HierarchyItem,
+    Hint,
     RenameError,
     ServerCommand,
     Signature,
@@ -380,6 +382,28 @@ class LspSession:
             return await client.text_document_document_highlight_async(types.DocumentHighlightParams(document, _position(loc.range.start)))
 
         return self._request_async(request, lambda found: [Range(_position(each.range.start), _position(each.range.end)) for each in found or ()], [])
+
+    def colours_async(self, path: str) -> concurrent.futures.Future[list[Coloured]]:
+        async def request(client: _Client) -> types.SemanticTokens | None:
+            provider = getattr(self._capabilities, "semantic_tokens_provider", None)
+            if provider is None or not provider.full:
+                return None
+            document = types.TextDocumentIdentifier(uri=self._uri(path))
+            return await client.text_document_semantic_tokens_full_async(types.SemanticTokensParams(document))
+
+        return self._request_async(
+            request, lambda found: _coloured(found.data, self._capabilities.semantic_tokens_provider.legend.token_types) if found else [], []
+        )
+
+    def hints_async(self, path: str, lines: int) -> concurrent.futures.Future[list[Hint]]:
+        async def request(client: _Client) -> list[types.InlayHint] | None:
+            if not self._has("inlay_hint_provider"):
+                return None
+            document = types.TextDocumentIdentifier(uri=self._uri(path))
+            whole = types.Range(types.Position(0, 0), types.Position(lines, 0))
+            return await client.text_document_inlay_hint_async(types.InlayHintParams(document, whole))
+
+        return self._request_async(request, lambda found: [_hint(each) for each in found or ()], [])
 
     def declaration_async(
         self, loc: Location
@@ -1003,7 +1027,7 @@ class LspSession:
                     ),
                     completion=types.CompletionClientCapabilities(
                         completion_item=types.ClientCompletionItemOptions(
-                            snippet_support=False
+                            snippet_support=True
                         )
                     ),
                     signature_help=types.SignatureHelpClientCapabilities(
@@ -1014,6 +1038,14 @@ class LspSession:
                         )
                     ),
                     document_highlight=types.DocumentHighlightClientCapabilities(),
+                    semantic_tokens=types.SemanticTokensClientCapabilities(
+                        requests=types.ClientSemanticTokensRequestOptions(full=True),
+                        token_types=[kind.value for kind in types.SemanticTokenTypes],
+                        token_modifiers=[],
+                        formats=[types.TokenFormat.Relative],
+                        augments_syntax_tokens=True,
+                    ),
+                    inlay_hint=types.InlayHintClientCapabilities(),
                     # without it servers answer a flat list whose ranges start at `def`, not
                     # at the name, and carry no extent
                     document_symbol=types.DocumentSymbolClientCapabilities(
@@ -1452,7 +1484,24 @@ def _first_words(documentation: str | types.MarkupContent | None) -> str:
 def _completion(item: types.CompletionItem) -> Completion:
     edit = item.text_edit
     insert = getattr(edit, "new_text", None) or item.insert_text or item.label
-    return Completion(label=item.label, insert=insert, detail=item.detail or "")
+    snippet = item.insert_text_format == types.InsertTextFormat.Snippet
+    return Completion(label=item.label, insert=insert, detail=item.detail or "", snippet=snippet)
+
+
+def _coloured(data: list[int], kinds: list[str]) -> list[Coloured]:
+    """Five numbers a name, each place counted from the name before."""
+    found, line, begin = [], 0, 0
+    for lines, characters, length, kind, _modifiers in zip(*[iter(data)] * 5):
+        line, begin = line + lines, characters + (0 if lines else begin)
+        if 0 <= kind < len(kinds):
+            found.append(Coloured(line, (begin, begin + length), kinds[kind]))
+    return found
+
+
+def _hint(item: types.InlayHint) -> Hint:
+    said = item.label if isinstance(item.label, str) else "".join(part.value for part in item.label)
+    before, after = " " if item.padding_left else "", " " if item.padding_right else ""
+    return Hint(_position(item.position), f"{before}{' '.join(said.split())}{after}")
 
 
 def _completions(result) -> list[Completion]:

@@ -65,6 +65,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   imports, the code below them and modules named in strings, CI files and Markdown pages, `#include` lines, JavaScript's and TypeScript's imports (by an alias of `tsconfig.json` or `package.json` too),
   the sources in Meson's and CMake's files, also those put together from a variable. What only you can tell is
   said. A source file renamed in a terminal or by an agent is noticed, and one line offers the same.
+  Types, functions and macros have the colour the server gives them. "View > Types and Argument Names" shows, within the lines, what the
+  code leaves out. A function picked from the completions brings its arguments: Tab goes from one to the next.
 - **Exploring code.** The Outline panel lists what the shown file is made of, its classes and functions or a page's headings, and follows the caret.
   The symbol graph shows who calls what, around the symbol under the caret.
   The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
@@ -117,7 +119,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
     the server both have new commits, a pull asks: merge or rebase, this time or always in this project.
   - *Set aside.* "Set changes aside…" in the same menu puts them away with a name (git's stash); they stay in the list, to look at, take
     back or drop. When they are in the way of a checkout, one line offers to carry them along.
-  - *Who wrote this line.* The status bar says it for the caret's line; a click opens the commit in the History tab.
+  - *Who wrote this line.* The status bar says it for the caret's line; a click opens the commit in the History tab. "View > Who Wrote Each
+    Line" says it for all of them, left of the line numbers.
   - *From an older commit.* A right click in the History tab copies it to your branch, undoes it with a new commit, tags it, or resets the
     branch to it. One on a commit with a tag pushes the tag or deletes it; "Push all tags…" is in the "…" menu.
   - What throws away lines (Discard, Drop, Abort, a hard reset) puts the files in the local history first, and says which ones it cannot keep.

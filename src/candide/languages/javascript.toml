@@ -9,7 +9,9 @@ name = "typescript-language-server"
 command = ["typescript-language-server", "--stdio"]
 npm = ["typescript-language-server", "typescript@6"]  # it does not start with typescript 7
 trusted_only = true  # it runs the TypeScript of the project's node_modules
-settings = { disableAutomaticTypingAcquisition = true }  # else it installs packages with npm, unasked
+[servers.settings]
+disableAutomaticTypingAcquisition = true  # else it installs packages with npm, unasked
+preferences = { includeInlayParameterNameHints = "literals", includeInlayVariableTypeHints = true, includeInlayFunctionLikeReturnTypeHints = true }
 
 [[formatters]]
 name = "prettier"

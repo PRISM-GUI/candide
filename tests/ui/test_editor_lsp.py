@@ -154,15 +154,15 @@ def test_completions_are_converted_to_editor_items(tmp_path):
 
     assert lsp.completions("a.py", document, 1, 5) == []
     provider.pending[0].set_result(
-        [Completion("path", "", "module"), Completion("pardir", "pardir", "str")]
+        [Completion("path", "", "module"), Completion("join", "join($1)$0", "str", snippet=True)]
     )
     for call in posted:
         call()
 
     assert document.completion_refreshes == 1
     assert lsp.completions("a.py", document, 1, 5) == [
-        ("path", "path", "module"),
-        ("pardir", "pardir", "str"),
+        ("path", "path", "module", False),
+        ("join", "join($1)$0", "str", True),
     ]
 
 

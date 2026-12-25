@@ -19,8 +19,10 @@ from candide.core.code_model import (
     Call,
     Change,
     CodeAction,
+    Coloured,
     Completion,
     HierarchyItem,
+    Hint,
     ServerCommand,
     Signature,
     Symbol,
@@ -317,6 +319,12 @@ class LspLanguage:
 
     def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]:
         return self._session.signature_async(loc) if self._session is not None else _answered(None)
+
+    def colours_async(self, path: str) -> concurrent.futures.Future[list[Coloured]]:
+        return self._session.colours_async(path) if self._session is not None else _answered([])
+
+    def hints_async(self, path: str, lines: int) -> concurrent.futures.Future[list[Hint]]:
+        return self._session.hints_async(path, lines) if self._session is not None else _answered([])
 
     def uses_async(self, loc: Location) -> concurrent.futures.Future[list[Range]]:
         return self._session.uses_async(loc) if self._session is not None else _answered([])

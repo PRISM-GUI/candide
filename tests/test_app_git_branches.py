@@ -38,11 +38,10 @@ def _menu_of(window, app, branch, item):
     def act():
         quick = window._quick
         window.quick_results.selected = next(i for i, label in enumerate(quick._labels) if label.startswith(branch))
-        quick._right_clicked()
+        assert item in quick._right_clicked()
+        quick._menu_choice(item)
 
     window._post(act)
-    app.wait_until(lambda: not window._quick._menus and item in window._quick._labels, 10)
-    window._post(lambda: window._quick.open_row(window._quick._labels.index(item)))
 
 
 def test_a_branch_is_merged_from_the_list(repo):
@@ -63,7 +62,7 @@ def test_a_rebase_of_what_the_server_has_is_asked_about(repo):
         app.wait_until(lambda: _log(repo) == ["on main", "the fix", "first"], 10)
 
 
-def test_a_right_click_does_not_choose_the_row():
+def test_a_right_click_opens_a_menu_and_does_not_choose_the_row():
     chosen, posted = [], []
 
     class Window(prism.Model):
@@ -92,10 +91,9 @@ def test_a_right_click_does_not_choose_the_row():
     try:
         prism._click(window, "fix", right=True)
         run_posted()
-        assert chosen == [] and window.quick_results.to_list() == ["Merge"]
-        prism._click(window, "Merge")
-        run_posted()
-        assert chosen == ["merged"]
+        assert chosen == [] and list(quick._menu) == ["Merge"]
+        quick._menu_choice("Merge")
+        assert chosen == ["merged"] and not window.quick_open.open
         quick.choose(rows, menus={"fix": menu})
         prism._click(window, "fix")
         run_posted()

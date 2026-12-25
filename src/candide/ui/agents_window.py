@@ -444,7 +444,7 @@ class AgentsSide:
                 vb.visible_if(w.ag_new_auto_show, lambda: vb.widget(w.ag_new_auto)),
                 vb.visible_if(w.ag_unasked, lambda: vb.widget(w.ag_unasked_text)),
                 vb.hstack(
-                    lambda: (vb.spacer(), vb.widget(w.ag_cancel_new), vb.widget(w.ag_start))
+                    lambda: (vb.spacer(), vb.widget(w.ag_cancel_new), vb.widget(w.ag_start, focus_on_open=True))
                 ),
             )
         )

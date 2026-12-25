@@ -28,6 +28,7 @@ from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
 from candide.ui.asides_side import SET_ASIDE, AsidesSide
+from candide.ui.authors_margin import AuthorsMargin
 from candide.ui.blame_side import BlameSide
 from candide.ui.branch_names import PUSH_TAGS
 from candide.ui.branches_side import BranchesSide
@@ -224,6 +225,7 @@ class GitSide:
         self.branches = BranchesSide(window, self)
         self.asides = AsidesSide(window, self)
         self.blame = BlameSide(window, self)
+        self.authors = AuthorsMargin(window, self)
         window.git_fetch.observe(lambda _clicks: self._act_named("fetch"))
         window.git_more.on_choice(self._more_choice)
         window.git_commit.observe(lambda _clicks: self.box.commit())
@@ -308,6 +310,7 @@ class GitSide:
             self._bars_timer.cancel()
         if self.repository:
             self.blame.stop()
+            self.authors.stop()
             self._worker.shutdown(wait=True, cancel_futures=True)
 
     def build_panel(self, vb) -> None:
@@ -384,6 +387,10 @@ class GitSide:
     def opened(self, path: str) -> None:
         if self.git is not None and path not in self._heads:
             self.refresh()
+
+    def shown(self, path: str | None) -> None:
+        if self.repository:
+            self.authors.look(path)
 
     def edited(self, path: str) -> None:
         if self.repository:
@@ -467,6 +474,7 @@ class GitSide:
         self._heads.update(seen.heads)
         self.log.heads(seen.refs, self.git)
         self.blame.caret_moved(w._path)  # a commit may have taken the line
+        self.authors.look(w._path)
         self.parts.read_again(seen.diffs)
         for path in seen.heads:
             self._show_bars(path)

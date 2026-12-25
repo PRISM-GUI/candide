@@ -1,0 +1,122 @@
+"""In the window: names coloured by the language server, hints within the lines, snippets, and who wrote each line."""
+
+import concurrent.futures
+
+import pytest
+
+import prism
+
+from candide.app import build_window
+from candide.core.code_model import Coloured, Completion, Hint
+from candide.core.core import open_workspace
+from candide.core.location import Position
+from git_help import commit, git, made, shown
+
+TEXT = "class Road:\n    pass\n\n\ny = Road()\n"
+
+
+def _answer(value):
+    done = concurrent.futures.Future()
+    done.set_result(value)
+    return done
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """The language server's, for every file."""
+    from candide.core.code_model import CodeModel
+
+    said = {"colours": [Coloured(0, (6, 10), "class"), Coloured(4, (4, 8), "class")], "hints": [Hint(Position(4, 1), ": Road")]}
+    monkeypatch.setattr(CodeModel, "colours_async", lambda self, path: _answer(said["colours"]))
+    monkeypatch.setattr(CodeModel, "hints_async", lambda self, path, lines: _answer(said["hints"]))
+    return said
+
+
+@pytest.fixture
+def window(tmp_path, answers):
+    (tmp_path / "a.py").write_text(TEXT)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window.app = app
+            window._post(lambda: window.open_file("a.py"))
+            app.wait_until(lambda: window.current_file.value == "a.py", 10)
+            yield window
+    finally:
+        window.close()
+
+
+def test_names_have_the_colour_of_what_they_are_after_an_edit_too(window, answers):
+    document = window._documents["a.py"]
+    window.app.wait_until(lambda: document.semantic_spans == [(0, 6, 10, "type"), (4, 4, 8, "type")], 10)
+    assert document.inlay_hints == []
+    answers["colours"] = [Coloured(1, (6, 10), "class")]
+    window._post(lambda: document.replace((0, 0), (0, 0), "\n"))
+    window.app.wait_until(lambda: document.semantic_spans == [(1, 6, 10, "type")], 10)
+
+
+def test_hints_come_and_go_with_the_menu(window):
+    document = window._documents["a.py"]
+    window._post(lambda: window.core.commands.run("window.code_hints"))
+    window.app.wait_until(lambda: document.inlay_hints == [(4, 1, ": Road")], 10)
+    assert window.core.settings.current.code_hints
+    window._post(lambda: window._settings.show())
+    window.app.wait_until(lambda: window.st_code_hints.value, 10)
+    window.st_code_hints.value = False
+    window.app.wait_until(lambda: document.inlay_hints == [], 10)
+
+
+def test_a_completion_with_places_to_fill_in(window, monkeypatch):
+    document = window._documents["a.py"]
+    monkeypatch.setattr(
+        type(window.core.code_model), "completions_async", lambda self, loc: _answer([Completion("area", "area(${1:width})$0", "", True)])
+    )
+    window._post(lambda: (document.focus(), document.set_caret(5, 0)))
+    window.app.type_text("ar")
+    window.app.wait_until(lambda: document.text.endswith("ar"), 10)
+    window.app.wait_until(lambda: window._lsp.completions("a.py", document, 5, 2) != [], 10)
+    window.app.press_keys(["Ctrl+Space"])
+    window.app.press_keys(["Enter"])
+    window.app.wait_until(lambda: document.text.endswith("area(width)"), 10)
+    window.app.type_text("3")
+    window.app.wait_until(lambda: document.text.endswith("area(3)"), 10)
+
+
+def test_who_wrote_each_line_and_a_click_on_one(tmp_path):
+    root = made(tmp_path, a_txt="one\ntwo\nthree\n")
+    second = commit(root, "fix the router", a_txt="one\n2\nthree\n")
+    with shown(root) as (window, app):
+        window.open_file("a.txt")
+        app.wait_until(lambda: "a.txt" in window._documents, 10)
+        window._post(lambda: window.core.commands.run("window.authors"))
+        document = window._documents["a.txt"]
+        app.wait_until(lambda: len(document.margin_texts) == 3, 10)
+        assert [(first, count, text) for first, count, text, _tip in document.margin_texts] == [
+            (0, 1, "Test, just now"), (1, 1, "Test, just now"), (2, 1, "Test, just now")
+        ]
+        window._post(lambda: window._git.authors.clicked("a.txt", 1))
+        app.wait_until(lambda: second in window.log_text.text, 10)
+        window._post(lambda: document.replace((0, 0), (0, 0), "zero\n"))
+        app.wait_until(lambda: [first for first, *_ in document.margin_texts] == [1, 2, 3], 10)
+        window._post(window._save)
+        app.wait_until(lambda: (root / "a.txt").read_text().startswith("zero"), 10)
+        commit(root, "count from zero", **{})
+        app.wait_until(lambda: document.margin_texts and document.margin_texts[0][3].startswith("count from zero"), 20)
+        window._post(lambda: window.core.commands.run("window.authors"))
+        app.wait_until(lambda: document.margin_texts == [], 10)
+
+
+def test_a_file_shown_later_has_its_authors_too(tmp_path):
+    root = made(tmp_path, a_txt="one\n", b_txt="two\n")
+    with shown(root) as (window, app):
+        window.open_file("a.txt")
+        app.wait_until(lambda: "a.txt" in window._documents, 10)
+        window._post(lambda: window.core.commands.run("window.authors"))
+        app.wait_until(lambda: window._documents["a.txt"].margin_texts, 10)
+        window._post(lambda: window.open_file("b.txt"))
+        app.wait_until(lambda: "b.txt" in window._documents and window._documents["b.txt"].margin_texts, 10)
+        (root / "new.txt").write_text("x\n")
+        window._post(lambda: window.open_file("new.txt"))
+        app.wait_until(lambda: "new.txt" in window._documents, 10)
+        assert window._documents["new.txt"].margin_texts == []
+        assert git(root, "status", "--short").strip() == "?? new.txt"

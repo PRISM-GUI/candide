@@ -175,6 +175,8 @@ VIEW_MENU = (
     Item("Show or Hide the Last Panel", "window.toggle_panel", "Ctrl+J"),
     Item("Move Tab to the Other Side", "window.move_tab", "Ctrl+Alt+\\", needs="file"),
     Item("Wrap Long Lines", "window.wrap_lines", "Alt+Z", needs="file"),
+    Item("Types and Argument Names", "window.code_hints"),
+    Item("Who Wrote Each Line", "window.authors", needs="panel.git"),
     Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),
     Item("Zoom Out", "window.zoom_out", "Ctrl+Alt+-"),
     Item("Usual Size", "window.zoom_reset", "Ctrl+Alt+0"),

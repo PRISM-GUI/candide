@@ -113,6 +113,16 @@ def test_what_is_typed_after_an_agent_is_started_goes_to_it(with_agent):
         assert window._documents["a.py"].text == "one = 1\n"
 
 
+def test_enter_starts_the_agent_that_is_offered(with_agent):
+    window = with_agent
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._menu_bar._view_chosen("Agents"))
+        _click(window, app, window.ag_plus)
+        app.wait_until(lambda: window.ag_popup.open and window.ag_agent.value, 5)
+        app.press_keys(["Enter"])
+        app.wait_until(lambda: not window.ag_popup.open and window._agents.sessions.running(), 10)
+
+
 def test_enter_in_the_prompt_without_a_session_asks_which_agent_then_sends(with_agent):
     window = with_agent
     with prism.headless(window, timeout=20) as app:

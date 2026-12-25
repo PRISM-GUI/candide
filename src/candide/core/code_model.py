@@ -12,6 +12,7 @@ class Completion:
     label: str
     insert: str = ""
     detail: str = ""
+    snippet: bool = False  # `insert` has places to fill in: "for ${1:x} in ${2:xs}:$0"
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,23 @@ class Call:
     sites: tuple[Range, ...]
 
 
+@dataclass(frozen=True)
+class Coloured:
+    """A name, and what the language server knows it to be. `characters` are UTF-16 units of the line."""
+
+    line: int
+    characters: tuple[int, int]
+    kind: str  # an LSP semantic token type: "class", "function", "macro", ...
+
+
+@dataclass(frozen=True)
+class Hint:
+    """What the code leaves out: the type of a variable, the name of an argument."""
+
+    at: Position
+    text: str
+
+
 class Unavailable(Exception):
     """A language server does not answer a request; the message says why."""
 
@@ -124,6 +142,10 @@ class CodeProvider(Protocol):
     def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]: ...
 
     def uses_async(self, loc: Location) -> concurrent.futures.Future[list[Range]]: ...
+
+    def colours_async(self, path: str) -> concurrent.futures.Future[list[Coloured]]: ...
+
+    def hints_async(self, path: str, lines: int) -> concurrent.futures.Future[list[Hint]]: ...
 
     def declaration_async(
         self, loc: Location
@@ -244,6 +266,16 @@ class CodeModel:
         """Of the name at `loc`, in its file."""
         provider = self._provider(loc)
         return provider.uses_async(loc) if provider is not None else _answered([])
+
+    def colours_async(self, path: str) -> concurrent.futures.Future[list[Coloured]]:
+        """Of a whole file; [] when the server does not say."""
+        provider = self._provider_for_path(path)
+        return provider.colours_async(path) if provider is not None else _answered([])
+
+    def hints_async(self, path: str, lines: int) -> concurrent.futures.Future[list[Hint]]:
+        """Of the file's first `lines` lines."""
+        provider = self._provider_for_path(path)
+        return provider.hints_async(path, lines) if provider is not None else _answered([])
 
     def declaration_async(
         self, loc: Location

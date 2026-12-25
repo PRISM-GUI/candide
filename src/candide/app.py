@@ -89,6 +89,7 @@ from candide.ui.news import NewsSide
 from candide.ui.notebook_tools import NotebookTools
 from candide.ui.notebook_window import NotebookSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
+from candide.ui.server_looks import ServerLooks
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, is_light, keys_of
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
@@ -405,6 +406,7 @@ class _Window(prism.Model):
         self._logic_thread: int | None = None  # known once a posted call has run on it
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
         self._place = AtCaret(core.code_model, self._post)
+        self._looks = ServerLooks(core.code_model, core.documents, self._post)
         self._jumps = navigation.History()
         self._quick = QuickOpenSide(self)
         self._last_panel = "files"  # folded out last
@@ -1110,6 +1112,7 @@ class _Window(prism.Model):
             unsubscribe()
         self._debug.close()
         self._page_pictures.stop()
+        self._looks.stop()
         if self._symbols is not None:
             self._symbols.close()
         if self._diagram_tabs is not None:
@@ -2246,6 +2249,7 @@ class _Window(prism.Model):
         source.set_gutter_hover(lambda block: self._gutter_hover(name.path, block), markdown=True)
         source.observe_follow(lambda at: self._post(lambda: self._followed(name.path, at)))
         source.set_completer(lambda block, byte: self._lsp.completions(name.path, self._documents[name.path], block, byte))
+        source.set_margin_click(lambda block: self._git.authors.clicked(name.path, block))
 
     def document_renamed(self, old: str, new: str) -> None:
         """The document stays, with its caret, its unsaved edits and what can be undone."""
@@ -2308,10 +2312,20 @@ class _Window(prism.Model):
         self._refresh_problems()
         self._neovim.show(self._path)
         self._show_caret(self._path)
+        self._look_again(self._path, after=0.0)
+        self._git.shown(self._path)
         self._outline.shown(self._path)
         self._reveal_file(path if self._notebooks.has(path) else self._path)
         if is_diagram_key(path) and self._diagram_tabs is not None:
             self._diagram_tabs.focused(path)
+
+    def _look_again(self, path: str | None, after: float | None = None) -> None:
+        """What the language server knows of the file's text may have changed."""
+        if path in self._documents and path not in self._library:
+            self._looks.look(path, self._documents[path], self.core.settings.current.code_hints, after)
+
+    def toggle_code_hints(self) -> None:
+        self.core.settings.set("code_hints", not self.core.settings.current.code_hints)
 
     def _reveal_file(self, path: str | None) -> None:
         """The tree shows the file being edited."""
@@ -2347,6 +2361,7 @@ class _Window(prism.Model):
         self._open_paths = names
         for path in gone & self._documents.keys():
             self._documents[path].close_find()
+            self._looks.forget(path)
         self._tabs.closed(gone & self._documents.keys())
         kept = gone & self._modified
         for path in gone - kept:
@@ -2371,6 +2386,7 @@ class _Window(prism.Model):
         self._neovim.edited(path)
         self._git.edited(path)
         self._outline.edited(path)
+        self._look_again(path)
         # simplify: rendered on each change; cmark parses a README in well under a
         # millisecond. Debounce if a long document makes typing lag.
         self._render(path)
@@ -2439,6 +2455,8 @@ class _Window(prism.Model):
         self._code_font.show(settings.font)
         self._set_light(is_light(settings))
         self._set_typing_everywhere()
+        for path in self._open_paths:
+            self._look_again(path, after=0.0)
         self._neovim.apply(settings)
         keys, _problems = keys_of(settings)
         if keys != self._keys:
@@ -2514,6 +2532,7 @@ class _Window(prism.Model):
         if document is not None:
             facts = self.core.facts.of(path, "diagnostic")
             document.set_marks(marks_of(document.text, facts))
+            self._look_again(path)
             self._outline.problems_told(path)
             self._show_coverage(path, document)
 
@@ -2799,6 +2818,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_format = prism.checkbox(False, "Format on save")
         st_organize_imports = prism.checkbox(False, "Organize imports on save")
         st_close_pairs = prism.checkbox(True, "Close brackets and quotes")
+        st_code_hints = prism.checkbox(False, "Show types and names of arguments within the code")
         st_neovim = prism.checkbox(False, "Neovim keys: your own Neovim edits the text", tooltip="With its configuration, in the folders you trust. Needs nvim")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust. On GitHub's pages, those GitHub hosts")
         st_notify_label = prism.label("When I am in another program, notify me of")

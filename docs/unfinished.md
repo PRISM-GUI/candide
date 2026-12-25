@@ -129,9 +129,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Symbols, search, code
 
-- The colours a language server gives (semantic tokens) are not shown: PRISM's `Document` has no call for them in Python. It needs one that lays
-  colours over those of the syntax, such as `set_semantic_spans([(line, begin, end, style)])`: styles named as `highlighted` names them, all
-  replaced by each call, moved by edits as `set_marks`' are, and posted.
+- The colours a language server gives are those of types, functions and macros: PRISM has no colour of its own for a variable, an argument or a
+  property. They are asked for a whole file each time the typing rests, up to 1 MB. Neither they nor the hints come in a notebook's cells.
 - Python subclasses are read from the project's sources (basedpyright does not tell them): not those of a class from a library, nor a base that
   is computed; a project whose packages are neither in its folder nor in `src` is followed by relative imports only.
 - A code action that deletes a folder is refused. Of what a server asks its editor to do after an edit, only a rename is done. Never seen with a
@@ -157,7 +156,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Languages other than C++ and Python
 
-- gopls, texlab, neocmakelsp and latexindent were never run from Candide: only their documentation was read. Nothing of this was tried on
+- texlab, neocmakelsp and latexindent were never run from Candide: only their documentation was read. gopls and the TypeScript server were asked
+  for the colours of names and for hints only. Nothing of this was tried on
   macOS or Windows.
 - Rust: a breakpoint was never seen to stop (the build machine forbids it): what is started, and with what, is tested. rust-gdb, gdb and
   lldb-dap are tried in this order; how each shows a `Vec` or an `enum` was not looked at.
@@ -201,15 +201,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Git panel
 
-- Who wrote a line: only the caret's, in the status bar. Every line's author in the margin needs text beside the line numbers, which PRISM
-  does not have (its margin takes dots and bars only). Off for a file over 1 MB.
-- PRISM draws no right-click menu over a modal popup: a branch's actions take the place of the list.
-- A long question makes its popup as wide as the window before its text wraps (PRISM).
-- A removed line of a diff is struck through, which makes it hard to read (PRISM's `deleted` style).
+- Who wrote each line: off for a file over 1 MB, and not in the cells of a notebook. It is chosen again in each window.
 - A button changed while its folded side panel is hidden shows its old text until the mouse passes over it (PRISM).
-- A row picked in a list that leads to another cell of a notebook often leaves the caret in the first one: PRISM gives the keyboard back to
-  who had it before the popup, also when somebody asked for it since (`close_popup_content`). A test shows it, about one run in two.
-- Enter does nothing in a popup without a text field, as the one that starts an agent: a button cannot be given the keyboard (PRISM).
 - A binary file with a conflict: only a whole side can be taken, from its row.
 - Conflicts inside notebooks (`.ipynb`), merged cell by cell: a cell that was moved is one deleted and one added; when both sides changed
   the kernel or a cell's tags, yours stay and nothing says so; an agent can be asked about the file, not about one cell.

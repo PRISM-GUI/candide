@@ -20,6 +20,8 @@ class Location:
 
 
 def utf16_to_byte(line_text: str, character: int) -> int:
+    if line_text.isascii():
+        return min(max(character, 0), len(line_text))
     byte = units = 0
     for char in line_text:
         if units >= character:

@@ -198,6 +198,7 @@ class SettingsSide:
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
         window.st_organize_imports.observe(lambda on: self._set("organize_imports_on_save", bool(on)))
         window.st_close_pairs.observe(lambda on: self._set("close_pairs", bool(on)))
+        window.st_code_hints.observe(lambda on: self._set("code_hints", bool(on)))
         window.st_neovim.observe(lambda on: self._set("neovim", bool(on)))
         window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
         for name in _NOTIFY:
@@ -229,6 +230,7 @@ class SettingsSide:
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
                 )),
                 vb.widget(w.st_close_pairs),
+                vb.widget(w.st_code_hints),
                 vb.widget(w.st_web_pictures),
                 vb.widget(w.st_notify_label),
                 vb.hstack(*(getattr(w, f"st_{name}") for name in _NOTIFY)),
@@ -260,6 +262,7 @@ class SettingsSide:
         self.w.st_format.value = settings.format_on_save
         self.w.st_organize_imports.value = settings.organize_imports_on_save
         self.w.st_close_pairs.value = settings.close_pairs
+        self.w.st_code_hints.value = settings.code_hints
         self.w.st_neovim.value = settings.neovim
         self.w.st_web_pictures.value = settings.web_pictures
         for name in _NOTIFY:
