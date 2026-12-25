@@ -14,10 +14,12 @@ from candide.core.languages import Language
 from candide.core.python_env import names_its_needs, uv_program
 from candide.core.run_options import RunOptions, of_target
 from candide.core.runner import RunHandle
+from candide.core.trust import Trust
 from candide.core.workspace import project_python
 from candide.plugins.meson_jobs import Finished, Jobs
-from candide.plugins.build_model import BuildModel, Test, targets_of
+from candide.plugins.build_model import BuildModel, Target, Test, targets_of
 from candide.plugins.compiler_output import diagnostics
+from candide.plugins.go import GoPlugin
 from candide.plugins.project_setup import languages_of
 
 RUN_CHANNEL = "run"
@@ -41,6 +43,11 @@ def executable_path(model: BuildModel, name: str) -> pathlib.Path | None:
     return None
 
 
+def command_of(model: BuildModel, name: str) -> Target | None:
+    """The target `name` when a command runs it, and no program of its own."""
+    return next((target for target in model.targets if target.name == name and target.command), None)
+
+
 def folder_of(model: BuildModel, name: str) -> pathlib.Path:
     """Where the target `name` runs."""
     said = next((target.folder for target in model.targets if target.name == name), "")
@@ -55,8 +62,8 @@ def target_made_of(core: Core, path: str) -> str | None:
 
 def language_of_build(core: Core) -> Language | None:
     """What the project's programs are debugged as. One with Fortran in it, as Fortran: gdb first, for lldb does not read it."""
-    if build_system(core) == "cargo":
-        return core.languages.get("rust")
+    if (written_in := {"cargo": "rust", "go": "go"}.get(build_system(core))) is not None:
+        return core.languages.get(written_in)
     return core.languages.get("fortran" if languages_of(core)["fortran"] else "cpp")
 
 
@@ -141,15 +148,16 @@ class RunPlugin:
         """Run a file with its language's run command, from the project's root. `arguments`, as typed in a shell, go to it
         this time only; without them, those the user keeps for it (run.options)."""
         language = self._core.languages.for_path(path)
-        if language is not None and not language.run and (target := target_made_of(self._core, path)):
+        made_by_build = language is not None and (not language.run or language is language_of_build(self._core))
+        if made_by_build and (target := target_made_of(self._core, path)):
             return self.target(target, arguments)
         return self._go(lambda: self.program_of_file(path, arguments))
 
     def target(self, target: str, arguments: str | None = None) -> str:
-        """Build an executable target of the active build folder, then run it there. `arguments`, as typed in a shell, go to
+        """Build an executable target of the active build folder, then run it there; or run a script or a benchmark of the project. `arguments`, as typed in a shell, go to
         it this time only; without them, those the user keeps for it (run.options)."""
-        built = self.built(target)
-        return built if isinstance(built, str) else self._go(lambda: self.program_of(target, built, arguments))
+        started = self.ready(target)
+        return started if isinstance(started, str) else self._go(lambda: self.as_wanted(of_target(target), started, arguments))
 
     def options(self, program: str) -> dict[str, str | bool]:
         """How a program runs, is debugged and is profiled: its arguments, variables and folder. `program`: a file's path, or
@@ -181,11 +189,12 @@ class RunPlugin:
                 return f"{path} names the packages it needs, and uv is what installs them: see File > Set Up Tools"
             return self.as_wanted(path, Program([uv, "run", "--script", path], root, {}), arguments)
         argv = [part.format(python=project_python(root), node=_node(root), path=path) for part in language.run]
-        return self.as_wanted(path, Program(argv, root, python_env(self._core)), arguments)
+        env = GoPlugin.env if language.name == "go" else python_env(self._core)
+        return self.as_wanted(path, Program(argv, root, env), arguments)
 
     def compiled(self, path: str, language: Language) -> pathlib.Path | str:
         """The program a compiler makes of one file alone; or why there is none."""
-        if build_system(self._core) is not None:
+        if build_system(self._core) not in (None, "node"):
             return f"The build does not make a program of {path} alone: run a target"
         root = self._core.workspace.root
         if (compiler := programs.find(language.compile[0], outside=[root])) is None:
@@ -197,8 +206,15 @@ class RunPlugin:
         self._core.facts.replace(_COMPILED, path, [replace(fact, source=_COMPILED) for fact in diagnostics(ended.lines, root, root) if fact.location.path == path])
         return exe if ended.exit_code == 0 and not ended.cancelled else f"Not started: {language.compile[0]} {exit_line(ended)}"
 
-    def program_of(self, target: str, built: Built, arguments: str | None = None) -> Program:
-        return self.as_wanted(of_target(target), Program([str(built.executable)], built.folder, {}), arguments)
+    def ready(self, target: str) -> Program | str:
+        """What starts `target`, once it is built; or why nothing does. A script builds what it needs itself."""
+        model = self._core.commands.run(build_command(self._core, "model")) if build_system(self._core) else None
+        if model is not None and (script := command_of(model, target)) is not None:
+            if not Trust().trusts(self._core.workspace.root):
+                return f"{target} is the project's code: trust this folder first"
+            return Program([*script.command], pathlib.Path(script.folder), dict(script.environment))
+        built = self.built(target)
+        return built if isinstance(built, str) else Program([str(built.executable)], built.folder, {})
 
     def as_wanted(self, name: str, program: Program, arguments: str | None = None) -> Program:
         """`program` with the options kept for `name`; a file is named from the project's folder, so in full from another."""

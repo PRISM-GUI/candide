@@ -10,7 +10,7 @@ from collections.abc import Iterable
 
 import nodejs_wheel.executable as _nodejs
 
-from candide.core import tools
+from candide.core import programs, tools
 
 
 def prefix() -> pathlib.Path:
@@ -31,7 +31,7 @@ def install(packages: Iterable[str], run: tools.Run = subprocess.run, *, scripts
     """`scripts`: the packages may run their own at the install."""
     refused = [] if scripts else ["--ignore-scripts"]
     try:
-        tools.checked(run, [*_npm(), "install", "--prefix", str(prefix()), *refused, *packages])
+        tools.checked(run, [*command(), "install", "--prefix", str(prefix()), *refused, *packages])
     except OSError as error:
         raise tools.InstallError(str(error)) from error
 
@@ -50,7 +50,15 @@ def package_name(package: str) -> str:
     return package[0] + name
 
 
-def _npm() -> list[str]:
+def of_project(root: pathlib.Path) -> tuple[list[str], dict[str, str]]:
+    """The user's npm; else Candide's own, and what its scripts need to find node."""
+    if own := programs.find("npm", outside=[root]):
+        return [own], {}
+    return command(), {"PATH": os.pathsep.join([str(pathlib.Path(node()).parent), os.environ.get("PATH", "")])}
+
+
+def command() -> list[str]:
+    """npm itself, as Candide brings it."""
     # this is the same node + npm-cli.js command nodejs_wheel's own npm() runs on every OS
     return [node(), str(pathlib.Path(_nodejs.ROOT_DIR) / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js")]
 

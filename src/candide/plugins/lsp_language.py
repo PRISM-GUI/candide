@@ -524,6 +524,8 @@ class LspLanguage:
 
     def _settings_of(self, server: Server) -> dict:
         settings = self._spec.settings(self._core, self._core.workspace.active_build, server)
+        for section, said in self._core.server_settings.get(self._spec.language, dict)().items():
+            settings = {**settings, section: {**settings.get(section, {}), **said}}
         return settings if Trust().trusts(self._core.workspace.root) else settings | server.untrusted
 
     def _may_run(self, program: Server | Formatter) -> bool:

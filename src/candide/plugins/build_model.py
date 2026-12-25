@@ -23,6 +23,12 @@ class Target:
     filenames: tuple[str, ...]
     source: str = ""  # the file of the project it is made from, where there is one that says it all
     folder: str = ""  # where it runs; "" for the build folder
+    command: tuple[str, ...] = ()  # what runs it in `folder`, for one that is no program: a script of package.json, a benchmark
+    environment: tuple[tuple[str, str], ...] = ()  # what is set for that command beside the usual
+
+    @property
+    def runs(self) -> bool:
+        return self.type == "executable" or bool(self.command)
 
 
 PROGRAMS_AND_LIBRARIES = {"executable", "static library", "shared library", "shared module", "object library"}  # of Meson and CMake
@@ -49,6 +55,9 @@ class TestResult:
     result: str  # OK FAIL SKIP TIMEOUT EXPECTEDFAIL UNEXPECTEDPASS ERROR
     duration: float
     output: str = ""  # the end of what a failed test said
+    message: str = ""  # that in a line, when the tool says which it is
+    failed_at: tuple[str, int] | None = None  # the line of the project (from 0), when the tool says it
+    written_at: tuple[str, int] | None = None  # the same, of the test itself
 
 
 @dataclass(frozen=True)

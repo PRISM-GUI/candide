@@ -6,13 +6,15 @@ from __future__ import annotations
 import pathlib
 import re
 import shlex
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from candide.plugins.build_model import MAX_OUTPUT_CHARS, TestResult
 from candide.plugins.cargo_project import Crate
 
 DOC = "doc"
+OWN_HARNESS = "its own harness"  # the one row of a file of tests that is a program of its own
 _MOST_FILES = 5000  # of one crate
 _NOT_CODE = re.compile(
     r"""//[^\n]*|/\*.*?\*/|\bb?r(?P<hashes>#*)".*?"(?P=hashes)|b?"(?:\\.|[^"\\])*"|b?'(?:\\[^\n']+|[^'\\\n])'""", re.DOTALL
@@ -25,6 +27,7 @@ _RUNNING = re.compile(r"^\s*Running (?:unittests )?.*? ?\((?P<program>[^()]+)\)$
 _DOC_TESTS = re.compile(r"^\s*Doc-tests ")
 _SAID = re.compile(r"^---- (?P<name>.+) stdout ----$")
 _OF_DOC = re.compile(r"^(?P<file>.+?) - (?P<item>.*?) ?\(line (?P<line>\d+)\)$")
+_FAILED_TARGET = re.compile(r"`(?:-p \S+ )?--(?:test|bench) (?P<name>[^`]+)`")  # to run it again, as cargo says it
 _WORDS_FOR = {"ok": "OK", "FAILED": "FAIL", "ignored": "SKIP"}
 
 
@@ -96,17 +99,26 @@ def _files_of(module: str, attributes: Iterable[str], folder: pathlib.Path, besi
     return [*said, folder / f"{module}.rs", folder / module / "mod.rs"]
 
 
-def results_of(lines: Iterable[str], id_of: Callable[[pathlib.Path], str], shown: Callable[[str], str]) -> list[TestResult]:
+def results_of(
+    lines: Iterable[str], id_of: Callable[[pathlib.Path], str], shown: Callable[[str], str], own: Mapping[str, str] = MappingProxyType({})
+) -> list[TestResult]:
     """`id_of`: a crate's id, from the program of its tests as cargo names it. `shown`: a file of the documentation's
-    tests, from the name cargo gives."""
+    tests, from the name cargo gives. `own`: the crates with a harness of their own, and what cargo calls them."""
     results: dict[str, str] = {}
     output: dict[str, list[str]] = {}
     crate, told = "", None
     for line in lines:
         if running := _RUNNING.match(line):
             crate, told = id_of(pathlib.Path(running["program"])), None
+            if crate in own:
+                results[f"{crate}::{OWN_HARNESS}"], told = "OK", output.setdefault(f"{crate}::{OWN_HARNESS}", [])
         elif _DOC_TESTS.match(line):
             crate, told = "", None
+        elif crate in own:
+            if told is not None:
+                told.append(line)
+            for name in _FAILED_TARGET.findall(line) if line.startswith(("error:", "    `")) else []:
+                results.update({f"{each}::{OWN_HARNESS}": "FAIL" for each, called in own.items() if called == name})
         elif match := _RESULT.match(line):
             results[_named(crate, match["name"], shown)] = _WORDS_FOR[match["result"]]
         elif said := _SAID.match(line):
@@ -115,7 +127,8 @@ def results_of(lines: Iterable[str], id_of: Callable[[pathlib.Path], str], shown
             told = None
         elif told is not None:
             told.append(line)
-    return [TestResult(name, result, 0.0, _said(output.get(name, []))) for name, result in results.items()]
+    said = {name: "" if result == "OK" else _said(output.get(name, [])) for name, result in results.items()}
+    return [TestResult(name, result, 0.0, said[name], written_at=doc_place(name)) for name, result in results.items()]
 
 
 def _said(lines: list[str]) -> str:

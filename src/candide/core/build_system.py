@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
-TITLES = {"meson": "Meson", "cmake": "CMake", "cargo": "Cargo", "fpga": "FPGA"}
+# The first one a project has is its own.
+TITLES = {"meson": "Meson", "cmake": "CMake", "cargo": "Cargo", "go": "Go", "fpga": "FPGA", "node": "Node"}
 SET_UP = ("meson", "cmake")  # the user sets up their build folders
-COMPILED = (*SET_UP, "cargo")  # they have programs to build, run, debug and profile
-NO_BUILD = "Candide builds Meson, CMake and Cargo projects, and this is none of them"
+COMPILED = (*SET_UP, "cargo", "go")  # they have programs to build, run, debug and profile
+# One tool knows all of the project (plugins/toolchain.py): nothing to set up, tests read from the sources, and it runs
+# what the project brings, so in a trusted folder only.
+TOOLCHAINS = ("cargo", "go", "node")
+WITH_TARGETS = (*COMPILED, "node")  # they have something to run
+CHECKED = ("cargo", "go")  # with a linter of their own: `<name>.check`
+WIPED = (*SET_UP, "cargo")  # what was built can be deleted, and built again
+NO_BUILD = "Candide builds Meson, CMake, Cargo, Go and Node projects, and this is none of them"
 NO_BUILD_FOLDER = "No build folder: set one up first"
 NO_TARGETS = "The project has no program to run"
 
 
 def build_system(core) -> str | None:
-    """"meson", "cmake", "cargo", "fpga", or None for a project Candide cannot build."""
+    """One of TITLES, or None for a project Candide cannot build."""
     names = {info.name for info in core.commands.list()}
     return next((name for name in TITLES if f"{name}.model" in names), None)
 

@@ -468,7 +468,7 @@ class FpgaPlugin(BuildPlugin):
 
     def _keep_messages(self, runs: list[Finished], pins: str = "") -> Said:
         said = self._read(dict.fromkeys(line for run in runs for line in run.lines), pins)
-        self._replace_build_facts(list(said.facts))
+        self._replace_facts(BUILD_SOURCE, list(said.facts))
         return said
 
     def _result(self, runs: list[Finished], said: Said) -> RunResult:

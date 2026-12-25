@@ -23,10 +23,11 @@ class Crate:
     source: pathlib.Path  # its root file
     folder: pathlib.Path  # the package's
     tested: bool
+    harness: bool = True  # False: a program of its own says what its tests are
 
     @property
     def shown(self) -> str:
-        return {"lib": f"{self.name} (library)", "example": f"{self.name} (example)"}.get(self.kind, self.name)
+        return {"lib": f"{self.name} (library)", "example": f"{self.name} (example)", "bench": f"{self.name} (benchmark)"}.get(self.kind, self.name)
 
     @property
     def flags(self) -> tuple[str, ...]:
@@ -72,12 +73,23 @@ def _crates(package: dict) -> Iterable[Crate]:
             yield Crate(package["name"], kind, target["name"], pathlib.Path(target["src_path"]), folder, bool(target.get("test")))
 
 
+def own_harness(manifest: str) -> set[tuple[str, str]]:
+    """The (kind, name) of the tests and benchmarks of a Cargo.toml that say `harness = false`."""
+    said = _read(manifest)
+    found = [(kind, each) for kind in ("test", "bench") if isinstance(said.get(kind), list) for each in said[kind] if isinstance(each, dict)]
+    return {(kind, str(each.get("name"))) for kind, each in found if each.get("harness") is False}
+
+
+def _read(manifest: str) -> dict:
+    try:
+        return tomllib.loads(manifest)
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return {}
+
+
 def profiles_of(manifest: str) -> list[str]:
     """The folder names of the profiles a Cargo.toml gives: debug and release, then its own."""
-    try:
-        declared = tomllib.loads(manifest).get("profile", {})
-    except (tomllib.TOMLDecodeError, RecursionError):
-        declared = {}
+    declared = _read(manifest).get("profile", {})
     own = [name for name, said in declared.items() if isinstance(said, dict) and "inherits" in said] if isinstance(declared, dict) else []
     return [*_BUILT_IN, *sorted(set(own) - {*_BUILT_IN, "dev"})]
 

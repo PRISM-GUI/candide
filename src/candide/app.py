@@ -16,7 +16,7 @@ import prism
 
 from candide.core import navigation, server_choice, setup, tools
 from candide.core.formulas import with_formulas
-from candide.core.build_system import COMPILED, NO_TARGETS, TITLES
+from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -430,7 +430,7 @@ class _Window(prism.Model):
         self._tests: TestsSide | None = None
         self._meson = MesonSide(self)
         system = self._meson.system
-        if system in COMPILED:
+        if system in WITH_TARGETS:
             core.panels.add(system, TITLES[system], self._meson.build_panel, area="right", icon=panel_icons.MESON)
         self._waves = WavesSide(self)
         self._blocks = BlocksSide(self)
@@ -1414,7 +1414,7 @@ class _Window(prism.Model):
         elif label == "Build Profile\u2026":
             self._choose(
                 self._meson.call("folders") or [],
-                lambda name: self._run_command("cargo.select", name=name),
+                lambda name: self._run_command(self._meson.command("select"), name=name),
                 "Which profile is built and tested from now on?",
             )
 
@@ -1447,6 +1447,10 @@ class _Window(prism.Model):
             self.status.value = NO_TESTS
         else:
             act(self._tests)
+
+    def _runnable(self) -> list[str]:
+        model = self._meson.model()
+        return [target.name for target in model.targets if target.runs] if model else []
 
     def _executables(self) -> list[str]:
         model = self._meson.model()
@@ -2647,6 +2651,7 @@ _MORE_CARETS = {
 _REVIEW_COMMANDS = {item.text: item.id for item in menus.REVIEW_MENU}
 _BUILD_COMMANDS = {
     "Build": "build",
+    "Check the Code": "check",
     "Reconfigure": "reconfigure",
     "Wipe and Rebuild": "wipe_rebuild",
 }

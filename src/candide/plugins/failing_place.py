@@ -1,14 +1,16 @@
 """Where a test failed, as its framework prints it: doctest, Catch2, GoogleTest, Boost.Test, Boost.UT, Qt Test, Unity,
-Check, Criterion, GLib, assert(), the sanitizers of GCC and clang, a panic of Rust, an error of Fortran, a traceback of Python; and a VHDL or Verilog test bench, as GHDL and Icarus print it."""
+Check, Criterion, GLib, assert(), the sanitizers of GCC and clang, a panic of Rust, a trace of JavaScript, an error of Fortran, a traceback of Python; and a VHDL or Verilog test bench, as GHDL and Icarus print it."""
 
 from __future__ import annotations
 
 import itertools
 import pathlib
 import re
+from urllib.request import url2pathname
 
 from candide.core.ansi import strip_ansi
 from candide.core.workspace import is_library, names_a_project_file
+from candide.plugins.build_model import TestResult
 from candide.plugins.compiler_output import resolve, shown
 
 _FILE = r"(?P<file>(?:[A-Za-z]:(?=[\\/]))?[^:\s(][^:()\n]*)"
@@ -24,10 +26,15 @@ _PLACES = [
     re.compile(rf"^(?:Bail out! )?(?:\S+:)?ERROR:{_FILE}:(?P<line>\d+):\w+: "),  # GLib's
     re.compile(rf"^{_FILE}:(?P<line>\d+):\d+: runtime error: "),  # UBSan's
     re.compile(rf"^At line (?P<line>\d+) of file {_FILE}"),  # Fortran's
+    re.compile(r"^at (?:.+ \(|async )?(?P<url>file://)?(?P<file>(?:[A-Za-z]:|/)[^\n]*?):(?P<line>\d+):\d+\)?$"),  # JavaScript's, a call of its trace
     re.compile(rf"^thread '[^']*' (?:\(\d+\) )?panicked at (?:'.*', )?{_FILE}:(?P<line>\d+):\d+"),  # Rust's
 ]
 _LONGEST = 1000  # letters read of a line
 _FRAME = re.compile(r'^File "(?P<file>[^"\n]+)", line (?P<line>\d+)')  # of a traceback, the last call last
+
+
+def where_failed(result: TestResult, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
+    return result.failed_at or failing_place(result.output, folder, root)
 
 
 def failing_place(output: str, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
@@ -40,7 +47,8 @@ def failing_place(output: str, folder: pathlib.Path, root: pathlib.Path) -> tupl
 
 
 def _in_project(match: re.Match, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
-    path = shown(resolve(match["file"], folder), root)
+    file = url2pathname(match["file"]) if match.groupdict().get("url") else match["file"]
+    path = shown(resolve(file, folder), root)
     if names_a_project_file(path) and (root / path).is_file() and not is_library(root, path):
         return path, max(int(match["line"]) - 1, 0)
     return None

@@ -48,7 +48,7 @@ class Formatter:
 @dataclass(frozen=True)
 class Debugger:
     """A Debug Adapter Protocol adapter. `{python}` in the command is a Python that has the
-    adapter's module; the launch arguments take "{path}", "{root}", "{exe}", "{build}" and
+    adapter's module, `{port}` where Candide listens for an adapter that calls it back; the launch arguments take "{path}", "{root}", "{exe}", "{build}" and
     "{project_python}" (see candide.core.debug_adapters)."""
 
     name: str

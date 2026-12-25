@@ -18,8 +18,8 @@ from candide.plugins.run import RUN_CHANNEL
 _LOGGER = logging.getLogger(__name__)
 _TEST = "test"  # where one test alone passed, whatever ran it
 _PANELS = {"build": "build", RUN_CHANNEL: "run", TESTS_CHANNEL: "run"}  # where a channel shows
-_TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|ctest(\.exe)?)\b")
-_BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo)(\.exe)?\b")
+_TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|ctest(\.exe)?)\b")
+_BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|(npm|pnpm|yarn|bun) run)(\.exe)?\b")
 
 
 def what_failed(channel: str, command: str) -> str:

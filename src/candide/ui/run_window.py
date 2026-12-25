@@ -9,7 +9,7 @@ from concurrent.futures import Future
 
 import prism
 
-from candide.core.build_system import COMPILED, NO_TARGETS
+from candide.core.build_system import NO_TARGETS, WITH_TARGETS
 from candide.core.run_options import OptionsError, RunOptions, of_target
 from candide.plugins.run import Program
 
@@ -68,7 +68,7 @@ class RunSide:
 
     def choose_target(self) -> None:
         if self.w._meson.has_folder():
-            self.w._choose(self.w._executables(), lambda name: self._run(of_target(name)), "Build and run which program?", NO_TARGETS)
+            self.w._choose(self.w._runnable(), lambda name: self._run(of_target(name)), "Build and run which program?", NO_TARGETS)
 
     def again(self) -> None:
         if self._in_terminal is not None:
@@ -104,8 +104,8 @@ class RunSide:
         programs, target = self.w.core.programs, _target(program)
         if target is None:
             return programs.program_of_file(program)
-        built = programs.built(target)
-        return built if isinstance(built, str) else programs.program_of(target, built)
+        started = programs.ready(target)
+        return started if isinstance(started, str) else programs.as_wanted(program, started)
 
     def _made(self, program: str, done: Future) -> None:
         made = done.exception() or done.result()
@@ -121,8 +121,8 @@ class RunSide:
         """For the shown file, else for the first program there is."""
         w, path = self.w, self.w._path
         language = w.core.languages.for_path(path) if path is not None and path not in w._library else None
-        files = [path] if language is not None and (language.run or (language.compile and w._meson.system is None)) else []
-        targets = w._executables() if w._meson.system in COMPILED else []
+        files = [path] if language is not None and (language.run or (language.compile and w._meson.system in (None, "node"))) else []
+        targets = w._runnable() if w._meson.system in WITH_TARGETS else []
         self._programs = {_label(program): program for program in [*files, *map(of_target, targets)]}
         if not self._programs:
             w.status.value = _NOTHING

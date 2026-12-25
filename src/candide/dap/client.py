@@ -1,5 +1,6 @@
 """A Debug Adapter Protocol client: the adapter as a child process, messages framed with a
-Content-Length header over its stdio, requests answered through futures.
+Content-Length header over its stdio, requests answered through futures. One that speaks over
+the network only (delve) is told a port of this machine, "{port}" in its command, and calls it.
 
 Events and the adapter's end are reported on the reading thread: they must not block."""
 
@@ -8,8 +9,10 @@ import json
 import logging
 import os
 import pathlib
+import socket
 import subprocess
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future
@@ -18,6 +21,9 @@ from candide.core.process_group import OWN_GROUP, own_group, signal_group
 
 _LOGGER = logging.getLogger(__name__)
 _STDERR_LINES = 20
+_PORT = "{port}"
+_CALL_SECONDS = 20.0  # an adapter has to call back
+_CALL_LOOKS = 0.2
 
 
 class DapError(Exception):
@@ -48,8 +54,12 @@ class DapClient:
         self._writing = threading.Lock()
         self._gone = False
         self._stderr: deque[str] = deque(maxlen=_STDERR_LINES)
+        self._listener = socket.create_server(("127.0.0.1", 0)) if any(_PORT in word for word in argv) else None
+        self._to = None  # where the requests are written, once the adapter can be reached
+        self._reachable = threading.Event()
+        port = str(self._listener.getsockname()[1]) if self._listener else ""
         self.process = subprocess.Popen(
-            argv,
+            [word.replace(_PORT, port) for word in argv],
             cwd=cwd,
             env=None if env is None else {**os.environ, **env},
             stdin=subprocess.PIPE,
@@ -59,8 +69,10 @@ class DapClient:
         )
         own_group(self.process)
         threading.Thread(target=self._read, daemon=True).start()
-        self._stderr_reader = threading.Thread(target=self._drain_stderr, daemon=True)
+        self._stderr_reader = threading.Thread(target=self._drain, args=(self.process.stderr,), daemon=True)
         self._stderr_reader.start()
+        if self._listener is not None:  # what it prints is not what it answers
+            threading.Thread(target=self._drain, args=(self.process.stdout,), daemon=True).start()
 
     def stderr_tail(self) -> list[str]:
         """The last lines the adapter wrote to stderr, once it has closed it."""
@@ -95,24 +107,44 @@ class DapClient:
     def _send(self, message: dict) -> None:
         data = json.dumps(message).encode()
         try:
+            self._reachable.wait()
             with self._writing:
-                self.process.stdin.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
-                self.process.stdin.flush()
-        except OSError:
+                self._to.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
+                self._to.flush()
+        except (OSError, ValueError, AttributeError):
             pass  # the adapter is gone: the reader fails the pending requests
 
+    def _streams(self):
+        """Where the adapter answers, and where it is asked."""
+        if self._listener is None:
+            return self.process.stdout, self.process.stdin
+        with self._listener as listener:
+            listener.settimeout(_CALL_LOOKS)
+            until = time.monotonic() + _CALL_SECONDS
+            while self.process.poll() is None and time.monotonic() < until:
+                try:
+                    called, _address = listener.accept()
+                except TimeoutError:
+                    continue
+                with called:  # the files keep it open
+                    called.settimeout(None)
+                    return called.makefile("rb"), called.makefile("wb")
+        raise OSError("the debug adapter did not call back")
+
     def _read(self) -> None:
-        stream = self.process.stdout
         try:
+            stream, self._to = self._streams()
+            self._reachable.set()
             while (message := _read_message(stream)) is not None:
                 self._dispatch_safely(message)
         except (OSError, ValueError):
             _LOGGER.exception("debug adapter stream broke")
+        self._reachable.set()
         self._fail_pending()
         self._on_closed()
 
-    def _drain_stderr(self) -> None:
-        for line in self.process.stderr:
+    def _drain(self, printed) -> None:
+        for line in printed:
             if text := line.decode(errors="replace").rstrip():
                 self._stderr.append(text)
 

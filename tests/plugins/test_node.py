@@ -1,0 +1,171 @@
+"""Node projects, with the real node and npm: Candide brings both. vitest and jest are played by a few lines."""
+
+import json
+import os
+import time
+
+import pytest
+from tests_helpers_toolchain import NODE, facts, fake_framework, results, until, write
+
+from candide.core.build_system import build_system
+from candide.core.core import open_workspace
+from candide.plugins.toolchain import ToolError
+
+T = "test/sum.test.mjs::"
+posix = pytest.mark.skipif(os.name == "nt", reason="npm's entries are other files there")
+
+
+@pytest.fixture
+def opened():
+    cores = []
+
+    def open_it(root):
+        cores.append(open_workspace(root))
+        return cores[-1]
+
+    yield open_it
+    for core in cores:
+        core.close()
+
+
+def _looked_at(core):
+    return until(lambda: (model := core.commands.run("node.model")).targets and model.tests and model)
+
+
+@pytest.mark.parametrize("other", ["meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml", "go.mod"])
+def test_another_build_system_at_the_root_wins(opened, tmp_path, other):
+    assert build_system(opened(write(tmp_path, {**NODE, other: ""}, trusted=False))) != "node"
+
+
+def test_nothing_runs_in_a_folder_that_is_not_trusted(opened, tmp_path, monkeypatch):
+    from candide.core.runner import LocalRunner
+
+    ran = []
+    monkeypatch.setattr(LocalRunner, "run", lambda self, argv, *_args, **_how: ran.append(argv))
+    core = opened(write(tmp_path, NODE, trusted=False))
+    time.sleep(0.2)
+    for command, about in {"build": {}, "build_target": {"target": "hello"}, "test": {}, "install": {}}.items():
+        with pytest.raises(ToolError):
+            core.commands.run(f"node.{command}", **about)
+    core.workspace.active_build and core.commands.run("run.target", target="hello")
+    assert ran == [] and core.commands.run("node.model").targets == () and core.commands.run("node.lacks") == ""
+
+
+def test_what_runs_the_projects_code_asks(opened, tmp_path):
+    asks = {info.name.removeprefix("node.") for info in opened(write(tmp_path, NODE, trusted=False)).commands.list() if info.name.startswith("node.") and info.mutating}
+    assert asks == {"build", "build_target", "test", "test_one", "install"}
+
+
+def test_its_scripts_are_run(opened, tmp_path):
+    core = opened(write(tmp_path, NODE))
+    model = _looked_at(core)
+    assert [(target.name, target.type) for target in model.targets] == [("build", "script"), ("hello", "script"), ("test", "script")]
+    assert core.commands.run("run.target", target="hello") == "exited with code 0"
+    assert "hello " in "\n".join(core.output.last("run")[1])
+    built = core.commands.run("node.build")
+    assert (built.exit_code, built.errors, built.command) == (2, 1, "npm run build")
+    [problem] = facts(core, "diagnostic")
+    assert (problem["path"], problem["start_line"]) == ("src/a.ts", 2)
+    with pytest.raises(ToolError):
+        core.commands.run("node.build_target", target="nothing")
+
+
+def test_nodes_own_tests(opened, tmp_path):
+    core = opened(write(tmp_path, NODE))
+    _looked_at(core)
+    written = [T + name for name in ("sum::adds", "sum::fails (often)", "parent", "later")]
+    assert core.commands.run("node.tests") == written
+    tested = core.commands.run("node.test")
+    assert tested.failed_tests == (written[1],) and tested.command.startswith("npm run test")
+    found = results(core, "node")
+    assert {name: result.result for name, result in found.items()} == {
+        written[0]: "OK", written[1]: "FAIL", T + "parent::inner": "OK", written[2]: "OK", written[3]: "SKIP"}
+    assert "2 == 3" in found[written[1]].output
+    failed = next(fact for fact in facts(core, "test") if fact["message"] == "FAIL")
+    assert (failed["path"], failed["start_line"]) == ("test/sum.test.mjs", 6)  # where it failed
+
+    only = core.commands.run("node.test", names=[written[0]])
+    assert only.exit_code == 0 and list(results(core, "node")) == [written[0]]
+    assert core.commands.run("node.test", names=["test/sum.test.mjs"]).failed_tests == (written[1],)
+    for wrong in ("--eval=1", "../other.mjs", "a::b"):
+        with pytest.raises(ToolError):
+            core.commands.run("node.test", names=[wrong])
+
+
+def test_a_file_that_does_not_load(opened, tmp_path):
+    core = opened(write(tmp_path, {**NODE, "test/bad.test.mjs": "import { test } from 'node:test';\ntest('one', () => {});\nlet a = ;\n"}))
+    _looked_at(core)
+    core.commands.run("node.test")
+    assert results(core, "node")["test/bad.test.mjs"].result == "ERROR" and results(core, "node")[T + "sum::adds"].result == "OK"
+    (tmp_path / "test/bad.test.mjs").write_text("import { test } from 'node:test';\ntest('one', () => {});\n")
+    assert core.commands.run("node.test", names=["test/bad.test.mjs"]).exit_code == 0
+    assert "test/bad.test.mjs" not in core.commands.run("node.tests")
+
+
+def test_a_script_it_does_not_know_is_one_test(opened, tmp_path):
+    package = {"scripts": {"test": "node check.mjs"}}
+    core = opened(write(tmp_path, {"package.json": json.dumps(package, indent=1), "check.mjs": 'console.log("it is bad"); process.exit(1);'}))
+    [test] = _looked_at(core).tests
+    assert (test.name, test.path, test.line) == ("package.json::test", "package.json", 2)
+    assert core.commands.run("node.test").failed_tests == ("package.json::test",)
+    assert "it is bad" in results(core, "node")["package.json::test"].output
+
+
+FAKE = """
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+fs.writeFileSync('args.json', JSON.stringify(args));
+const out = args.find((a) => a.startsWith('--outputFile')).split('=').slice(1).join('=');
+const one = (title, status) => ({ ancestorTitles: ['sum'], title, status, duration: 5, failureMessages: status === 'failed' ? ['Error: no\\n at ' + process.cwd() + '/a.test.ts:3:1'] : [] });
+fs.writeFileSync(out, JSON.stringify({ testResults: [{ name: process.cwd() + '/a.test.ts', status: 'failed', assertionResults: [one('adds', 'failed'), one('waits', args.includes('-t') ? 'skipped' : 'passed')] }] }));
+process.exit(1);
+"""
+
+
+@posix
+@pytest.mark.parametrize("name, script, start", [("vitest", "vitest --config v.ts", ["run", "a.test.ts"]), ("jest", "jest --config v.ts", ["--runTestsByPath", "a.test.ts"])])
+def test_vitest_and_jest(opened, tmp_path, name, script, start):
+    files = {"package.json": json.dumps({"scripts": {"test": script}, "devDependencies": {name: "1"}}), "a.test.ts": "describe('sum', () => {\n  it('adds', () => {});\n  it('waits', () => {});\n});\n"}
+    fake_framework(write(tmp_path, files), name, FAKE)
+    core = opened(tmp_path)
+    _looked_at(core)
+    asked = lambda: json.loads((tmp_path / "args.json").read_text())
+    assert core.commands.run("node.test").failed_tests == ("a.test.ts::sum::adds",)
+    assert asked()[:2] == ["--config", "v.ts"] and {name: result.result for name, result in results(core, "node").items()} == {"a.test.ts::sum::adds": "FAIL", "a.test.ts::sum::waits": "OK"}
+    core.commands.run("node.test_one", name="a.test.ts::sum::adds")
+    assert asked()[:2] == start and asked()[2:6] == ["--config", "v.ts", "-t", "^(?:sum adds)$"]
+    assert list(results(core, "node")) == ["a.test.ts::sum::adds"]  # what was not chosen keeps its result
+    core.commands.run("node.test", names=["a.test.ts"])
+    assert "-t" not in asked()
+
+
+@posix
+def test_the_packages_are_installed_when_asked(opened, tmp_path):
+    files = {"package.json": json.dumps({"scripts": {"test": "vitest"}, "dependencies": {"near": "file:./near"}}), "near/package.json": '{"name": "near", "version": "1.0.0"}', "a.test.ts": "it('a', () => {})"}
+    core = opened(write(tmp_path, files))
+    _looked_at(core)
+    assert core.commands.run("node.lacks") == "npm install"
+    with pytest.raises(ToolError, match="vitest is not installed: npm install"):
+        core.commands.run("node.test", names=["a.test.ts"])
+    assert core.commands.run("node.install").exit_code == 0
+    assert core.commands.run("node.lacks") == ""
+    assert (tmp_path / "node_modules/near").exists()
+
+
+def test_a_package_manager_that_is_not_there(opened, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.core.programs.find", lambda name, *_args, **_how: None)
+    core = opened(write(tmp_path, {**NODE, "pnpm-lock.yaml": ""}))
+    _looked_at(core)
+    with pytest.raises(ToolError, match="for pnpm, which is not installed"):
+        core.commands.run("node.build")
+
+
+def test_the_scripts_are_run_by_the_manager_of_the_lock_file(opened, tmp_path, monkeypatch):
+    shown = tmp_path / "bin/pnpm"
+    core = opened(write(tmp_path / "p", {**NODE, "pnpm-lock.yaml": ""}))
+    write(tmp_path, {"bin/pnpm": '#!/bin/sh\necho "pnpm got $@"\n'}, trusted=False)
+    shown.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shown.parent}{os.pathsep}{os.environ['PATH']}")
+    _looked_at(core)
+    assert core.commands.run("node.build").command == "pnpm run build"
+    assert "pnpm got run build" in "\n".join(core.output.last("build")[1])

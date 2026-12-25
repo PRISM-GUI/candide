@@ -110,6 +110,8 @@ _PACKAGES = {
     "cargo": {"dnf": "cargo", "apt": "cargo", "pacman": "rust", "brew": "rust", "winget": "Rustlang.Rustup"},
     "rust-analyzer": {"dnf": "rust-analyzer", "pacman": "rust-analyzer", "brew": "rust-analyzer"},
     "gfortran": {"dnf": "gcc-gfortran", "apt": "gfortran", "pacman": "gcc-fortran", "brew": "gcc"},
+    "go": {"dnf": "golang", "apt": "golang-go", "pacman": "go", "brew": "go", "winget": "GoLang.Go"},
+    "delve": {"dnf": "delve", "apt": "delve", "pacman": "delve", "brew": "delve"},
     "gopls": {"dnf": "gopls", "pacman": "gopls", "brew": "gopls"},
     "nvim": {"dnf": "neovim", "apt": "neovim", "pacman": "neovim", "brew": "neovim", "winget": "Neovim.Neovim"},
     "riscv-gcc": {"dnf": "gcc-riscv64-linux-gnu", "apt": "gcc-riscv64-unknown-elf", "pacman": "riscv64-elf-gcc", "brew": "riscv64-elf-gcc"},
@@ -129,6 +131,8 @@ _PAGES = {
     "cargo": "https://rustup.rs",
     "rust-analyzer": "https://rust-analyzer.github.io/book/installation.html",
     "gfortran": "https://fortran-lang.org/learn/os_setup/install_gfortran/",
+    "go": "https://go.dev/dl/",
+    "delve": "https://github.com/go-delve/delve/tree/master/Documentation/installation",
     "gopls": "https://go.dev/gopls/",
     "nvim": "https://neovim.io/doc/install/",
     "riscv-gcc": "https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/docs/install/",
@@ -179,6 +183,8 @@ def checks(
         asked.append(program("cmake", "CMake", "Builds this project", found=shutil.which("cmake"), needed=True))
     if build == "cargo":
         asked.append(program("cargo", "Cargo", "Builds this project", found=find("cargo"), needed=True))
+    if build == "go":
+        asked.append(program("go", "Go", "Builds this project", found=find("go"), needed=True))
     if any(language.name == "fortran" for language in languages):
         asked.append(program("gfortran", "Fortran compiler", "Builds Fortran", found=_fortran_compiler(), needed=build is not None))
     if cpp is not None:
@@ -233,7 +239,7 @@ def _fortran_compiler() -> str | None:
 
 def _debugger_check(language: Language, manager: str | None) -> Check:
     ours = next((debugger for debugger in language.debuggers if debugger.install), None)
-    fix = DebuggerInstall(language.name, ours.name) if ours else install("gdb", manager)
+    fix = DebuggerInstall(language.name, ours.name) if ours else install("delve" if language.name == "go" else "gdb", manager)
     return Check(f"{language.display_name} debugger", "Debugs files and tests", _debugger(language) or "", fix=fix)
 
 

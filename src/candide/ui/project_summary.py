@@ -11,6 +11,9 @@ from candide.ui import panel_icons
 from candide.ui.meson_panel import profile_said
 
 
+_BUILDS = {"cargo": f"builds {profile_said('{}')}", "go": "build, check and run it", "node": "its scripts"}
+
+
 class Found(NamedTuple):
     text: str
     note: str
@@ -52,7 +55,7 @@ class ProjectSummary:
             return Found(title, "build it, then Build > Load into the Board", panel_icons.MESON, lambda: w._build_chosen("Build"))
         if folder is None:
             return Found(title, "no build folder: set one up", panel_icons.MESON, lambda: w._build_chosen("New Build Folder\u2026"))
-        return Found(title, f"builds {profile_said(folder.name)}" if system == "cargo" else f"builds in {folder.name}", panel_icons.MESON, lambda: w._reveal_panel(system))
+        return Found(title, _BUILDS.get(system, "builds in {}").format(folder.name), panel_icons.MESON, lambda: w._reveal_panel(system))
 
     def _python(self) -> Found | None:
         side = self.w._python

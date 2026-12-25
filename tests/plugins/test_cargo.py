@@ -1,6 +1,7 @@
 """Rust projects, with the real cargo."""
 
 import pathlib
+import shutil
 import time
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from candide.core import debug_adapters
 from candide.core.build_system import build_system
 from candide.core.core import open_workspace
-from candide.plugins.cargo import CargoError
+from candide.plugins.toolchain import ToolError
 from candide.plugins.debug import DebugPlugin
 from tests_helpers_cargo import FILES, LIB, MANIFEST, looked_at, make_project, needs_cargo
 
@@ -55,9 +56,9 @@ def test_nothing_runs_in_a_folder_that_is_not_trusted(opened, tmp_path, monkeypa
     time.sleep(0.2)
     (tmp_path / "src/lib.rs").write_text("")
     for command, arguments in {
-        "build": {}, "build_target": {"target": "demo"}, "test": {}, "test_one": {"name": WRITTEN[0]}, "wipe_rebuild": {}, "build_test": {"name": WRITTEN[0]},
+        "build": {}, "build_target": {"target": "demo"}, "test": {}, "test_one": {"name": WRITTEN[0]}, "wipe_rebuild": {}, "build_test": {"name": WRITTEN[0]}, "check": {},
     }.items():
-        with pytest.raises(CargoError):
+        with pytest.raises(ToolError):
             core.commands.run(f"cargo.{command}", **arguments)
     assert ran == [] and core.commands.run("cargo.model").targets == ()
 
@@ -141,9 +142,9 @@ def test_the_profile_and_the_features_are_chosen_and_kept(opened, tmp_path):
     run = core.commands.run
     assert run("cargo.configure", name="profile", value="release").exit_code == 0
     run("cargo.configure", name="slow", value="true")
-    with pytest.raises(CargoError, match="on by default"):
+    with pytest.raises(ToolError, match="on by default"):
         run("cargo.configure", name="fast", value="false")
-    with pytest.raises(CargoError, match="no feature"):
+    with pytest.raises(ToolError, match="no feature"):
         run("cargo.configure", name="nope", value="true")
     assert run("run.target", target="demo") == "exited with code 0"
     assert "slow: true" in "\n".join(core.output.last("run")[1])
@@ -222,7 +223,7 @@ def test_a_test_knows_its_program_once_built(opened, tmp_path):
     assert core.commands.run("cargo.build_test", name=WRITTEN[1]).exit_code == 0
     test = next(test for test in core.commands.run("cargo.model").tests if test.name == WRITTEN[1])
     assert pathlib.Path(test.command[0]).is_file() and test.command[1:3] == ("--exact", "tests::adds")
-    with pytest.raises(CargoError, match="documentation"):
+    with pytest.raises(ToolError, match="documentation"):
         core.commands.run("cargo.build_test", name=EXAMPLE)
 
 
@@ -244,3 +245,68 @@ def test_programs_and_tests_are_debugged_once_built(opened, tmp_path, monkeypatc
     _name, launch, cwd = began.pop()
     assert pathlib.Path(launch["program"]).name.startswith("demo-") and launch["args"][:2] == ["--exact", "tests::adds"] and cwd == folder
     assert "debugged through a target" in core.commands.run("debug.file", path="src/geo.rs")
+
+
+OWN = MANIFEST + """
+[[test]]
+name = "own"
+harness = false
+
+[[bench]]
+name = "speed"
+harness = false
+"""
+OWN_FILES = {
+    "Cargo.toml": OWN, "tests/own.rs": 'fn main() {\n    println!("own ran");\n    if std::path::Path::new("bad").exists() { panic!("it is bad"); }\n}\n',
+    "benches/speed.rs": 'fn main() {\n    println!("bench ran {:?}", std::env::args().nth(1));\n}\n',
+}
+
+
+@needs_cargo
+def test_a_test_with_a_harness_of_its_own_and_a_benchmark(opened, tmp_path):
+    core = opened(make_project(tmp_path, **OWN_FILES))
+    model = looked_at(core)
+    own = "tests/own.rs::its own harness"
+    assert [target.name for target in model.targets if target.type == "benchmark"] == ["speed (benchmark)"]
+    assert own in core.commands.run("cargo.tests") and not any("benches" in test for test in core.commands.run("cargo.tests"))
+    assert core.commands.run("run.target", target="speed (benchmark)") == "exited with code 0"
+    assert "bench ran" in "\n".join(core.output.last("run")[1])
+
+    results = lambda: {result.name: result for result in core.commands.run("cargo.model").results}
+    core.commands.run("cargo.test")
+    assert results()[own].result == "OK" and results()[WRITTEN[2]].result == "FAIL"
+    (tmp_path / "bad").touch()
+    failed = core.commands.run("cargo.test_one", name=own)
+    assert failed.failed_tests == (own,) and list(results()) == [own]
+    assert "it is bad" in results()[own].output
+    assert next(iter(_facts(core, "test")))["path"] == "tests/own.rs"
+    core.commands.run("cargo.test")
+    assert results()[own].result == "FAIL" and results()[WRITTEN[4]].result == "OK"
+
+
+@pytest.mark.skipif(shutil.which("cargo-clippy") is None, reason="needs clippy")
+@needs_cargo
+def test_clippy_reads_the_project_beside_the_build(opened, tmp_path):
+    core = opened(make_project(tmp_path, **{"src/geo.rs": "pub fn yes(a: bool) -> bool {\n    a == true\n}\n"}))
+    looked_at(core)
+    core.commands.run("cargo.build")
+    said = core.commands.run("cargo.check")
+    assert said.exit_code == 0 and said.command == "cargo clippy --all-targets"
+    found = [(fact["path"], fact["start_line"]) for fact in _facts(core, "diagnostic") if "bool_comparison" in fact["message"]]
+    assert found == [("src/geo.rs", 1)]
+    core.commands.run("cargo.build")
+    assert any("bool_comparison" in fact["message"] for fact in _facts(core, "diagnostic"))  # a build does not take it back
+
+
+@needs_cargo
+def test_rust_analyzer_is_told_the_features(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    told = core.server_settings["rust"]
+    assert told() == {"cargo": {"features": [], "noDefaultFeatures": False}}
+    restarted = []
+    core.code_model.provider_of("rust").restart = lambda: restarted.append(told())
+    core.commands.run("cargo.configure", name="slow", value="true")
+    core.commands.run("cargo.configure", name="default", value="false")
+    _until(lambda: restarted)
+    assert restarted[-1] == {"cargo": {"features": ["slow"], "noDefaultFeatures": True}}

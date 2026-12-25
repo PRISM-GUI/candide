@@ -7,7 +7,7 @@ import sys
 import functools
 from collections.abc import Mapping
 
-from candide.core.build_system import COMPILED, SET_UP
+from candide.core.build_system import CHECKED, COMPILED, SET_UP, WIPED, WITH_TARGETS
 from candide.core.new_project import ANSWERS
 from candide.ui import menus
 
@@ -70,9 +70,12 @@ class MenuBar:
             "builds": w._meson.system is not None,
             "build_folders": w._meson.system in SET_UP,
             "targets": w._meson.system in COMPILED,
+            "programs": w._meson.system in WITH_TARGETS,
+            "checks": w._meson.system in CHECKED,
+            "wipes": w._meson.system in WIPED,
             "profiles": w._meson.system == "cargo",
             "perf": sys.platform == "linux" and w._meson.system in COMPILED,
-            "runs": w.current_path is not None or w._meson.system in COMPILED,
+            "runs": w.current_path is not None or w._meson.system in WITH_TARGETS,
             "simulates": w._waves.there,
             "board": board is not None and bool(board.load),
             "flash": board is not None and bool(board.flash),

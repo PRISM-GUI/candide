@@ -34,6 +34,8 @@ HINTS = {
         "user's Build panel."
     ),
     "cargo": "Build and test with these, not by running cargo yourself: the results show in the user's Build panel.",
+    "go": "Build, vet and test with these, not by running go yourself: the results show in the user's Build panel.",
+    "node": "Run the tests with node.test and the scripts of package.json with run.target, not npm yourself: the user sees the results.",
     "fpga": "Simulate with fpga.simulate, not by running a simulator yourself, then read fpga.waves; fpga.blocks says how the design is wired.",
     "mcu": "The project runs on a microcontroller board: build it with the tools above. mcu.load writes it to the board: only when the user asks.",
     "diagram": (
@@ -59,8 +61,8 @@ HINTS = {
     "notebook": "Read, change and run a .ipynb with these, not through its JSON: the user sees it live.",
     "graph": "To find callers, callees or a module's dependencies, ask these before searching text.",
     "tests": (
-        "Run pytest with tests.run, not yourself: the user sees the results too. In a Meson, CMake or "
-        "Cargo project the build's tests are run with meson.test, cmake.test or cargo.test."
+        "Run pytest with tests.run, not yourself: the user sees the results too. In a Meson, CMake, "
+        "Cargo, Go or Node project the build's tests are run with meson.test, cmake.test, cargo.test..."
     ),
     "agents": (
         "To split a large job, start workers with agents.start, then agents.wait, agents.read and agents.changes. "

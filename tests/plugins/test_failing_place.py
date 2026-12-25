@@ -43,6 +43,9 @@ def root(tmp_path):
         "thread 'adds' panicked at ../tests/t.cpp:7:5:\nassertion failed\n",
         "thread 'adds' (4242) panicked at ../tests/t.cpp:7:5:\nassertion failed\n",
         "thread 'adds' panicked at 'no', ../tests/t.cpp:7:5\n",
+        # JavaScript: the first call of the project
+        "AssertionError: 1 == 2\n    at check (/usr/lib/a.js:2:3)\n    at Object.<anonymous> ({root}/tests/t.cpp:7:14)\n    at {root}/tests/t.cpp:9:1\n",
+        "Error: no\n    at async file://{root}/tests/t.cpp:7:14\n",
         # Fortran
         "At line 7 of file ../tests/t.cpp\nFortran runtime error: Index '4' of dimension 1 of array 'x' above upper bound of 3\n",
         # Python: the last call of the project

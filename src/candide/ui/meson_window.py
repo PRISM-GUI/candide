@@ -7,12 +7,15 @@ import logging
 
 import prism
 
-from candide.core.build_system import NO_BUILD, SET_UP, build_command, build_system
+from candide.core.build_system import NO_BUILD, SET_UP, TITLES, TOOLCHAINS, build_command, build_system
 from candide.core.trust import Trust
+from candide.ui.offers import Offer
 from candide.ui.meson_panel import RUN_ITEM, dependency_rows, folder_summary, profile_said, target_menu, target_rows
 
 _LOGGER = logging.getLogger(__name__)
 BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
+_PACKAGES = "node.packages"  # the offer to install them
+_WITHOUT_OPTIONS = ("go", "node")
 _UNREAD = ": its options and targets show after a build from Candide"  # one made outside it was not asked for them
 _PRESET_KINDS = (
     ("configure", "Set up", "cmake.setup_preset"),
@@ -59,17 +62,9 @@ class MesonSide:
                 vb.tabs(
                     self.w.meson_tabs,
                     [
+                        *([("Options", self._build_options)] if self.system not in _WITHOUT_OPTIONS else []),
                         (
-                            "Options",
-                            lambda vb: vb.vstack(
-                                lambda: (
-                                    vb.table(self.w.meson_options, filter=True, stretch=0),
-                                    vb.visible_if(self.w.meson_option_show, lambda: vb.widget(self.w.meson_option)),
-                                )
-                            ),
-                        ),
-                        (
-                            "Targets",
+                            "Scripts" if self.system == "node" else "Targets",
                             lambda vb: vb.vstack(
                                 lambda: (
                                     vb.tree(
@@ -83,6 +78,14 @@ class MesonSide:
                         *([("Dependencies", self._build_dependencies)] if self.system == "cmake" else []),
                     ],
                 ),
+            )
+        )
+
+    def _build_options(self, vb) -> None:
+        vb.vstack(
+            lambda: (
+                vb.table(self.w.meson_options, filter=True, stretch=0),
+                vb.visible_if(self.w.meson_option_show, lambda: vb.widget(self.w.meson_option)),
             )
         )
 
@@ -124,13 +127,15 @@ class MesonSide:
             [
                 functools.partial(
                     self.w._run_command,
-                    self.command("build_target"),
+                    "run.target" if target.command else self.command("build_target"),
                     worker=self.w.core.builder,
-                    target=t.name,
+                    target=target.name,
                 )
-                for t in (model.targets if model else ())
+                for target in (model.targets if model else ())
             ],
         )
+        if self.system == "node":
+            self._offer_packages()
         for handle in (self.w.meson_options, self.w.meson_targets):
             handle.refresh()
         self.w._wraps.refresh()
@@ -139,15 +144,24 @@ class MesonSide:
         if self.w._tests is not None:
             self.w._tests.build_changed(model)
 
+    def _offer_packages(self) -> None:
+        if not (command := self.w.core.commands.run("node.lacks")):
+            self.w._offers.withdraw(_PACKAGES)
+            return
+        text = f"The packages that package.json asks for are not installed: {command}"
+        self.w._offers.make(Offer(_PACKAGES, text, "Install them", lambda: self.w._run_command("node.install", worker=self.w.core.builder)))
+
     def _summary(self, model) -> str:
-        if self.system != "cargo" or model is None:
+        if self.system not in TOOLCHAINS or model is None:
             return folder_summary(model)
-        return "Cargo runs programs that the project brings." if self.wants_trust else f"Builds {profile_said(model.folder.name)}"
+        if self.wants_trust:
+            return f"{TITLES[self.system]} runs programs that the project brings."
+        return {"cargo": f"Builds {profile_said(model.folder.name)}", "go": "The project's programs", "node": "The scripts of package.json"}[self.system]
 
     @property
     def wants_trust(self) -> bool:
-        """Cargo's: it runs nothing in a folder the user does not trust."""
-        return self.system == "cargo" and not Trust().trusts(self.w.core.workspace.root)
+        """A toolchain's: it runs nothing in a folder the user does not trust."""
+        return self.system in TOOLCHAINS and not Trust().trusts(self.w.core.workspace.root)
 
     def _option_selected(self, rows: list[int]) -> None:
         about = self.w.meson_options_source.about(rows[0]) if rows else ""
@@ -173,7 +187,7 @@ class MesonSide:
 
     @property
     def system(self) -> str | None:
-        """"meson", "cmake", "cargo", "fpga", or None."""
+        """One of TITLES, or None."""
         return build_system(self.w.core)
 
     def command(self, action: str) -> str:

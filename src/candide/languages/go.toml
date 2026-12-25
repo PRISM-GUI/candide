@@ -7,4 +7,10 @@ run = ["go", "run", "{path}"]
 name = "gopls"
 command = ["gopls"]
 get = "go install golang.org/x/tools/gopls@latest"
-trusted_only = true  # it runs go, which may fetch the toolchain and the modules the project names
+trusted_only = true  # it runs go, which may fetch the modules the project names
+settings = { env = { GOTOOLCHAIN = "local" } }  # but not another version of go
+
+[[debuggers]]
+name = "delve"
+command = ["dlv", "dap", "--client-addr=127.0.0.1:{port}"]  # it speaks over the network only
+launch = { request = "launch", mode = "exec", program = "{exe}", cwd = "{build}", outputMode = "remote" }

@@ -1133,3 +1133,29 @@ def test_an_adapter_has_its_program_started_in_a_terminal(tmp_path):
     assert debug(lambda *program: started.append(program)) == (True, True)
     assert started == [(["program", "two words"], tmp_path, {"A": "1"})]
     assert debug(None) == (False, False)  # nobody asked for a terminal: nothing is run for the adapter
+
+
+def test_an_adapter_that_calls_back_over_the_network(tmp_path):
+    called = threading.Event()
+    calls = tmp_path / "calls.py"
+    calls.write_text(
+        "import os, runpy, socket, sys\n"
+        "print('not an answer', flush=True)\n"
+        "there = socket.create_connection(('127.0.0.1', int(sys.argv[1].rpartition(':')[2])))\n"
+        "os.dup2(there.fileno(), 0), os.dup2(there.fileno(), 1)\n"
+        f"runpy.run_path({FAKE[1]!r}, run_name='__main__')\n"
+    )
+    client = DapClient([sys.executable, str(calls), "--client-addr=127.0.0.1:{port}"], tmp_path, None, lambda *_: None, called.set)
+    try:
+        assert client.request("initialize", {}).result(10) is not None
+        assert "not an answer" in client.stderr_tail()
+    finally:
+        client.close()
+    assert called.wait(5)
+
+
+def test_one_that_never_calls_back_has_ended(tmp_path):
+    client = DapClient([sys.executable, "-c", "import sys; sys.exit('no {port}')"], tmp_path, None, lambda *_: None, lambda: None)
+    with pytest.raises(DapError):
+        client.request("initialize", {}).result(10)
+    client.close()

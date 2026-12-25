@@ -135,15 +135,15 @@ RUN_ITEM = "Run"
 
 
 def target_menu(targets: Sequence[Target], row: int | None) -> list[str] | None:
-    """The right-click menu of a target row: Run for an executable, none for the others."""
+    """The right-click menu of a target row: Run for what runs, none for the others."""
     if row is None or not 0 <= row < len(targets):
         return None
-    return [RUN_ITEM] if targets[row].type == "executable" else None
+    return [RUN_ITEM] if targets[row].runs else None
 
 
 def target_rows(model: BuildModel) -> list[tuple[str, str, str]]:
     """Each target's name, its type in muted text, and an icon that tells what can run."""
-    return [(target.name, "" if f"({target.type})" in target.name else target.type, panel_icons.RUN if target.type == "executable" else LIBRARY) for target in model.targets]
+    return [(target.name, "" if f"({target.type})" in target.name else target.type, panel_icons.RUN if target.runs else LIBRARY) for target in model.targets]
 
 
 def dependency_rows(found: Sequence[Dependency]) -> list[tuple[str, str, str]]:

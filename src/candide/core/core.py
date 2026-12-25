@@ -82,6 +82,7 @@ class Core:
         self.board.observe(self._board_came)
         self.firmware = None  # what a microcontroller's project asks of its build (plugins/mcu.py), once its plugin is loaded
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
+        self.server_settings: dict[str, Callable[[], dict]] = {}  # what the build tells a language's server, asked at its start
         self.programs = None  # what runs a file or a target, once its plugin is loaded
         self.profiler = None  # what runs a program and says where its time went, the same way
         self.diagrams: "DiagramsPlugin | None" = None

@@ -18,7 +18,7 @@ from candide.plugins import coverage_model, gcov_coverage
 from candide.plugins.build_model import FAILED, PROGRAMS_AND_LIBRARIES, BuildModel, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics
-from candide.plugins.failing_place import failing_place
+from candide.plugins.failing_place import where_failed
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.ninja_log import Step, made, read_steps
 
@@ -148,7 +148,7 @@ class BuildPlugin:
 
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
             found = diagnostics(finished.lines, folder, self._core.workspace.root)
-            self._replace_build_facts(found)
+            self._replace_facts(BUILD_SOURCE, found)
             self._record_build(folder, finished, found, before, whole)
             severities = [fact.data["severity"] for fact in found]
             counts = {"errors": severities.count("error"), "warnings": severities.count("warning")}
@@ -190,11 +190,11 @@ class BuildPlugin:
         """The command as it is shown."""
         return " ".join(argv)
 
-    def _replace_build_facts(self, found: list[Fact]) -> None:
+    def _replace_facts(self, source: str, found: list[Fact]) -> None:
         by_path: dict[str, list[Fact]] = {}
         for fact in found:
             by_path.setdefault(fact.location.path, []).append(fact)
-        self._core.facts.replace_source(BUILD_SOURCE, by_path)
+        self._core.facts.replace_source(source, by_path)
 
     def _ninja_steps(self) -> dict[str, Step]:
         folder = self._core.workspace.active_build
@@ -260,7 +260,7 @@ class BuildPlugin:
         root, declared = self._core.workspace.root, {test.name: (test.path, test.line) for test in model.tests if test.path}
         by_path: dict[str, list[Fact]] = {}
         for result in model.results:
-            failed_at = failing_place(result.output, model.paths_from, root) if result.result in FAILED else None
+            failed_at = where_failed(result, model.paths_from, root) if result.result in FAILED else None
             path, line = failed_at or declared.get(result.name) or (self.file, 0)
             at = Range(Position(line, 0), Position(line, 0))
             fact = Fact("test", Location(path, at), TEST_SOURCE, None, result.result, result.duration,

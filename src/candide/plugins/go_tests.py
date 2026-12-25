@@ -1,0 +1,95 @@
+"""The tests of a Go project: where they are written, read from the sources without running anything, and what a run of
+`go test` says of each. A test's name here is its file, then go's own: `geo/geo_test.go::TestArea::small`."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import shlex
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
+
+from candide.core.workspace import names_a_project_file
+from candide.plugins.build_model import MAX_OUTPUT_CHARS, TestResult
+from candide.plugins.compiler_output import resolve, shown
+from candide.plugins.go_messages import TestRun
+
+_NOT_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|`[^`]*`', re.DOTALL)
+_TEST = re.compile(r"^func (?P<name>(?:Test|Fuzz)(?![a-z])\w*)\(\s*\w+\s+\*\w+\.(?:T|F)\s*\)", re.MULTILINE)
+_EXAMPLE = re.compile(r"^func (?P<name>Example(?![a-z])\w*)\(\).*?^\}", re.MULTILINE | re.DOTALL)
+_EXPECTED = re.compile(r"^\s*//\s*(?:unordered )?output:", re.MULTILINE | re.IGNORECASE)  # without it go does not run one
+_PLACE = re.compile(r"^\s*(?P<file>[^\s:]+\.go):(?P<line>\d+): (?P<message>.*)$")
+_FRAME = re.compile(r"^\s+(?P<file>(?:[A-Za-z]:)?[^:]+\.go):(?P<line>\d+)(?: \+0x[0-9a-f]+)?$")  # of a panic
+_SPECIAL = re.compile(r"[\\.+*?()|\[\]{}^$]")
+_WORDS = {"pass": "OK", "fail": "FAIL", "skip": "SKIP", "": "ERROR"}
+
+
+@dataclass(frozen=True)
+class Written:
+    id: str
+    path: str
+    line: int  # from 0
+    package: str
+    name: str  # go's: "TestArea/small"
+
+
+def tests_of(package: str, path: str, text: str) -> list[Written]:
+    code = _NOT_CODE.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), text)
+    examples = [match for match in _EXAMPLE.finditer(code) if _EXPECTED.search(text, match.start(), match.end())]
+    found = sorted([*_TEST.finditer(code), *examples], key=lambda match: match.start())
+    return [Written(id_of(path, match["name"]), path, code.count("\n", 0, match.start()), package, match["name"]) for match in found]
+
+
+def id_of(path: str, name: str) -> str:
+    return "::".join([path, *(part.replace("::", ":") for part in name.split("/"))])
+
+
+def pattern_of(names: Iterable[str]) -> str:
+    """What chooses these tests, for -run: each level of a name has its own expression."""
+    return "|".join("/".join(f"^{_SPECIAL.sub(r'\\\g<0>', part)}$" for part in name.split("/")) for name in dict.fromkeys(names))
+
+
+def command_of(id: str) -> str:
+    """What a user would type to run it."""
+    path, *names = id.split("::")
+    folder = pathlib.PurePosixPath(path).parent if path.endswith(".go") else pathlib.PurePosixPath(path)
+    run = f" -run {shlex.quote(pattern_of(['/'.join(names)]))}" if names else ""
+    return f"go test{run} {shlex.quote(f'./{folder}' if str(folder) != '.' else '.')}"
+
+
+def results_of(
+    runs: Mapping[tuple[str, str], TestRun], written: Iterable[Written], folders: Mapping[str, pathlib.Path], root: pathlib.Path
+) -> Iterator[tuple[TestResult, Written]]:
+    """`folders`: each package's, where the paths its tests print start."""
+    by_name = {(test.package, test.name): test for test in written}
+    broken = {(package, name.rpartition("/")[0]) for (package, name), run in runs.items() if run.result == "fail"}
+    for (package, name), run in runs.items():
+        of = by_name.get((package, name.partition("/")[0]))
+        if of is None or package not in folders:
+            continue
+        failed_at, message = _told(run, folders[package], root) if run.result in ("fail", "") else (None, "")
+        if (package, name) in broken and not failed_at:
+            continue  # one of its cases failed, not itself
+        test = Written(id_of(of.path, name), of.path, of.line, package, name)
+        said = "" if run.result == "pass" else "\n".join(run.lines).strip("\n")[-MAX_OUTPUT_CHARS:]
+        yield TestResult(test.id, _WORDS[run.result], run.seconds, said, message, failed_at, (of.path, of.line)), test
+
+
+def _told(run: TestRun, folder: pathlib.Path, root: pathlib.Path) -> tuple[tuple[str, int] | None, str]:
+    """Where a failed test says it failed, and its words."""
+    panic = next((line.strip() for line in run.lines if line.startswith("panic: ")), "")
+    if not panic and (match := next(filter(None, map(_PLACE.match, [run.error, *run.lines])), None)):
+        return _in_project(match, folder, root), match["message"]
+    frames = (_in_project(match, folder, root) for match in map(_FRAME.match, run.lines) if match)
+    first = next((line.strip() for line in run.lines if line.strip()), "")
+    return next(filter(None, frames), None), panic or first
+
+
+def _in_project(match: re.Match, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
+    path = shown(resolve(match["file"], folder), root)
+    return (path, max(int(match["line"]) - 1, 0)) if names_a_project_file(path) and (root / path).is_file() else None
+
+
+def read_tests(packages: Iterable, root: pathlib.Path, read: Callable[[pathlib.Path], str | None]) -> list[Written]:
+    files = ((package.name, package.folder / file) for package in packages for file in package.test_files)
+    return [test for package, file in files for test in tests_of(package, shown(file, root), read(file) or "")]

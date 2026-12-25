@@ -98,7 +98,7 @@ class DebugPlugin:
         except KeyError:
             if target := target_made_of(self._core, path):
                 return self.target(target)
-            if not language.compile or build_system(self._core) is not None:
+            if not language.compile or build_system(self._core) not in (None, "node"):
                 return f"{language.display_name} files are debugged through a target"
             if isinstance(program := self._core.programs.compiled(path, language), str):
                 return program
@@ -395,8 +395,9 @@ class DebugPlugin:
         session = self._live()
         return None if session is not None and move(session, self._core.debugger.thread_id) else "Not paused"
 
-    def _built(self, action: str, **what: str) -> str | None:
+    def _built(self, action: str, **what: str | bool) -> str | None:
         """None once it is built; otherwise why it is not."""
+        what |= {"for_debugger": True} if build_system(self._core) == "go" else {}
         self._stopped = False
         self._building = True
         try:
