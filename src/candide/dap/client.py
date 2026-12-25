@@ -85,7 +85,7 @@ class DapClient(Connection):
                     called, address = listener.accept()
                 except TimeoutError:
                     continue
-                if not is_from(self.process.pid, address):
+                if not _is_from(self.process.pid, address):
                     _LOGGER.warning("somebody else called in place of the debug adapter")
                     called.close()
                     continue
@@ -105,9 +105,9 @@ class DapClient(Connection):
                 self._stderr.append(text)
 
 
-def is_from(pid: int, address: tuple[str, int]) -> bool:
-    """Whether that process, or one it started, has this end of a connection, or listens there: any user of the machine can
-    call a port, and an adapter may ask for programs to be started."""
+def _is_from(pid: int, address: tuple[str, int]) -> bool:
+    """Whether that process, or one it started, has this end of a connection: any user of the machine can call a port, and
+    an adapter may ask for programs to be started."""
     try:
         started = psutil.Process(pid)
         processes = [started, *started.children(recursive=True)]

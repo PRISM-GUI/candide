@@ -201,7 +201,7 @@ def checks(
     if cpp is not None:
         asked.append(program("gdb", "C++ debugger", "Debugs programs and tests", found=_debugger(cpp)))
     asked += [_server(language, needed=language.name not in few) for language in languages if language.servers]
-    asked += [_debugger_check(language, manager) for language in languages if language is not cpp and language.debuggers]
+    asked += [_debugger_check(language, manager) for language in languages if language is not cpp and language.debuggers and not debug_adapters.refusal(language)]
     if python:
         asked.append(program("uv", "uv", "Makes Python environments, fast, with any version of Python", found=uv_program()))
     if on_github:

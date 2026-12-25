@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pathlib
 import shutil
+import socket
 import subprocess
 import sys
 from collections.abc import Callable
@@ -12,6 +13,8 @@ from candide.core import download, npm, rustup, tools
 from candide.core.languages import Debugger, Language
 
 _PYTHON, _NODE, _DOWNLOADED = "{python}", "{node}", "{downloaded}"
+SERVER = "{server}"  # where an adapter that is a server is to listen
+_NO_SOCKET = "not debugged on Windows yet: other users of this computer could reach the debugger and run programs as you"
 
 
 def fill(launch, context: dict[str, str]):
@@ -40,6 +43,21 @@ def resolve(debugger: Debugger) -> list[str] | None:
     if found is None or (debugger.needs and shutil.which(debugger.needs) is None):
         return None
     return [rustup.real(found) if rustup.is_proxy(found) else found, *arguments]
+
+
+def is_server(command: list[str]) -> bool:
+    return any(SERVER in word for word in command)
+
+
+def cannot_be_reached(command: list[str]) -> str:
+    """Why an adapter is not to be started here, "" when it may be: a server needs a socket only the user can open."""
+    return _NO_SOCKET if is_server(command) and not hasattr(socket, "AF_UNIX") else ""
+
+
+def refusal(language: Language) -> str:
+    """Why nothing debugs this language here, whatever is installed; "" else."""
+    whys = [cannot_be_reached(debugger.command) for debugger in language.debuggers]
+    return f"{language.display_name}: {whys[0]}" if whys and all(whys) else ""
 
 
 def first_available(language: Language) -> Debugger | None:

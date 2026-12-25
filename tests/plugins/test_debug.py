@@ -9,12 +9,14 @@ import pytest
 from conftest import process_alive as _alive
 from tests_helpers_toolchain import write
 
+from candide.core import setup
 from candide.core.ansi import COLOUR_ENV
 from candide.core.core import open_workspace
 from candide.core.languages import Debugger
 from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.build_model import BuildModel, Target, Test
+from candide.plugins.debug import NoDebugger
 
 FAKE = str(pathlib.Path(__file__).parent.parent / "dap" / "fake_adapter.py")
 _opened = []
@@ -310,6 +312,19 @@ def test_a_file_a_script_and_a_test_of_javascript(tmp_path, log):
     assert core.commands.run("debug.build_test", name="a.test.mjs::adds") is None
     test = _launched(core, log, 3)
     assert test["runtimeArgs"] == ["--test", "a.test.mjs"] and "program" not in test
+
+
+def test_javascript_is_refused_where_others_could_reach_its_debugger(tmp_path, monkeypatch):
+    monkeypatch.delattr("socket.AF_UNIX")
+    core = open_workspace(write(tmp_path, JS_FILES))
+    _opened.append(core)
+    _wait(lambda: core.commands.run("node.model").tests)
+    for command, about in (("file", {"path": "a.mjs"}), ("target", {"target": "start"}), ("build_test", {"name": "a.test.mjs::adds"})):
+        said = core.commands.run(f"debug.{command}", **about)
+        assert "not debugged on Windows yet" in said and not isinstance(said, NoDebugger)  # else the window offers to install it
+    javascript = core.languages.get("javascript")
+    titles = [check.title for check in setup.checks([javascript], build="node", python=False, on_github=False)]
+    assert not any("debugger" in title for title in titles) and core.debugger.state.status == "idle"
 
 
 def test_a_script_is_debugged_as_the_user_runs_it(tmp_path, log):

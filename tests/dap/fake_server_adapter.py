@@ -114,13 +114,9 @@ def log(of, name, arguments):
 
 
 where = sys.argv[1]
-if os.path.isabs(where):
-    listener = socket.socket(socket.AF_UNIX)
-    listener.bind(where)
-    listener.listen()
-else:
-    listener = socket.create_server(("127.0.0.1", int(where)))
-    where = "127.0.0.1:%d" % listener.getsockname()[1]
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(where)
+listener.listen()
 print(f"Debug server listening at {where}", flush=True)
 while True:
     called, _address = listener.accept()

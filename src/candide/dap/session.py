@@ -12,10 +12,11 @@ from candide.core.ansi import COLOUR_ENV
 from candide.core.breakpoints import Breakpoint, Breakpoints
 from candide.core.debugger import DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.core.exception_filters import MAX_ID, ExceptionFilter, ExceptionFilters
+from candide.core.debug_adapters import is_server
 from candide.dap.client import DapClient
 from candide.dap.connection import AdapterEnded, DapError
 from candide.dap.only_reads import WHY_NOT, breakpoint_only_reads, only_reads
-from candide.dap.server_client import SERVER, ServerClient
+from candide.dap.server_client import ServerClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -107,7 +108,7 @@ class DebugSession:
             if self._ended.is_set():
                 return
             try:
-                kind = ServerClient if any(SERVER in word for word in self._argv) else DapClient
+                kind = ServerClient if is_server(self._argv) else DapClient
                 self._client = kind(
                     self._argv, self._cwd, self._env, self._event, self._adapter_closed, self._asked_for
                 )

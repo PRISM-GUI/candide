@@ -88,6 +88,8 @@ class DebugPlugin:
         language = self._core.languages.for_path(path)
         if language is None or not language.debuggers:
             return f"No way to debug {kind_of(path, language)} files"
+        if why := debug_adapters.refusal(language):
+            return why
         adapter = debug_adapters.first_available(language)
         if adapter is None:
             return not_installed(language.display_name)
@@ -198,6 +200,8 @@ class DebugPlugin:
         root, language = self._core.workspace.root, self._core.languages.get("javascript")
         if not Trust().trusts(root):
             return f"{script.name} is the project's code: trust this folder first"
+        if why := debug_adapters.refusal(language):
+            return why
         if (adapter := debug_adapters.first_available(language)) is None:
             return not_installed(language.display_name)
         launch = debug_adapters.fill(adapter.launch, {"path": "", "root": str(root), "node": script.command[0]})

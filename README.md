@@ -226,7 +226,7 @@ folder only, and an agent asks you first.
 "Debug File", "Debug Target…" (a script of `package.json`) and "Debug" on a test use [js-debug](https://github.com/microsoft/vscode-js-debug),
 VS Code's own debugger. Candide offers to download it the first time (1.3 MB, one known version, checked). A program made of several processes
 is one session: each process is one of its threads, and "Continue" is for all of them. TypeScript stops in the `.ts` file, run by node as it is or
-compiled with source maps.
+compiled with source maps. This debugger does not start on Windows yet.
 
 ### Fortran
 

@@ -6,9 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import os
 import pathlib
-import re
 import socket
 import tempfile
 import threading
@@ -16,12 +14,12 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from itertools import zip_longest
 
-from candide.dap.client import CALL_SECONDS, DapClient, is_from
+from candide.core.debug_adapters import SERVER, cannot_be_reached
+from candide.dap.client import CALL_SECONDS, DapClient
 from candide.dap.connection import Connection, DapError
 
 _LOGGER = logging.getLogger(__name__)
-SERVER = "{server}"
-_LISTENS = re.compile(rb"listening at (?P<where>.+?)\s*$")
+_LISTENS = b"listening at "
 _ANSWER_SECONDS = 30.0
 _FAR = 1 << 40  # between the numbers of two processes
 _MOVES = ("continue", "next", "stepIn", "stepOut")
@@ -49,10 +47,12 @@ class _Process:
 
 class ServerClient(DapClient):
     def __init__(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, on_event, on_closed, on_request=None):
+        if why := cannot_be_reached(argv):
+            raise OSError(why)
+        # A socket in a folder only the user can open, never a port: anybody on the machine may call one, and js-debug starts
+        # what it is asked to.
         self._place = tempfile.TemporaryDirectory(prefix="candide-dap-", ignore_cleanup_errors=True)
-        # A socket in a folder of the user's own, where there are some: anybody on the machine may call a port, and js-debug
-        # starts what it is asked to.
-        where = str(pathlib.Path(self._place.name) / "s") if hasattr(socket, "AF_UNIX") else "0"
+        self._where = str(pathlib.Path(self._place.name) / "s")
         self._said = on_event
         self._answers = on_request
         self._state = threading.Lock()  # around what follows
@@ -64,7 +64,7 @@ class ServerClient(DapClient):
         self._client: dict = {}
         self._in_terminal = False
         self._work = ThreadPoolExecutor(thread_name_prefix="candide-dap")
-        super().__init__([word.replace(SERVER, where) for word in argv], cwd, env, self._program_said, on_closed, self._asks)
+        super().__init__([word.replace(SERVER, self._where) for word in argv], cwd, env, self._program_said, on_closed, self._asks)
 
     def close(self, grace: float = 2.0) -> None:
         super().close(grace)
@@ -74,32 +74,22 @@ class ServerClient(DapClient):
     # Reaching the server
 
     def _streams(self):
-        self._where = self._listening_at()
+        self._wait_until_it_listens()
         self._draining(self.process.stdout)
         return self._call()
 
-    def _listening_at(self) -> str:
+    def _wait_until_it_listens(self) -> None:
         too_long = threading.Timer(CALL_SECONDS, self.process.kill)
         too_long.start()
         try:
-            for line in self.process.stdout:
-                if found := _LISTENS.search(line):
-                    return os.fsdecode(found["where"])
+            if not any(_LISTENS in line for line in self.process.stdout):
+                raise OSError("the debug adapter did not start")
         finally:
             too_long.cancel()
-        raise OSError("the debug adapter did not start")
 
     def _call(self):
-        if os.path.isabs(self._where):
-            called = socket.socket(socket.AF_UNIX)
+        with socket.socket(socket.AF_UNIX) as called:  # the files keep it open
             called.connect(self._where)
-        else:
-            host, _, port = self._where.rpartition(":")
-            called = socket.create_connection((host, int(port)), CALL_SECONDS)
-            called.settimeout(None)
-        with called:  # the files keep it open
-            if not os.path.isabs(self._where) and not is_from(self.process.pid, called.getpeername()):
-                raise OSError("somebody else listens in place of the debug adapter")
             return called.makefile("rb"), called.makefile("wb")
 
     # What the session asks
