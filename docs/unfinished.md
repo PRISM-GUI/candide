@@ -213,7 +213,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Git panel
 
 - Who wrote each line: off for a file over 1 MB, and not in the cells of a notebook. It is chosen again in each window.
-- A button changed while its folded side panel is hidden shows its old text until the mouse passes over it (PRISM).
 - A binary file with a conflict: only a whole side can be taken, from its row.
 - Conflicts inside notebooks (`.ipynb`), merged cell by cell: a cell that was moved is one deleted and one added; when both sides changed
   the kernel or a cell's tags, yours stay and nothing says so; an agent can be asked about the file, not about one cell.
