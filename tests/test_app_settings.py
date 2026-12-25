@@ -105,13 +105,14 @@ def test_a_key_typed_in_the_table_is_saved_and_takes_the_key_from_the_other(make
         app.wait_until(lambda: window.st_popup.open, 5)
         assert _type_key(window, "window.go_to_declaration", "ctrl+b")
         assert _saved()["keys"] == {"window.go_to_declaration": "Ctrl+B"}
+        assert window.st_note.value == "Ctrl+B was the key of “Build”, which has none now"
         rows = window.st_keys_source
         assert rows.cell_text(_row(window, "meson.build"), 1) == ""
         assert rows.cell_text(_row(window, "window.go_to_declaration"), 2) == "you"
         assert _type_key(window, "window.find_references", "Ctrl+B")  # the user moves it again
         assert _saved()["keys"] == {"window.find_references": "Ctrl+B"}
         assert _type_key(window, "window.find_references", "default")
-        assert _saved()["keys"] == {}
+        assert _saved()["keys"] == {} and window.st_note.value == ""
         assert rows.cell_text(_row(window, "meson.build"), 1) == "Ctrl+B"
         assert not _type_key(window, "window.save", "S")
         assert "typing" in window.st_note.value

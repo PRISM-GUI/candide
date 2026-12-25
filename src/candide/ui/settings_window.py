@@ -70,6 +70,10 @@ def key_rows(settings: Settings, commands: list[str]) -> list[_Row]:
     return listed + [row(name, name) for name in sorted(commands) if name not in shown]
 
 
+def _named_by(rows: list[_Row], key: str, other_than: str) -> str:
+    return next((f"\u201c{row.action}\u201d" for row in rows if key and row.key == key and row.name != other_than), "")
+
+
 class KeysTable:
     """A PRISM TableSource; an edited key goes to `change(name, text)`, which says if it was taken."""
 
@@ -79,6 +83,9 @@ class KeysTable:
 
     def show(self, rows: list[_Row]) -> None:
         self._rows = rows
+
+    def rows(self) -> list[_Row]:
+        return self._rows
 
     def column_count(self) -> int:
         return len(_COLUMNS)
@@ -349,7 +356,11 @@ class SettingsSide:
             return False
         # The key moves here from another action the user gave it to.
         kept = {action: other for action, other in others.items() if not key or other != key}
-        return self._set("keys", {**kept, name: key})
+        had = _named_by(self.w.st_keys_source.rows(), prism.shortcut_text(key), name)
+        done = self._set("keys", {**kept, name: key})
+        if done and had:
+            self.w.st_note.value = f"{prism.shortcut_text(key)} was the key of {had}, which has none now"
+        return done
 
 
 def apply_look(settings: Settings, compact: bool = True) -> None:
