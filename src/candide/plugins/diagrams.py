@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
+from candide.core.chart_pictures import count_of
 from candide.core.code_model import HierarchyItem, Symbol, Unavailable
 from candide.core.core import Core
 from candide.core.diagram_check import FAILURES, ArrowCheck, Lsp, Resolution, check, resolve
@@ -322,7 +323,8 @@ class DiagramsPlugin:
         arrow must be a real use. `name` titles the tab: showing again under the same name redraws that
         tab (iterate on one diagram), another name opens another tab. Mermaid's `flowchart`/`graph`, `classDiagram`,
         `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `mindmap`, `timeline` and the charts `pie` (drawn as bars, the largest
-        first) and `xychart` are read, not Mermaid's others (`gantt`...); a table of its numbers stands under a chart;
+        first), `xychart`, `gantt`, `journey`, `quadrantChart`, `gitGraph` (a row a commit, from the top down), `kanban` and
+        `packet` are read, not Mermaid's others (`sankey`...); a table of what it shows stands under a chart;
         colours and styles are ignored, and a node keeps its shape when it is a decision `{}`, a store `[()]` or a start
         or an end `([])`; any other is a card. In a label, `<br/>` goes between a
         short title and the lines under it; put a decision's Yes and No on its arrows. To shape the drawing:
@@ -331,7 +333,8 @@ class DiagramsPlugin:
         checked, nor are sequences, states, entities, mindmaps and timelines. A box without a click whose label
         is a symbol's exact name is anchored to it; other labels are prose, not checked. Keep a label within
         4 lines of 44 characters. Draw a real call as `-->` even when it is reported unknown. Returns at once, without waiting:
-        {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows, and values of a chart}.
+        {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows, and values of a chart (its numbers,
+        tasks, commits...)}.
         On an error nothing is shown. Read the checks with diagram.check, and look at the drawing with
         diagram.picture."""
         return self._show(Block(1, source), agent_key(name), None, 0, (source,))
@@ -519,7 +522,7 @@ class DiagramsPlugin:
         if not self._install(Shown(parsed, block.text, path, index, block.first_line, 0, diagram=diagram, blocks=blocks), reshow):
             return _failure("the diagrams plugin is stopped")
         report = _report("ok", [], len(parsed.boxes), len(parsed.arrows))
-        return {**report, "values": sum(len(each.values) for each in parsed.chart.series)} if parsed.chart else report
+        return {**report, "values": count_of(parsed.chart)} if parsed.chart else report
 
     def _install(self, shown: Shown, reshow: bool) -> bool:
         diagram = shown.diagram

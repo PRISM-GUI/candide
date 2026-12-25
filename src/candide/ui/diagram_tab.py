@@ -7,10 +7,10 @@ import pathlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from candide.core.chart_svg import ChartPicture
+from candide.core.chart_pictures import ChartPicture
 from candide.core.diagram_check import ArrowCheck, Resolution
 from candide.core.location import Location
-from candide.core.mermaid import Arrow, Box, Chart, Group, Step, card_lines
+from candide.core.mermaid import AnyChart, Arrow, Box, Group, Step, card_lines
 from candide.plugins.diagrams import AGENT_DIAGRAM, ArrowKey, Shown
 from candide.ui.chart_page import ChartPage, chart_summary
 from candide.ui.diagram_export import png_from_svg, png_of
@@ -295,7 +295,7 @@ class DiagramTab:
     def __init__(
         self, plugin, key: str, diagram, *,
         open_at: Callable[[Location], None], say: Callable[[str], None],
-        show_chart: Callable[[Chart | None], None] = lambda chart: None,
+        show_chart: Callable[[AnyChart | None], None] = lambda chart: None,
     ):
         """`show_chart(chart)`: shows it in place of `diagram`; None: `diagram` again."""
         self._plugin, self.key, self.diagram, self._show_chart = plugin, key, diagram, show_chart
@@ -447,7 +447,7 @@ class DiagramTabs:
         for page in self._pages.values():
             page.set_light(light)
 
-    def _show_chart(self, key: str, chart: Chart | None) -> None:
+    def _show_chart(self, key: str, chart: AnyChart | None) -> None:
         if chart is not None or key in self._pages:
             self._page(key).show(chart)
 

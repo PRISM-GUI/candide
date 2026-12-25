@@ -148,7 +148,7 @@ def test_unclosed_subgraph_and_stray_end():
 
 
 def test_unknown_header():
-    p = parse("gantt\n")
+    p = parse("sankey-beta\n")
     assert [e.line for e in p.errors] == [1]
     assert "flowchart" in p.errors[0].message and "classDiagram" in p.errors[0].message
 

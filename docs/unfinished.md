@@ -140,7 +140,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - In a saved picture, or one for an agent, Chinese, Japanese and Korean letters are narrow: PRISM measures them as Latin ones there.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
-- Mermaid: `gantt` and the rarer kinds (`journey`, `gitGraph`, `quadrantChart`...) are not read: opening one says so.
+- Mermaid: `sankey`, `block`, `architecture`, `radar`, `treemap`, `requirementDiagram`, `C4...` and `zenuml` are not read: opening one says so.
+- Mermaid: a gantt does not follow its `axisFormat` and `tickInterval`, nor shows today; a `gitGraph` goes from the top down whichever way it
+  asks, its main branch is always called `main`, and `order:` is not followed.
 - A chart is dark when the look is "As the system", in a light window too: PRISM does not say which one it took.
 
 ## Symbols, search, code

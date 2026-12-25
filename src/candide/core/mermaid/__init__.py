@@ -1,5 +1,5 @@
 """A reader for the Mermaid diagrams agents draw for Candide: flowcharts, class, state and entity
-diagrams, mindmaps, timelines, sequence diagrams and charts, each in a module of its own. Lines that only change the looks are ignored."""
+diagrams, mindmaps, timelines, sequence diagrams and charts (a gantt or a git graph among them), each in a module of its own. Lines that only change the looks are ignored."""
 
 from __future__ import annotations
 
@@ -7,13 +7,15 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-from candide.core.mermaid import charts, classes, entities, flowchart, mindmap, sequence, states, timeline
+from candide.core.mermaid import (
+    charts, classes, entities, flowchart, gantt, git_graph, journey, kanban, mindmap, packet, quadrants, sequence, states, timeline,
+)
 from candide.core.mermaid.builder import DIRECTIONS, Builder
-from candide.core.mermaid.model import Arrow, Box, Chart, Group, Parsed, ParseError, Series, Step
+from candide.core.mermaid.model import AnyChart, Arrow, Box, Chart, Group, Parsed, ParseError, Series, Step
 from candide.core.mermaid.text import CARD_LINES, card_lines, is_identifier, statements, without_end
 
 __all__ = [
-    "CARD_LINES", "Arrow", "Block", "Box", "Chart", "Group", "ParseError", "Parsed", "Series", "Step", "block_index_at", "card_lines",
+    "CARD_LINES", "AnyChart", "Arrow", "Block", "Box", "Chart", "Group", "ParseError", "Parsed", "Series", "Step", "block_index_at", "card_lines",
     "is_identifier", "mermaid_blocks", "parse",
 ]
 
@@ -44,10 +46,19 @@ _BY_HEADER = (  # and those whose header says more
     ("pie", charts.PIE, charts.read_pie),
     ("xychart", charts.XY, charts.read_xy),
     ("timeline", timeline.HEADER, timeline.read),
+    ("gantt", gantt.HEADER, gantt.read),
+    ("journey", journey.HEADER, journey.read),
+    ("quadrantChart", quadrants.HEADER, quadrants.read),
+    ("gitGraph", git_graph.HEADER, git_graph.read),
+    ("kanban", kanban.HEADER, kanban.read),
+    ("packet", packet.HEADER, packet.read),
 )
-_ACCEPTED = "flowchart, graph, classDiagram, sequenceDiagram, stateDiagram-v2, erDiagram, mindmap, timeline, pie, xychart"
+_ACCEPTED = (
+    "flowchart, graph, classDiagram, sequenceDiagram, stateDiagram-v2, erDiagram, mindmap, timeline, pie, xychart, gantt, journey, "
+    "quadrantChart, gitGraph, kanban, packet"
+)
 _NOT_READ = re.compile(  # Mermaid's others
-    r"^(?:gantt|journey|gitGraph|quadrantChart|requirementDiagram|kanban|sankey|block|packet|architecture|radar|treemap|C4\w+|zenuml)\b"
+    r"^(?:requirementDiagram|sankey|block|architecture|radar|treemap|C4\w+|zenuml)\b"
 )
 _FRONT_MATTER = "---"
 _LONGEST_LABEL = 12  # lines a quoted label may run over

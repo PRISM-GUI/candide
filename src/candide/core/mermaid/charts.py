@@ -5,14 +5,13 @@ import re
 
 from candide.core.mermaid.builder import Builder, is_looks
 from candide.core.mermaid.model import Chart, Series
-from candide.core.mermaid.text import one_line, without_end
+from candide.core.mermaid.text import bare_lines, short_label
 
 PIE = re.compile(r"^pie(?=\s|$)")
 XY = re.compile(r"^xychart(?:-beta)?(?:\s+(?P<way>horizontal|vertical))?$")
 
 MOST_VALUES, MOST_SERIES, MOST_SLICES = 1000, 8, 100
 _LARGEST, _SMALLEST = 1e15, 1e-100
-_LABEL = 200  # letters kept
 _NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", re.ASCII)
 _SLICE = re.compile(r"""^("[^"]*"|'[^']*')\s*:\s*(\S+)$""")
 _TOKEN = re.compile(r'"[^"]*"|[\[\],"]|-->|(?:(?!-->)[^\s"\[\],])+')
@@ -24,11 +23,11 @@ def read_pie(b: Builder, lines: list[tuple[int, str]]) -> None:
     """`lines`: numbered; the first is the header, which may hold the title."""
     first, header = lines[0]
     title, shows, slices = "", False, {}
-    for line, stmt in _statements([(first, header.strip().removeprefix("pie")), *lines[1:]]):
+    for line, stmt in bare_lines([(first, header.strip().removeprefix("pie")), *lines[1:]]):
         if stmt.split()[0] == "showData":
             shows, stmt = True, stmt.removeprefix("showData").strip()
         if stmt.split(maxsplit=1)[:1] == ["title"]:
-            title = _label(stmt.removeprefix("title"))
+            title = short_label(stmt.removeprefix("title"))
         elif stmt and not is_looks(stmt):
             _read_slice(b, slices, stmt, line)
     if not b.errors and sum(slices.values()) <= 0:
@@ -40,7 +39,7 @@ def read_pie(b: Builder, lines: list[tuple[int, str]]) -> None:
 
 def _read_slice(b: Builder, slices: dict[str, float], stmt: str, line: int) -> None:
     m = _SLICE.match(stmt)
-    value = _number(m[2]) if m else None
+    value = number_in(m[2]) if m else None
     if value is None:
         b.error(line, f"cannot read this line: {stmt!r}")
     elif value < 0:
@@ -48,7 +47,7 @@ def _read_slice(b: Builder, slices: dict[str, float], stmt: str, line: int) -> N
     elif len(slices) == MOST_SLICES:
         b.error(line, f"a pie has at most {MOST_SLICES} slices")
     else:
-        name = _label(m[1][1:-1])
+        name = short_label(m[1][1:-1])
         slices[name] = slices.get(name, 0.0) + value
 
 
@@ -57,12 +56,12 @@ def read_xy(b: Builder, lines: list[tuple[int, str]]) -> None:
     first, header = lines[0]
     told: dict = {}  # fields of the Chart
     series: list[tuple[int, Series]] = []
-    for line, stmt in _statements(lines[1:]):
+    for line, stmt in bare_lines(lines[1:]):
         if is_looks(stmt) and not stmt.startswith("title"):
             continue
         word, *tokens = _TOKEN.findall(stmt)
         if word == "title":
-            told["title"] = _label(stmt.removeprefix("title"))
+            told["title"] = short_label(stmt.removeprefix("title"))
         elif '"' in tokens:
             b.error(line, "a quote is never closed")
         elif word in ("x-axis", "y-axis"):
@@ -90,14 +89,14 @@ def _read_axis(b: Builder, told: dict, axis: str, tokens: Tokens, line: int) -> 
         if len(names) > MOST_VALUES:
             b.error(line, f"an axis has at most {MOST_VALUES} names")
             return
-        told["names"] = tuple(_label(name) for name in names)
+        told["names"] = tuple(short_label(name) for name in names)
     elif "-->" in tokens:
-        ends = [_number(end) for end in tokens[-3::2]] if tokens[-2:-1] == ["-->"] and len(tokens) > 2 else []
+        ends = [number_in(end) for end in tokens[-3::2]] if tokens[-2:-1] == ["-->"] and len(tokens) > 2 else []
         if len(ends) != 2 or None in ends or ends[1] - ends[0] <= 1e-9 * max(map(abs, ends)):  # too near to tell apart
             b.error(line, "a range goes from a number up to another, as in 0 --> 10")
             return
         told[f"{axis}_range"], tokens = tuple(ends), tokens[:-3]
-    told[f"{axis}_title"] = _label(" ".join(tokens))
+    told[f"{axis}_title"] = short_label(" ".join(tokens))
 
 
 def _read_series(b: Builder, series: list[tuple[int, Series]], kind: str, tokens: Tokens, line: int) -> None:
@@ -106,7 +105,7 @@ def _read_series(b: Builder, series: list[tuple[int, Series]], kind: str, tokens
     if items is None:
         b.error(line, f"cannot read the values: they go as in {kind} [3, 5, 2]")
         return
-    values = [_number(item) for item in items]
+    values = [number_in(item) for item in items]
     if None in values:
         b.error(line, f"not a number: {items[values.index(None)]!r}")
     elif len(values) > MOST_VALUES:
@@ -114,7 +113,7 @@ def _read_series(b: Builder, series: list[tuple[int, Series]], kind: str, tokens
     elif len(series) == MOST_SERIES:
         b.error(line, f"a chart has at most {MOST_SERIES} bars and lines")
     else:
-        series.append((line, Series(kind, _label(" ".join(tokens[:at])), tuple(values))))
+        series.append((line, Series(kind, short_label(" ".join(tokens[:at])), tuple(values))))
 
 
 def _items(tokens: Tokens) -> list[str] | None:
@@ -132,17 +131,8 @@ def _items(tokens: Tokens) -> list[str] | None:
     return [" ".join(item) for item in items] if all(items) else None
 
 
-def _statements(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
-    bare = ((line, without_end(raw.strip())) for line, raw in lines)
-    return [(line, stmt) for line, stmt in bare if stmt]
-
-
-def _number(word: str) -> float | None:
+def number_in(word: str) -> float | None:
     value = float(word) if len(word) < 40 and _NUMBER.fullmatch(word) else math.inf
     if abs(value) > _LARGEST:
         return None
     return value if abs(value) > _SMALLEST else 0.0
-
-
-def _label(raw: str) -> str:
-    return one_line(raw[: 2 * _LABEL])[:_LABEL]

@@ -52,15 +52,15 @@ def test_the_numbers_stand_under_the_picture():
     assert lines[2:] == [
         "|  | Value | Share |",
         "| --- | --: | --: |",
-        "| Dogs \\| \\[x\\]\\(https\\:\\/\\/a\\.b\\) \\<hr\\> | 3 | 75.0 % |",
-        "| Cats | 1 | 25.0 % |",
+        "| Dogs \\| \\[x\\]\\(https\\:\\/\\/a\\.b\\) \\<hr\\> | 3 | 75\\.0 \\% |",
+        "| Cats | 1 | 25\\.0 \\% |",
     ]
     assert page_text(chart(XY)).splitlines()[2:] == [
         "|  | 2025 | Line 1 |",
         "| --- | --: | --: |",
         "| jan | 1 | 4 |",
-        "| feb | 2.5 |  |",
-        "| mar | 3,000 |  |",
+        "| feb | 2\\.5 |  |",
+        "| mar | 3\\,000 |  |",
     ]
 
 

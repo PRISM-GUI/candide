@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass, field, replace
 
-from candide.core.mermaid.model import Arrow, Box, Chart, Group, Parsed, ParseError, Step
+from candide.core.mermaid.model import AnyChart, Arrow, Box, Group, Parsed, ParseError, Step
 
 # Mermaid's RL and BT only mirror the layout; we draw them as the nearest direction we have.
 DIRECTIONS = {
@@ -31,7 +31,7 @@ class Builder:
     groups: list[Group] = field(default_factory=list)
     errors: list[ParseError] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
-    chart: Chart | None = None
+    chart: AnyChart | None = None
     open_groups: list[Group] = field(default_factory=list)
     open_block: tuple[str, int] | None = None  # the box whose `{ ... }` lines are being read, its line
 

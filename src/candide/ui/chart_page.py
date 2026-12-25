@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 import logging
 import re
 import threading
@@ -10,8 +9,8 @@ from collections.abc import Callable
 
 import prism
 
-from candide.core.chart_svg import ChartPicture, names_of, number, series_names, shares
-from candide.core.mermaid import Chart
+from candide.core.chart_pictures import ChartPicture, summary_of, table_of
+from candide.core.mermaid import AnyChart, Chart
 from candide.core.svg_draw import draw_svg
 from candide.ui.diagram_export import svg_of
 
@@ -32,7 +31,7 @@ class ChartPage(prism.Model):
         self.document, self._post, self._light = document, post, light
         self.picture: ChartPicture | None = None
 
-    def show(self, chart: Chart | None) -> None:
+    def show(self, chart: AnyChart | None) -> None:
         if chart == (self.picture.chart if self.picture else None):
             return
         self.picture = ChartPicture(chart) if chart else None
@@ -63,32 +62,22 @@ class ChartPage(prism.Model):
             self.document.set_image(_ADDRESS, png, scale)
 
 
-def chart_summary(chart: Chart) -> str:
-    if chart.kind == "pie":
-        return "Pie chart, drawn as bars, the largest first"
-    return f"Chart of {sum(len(each.values) for each in chart.series)} values"
+def chart_summary(chart: AnyChart) -> str:
+    return summary_of(chart)
 
 
-def page_text(chart: Chart) -> str:
-    """Markdown: the picture, then a table with a row for each place along the x-axis."""
-    picture = f"![{_plain(chart.title or 'Chart')}]({_ADDRESS})"
-    rows = _rows(chart)
+def page_text(chart: AnyChart) -> str:
+    """Markdown: the picture, then its table."""
+    picture = f"![{_plain(getattr(chart, 'title', '') or 'Chart')}]({_ADDRESS})"
+    columns, *rows = [list(map(_plain, row)) for row in table_of(chart)]
     more = [f"\n{len(rows) - _MOST_ROWS} more rows are not shown."] if len(rows) > _MOST_ROWS else []
-    lines = [_row(["", *_columns(chart)]), _row(["---", *["--:"] * len(_columns(chart))]), *map(_row, rows[:_MOST_ROWS]), *more]
+    lines = [_row(columns), _row(["---", *[_side(chart)] * (len(columns) - 1)]), *map(_row, rows[:_MOST_ROWS]), *more]
     return "\n".join([picture, "", *lines]) + "\n"
 
 
-def _columns(chart: Chart) -> list[str]:
-    return ["Value", "Share"] if chart.kind == "pie" else list(map(_plain, series_names(chart)))
-
-
-def _rows(chart: Chart) -> list[list[str]]:
-    names = map(_plain, names_of(chart))
-    if chart.kind == "pie":
-        values = map(number, chart.series[0].values)
-        return list(map(list, zip(names, values, shares(chart))))
-    columns = itertools.zip_longest(*(map(number, each.values) for each in chart.series), fillvalue="")
-    return [[name, *cells] for name, cells in zip(names, columns)]
+def _side(chart: AnyChart) -> str:
+    """Numbers stand on the right of their column, words on the left."""
+    return "--:" if isinstance(chart, Chart) else "---"
 
 
 def _row(cells: list[str]) -> str:

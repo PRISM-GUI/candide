@@ -5,7 +5,8 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from candide.core.chart_svg import ChartPicture, _labels, names_of, number, series_names
+from candide.core.chart_pictures import ChartPicture
+from candide.core.chart_svg import _labels, names_of, number, series_names
 from candide.core.mermaid import parse
 from candide.core.svg_text import steady
 

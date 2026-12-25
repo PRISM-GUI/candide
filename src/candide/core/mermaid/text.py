@@ -63,6 +63,24 @@ def one_line(raw: str) -> str:
     return " ".join(text(raw).split())
 
 
+_LABEL = 200  # letters kept
+
+
+def short_label(raw: str) -> str:
+    return one_line(raw[: 2 * _LABEL])[:_LABEL]
+
+
+def bare_lines(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """The numbered lines that say something, without the `;` they may end with."""
+    bare = ((line, without_end(raw.strip())) for line, raw in lines)
+    return [(line, stmt) for line, stmt in bare if stmt]
+
+
+def is_aside(stmt: str) -> bool:
+    """A comment, or a description for a screen reader: in a diagram whose other lines are free words."""
+    return stmt.startswith(("%%", "accTitle", "accDescr"))
+
+
 def shape_label(shape: str, shapes=SHAPES) -> str:
     start, end = next(s for s in shapes if shape.startswith(s[0]) and shape.endswith(s[1]))
     return text(shape[len(start) : -len(end)])

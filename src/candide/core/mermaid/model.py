@@ -1,6 +1,7 @@
 """What a Mermaid diagram becomes, whatever its type: boxes, arrows between them, and groups of boxes."""
 
 from dataclasses import dataclass
+from datetime import datetime
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,104 @@ class Chart:
 
 
 @dataclass(frozen=True)
+class Task:
+    name: str
+    section: str
+    start: datetime
+    end: datetime
+    state: str = "planned"  # "planned" | "active" | "done"
+    critical: bool = False
+    milestone: bool = False
+
+
+@dataclass(frozen=True)
+class Gantt:
+    title: str
+    tasks: tuple[Task, ...]
+    dated: bool = True  # False: times of a day no one named
+
+
+@dataclass(frozen=True)
+class JourneyStep:
+    name: str
+    section: str
+    score: int  # 0 to 5: how it felt
+    actors: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Journey:
+    title: str
+    steps: tuple[JourneyStep, ...]
+
+
+@dataclass(frozen=True)
+class Point:
+    name: str
+    x: float  # 0 to 1, from the left
+    y: float  # 0 to 1, from the bottom
+
+
+@dataclass(frozen=True)
+class Quadrants:
+    title: str
+    x_ends: tuple[str, str]
+    y_ends: tuple[str, str]
+    names: tuple[str, str, str, str]  # top right, top left, bottom left, bottom right
+    points: tuple[Point, ...]
+
+
+@dataclass(frozen=True)
+class Commit:
+    branch: str
+    parents: tuple[int, ...]  # places in GitGraph.commits
+    id: str = ""  # "" when the text gives none
+    message: str = ""
+    tags: tuple[str, ...] = ()
+    kind: str = "commit"  # "commit" | "highlight" | "reverse" | "merge" | "cherry-pick"
+
+
+@dataclass(frozen=True)
+class GitGraph:
+    title: str
+    branches: tuple[str, ...]
+    commits: tuple[Commit, ...]
+
+
+@dataclass(frozen=True)
+class Card:
+    title: str
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Column:
+    title: str
+    cards: tuple[Card, ...]
+
+
+@dataclass(frozen=True)
+class Kanban:
+    columns: tuple[Column, ...]
+
+
+@dataclass(frozen=True)
+class Bits:
+    name: str
+    first: int
+    last: int
+
+
+@dataclass(frozen=True)
+class Packet:
+    title: str
+    fields: tuple[Bits, ...]
+
+
+AnyChart = Chart | Gantt | Journey | Quadrants | GitGraph | Kanban | Packet
+
+
+@dataclass(frozen=True)
 class ParseError:
     line: int
     message: str
@@ -83,7 +182,7 @@ class ParseError:
 
 @dataclass(frozen=True)
 class Parsed:
-    kind: str  # "flowchart" | "class" | "state" | "er" | "mindmap" | "sequence" | "timeline" | "pie" | "xychart"
+    kind: str  # "flowchart" | "class" | "state" | "er" | "mindmap" | "sequence" | "timeline" | "pie"... (a chart's)
     direction: str  # "left_to_right" | "top_to_bottom"
     boxes: tuple[Box, ...]
     arrows: tuple[Arrow, ...]
@@ -91,4 +190,4 @@ class Parsed:
     errors: tuple[ParseError, ...]
     steps: tuple[Step, ...] = ()  # of a sequence diagram
     spacers: tuple[Arrow, ...] = ()  # `A ~~~ B`: not arrows, they only put B after A
-    chart: Chart | None = None  # of a pie or an xychart, which has nothing else
+    chart: AnyChart | None = None  # of a chart, which has nothing else
