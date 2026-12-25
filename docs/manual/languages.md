@@ -1,0 +1,83 @@
+# Languages
+
+| Language | Language server | Formatter | Builds and runs |
+| --- | --- | --- | --- |
+| Python | basedpyright, ty, pyright, pylsp | ruff, black | files, pytest, debugpy |
+| C, C++ | clangd | clangd, clang-format | Meson, CMake; gdb, lldb-dap |
+| Rust | rust-analyzer | rustfmt | Cargo, a file alone; gdb, lldb-dap |
+| Fortran | fortls | fprettify | Meson, CMake, a file and the modules beside it with gfortran; gdb |
+| JavaScript, TypeScript | typescript-language-server | prettier | the scripts of package.json, vitest, jest, `node --test`; "Run File" with node (24 runs `.ts` too); js-debug |
+| Go | gopls | gopls | go; delve |
+| Bash | bash-language-server | shfmt | no |
+| LaTeX | texlab | latexindent | no |
+| YAML, JSON | yaml-language-server, vscode-json-language-server | the server, prettier | |
+| TOML | tombi | tombi | |
+| CMake's files | neocmakelsp | gersemi | |
+| Meson's files | none that is still maintained | `meson format` | |
+
+"Choose Language Server…" says what the shown file can use. Candide installs those that come from PyPI or npm, once you agree, in its
+own tools environment; for the others (rust-analyzer, gopls, texlab, neocmakelsp) it gives the command to type or the page to go to. The
+settings, build and data files of the last rows are formatted on save only when you chose a formatter for them. rust-analyzer, gopls, texlab, the
+TypeScript server, prettier and gersemi run what the project brings, fortls and neocmakelsp obey settings of the project, and the YAML and TOML
+servers fetch the schema a file names: they start only in a folder you trust. The JSON server starts everywhere, but in a folder you do not trust it reads no schema. A language is a small file in
+[src/candide/languages](../../src/candide/languages).
+
+## Rust
+
+A folder with a `Cargo.toml` is a Cargo project, unless it has a `meson.build` or a `CMakeLists.txt` too: those then build it. The crate that a
+`pyproject.toml` gives to maturin (`manifest-path`) counts as well. The Cargo panel chooses the profile (debug, release and those of the
+project) and the features; "Build Target…", "Run Target…" and "Debug Target…" know the programs and the examples. "Run File" on `src/main.rs`
+or on an example runs that program.
+
+The Tests panel lists the tests as they are written in the sources, before anything is built, and those of the documentation once they ran. A
+Python package written in Rust shows its Rust tests and its pytest ones together; when those need the module and it is not built, Candide
+offers to build it (`maturin develop`). A file of tests with a harness of its own (`harness = false`) is one test. "Run Target…" lists the
+benchmarks too.
+
+"Build > Check the Code" runs clippy: what it says is in Problems, and stays there when you build. rust-analyzer reads the code with the
+features chosen in the Cargo panel.
+
+Cargo runs programs that a project brings (build scripts, macros). In a folder you do not trust nothing of it runs, not even to list what the
+project builds.
+
+## Go
+
+A folder with a `go.mod` or a `go.work` builds with go. "Build > Check the Code" runs `go vet`. The Tests panel lists the tests as they are
+written in the sources, then each case of `t.Run` once it ran, with its time. "Debug Target…" and "Debug" on a test need
+[delve](https://github.com/go-delve/delve). The programs go in `.candide/go`, nothing in your folders. Candide never lets go download another
+version of itself, even when `go.mod` asks for one. In a folder you do not trust, go does not run.
+
+The modules of folders below count too, down to two folders. One is worked on at a time: "Build > Go Module…" chooses which. Those a `go.work` puts
+together are worked on as one.
+
+## JavaScript and TypeScript
+
+A folder with a `package.json`, and none of the build systems above at its root, has a Node panel with its scripts: a double click runs one, "Build" runs
+the `build` script. npm, pnpm, yarn or bun runs them, by the lock file there is; npm comes with Candide. When the packages are not installed,
+one line above the files offers to do it.
+
+The packages of folders below are in the same panel, their scripts named after their folder (`web: build`): those that the project's workspace names
+(npm's, yarn's, bun's or pnpm's), and any other down to two folders. Each script and test runs in its package's folder. "Build" is the project's own `build`, or
+that of each package when it has none.
+
+Where the `test` script starts vitest, jest or `node --test`, the Tests panel lists the tests one by one, as they are written in the sources,
+and runs those you choose. Any other `test` script shows as one test. Installing, running and testing run the project's code: in a trusted
+folder only, and an agent asks you first.
+
+"Debug File", "Debug Target…" (a script of `package.json`) and "Debug" on a test use [js-debug](https://github.com/microsoft/vscode-js-debug),
+VS Code's own debugger. Candide offers to download it the first time (1.3 MB, one known version, checked). A program made of several processes
+is one session: each process is one of its threads, and "Continue" is for all of them. TypeScript stops in the `.ts` file, run by node as it is or
+compiled with source maps. This debugger does not start on Windows yet.
+
+## Fortran
+
+Meson and CMake projects in Fortran build, run, test and debug as those in C++ do, and gfortran's messages are in Problems. In a folder without
+a build system, "Run File" and "Debug File" compile the shown file with gfortran, with the files of its folder that have the modules it uses, and leave nothing in the folder.
+
+## Language servers
+
+A missing language server is installed on request, into Candide's own tools environment
+(`~/.local/share/candide/tools` on Linux, `~/Library/Application Support/candide/tools` on macOS,
+`%LOCALAPPDATA%\candide\tools` on Windows). Nothing goes into your system or your project.
+"Update Language Servers" upgrades them. A server found on the PATH is used when the tools
+environment does not have it.

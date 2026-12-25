@@ -1,0 +1,250 @@
+# What Candide does
+
+A tour, one subject after the other. The other pages of [the manual](README.md) say more on some of them.
+
+## Editing
+
+Files open in tabs you can move and split; each opens again where its caret was. Syntax is coloured for 280 languages (KDE's
+definitions) and code folds with the triangles beside the lines. Drop files on the window to open them, or a picture to show it to the
+agent. A Markdown page is shown beside its source as on GitHub, with its pictures and badges; one that cannot be shown is in Problems.
+Issues, pull requests and releases show the pictures GitHub hosts.
+
+| To do this | Keys |
+| --- | --- |
+| Find any command, by its words | Ctrl+Shift+P |
+| Go to a file, or to a place: `app.py:42`, or a line pasted from a compiler or a traceback | Ctrl+P |
+| Go to a line | Ctrl+G |
+| Next error, previous error | F4, Shift+F4 |
+| New file (`folder/name.py` makes the folder) | Ctrl+N |
+| Open another project (or File > Open Recent) | Ctrl+O |
+| Save all | Ctrl+Alt+S |
+| Open the closed tab again | Ctrl+Shift+T |
+| Put a tab beside the others, and back | Ctrl+Alt+\ |
+| Show or hide the last panel | Ctrl+J |
+| Select more, select less | Shift+Alt+Right, Shift+Alt+Left |
+| Fold, unfold | Ctrl+-, Ctrl+= |
+| Format the selected lines (ruff, black, clang-format or the language server) | Ctrl+K Ctrl+F |
+| Organize the imports (the settings can do it at each save) | Shift+Alt+O |
+| Mark a line with a bookmark, go to the next one (Go > Bookmarks… lists them) | Ctrl+Alt+B, Ctrl+Alt+J |
+
+## Two files compared
+
+Right-click a file in the Files panel, "Compare with…", or File > Compare With… for the one shown: the
+difference opens in a tab, what is not saved yet included.
+
+## Pictures and data files
+
+A picture opens as one, with its size. A CSV, TSV, JSON lines or Parquet file opens as a table: type
+`speed > 400 order by time` to see only those rows (it is SQL's WHERE), and choose the columns to plot. Millions of rows are read
+in the background. "Open as text" is there too. A CDF, HDF5, NetCDF or FITS file shows its variables, with what they are and their
+units; the one you select is drawn against its time, as curves or as a spectrogram, and Ctrl+click draws several: together when
+they have the same unit, else one below the other over the same time. A variable with more axes (a particle distribution) has a
+choice of the two that are drawn, and of where the others are cut. "About the file" unfolds what the file says of itself. This
+needs `pycdfpp` (CDF), `h5py` (HDF5, NetCDF 4) or `numpy` (NetCDF 3, FITS; `astropy` for its compressed images) in the project's Python: the page offers to install it.
+
+## A project just opened?
+
+The Start tab says what Candide found (build system, Python, tests, GitHub) and what is left
+to do, a build folder say; a click does it.
+
+## Something failed?
+
+The panel that shows a failed build, test run or program has "Ask an agent…": you read and
+change what it is told, then a new agent takes it, or one that already runs: a conversation of the Agents panel, or an
+agent in a Herdr terminal. Lines you select in the editor go the same way, by a right click.
+
+## Missing a tool?
+
+Candide says what a project needs and is not installed. "Set Up Tools…" lists everything in use and
+puts the right command for your system in a terminal; you run it, and the list looks again. It also says whether each agent
+is logged in, when that can be known, and offers again what you once refused for the project.
+
+## Python environments
+
+A project without one gets an offer: Candide makes `.venv` with uv (or pip) and
+installs what the project asks for; it shows the commands first. When the dependencies change later, after a pull say, it offers to install them. The status bar says which Python is used.
+
+## Search
+
+Ctrl+Shift+F searches the project's files as you type: whole words, case, regular
+expressions, in the folders or file patterns you name. It replaces too, in one go; lines you leave
+out stay as they are. Files git ignores are skipped unless you give a path to them (`./build`).
+
+## Languages
+
+Python through basedpyright (or ty, pyright, pylsp: "Choose Language Server…"),
+C and C++ through clangd with the active build folder's `compile_commands.json`, Rust, Fortran and more: see
+[Languages](languages.md). Hover, go to
+definition and declaration, references, symbols, rename, problems as you type, and the quick fixes and refactorings each server knows (Ctrl+.). One that creates, renames or deletes files is shown first, and Edit > Undo File Changes takes it back.
+Types, functions and macros have the colour the server gives them. "View > Types and Argument Names" shows, within the lines, what the
+code leaves out. A function picked from the completions brings its arguments: Tab goes from one to the next.
+
+## Renaming files
+
+Rename or move a file from the Files panel: its tab (with what can be undone), its breakpoints, its open diff and what names it follow: Python's
+imports, the code below them and modules named in strings, CI files and Markdown pages, `#include` lines, JavaScript's and TypeScript's imports (by an alias of `tsconfig.json` or `package.json` too),
+the sources in Meson's and CMake's files, also those put together from a variable. What only you can tell is
+said. A source file renamed in a terminal or by an agent is noticed, and one line offers the same.
+
+## Exploring code
+
+The Outline panel lists what the shown file is made of, its classes and functions or a page's headings, and follows the caret.
+The symbol graph shows who calls what, around the symbol under the caret.
+The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
+close a circle, faint ones repeat what others say, and a click on a box shows its own links;
+click a folder to go inside it. As a matrix, it stays readable when thirty folders all know each other.
+
+## Assembly
+
+Right-click in a C or C++ file > Show Assembly: what the compiler makes of the function, or of the selected lines, beside
+the code and kept up to date while you type. A line chosen on one side lights up the other. Choose the optimisation level, another compiler
+or more flags there; Compare puts a second result beside the first and marks what differs. Nothing is written in the build folder.
+
+## Building and running
+
+Meson, CMake, Cargo, Go and Node projects build and test from the Build menu,
+with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
+panel. The first build asks how to set the build folder up, then goes on by itself; CMake's presets are in the Build menu.
+The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran; for Rust, Go and
+JavaScript, "Coverage" in the Tests panel does.
+Run a file or a target from the Run menu. The menus only show what fits the project.
+Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
+
+## Debugging
+
+Breakpoints, stepping, variables and an expression console, through debugpy for
+Python, gdb or lldb-dap for C, C++, Rust and Fortran, and js-debug for JavaScript and TypeScript.
+"Debug a Running Program…" (or a right click on its row in the Monitor) joins one that hangs, say: it shows where it is, and goes on when you leave it.
+
+## Profiles
+
+"Run > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where
+the time went: a flame graph, and the functions with their own and total time. An agent can be asked how to make
+it faster. A `.folded` file, as py-spy writes, opens the same way.
+
+More: [Profiles](tests-and-runs.md#profiles).
+
+## History
+
+The Git panel's second tab: the project's commits as a graph of its branches, at once on 100,000 commits, with a search over all of them.
+The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
+agent about it. Right-click a file for its own history, through its renames. A click on the bar over time above the list goes to
+that day, week or month; so does a date typed in the search (`2025-11`, `2025-11-03`), then Enter.
+"Change this commit…", in the same menu, gives an older commit another message, joins it with the one before it, moves it by one or takes it out of the
+branch; it says so first when the server has it already. To join several, "Mark" one, then right-click the other end.
+For one file or for the lines you selected ("History of these lines"), it also says how many commits changed them and who made
+them (`git.churn` for agents).
+
+## What a file was before
+
+Candide keeps a version at each save, and each time an agent, a tool or git changes a file, with who
+wrote it when it is known. "History of this file" shows them among its commits: open the change since one, or take it back in the
+editor. File, Deleted Files… brings deleted ones back. Kept on this computer only, outside the project, for 30 days (50 versions a file,
+50 MB a project); nothing for files git ignores, binary ones or those over 1 MB.
+
+## Monitor
+
+What each program started here uses, with its children: builds, tests, runs, agents, language servers. Curves of
+the last hour, peaks, disk use, and Stop; the peaks of the days before are in the Trends tab. A notification when one takes half of the machine's memory or keeps a core busy for 30
+minutes (`memory_alert_percent` and `cpu_alert_minutes` in the settings file). Agents can read all of it.
+Memory that several processes share is split between them on Linux; elsewhere it counts in each.
+
+## Git and GitHub
+
+The Git panel stages, commits, pulls, pushes, switches and makes branches, with diffs in tabs and
+change bars in the editor. With nothing staged, its button commits every change. The GitHub panel lists, checks out and opens pull requests, through `gh`.
+
+- *Part of a file.* In a file's diff, "Stage" and "Discard" stand above each change; a right click, or Ctrl+Alt+A and Ctrl+Alt+Z,
+  does it for the selected lines.
+- *The last commit.* The "…" menu of the Changes tab amends it (its message comes back in the box) or undoes it. When the server has it
+  already, Candide asks first, and the next push asks before it replaces it there.
+- *Conflicts.* They are the first rows of the Changes tab. In the editor, each has "Take yours", "Take theirs", "Take both" and "Ask an
+  agent…" above it, with the branches' names, the right way round in a rebase too; Alt+F5 goes to the next one. A line above
+  the changes says what is under way (a merge, a rebase and how far it is), with Continue, Skip and Abort. A notebook has "Merge cell by
+  cell": what each side changed or ran again comes together, and only a cell that both changed asks which text to keep.
+- *Taking it back.* After a branch is deleted, merged or reset, or commits are joined, moved or amended, "Take back" is the first item of
+  the pane's "…" menu.
+- *Branches.* A click on the branch's name lists them; a right click on one merges it into yours, rebases yours onto it, renames it or
+  deletes it. Commits that are nowhere else are counted before they go, and the server's branch has a question of its own. When you and
+  the server both have new commits, a pull asks: merge or rebase, this time or always in this project.
+- *Set aside.* "Set changes aside…" in the same menu puts them away with a name (git's stash); they stay in the list, to look at, take
+  back or drop. When they are in the way of a checkout, one line offers to carry them along.
+- *Who wrote this line.* The status bar says it for the caret's line; a click opens the commit in the History tab. "View > Who Wrote Each
+  Line" says it for all of them, left of the line numbers.
+- *From an older commit.* A right click in the History tab copies it to your branch, undoes it with a new commit, tags it, or resets the
+  branch to it. One on a commit with a tag pushes the tag or deletes it; "Push all tags…" is in the "…" menu.
+- What throws away lines (Discard, Drop, Abort, a hard reset) puts the files in the local history first, and says which ones it cannot keep.
+
+More: [GitHub](github.md).
+
+## FPGA modules
+
+"New Project… > FPGA module" makes a small module and its test bench, in VHDL, Verilog, Amaranth or Migen. F5 simulates it
+(with GHDL or Icarus Verilog, which Set Up Tools can download, or in Python) and opens its waves: values where they start, zoom, a cursor with each
+signal's value, the time between two places. A test bench is also a test: one that fails opens its waves at the time it failed.
+The design is also a diagram: its modules as boxes, the wires between them with their names and widths.
+"FPGA board" makes a blinking LED for a Tang Nano 20K, a ULX3S or an Olimex GateMateA1-EVB: Ctrl+B makes the bitstream with Yosys and
+nextpnr, "Build > Load into the Board" runs it, and the Board panel shows how full the chip is and what the board writes on its serial port. With LiteX, it can be a small processor with a serial port.
+
+More: [FPGA modules](boards.md#fpga-modules).
+
+## Microcontrollers
+
+"New Project… > Microcontroller board" makes a blinking LED, in C++ or C, for an STM32 (two Discovery kits, four
+Nucleos, the Black Pill), a Raspberry Pi Pico or Pico 2, an Arduino (Uno, Nano, Mega, Uno R4), or an ESP32 (DevKits of the ESP32, S3, C3 and C6, the ESP32-S31-Korvo-1). Ctrl+B builds it and says how full
+the chip is, "Build > Load into the Board" writes it to the board, the Board panel shows what it writes on its serial port, and
+"Debug > Debug on the Board" stops it at your breakpoints. A firmware of your own is recognised too.
+
+More: [Microcontrollers](boards.md#microcontrollers).
+
+## Tests
+
+The Tests panel lists the project's tests (Meson, CMake, Cargo, Go, vitest, jest, node or pytest, and test benches) with their last results:
+run all, one, or the failed ones, go to the failing line, debug a test.
+
+More: [Tests](tests-and-runs.md#tests).
+
+## Diagrams
+
+A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
+sequence, state, entity, requirement and block diagrams, mindmaps, timelines, git graphs, gantts, journeys, quadrants, boards
+(`kanban`), packets, flows (`sankey`), and charts (`xychart`, and `pie` drawn as bars). A box linked to code opens it with a double click, and
+one whose link leads nowhere turns red. Agents draw them too. A right click saves the whole of a
+diagram, or of the symbol graph and the module map, as SVG or PNG.
+
+## Terminals
+
+Real ones (Ghostty's engine), from View > Terminal or the Terminal's tab, in the project's folder, with
+your shell or the one you pick in the settings. On Windows (10 1809 or newer) that is PowerShell 7 when it is there, else Windows
+PowerShell, else cmd. New there, and not tried on a real Windows yet.
+
+## Trends
+
+Every build and test run is kept with its date and commit. "Build > Trends" plots
+them: warnings, compile time per file, time per test, tests that got slower or fail now and then. It also has the files
+that change most and have problems, and the project's TODO, FIXME and HACK notes.
+
+More: [Trends](tests-and-runs.md#trends).
+
+## A Python console
+
+A Python console (IPython) in the bottom panel.
+
+## Jupyter notebooks
+
+An `.ipynb` file opens as a page: its text, code, tables, pictures and errors, each cell edited
+in its place. Shift+Enter runs a cell and goes to the next one, Ctrl+Enter only runs it, the arrows go from cell to
+cell, Enter edits a text, Ctrl+F finds in all of them; the rest is in the Notebook menu and on a right click. Cells run in the project's own Python, which needs `ipykernel`: Candide offers to install it.
+F12, Shift+F12 and F2 (definition, uses, rename) work in a cell, for all cells and the project's files; a name renamed in a file is renamed in the notebooks that use it.
+Formulas (`$$ ... $$`) are drawn, there and in Markdown pages, where a `math` block is one too; sympy's results as well.
+"Notebook > Kernel" lists the other Jupyter kernels of the machine (R, Julia...). When a cell asks something (`input()`), a line under it takes the answer.
+Nothing runs, and nothing is loaded from the web, when a notebook opens. A saved file only changes where you changed it.
+Agents can read cells, and change and run them once you agree (`notebook.*`).
+
+## Agents
+
+Claude Code, opencode and Mistral Vibe side by side in the Agents panel. Each session gets Candide's
+tools over MCP and a preamble saying what to use them for, and works in this folder or in its
+own git worktree.
+
+More: [Agents](agents.md).

@@ -1,0 +1,101 @@
+# Tests, runs, profiles and trends
+
+## Tests
+
+A project with pytest files has a Tests panel; so has one of Meson, CMake, Cargo, Go or Node, with the tests of its build. "Run all" runs them with the project's own Python
+(its virtualenv, else the one Candide runs on, which needs pytest); results show while they come.
+"Find" lists the tests without running them. The arrow on a row runs a file, a class or one test;
+a double-click goes to the line that failed; a right-click debugs it. "Run > Run Test at Cursor"
+(Ctrl+Alt+T) runs the one you are writing. The failures are in the Problems panel too, and agents
+have the same commands (`tests.run`, `tests.run_failed`, `tests.list`, `debug.test`).
+
+Tick "Coverage" to also see which lines the tests ran (the project's Python needs pytest-cov). The
+line numbers turn green for the lines run and red, with a stripe, for those no test ran. They show
+the last run: run one test and you see what it alone covers. A line you edit loses its colour, and
+a file changed since shows none. The Trends tab has the total over time and the files with
+the most lines no test ran.
+
+The same box counts the lines of Go, of Rust and of JavaScript. Go needs nothing more. Rust needs cargo-llvm-cov, which "File > Set Up Tools"
+offers; it builds in a folder of its own, so the first run is long. For JavaScript, vitest needs `@vitest/coverage-v8` in the project; jest
+and `node --test` need nothing. When something is missing the tests run all the same, and the status bar says what.
+
+For C and C++, set the Meson option `b_coverage` to true (Meson panel, Options): "Build > Test" then
+colours the lines the same way. It reads the counters with the compiler's own gcov (llvm-cov for
+clang), and forgets those of the runs before.
+
+Once the tests are listed, a saved test file is looked at again by itself, in a folder you trust.
+
+## Running with arguments
+
+"Run > Run Options…" says how the shown file, or a target of the build, runs: its arguments (as in a shell; under the form, each one as
+the program gets it), its variables (`LOG=debug`), its folder, and whether it runs, is debugged and profiled in the Terminal panel, for a program that asks for
+something to be typed. `{file}` stands for the shown file, `{project}` for the project's folder, and what a program ran with before is in a list.
+It is kept for each program in `.candide/run_options.json`, follows a file that is renamed, and Run, Debug and
+Profile all use it. Agents read it with `run.options`, and change it with `run.set_options` once you agree.
+
+## Profiles
+
+"Run > Profile File" runs the shown Python file as "Run File" does, in the project's Python, with nothing to install. Its time is the
+clock's: a function that waits (a download, a sleep, another thread) counts too. "Stop" ends the program and shows what it did until then;
+"Run Again" measures again. The Python processes it starts (`multiprocessing`, `subprocess`) are measured too, together under one name beside its threads.
+
+"Profile Cell", in the Notebook menu, runs the chosen cell in its kernel, with what the others left there, and shows the same for it. "Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
+test of Meson, CMake, Cargo or Go it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
+
+"Run > Profile a Running Program…" looks for ten seconds into one that runs already, and leaves it running: with `perf`, or from inside for a
+program in Python 3.14 or later.
+
+"Run > Profile Target…" builds a C, C++, Fortran or Rust program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is
+the processor's: waiting does not count. A build with debug symbols (`buildtype=debugoptimized`, `RelWithDebInfo`) gives the best names.
+Some systems do not let programs be measured; Candide then says the command an administrator can run, and never runs it.
+
+In the Profile tab each box is a function, as wide as the time it took, above those it called; a click on one goes in and names it under the graph;
+"Open its code" there goes to it. The table under it has the same functions, with a filter; a double-click opens the code. For C and C++ the language server says where a function
+is, so one of the project's C++ files must have been opened. "Ask an agent…" hands over the hottest functions.
+
+"Run > Profile Compile Time" compiles the shown C or C++ file with clang, by the project's own command, and shows where the compiler's time
+goes: each header it reads, each template it makes. GCC cannot say it: a GCC project is timed with clang when that is installed.
+
+Recordings in Chrome's trace format (a `.json`) open as profiles too: what PRISM's `prism-trace`, clang's `-ftime-trace` and viztracer
+write; "When each step ran" shows them along time, a row for each level. A `.folded` or `.collapsed` file opens as a profile from the Files panel: what `py-spy record --format raw` and the stackcollapse scripts
+write. The last ten profiles are kept in `.candide/profiles`. Agents measure with `run.profile_file` and `run.profile_target`, once you agree,
+and read `run.hottest`.
+
+## Trends
+
+Candide keeps the result of each build and of each test run in `.candide/facts.duckdb`. The command
+`facts.snapshot` keeps the current problems too. "View > Trends" shows a chart; double-click a row
+to follow one test or one file over time.
+
+"Compile time per file" is a bar for each file, the slowest first; "Steps of the last build" shows what ninja ran and when, a row
+for each job at once: what the others waited for stands alone at the end. A click opens the file.
+
+Warnings are counted on full builds only: a build of the changed files does not repeat the others'.
+
+In a git repository you trust, "Hot spots" lists the files that changed often in the last year and have problems now: where a
+clean-up pays most. "TODO, FIXME and HACK notes" lists the notes, a double-click opens the line, and "Notes over time"
+counts them. Folders of somebody else's code (`subprojects`, `third_party`, `vendor`, `node_modules`…) and files
+git ignores are left out. Agents have the same as `facts.hot_spots` and `facts.notes`.
+
+The peaks of memory and CPU of each program are kept every half hour, and when Candide closes: "Memory peak per program", then a
+double-click for one program over the days (also a right-click in the Monitor panel).
+
+"Longest functions" asks the language servers for the length of every function, the largest files first, and shows what it has
+meanwhile. A file is read again only once it changed. For agents: `facts.longest_functions`.
+
+"Largest functions in the programs" and "Code size of the programs" read what the active build folder made with `nm`, and
+`change` says what each gained or lost since the time before; a double-click follows one over time. Agents: `facts.binary_sizes`.
+
+Your own charts go in `charts.toml`, next to `settings.toml`:
+
+```toml
+[[chart]]
+name = "Slow files"
+kind = "bars"          # or "line"; "timeline", which needs `start = "its column"` too; "rows" for a list without a plot
+y = ["seconds"]
+sql = "select path, max(seconds) as seconds from compile_times group by path order by seconds desc"
+```
+
+The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, `compile_times` and
+`diagnostic_history`, `file_churn`, `hot_spots`, `notes`, `function_sizes` and `usage_history` are easier views on them. From the Python console or an agent:
+`run("trends.plot", sql="...")`.

@@ -1,0 +1,124 @@
+# FPGA and microcontrollers
+
+## FPGA modules
+
+A project is an FPGA one when it has a file `fpga.toml`; New Project writes it, and a few lines are enough for a design you already have:
+
+```toml
+top = "counter"
+sources = ["src/**/*.vhd"]
+tests = ["test/*_tb.vhd"]
+stop = "1 ms"  # a simulation that does not end by itself is stopped there
+```
+
+A test bench is a module of the `tests` files that has no port. "Run > Simulate" (F5) runs the one in the shown file, else the
+last one. "Build" (Ctrl+B) compiles them all without running them. A Verilog test bench needs no `$dumpfile`: Candide adds it.
+
+In the Waves tab: a click puts the cursor, and each signal's value at that time is beside its name; dragging moves, the wheel
+zooms where the pointer is; Left and Right go to the selected signal's change before and to the next one; M marks the cursor's
+place, to read the time from there; R, or a click on a value, changes how it is written (hex, dec, signed, bin); Delete takes a signal
+off. The tree on the left has every signal, with a filter; a tick shows it. Your choices stay when you simulate again
+and when you open the project again. The right-click menu of a signal has the same, and more: Go to Code, Show as Decimal, Move Up or Down, Remove.
+"Show in Waves", in the code's right-click menu, shows the signal under the caret; C in the waves, or a double click in the tree, goes to its code,
+for the waves of a file too when the folder has the sources; when several modules have a signal of that name and it is not known which is meant, a list asks.
+A `.vcd` file made by another program opens there too, from Files, in any project, and is read again when it changes; so does an `.fst` file where
+`fst2vcd` is installed (GTKWave has it, and so have the FPGA tools of Set Up Tools).
+Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`, those of another program's file with `fpga.waves(file=...)`.
+
+### Amaranth and LiteX
+
+A Python project whose `pyproject.toml` asks for `amaranth`, `litex` or `migen` is one too, without a `fpga.toml`: its test benches are the
+files that run a simulation (`Simulator(…)` or `run_simulation(…)`), and its design is the only module that no other uses. When there are several,
+Candide says so and does not choose: a `fpga.toml` does, with `top` and `sources` as above, and `tests = ["test/*_sim.py"]`.
+
+They run in the project's own Python environment ("Run > Python Environment…" makes it), in a folder you trust. A test bench needs not write
+its waves: Candide does, up to the first simulation that fails; `stop` counts there only when the file says it. Without a board, "Build" makes
+the design and says what is wrong in it.
+
+"View > Block Diagram" draws the top module, read by GHDL and Yosys: the modules in it with their ports, the logic written between them,
+the blocks of the chip, and the wires. Double-click a module to go in, "Back" to come out; double-click logic, or choose a box and
+"Code", to go to its line. Click a wire to read what it carries; "Waves" shows it in the last simulation. "Show in Block Diagram", in the
+code's right-click menu, opens the diagram at the module under the caret. Clocks and resets go everywhere, so they are written on the ports (`clk = fast`) and not drawn, but for a clock to what reads it as data. The diagram
+follows the files as you save them. A design may be in both VHDL and Verilog, one using the other: the diagram and the bitstream have both. Agents read the same as text with `fpga.blocks`.
+
+### Boards
+
+Three more lines of `fpga.toml` name the board, so "New Project… > FPGA board" writes them:
+
+```toml
+board = "ulx3s"  # or tangnano20k, gatemate_evb
+chip = "12F"  # for a board sold with several
+pins = "pins/ulx3s.lpf"  # which pin is which port of the top module: a .cst, .lpf or .ccf file, as nextpnr reads it
+```
+
+In Python the board can be described there instead: `platform = "board:Platform"` is what makes the description, a class or a function without
+arguments, in the project's `board.py` or in a package (`"amaranth_boards.ulx3s:ULX3S_85F_Platform"`). Amaranth knows no chip of GateMate:
+there its top module has ports, and `pins` names their file. The template has all of it, for the three boards. LiteX comes from its own releases on
+GitHub, since those on PyPI are old; its processor needs a RISC-V GCC too, which Set Up Tools looks for.
+
+"Build" then also makes the bitstream, in `build/board`, and says how much of the chip is used and how fast the clock could be; what Yosys
+and nextpnr say goes to Problems. "Build > Load into the Board" builds and writes the chip's memory: the design runs until the power goes
+off. "Write to Flash…" asks first, and takes the place of what the board starts with. An agent's request to load or to write the
+flash always waits for your yes, also when you let it work without asking. On Linux the board's USB must be allowed once: when it does not answer,
+the Build console shows the lines to run.
+
+The Board panel, on the right, is there in a project that has a board: which one, whether it is plugged in (on Linux, which tells it), Build, Load
+and Write to Flash, how full the chip was at the last build, and its serial port. "Open" shows what the board writes there; the port of the board is
+chosen for you, and its speed is 115200 unless you pick another. What you type below is sent with Enter. The port is given up while the board is
+loaded, and opened again when it comes back. Agents read what came with `board.serial`; they cannot open the port. There is no serial monitor on Windows yet.
+
+A board is a file of plain data. For one of your own, copy
+[one of Candide's](../../src/candide/boards) into `boards/` beside your `settings.toml`; `family` is `gowin`, `ecp5` or `gatemate`.
+
+## Microcontrollers
+
+"New Project… > Microcontroller board" asks for the board and the language. Ctrl+B sets the build folder up the first time, builds,
+and says how much of the flash and the RAM is used; errors go to Problems. "Build > Load into the Board" builds, then writes the program to
+the board's flash, where it takes the place of the one before, and starts it. An agent's request to load always waits for your yes.
+"File > Set Up Tools…" says what is missing and how to get it.
+
+Before an STM32 is written, OpenOCD (0.12 or newer) asks the chip which one it is: when it is not the project's, nothing is written and Candide
+says which one answers. This matters most for the two H7 boards, whose chips are fed in different ways: the program of one can lock the other.
+By its own USB, the Black Pill's chip only says how much flash it has.
+
+"Debug > Debug on the Board" builds, writes the program and stops it before its first instruction: Continue goes to your breakpoints, and the Debug
+panel shows the variables, as for any program. Stop lets the board run on by itself. OpenOCD speaks to the chip, and gdb has to be one made with
+Python (`arm-none-eabi-gdb-py3` in some toolchains). The Discovery kits and the Nucleos have what it takes on them, and so do the ESP32-S3, C3, C6 and
+S31, by their own USB port. The Black Pill needs an ST-LINK, a Pico a Raspberry Pi Debug Probe. An agent asks each time.
+While a program is debugged on a board, the conditions of breakpoints, the log points, the watches and what an agent evaluates only read: no
+call and no change, a hit count is a plain number. What you type in the debug console is yours. OpenOCD opens no port on your computer.
+
+To see the chip's registers by name, put the SVD file its maker publishes anywhere in the project (`STM32F7x6.svd` for an STM32F746): "Peripherals",
+under the variables, then has each peripheral, its registers and their fields. Only the registers of a peripheral you open are read, since reading some changes them.
+
+- **STM32**: Meson and `arm-none-eabi-gcc`, with a start-up file, a memory layout and a `board.h` short enough to read; nothing of ST's is
+  downloaded. OpenOCD loads the boards that have an ST-LINK. The Black Pill has none: `dfu-util` loads it by its own USB port, once BOOT0
+  is held while NRST is pressed.
+- **ESP32**: [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/), which you install once. Candide finds it by
+  `IDF_PATH`, by Espressif's installer, or in `~/esp`, and builds in its environment: no terminal to prepare. With several boards plugged
+  in, open the serial port of the one to load in the Board panel.
+- **Raspberry Pi Pico and Pico 2**: the [Pico SDK](https://github.com/raspberrypi/pico-sdk), found by `PICO_SDK_PATH`, in `~/pico/pico-sdk` or
+  where the Visual Studio Code extension puts it, with CMake, `arm-none-eabi-gcc` and `picotool`. `picotool` loads the board: hold BOOTSEL while
+  you plug it in the first time; the program made here lets the next ones in without the button. The build also leaves a `.uf2` file, to copy
+  to the drive the board shows with BOOTSEL held.
+- **Arduino**: any folder with a sketch, `blink/blink.ino`, built and loaded by
+  [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/). `sketch.yaml` keeps the board: "Build > Board…" writes it there, from the
+  usual ones and those of the platforms you installed. "File > Set Up Tools…" gives the command that installs the board's compiler. The
+  Board panel listens to the serial port at the speed of the sketch's `Serial.begin`. With several boards plugged in, open the port of the one to load there.
+
+`board.toml` makes a Meson or CMake project one for a board:
+
+```toml
+board = "nucleo_f446re"  # one of Candide's, or yours
+cross = "cross.ini"  # the cross file the first build folder is set up with, if any
+program = "blink"  # which one to load, when the project makes several
+```
+
+Without it, an ESP-IDF project is recognised by its `CMakeLists.txt` and its `sdkconfig`, one of the Pico SDK by its `CMakeLists.txt` and its
+`PICO_BOARD`, and a firmware for several boards by its
+`boards/<name>` folders and a Meson option `board`, where the names are Candide's.
+
+A board is a file of plain data. For one of your own, copy
+[one of Candide's](../../src/candide/boards/mcu) into `boards/mcu/` beside your `settings.toml`. For a Black Pill with an ST-LINK on its four pins, copy
+`blackpill_f411.toml` there and write in it `usb = "0483:3748"`, `loader = "openocd"` and `scripts = ["interface/stlink.cfg", "target/stm32f4x.cfg"]`. `debug` names
+OpenOCD's files to debug a board with, when they are not those that load it.

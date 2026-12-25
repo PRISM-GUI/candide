@@ -1,0 +1,138 @@
+# Agents
+
+The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each session is a separate agent
+process.
+
+Candide gives each session its own tools over MCP: build, test, finding and renaming names, the symbol
+graph, the debugger, diagrams, git, GitHub's issues and failed runs, what you are looking at in the window,
+and every other Candide command. A preamble tells the agent what they are for and when to use
+them. A command that changes something asks you first, unless auto mode is on.
+
+A session works either in the open folder or in its own git worktree on a new branch. Merge
+commits whatever the agent left and merges its branch into yours. Discard removes the worktree and
+its branch. Leftover worktrees stay on disk when you close Candide; the panel lists them so you
+can merge or discard them later.
+
+## Review
+
+Instead of merging a worktree session at once, choose Review in its ⋯ menu (or R on a
+leftover). The panel lists the changed files. Each opens in a review tab: the agent's version,
+with "Keep · Drop" above each change and the removed lines struck through. Keep copies the change
+into your file; Drop takes it out of the agent's. The Review menu does the same from the keyboard
+on the change at the caret: Keep Change (Ctrl+Alt+K), Drop Change (Ctrl+Alt+R), Next Change
+(Alt+F5) and Previous Change (Shift+Alt+F5), which go on to the next or previous file, and Keep
+All Changes (Ctrl+Alt+Shift+K), which leaves the changes that conflict with yours. You can edit a
+review tab and save it into the worktree. While the agent is working, Drop and saving are refused;
+the list refreshes when its turn ends.
+In the list, K keeps every change of a file and D drops them. A notebook shows its cells, not its
+JSON: new results of a cell are one change, named, and a change that would leave the notebook
+unreadable without the others is refused.
+
+## Model, effort, mode and usage
+
+The menus under the prompt come from the agent itself: its models,
+its effort levels, what it may do without asking, and under ⋯ whatever else it offers. The line below
+tells what is set, how full the conversation is, what it cost, and how much of your plan's limits is
+used, when the agent says so.
+
+The next session of the same agent starts with the model and effort you last picked, never with its mode.
+
+## On another machine
+
+In the "+" popup, "Runs on: Another machine…" takes a host of your ssh configuration and a clone of this
+project there, as `box:~/prog/project`. The agent works there, in a git worktree of its own that starts from your last commit, and you see
+its chat, its questions and its changes here: Review, Keep, Drop, Merge and Discard are the same. Its files are copied here after each turn.
+`ssh box` has to work without a password, and the agent must be installed and logged in there. It does not get Candide's own tools, and Git LFS files are only pointers there. When the
+connection is lost, "Continue" in the ⋯ menu takes the conversation up again.
+
+## The prompt
+
+`/` lists the agent's commands, `@` the project's files, `#` its symbols and its GitHub
+issues and pull requests (by number, or a word of the title). Up and Down choose, Enter completes. A file
+named with `@` goes to the agent along with the prompt.
+
+Pictures the agent names show when they are files of the project. One on the web is not asked for by itself, since its
+address can carry out what the agent read: right-click the chat, and choose it by its address.
+
+While the agent works, you can go on writing: Enter puts the message in line, and it goes when the turn ends.
+The line above the prompt shows the next one; its button brings it back to the prompt. When you cancel the turn,
+nothing in line is sent.
+
+## Continuing a session
+
+"Continue" in the ⋯ menu takes up a session that just ended. For an older one, press + and choose a past session under Session: the agent shows the
+conversation again and goes on from there. A worktree session goes back to its worktree, as long as
+you have not discarded it.
+
+## Auto mode
+
+Auto mode is off by default. Turn it on to approve tool calls without asking. Every permission
+decision still shows in the transcript.
+
+Sessions need a trusted folder.
+
+## Claude Code
+
+Candide installs the Claude Code ACP adapter on first use. You must be logged in
+to Claude Code: run `claude` once in a terminal and log in.
+
+## opencode
+
+Install opencode, then run `opencode auth login`.
+
+## Mistral Vibe
+
+Install it with `uv tool install --python 3.13 mistral-vibe`, then run `vibe --setup`
+once. Vibe starts in its own Accept Edits mode: it edits files without asking. The Mode menu under the
+prompt changes that.
+
+## A manager and its workers
+
+Ask an agent to split a job: it can
+start other agents (`agents.start`), each in a worktree of its own, wait for them and read what they changed.
+Starting one asks you first, and one on another machine always does, even with auto mode on. Each worker shows in the panel like any session, asks you its questions, and
+its branch is yours to review and merge; at most four run at once. The "+" popup also starts a
+session of yours in another project you opened lately and trust. For work in several projects, see
+[Several projects at once](#several-projects-at-once).
+
+## Agents on other machines
+
+With [Herdr's core](https://github.com/herdrdev/herdr-core) (`hc`) installed, the
+Herdr panel lists the terminals it keeps, here and on every machine you added, and says which agent needs you.
+"+" starts Claude Code, opencode, Vibe or a shell on one of them, in a folder, with a task; "⋯" adds a machine
+over ssh. Double-click opens the terminal in a tab. The agent goes on when you close the tab, Candide or the
+laptop; its work comes back through git. These are plain terminals: no Candide tools and no Keep/Drop review.
+No agent can use this panel.
+A failure, an issue, a pull request or the lines you selected can go to an agent there that already runs. Candide offers only
+terminals where an agent it knows runs (its own, and those of your Herdr templates) and says what it does, and gives nothing to one that waits for your answer. Such an
+agent does not ask you in Candide before it runs a command.
+
+## A project in the background
+
+`candide --background FOLDER` works on a folder with no window: its agents run, and other programs of yours can
+talk to it. The folder must be one you already trust in Candide.
+
+- `candide FOLDER` then shows its window, with the conversation going on.
+- Closing that window asks whether to close the window only, or to stop the project too.
+- The start window lists the projects at work: working, asks you, or idle. A click opens one, the button on its row stops it.
+
+A folder is open in one Candide at a time: a second one says so.
+
+## Several projects at once
+
+`candide --manager`, or **Several projects…** in the start window, is one window for the agents of several projects.
+
+- **+** adds a project and says which agent works there. It must be a folder you already trust.
+- Write what you want: it goes to the **manager**, an agent of its own that gives the work to the projects' agents,
+  waits for them and tells you. The first message asks which agent it is. You see all it writes to them; it reaches only
+  the projects of the list, cannot answer their questions, and stops after 20 rounds without a word from you.
+- Its model and its effort are chosen under the prompt, before its first message too once that agent has run in any window of Candide. A right click on it, **Its agent, its conversation…**, takes another
+  agent, or goes on with one of its past conversations.
+- Write `@project` first to speak to that project's agent yourself. It starts in the background with its first message.
+- *All projects* shows what you said and what each agent answered in the end. A click on a project shows its whole
+  conversation, and what you write then goes to it without the `@`.
+- A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**), or *not
+  sent* and why (**Send again**, **Edit**, **Drop**).
+- What an agent asks shows above the prompt, whichever project it is in. Only you answer.
+- Right-click a project: open it in Candide, see its changes, stop its turn, auto-approve, stop it.
+- Closing the window asks whether the projects go on. Opened again, it finds them and the chat.
