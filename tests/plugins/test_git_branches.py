@@ -78,7 +78,7 @@ def test_what_was_chosen_for_always_is_kept_by_the_project(apart):
 def test_an_agent_is_told_to_ask(apart):
     class Core:
         class commands:
-            command = staticmethod(lambda name, mutating=False: lambda function: function)
+            command = staticmethod(lambda name, **_how: lambda function: function)
 
     tools = GitTools(Core, Git(apart))
     ok, said = tools.pull()

@@ -285,6 +285,8 @@ _NOT_IN_MENUS = {
     "python.add_package": "Adding a package",
     "python.remove_package": "Removing a package",
     "python.update_package": "Updating a package",
+    "git.stash": "Setting changes aside, or taking them back",
+    "git.stage_lines": "Staging lines of a file",
     "notebook.edit": "Changing a cell of a notebook",
     "notebook.run": "Running cells of a notebook",
     "run.set_options": "Keeping how it runs",

@@ -75,6 +75,30 @@ def changed_lines(hunks: Iterable[PatchHunk], within: range | None = None) -> se
     }
 
 
+def lines_of(diff: FileDiff, first: int, last: int) -> set[int]:
+    """The diff's lines that make the changes of the file's lines `first` to `last`, from 1, as the file is after it: with
+    the lines they replace, and those removed just before, between or after them."""
+    chosen: set[int] = set()
+    for hunk in diff.hunks:
+        number = hunk.new_start + (1 if all(line.sign == REMOVED for line in hunk.lines) else 0)
+        for kept, run in _runs(hunk.lines):
+            if not kept:
+                chosen |= _changes_in(run, number, range(first, last + 1))
+            number += sum(line.sign != REMOVED for line in run)
+    return chosen
+
+
+def _changes_in(run: list[PatchLine], number: int, wanted: range) -> set[int]:
+    """`number`: the file's line that the run's first added line is, or the one after what it removes."""
+    removed = [line.at for line in run if line.sign == REMOVED]
+    added = [line.at for line in run if line.sign == ADDED]
+    if not added:
+        return set(removed) if number in wanted or number - 1 in wanted else set()
+    taken = [i for i in range(len(added)) if number + i in wanted]
+    replaced = [removed[i] for i in taken] if len(removed) == len(added) else removed if taken else []
+    return {added[i] for i in taken} | set(replaced)
+
+
 def partial(diff: FileDiff, path: bytes, chosen: Collection[int], undo: bool = False) -> bytes | None:
     """The patch of the lines `chosen` (their places in the diff) alone, for `git apply`; `undo`: the one that takes them
     back from the file as it is after the diff. `path` is from the repository's top. None when no line is chosen."""
