@@ -111,3 +111,9 @@ def test_rows_said_twice_are_numbered():
 def test_choices_come_in_the_order_given_until_something_is_typed():
     given = ["2026-12-25 Saved", "2026-12-24 Saved", "2026-12-23 As it was"]
     assert rank(given, "", recent=given) == given
+
+
+def test_what_was_typed_beats_its_letters_scattered_in_a_name():
+    files = [".github/workflows/check_for_updates.yml", "tests/test_cache_force_refresh.py", "speasy/core/http.py", "score.py"]
+
+    assert rank(files, "core") == ["score.py", "speasy/core/http.py", "tests/test_cache_force_refresh.py", ".github/workflows/check_for_updates.yml"]

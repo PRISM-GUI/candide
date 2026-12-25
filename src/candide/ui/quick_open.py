@@ -24,6 +24,15 @@ def _ranked(files: list[str], needle: str, limit: int, key=None) -> list[str]:
     return [path for path, _ in prism.fuzzy_rank(files, needle, limit=limit, key=key)]
 
 
+# What was typed as it is, in the name, then in the folders; then only its letters, in the name, then anywhere.
+_TIERS = (
+    (lambda path, needle: needle in _name(path), _name),
+    (lambda path, needle: needle in path, None),
+    (lambda path, needle: True, _name),
+    (lambda path, needle: True, None),
+)
+
+
 def rank(
     files: list[str], query: str, recent: list[str] = (), limit: int = LIMIT
 ) -> list[str]:
@@ -35,12 +44,13 @@ def rank(
         opened = [path for path in recent if path in known]
         rest = sorted(known.difference(opened), key=lambda path: (_hidden(path), path))
         return (opened + rest)[:limit]
-    by_length = sorted(files, key=lambda path: (len(path), path))
-    named = _ranked(by_length, needle, limit, key=_name)
-    if len(named) >= limit:
-        return named
-    rest = _ranked(sorted(set(files).difference(named)), needle, limit - len(named))
-    return named + rest
+    left, found = sorted(files, key=lambda path: (len(path), path)), []
+    for has, key in _TIERS:
+        if len(found) >= limit:
+            break
+        these = _ranked([path for path in left if has(path.lower(), needle)], needle, limit - len(found), key)
+        found, left = found + these, [path for path in left if path not in set(these)]
+    return found
 
 
 _STEPS = {"Up": -1, "Down": 1, "PageUp": -10, "PageDown": 10}

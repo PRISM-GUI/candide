@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from candide.core.location import Location, Position, Range
-from candide.ui.symbols import file_query, matching, symbol_label, workspace_query
+from candide.ui.symbols import definitions_first, file_query, matching, symbol_label, workspace_query
 
 
 def _symbol(name, kind="function", container="", path="a.py", line=0):
@@ -38,3 +38,10 @@ def test_matching_ranks_by_fuzzy_score_and_ignores_spaces():
 def test_a_word_start_match_ranks_before_a_scattered_one():
     symbols = [_symbol("xaxbxc"), _symbol("a_b_c")]
     assert [s.name for s in matching(symbols, "abc")] == ["a_b_c", "xaxbxc"]
+
+
+def test_a_functions_variables_come_after_what_has_a_name_of_its_own():
+    symbols = [_symbol("run", "variable"), _symbol("runner", "variable"), _symbol("run_all"), _symbol("run", "method")]
+    assert [(s.name, s.kind) for s in definitions_first(symbols, "run")] == [
+        ("run", "method"), ("run", "variable"), ("run_all", "function"), ("runner", "variable"),
+    ]  # fmt: skip

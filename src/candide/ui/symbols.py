@@ -25,4 +25,11 @@ def symbol_label(symbol, place: bool = False) -> str:
 def matching(symbols: list, query: str) -> list:
     """The symbols whose name fuzzy-matches the query, best first; all, in order, for none."""
     needle = query.replace(" ", "")
-    return [s for s, _ in prism.fuzzy_rank(symbols, needle, key=lambda s: s.name)]
+    return definitions_first([s for s, _ in prism.fuzzy_rank(symbols, needle, key=lambda s: s.name)], needle)
+
+
+def definitions_first(symbols: list, needle: str) -> list:
+    """Those of that very name first; a function's variables, which are many, after what has a name of its own."""
+    if not needle:
+        return symbols
+    return sorted(symbols, key=lambda each: (each.name.lower() != needle.lower(), each.kind == "variable"))

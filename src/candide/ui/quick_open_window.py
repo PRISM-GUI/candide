@@ -15,7 +15,7 @@ from candide.ui.palette import command_query, label, matching as matching_action
 from candide.ui.project_files import ProjectFiles
 from candide.ui.quick_open import displayable, moved, rank
 from candide.ui.search import Wanted, find, hit_label, pattern_of, text_query
-from candide.ui.symbols import file_query, matching, symbol_label, workspace_query
+from candide.ui.symbols import definitions_first, file_query, matching, symbol_label, workspace_query
 
 _LOGGER = logging.getLogger(__name__)
 _WAYS = "A file, or file:line.   Start with  > actions   @ symbols of this file   # symbols of the project   % text"
@@ -193,7 +193,7 @@ class QuickOpenSide:
         )
 
     def _found_in_project(self, query: str, symbols: list) -> None:
-        self._symbols_found(query, symbols, place=True)
+        self._symbols_found(query, definitions_first(symbols, (workspace_query(query) or "").strip()), place=True)
         if self.w.quick_query.value != query or not self.w.core.code_model.settling:
             return
         self.w.quick_hint.value = _MAYBE_MORE if symbols else _STARTING
