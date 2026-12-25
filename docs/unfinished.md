@@ -199,6 +199,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   does not have (its margin takes dots and bars only). Off for a file over 1 MB.
 - A right click in the editor, or in a diff, does not move the caret (PRISM): the diff's menu says which line it is about.
 - PRISM draws no right-click menu over a modal popup: a branch's actions take the place of the list.
+- A long question makes its popup as wide as the window before its text wraps (PRISM).
 - A binary file with a conflict: only a whole side can be taken, from its row.
 - Conflicts inside notebooks (`.ipynb`): no actions in the page; take a whole side, or solve the JSON as text elsewhere.
 - Staging one hunk is not offered for a notebook, a submodule or a binary file.

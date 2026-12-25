@@ -713,7 +713,7 @@ class GitSide:
             w.open_files.push(key)
 
     def build_diff(self, vb, key: str) -> None:
-        if self.parts.has(key):
+        if self.is_file_diff(key):
             self.parts.build(vb, key)
         else:
             vb.text_view(self.diffs[key])

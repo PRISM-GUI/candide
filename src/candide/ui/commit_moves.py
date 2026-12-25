@@ -31,7 +31,8 @@ def pushed_question(branch: str) -> str:
 def hard_question(leaving: Leaving, lost: list[str]) -> str:
     """`lost`: files that the local history does not keep."""
     commits = f"{_some(leaving.commits, 'commit')} {'leave' if leaving.commits > 1 else 'leaves'} the branch" if leaving.commits else "No commit leaves the branch"
-    alone = f", {leaving.only_here} of them on no other branch" if leaving.only_here else ""
+    which = "" if leaving.commits == leaving.only_here else f"{leaving.only_here} of them "
+    alone = f", {which}on no other branch" if leaving.only_here else ""
     files = f"The changes to {_some(len(leaving.files), 'file')} go: {', '.join(leaving.files[:3])}{'…' if len(leaving.files) > 3 else ''}. " if leaving.files else ""
     server = " The server has some of these commits: the next push has to replace its branch." if leaving.pushed else ""
     return f"{commits}{alone}.{server} {files}{after_discarding(lost) if leaving.files or lost else 'No file has changes.'}"

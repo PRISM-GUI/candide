@@ -71,7 +71,7 @@ def test_a_hard_reset_asks_twice_and_the_files_are_kept(repo):
         _reset(window, app, 2)
         app.wait_until(lambda: window.discard_popup.open, 10)
         assert window.discard_text.value == (
-            "1 commit leaves the branch, 1 of them on no other branch. The changes to 1 file go: a.txt. "
+            "1 commit leaves the branch, on no other branch. The changes to 1 file go: a.txt. "
             "What it was stays in its history."
         )
         window.discard_yes.value += 1
