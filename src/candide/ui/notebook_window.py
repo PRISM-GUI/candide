@@ -24,6 +24,7 @@ from candide.core.notebook import is_notebook
 from candide.core.location import Location, byte_to_utf16, utf16_to_byte
 from candide.core.formula_pictures import FORMULA
 from candide.core.notebook_code import Code, code_name, code_of, edits_in_cells, ipython_lines, notebook_of, problems_in_cells
+from candide.core.notebook_merge import Kept, side_taken, take_side
 from candide.core.kernelspecs import Kernelspec
 from candide.core.notebook_kernel import Kernel
 from candide.core.notebook_session import Session
@@ -57,6 +58,8 @@ class _Tab:
     state: object
     note: object
     note_there: object
+    other_side: object  # takes it, for what both sides of a merge changed
+    may_take: object
     find: object
     find_there: object
     found: object
@@ -138,6 +141,7 @@ class NotebookSide:
         vb.vstack(
             lambda: (
                 vb.visible_if(tab.note_there, lambda: vb.widget(tab.note)),
+                vb.visible_if(tab.may_take, lambda: vb.hstack(lambda: (vb.widget(tab.other_side), vb.spacer()))),
                 vb.hstack(lambda: (vb.widget(tab.about), vb.spacer(), vb.widget(tab.state))),
                 vb.visible_if(tab.find_there, lambda: vb.hstack(lambda: (vb.widget(tab.find), vb.widget(tab.found)))),
                 vb.vstack(lambda: self._build_cells(vb, tab)),
@@ -233,12 +237,15 @@ class NotebookSide:
             *(make(what, prism.label("")) for what in ("about", "state")),
             make("note", prism.label("", wrap=True)),
             make("note_there", prism.field(False)),
+            make("other_side", prism.button("Take the Other Side", primary=False, tooltip="Of what both sides changed beside the text of the cells. The cells stay as they are")),
+            make("may_take", prism.field(False)),
             make("find", prism.text_field("", placeholder="Find in the notebook")),
             make("find_there", prism.field(False)),
             make("found", prism.label("")),
         )
         tab.about.value = "Reading\u2026"
         tab.find.on_submit(lambda *_: self._find(tab, 1))
+        tab.other_side.observe(lambda _clicks: self._take_other_side(tab))
         self._tabs[path] = tab
         return tab
 
@@ -447,7 +454,26 @@ class NotebookSide:
 
     def _said_by_git(self, tab: _Tab, cell: object = "") -> str:
         """Of a cell by its name, else of the notebook."""
-        return self.w._git.said_beside(tab.path).get(cell, "") if isinstance(cell, str) else ""
+        return self.w._git.said_beside(tab.path, tab.book).get(cell, "") if isinstance(cell, str) else ""
+
+    def _sides_taken(self, tab: _Tab) -> list[tuple[Kept, int]]:
+        """Of what both sides of a merge changed beside the cells' text: whose it has now, 0 or 1."""
+        sides = ((kept, side_taken(tab.book, kept)) for kept in self.w._git.beside(tab.path))
+        return [(kept, side) for kept, side in sides if side is not None]
+
+    def _take_other_side(self, tab: _Tab) -> None:
+        """The second one's, or back to the first's when it is all there."""
+        if tab.book is None or not (taken := self._sides_taken(tab)):
+            return
+        side, before = (0 if all(side for _kept, side in taken) else 1), self._kernel_of(tab)
+        for kept, _side in taken:
+            take_side(tab.book, kept, side)
+        tab.picked = tab.picked and not any(kept.what == "kernel" for kept, _side in taken)
+        if self._kernel_of(tab) != before:
+            tab.session.stop()
+        self._touched(tab)
+        self.w._menu_bar.refresh()
+        self._session_changed(tab)
 
     def show_again(self, path: str) -> None:
         if (tab := self.read_tab(path)) is not None:
@@ -760,7 +786,9 @@ class NotebookSide:
         kernel = self._kernel_of(tab)
         tab.state.value = _state_of(session, kernel.title if kernel is not None else tab.book.language[:20].capitalize())
         note = f"The project's Python has no {session.missing}, which running a notebook needs." if session.missing else session.trouble
-        by_git = self._said_by_git(tab)
+        beside = self._sides_taken(tab)
+        by_git = self._said_by_git(tab) or ("both sides changed more than the text of a cell: its title says what was kept" if beside else "")
+        tab.may_take.value = bool(beside)
         note = "\n".join(filter(None, [by_git[:1].upper() + by_git[1:], note]))
         tab.note.value = note
         tab.note_there.value = bool(note)

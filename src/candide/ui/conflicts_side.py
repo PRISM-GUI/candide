@@ -8,8 +8,8 @@ from collections.abc import Callable
 
 from candide.agents.issue_prompt import Task, conflict_task
 from candide.core.conflicts import BOTH, FIRST, SECOND, Conflict, find, markers_left, take
-from candide.core.notebook import is_notebook
-from candide.core.notebook_merge import Kept
+from candide.core.notebook import Notebook, is_notebook
+from candide.core.notebook_merge import Kept, side_taken
 from candide.plugins.git_model import FileChange, GitStatus
 from candide.plugins.git_ongoing import GitOngoing, Ongoing, set_aside
 from candide.ui.clipboard import copy_text
@@ -93,12 +93,17 @@ class ConflictsSide:
             self.w._notebooks.show_again(path)
         self.w._menu_bar.refresh()
 
-    def said_beside(self, path: str) -> dict[str, str]:
-        """What both sides changed in a notebook beside its cells' text, by the cell's name, "" for the notebook."""
-        first, second = self._sides
+    def beside(self, path: str) -> tuple[Kept, ...]:
+        """What both sides changed in a notebook beside its cells' text."""
+        return self._beside.get(path, ())
+
+    def said_beside(self, path: str, book: Notebook) -> dict[str, str]:
+        """By the cell's name, "" for the notebook: which side's it has now. Nothing of what the user changed since."""
         said: dict[str, list[str]] = {}
-        for each in self._beside.get(path, ()):
-            said.setdefault(each.cell, []).append(f"both sides changed the {each.what}: {each.first} was kept ({first}), not {each.second} ({second})")
+        for each in self.beside(path):
+            if (side := side_taken(book, each)) is not None:
+                (kept, whose), (left, others) = ((each.first, self._sides[0]), (each.second, self._sides[1]))[:: -1 if side else 1]
+                said.setdefault(each.cell, []).append(f"both sides changed the {each.what}: {kept} was kept ({whose}), not {left} ({others})")
         return {cell: "; ".join(words) for cell, words in said.items()}
 
     def _read_notebooks(self) -> None:

@@ -16,6 +16,8 @@ from typing import NamedTuple
 
 from candide.core.build_system import TITLES, TOOLCHAINS, build_system
 from candide.core.file_moves import moved
+from candide.core.notebook import Notebook
+from candide.core.notebook_merge import Kept
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_log import GitLog
@@ -797,9 +799,13 @@ class GitSide:
     def is_file_diff(self, key: str) -> bool:
         return self.repository and self.parts.has(key)
 
-    def said_beside(self, path: str) -> dict[str, str]:
-        """What a merge left to look at in a notebook beside its cells' text, by the cell's name, "" for the notebook."""
-        return self.conflicts.said_beside(path) if self.repository else {}
+    def beside(self, path: str) -> tuple[Kept, ...]:
+        """What a merge left to look at in a notebook beside its cells' text."""
+        return self.conflicts.beside(path) if self.repository else ()
+
+    def said_beside(self, path: str, book: Notebook) -> dict[str, str]:
+        """The same in words, by the cell's name, "" for the notebook."""
+        return self.conflicts.said_beside(path, book) if self.repository else {}
 
     def may_ask_agent(self, path: str) -> bool:
         """About a conflict in this file."""

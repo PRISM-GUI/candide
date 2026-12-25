@@ -1,7 +1,7 @@
 import copy
 
 from candide.core import notebook as nb
-from candide.core.notebook_merge import Kept, merged
+from candide.core.notebook_merge import Kept, merged, side_taken, take_side
 
 KERNEL = {"kernelspec": {"name": "python3"}}
 
@@ -112,6 +112,26 @@ def test_what_both_sides_changed_beside_the_text_is_told():
     assert done.kept == (Kept("kernel", "julia-1.9", "ir"), Kept("tags", "mine, x", "none", "1"))
     assert done.book.kernel_name == "julia-1.9" and done.book.cells[0]["metadata"]["tags"] == ["mine", "x"]
     assert _merge(base, first, base).kept == _merge(base, first, first).kept == ()
+
+
+def test_the_other_side_is_taken_and_given_back():
+    base = _book(_cell("a", id="1", tags=["x"]), language_info={"name": "python"})
+    first, second = _book(_cell("a", id="1", tags=["mine"]), mine=1), _book(_cell("a", id="1"))
+    first.data["metadata"] |= {"kernelspec": {"name": "own"}, "language_info": {"name": "python"}}
+    second.data["metadata"] |= {"kernelspec": {"name": "ir"}, "language_info": {"name": "R"}}
+    done = _merge(base, first, second)
+    book, before = done.book, copy.deepcopy(done.book.data)
+    assert [kept.what for kept in done.kept] == ["kernel", "tags"] and [side_taken(book, kept) for kept in done.kept] == [0, 0]
+    for kept in done.kept:
+        take_side(book, kept, 1)
+    assert (book.kernel_name, book.language) == ("ir", "r") and "tags" not in book.cells[0]["metadata"] and book.data["metadata"]["mine"] == 1
+    assert [side_taken(book, kept) for kept in done.kept] == [1, 1]
+    for kept in done.kept:
+        take_side(book, kept, 0)
+    assert book.data == before
+    book.data["metadata"]["kernelspec"] = {"name": "chosen since"}
+    book.cells.clear()
+    assert [side_taken(book, kept) for kept in done.kept] == [None, None]
 
 
 def test_what_a_notebook_says_of_itself_is_cut_to_a_line():

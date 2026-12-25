@@ -3,10 +3,11 @@ where a cell that was only run again is a conflict. Pure."""
 
 from __future__ import annotations
 
+import copy
 import json
 import uuid
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from candide.core import notebook as nb
 from candide.core.notebook_pairs import name as _name
@@ -32,6 +33,8 @@ class Kept:
     first: str
     second: str
     cell: str = ""  # its name; "": it is about the notebook
+    key: str = field(default="", compare=False)  # in the metadata
+    values: tuple[dict, dict] = field(default=({}, {}), compare=False)  # what each side has there, with what goes with it
 
 
 @dataclass(frozen=True)
@@ -61,7 +64,10 @@ def merged(base: nb.Notebook | None, first: nb.Notebook, second: nb.Notebook, te
     data |= {"nbformat_minor": minor, "cells": _named(cells) if minor >= _FIRST_WITH_NAMES else cells}
     beside = [_dict(book.data.get("metadata")) if book is not None else {} for book in (base, first, second)]
     data["metadata"] = _merged_keys(*beside)
-    return Merged(nb.Notebook(data, first.style), conflicts, (*_kept(*beside), *kept), moved=len(moved))
+    book, of_book = nb.Notebook(data, first.style), _kept(*beside)
+    for each in of_book:
+        take_side(book, each, 0)  # with its language, which may be as it was on this side
+    return Merged(book, conflicts, (*of_book, *kept), moved=len(moved))
 
 
 # Which cell is which
@@ -157,6 +163,31 @@ def _merged_keys(base: dict, first: dict, second: dict) -> dict:
     return chosen
 
 
+def side_taken(book: nb.Notebook, kept: Kept) -> int | None:
+    """0 or 1, the first side's or the second's; None for something else, or a cell that is gone."""
+    missing = object()
+    beside = _metadata(book, kept.cell)
+    here = beside.get(kept.key, missing) if beside is not None else None
+    return next((side for side, values in enumerate(kept.values) if beside is not None and here == values.get(kept.key, missing)), None)
+
+
+def take_side(book: nb.Notebook, kept: Kept, side: int) -> None:
+    if (beside := _metadata(book, kept.cell)) is None:
+        return
+    for key in {*kept.values[0], *kept.values[1]}:
+        beside.pop(key, None)
+    beside.update(copy.deepcopy(kept.values[side]))
+
+
+def _metadata(book: nb.Notebook, cell: str) -> dict | None:
+    holder = book.data if not cell else next((each for each in book.cells if _name(each) == cell), None)
+    if holder is None:
+        return None
+    if not isinstance(holder.get("metadata"), dict):
+        holder["metadata"] = {}
+    return holder["metadata"]
+
+
 def _kept_of_cell(base: dict, first: dict | None, second: dict | None) -> list[Kept]:
     """None for one without a name: older notebooks give none to say which it is."""
     if first is None or second is None or _name(first) is None:
@@ -168,7 +199,16 @@ def _kept(base: dict, first: dict, second: dict, cell: str = "") -> list[Kept]:
     keys = [key for key in dict.fromkeys([*first, *second, *base]) if key not in _UNSAID]
     changed = [key for key in keys if base.get(key) not in (first.get(key), second.get(key))]
     said = [(key, _in_words(first.get(key)), _in_words(second.get(key))) for key in changed]
-    return [Kept("kernel" if key == "kernelspec" else str(key), ours, theirs, cell) for key, ours, theirs in said if ours != theirs]
+    return [
+        Kept("kernel" if key == "kernelspec" else str(key), ours, theirs, cell, key, (_with_its(first, key), _with_its(second, key)))
+        for key, ours, theirs in said
+        if ours != theirs
+    ]
+
+
+def _with_its(metadata: dict, key: str) -> dict:
+    """A kernel's language goes with it."""
+    return {each: metadata[each] for each in ((key, "language_info") if key == "kernelspec" else (key,)) if each in metadata}
 
 
 def _in_words(value: object) -> str:

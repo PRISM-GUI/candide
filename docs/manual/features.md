@@ -162,6 +162,7 @@ change bars in the editor. With nothing staged, its button commits every change.
   agent…" above it, with the branches' names, the right way round in a rebase too; Alt+F5 goes to the next one. A line above
   the changes says what is under way (a merge, a rebase and how far it is), with Continue, Skip and Abort. A notebook has "Merge cell by
   cell": what each side changed, moved or ran again comes together, and only a cell that both changed asks which text to keep, or an agent to solve that one.
+  A notebook is merged cell by cell; when both sides changed its kernel or a cell's tags, it says whose were kept, and "Take the Other Side" swaps them.
 - *Taking it back.* After a branch is deleted, merged or reset, or commits are joined, moved or amended, "Take back" is the first item of
   the pane's "…" menu.
 - *Branches.* A click on the branch's name lists them; a right click on one merges it into yours, rebases yours onto it, renames it or
