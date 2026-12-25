@@ -193,6 +193,20 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Windows has no terminal (ConPTY not written).
 - No pictures.
 
+## Git panel
+
+- Who wrote a line: only the caret's, in the status bar. Every line's author in the margin needs text beside the line numbers, which PRISM
+  does not have (its margin takes dots and bars only). Off for a file over 1 MB.
+- A right click in the editor, or in a diff, does not move the caret (PRISM): the diff's menu says which line it is about.
+- PRISM draws no right-click menu over a modal popup: a branch's actions take the place of the list.
+- A binary file with a conflict: only a whole side can be taken, from its row.
+- Conflicts inside notebooks (`.ipynb`): no actions in the page; take a whole side, or solve the JSON as text elsewhere.
+- Staging one hunk is not offered for a notebook, a submodule or a binary file.
+- A tag is made here only: nothing pushes it. No branch is deleted or renamed from the list, and no rebase reorders or joins commits.
+- In a folder that is a part of its repository, Abort, a hard reset and Drop also touch the files outside of it: the local history does not
+  have those, and the question says so.
+- Commits that are signed with a key that asks for its password in a terminal were not tried.
+
 ## History and monitor
 
 - Monitor: on macOS and Windows, memory shared between processes is counted in each (it is said there), and the processor time of compilers

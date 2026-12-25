@@ -97,6 +97,21 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Memory that several processes share is split between them on Linux; elsewhere it counts in each.
 - **Git and GitHub.** The Git panel stages, commits, pulls, pushes, switches and makes branches, with diffs in tabs and
   change bars in the editor. The GitHub panel lists, checks out and opens pull requests, through `gh`.
+  - *Part of a file.* In a file's diff, "Stage" and "Discard" stand above each change; a right click, or Ctrl+Alt+A and Ctrl+Alt+Z,
+    does it for the selected lines.
+  - *The last commit.* The "…" menu of the Changes tab amends it (its message comes back in the box) or undoes it. When the server has it
+    already, Candide asks first, and the next push asks before it replaces it there.
+  - *Conflicts.* They are the first rows of the Changes tab. In the editor, each has "Take yours", "Take theirs", "Take both" and "Ask an
+    agent…" above it, with the branches' names, the right way round in a rebase too; Alt+F5 goes to the next one. A line above
+    the changes says what is under way (a merge, a rebase and how far it is), with Continue, Skip and Abort.
+  - *Branches.* A click on the branch's name lists them; a right click on one merges it into yours, or rebases yours onto it. When you and
+    the server both have new commits, a pull asks: merge or rebase, this time or always in this project.
+  - *Set aside.* "Set changes aside…" in the same menu puts them away with a name (git's stash); they stay in the list, to look at, take
+    back or drop. When they are in the way of a checkout, one line offers to carry them along.
+  - *Who wrote this line.* The status bar says it for the caret's line; a click opens the commit in the History tab.
+  - *From an older commit.* A right click in the History tab copies it to your branch, undoes it with a new commit, tags it, or resets the
+    branch to it.
+  - What throws away lines (Discard, Drop, Abort, a hard reset) puts the files in the local history first, and says which ones it cannot keep.
 - **FPGA modules.** "New Project… > FPGA module" makes a small module and its test bench, in VHDL or Verilog. F5 simulates it
   (GHDL or Icarus Verilog, which Set Up Tools can download) and opens its waves: values where they start, zoom, a cursor with each
   signal's value, the time between two places. A test bench is also a test: one that fails opens its waves at the time it failed.

@@ -32,6 +32,7 @@ per file, tests that got slower or fail now and then.
 
 Since 2026-12-25 also: git churn and authors, per file and for some lines, the hot spots, the length of functions, and their
 size in the built programs.
+- Git churn and authors per line range (per file, and the hot spots, are done since 2026-12-25; who wrote the caret's line too).
 
 More plots:
 - Done 2026-12-25: profiles of Python files, of C and C++ targets and of a file's compiling as flame graphs, what `prism-trace` writes
