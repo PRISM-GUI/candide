@@ -29,7 +29,7 @@ def imports_changed(
         if name.partition("/")[0] not in (".", ".."):
             is_known, now = aliases.follow(path, name)
             first, _slash, rest = name.partition("/")
-            if now is not None or not is_known and first in _MAY_BE_ALIASES and rest in going:
+            if now is not None or not is_known and (first in _MAY_BE_ALIASES or first.startswith("#")) and rest in going:
                 yield *match.span("name"), now
             continue
         found = file_of(posixpath.normpath(posixpath.join(folder, name)), files)

@@ -136,8 +136,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   two answers to, it is said ("still named in ...") and not changed. Of the variables of `meson.build` and `CMakeLists.txt`, those with one value
   in that file and the loops over a list are followed; one with two values, or from another file, is said or missed.
 - JavaScript and TypeScript: imports by a path (`./a`) follow, and those by an alias that a `tsconfig.json` or `jsconfig.json` of the project says
-  (`paths`, `baseUrl`, `extends`); one of a bundler's own settings (`@/a` in `vite.config.js` only) is said, those of a `package.json` (`#a`) are
-  neither. Rust's `mod a;` and `use`, and Java's, Go's and other languages' names do not follow a file renamed here or outside.
+  (`paths`, `baseUrl`, `extends`); so do those a `package.json` says (`#a` of its `imports`); one of a bundler's own settings (`@/a` in
+  `vite.config.js` only), or that leads to a built file, is said. An import by the name of another package of the project (`exports`) is neither. Rust's
+  `mod a;` and `use`, and Java's, Go's and other languages' names do not follow a file renamed here or outside.
 - Files renamed outside Candide: Python's, C's, C++'s, JavaScript's and TypeScript's are followed, not one written again under its new name
   (a new file, for the disk).
 - A Python module named in a page or a CI file: in a page called CHANGELOG, HISTORY, NEWS or RELEASE it stays, as what it was called then; one

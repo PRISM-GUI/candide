@@ -1,5 +1,6 @@
 """The aliases of JavaScript and TypeScript imports (`@/a`): `paths` and `baseUrl` of a tsconfig.json or a jsconfig.json, with
-what it extends inside the project. https://www.typescriptlang.org/docs/handbook/modules/reference.html#paths"""
+what it extends inside the project (https://www.typescriptlang.org/docs/handbook/modules/reference.html#paths), and `imports` of
+a package.json for the names that start with "#" (https://nodejs.org/api/packages.html#imports)."""
 
 from __future__ import annotations
 
@@ -15,7 +16,9 @@ from candide.core.js_files import file_of, said_alike
 Move = Callable[[str], str | None]
 
 _NAMES = ("tsconfig.json", "jsconfig.json")
-_IS_CONFIG = re.compile(r"(?:ts|js)config(?:\.[\w.-]+)?\.json")
+_PACKAGE = "package.json"
+_IS_CONFIG = re.compile(r"(?:ts|js)config(?:\.[\w.-]+)?\.json|package\.json")
+_OF_A_PACKAGE = ("main", "module", "browser", "types", "typings", "bin", "files", "exports", "imports")  # what names its files
 _NO_JSON = re.compile(r'(?P<string>"(?:[^"\\\n]|\\.)*+"?)|//[^\n]*|/\*(?:.*?\*/|.*)', re.DOTALL)
 _LAST_COMMA = re.compile(r'(?P<string>"(?:[^"\\\n]|\\.)*+"?)|,(?=\s*[}\]])')
 _LONGEST = 1_000_000
@@ -71,17 +74,20 @@ class JsAliases:
 
     def follow(self, path: str, name: str) -> tuple[bool, str | None]:
         """Whether `name`, imported by the file `path`, is one of the project; and what it becomes, None when it stays."""
-        config = _governing(posixpath.dirname(path), self._files)
+        settings = (_PACKAGE,) if name.startswith("#") else _NAMES
+        config = _governing(posixpath.dirname(path), self._files, settings)
         found = self._resolved(self._said(config), name, self._files) if config else None
         if found is None:
             return False, None
         now, importer = self._move(found) or found, self._move(path) or path
-        config = _governing(posixpath.dirname(importer), self._files_after)
+        config = _governing(posixpath.dirname(importer), self._files_after, settings)
         aliases = self._after(self._files_after[config]) if config else Aliases()
         if self._resolved(aliases, name, self._files_after) == now:
             return True, None
         said = (alias for alias in self._names_of(aliases, name, found, now) if self._resolved(aliases, alias, self._files_after) == now)
-        return True, next(said, None) or said_alike(name, found, posixpath.relpath(now, posixpath.dirname(importer) or "."))
+        # A package's "#a" may leave out the suffix, which Node wants in a path.
+        alike = f"{posixpath.splitext(found)[0]}.js" if name.startswith("#") else name
+        return True, next(said, None) or said_alike(alike, found, posixpath.relpath(now, posixpath.dirname(importer) or "."))
 
     @functools.cached_property
     def configs(self) -> set[str]:
@@ -111,6 +117,8 @@ class JsAliases:
     # What the configurations say
 
     def _aliases_of(self, path: str) -> Aliases:
+        if posixpath.basename(path) == _PACKAGE:
+            return self._names_of_a_package(path)
         said = self._merged(path, posixpath.dirname(path), 0)
         if said.paths is None and said.base is None:
             referenced = map(self._said_by_reference, self._references(path))
@@ -119,6 +127,11 @@ class JsAliases:
         leaf = posixpath.dirname(path)
         patterns = ((pattern, tuple(_target(folder, leaf, each) for each in targets)) for pattern, targets in (said.paths or {}).items())
         return Aliases(tuple(patterns), said.base)
+
+    def _names_of_a_package(self, path: str) -> Aliases:
+        folder, names = posixpath.dirname(path), _dict(self._read(path).get("imports"))
+        inside = ((name, tuple(_joined(folder, each) for each in _leaves(targets) if each.startswith("./"))) for name, targets in names.items())
+        return Aliases(tuple(inside))
 
     def _said_by_reference(self, path: str) -> _Said:
         return self._merged(path, posixpath.dirname(path), 0)
@@ -197,6 +210,9 @@ class JsAliases:
     def _literals(self, path: str) -> Iterator[_Literal]:
         config, folder = self._read(path), posixpath.dirname(path)
         here = folder, posixpath.dirname(self._move(path) or path)
+        if posixpath.basename(path) == _PACKAGE:
+            yield from (_Literal(text, *here, True) for name in _OF_A_PACKAGE for text in _leaves(config.get(name)))
+            return
         options = _dict(config.get("compilerOptions"))
         for each in (*(options.get(name) for name in ("baseUrl", "rootDir", "rootDirs")), *(config.get(name) for name in _FOLDERS)):
             yield from (_Literal(text, *here) for text in _texts(each))
@@ -217,10 +233,10 @@ class JsAliases:
         return ("./" if literal.startswith("./") and not said.startswith(".") else "") + said + ("/" if literal.endswith("/") else "")
 
 
-def _governing(folder: str, files: Collection[str]) -> str | None:
+def _governing(folder: str, files: Collection[str], names: tuple[str, ...]) -> str | None:
     """The configuration of the nearest folder above that has one."""
     while True:
-        if found := next((path for name in _NAMES if (path := posixpath.join(folder, name)) in files), None):
+        if found := next((path for name in names if (path := posixpath.join(folder, name)) in files), None):
             return found
         if not folder:
             return None
@@ -252,6 +268,14 @@ def _dict(value: object) -> dict:
 
 def _texts(value: object) -> list[str]:
     return [each for each in (value if isinstance(value, list) else [value]) if isinstance(each, str)]
+
+
+def _leaves(value: object, depth: int = 0) -> list[str]:
+    """The texts of a package's `{"node": "./a.js", "default": ["./b.js"]}`, in order."""
+    if isinstance(value, str) or depth == _DEEPEST:
+        return _texts(value)
+    inside = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return [text for each in inside for text in _leaves(each, depth + 1)]
 
 
 def _referenced(config: dict) -> list[str]:

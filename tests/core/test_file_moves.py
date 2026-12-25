@@ -387,6 +387,43 @@ def test_a_long_text_named_many_times_is_not_put_together(path, text):
     assert time.monotonic() - started < 3
 
 
+_PACKAGE = """{
+  "main": "src/start.js", "files": ["src", "dist"],
+  "imports": {"#lib/*": "./src/lib/*.js", "#db": {"node": ["./src/db.js"], "default": "./src/web.js"}, "#made/*": "./dist/*.js", "#dep": "dep"},
+  "exports": {".": "./src/start.js", "./db.js": "./src/db.js", "./no": null}
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "before", "after", "package"),
+    [
+        ("src/lib/a.js", "src/lib/b.js", "import a from '#lib/a'", "import a from '#lib/b'", None),
+        ("src/lib/a.js", "src/a.js", "import a from '#lib/a'", "import a from './a.js'", None),
+        ("src/lib", "src/core", "import a from '#lib/a'", None, ("src/lib/", "src/core/")),
+        ("src/db.js", "src/data.js", "import a from '#db'", None, ("src/db.js", "src/data.js")),
+        ("src/web.js", "src/net.js", "import a from '#db'", None, ("src/web.js", "src/net.js")),
+        ("src/start.js", "src/main.js", "import a from '#dep'", None, ("src/start.js", "src/main.js")),
+        ("src", "code", "import a from '#lib/a'", None, ("src", "code")),
+    ],
+)
+def test_the_names_of_a_package_follow(old, new, before, after, package):
+    files = {"package.json": _PACKAGE, "src/lib/a.js": "", "src/db.js": "", "src/web.js": "", "src/start.js": "", "src/user.js": before}
+    changed = ({"src/user.js": after} if after else {}) | ({"package.json": _PACKAGE.replace(*package)} if package else {})
+    assert _after(files, old, new) == changed
+    assert _left(files, old, new) == []
+
+
+def test_a_name_of_a_package_that_goes_to_what_is_built_is_said():
+    files = {"package.json": _PACKAGE, "src/made/a.ts": "", "src/user.ts": "import a from '#made/a'\n"}
+    assert _left(files, "src/made/a.ts", "src/made/b.ts") == ["src/user.ts"]
+
+
+def test_the_nearest_package_says_its_names():
+    files = {"package.json": _PACKAGE, "web/package.json": '{"imports": {"#*": "./*.ts"}}', "web/a.ts": "", "web/user.ts": "import a from '#a'\n", "web/tsconfig.json": "{}"}
+    assert _after(files, "web/a.ts", "web/b.ts") == {"web/user.ts": "import a from '#b'\n"}
+
+
 def test_many_imports_by_an_alias_and_many_files_that_move():
     files = {f"src/d{at}/index.ts": "" for at in range(5000)} | {"main.ts": "import a from '@/none/index'\n" * 20_000}
     started = time.monotonic()
