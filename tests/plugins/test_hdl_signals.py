@@ -96,3 +96,23 @@ def test_the_names_of_a_verilog_machine_are_found_from_the_test_bench():
 def test_a_signal_that_two_modules_may_have_gets_no_names():
     one = "module {0};\n  localparam A = 0, B = 1;\n  reg [1:0] state;\n  always @* case (state) A: state = B; B: state = A; endcase\nendmodule\n"
     assert value_names(["elsewhere.state"], {"a.v": one.format("one"), "b.v": one.format("two")}) == {}
+
+
+_MACHINE = "  reg [1:0] state;\n  always @(posedge clk) case (state)\n    IDLE: state <= RUN;\n    RUN: state <= IDLE;\n  endcase\nendmodule\n"
+
+
+def test_the_names_of_a_package_and_of_an_included_file():
+    types = "package types;\n  typedef enum logic [1:0] {IDLE, RUN} state_t;\nendpackage\npackage others;\n  localparam IDLE = 3;\nendpackage\n"
+    texts = {"types.sv": types, "a.sv": "import types::*;\nmodule a(input clk);\n" + _MACHINE}
+    assert value_names(["a.state"], texts) == {"a.state": {0: "IDLE", 1: "RUN"}}
+    assert value_names(["a.state"], {**texts, "twice.sv": types}) == {}  # which one it is, is not known
+    texts = {"inc/names.vh": "localparam IDLE = 1, RUN = 2;\n", "a.v": '`include "names.vh"\nmodule a(input clk);\n' + _MACHINE}
+    assert value_names(["a.state"], texts) == {"a.state": {1: "IDLE", 2: "RUN"}}
+
+
+def test_the_names_of_a_vhdl_package():
+    texts = {
+        "types.vhd": "package types is\n  type state_t is (idle, run);\nend package;\npackage body types is\nend;\n",
+        "a.vhd": "library ieee;\nuse work.types.all;\nentity a is\nend;\narchitecture rtl of a is\n  signal state : state_t;\nbegin\nend;\n",
+    }
+    assert value_names(["a.state"], texts) == {"a.state": {0: "idle", 1: "run"}}

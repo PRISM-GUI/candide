@@ -3,6 +3,8 @@ The code is read as text."""
 
 from __future__ import annotations
 
+import bisect
+import pathlib
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -17,6 +19,9 @@ _UNITS = {  # what begins a part of a file, and the module it is of
     VERILOG: re.compile(r"^[ \t]*module\s+(?:automatic\s+)?(?P<name>\w+)", re.MULTILINE),
     PYTHON: re.compile(r"^(?:class\s+(?P<name>\w+)|(?=[^\s#)\]}]))", re.MULTILINE),
 }
+_PACKAGE = re.compile(r"^[ \t]*package\s+(?!body\b)(?:automatic\s+)?(\w+)", re.IGNORECASE | re.MULTILINE)
+_USED_PACKAGE = re.compile(r"\b(\w+)::|\buse\s+\w+\.(\w+)", re.IGNORECASE)
+_INCLUDED = re.compile(r"`include\s+\"([^\"\n]+)\"")
 _SIGNAL_WORDS = r"\b(?:input|output|inout|wire|reg|logic|bit|integer|tri)\b[^;()]*?"
 
 
@@ -47,13 +52,34 @@ def places_of(signal: str, texts: Mapping[str, str]) -> list[Place]:
 def value_names(signals: Iterable[str], texts: Mapping[str, str]) -> dict[str, dict[int, str]]:
     """What the code calls the values of those of the signals whose one place is known, by their paths."""
     code, units = _read(texts)
+    packages = _packages(code, units)
     found = {}
     for signal in signals:
         places = _places_in(signal, code, units)
         if len(places) == 1 and language_of(places[0].path) != PYTHON:
             of = [unit for unit in units if (unit.path, unit.module.lower()) == (places[0].path, places[0].module.lower())]
-            found[signal] = state_names("\n".join(code[unit.path][unit.start : unit.end] for unit in of), signal.rpartition(".")[2])
+            found[signal] = state_names("\n".join(code[unit.path][unit.start : unit.end] for unit in of), signal.rpartition(".")[2], _shared_with(places[0].path, code, packages))
     return {signal: names for signal, names in found.items() if names}
+
+
+def _packages(code: Mapping[str, str], units: list[_Unit]) -> dict[str, str]:
+    """What each declares, by its name in small letters; "" for a name that two have."""
+    found: dict[str, str] = {}
+    for path, text in code.items():
+        begins = list(_PACKAGE.finditer(text)) if language_of(path) != PYTHON else []
+        ends = sorted([*(match.start() for match in begins), *(unit.start for unit in units if unit.path == path), len(text)])
+        for match in begins:
+            name = match[1].lower()
+            found[name] = "" if name in found else text[match.end() : ends[bisect.bisect_right(ends, match.start())]]
+    return found
+
+
+def _shared_with(path: str, code: Mapping[str, str], packages: Mapping[str, str]) -> str:
+    """The packages a file uses and the files it includes, whose own includes are not looked at."""
+    included = {pathlib.PurePosixPath(name).name for name in _INCLUDED.findall(code[path])}
+    texts = [code[path], *(text for other, text in code.items() if other != path and pathlib.PurePosixPath(other).name in included)]
+    used = {(verilog or vhdl).lower() for text in texts for verilog, vhdl in _USED_PACKAGE.findall(text)}
+    return "\n;".join([*(packages[name] for name in sorted(used & set(packages))), *texts[1:]])
 
 
 def _read(texts: Mapping[str, str]) -> tuple[dict[str, str], list[_Unit]]:

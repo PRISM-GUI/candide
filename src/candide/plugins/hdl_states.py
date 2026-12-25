@@ -7,7 +7,7 @@ from __future__ import annotations
 import itertools
 import re
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 from candide.plugins.hdl_netlist import is_register, place_of
@@ -22,7 +22,7 @@ _OF_ONE_BIT = {"$not", "$and", "$or", "$xor"}
 Bits = tuple  # of numbers, for wires, and of "0", "1", "x"
 Drivers = dict[int, tuple[dict, int]]
 _LONGEST_MACHINE = 2000  # lines
-_CONSTANTS = re.compile(r"\b(?:localparam|parameter|enum)\b")
+_CONSTANTS = re.compile(r"\b(?:localparam|parameter)\b")
 
 
 @dataclass(frozen=True)
@@ -283,16 +283,39 @@ def _reset_value(register: dict) -> str:
     return next((str(parameters[name]) for name in ("ARST_VALUE", "SRST_VALUE") if name in parameters), "")
 
 
-def state_names(code: str, signal: str) -> dict[int, str]:
+def state_names(code: str, signal: str, shared: str = "") -> dict[int, str]:
     """What the code calls the values of a signal: the names of its VHDL type, in their order, as GHDL numbers them, or those of the
-    Verilog constants it is compared with and set to. The code may be anybody's: each part of it is looked at once."""
-    statements = re.sub(r"(?:--|//)[^\n]*", "", code).split(";")
+    Verilog constants it is compared with and set to. `shared`: the packages and included files it takes names from. The code may be
+    anybody's: each part of it is looked at once."""
+    statements, others = _statements(code), _statements(shared)
     if kind := next(filter(None, (_type_said(statement, signal.lower()) for statement in statements)), ""):
-        return next(filter(None, (_values_listed(statement, kind) for statement in statements)), {})
-    used = _names_used("".join(f"{statement};" for statement in statements), re.escape(signal))
-    constants = [statement[match.start():] + ";" for statement in statements if (match := _CONSTANTS.search(statement))]
-    values = {name: _verilog_number(value) for name, value in re.findall(r"\b([A-Za-z_]\w*)\s*=\s*([\w']+)\s*[,;)]", "\n".join(constants))}
+        return next(filter(None, (_values_listed(statement, kind) for statement in statements + others)), {})
+    used = _names_used(re.sub(r"\b\w+::", "", "".join(f"{statement};" for statement in statements)), re.escape(signal))
+    values = _verilog_constants(others) | _verilog_constants(statements)
     return {values[name]: name for name in sorted(used & set(values), reverse=True) if values[name] is not None}
+
+
+def _statements(code: str) -> list[str]:
+    return re.sub(r"(?:--|//)[^\n]*", "", code).split(";")
+
+
+def _verilog_constants(statements: list[str]) -> dict[str, int | None]:
+    constants = [statement[match.start():] + ";" for statement in statements if (match := _CONSTANTS.search(statement))]
+    written = {name: _verilog_number(value) for name, value in re.findall(r"\b([A-Za-z_]\w*)\s*=\s*([\w']+)\s*[,;)]", "\n".join(constants))}
+    listed = (statement[match.end():].partition("{")[2].partition("}")[0] for statement in statements if (match := re.search(r"\benum\b", statement)))
+    return written | {name: value for names in listed for name, value in _counted(names)}
+
+
+def _counted(names: str) -> Iterator[tuple[str, int | None]]:
+    """Of an enumeration: one without a value is one more than the one before it."""
+    value: int | None = -1
+    for each in names.split(","):
+        name, given, said = each.partition("=")
+        value = _verilog_number(said.strip()) if given else None if value is None else value + 1
+        if re.fullmatch(r"[A-Za-z_]\w*", name := name.strip()):
+            yield name, value
+        else:
+            value = None  # one that stands for several, as STEP[4]
 
 
 def _type_said(statement: str, signal: str) -> str:

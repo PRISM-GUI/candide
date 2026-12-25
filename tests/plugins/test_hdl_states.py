@@ -126,3 +126,21 @@ def test_names_are_found_however_they_are_declared():
     assert state_names("p : process is\n  variable other, State : kind;\nbegin; type kind is (IDLE, -- a; b\n RUN);", "state") == {0: "IDLE", 1: "RUN"}
     nested = "parameter A = 0, B = 1;\ncase (state) A: case (other) C: x = 1; endcase endcase\ncase (state) B: y = 1; endcase"
     assert state_names(nested, "state") == {0: "A", 1: "B"}
+
+
+@pytest.mark.parametrize("listed, names", [
+    ("{IDLE, LOAD, SEND}", {0: "IDLE", 1: "LOAD", 2: "SEND"}),
+    ("{IDLE = 2'd1, LOAD, SEND = 'h8}", {1: "IDLE", 2: "LOAD", 8: "SEND"}),
+    ("{IDLE = WIDTH, LOAD, SEND = 4}", {4: "SEND"}),  # counted from what is not known
+    ("{STEP[4], IDLE, SEND = 6}", {6: "SEND"}),
+])
+def test_a_systemverilog_enumeration_counts_by_itself(listed, names):
+    code = f"typedef enum logic [3:0] {listed} state_t; state_t state;\ncase (state) IDLE: state <= LOAD; LOAD: state <= SEND; endcase"
+    assert state_names(code, "state") == names
+
+
+def test_names_shared_by_several_modules():
+    code = "case (state) p::IDLE: state <= p::RUN; p::RUN: state <= LAST; endcase"
+    assert state_names(code, "state", "typedef enum {IDLE, RUN} t; localparam LAST = 7;") == {0: "IDLE", 1: "RUN", 7: "LAST"}
+    assert state_names("localparam LAST = 3;" + code, "state", "localparam LAST = 7;") == {3: "LAST"}  # its own comes first
+    assert state_names("signal state : t;", "state", "type t is (idle, run);") == {0: "idle", 1: "run"}

@@ -184,8 +184,8 @@ Asked by the user, 2026-12-25, in the evening of the first version:
 - **Better waves**, closer to GTKWave or ModelSim: groups and dividers, colours, several radixes and enumerations by name, analogue traces,
   two cursors with the time between them, a search for the next edge or value, signals dragged from the code or the design's tree, the
   arrangement kept with the project.
-  Built (`ui/waves_tab.py` on PRISM's plot, needs prism-gui 0.1.18), with the states of a Verilog machine by name. Left: signals dragged from
-  the code, names that are only in an included file or a package.
+  Built (`ui/waves_tab.py` on PRISM's plot, needs prism-gui 0.1.18), with the states of a Verilog machine by name. The names of
+  a package or an included file are found too; the code's right-click menu sends a signal to the waves.
 - **Better diagrams** of a design: a module's inside as a schematic (registers, multiplexers, operators), state machines, a bus as one wire,
   going into a module and back in place.
   Built (`plugins/hdl_schematic.py`, `plugins/hdl_states.py`).

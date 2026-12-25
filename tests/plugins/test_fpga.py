@@ -310,3 +310,19 @@ def test_the_simulator_a_project_needs_is_among_its_tools(project, monkeypatch, 
     (project / "fpga.toml").write_text('top = "counter"\ntests = ["test/*"]\n')
     assert [(check.title, check.missing, check.fix) for check in looks()] == [("GHDL", True, FpgaTools()), ("Icarus Verilog", True, FpgaTools()), ("Yosys", True, FpgaTools())]
     assert not looks()[-1].needed
+
+
+@pytest.mark.parametrize("toml", ["", 'top = "a"\nsources = ["src/*.sv"]\n'])
+def test_the_names_of_values_come_from_a_package_and_an_included_file(tmp_path, toml):
+    (tmp_path / "fpga.toml" if toml else tmp_path / "meson.build").write_text(toml)
+    for folder in ("src", "inc"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "src/types.sv").write_text("package types;\n  typedef enum logic [1:0] {IDLE, RUN} state_t;\nendpackage\n")
+    (tmp_path / "inc/more.svh").write_text("/* localparam LAST = 2; */ localparam LAST = 3;\n")
+    (tmp_path / "src/a.sv").write_text(
+        '`include "more.svh"\nmodule a(input clk);\n  types::state_t state;\n  always_ff @(posedge clk) case (state)\n'
+        "    types::IDLE: state <= types::RUN;\n    types::RUN: state <= LAST;\n    LAST: state <= types::IDLE;\n  endcase\nendmodule\n"
+    )
+    core = new_core(tmp_path)
+    fpga.activate(core)
+    assert core.commands.run("fpga.value_names", signals=["a.state"]) == {"a.state": {0: "IDLE", 1: "RUN", 3: "LAST"}}

@@ -38,7 +38,7 @@ from candide.plugins.hdl_design import HdlDesign, Reading, reading
 from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_messages import Moment, Said, read_messages
 from candide.plugins.hdl_project import (
-    FILE, MOST_FILES, PYTHON, STOP, VERILOG, VHDL, Bench, Project, ProjectError, benches, describes_hardware, files_of, in_language, is_source,
+    FILE, MOST_FILES, PYTHON, STOP, VERILOG, VHDL, Bench, Project, ProjectError, benches, describes_hardware, files_of, in_language, is_header, is_source,
     language_of, read_project,
 )
 from candide.plugins.hdl_python import LIBRARIES, PROGRAM, found_in, library_of, makes_a_processor
@@ -115,7 +115,7 @@ def _add_waves_of_files(core) -> None:
     def names_of_values(signals: list[str]) -> dict[str, dict[int, str]]:
         """What the project's code calls the values of signals of the waves, as the states of a machine: by their paths, as
         "counter_tb.dut.state"; those without names are left out."""
-        return value_names(signals, _hardware(core, _sources(core)))
+        return value_names(signals, _hardware(core, _sources(core)) | _headers(core))
 
 
 def _sources(core) -> list[str]:
@@ -126,6 +126,12 @@ def _hardware(core, files: Iterable[str]) -> dict[str, str]:
     """The texts of the files, by their paths; of those in Python, the ones that describe hardware."""
     texts = {path: _own_source(core.workspace.root, path) for path in files if is_source(path)}
     return {path: text for path, text in texts.items() if language_of(path) != PYTHON or describes_hardware(text)}
+
+
+def _headers(core) -> dict[str, str]:
+    """The texts of the files that Verilog includes."""
+    files = [path for path in core.workspace.files() if is_header(path) and not is_vendored(path)][:MOST_FILES]
+    return {path: _own_source(core.workspace.root, path) for path in files}
 
 
 def _own_source(root: pathlib.Path, path: str) -> str:
@@ -428,7 +434,7 @@ class FpgaPlugin(BuildPlugin):
     def value_names(self, signals: list[str]) -> dict[str, dict[int, str]]:
         """What the code calls the values of signals of the waves, as the states of a machine: by their paths, as
         "counter_tb.dut.state"; those without names are left out."""
-        return value_names(signals, _hardware(self._core, self._own_sources()))
+        return value_names(signals, _hardware(self._core, self._own_sources()) | _headers(self._core))
 
     def _own_sources(self) -> list[str]:
         project = self._read_project()

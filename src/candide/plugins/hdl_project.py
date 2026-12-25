@@ -16,6 +16,7 @@ FILE = "fpga.toml"
 VHDL, VERILOG, PYTHON = "vhdl", "verilog", "python"  # Python: Amaranth and Migen, which make Verilog
 MIXED = "mixed"  # a design in both VHDL and Verilog
 _LANGUAGES = {".vhd": VHDL, ".vhdl": VHDL, ".v": VERILOG, ".sv": VERILOG, ".py": PYTHON}
+_HEADERS = (".vh", ".svh")  # Verilog that other files include: no source of its own
 STOP = "1 ms"  # of simulated time: a test bench in VHDL or Verilog whose clock never stops would fill the disk
 BUILD = "build"  # what Candide makes goes there: none of it is a source
 MOST_FILES = 5_000
@@ -130,6 +131,10 @@ def is_source(path: str) -> bool:
     return bool(language_of(path)) and not path.startswith(f"{BUILD}/")
 
 
+def is_header(path: str) -> bool:
+    return path.lower().endswith(_HEADERS)
+
+
 def in_language(paths: Iterable[str], language: str) -> list[str]:
     return [path for path in paths if language_of(path) == language]
 
@@ -157,7 +162,7 @@ def module_at(path: str, code: str, name: str) -> int | None:
 
 
 def without_comments(path: str, text: str) -> str:
-    comment = {VHDL: _VHDL_COMMENT, VERILOG: _VERILOG_COMMENT}.get(language_of(path))
+    comment = {VHDL: _VHDL_COMMENT, VERILOG: _VERILOG_COMMENT}.get(VERILOG if is_header(path) else language_of(path))
     return text if comment is None else _blanked(comment, text)
 
 
