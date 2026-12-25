@@ -1,6 +1,7 @@
 """How long the functions are, as a language server tells."""
 
 import os
+import threading
 
 import pytest
 
@@ -49,7 +50,16 @@ def _sizes(tmp_path, provider):
     return core, FunctionSizes(core, core.symbol_graph, Git)
 
 
-def test_the_largest_file_is_read_first_and_only_once(tmp_path, provider):
+def test_several_files_are_read_at_once(tmp_path, provider):
+    together, read = threading.Barrier(2, timeout=10), provider.document_symbols_async
+    provider.document_symbols_async = lambda path: (together.wait(), read(path))[1]
+    core, sizes = _sizes(tmp_path, provider)
+    assert sizes.read() is False
+    assert {row["name"] for row in core.facts.query("select name from function_sizes")} == {"large", "small"}
+
+
+def test_the_largest_file_is_read_first_and_only_once(tmp_path, provider, monkeypatch):
+    monkeypatch.setattr(function_sizes, "_AT_ONCE", 1)
     core, sizes = _sizes(tmp_path, provider)
     assert sizes.read() is False and provider.read == ["large.py", "small.py"]
     (first, _second) = core.facts.query("select * from function_sizes")
@@ -65,6 +75,7 @@ def test_the_largest_file_is_read_first_and_only_once(tmp_path, provider):
 
 
 def test_a_round_ends_and_the_next_one_reads_on(tmp_path, provider, monkeypatch):
+    monkeypatch.setattr(function_sizes, "_AT_ONCE", 1)
     moments = iter(range(100))
     monkeypatch.setattr(function_sizes.time, "monotonic", lambda: next(moments) / 2)
     monkeypatch.setattr(function_sizes, "_ROUND_SECONDS", 0.6)

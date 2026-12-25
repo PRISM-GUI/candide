@@ -3,6 +3,7 @@ round at a time, the largest files first: a server may take seconds for one file
 
 from __future__ import annotations
 
+import concurrent.futures
 import logging
 import threading
 import time
@@ -16,6 +17,7 @@ SOURCE = "function.sizes"
 _FUNCTIONS = {"function", "method", "constructor", "operator"}
 _ROUND_SECONDS = 10.0
 _WAIT_SECONDS = 20.0
+_AT_ONCE = 3  # files: clangd may take half a gigabyte for one
 _LARGEST_FILE = 1_000_000  # bytes: more is made by a program
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,12 +60,15 @@ class FunctionSizes:
                 self._without_server.clear()
             self._all_read = False
             waiting, end = self._waiting(), time.monotonic() + _ROUND_SECONDS
-            for path, stamp in waiting:
-                if self._stopped or time.monotonic() > end:
-                    return not self._stopped
-                self._read_file(path, stamp)
-            self._all_read = True
-        return False
+            with concurrent.futures.ThreadPoolExecutor(_AT_ONCE, "sizes") as pool:
+                self._all_read = all(list(pool.map(lambda each: self._read_before(end, *each), waiting)))
+            return not self._all_read and not self._stopped
+
+    def _read_before(self, end: float, path: str, stamp: list[int]) -> bool:
+        if self._stopped or time.monotonic() > end:
+            return False
+        self._read_file(path, stamp)
+        return True
 
     def longest(self, limit: int = 20, path: str = "") -> dict:
         """The project's longest functions, as the language servers see them. {files_left, functions [{path, line, name,

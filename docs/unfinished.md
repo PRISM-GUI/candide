@@ -225,7 +225,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Trends: the churn reads the last year's newest 5,000 commits; its git commands were never timed on a repository as large as LLVM.
 - Trends: the sizes of the functions in the programs are read with `nm` when a chart or an agent asks, not after each build; a stripped program
   tells none, and macOS's `nm` gives no sizes (never tried there). Only the 100 largest functions of a program are kept over time.
-- Trends: "Longest functions" opens every file in its language server, one at a time: slow for a large C++ project (it goes on while the
+- Trends: "Longest functions" opens every file in its language server, three at a time: slow for a large C++ project (it goes on while the
   chart is shown, and keeps what it has).
 - Waves: a change inside a column is not placed finer than the column. A VCD file is read up to 200 MB or 3 million changes, and it is said.
 - From the waves to the code: the code is read as text, up to the first line that names the signal in the module; in Python the first file that makes
