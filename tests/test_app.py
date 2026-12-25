@@ -1498,7 +1498,7 @@ def test_completions_come_from_the_server(tmp_path, monkeypatch):
             app.wait_until(
                 lambda: (
                     _ask_on_logic_thread(app, window, complete)
-                    == [("path", "path", "module")]
+                    == [("path", "path", "module", False)]
                 ),
                 5,
             )
