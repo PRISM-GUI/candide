@@ -74,6 +74,16 @@ def test_a_module_and_a_step_are_lit_and_a_step_opens_its_code(window):
     assert window._caret_location().range.start.line == 2
 
 
+def test_the_paths_of_other_clocks_and_to_the_pins_are_chosen(window):
+    _shown(window)
+    assert window.ch_has_paths.value and window.ch_which.options == ["clk: 1.75 ns", "slow: 1.00 ns", "clk to pins: 90.00 ns"]
+    window.ch_which.value = "slow: 1.00 ns"
+    window.app.wait_until(lambda: window.ch_steps_source.cells == [("1.00", "logic of led_LUT", "")], 5)
+    assert window.ch_title.value == "5 cells, slowest path 1.75 ns" and window.ch_plot.x_range == (42, 48)
+    window._post(lambda: window._chip._step_chosen([0]))
+    window.app.wait_until(lambda: window.ch_title.value == "logic, 1.00 ns, to led_LUT", 5)
+
+
 def test_a_line_of_code_shows_its_cells(window):
     window._post(lambda: window._open("src/div.v"))
     window.app.wait_until(lambda: window.current_path == "src/div.v", 10)
@@ -107,7 +117,7 @@ def test_before_a_build_it_says_what_to_do(window, root):
 
 def test_an_agent_reads_the_same(window):
     said = window.core.commands.run("fpga.chip")
-    assert "d1: 1 + 1" in said and "Slowest path: 1.75 ns" in said and "The code changed" not in said
+    assert "d1: 1 + 1" in said and "Slowest path, clk: 1.75 ns" in said and "The code changed" not in said
 
 
 def test_the_path_goes_through_the_middle_of_its_cells(window):

@@ -70,7 +70,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Markdown pages
 
-- AVIF pictures and videos: the words only. Of an animated WebP or PNG, the first picture (a GIF plays).
+- AVIF pictures and videos: the words only. Of an animated WebP, the first picture (a GIF and an animated PNG play).
 - In issues, pull requests, releases and reviews, only the pictures GitHub hosts load (another host would learn who reads): not a
   badge, nor those pasted in a private repository, which GitHub gives to a signed-in browser only.
 - PRISM's own SVG decoder (nanosvg) draws no text: a C++ program has no badge. Candide draws SVG with resvg.

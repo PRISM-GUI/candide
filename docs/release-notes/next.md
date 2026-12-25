@@ -9,6 +9,8 @@ Not released yet. It needs prism-gui 0.1.18.
   makes as a diagram: processor, memories and peripherals with their addresses. Without yosys, a button leads to what gets it.
 - **Chip.** A box of the block diagram lights its cells on the chip, and a cell leads back to its box. The slowest path follows its real
   wires, a chosen cell shows the wires it drives, and a list says how much of the chip is taken.
+  With several clocks, a path of each is offered, the nearest to its limit first, and those between clocks and to the pins.
 - **Builds.** "As the free memory allows" for the files compiled at once. A long build ends with the two files that took the most.
 - **XML and SVG files** have an outline of their elements, and xmllint formats them.
 - A right click on a diagram acts on what is under the pointer, not on what was chosen before.
+- **Animated PNG pictures** play in Markdown pages and picture tabs, as GIFs do.

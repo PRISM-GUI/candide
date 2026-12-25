@@ -78,7 +78,7 @@ def test_the_slowest_path_is_one_that_limits_a_clock(layout):
     assert [(step.cell, step.net, step.sources) for step in layout.path.steps] == [
         ("d1.n_LUT_10", "d1.n[4]", (Source("src/div.v", 2),)), ("d1.n_FF_Q_3", "", ())]
     said = layout_text(layout)
-    assert "d1: 1 + 1" in said and "Slowest path: 1.75 ns" in said and "1.25 ns routing: d1.n[4]  src/div.v:3" in said
+    assert "d1: 1 + 1" in said and "Slowest path, clk: 1.75 ns" in said and "1.25 ns routing: d1.n[4]  src/div.v:3" in said
 
 
 @pytest.mark.parametrize("report", ["", "{}", "[]", '{"critical_paths": [{}]}', '{"critical_paths": 3}'])
@@ -200,3 +200,31 @@ def test_the_wires_of_a_cell_are_those_it_drives():
     nets = {"n": {"bits": [7], "attributes": {"ROUTING": GOWIN}}, "m": {"bits": [8], "attributes": {}}}
     layout = read_layout(json.dumps({"modules": {"top": {"cells": cells, "netnames": nets}}}), "", ROOT)
     assert set(layout.wires_of(layout.cells[0])) == {(3, 44), (2, 44), (2, 43)} and layout.wires_of(layout.cells[1]) == ()
+
+
+def _paths(paths: list[tuple], fmax: dict) -> list[str]:
+    said = [{"from": start, "to": end, "path": [_step("led_LUT", "logic", delay)]} for start, end, delay in paths]
+    clocks = {clock: {"achieved": 1, "constraint": needed} for clock, needed in fmax.items()}
+    return [path.said for path in read_layout(PLACED, json.dumps({"critical_paths": said, "fmax": clocks}), ROOT).paths]
+
+
+def test_of_several_clocks_the_path_nearest_to_its_limit_comes_first():
+    slow, fast = "$glbnet$clk$TRELLIS_IO_IN", "pll.fast_IBUF_I_O"
+    assert _paths([
+        (f"posedge {slow}", "<async>", 6.35), (f"posedge {slow}", f"posedge {slow}", 12), (f"posedge {fast}", f"posedge {fast}", 11),
+        ("<async>", f"negedge {fast}", 8), (f"posedge {slow}", f"posedge {fast}", 7), (f"posedge {slow}", f"negedge {slow}", 5),
+    ], {slow: 25, fast: 100}) == [
+        "pll.fast: 11.00 ns of 10.00 ns", "clk: 12.00 ns of 40.00 ns", "pins to pll.fast, falling: 8.00 ns", "clk to pll.fast: 7.00 ns",
+        "clk to pins: 6.35 ns", "clk to clk, falling: 5.00 ns",
+    ]
+
+
+@pytest.mark.parametrize("fmax", [{}, {"clk": 0}])
+def test_a_clock_without_a_limit(fmax):
+    assert _paths([("posedge clk", "posedge clk", 3), ("posedge other", "posedge other", 4)], fmax) == ["other: 4.00 ns", "clk: 3.00 ns"]
+
+
+def test_an_agent_reads_every_path(layout):
+    said = layout_text(layout)
+    assert "Slowest path, clk: 1.75 ns, from a to d1.n_FF_Q_3" in said
+    assert said.endswith("Others:\n  slow: 1.00 ns, from a to led_LUT\n  clk to pins: 90.00 ns, from a to pin")

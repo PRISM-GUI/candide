@@ -2997,6 +2997,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ch_parts = prism.table_field(parts)
         ch_steps_source = steps
         ch_steps = prism.table_field(steps)
+        ch_which = prism.choice([], tooltip="A path of each clock, nearest to its limit first, then those between clocks and to the pins")
+        ch_has_paths = prism.field(False)
         ch_uses_source = uses
         ch_uses = prism.table_field(uses)
         pf_title = prism.label("", wrap=True, tooltip=PROFILE_HOW)

@@ -123,6 +123,7 @@ class ChipSide:
         window.ch_code.observe(lambda _clicks: self._open_code())
         window.ch_all.observe(lambda _clicks: self._all())
         window.ch_path.observe(lambda _shown: self.draw_lines())
+        window.ch_which.observe(lambda _path: self._path_chosen())
         window.ch_parts.observe_selection(self._part_chosen)
         window.ch_steps.observe_selection(self._step_chosen)
         window.ch_steps.observe_activate(self._step_opened)
@@ -140,7 +141,7 @@ class ChipSide:
                             w.ch_list,
                             [
                                 ("Modules", lambda vb: vb.table(w.ch_parts, stretch=1)),
-                                ("Slowest Path", lambda vb: vb.table(w.ch_steps, stretch=1)),
+                                ("Slowest Paths", self._build_paths),
                                 ("Used", lambda vb: vb.table(w.ch_uses, stretch=0)),
                             ],
                         ),
@@ -149,6 +150,10 @@ class ChipSide:
                 ),
             )
         )
+
+    def _build_paths(self, vb) -> None:
+        w = self.w
+        vb.vstack(lambda: (vb.visible_if(w.ch_has_paths, lambda: vb.widget(w.ch_which)), vb.table(w.ch_steps, stretch=1)))
 
     # Reading
 
@@ -225,17 +230,39 @@ class ChipSide:
         layout = found.layout
         w.ch_parts_source.cells = [("", part or f"{layout.top}, its own", str(logic), str(registers)) for part, logic, registers in layout.parts()]
         w.ch_parts_source.colours = [found.colours[part] for part, _logic, _registers in layout.parts()]
-        steps = layout.path.steps if layout.path is not None else ()
         self._cells = {cell.name: cell for cell in layout.cells}
-        w.ch_steps_source.cells = [(f"{step.delay:.2f}", through(step), said_of(self._code_of(step))) for step in steps]
+        w.ch_which.options = [path.said for path in layout.paths]
+        w.ch_which.value = layout.path.said if layout.path is not None else None
+        w.ch_has_paths.value = len(layout.paths) > 1
         w.ch_uses_source.cells = [(use.name, str(use.taken), str(use.of), use.share) for use in layout.uses]
-        for table in (w.ch_parts, w.ch_steps, w.ch_uses):
+        for table in (w.ch_parts, w.ch_uses):
             table.selection = []
             table.refresh()
         self._say_title("")
         self._draw_cells()
-        self.draw_lines()
+        self._show_path()
         w.ch_plot.x_range, w.ch_plot.y_range = found.plan.busy()
+
+    def _show_path(self) -> None:
+        """The steps of the path that is chosen, and its line."""
+        path = self._path()
+        self.w.ch_steps_source.cells = [(f"{step.delay:.2f}", through(step), said_of(self._code_of(step))) for step in (path.steps if path else ())]
+        self.w.ch_steps.selection = []
+        self.w.ch_steps.refresh()
+        self.draw_lines()
+
+    def _path_chosen(self) -> None:
+        """All of its line in view, with what was."""
+        self._show_path()
+        if (path := self._path()) is None or not (line := path_line(self._drawn, path))[0]:
+            return
+        plot = self.w.ch_plot
+        across, down = ((min(low, *along) - 1, max(high, *along) + 1) for (low, high), along in zip(self._drawn.plan.busy(), line, strict=True))
+        plot.x_range, plot.y_range = across, down
+
+    def _path(self) -> Path | None:
+        paths = self._drawn.layout.paths if self._drawn is not None else ()
+        return next((path for path in paths if path.said == self.w.ch_which.value), None)
 
     def _draw_cells(self) -> None:
         shown = self._drawn
@@ -254,9 +281,9 @@ class ChipSide:
         self.draw_lines()
 
     def draw_lines(self) -> None:
-        """The slowest path, and the wires of the chosen cell."""
+        """The chosen path, and the wires of the chosen cell."""
         shown = self._drawn
-        path = shown.layout.path if shown is not None and self.w.ch_path.value else None
+        path = self._path() if self.w.ch_path.value else None
         slowest = path_line(shown, path) if path is not None else ([], [])
         wires = wires_line(shown, self._chosen) if shown is not None and self._chosen is not None else ([], [])
         self.w.ch_plot.replace_series([(*slowest, _SLOWEST), (*wires, _WIRES[self.w.light])])
@@ -266,7 +293,7 @@ class ChipSide:
 
     def _say_title(self, what: str) -> None:
         layout = self._drawn.layout
-        path = f", slowest path {layout.path.delay:.2f} ns" if layout.path is not None else ""
+        path = f", slowest path {layout.path.took}" if layout.path is not None else ""
         self.w.ch_title.value = what or f"{len(layout.cells)} cells{path}"
 
     def _light(self, cells: frozenset[int] | None, what: str) -> None:
@@ -341,7 +368,7 @@ class ChipSide:
         return step.sources or (cell.sources[-1:] if cell is not None else ())
 
     def _step(self, rows: list[int]):
-        path = self._drawn.layout.path if self._drawn is not None else None
+        path = self._path()
         return path.steps[rows[0]] if path is not None and rows and rows[0] < len(path.steps) else None
 
     def _open(self, sources: tuple[Source, ...]) -> None:

@@ -196,7 +196,7 @@ Asked by the user, 2026-12-25, in the evening of the first version:
 - **The chip after place and route**, linked to the code and to the diagrams, as the Assembly tab links a function to its instructions:
   the die with what each cell and wire comes from, a click on a line of code lights its cells, a click on a cell opens its line; use and
   timing by module, the critical path drawn on the chip.
-  Built the same day: View > Chip (docs/manual/boards.md). The slowest path follows its wires too. So do those a chosen cell drives, and a list says how much of the chip is taken. Left: the whole chip's outline, two builds compared, more than one path.
+  Built the same day: View > Chip (docs/manual/boards.md). The slowest path follows its wires too. So do those a chosen cell drives, and a list says how much of the chip is taken. A path of each clock is offered. Left: the whole chip's outline, two builds compared.
 
 Looked into the same day. nextpnr writes all of it without its window, for every family: `--write` a JSON with the place of each cell
 (`NEXTPNR_BEL`: `X3Y43/LUT0`, a tile and a slot in it) and the route of each net (`ROUTING`), `--report` the use and the critical paths,

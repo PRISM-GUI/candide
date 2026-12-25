@@ -1,9 +1,10 @@
 """Where nextpnr put a design on the chip, from the files it writes: each cell with its place, the module and the lines of code it
-comes from, and the slowest path. Pure."""
+comes from, and the slowest paths. Pure."""
 
 from __future__ import annotations
 
 import json
+import math
 import pathlib
 import re
 from collections import Counter, defaultdict
@@ -22,6 +23,8 @@ _SOURCE = re.compile(r"(.+):(\d{1,9})\.\d+(?:-\d+\.\d+)?")
 _REGISTER = re.compile(r"FF", re.IGNORECASE)
 # What the synthesis adds to the name of a wire of the code: count_TRELLIS_FF_Q_3, led_DFFR_Q, sum_LUT4_F_I0
 _MADE_OF = re.compile(r"_(?:TRELLIS|LUT\d|MUX\d?|L6MUX|PFUMX|CCU2C|MULT|ALU|DFF|CC_|CPE)")
+_BUFFER = re.compile(r"^\$(?:glbnet|iopadmap)\$|_IBUF_.*$")  # around the name of a clock
+_FALLING = ", falling"
 _NUMBERS = re.compile(r"(\d+)")
 _MOST_TILES = 1000  # of a wire that is followed: the time grows with their square
 _MOST_STEPS = 60  # of a path, in what an agent reads
@@ -78,10 +81,20 @@ class Path:
     start: str
     end: str
     steps: tuple[Step, ...]
+    clocks: str = ""  # "clk", or from what to what: "clk to pins"
+    limit: float | None = None  # nanoseconds, of a path from a clock to itself
 
     @property
     def delay(self) -> float:
         return sum(step.delay for step in self.steps)
+
+    @property
+    def took(self) -> str:
+        return f"{self.delay:.2f} ns" + (f" of {self.limit:.2f} ns" if self.limit else "")
+
+    @property
+    def said(self) -> str:
+        return f"{self.clocks}: {self.took}"
 
 
 @dataclass(frozen=True)
@@ -106,9 +119,13 @@ class Use:
 class Layout:
     top: str
     cells: tuple[Cell, ...]
-    path: Path | None  # the slowest
+    paths: tuple[Path, ...]  # the slowest between any two clocks: first those that limit a clock, the nearest to its limit before the others
     uses: tuple[Use, ...] = ()  # the fullest first
     routed: dict[str, list[str]] = field(default_factory=dict, repr=False)  # by a cell's name, the wires it drives as nextpnr wrote them
+
+    @property
+    def path(self) -> Path | None:
+        return next(iter(self.paths), None)
 
     def of_line(self, path: str, line: int, part: str | None = None) -> frozenset[int]:
         """The cells made from this line, or when none is from the nearest one above it. `part`: only those that are a module's own."""
@@ -151,7 +168,7 @@ def read_layout(placed: str | bytes, report: str, root: pathlib.Path) -> Layout:
         raise LayoutError("the placed design cannot be read") from error
     if not cells:
         raise LayoutError("the placed design says no places")
-    return Layout(top, cells, _slowest(report, root, module.get("netnames", {})), _uses(report), routed)
+    return Layout(top, cells, _paths(report, root, module.get("netnames", {})), _uses(report), routed)
 
 
 def _cells(module: dict, root: pathlib.Path) -> Iterator[Cell]:
@@ -224,14 +241,30 @@ def _uses(report: str) -> tuple[Use, ...]:
     return tuple(sorted((use for use in said if use.taken > 0 and use.of > 1), key=lambda use: (-use.taken / use.of, use.kind)))
 
 
-def _slowest(report: str, root: pathlib.Path, nets: dict) -> Path | None:
-    """Of the paths from a clock to the same clock, which limit it; None when the report says none."""
+def _paths(report: str, root: pathlib.Path, nets: dict) -> tuple[Path, ...]:
     try:
-        paths = [each for each in json.loads(report)["critical_paths"] if each["from"] == each["to"] and each["path"]]
-        read = [Path(each["path"][0]["from"]["cell"], each["path"][-1]["to"]["cell"], tuple(_steps(each["path"], root, nets))) for each in paths]
+        said = json.loads(report)
+        limits = {clock: 1000 / each["constraint"] for clock, each in said.get("fmax", {}).items() if each["constraint"]}
+        same = lambda each: each["from"] == each["to"]
+        read = [(not same(each), _path(each, limits.get(each["from"].partition(" ")[2]) if same(each) else None, root, nets))
+                for each in said["critical_paths"] if each["path"]]
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        return None
-    return max(read, key=lambda path: path.delay, default=None)
+        return ()
+    return tuple(path for _others, path in sorted(read, key=lambda item: (item[0], -item[1].delay / (item[1].limit or math.inf), -item[1].delay)))
+
+
+def _path(said: dict, limit: float | None, root: pathlib.Path, nets: dict) -> Path:
+    steps, start, end = said["path"], said["from"], said["to"]
+    clocks = _clock(start).removesuffix(_FALLING) if start == end else f"{_clock(start)} to {_clock(end)}"
+    return Path(steps[0]["from"]["cell"], steps[-1]["to"]["cell"], tuple(_steps(steps, root, nets)), clocks, limit)
+
+
+def _clock(said: str) -> str:
+    """`clk` of nextpnr's "posedge $glbnet$clk$TRELLIS_IO_IN"."""
+    edge, _, net = said.partition(" ")
+    if not net:
+        return "pins"
+    return plain(_BUFFER.sub("", net)) + (_FALLING if edge == "negedge" else "")
 
 
 def _steps(said: list[dict], root: pathlib.Path, nets: dict) -> Iterator[Step]:
@@ -450,7 +483,7 @@ def said_of(sources: Iterable[Source]) -> str:
 
 
 def layout_text(layout: Layout) -> str:
-    """For an agent: what each module takes, and the slowest path with its code."""
+    """For an agent: what each module takes, the slowest path with its code, and the others in a line."""
     said = [f"{layout.top}: {len(layout.cells)} cells placed", "", "Module: logic + registers"]
     parts = layout.parts()
     said += [f"  {part or '(top)'}: {logic} + {registers}" for part, logic, registers in parts[:_MOST_PARTS]]
@@ -459,6 +492,8 @@ def layout_text(layout: Layout) -> str:
     if layout.path is None:
         return "\n".join(said)
     steps = layout.path.steps
-    said += ["", f"Slowest path: {layout.path.delay:.2f} ns, from {layout.path.start} to {layout.path.end}"]
+    summary = lambda path: f"{path.said}, from {path.start} to {path.end}"
+    said += ["", f"Slowest path, {summary(layout.path)}"]
     said += [f"  {step.delay:5.2f} ns {step.what}: {step.net or step.cell}  {said_of(step.sources)}".rstrip() for step in steps[:_MOST_STEPS]]
-    return "\n".join([*said, *([f"  and {len(steps) - _MOST_STEPS} more steps"] if len(steps) > _MOST_STEPS else [])])
+    said += [f"  and {len(steps) - _MOST_STEPS} more steps"] if len(steps) > _MOST_STEPS else []
+    return "\n".join([*said, *(["", "Others:", *(f"  {summary(path)}" for path in layout.paths[1:])] if layout.paths[1:] else [])])
