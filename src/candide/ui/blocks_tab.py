@@ -36,27 +36,45 @@ class Drawing:
     note: str
 
 
-def drawing(module: Module) -> Drawing:
-    shown = _nearest(module, _MOST_BOXES)
+def drawing(module: Module, words: str = "", around: str = "") -> Drawing:
+    """`words`: only the boxes with these in a name, and those beside them. `around`: a box that is among those drawn."""
+    found = _named(module, words) if words else {number for number, box in enumerate(module.boxes) if box.name == around}
+    shown = _beside(module, found) if words else _nearest(module, _MOST_BOXES, found or {0})
     place = {box: number for number, box in enumerate(shown)}
     wires = tuple(wire for wire in module.wires if wire.source in place and wire.target in place)
     links = tuple((place[wire.source], place[wire.target], _shortened(wire.names)) for wire in wires)
     notes = [
         f"{len(shown)} of {len(module.boxes)} boxes" if len(shown) < len(module.boxes) else "",
+        f"nothing here is named {words}" if words and not found else "",
         f"not drawn: {', '.join(module.everywhere)}" if module.everywhere else "",
     ]
     return Drawing(shown, tuple(_card(module.boxes[box]) for box in shown), links, wires, "; ".join(filter(None, notes)))
 
 
-def _nearest(module: Module, most: int) -> tuple[int, ...]:
-    """The boxes, or the `most` first met from the module's ports along the wires: what is shown then hangs together."""
+def _named(module: Module, words: str) -> set[int]:
+    """The boxes that have it in their name, their module's, a register's or a wire's."""
+    wanted = words.casefold()
+    of_wires = {box for wire in module.wires if any(wanted in name.casefold() for name in wire.names) for box in (wire.source, wire.target)}
+    names = lambda box: (box.name, box.title, *box.registers)
+    return of_wires | {number for number, box in enumerate(module.boxes) if any(wanted in name.casefold() for name in names(box))}
+
+
+def _beside(module: Module, found: set[int]) -> tuple[int, ...]:
+    """Those found, then what a wire joins to one of them."""
+    ends = [(wire.source, wire.target) for wire in module.wires]
+    beside = {other for one, two in ends for box, other in ((one, two), (two, one)) if box in found}
+    return tuple(sorted([*sorted(found), *sorted(beside - found)][:_MOST_BOXES]))
+
+
+def _nearest(module: Module, most: int, start: set[int]) -> tuple[int, ...]:
+    """The boxes, or the `most` first met from `start` along the wires: what is shown then hangs together."""
     if len(module.boxes) <= most:
         return tuple(range(len(module.boxes)))
     beside = defaultdict(list)
     for wire in module.wires:
         beside[wire.source].append(wire.target)
         beside[wire.target].append(wire.source)
-    met = {0: None}
+    met = dict.fromkeys(sorted(start)[:most])
     ahead = deque(met)
     while len(met) < most:
         if not ahead:
@@ -125,6 +143,8 @@ class BlockDiagram:
         self._inside: list[str] = []  # the boxes gone into, from the top module
         self._boxes: dict[int, Box] = {}
         self._wires: dict[int, Wire] = {}
+        self.words = ""  # only what has them in a name is drawn
+        self._around = ""  # a box that has to be drawn, of a module with too many
         self._wanted: tuple[str, int] | None = None  # code whose box is shown once the design is read
         self._reading = self._read_again = self._asked = False
         self._unsubscribe: Callable[[], None] | None = None
@@ -153,8 +173,7 @@ class BlockDiagram:
         if found is None:
             self._said(f"No box comes from line {line + 1} of {path}, nor from above it")
             return
-        self._inside = list(found[0])
-        self._draw(fit=True)
+        self._go(list(found[0]), around=found[1])
         for card, box in self._boxes.items():
             if box.name == found[1]:
                 self.board.select(card)
@@ -181,14 +200,23 @@ class BlockDiagram:
 
     def back(self) -> None:
         if self._inside:
-            self._inside.pop()
-            self._draw(fit=True)
+            self._go(self._inside[:-1], around=self._inside[-1])
+
+    def filter(self, words: str) -> None:
+        if words.strip() != self.words:
+            self.words = words.strip()
+            if self._design is not None:
+                self._draw(fit=True)
+
+    def _go(self, inside: list[str], around: str = "") -> None:
+        """To another module: a filter was about the one left."""
+        self._inside, self.words, self._around = inside, "", around
+        self._draw(fit=True)
 
     def activated(self, card: int) -> None:
         box = self._boxes.get(card)
         if box is not None and box.module:
-            self._inside.append(box.name)
-            self._draw(fit=True)
+            self._go([*self._inside, box.name])
         elif box is not None:
             self._open(box)
 
@@ -268,7 +296,7 @@ class BlockDiagram:
         fit = fit or len(way) <= len(self._inside)
         self._inside = [name for name, _ in way[1:]]
         module = way[-1][1]
-        drawn = drawing(module)
+        drawn = drawing(module, self.words, self._around)
         cards, links = paint(self.board, drawn)
         self._boxes = {card: module.boxes[box] for card, box in zip(cards, drawn.shown)}
         self._wires = dict(zip(links, drawn.wires))
@@ -298,6 +326,7 @@ class BlocksSide:
         window.bl_back.observe(lambda _clicks: self.diagram.back())
         window.bl_again.observe(lambda _clicks: self.diagram.show())
         window.bl_code.observe(lambda _clicks: self.diagram.code())
+        window.bl_filter.observe(self.diagram.filter)
         window.bl_waves.observe(lambda _clicks: self._show_in_waves())
 
     def show(self) -> None:
@@ -319,7 +348,7 @@ class BlocksSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: [vb.widget(each) for each in (w.bl_back, w.bl_code, w.bl_waves, w.bl_again, w.bl_path, w.bl_note)]),
+                vb.hstack(lambda: [vb.widget(each) for each in (w.bl_back, w.bl_code, w.bl_waves, w.bl_again, w.bl_path, w.bl_note, w.bl_filter)]),
                 vb.diagram(w.bl_diagram),
                 vb.context_menu(self._menu.menu),
             )
@@ -331,3 +360,5 @@ class BlocksSide:
 
     def _say(self, path: str, note: str) -> None:
         self.w.bl_path.value, self.w.bl_note.value = path, note
+        if self.w.bl_filter.value.strip() != self.diagram.words:
+            self.w.bl_filter.value = self.diagram.words

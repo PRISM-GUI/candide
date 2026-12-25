@@ -2842,6 +2842,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         bl_code = prism.button("Code", primary=False, tooltip="The chosen box in the code")
         bl_waves = prism.button("Waves", primary=False, tooltip="The chosen wire, or port, in the last simulation's waves")
         bl_again = prism.button("Read Again", primary=False, tooltip="Reads the design again; one in Python is run for it")
+        bl_filter = prism.text_field("", placeholder="Filter", tooltip="Boxes, registers and wires with these letters in their name, and what is beside them")
         bl_path = prism.label("", tooltip="Double-click a module to go in")
         bl_note = prism.label("")
         bl_diagram = prism.Diagram()

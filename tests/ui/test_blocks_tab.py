@@ -186,3 +186,33 @@ def test_many_ports_and_boxes_are_cut_and_it_is_said():
     assert (len(drawn.cards), len(drawn.cards[0].lines), drawn.cards[0].lines[-1]) == (200, 13, "+28 more")
     assert drawn.links == ((0, 199, "a"), (0, 1, "a, b, +2"))
     assert "200 of 300 boxes" in drawn.note
+
+
+def _chain(count):
+    """b0 -> b1 -> b2..., each wire with a name of its own."""
+    boxes = tuple(Box(f"b{n}", "module", "leaf", "leaf") for n in range(count))
+    return Module("top", (), boxes, tuple(Wire(n, n + 1, (f"w{n}_",)) for n in range(count - 1)), ())
+
+
+def _drawn(module, **options):
+    return [module.boxes[box].name for box in drawing(module, **options).shown]
+
+
+def test_a_filter_shows_what_has_the_letters_and_what_is_beside_it():
+    module = _chain(300)
+    assert _drawn(module, words="B250") == ["b249", "b250", "b251"]
+    assert _drawn(module, words="w7_") == ["b6", "b7", "b8", "b9"]
+    assert len(_drawn(module, words="leaf")) == 200
+    assert _drawn(module, words="nowhere") == [] and "nothing here is named nowhere" in drawing(module, words="nowhere").note
+
+
+def test_the_box_looked_for_is_among_those_drawn():
+    names = _drawn(_chain(300), around="b290")
+    assert len(names) == 200 and "b290" in names and "b0" not in names
+
+
+def test_a_filter_ends_where_the_user_goes_elsewhere(shown):
+    shown.filter("tick")
+    assert _names(shown) == ["number", "slow", "logic"] and "3 of 4 boxes" in shown.said[-1][1]
+    shown.activated(_card(shown, "number"))
+    assert shown.words == "" and "logic" in _names(shown)

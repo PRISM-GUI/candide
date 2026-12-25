@@ -89,7 +89,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   agent about it. Right-click a file for its own history, through its renames. A click on the bar over time above the list goes to
   that day, week or month; so does a date typed in the search (`2025-11`, `2025-11-03`), then Enter.
   "Change this commit…", in the same menu, gives an older commit another message, joins it with the one before it, moves it by one or takes it out of the
-  branch; it says so first when the server has it already, and the status bar says where the branch was.
+  branch; it says so first when the server has it already. To join several, "Mark" one, then right-click the other end.
   For one file or for the lines you selected ("History of these lines"), it also says how many commits changed them and who made
   them (`git.churn` for agents).
 - **What a file was before.** Candide keeps a version at each save, and each time an agent, a tool or git changes a file, with who
