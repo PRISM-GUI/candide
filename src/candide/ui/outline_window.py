@@ -69,6 +69,10 @@ class OutlineSource:
     def has_children(self, node: int) -> bool:
         return bool(self._children.get(node))
 
+    def parent(self, node: int) -> int | None:
+        entry = self.entry(node)
+        return None if entry is None or entry.parent is None else self._nodes[entry.parent]
+
     def label(self, node: int) -> str:
         entry = self.entry(node)
         return "" if entry is None else entry.symbol.name

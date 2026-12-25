@@ -260,6 +260,7 @@ class ReviewFiles:
         self._talks: dict[str, int] = {}
         self._seen: set[str] = set()
         self._folders: dict[str, list[str]] = {}  # "" holds the files at the top
+        self._tops: list[str] = []
         self._ids: dict[str, int] = {}
         self._keys: list[str] = []  # a folder's ends with "/"
 
@@ -277,19 +278,17 @@ class ReviewFiles:
         for path in sorted(self._files, key=lambda path: (rank.get(path, last), path)):
             self._folders.setdefault(path.rpartition("/")[0], []).append(path)
         self._folders = dict(sorted(self._folders.items(), key=lambda each: (first_of[each[0]], each[0])))
+        self._tops = [*(f"{folder}/" for folder in self._folders if folder), *self._folders.get("", ())]
 
     def folders(self) -> list[int]:
         return [self._id(f"{folder}/") for folder in self._folders if folder]
 
     def order(self) -> list[str]:
         """The files as they stand in the tree."""
-        return [key for top in self._tops() for key in ([top] if top in self._files else self._folders[top[:-1]])]
+        return [key for top in self._tops for key in ([top] if top in self._files else self._folders[top[:-1]])]
 
     def node_of(self, path: str) -> int:
         return self._id(path)
-
-    def _tops(self) -> list[str]:
-        return [*(f"{folder}/" for folder in self._folders if folder), *self._folders.get("", ())]
 
     def _id(self, key: str) -> int:
         if key not in self._ids:
@@ -303,10 +302,10 @@ class ReviewFiles:
     # What PRISM's tree asks for
 
     def root_count(self) -> int:
-        return len(self._tops())
+        return len(self._tops)
 
     def root_at(self, index: int) -> int:
-        return self._id(self._tops()[index])
+        return self._id(self._tops[index])
 
     def child_count(self, node: int) -> int:
         key = self._keys[node]
@@ -317,6 +316,10 @@ class ReviewFiles:
 
     def has_children(self, node: int) -> bool:
         return self.child_count(node) > 0
+
+    def parent(self, node: int) -> int | None:
+        folder = self._keys[node].rpartition("/")[0]
+        return self._id(f"{folder}/") if folder and self._keys[node] in self._files else None
 
     def label(self, node: int) -> str:
         key = self._keys[node]

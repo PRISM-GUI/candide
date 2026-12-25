@@ -93,6 +93,10 @@ class SignalTree:
     def has_children(self, node: int) -> bool:
         return self._nodes[node] in self._children
 
+    def parent(self, node: int) -> int | None:
+        path = self._nodes[node]
+        return self._id(path[:-1]) if len(path) > 1 and (path in self._children or path in self._signals) else None
+
     def label(self, node: int) -> str:
         signal = self.signal(node)
         width = f" [{signal.width}]" if signal is not None and signal.kind == "bits" and signal.width > 1 else ""

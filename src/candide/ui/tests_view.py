@@ -38,6 +38,7 @@ class TestsTree:
         self.open: Callable[[Test], None] = lambda test: None
         self._tests: Tests = {}
         self._children: dict[str, list[str]] = {"": []}  # "" holds the files
+        self._above: dict[str, str] = {}
         self._under: dict[str, list[Test]] = {}  # key -> the tests below it, itself too
         self._ids: dict[str, int] = {}
         self._keys: list[str] = []
@@ -47,7 +48,7 @@ class TestsTree:
         """`flat`: one row a test, whatever its name (Meson's)."""
         self._levels = (lambda id: [id]) if flat else parts
         shown = {id: test for id, test in tests.items() if test.bad or not failed_only}
-        self._tests, self._children, self._under = shown, {"": []}, {}
+        self._tests, self._children, self._under, self._above = shown, {"": []}, {}, {}
         for test in sorted(shown.values(), key=lambda test: (self._levels(test.id)[0], test.line)):
             above = ""
             for key in self._levels(test.id):
@@ -55,6 +56,7 @@ class TestsTree:
                     self._under[key] = []
                     self._children[key] = []
                     self._children[above].append(key)
+                    self._above[key] = above
                 self._under[key].append(test)
                 above = key
 
@@ -99,6 +101,10 @@ class TestsTree:
 
     def has_children(self, node: int) -> bool:
         return self.child_count(node) > 0
+
+    def parent(self, node: int) -> int | None:
+        above = self._above.get(self._keys[node])
+        return self._id(above) if above else None
 
     def label(self, node: int) -> str:
         levels = self._levels(self._keys[node])
