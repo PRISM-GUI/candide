@@ -212,6 +212,28 @@ def test_an_agent_gets_nothing_run_but_an_installed_compiler(tmp_path, flags):
     assert said.startswith("unavailable: ") and not ran.exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a script as a compiler")
+def test_a_changed_command_does_not_run_by_itself(tmp_path):
+    mine, ran = tmp_path / "g++", []
+    mine.write_text("#!/bin/sh\nexit 1\n")
+    mine.chmod(0o755)
+    core, assembler = _project(tmp_path, compiler=str(mine))
+    run = core.runner.run
+    core.runner.run = lambda argv, *args, **more: (ran.append(argv[0]), run(argv, *args, **more))[1]
+
+    def compiled(**how):
+        with pytest.raises(NoAssembly) as said:
+            assembler.compile(_asked(9, **how))
+        return str(said.value)
+
+    assert "Show Assembly again" in compiled(again=True) and ran == []
+    assert "Show Assembly" not in compiled() and "Show Assembly" not in compiled(again=True)
+    assert ran == [str(mine)] * 2
+    mine.write_text("#!/bin/sh\n: another\nexit 1\n")
+    assert "Show Assembly again" in compiled(again=True) and "Show Assembly again" in compiled(again=True, more=("-fplugin=x",))
+    assert len(ran) == 2
+
+
 @needs_compiler
 def test_agents_read_the_function_at_a_line_with_a_limit(tmp_path):
     core, _assembler = _project(tmp_path)

@@ -56,7 +56,7 @@ def test_what_is_said_of_a_command_is_short():
 @pytest.mark.parametrize("flags", [
     "-fplugin=p.so", "-fplugin=p", "-fpass-plugin=p.so", "-Xclang -load -Xclang p.so", "-Xclang=-load", "-B.", "-specs=s", "--specs=s",
     "-wrapper sh", "--config=c", "-fmodule-mapper=|sh", "-fmodule-mapper=host:80", "-fmodule-mapper=map", "--prefix=.", "-Wp,-fplugin=p.so", "-mllvm -info-output-file=x", "-mllvm=-x",
-    "-fprofile-use=a/b", "@deep.rsp", "-ccc-gcc-name sh", "-Xarch_x86_64 -DA", "-I inc -Wp,-MD,x", "script.sh",
+    "-fprofile-use=a/b", "@deep.rsp", "-ccc-gcc-name sh", "-Xarch_x86_64 -DA", "-x f95", "-x ada", "-I inc -Wp,-MD,x", "script.sh",
 ])
 def test_a_flag_not_known_to_be_harmless_is_not_plain(flags):
     assert not is_plain("g++", flags.split())

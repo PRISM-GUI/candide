@@ -47,13 +47,13 @@ class _Column:
     def choices(self) -> tuple[str | None, str | None]:
         return self.level.value, self.compiler.value
 
-    def asked(self, path: str, text: str, lines: tuple[int, int], function: bool) -> Asked:
+    def asked(self, path: str, text: str, lines: tuple[int, int], function: bool, again: bool) -> Asked:
         """ValueError when a quote is left open in the flags."""
         more = shlex.split(self.flags.value)
         typed = more.pop(0) if more and not more[0].startswith("-") else ""
         chosen = "" if self.compiler.value in (None, PROJECT_COMPILER) else self.compiler.value
         level = "" if self.level.value in (None, AS_PROJECT) else self.level.value
-        return Asked(path, text, *lines, level, typed or chosen, tuple(more), function)
+        return Asked(path, text, *lines, level, typed or chosen, tuple(more), function, again=again)
 
     def show(self, answer: Answer) -> None:
         self.answer = answer
@@ -214,23 +214,24 @@ class AssemblySide:
             self._columns[1].stop()
             self._columns[0].document.set_line_changes([])
 
-    def _compile_all(self) -> None:
+    def _compile_all(self, again: bool = False) -> None:
+        """`again`: by itself, not that the user asked."""
         for column in self._in_sight():
-            self._compile(column)
+            self._compile(column, again)
 
     def _chosen(self, column: _Column) -> None:
         """A choice is also heard when it gets other options."""
         if column.choices() != column.made_with:
             self._compile(column)
 
-    def _compile(self, column: _Column) -> None:
+    def _compile(self, column: _Column, again: bool = False) -> None:
         """The compile still running for it ends: its answer is of no use any more."""
         self._worker.submit(column.stop)
         column.stop, column.made_with = Stop(), column.choices()
         if not self._path or column not in self._in_sight():
             return
         try:
-            asked = column.asked(self._path, self._text, self._lines, self._function)
+            asked = column.asked(self._path, self._text, self._lines, self._function, again)
         except ValueError as error:
             column.show_problem(f"The flags: {error}")
             return
@@ -294,13 +295,13 @@ class AssemblySide:
 
     def _saved(self, paths: set[str]) -> None:
         if self._path in paths and self._is_header():
-            self._compile_all()
+            self._compile_all(again=True)
 
     def _compile_soon(self) -> None:
         if self._timer is not None:
             self._timer.cancel()
         pause = max(_PAUSE, *(column.seconds for column in self._in_sight()))
-        self._timer = threading.Timer(pause, lambda: self.w._post(self._compile_all))
+        self._timer = threading.Timer(pause, lambda: self.w._post(lambda: self._compile_all(again=True)))
         self._timer.daemon = True
         self._timer.start()
 

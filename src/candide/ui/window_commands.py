@@ -21,6 +21,7 @@ _MUTATING = frozenset(
         "window.run_target",
         "window.debug_file",
         "window.debug_target",
+        "window.show_assembly",  # it runs the compiler the project names
         "window.terminal",  # it may start a shell
         "window.new_terminal",
         "window.run_test_at_cursor",

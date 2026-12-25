@@ -21,6 +21,7 @@ from candide.core.compile_flags import (
     entry_words, expanded, is_msvc, is_plain, said, split_command, with_level, without_outputs,
 )
 from candide.core.core import Core
+from candide.core.imports import CPP_SUFFIXES
 from candide.core.trust import Trust
 
 Level = Literal["", "-O0", "-O1", "-O2", "-O3", "-Os", "-Og"]
@@ -50,6 +51,7 @@ class Asked:
     more: tuple[str, ...] = ()  # flags after the project's
     function: bool = False  # these lines are a whole function
     unasked: bool = False  # for an agent, which no user approved: nothing but an installed compiler runs
+    again: bool = False  # by itself, as the file changed: only that, or the very command the user saw run
 
 
 @dataclass(frozen=True)
@@ -84,6 +86,7 @@ class Stop:
 class Assembler:
     def __init__(self, core: Core):
         self._core, self._root = core, core.workspace.root
+        self._agreed: set[tuple] = set()  # commands the user asked for
         core.commands.command("code.assembly")(self.for_agent)
 
     def for_agent(self, path: str, line: int, level: Level = "", limit: int = 150) -> str:
@@ -114,14 +117,26 @@ class Assembler:
         compiler = self._program(asked.compiler or project_compiler, folder)
         own, more = (self._flags(some, folder, source) for some in (project_flags, asked.more))
         flags = [*with_level(own, asked.level), *more]
-        if asked.unasked and not (is_plain(compiler, flags) and self._is_installed(compiler)):
-            raise NoAssembly("its command has a compiler or a flag that may run something else: the user can ask for it, with Show Assembly")
+        self._check(asked, source, compiler, flags)
         functions = self._compiled(compiler, flags, folder, source, asked, stop)
         found, note = _chosen(functions, os.path.realpath(self._root / asked.path), asked)
         names = self._readable_names(found)
         if source != asked.path:
             note = " ".join(filter(None, (note, f"Compiled in {source}, with this file as saved.")))
         return Answer(listing(found, names, _MOST_ROWS), said(compiler, flags), readable(note, names), source)
+
+    def _check(self, asked: Asked, source: str, compiler: str, flags: list[str]) -> None:
+        """What the user did not ask for runs a known compiler with harmless flags: an agent may have changed the command."""
+        command = (_state(compiler), compiler, *flags)
+        if not (asked.unasked or asked.again):
+            self._agreed.add(command)
+            return
+        is_code = pathlib.PurePath(source).suffix.lower() in CPP_SUFFIXES
+        if is_code and is_plain(compiler, flags) and self._is_installed(compiler) or asked.again and command in self._agreed:
+            return
+        if asked.again:
+            raise NoAssembly("its compile command changed, and may run something else than a compiler: choose Show Assembly again to run it")
+        raise NoAssembly("its command has a compiler or a flag that may run something else: the user can ask for it, with Show Assembly")
 
     def text_of(self, path: str) -> str:
         document = self._core.documents.get(path)
@@ -275,6 +290,15 @@ class Assembler:
             return {}
         said_names = done.stdout.splitlines()
         return dict(zip(names, said_names)) if len(said_names) == len(names) else {}
+
+
+def _state(program: str) -> tuple[int, int]:
+    """Another one in its place has another."""
+    try:
+        status = os.stat(program)
+    except OSError:  # it does not start either, which is said then
+        return 0, 0
+    return status.st_mtime_ns, status.st_size
 
 
 def _quoted(path: str) -> str:
