@@ -199,7 +199,7 @@ class FpgaPlugin(BuildPlugin):
         found = self._found
         if found is None:
             files = [path for path in self._core.workspace.files() if not is_vendored(path)]
-            found = self._found = found_in(self._root, files, self._core.runner.read_text)
+            found = self._found = found_in(self._root, files, lambda path: _own_source(self._root, path.relative_to(self._root).as_posix()))
         return found
 
     def _board_or_none(self) -> Board | None:

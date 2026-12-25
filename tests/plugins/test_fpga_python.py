@@ -280,3 +280,13 @@ def test_a_design_in_python_is_run_for_its_diagram_only_when_asked(project, core
     except BlocksError as error:  # the stand-in for Yosys writes no netlist
         assert "netlist" in str(error)
     assert ran.exists()
+
+
+def test_a_design_reached_through_a_link_is_not_looked_at_when_nothing_names_it(tmp_path):
+    root, outside = tmp_path / "project", tmp_path / "outside.py"
+    root.mkdir()
+    outside.write_text(BLINK.replace("Top", "Secret"))
+    (root / "linked.py").symlink_to(outside)
+    (root / "blink.py").write_text(BLINK)
+    found = fpga.FpgaPlugin(new_core(root))._read_project()
+    assert found.top == "Top" and found.sources == ("blink.py",)
