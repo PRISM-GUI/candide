@@ -1,27 +1,12 @@
+import subprocess
+
 import pytest
 
-from candide.agents.preamble import preamble
+from candide.agents.preamble import HINTS, preamble
 from candide.core.commands import CommandInfo
 from candide.core.core import open_workspace
-
-HINTS = {
-    "meson": (
-        "Configure, build and test with the meson.* tools, not by running meson or ninja "
-        "yourself: their results show in the user's Build panel."
-    ),
-    "diagram": (
-        "To show a design, draw it with diagram.show (Mermaid: flowchart, class, "
-        "sequence, state, entity diagram or mindmap): it opens "
-        "in an editor tab, shown again under the same name it redraws that tab, a new name opens "
-        'another, so give yours a distinct name. Link boxes to code with click Id "path#symbol". '
-        "Then look at it with diagram.picture and redraw what reads badly."
-    ),
-    "graph": (
-        "To find callers, callees or a module's dependencies, ask the graph.* tools before "
-        "searching text."
-    ),
-    "git": "Leave commits to the user unless asked.",
-}
+from candide.core.trust import Trust
+from candide.ui.window_commands import register_window_commands
 
 
 def _command(name, doc="Does a thing.", mutating=False):
@@ -34,39 +19,25 @@ def test_the_preamble_opens_with_candides_mcp_tools():
     assert "Candide" in first and "MCP" in first and "candide" in first
 
 
-def test_every_command_name_appears_with_the_first_sentence_of_its_doc():
+def test_each_group_names_its_commands_and_leaves_their_descriptions_to_the_tools():
     commands = [
-        _command(
-            "meson.build",
-            "Restart the thing: via A\nwhen possible. More.\n\nSecond paragraph.",
-        ),
-        _command("git.commit", "Commit the staged changes."),
-    ]
-
-    text = preamble(commands, "folder")
-
-    for command in commands:
-        assert command.name in text
-    assert "- meson.build: Restart the thing: via A when possible." in text
-    assert "More." not in text and "Second paragraph." not in text
-    assert "## meson" in text and "\n\n## git" in text
-
-
-def test_commands_whose_names_say_enough_share_a_line():
-    text = preamble([_command("python.packages", "Lists them."), _command("python.add_package", "Adds one.", mutating=True)], "folder")
-    assert "## python\npython.packages, python.add_package (asks the user)\nNote:" in text
-
-
-def test_mutating_commands_are_marked_after_their_summary():
-    commands = [
+        _command("git.log", "The commits."),
+        _command("language.list"),
         _command("git.commit", "Commit the staged changes.", mutating=True),
-        _command("git.status", "Show the status."),
     ]
 
     text = preamble(commands, "folder")
 
-    assert "- git.commit: Commit the staged changes. (asks the user)" in text
-    assert "- git.status: Show the status.\n" in text
+    assert "\n\n## git\nlog, commit*\n" in text and "\n\n## language\nlist" in text
+    assert "`log` of git is git.log" in text
+    assert "Those marked * may ask the user first" in text
+    assert "The commits." not in text
+
+
+def test_a_command_that_asks_for_some_arguments_only_is_marked_too():
+    asking = CommandInfo("projects.send", "Sends.", False, {}, asks=lambda _arguments: False)
+
+    assert "## projects\nsend*\n" in preamble([asking], "folder")
 
 
 @pytest.mark.parametrize("prefix, hint", HINTS.items())
@@ -74,7 +45,7 @@ def test_a_prefix_hint_appears_exactly_when_that_prefix_has_commands(prefix, hin
     text = preamble([_command(f"{prefix}.example")], "folder")
 
     assert f"## {prefix}" in text
-    assert f"Note: {hint}" in text
+    assert hint in text
     for other_prefix, other_hint in HINTS.items():
         if other_prefix != prefix:
             assert other_hint not in text
@@ -98,14 +69,26 @@ def test_the_worktree_sentence_appears_only_for_worktree():
     assert "merge" in worktree.lower()
 
 
-def test_the_preamble_of_the_real_registry_stays_short(tmp_path):
+@pytest.fixture
+def full_project(tmp_path):
+    """A trusted git repository from GitHub: every group of commands there is, but the manager's."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/a/b.git"], check=True)
+    (tmp_path / "meson.build").write_text("project('a')\n", encoding="utf-8")
+    Trust().trust(tmp_path)
     core = open_workspace(tmp_path)
-    try:
-        text = preamble(core.commands.list(), "folder")
-    finally:
-        core.close()
+    register_window_commands(core)
+    yield core
+    core.close()
 
-    assert len(text) < 7500  # each session pays for it
+
+def test_the_preamble_of_a_whole_project_stays_short(full_project):
+    commands = full_project.commands.list()
+
+    groups = {info.name.split(".")[0] for info in commands}
+    assert {"git", "github", "meson", "agents", "window", "review", "debug", "facts"} <= groups
+    assert len(preamble(commands, "folder")) < 7500  # each session pays for it
+    assert len(preamble(commands, "worktree")) < 7500
 
 
 def test_a_worktree_session_is_told_meson_results_come_back_in_the_answer():

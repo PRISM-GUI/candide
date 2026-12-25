@@ -29,7 +29,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Agent sessions
 
-- The agents' preamble is about 11,200 characters in a trusted git repository; the test that keeps it under 7,500 measures a folder without git.
 - File writes through the client (`fs/write_text_file`): never tried with a real agent.
 - Pasted pictures: never tried on a Mac.
 
