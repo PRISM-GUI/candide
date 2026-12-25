@@ -57,7 +57,7 @@ def programs(tmp_path, monkeypatch):
     for chips in ("arduino/hardware/avr/1.8.6", "arduino/hardware/samd/1.8.14"):
         (tmp_path / "arduino" / "packages" / chips).mkdir(parents=True)
     monkeypatch.setattr(server_choice.sys, "executable", str(tmp_path / "nowhere" / "python"))
-    monkeypatch.setattr(lsp_language, "LspSession", Server)
+    monkeypatch.setattr("candide.lsp.session.LspSession", Server)
     Server.started = []
     return bin
 

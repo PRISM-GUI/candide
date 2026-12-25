@@ -555,6 +555,30 @@ def test_a_server_nobody_asks_is_stopped_and_starts_again_when_asked(idle, tmp_p
 
 
 @pytest.mark.timeout(90)
+def test_the_servers_of_the_files_a_window_opens_with_start_after_it(idle, tmp_path):
+    plugin, core = idle
+    core.settled.clear()
+    core.documents.open("a.fake")
+    core.documents.change("a.fake", "typed before\n")
+    time.sleep(0.2)
+    assert plugin._running is None and not _openings(tmp_path)
+    core.settled.set()
+    assert _wait_for_line(tmp_path, "server opened")
+    assert _openings(tmp_path) == 1
+
+
+@pytest.mark.timeout(90)
+def test_a_window_closed_before_it_was_shown_starts_no_server(idle, tmp_path):
+    plugin, core = idle
+    core.settled.clear()
+    core.documents.open("a.fake")
+    plugin.stop()
+    core.settled.set()
+    time.sleep(0.5)
+    assert plugin._running is None and not _openings(tmp_path)
+
+
+@pytest.mark.timeout(90)
 def test_a_question_alone_wakes_the_server_with_the_open_files(idle, tmp_path):
     plugin, core = idle
     core.documents.open("a.fake")

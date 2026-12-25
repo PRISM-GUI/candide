@@ -288,12 +288,12 @@ class LspSession:
         # reference in it again. A created file makes it look again.
         starting = time.monotonic() - self._started_at < _FIRST_LOOK_SECONDS
         if starting and (self._root / path).is_file():
-            self.files_changed({path: types.FileChangeType.Created})
+            self.files_changed({path: "Created"})
 
-    def files_changed(self, kinds: dict[str, types.FileChangeType]) -> None:
-        """Files changed on disk: servers read a file that is not open once, then wait for this."""
+    def files_changed(self, kinds: dict[str, str]) -> None:
+        """Files changed on disk, each "Created", "Changed" or "Deleted": servers read a file that is not open once, then wait for this."""
         params = types.DidChangeWatchedFilesParams(
-            changes=[types.FileEvent(uri=self._uri(path), type=kind) for path, kind in kinds.items()]
+            changes=[types.FileEvent(uri=self._uri(path), type=types.FileChangeType[kind]) for path, kind in kinds.items()]
         )
         self._notify(lambda client: client.workspace_did_change_watched_files(params))
 

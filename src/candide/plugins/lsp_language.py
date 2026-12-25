@@ -11,8 +11,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
-
-from lsprotocol.types import FileChangeType
+from typing import TYPE_CHECKING
 
 from candide.core import npm, server_choice, tools
 from candide.core.code_model import (
@@ -36,8 +35,9 @@ from candide.core.languages import Formatter, Language, Server
 from candide.core.location import Location, Position, Range, byte_to_utf16
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
-from candide.lsp.session import Diagnostic, LspSession
 
+if TYPE_CHECKING:  # what it imports takes 0.3 s: when a server starts, not when the window opens
+    from candide.lsp.session import Diagnostic, LspSession
 
 IDLE_SECONDS = 600.0  # a server nobody asks, in a project without a window, is stopped after that
 
@@ -195,6 +195,7 @@ class LspLanguage:
         self._used = 0.0  # when it was last asked
         self.resting = False  # it was stopped because nobody asked it: the next question starts it
         self._idle: threading.Timer | None = None
+        self._starting = self._stopped = False
         self._why_not = ""  # said once: why there is no server
         self._open: dict[str, Document] = {}
         self._waking = threading.Lock()
@@ -214,7 +215,7 @@ class LspLanguage:
         self._unsubscribe_build()
         self._unsubscribe_files()
         with self._using:
-            session, self._running, self.resting = self._running, None, False
+            session, self._running, self.resting, self._stopped = self._running, None, False, True
             idle, self._idle = self._idle, None
         if idle is not None:
             idle.cancel()
@@ -491,6 +492,9 @@ class LspLanguage:
             return
         if event == "open":
             self._open[document.path] = document
+            if not self._core.settled.is_set():
+                self._start_once_settled()
+                return
             before = self._running
             if (session := self._ensure_session()) is not None and session is before:  # a new one has the open files
                 session.open(document.path, self._id_of(document), document.text, document.version)
@@ -502,6 +506,18 @@ class LspLanguage:
             self._open.pop(document.path, None)
             if (session := self._running) is not None:
                 session.close(document.path)
+
+    def _start_once_settled(self) -> None:
+        """For the files a window opens with: it does not wait for their servers to start."""
+        if not self._starting:
+            self._starting = True
+            threading.Thread(target=self._start_settled, name=f"candide-start-{self._spec.language}", daemon=True).start()
+
+    def _start_settled(self) -> None:
+        self._core.settled.wait()
+        import candide.lsp.session  # noqa: F401 - not while `_using` is held: the window may ask for it
+
+        self.start_missing()
 
     def start_missing(self) -> None:
         """Its server may be there now."""
@@ -561,13 +577,15 @@ class LspLanguage:
         """The session; when there is none, a new one with the open documents."""
         with self._using:
             self._used = time.monotonic()
-            if self._running is None and (session := self._start_session()) is not None:
+            if self._running is None and not self._stopped and (session := self._start_session()) is not None:
                 for document in list(self._open.values()):
                     session.open(document.path, self._id_of(document), document.text, document.version)
                 self._running, self.resting = session, False
             return self._running
 
     def _start_session(self) -> LspSession | None:
+        from candide.lsp.session import LspSession
+
         server = self._server()
         command = self._command(server) if server is not None else None
         if command is None:
@@ -593,9 +611,9 @@ class LspLanguage:
                 self.start_missing()
             return
         there = {path for path in paths if (self._core.workspace.root / path).exists()}
-        kinds = {path: FileChangeType.Deleted for path in paths - there}
+        kinds = {path: "Deleted" for path in paths - there}
         kinds |= {
-            path: FileChangeType.Changed if path in self._seen else FileChangeType.Created
+            path: "Changed" if path in self._seen else "Created"
             for path in there
         }
         self._seen = (self._seen | there) - (paths - there)

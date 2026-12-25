@@ -8,7 +8,7 @@ import prism
 from candide.app import build_window
 from candide.core.core import open_workspace
 
-SLOW = ("acp", "copier", "jinja2", "mcp", "numpy", "IPython")
+SLOW = ("acp", "copier", "jinja2", "mcp", "numpy", "IPython", "lsprotocol", "pygls")
 
 
 def test_the_window_imports_nothing_slow_that_it_may_never_use():

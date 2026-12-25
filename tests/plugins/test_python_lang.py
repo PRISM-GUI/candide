@@ -168,7 +168,7 @@ class _FakeSession:
 
 
 def test_an_edit_is_forwarded_as_a_change(monkeypatch, tmp_path):
-    monkeypatch.setattr("candide.plugins.lsp_language.LspSession", _FakeSession)
+    monkeypatch.setattr("candide.lsp.session.LspSession", _FakeSession)
     core = _core(tmp_path)
     teardown = activate(core)
     try:
@@ -231,7 +231,7 @@ def test_extra_paths_reach_only_the_servers_that_read_them(tmp_path):
 def test_a_script_is_checked_with_its_own_packages_once_it_ran(monkeypatch, tmp_path):
     made = tmp_path / "cache" / "environments-v2" / "a-1f"
     monkeypatch.setattr("candide.plugins.open_scripts.script_python", lambda script, root: made / "bin" / "python" if made.exists() else None)
-    monkeypatch.setattr("candide.plugins.lsp_language.LspSession", _FakeSession)
+    monkeypatch.setattr("candide.lsp.session.LspSession", _FakeSession)
     root = tmp_path / "project"
     root.mkdir()
     (root / "a.py").write_text("# /// script\n# dependencies = ['rich']\n# ///\n")
