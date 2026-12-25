@@ -68,6 +68,16 @@ def test_a_few_changes_in_a_long_text_are_found_exactly():
     ]
 
 
+def test_a_text_made_to_nest_its_common_lines_is_compared_too():
+    """Each line that is once in a stretch is twice in the one around it."""
+    before, after = ["b"] * 600, ["a"] * 600
+    for n in range(3000):
+        before, after = ["b", f"u{n}", f"u{n + 1}", *before], ["a", f"u{n}", f"u{n + 1}", *after]
+    started = time.process_time()
+    assert _rebuilt(before, after) == after
+    assert time.process_time() - started < 2.0
+
+
 def test_long_texts_that_differ_much_are_compared_at_once():
     """difflib alone takes 10 s."""
     dice = random.Random(1)

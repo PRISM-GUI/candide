@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 _COMPARED_CLOSELY = 250_000  # lines of the one times those of the other: difflib's time grows with it
+_DEEPEST = 20  # a text can be made to have thousands, one in the other
 
 Step = tuple[str, int, int, int, int]
 
@@ -28,7 +29,7 @@ def steps(before: list[str], after: list[str]) -> list[Step]:
     return found
 
 
-def _matches(before: list[str], after: list[str], a: int, b: int) -> Iterator[tuple[int, int, int]]:
+def _matches(before: list[str], after: list[str], a: int, b: int, depth: int = 0) -> Iterator[tuple[int, int, int]]:
     """Where the lines are the same, and how many: `before` and `after` begin at the lines `a` and `b` of the whole."""
     head = _same(before, after)
     if head:
@@ -38,10 +39,10 @@ def _matches(before: list[str], after: list[str], a: int, b: int) -> Iterator[tu
     if len(old) * len(new) <= _COMPARED_CLOSELY:
         blocks = difflib.SequenceMatcher(None, old, new, autojunk=False).get_matching_blocks()
         yield from ((a + head + i, b + head + j, size) for i, j, size in blocks if size)
-    elif anchors := _anchors(old, new):
+    elif depth < _DEEPEST and (anchors := _anchors(old, new)):
         i = j = 0
         for next_i, next_j in [*anchors, (len(old), len(new))]:
-            yield from _matches(old[i:next_i], new[j:next_j], a + head + i, b + head + j)
+            yield from _matches(old[i:next_i], new[j:next_j], a + head + i, b + head + j, depth + 1)
             i, j = next_i, next_j
     if tail:
         yield a + len(before) - tail, b + len(after) - tail, tail
