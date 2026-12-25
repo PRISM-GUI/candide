@@ -32,6 +32,7 @@ from candide.plugins.hdl_project import (
     FILE, PYTHON, STOP, VERILOG, VHDL, Bench, Project, ProjectError, benches, files_of, in_language, is_source, read_project,
 )
 from candide.plugins.hdl_python import LIBRARIES, PROGRAM, found_in, library_of, makes_a_processor
+from candide.plugins.hdl_signals import Place, place_of
 from candide.plugins.hdl_simulation import FOLDER, Simulation, programs, simulation
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.waves_text import waves_text
@@ -183,6 +184,7 @@ class FpgaPlugin(BuildPlugin):
             "simulate": (self.simulate, True),
             "simulated": (self.simulated, False),
             "waves": (self.waves, False),
+            "where": (self.where, False),
             "blocks": (self.blocks, False),
             "cancel": (self.cancel, False),
         }
@@ -308,6 +310,12 @@ class FpgaPlugin(BuildPlugin):
         if run is None:
             raise FpgaError("nothing was simulated yet: run fpga.simulate")
         return waves_text(self._read_waves(run), signals or [], first, last, run.failed_at, run.note)
+
+    def where(self, signal: str) -> Place | None:
+        """Where a signal of the waves is in the code: its path, as "counter_tb.dut.count"."""
+        project = self._read_project()
+        files = files_of(self._root, (*project.sources, *project.tests))
+        return place_of(signal, {path: self._core.runner.read_text(self._root / path) or "" for path in files if is_source(path)})
 
     def blocks(self, module: str = "") -> str:
         """A module of the design (without a name: the top one) as text: the modules inside it with their ports, the logic

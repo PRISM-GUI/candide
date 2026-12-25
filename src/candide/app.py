@@ -867,6 +867,7 @@ class _Window(prism.Model):
             "Show in symbol graph": self._show_in_symbol_graph,
             "Module map": self._show_module_map_here,
             "Show Assembly": self._assembly.show,
+            "Show in Waves": self._show_in_waves,
             "Show diagram": self._show_diagram_here,
             "History of this file": lambda: self._show_history(self._path),
             "History of these lines": self._show_lines_history,
@@ -1617,12 +1618,19 @@ class _Window(prism.Model):
     def _build_rename(self, vb):
         vb.vstack(lambda: (vb.widget(self.rename_title), vb.widget(self.rename_name)))
 
+    def _word_at_caret(self) -> str:
+        if (here := self._caret_location()) is None:
+            return ""
+        block, byte = self._documents[here.path].caret
+        return word_at(self._open_text(here.path).split("\n")[block], byte)
+
+    def _show_in_waves(self) -> None:
+        self._waves.show_named(self._word_at_caret())
+
     def _show_rename(self) -> None:
-        here = self._caret_location()
+        here, word = self._caret_location(), self._word_at_caret()
         if here is None:
             return
-        block, byte = self._documents[here.path].caret
-        word = word_at(self._open_text(here.path).split("\n")[block], byte)
         if not word:
             self.status.value = "No symbol at the caret to rename"
             return
@@ -1696,7 +1704,7 @@ class _Window(prism.Model):
         language = self.core.languages.for_path(self._path) if self._path else None
         return editor_items(
             markdown=self._path is not None and _is_markdown(self._path), agents=self.core.agents is not None,
-            cpp=language is not None and language.name == "cpp",
+            cpp=language is not None and language.name == "cpp", waves=self._waves.waves is not None,
         )
 
     def _editor_menu_choice(self, label: str) -> None:
@@ -2135,6 +2143,9 @@ class _Window(prism.Model):
         """Opened to be looked at: a table as one, not as its text, unless that is open already."""
         if self._profile.takes(path):
             self._profile.open_file(path)
+        elif self._waves.takes(path) and path not in self.open_files.to_list():
+            self._waves.open_file(path)
+            self._note_recent(path, True)
         elif self._file_pages.takes(path) and path not in self.open_files.to_list():
             self._file_pages.open(path)
             self._note_recent(path, True)
@@ -2370,6 +2381,7 @@ class _Window(prism.Model):
         self._page_pictures.files_changed(paths)
         self._notebooks.files_changed(paths)
         self._file_pages.files_changed(paths)
+        self._waves.files_changed(paths)
         shown = {path: document.text for path, document in self._documents.items()}
         keep = self._modified | self._library
         for path, text in changed_texts(self.core.workspace.root, paths, shown, keep).items():
@@ -2779,6 +2791,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         mm_listed = prism.field(False)
         wv_source = signals
         wv_signals = prism.tree_field(signals)
+        wv_menu = prism.context_menu(["Go to Code"])
         wv_run = prism.button("Simulate", primary=False, tooltip="Run the test bench again")
         wv_further = prism.button("\u2212", primary=False, tooltip="Zoom out")
         wv_closer = prism.button("+", primary=False, tooltip="Zoom in")

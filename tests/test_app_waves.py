@@ -10,7 +10,7 @@ from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.ui.waves_tab import WAVES_KEY
 from conftest import write_program
-from plugins.test_fpga import BENCH, GHDL, OTHER
+from plugins.test_fpga import BENCH, GHDL, OTHER, WAVES
 
 pytestmark = pytest.mark.skipif(not prism.has_terminal, reason="the terminal draws the waves")
 FAILED = "test/counter_tb.vhd:2:5:@5ns:(assertion error): expected 6, got 5"
@@ -150,3 +150,63 @@ def test_the_tools_are_downloaded_only_after_a_yes(window, monkeypatch):
     window._post(lambda: window._terminals.answered(True))
     window.app.wait_until(lambda: window.status.value == "The FPGA tools are installed", 10)
     assert installed == [release]
+
+
+COUNTER = "entity counter is\nend entity;\narchitecture a of counter is\n  signal state : bit;\nbegin\nend;\n"
+
+
+def test_from_a_signal_in_the_code_to_its_waves_and_back(window, project):
+    (project / "counter.vhd").write_text(COUNTER)
+    waves = _simulated(window)
+    assert "Show in Waves" in window._editor_menu_items()
+    window._post(lambda: waves._toggle(waves.waves.signals[3], False))
+    window.app.wait_until(lambda: "counter_tb.dut.state" not in _names(waves), 5)
+    window._post(lambda: window._open("counter.vhd"))
+    window.app.wait_until(lambda: window.current_path == "counter.vhd", 10)
+    window._post(lambda: window._documents["counter.vhd"].set_caret(3, 10))
+    window._post(lambda: window._editor_menu_choice("Show in Waves"))
+    window.app.wait_until(lambda: window.current_file.value == WAVES_KEY, 10)
+    assert waves.view.rows[waves.view.selected].signal.path == "counter_tb.dut.state"
+    window._post(lambda: window._documents["counter.vhd"].set_caret(0, 0))
+    window._post(lambda: waves.hear(b"c"))
+    window.app.wait_until(lambda: window.current_path == "counter.vhd", 10)
+    window.app.wait_until(lambda: window._documents["counter.vhd"].caret[0] == 3, 10)
+
+
+def test_a_signal_the_code_does_not_name_says_so(window):
+    waves = _simulated(window)
+    window._post(lambda: waves._go_to_code(window.wv_source._ids[("counter_tb", "count")]))
+    window.app.wait_until(lambda: window.status.value == "Where counter_tb.count is in the code is not known", 10)
+
+
+def test_the_waves_of_a_file_are_shown_until_a_simulation(window, project):
+    (project / "made.vcd").write_text(WAVES.replace("counter_tb", "elsewhere"))
+    waves = window._waves
+    window._post(lambda: window._see("made.vcd"))
+    window.app.wait_until(lambda: window.wv_note.value == "made.vcd", 10)
+    assert window.current_file.value == WAVES_KEY and _names(waves)[0] == "elsewhere.clk"
+    (project / "made.vcd").write_text(WAVES.replace("counter_tb", "again"))
+    window.app.wait_until(lambda: waves.waves.signals[0].path == "again.clk", 20)
+    window.app.press_keys(["F5"])
+    window.app.wait_until(lambda: window.wv_note.value == "counter_tb", 20)
+    assert waves._file == ""
+
+
+def test_a_file_that_is_not_waves_says_so(window, project):
+    (project / "made.vcd").write_text("no waves")
+    window._post(lambda: window._see("made.vcd"))
+    window.app.wait_until(lambda: window.wv_note.value.startswith("made.vcd: this is no VCD file"), 10)
+
+
+def test_a_file_opens_in_a_project_without_a_simulator(tmp_path):
+    (tmp_path / "made.vcd").write_text(WAVES)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window._post(lambda: window._see("made.vcd"))
+            app.wait_until(lambda: window.wv_note.value == "made.vcd", 10)
+            window._post(window._waves.show)
+            window._post(lambda: window._waves.hear(b"c"))
+            app.wait_until(lambda: "count" in window._waves._terminal.text, 10)
+    finally:
+        window.close()

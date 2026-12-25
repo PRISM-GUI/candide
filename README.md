@@ -443,6 +443,9 @@ In the Waves tab: a click puts the cursor, and each signal's value at that time 
 zooms where the pointer is; Left and Right go to the selected signal's change before and to the next one; M marks the cursor's
 place, to read the time from there; R, or a click on a value, changes how it is written (hex, dec, signed, bin); Delete takes a signal
 off. The tree on the left has every signal, with a filter; a tick shows it. Your choices stay when you simulate again.
+"Show in Waves", in the code's right-click menu, shows the signal under the caret; C in the waves, or a double click in the tree, goes to its code.
+A `.vcd` file made by another program opens there too, from Files, in any project, and is read again when it changes; so does an `.fst` file where
+`fst2vcd` is installed (GTKWave has it, and so have the FPGA tools of Set Up Tools).
 Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`.
 
 ### Amaranth and LiteX

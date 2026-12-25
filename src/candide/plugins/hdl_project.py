@@ -144,13 +144,20 @@ def _whole_name(path: str) -> str:
 
 
 def declares(path: str, text: str, name: str) -> bool:
-    """Whether the file has the module of that name; in VHDL its letters' case does not matter."""
-    match language_of(path):
-        case "vhdl":
-            return any(match[1].lower() == name.lower() for match in _ENTITY.finditer(_blanked(_VHDL_COMMENT, text)))
-        case "verilog":
-            return any(match[1] == name for match in _MODULE.finditer(_blanked(_VERILOG_COMMENT, text)))
-    return name in classes_of(text)
+    return module_at(path, without_comments(path, text), name) is not None
+
+
+def module_at(path: str, code: str, name: str) -> int | None:
+    """Where the module of that name begins in a file without its comments; in VHDL its letters' case does not matter."""
+    language = language_of(path)
+    declared = {VHDL: _ENTITY, VERILOG: _MODULE}.get(language, _CLASS)
+    same = str.lower if language == VHDL else str
+    return next((match.start(1) for match in declared.finditer(code) if same(match[1]) == same(name)), None)
+
+
+def without_comments(path: str, text: str) -> str:
+    comment = {VHDL: _VHDL_COMMENT, VERILOG: _VERILOG_COMMENT}.get(language_of(path))
+    return text if comment is None else _blanked(comment, text)
 
 
 def classes_of(text: str) -> list[str]:

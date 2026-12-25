@@ -5,21 +5,38 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import pathlib
 
 import prism
 
-from candide.core.vcd import Signal, Waves, WavesError, read_vcd
+from candide.core.location import Location, Position, Range
+from candide.core.vcd import Signal, Waves, WavesError
+from candide.core.wave_files import SUFFIXES, read_waves
 from candide.core.waves_draw import HEADER, drawn, left_width, name_width
 from candide.core.waves_view import (
-    RADICES, Row, View, at_change, at_time, first_signals, fitted, moved, next_radix, pointed, scrolled, selected, zoomed,
+    RADICES, Row, View, at_change, at_time, first_signals, fitted, moved, next_radix, pointed, scrolled, selected, signals_named,
+    with_rows, zoomed,
 )
 from candide.ui.waves_input import ASK_MOUSE, Heard, heard
 
 WAVES_KEY = "waves:"  # its tab among the files; no file in the workspace is named so
 NOTHING = "Nothing was simulated yet: Simulate runs the test bench and shows its waves here."
-HOW = "Click: values at that time. Drag or wheel: move or zoom. Left, Right: from change to change. M: measure from here."
+HOW = "Click: values at that time. Drag or wheel: move or zoom. Left, Right: from change to change. M: measure from here. C: go to the code."
 _CLOSER = 1.5
+_MOST_NAMED = 20
 _QUIET = b"\x1b[?25l\x1b[?7l"  # no cursor of its own, no line that wraps
+
+
+@dataclasses.dataclass(frozen=True)
+class _File:
+    """Waves another program made; read by the names of a simulation of Candide's (plugins/fpga.py: Simulated)."""
+
+    bench: str
+    waves: pathlib.Path
+    number: int  # below 0
+    ok: bool = True
+    failed_at: None = None
+    note: str = ""
 
 
 class SignalTree:
@@ -102,7 +119,10 @@ class WavesSide:
         self.view = View()
         self.waves: Waves | None = None
         self._bench = ""
-        self._number = 0  # the simulation shown
+        self._number = 0  # the simulation shown, or the file
+        self._file = ""  # shown in place of a simulation
+        self._files_read = 0
+        self._reading_file = self._file_changed = False
         self._size = (0, 0)
         self._terminal = None
         self._pressed: Heard | None = None
@@ -119,6 +139,8 @@ class WavesSide:
             (window.wv_after, lambda: self._step(True)),
         ):
             button.observe(lambda _clicks, act=act: act() if self.waves is not None or act == self.simulate else None)
+        window.wv_signals.observe_activate(self._go_to_code)
+        window.wv_menu.on_choice(lambda _label: self._go_to_code(window.wv_signals.selected))
         self._stop = window.core.facts.observe_runs(lambda _run: window._post(self.refresh))
 
     def stop(self) -> None:
@@ -134,16 +156,20 @@ class WavesSide:
             lambda: (
                 vb.hstack(
                     lambda: (
-                        *(vb.widget(each) for each in (w.wv_run, w.wv_further, w.wv_closer, w.wv_fit, w.wv_before, w.wv_after, w.wv_radix)),
+                        *(vb.widget(each) for each in (*([w.wv_run] if self.there else []), w.wv_further, w.wv_closer, w.wv_fit, w.wv_before, w.wv_after, w.wv_radix)),
                         vb.widget(w.wv_note),
                     )
                 ),
                 vb.split(
-                    [lambda: vb.tree(w.wv_signals, detail=False, filter=True), lambda: vb.terminal(self._canvas())],
+                    [lambda: self._build_signals(vb), lambda: vb.terminal(self._canvas())],
                     sizes=[200, 800],
                 ),
             )
         )
+
+    def _build_signals(self, vb) -> None:
+        w = self.w
+        vb.vstack(lambda: (vb.tree(w.wv_signals, detail=False, filter=True), self.there and vb.context_menu(w.wv_menu)))
 
     def _canvas(self):
         if self._terminal is None:
@@ -155,41 +181,82 @@ class WavesSide:
 
     def show(self, bench: str = "") -> None:
         """Opens the tab on the last simulation, or the last one of `bench`."""
+        if self._open_tab():
+            self._read(bench)
+
+    def _open_tab(self) -> bool:
         if not prism.has_terminal:
             self.w.status.value = "This build of PRISM has no terminal, which draws the waves"
-            return
+            return False
         self.w._open_tool_tab(WAVES_KEY)
-        self._read(bench)
+        return True
+
+    # A file made elsewhere
+
+    def takes(self, path: str) -> bool:
+        return path.lower().endswith(SUFFIXES) and prism.has_terminal
+
+    def open_file(self, path: str) -> None:
+        if self._open_tab():
+            self._file = path
+            self._read_file()
+
+    def files_changed(self, paths: set[str]) -> None:
+        if self._file in paths and WAVES_KEY in self.w.open_files.to_list():
+            self._read_file()
+
+    def _read_file(self) -> None:
+        """One read at a time, and once more for what changed during it: a simulator writes its file bit by bit."""
+        if self._reading_file:
+            self._file_changed = True
+            return
+        self._reading_file, self._file_changed = True, False
+        self._files_read += 1
+        self._read_run(_File(self._file, self.w.core.workspace.root / self._file, -self._files_read), then=self._file_read)
+
+    def _file_read(self) -> None:
+        self._reading_file = False
+        if self._file_changed and self._file:
+            self._read_file()
+
+    # A simulation
 
     def simulate(self) -> None:
         """Runs the shown file's test bench, else the last one, and shows its waves."""
+        before = self._last_run()
         future = self.w._run_command("fpga.simulate", worker=self.w.core.builder, bench=self._bench_shown())
-        future.add_done_callback(lambda done: self.w._post(lambda: self._simulated(done)))
+        future.add_done_callback(lambda done: self.w._post(lambda: self._simulated(before, done)))
 
     def refresh(self) -> None:
-        if WAVES_KEY in self.w.open_files.to_list():
+        if not self._file and WAVES_KEY in self.w.open_files.to_list():
             self._read(self._bench)
 
     def _bench_shown(self) -> str:
         tests = self.w._meson.model().tests
         return next((test.name for test in tests if test.path == self.w.current_path), "")
 
-    def _simulated(self, done) -> None:
+    def _last_run(self, bench: str = ""):
+        return self.w.core.commands.run("fpga.simulated", bench=bench) if self.there else None
+
+    def _simulated(self, before, done) -> None:
         if done.cancelled() or done.exception() is not None or done.result().cancelled:
             return
-        run = self.w.core.commands.run("fpga.simulated")
-        if run is not None and run.number > self._number:
+        run = self._last_run()
+        if run is not None and run != before:
             self.show()
         elif done.result().errors:
             self.w._reveal_panel("problems")
 
     def _read(self, bench: str) -> None:
-        run = self.w.core.commands.run("fpga.simulated", bench=bench)
-        if run is None or run.number == self._number:
-            return
+        run = self._last_run(bench)
+        if run is not None and run.number != self._number:
+            self._file = ""
+            self._read_run(run)
+
+    def _read_run(self, run, then=lambda: None) -> None:
         self._number = run.number
-        future = self.w._runner.submit(read_vcd, run.waves)
-        future.add_done_callback(lambda done: self.w._post(functools.partial(self._loaded, run, done)))
+        future = self.w._runner.submit(read_waves, run.waves, self.w.core.workspace.root)
+        future.add_done_callback(lambda done: self.w._post(lambda: (self._loaded(run, done), then())))
 
     def _loaded(self, run, done) -> None:
         if run.number != self._number or self.w._closed:
@@ -214,6 +281,34 @@ class WavesSide:
         said = run.bench + ("" if run.ok else ": failed" + (", the cursor is there" if run.failed_at is not None else ""))
         self.w.wv_note.value = "  ".join(filter(None, [said, run.note, waves.note]))
         self._rows_changed()
+
+    # To the code and from it
+
+    def show_named(self, name: str) -> None:
+        """The signals of that name, and the first of them selected."""
+        found = signals_named(self.waves, name) if self.waves is not None and name else []
+        if not found:
+            self.w.status.value = f"No signal of the waves is named {name}" if name else "No name at the caret"
+        elif self._open_tab():
+            self.view = with_rows(self.view, found[:_MOST_NAMED])
+            self._rows_changed()
+
+    def _go_to_code(self, node: int | None) -> None:
+        if node is not None and (signal := self.w.wv_source.signal(node)) is not None:
+            self._open_code(signal)
+
+    def _open_code(self, signal: Signal) -> None:
+        if self.there:
+            future = self.w._runner.submit(self.w.core.commands.run, "fpga.where", signal=signal.path)
+            future.add_done_callback(lambda done: self.w._post(lambda: self._found(signal, done)))
+
+    def _found(self, signal: Signal, done) -> None:
+        place = None if done.cancelled() or done.exception() is not None else done.result()
+        if place is None:
+            self.w.status.value = f"Where {signal.path} is in the code is not known"
+            return
+        at = Position(place.line, 0)
+        self.w._jump_to(self.w._caret_location(), Location(place.path, Range(at, at)), "")
 
     # The rows
 
@@ -304,6 +399,8 @@ class WavesSide:
             self._zoom(_CLOSER)
         elif key == "-":
             self._zoom(1 / _CLOSER)
+        elif key == "c" and view.rows:
+            self._open_code(view.rows[view.selected].signal)
         elif key == "delete" and view.rows:
             self._toggle(view.rows[view.selected].signal, False)
 

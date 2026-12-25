@@ -48,6 +48,21 @@ def first_signals(waves: Waves) -> list[Signal]:
     return found[:_FIRST]
 
 
+def signals_named(waves: Waves, name: str) -> list[Signal]:
+    """The outermost first, a wire once. The letters' case does not matter: in VHDL a simulator may write its own."""
+    found = [signal for signal in waves.signals if signal.name.lower() == name.lower()]
+    once = {id(signal.trace): signal for signal in sorted(found, key=lambda signal: -len(signal.scope))}
+    return sorted(once.values(), key=lambda signal: len(signal.scope))
+
+
+def with_rows(view: View, signals: list[Signal]) -> View:
+    """Rows for them too, the first of them selected."""
+    shown = {row.signal.path for row in view.rows}
+    rows = (*view.rows, *(Row(signal) for signal in signals if signal.path not in shown))
+    first = next(at for at, row in enumerate(rows) if row.signal.path == signals[0].path)
+    return dataclasses.replace(view, rows=rows, selected=first)
+
+
 def fitted(view: View, waves: Waves, columns: int) -> View:
     return dataclasses.replace(view, start=0.0, scale=_whole(waves, columns))
 

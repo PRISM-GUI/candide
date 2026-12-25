@@ -10,6 +10,7 @@ from array import array
 from bisect import bisect_right
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import BinaryIO
 
 MOST_CHANGES = 3_000_000
 MOST_BYTES = 200_000_000
@@ -81,11 +82,15 @@ class Waves:
 def read_vcd(path: pathlib.Path, most_changes: int = MOST_CHANGES, most_bytes: int = MOST_BYTES) -> Waves:
     try:
         with path.open("rb") as file:
-            words = _Words(file, most_bytes)
-            exponent, signals, traces = _header(iter(words))
-            end, note = _changes(iter(words), traces, most_changes)
+            return waves_in(file, most_changes, most_bytes)
     except OSError as error:
         raise WavesError(f"cannot read the waves: {error.strerror or error}") from error
+
+
+def waves_in(file: BinaryIO, most_changes: int = MOST_CHANGES, most_bytes: int = MOST_BYTES) -> Waves:
+    words = _Words(file, most_bytes)
+    exponent, signals, traces = _header(iter(words))
+    end, note = _changes(iter(words), traces, most_changes)
     return Waves(tuple(signals), exponent, end, note or words.note)
 
 

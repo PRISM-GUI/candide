@@ -10,7 +10,7 @@ from plugins.test_hdl_blocks import COUNTER, DIVIDER, PARAMETERS, TOP
 
 
 def _design():
-    return read_design(json.dumps({"modules": {"counter_Brtl": COUNTER, PARAMETERS: DIVIDER, "top": TOP}}).encode(), vhdl=True)
+    return read_design(json.dumps({"modules": {"counter_Brtl": COUNTER, PARAMETERS: DIVIDER, "top": TOP}}).encode(), "vhdl")
 
 
 class FakeDiagram:

@@ -36,7 +36,7 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
     return items
 
 
-def editor_items(markdown: bool = False, agents: bool = False, cpp: bool = False) -> list[str]:
+def editor_items(markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False) -> list[str]:
     return [
         "Go to Definition",
         "Find References",
@@ -46,6 +46,7 @@ def editor_items(markdown: bool = False, agents: bool = False, cpp: bool = False
         "History of these lines",
         *(["Show diagram"] if markdown else []),
         *(["Show Assembly"] if cpp else []),
+        *(["Show in Waves"] if waves else []),
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",
