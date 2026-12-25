@@ -589,6 +589,8 @@ class LspLanguage:
         server ignores a change to a file it does not know."""
         session = self._running
         if session is None:
+            if paths & self._open.keys():  # saved: what was missing may have been installed in a terminal
+                self.start_missing()
             return
         there = {path for path in paths if (self._core.workspace.root / path).exists()}
         kinds = {path: FileChangeType.Deleted for path in paths - there}

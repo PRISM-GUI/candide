@@ -29,3 +29,4 @@ Not released yet. It needs prism-gui 0.1.18.
 - **The Files panel** opens on the file being edited: folded in its side bar, it stopped one line below it.
 - **Choice boxes** are as wide as their longest choice, so that "As many as the machine can" is read whole in the settings.
 - **GitHub.** The panel offers only what works while `gh` is missing or not logged in.
+- **Language servers** installed by hand while a file is open start at its next save.

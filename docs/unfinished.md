@@ -285,7 +285,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   do not say which registers change when they are read, and opening their peripheral then reads them. Its tasks have
   no list, and what the program prints comes by its serial port only. Stop does not cut the writing of the program short.
 - Arduino: a sketch's completion and errors come from arduino-language-server, tried on Linux only and with an Uno; it is installed by hand, from its
-  releases page. It is not started again by itself once the board's compiler is installed: close the sketch and open it. The .cpp and .h
+  releases page. The .cpp and .h
   files beside a sketch have clangd with the board's headers, tried with an Uno only; a library installed in the terminal is seen there after
   a build, and a sketch with profiles has them after its first build. A folder of several sketches is not built: open the folder of one. A sketch in a
   folder of another name, as an agent's copy, is built from a copy, made again each time. Libraries are installed in a terminal (`arduino-cli lib install`).

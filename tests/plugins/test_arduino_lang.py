@@ -149,9 +149,15 @@ def test_what_it_lacks_is_said_once(opened, programs, sketch, monkeypatch, lacks
     assert not Server.started and len(core.said) == 1 and said in core.said[0]
 
 
-def test_a_board_whose_compiler_is_not_there_is_said_with_what_installs_it(opened, sketch, programs):
+def test_a_board_whose_compiler_is_not_there_is_said_with_what_installs_it(opened, sketch, programs, tmp_path):
     (sketch / "sketch.yaml").write_text("default_fqbn: esp32:esp32:esp32c3\n")
     core = opened()
     core.documents.open("blink.ino")
     assert not Server.started
     assert "arduino-cli core install esp32:esp32" in core.said[-1]
+    _changed(core, "notes.txt")
+    (tmp_path / "arduino" / "packages" / "esp32/hardware/esp32/3.3.0").mkdir(parents=True)  # typed in a terminal
+    _changed(core, "notes.txt")
+    assert not Server.started
+    _changed(core, "blink.ino")  # saved
+    assert [_options(server)["-fqbn"] for server in Server.started] == ["esp32:esp32:esp32c3"]
