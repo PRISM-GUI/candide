@@ -186,6 +186,14 @@ def _has_identity(dest: Path, run) -> bool:
     return bool(result.stdout.strip())
 
 
+def user_name(run=subprocess.run) -> str:
+    """As git signs the user's commits; "" when it is not told, or git is missing."""
+    try:
+        return run(["git", "config", "--global", "user.name"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, UnicodeDecodeError, subprocess.TimeoutExpired):
+        return ""
+
+
 _ALIASES = {"gh:": "https://github.com/{}.git", "gl:": "https://gitlab.com/{}.git"}
 
 

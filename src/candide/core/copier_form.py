@@ -15,6 +15,7 @@ import dataclasses
 import functools
 import pathlib
 import re
+import unicodedata
 from typing import Literal
 
 import yaml
@@ -23,6 +24,8 @@ _TEXT_TYPES = {"str", "int", "float", "path"}
 _FALSE_WORDS = {"", "false", "0", "no", "none"}
 _MAX_BYTES = 256 * 1024
 _JINJA = re.compile(r"\{\{|\{%|\{#")
+_CODE_NAME = re.compile(r"[A-Za-z0-9_-]+")
+_NOBODY = "Your Name"  # the author in the templates, for the user to replace
 
 @functools.cache
 def _environment():
@@ -147,6 +150,21 @@ def default_of(q: Question, answers: dict, live: bool = True) -> object | None:
     if isinstance(q.default, list):
         return q.default
     return _render_if(live, q.default, answers)
+
+
+def suggested(q: Question, default: object, author: str) -> object:
+    """What to propose for a template's default that the user would have to repair: a code name with an accent or a
+    space in it, an author who is nobody."""
+    if q.name == "project_slug" and isinstance(default, str):
+        return code_name(default)
+    return author if q.name == "author" and default == _NOBODY and author else default
+
+
+def code_name(text: str) -> str:
+    if _CODE_NAME.fullmatch(text):
+        return text
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", plain).strip("_")
 
 
 def error_of(q: Question, answers: dict, live: bool = True) -> str:

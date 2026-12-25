@@ -16,6 +16,7 @@ from candide.core.templates import Template, TemplateStore, all_templates, own_t
 from candide.ui import new_project as module
 from candide.ui.new_project import trust_question
 
+PYTHON = next(t for t in own_templates() if t.title == "Python package")
 needs_templates = pytest.mark.skipif(not shipped_templates(), reason="this prism-gui ships no templates")
 
 
@@ -78,6 +79,40 @@ def test_choosing_the_python_app_and_creating_launches_the_new_folder(window, tm
     assert window._new_project.launched == [dest]
     assert (dest / "pyproject.toml").exists()
     assert window.status.value.startswith(f"Opened {dest} in a new window")
+
+
+def _open_python_form(app, window, author="Ada Lovelace"):
+    window._post(lambda: (setattr(window._new_project, "_author", author), window._new_project.choose(PYTHON)))
+    app.wait_until(lambda: window.np_form_popup.open, 5)
+    return {field.q.name: field for field in window._new_project._fields}
+
+
+def test_a_name_with_accents_makes_a_name_for_the_code_and_the_author_is_the_users(window, tmp_path):
+    with prism.headless(window, timeout=10) as app:
+        fields = _open_python_form(app, window)
+        app.press_keys(["Ctrl+A"])
+        app.type_text("Modèle d'été !")  # the keyboard is in the project's name at once
+        app.wait_until(lambda: fields["project_slug"].handle.value == "modele_d_ete", 5)
+        assert fields["author"].handle.value == "Ada Lovelace" and window.np_ok.value
+        assert window.np_dest.value.endswith("modele_d_ete")
+        window.np_dest.value = str(tmp_path / "out")
+        _create(app, window)
+        app.wait_until(lambda: window._new_project.launched, 30)
+    assert (tmp_path / "out" / "src" / "modele_d_ete" / "__init__.py").exists()
+    assert "Ada Lovelace" in (tmp_path / "out" / "LICENSE").read_text()
+
+
+def test_the_authors_name_read_late_comes_into_the_open_form_unless_it_was_typed(window):
+    with prism.headless(window, timeout=10) as app:
+        fields = _open_python_form(app, window, author="")
+        assert fields["author"].handle.value == "Your Name"
+        window._post(lambda: window._new_project._author_read("Ada"))
+        app.wait_until(lambda: fields["author"].handle.value == "Ada", 5)
+        fields["author"].handle.value = "Grace"
+        window._post(lambda: window._new_project._author_read("Eve"))
+        window._post(lambda: setattr(window.status, "value", "done"))
+        app.wait_until(lambda: window.status.value == "done", 5)
+        assert fields["author"].handle.value == "Grace"
 
 
 def test_the_default_destination_is_the_last_parent_or_home_with_the_name(window, tmp_path):

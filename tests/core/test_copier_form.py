@@ -2,7 +2,7 @@ import pytest
 import prism
 
 from candide.core.copier_form import (
-    Question, changed_answers, default_of, error_of, load_questions, render, visible,
+    Question, changed_answers, code_name, default_of, error_of, load_questions, render, visible,
 )
 
 
@@ -200,3 +200,7 @@ def test_untrusted_jinja_validator_shows_no_error(tmp_path):
 def test_untrusted_choices_and_help_stay_raw(tmp_path):
     q = _one(tmp_path, "help: '{{ x }}'\nchoices: ['{{ a }}', b]")
     assert q.label == "{{ x }}" and q.choices[0] == ("{{ a }}", "{{ a }}")
+
+
+def test_a_code_name_is_made_of_plain_letters_and_a_good_one_stays():
+    assert [code_name(text) for text in ("modèle_d'été", "p_3d_tool!", "my-tool", "_x", "日本")] == ["modele_d_ete", "p_3d_tool", "my-tool", "_x", ""]

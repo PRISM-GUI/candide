@@ -19,6 +19,7 @@ from candide.core.copier_form import (
     error_of,
     load_questions,
     questions_file,
+    suggested,
     visible,
 )
 from candide.core.launch import candide_command
@@ -29,6 +30,7 @@ from candide.core.new_project import (
     fetch_questions,
     generate,
     local_folder,
+    user_name,
 )
 from candide.core.templates import Template, TemplateStore, all_templates
 from candide.core.project_update import made_from, needs_trust
@@ -37,6 +39,7 @@ from candide.ui.late_fields import late_field
 
 CANNOT_SHOW = "Candide cannot show this template's questions: it will use their defaults"
 OTHER_PLACEHOLDER = "Other: URL, gh:owner/repo, folder"
+_FIRST_TYPED = ("project_name", "name", "project_slug")
 _NAME_QUESTIONS = ("project_slug", "project_name", "name")
 
 
@@ -64,9 +67,11 @@ def _truthy(value: object) -> bool:
     return str(value).strip().lower() not in ("", "false", "0", "no", "none")
 
 
-def _initial(q: Question, answers: dict, live: bool) -> object:
-    """What the form shows for `q` before the user touches it."""
+def _initial(q: Question, answers: dict, live: bool, author: str | None = None) -> object:
+    """What the form shows for `q` before the user touches it; without an `author`, the template's own default."""
     default = default_of(q, answers, live)
+    if author is not None:
+        default = suggested(q, default, author)
     if q.kind == "bool":
         return _truthy(default)
     if q.kind == "multi":
@@ -84,7 +89,7 @@ class Field:
         w = side.w
         name = f"np_{prefix}_{q.name}"
         self.flag = late_field(w, prism.checkbox(True), f"{name}_shown")
-        self.error = late_field(w, prism.label(""), f"{name}_error")
+        self.error = late_field(w, prism.label("", wrap=True), f"{name}_error")
         self.has_error = late_field(w, prism.checkbox(False), f"{name}_has_error")
         if q.kind == "multi":
             self.boxes = [late_field(w, prism.checkbox(False), f"{name}_{i}") for i, _ in enumerate(q.choices)]
@@ -130,7 +135,8 @@ class NewProjectSide:
         self._templates: list[Template] = []
         self._template: Template | None = None
         self._fields: list[Field] = []
-        self._seen: dict[str, object] = {}
+        self._seen: dict[str, object] = {}  # what the form proposed
+        self._author = ""
         self._dest_seen = ""
         self._cache: dict[tuple, list[Field]] = {}
         self._busy = False
@@ -223,7 +229,18 @@ class NewProjectSide:
             vb.hstack(lambda: (vb.spacer(), vb.widget(w.np_trust_no), vb.widget(w.np_trust_yes))),
         ))
 
+    def _read_author(self) -> None:
+        self._worker.submit(user_name).add_done_callback(
+            lambda done: self.w._post(lambda: self._author_read(done.result())) if not done.cancelled() else None
+        )
+
+    def _author_read(self, name: str) -> None:
+        self._author = name
+        if self.w.np_form_popup.open:
+            self.refresh()
+
     def show_list(self) -> None:
+        self._read_author()
         self._templates = all_templates(self.store)
         self._listing = True
         self.w.np_list.replace_all([t.title for t in self._templates])
@@ -286,6 +303,9 @@ class NewProjectSide:
         self.w.np_idle.value = True
         self._reset()
         self.w.np_form_popup.open = True
+        first = next((f for name in _FIRST_TYPED for f in self._fields if f.q.name == name and f.q.kind == "text"), None)
+        if first is not None:
+            first.handle.focus()
 
     def _fields_of(self, template: Template, questions: list[Question]) -> list[Field]:
         key = (template.source, repr(sorted(template.preset.items())), repr(questions))
@@ -299,7 +319,7 @@ class NewProjectSide:
         self._seen = {}
         self._dest_seen = ""
         for field in self._fields:
-            field.show(_initial(field.q, self._answers(), self._live()))
+            field.show(_initial(field.q, self._answers(), self._live(), self._author))
             self._seen[field.q.name] = field.value()
         self._refreshing = False
         self.w.np_dest.value = self._defaultdestination_of()
@@ -330,7 +350,7 @@ class NewProjectSide:
         q, answers = field.q, self._answers()
         live = self._live()
         field.flag.value = visible(q, answers, live)
-        new = _initial(q, answers, live)
+        new = _initial(q, answers, live, self._author)
         if field.value() == self._seen.get(q.name):
             field.show(new)
         self._seen[q.name] = new
@@ -352,10 +372,10 @@ class NewProjectSide:
         except NewProjectError as error:
             w.np_message.value = str(error)
             return
-        answers = changed_answers(
-            [f.q for f in self._fields if f.flag.value], self._answers(), self._seen, template.preset,
-            live=self._live(),
-        )
+        answers, live = self._answers(), self._live()
+        shown = [f.q for f in self._fields if f.flag.value]
+        own = {q.name: _initial(q, answers, live) for q in shown}  # Copier works these out again by itself
+        answers = changed_answers(shown, answers, own, template.preset, live=live)
         self._generate(template, dest, answers, unsafe=self._trusts(template))
 
     def _generate(self, template: Template, dest: pathlib.Path, answers: dict, *, unsafe: bool) -> None:
