@@ -1,5 +1,5 @@
 """A reader for the Mermaid diagrams agents draw for Candide: flowcharts, class, state and entity
-diagrams, mindmaps and sequence diagrams, each in a module of its own. Lines that only change the looks are ignored."""
+diagrams, mindmaps, sequence diagrams and charts, each in a module of its own. Lines that only change the looks are ignored."""
 
 from __future__ import annotations
 
@@ -7,13 +7,13 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-from candide.core.mermaid import classes, entities, flowchart, mindmap, sequence, states
+from candide.core.mermaid import charts, classes, entities, flowchart, mindmap, sequence, states
 from candide.core.mermaid.builder import DIRECTIONS, Builder
-from candide.core.mermaid.model import Arrow, Box, Group, Parsed, ParseError, Step
+from candide.core.mermaid.model import Arrow, Box, Chart, Group, Parsed, ParseError, Series, Step
 from candide.core.mermaid.text import CARD_LINES, card_lines, is_identifier, statements, without_end
 
 __all__ = [
-    "CARD_LINES", "Arrow", "Block", "Box", "Group", "ParseError", "Parsed", "Step", "block_index_at", "card_lines",
+    "CARD_LINES", "Arrow", "Block", "Box", "Chart", "Group", "ParseError", "Parsed", "Series", "Step", "block_index_at", "card_lines",
     "is_identifier", "mermaid_blocks", "parse",
 ]
 
@@ -40,7 +40,8 @@ _TYPES = (
     _Type("er", entities.HEADER, entities.read, lookup=False),
 )
 _BY_LINES = (("mindmap", mindmap), ("sequence", sequence))  # those that read all their lines themselves
-_ACCEPTED = "flowchart, graph, classDiagram, sequenceDiagram, stateDiagram-v2, erDiagram, mindmap"
+_CHARTS = (("pie", charts.PIE, charts.read_pie), ("xychart", charts.XY, charts.read_xy))  # their header may say more
+_ACCEPTED = "flowchart, graph, classDiagram, sequenceDiagram, stateDiagram-v2, erDiagram, mindmap, pie, xychart"
 _FRONT_MATTER = "---"
 _LONGEST_LABEL = 12  # lines a quoted label may run over
 
@@ -58,6 +59,11 @@ def parse(text: str, first_line: int = 1) -> Parsed:
         if module.HEADER.match(header):
             b = Builder(kind=kind, direction="left_to_right", lookup=False)
             module.read(b, rest)
+            return b.result()
+    for kind, form, read in _CHARTS:
+        if form.match(header):
+            b = Builder(kind=kind)
+            read(b, [(line, header), *rest])
             return b.result()
     for type in _TYPES:
         if m := type.header.match(header):

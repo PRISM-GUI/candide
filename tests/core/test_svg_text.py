@@ -35,6 +35,10 @@ def test_what_is_not_text_is_left_alone():
     assert steady(svg) == svg
 
 
+def test_what_no_xml_may_hold_is_left_out():
+    assert steady("<g>a\x00b\x1b\ud800\uffff\n\U0001f600</g>") == "<g>ab\n\U0001f600</g>"
+
+
 def test_the_letters_prisms_own_pictures_have():
     assert is_measured("naïve — “café” €\n") and not is_measured("Привет") and not is_measured("漢字")
 

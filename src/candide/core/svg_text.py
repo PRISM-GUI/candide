@@ -12,13 +12,14 @@ import re
 
 _ASCENT, _DESCENT = 1.069, 0.293  # Noto Sans's, for a size of 1
 _TEXT = re.compile(r"<text\b([^>]*)>([^<]*)</text>")
+_NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 _ATTRIBUTE = re.compile(r'([\w:-]+)="([^"]*)"')
 _BASELINES = {"hanging": _ASCENT, "central": (_ASCENT - _DESCENT) / 2}  # from the y of each to the baseline
 
 
 def steady(svg: str) -> str:
-    """`svg` with every text's baseline and width said."""
-    return _TEXT.sub(_pinned, svg)
+    """`svg` with every text's baseline and width said, and without the characters no XML may hold."""
+    return _TEXT.sub(_pinned, _NOT_XML.sub("", svg))
 
 
 def _pinned(found: re.Match) -> str:
@@ -26,10 +27,10 @@ def _pinned(found: re.Match) -> str:
     size = float(attributes["font-size"])
     down = _BASELINES.get(attributes.pop("dominant-baseline", ""), 0.0)
     attributes["y"] = f"{float(attributes['y']) + down * size:g}"
-    return text_tag(html.unescape(text), attributes, size, bold=attributes.get("font-weight") == "bold")
+    return _text_tag(html.unescape(text), attributes, size, bold=attributes.get("font-weight") == "bold")
 
 
-def text_tag(text: str, attributes: dict[str, str], size: float, *, bold: bool = False) -> str:
+def _text_tag(text: str, attributes: dict[str, str], size: float, *, bold: bool = False) -> str:
     """`text` as wide as in Noto Sans, at the baseline `attributes` tell."""
     if width := text_width(text, size, bold=bold):
         attributes = {**attributes, "textLength": f"{width:.1f}", "lengthAdjust": "spacingAndGlyphs"}

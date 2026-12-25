@@ -79,7 +79,7 @@ from candide.ui.news import NewsSide
 from candide.ui.notebook_tools import NotebookTools
 from candide.ui.notebook_window import NotebookSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
-from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, keys_of
+from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, is_light, keys_of
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
@@ -1086,6 +1086,7 @@ class _Window(prism.Model):
             new_document=self.new_document,
             menu_for=self._diagram_menu,
             retitle=self._retitle,
+            light=is_light(self.core.settings.current),
         )
         self._post(self._diagram_tabs.show_known)
 
@@ -2164,6 +2165,8 @@ class _Window(prism.Model):
 
     def _apply_settings(self, settings) -> None:
         apply_look(settings)
+        if self._diagram_tabs is not None:
+            self._diagram_tabs.set_light(is_light(settings))
         self._set_typing_everywhere()
         self._neovim.apply(settings)
         keys, _problems = keys_of(settings)

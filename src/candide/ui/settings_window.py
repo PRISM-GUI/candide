@@ -330,6 +330,11 @@ def apply_look(settings: Settings, compact: bool = True) -> None:
     prism.set_zoom(settings.zoom / 100)
 
 
+def is_light(settings: Settings) -> bool:
+    """Whether pictures are for a light window. "As the system" counts as dark: PRISM does not say which one it took."""
+    return settings.theme in ("light", "classic_light")
+
+
 def code_font() -> str:
     """The file of the font the user chose for code, for prism.run; "" for Candide's own."""
     return fonts.file_of(user_only().current.font)

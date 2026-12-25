@@ -4068,6 +4068,27 @@ def test_opening_an_mmd_file_opens_its_file_tab_and_its_diagram_tab(tmp_path):
         window.close()
 
 
+_FLOW, _PIE = "flowchart LR\nA[Alone] --> B[Below]\n", 'pie title Pets\n"Cats" : 1\n"Dogs" : 3\n'
+
+
+@pytest.mark.parametrize(("sources", "chart"), [((_FLOW, _PIE), True), ((_PIE, _FLOW), False)])
+def test_a_chart_and_a_diagram_take_each_others_place_in_a_tab(tmp_path, sources, chart):
+    window = build_window(_core_with_diagrams(tmp_path))
+    key = "diagram:agent:diagram"
+    try:
+        with prism.headless(window, timeout=30) as app:
+            for source in sources:
+                assert window.core.commands.run("diagram.show", source=source)["status"] == "ok"
+                _wait_for_tab(app, window, key)
+                page = window._diagram_tabs._page(key)
+                app.wait_until(lambda: page.shown.value == (source == _PIE), 10)
+        texts = prism._texts(window)
+        assert ("Pie chart, drawn as bars, the largest first" in texts) == chart
+        assert any("Dogs" in text for text in texts) == chart
+    finally:
+        window.close()
+
+
 def test_a_second_diagram_opens_a_second_tab_and_the_first_stays(tmp_path):
     (tmp_path / "d.mmd").write_text("flowchart LR\nA[A] --> B[B]\n", encoding="utf-8")
     (tmp_path / "e.mmd").write_text("flowchart LR\nX[X] --> Y[Y]\n", encoding="utf-8")

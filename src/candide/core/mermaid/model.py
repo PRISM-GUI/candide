@@ -50,6 +50,29 @@ class Step:
 
 
 @dataclass(frozen=True)
+class Series:
+    kind: str  # "bar" | "line"
+    name: str  # "" when it has none
+    values: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class Chart:
+    """Numbers to draw, in place of boxes and arrows. A pie's are one series of bars, the largest first."""
+
+    kind: str  # "pie" | "xychart"
+    title: str = ""
+    names: tuple[str, ...] = ()  # one a value, along the x-axis
+    series: tuple[Series, ...] = ()
+    horizontal: bool = False
+    shows_values: bool = False  # a pie's values, beside their shares
+    x_title: str = ""
+    y_title: str = ""
+    x_range: tuple[float, float] | None = None  # in place of the names
+    y_range: tuple[float, float] | None = None
+
+
+@dataclass(frozen=True)
 class ParseError:
     line: int
     message: str
@@ -57,7 +80,7 @@ class ParseError:
 
 @dataclass(frozen=True)
 class Parsed:
-    kind: str  # "flowchart" | "class" | "state" | "er" | "mindmap" | "sequence"
+    kind: str  # "flowchart" | "class" | "state" | "er" | "mindmap" | "sequence" | "pie" | "xychart"
     direction: str  # "left_to_right" | "top_to_bottom"
     boxes: tuple[Box, ...]
     arrows: tuple[Arrow, ...]
@@ -65,3 +88,4 @@ class Parsed:
     errors: tuple[ParseError, ...]
     steps: tuple[Step, ...] = ()  # of a sequence diagram
     spacers: tuple[Arrow, ...] = ()  # `A ~~~ B`: not arrows, they only put B after A
+    chart: Chart | None = None  # of a pie or an xychart, which has nothing else

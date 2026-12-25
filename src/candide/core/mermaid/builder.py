@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass, field, replace
 
-from candide.core.mermaid.model import Arrow, Box, Group, Parsed, ParseError, Step
+from candide.core.mermaid.model import Arrow, Box, Chart, Group, Parsed, ParseError, Step
 
 # Mermaid's RL and BT only mirror the layout; we draw them as the nearest direction we have.
 DIRECTIONS = {
@@ -31,6 +31,7 @@ class Builder:
     groups: list[Group] = field(default_factory=list)
     errors: list[ParseError] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
+    chart: Chart | None = None
     open_groups: list[Group] = field(default_factory=list)
     open_block: tuple[str, int] | None = None  # the box whose `{ ... }` lines are being read, its line
 
@@ -99,6 +100,7 @@ class Builder:
             tuple(self.errors),
             tuple(self.steps),
             tuple(self.spacers),
+            self.chart,
         )
 
     # simplify: an arrow of a whole group runs from its last box, or to its first one. Upgrade path:
@@ -133,9 +135,13 @@ class Builder:
         return [box["id"] for box in self.boxes.values() if box["id"] not in names and inside(box["group"])]
 
 
+def is_looks(stmt: str) -> bool:
+    return _LOOKS.match(stmt) is not None
+
+
 def common_line(b: Builder, stmt: str, line: int) -> bool:
     """Looks (ignored), `direction` and `click`, which every diagram type has."""
-    if _LOOKS.match(stmt):
+    if is_looks(stmt):
         return True
     if m := _DIRECTION.match(stmt):
         b.turn(DIRECTIONS[m["dir"]])

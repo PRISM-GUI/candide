@@ -7,11 +7,13 @@ import pathlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from candide.core.chart_svg import ChartPicture
 from candide.core.diagram_check import ArrowCheck, Resolution
 from candide.core.location import Location
-from candide.core.mermaid import Arrow, Box, Group, Step, card_lines
+from candide.core.mermaid import Arrow, Box, Chart, Group, Step, card_lines
 from candide.plugins.diagrams import AGENT_DIAGRAM, ArrowKey, Shown
-from candide.ui.diagram_export import png_of
+from candide.ui.chart_page import ChartPage, chart_summary
+from candide.ui.diagram_export import png_from_svg, png_of
 from candide.ui.diagram_legend import CHECKED, FAMILIES, NAMES_NO_CODE
 from candide.ui.symbol_graph_panel import FAMILY_OF_KIND, register_family_colors, where
 
@@ -269,6 +271,8 @@ def diagram_picture(plugin, key: str | None, max_side: int) -> bytes | None:
     shown = plugin.current(key)
     if shown is None:
         return None
+    if shown.parsed.chart is not None:
+        return png_from_svg(ChartPicture(shown.parsed.chart), max_side)
     diagram = _prism_diagram()
     paint(diagram, diagram_plan(shown, plugin.boxes(key), plugin.arrows(key)))
     return png_of(diagram, max_side)
@@ -278,8 +282,13 @@ class DiagramTab:
     """UI thread only. Draws the diagram the plugin holds under `key` on `diagram`; `say(text)` gets
     the status line each time the checks move on."""
 
-    def __init__(self, plugin, key: str, diagram, *, open_at: Callable[[Location], None], say: Callable[[str], None]):
-        self._plugin, self.key, self.diagram = plugin, key, diagram
+    def __init__(
+        self, plugin, key: str, diagram, *,
+        open_at: Callable[[Location], None], say: Callable[[str], None],
+        show_chart: Callable[[Chart | None], None] = lambda chart: None,
+    ):
+        """`show_chart(chart)`: shows it in place of `diagram`; None: `diagram` again."""
+        self._plugin, self.key, self.diagram, self._show_chart = plugin, key, diagram, show_chart
         self._open_at, self._say = open_at, say
         self.summary = ""
         self._generation = 0
@@ -319,6 +328,7 @@ class DiagramTab:
         boxes, arrows = self._plugin.boxes(self.key), self._plugin.arrows(self.key)
         self.summary = self._summary(shown, boxes, arrows)
         self._say(self.summary)
+        self._show_chart(shown.parsed.chart)
         plan = diagram_plan(shown, boxes, arrows)
         fit = shown.generation != self._generation
         if fit or plan != self._drawn:  # a selection is no drawing change: redrawing would drop PRISM's own state
@@ -330,6 +340,8 @@ class DiagramTab:
     def _summary(self, shown: Shown, boxes: dict, arrows: dict) -> str:
         if trouble := self._plugin.trouble(self.key):
             return f"Diagram: {trouble}; it is drawn as it was before"
+        if shown.parsed.chart is not None:
+            return chart_summary(shown.parsed.chart)
         total = len(shown.parsed.boxes) + len(shown.parsed.arrows)
         report = self._plugin.checks(self.key)
         return diagram_summary(report, len(boxes) + len(arrows), total, report["partial"])
@@ -347,8 +359,9 @@ class DiagramTabs:
     `open_tab(key)` puts a tab in the dock and brings it forward. A tab's status line is a one-line
     document made by `new_document(text)`, shown above its board."""
 
-    def __init__(self, plugin, *, post, open_tab, open_at, new_document, new_diagram=None, menu_for=None, retitle=lambda key: None):
-        """`retitle(key)`: the title of a tab is another one now."""
+    def __init__(self, plugin, *, post, open_tab, open_at, new_document, new_diagram=None, menu_for=None, retitle=lambda key: None, light=False):
+        """`retitle(key)`: the title of a tab is another one now. `light`: whether the window is, for the charts."""
+        self._light = light
         self._plugin, self._post, self._retitle = plugin, post, retitle
         self._titles: dict[str, str] = {}
         self._open_tab, self._open_at, self._new_document = open_tab, open_at, new_document
@@ -357,6 +370,7 @@ class DiagramTabs:
         self._menus: dict[str, object] = {}  # kept past the tab: a board may still show it, and a new tab uses it
         self._tabs: dict[str, DiagramTab] = {}
         self._statuses: dict[str, object] = {}
+        self._pages: dict[str, ChartPage] = {}
         self._pending: set[str] = set()
         self._closed = False
         self._unsubscribes = [plugin.observe(self._changed), plugin.observe_shown(self._announced)]
@@ -387,6 +401,7 @@ class DiagramTabs:
                 self._new_diagram(),
                 open_at=self._open_at,
                 say=status.set_text,
+                show_chart=lambda chart: self._show_chart(key, chart),
             )
         return self._tabs[key]
 
@@ -400,12 +415,31 @@ class DiagramTabs:
         vb.vstack(lambda: (vb.text_view(self._statuses[key], rows=1), self._board(vb, tab.diagram, key)))
 
     def _board(self, vb, diagram, key: str) -> None:
-        vb.diagram(diagram)
+        page = self._page(key)
+        vb.visible_if(page.hidden, lambda: self._with_menu(vb, key, lambda: vb.diagram(diagram)))
+        vb.visible_if(page.shown, lambda: self._with_menu(vb, key, lambda: vb.text_view(page.document)))
+
+    def _with_menu(self, vb, key: str, board: Callable[[], object]) -> None:
+        board()
         if self._menu_for is None:
             return
         if key not in self._menus:
-            self._menus[key] = self._menu_for(lambda: self.tab(key).diagram, diagram_title(key))
+            self._menus[key] = self._menu_for(lambda: self._page(key).picture or self.tab(key).diagram, diagram_title(key))
         vb.context_menu(self._menus[key].menu)
+
+    def _page(self, key: str) -> ChartPage:
+        if key not in self._pages:
+            self._pages[key] = ChartPage(self._new_document(""), self._post, self._light)
+        return self._pages[key]
+
+    def set_light(self, light: bool) -> None:
+        self._light = light
+        for page in self._pages.values():
+            page.set_light(light)
+
+    def _show_chart(self, key: str, chart: Chart | None) -> None:
+        if chart is not None or key in self._pages:
+            self._page(key).show(chart)
 
     def focused(self, key: str) -> None:
         self._plugin.focus(diagram_of(key))
@@ -414,6 +448,7 @@ class DiagramTabs:
         if self._tabs.pop(key, None) is not None:
             del self._statuses[key]
             self._titles.pop(key, None)
+            self._pages.pop(key, None)
             self._plugin.forget(diagram_of(key))
 
     def _draw(self, key: str) -> None:

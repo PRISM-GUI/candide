@@ -929,6 +929,30 @@ def test_the_picture_of_a_diagram_by_its_name_or_the_focused_one(tmp_path):
         plugin.stop()
 
 
+CHART = "xychart-beta\nx-axis [jan, feb]\nbar [3, 4]\nline [1, 2]\n"
+
+
+def test_a_chart_is_shown_like_a_diagram_with_nothing_to_check(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    assert plugin.show(CHART) == {"status": "ok", "errors": [], "boxes": 0, "arrows": 0, "values": 4}
+    report = plugin.check(wait_seconds=5)
+    assert report["status"] == "ok" and not report["partial"] and not report["unanchored"]
+    assert plugin.selection() == {"kind": "none"}
+    width, height = _png_size(plugin.picture(max_side=600).png)
+    assert width == 600 and 200 < height < 600
+    assert plugin.show("pie\n'a' : 1\n'b' 2\n")["errors"] == [{"line": 3, "message": "cannot read this line: \"'b' 2\""}]
+    plugin.stop()
+
+
+def test_a_chart_in_a_markdown_block_says_its_mistakes_with_the_files_lines(tmp_path):
+    core, plugin = plugin_with(tmp_path)
+    (tmp_path / "p.md").write_text("# Pets\n\n```mermaid\npie\n\"a\" : many\n```\n")
+    assert plugin.show_file("p.md")["errors"] == [{"line": 5, "message": "cannot read this line: '\"a\" : many'"}]
+    (tmp_path / "p.md").write_text("# Pets\n\n```mermaid\npie\n\"a\" : 2\n```\n")
+    assert plugin.show_file("p.md")["values"] == 1
+    plugin.stop()
+
+
 def test_the_check_says_which_labels_are_too_long(tmp_path):
     core, plugin = plugin_with(tmp_path)
     source = "flowchart TD\nA[short]\nB[\"" + "<br/>".join("one two three four five".split()) + "\"]\n"
