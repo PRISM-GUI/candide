@@ -61,7 +61,7 @@ class FileChanges:
     hunks: tuple[Hunk, ...]
     conflicts: frozenset[int]
     reason: str = ""
-    digest: str = ""  # of what the agent has: only that is kept or dropped
+    digest: str = ""  # of what the agent has: only that is kept or dropped; "" for an unsupported one
 
 
 @dataclass(frozen=True)
@@ -406,7 +406,7 @@ def _lines(data: bytes | None) -> Lines:
 
 
 def _digest(data: bytes | None) -> str:
-    return "" if data is None else hashlib.sha256(data).hexdigest()
+    return "deleted" if data is None else hashlib.sha256(data).hexdigest()
 
 
 def _if_seen(file: FileChanges, act):

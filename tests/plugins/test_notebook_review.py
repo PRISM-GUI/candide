@@ -163,3 +163,15 @@ def test_a_notebook_whose_lines_are_not_those_of_its_file_is_read_as_it_is(text)
     reading = reading_of(PullFile("a.ipynb", "modified", text, ()))
     assert reading is None or not reading.cells
     assert reading_of(PullFile("a.py", "modified", OLD, ())) is None
+
+
+@pytest.mark.parametrize("odd", ["{} {{", "{}]", None])
+def test_a_file_that_json_does_not_take_shows_as_it_is(odd):
+    """Its cells can be found all the same: what else reads it would not."""
+    text = OLD.rstrip("\n")
+    text = odd.format(text).replace("{{", "{") if odd else text.replace('"metadata": {\n  "kernelspec"', '"metadata": [], "x": {\n  "kernelspec"')
+    assert text != OLD.rstrip("\n")
+    file = PullFile("a.ipynb", "modified", text, ())
+    assert reading_of(file) is None and diff_of(file).file.text == text
+    lines = tuple(text.split("\n"))
+    assert reading_of(PullFile("a.ipynb", "deleted", "", (PullHunk(1, len(lines), 0, 0, lines),))) is None

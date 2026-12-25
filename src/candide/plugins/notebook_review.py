@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
-from candide.core.notebook import Notebook, is_notebook
+from candide.core.notebook import is_notebook, read
 from candide.core.notebook_places import Cell, all_cells
 from candide.plugins.changed_files import PullFile, PullHunk
 
@@ -107,7 +107,7 @@ def reading_of(file: PullFile) -> Reading | None:
     if not file.text:
         return _gone(file)
     try:
-        now = _Book(file.text)
+        now, language = _Book(file.text), read(file.text.encode()).language
     except (ValueError, RecursionError):
         return None
     try:
@@ -131,7 +131,6 @@ def reading_of(file: PullFile) -> Reading | None:
     shown = sorted(now.sources | also)
     hunks = tuple(_from_what_shows(new, hunk, shown, len(now.shown) - 1) for new, hunk in changes)
     also.update(_anchor(hunk) for index, hunk in enumerate(hunks) if index not in only)  # its last line stands for the end
-    language = Notebook(json.loads(file.text)).language
     return Reading(replace(file, text="\n".join(now.shown), hunks=hunks), only, tuple(now.cells), frozenset(also), language, tuple(results))
 
 
@@ -139,11 +138,11 @@ def _gone(file: PullFile) -> Reading | None:
     """A file that is empty now, or deleted: the cells it had."""
     text = _text_before(file)
     try:
-        before = _Book(text)
+        before, language = _Book(text), read(text.encode()).language
     except (ValueError, RecursionError):
         return None
     hunks = tuple(replace(hunk, removed=tuple(_lost(before, _lines_of(hunk.old_start, hunk.old_count), plain=False))) for hunk in file.hunks)
-    return Reading(replace(file, hunks=hunks), {}, (), frozenset({0}), Notebook(json.loads(text)).language, ())
+    return Reading(replace(file, hunks=hunks), {}, (), frozenset({0}), language, ())
 
 
 def without_results(reading: Reading) -> PullFile:

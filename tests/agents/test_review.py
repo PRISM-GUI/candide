@@ -742,3 +742,15 @@ def test_a_carriage_return_alone_ends_no_line(repo):
     _edit(wt.path, "a.txt", "line 9\n", "nine\n")
     [file] = changes(repo, wt)
     assert [(hunk.new_start, hunk.new_count) for hunk in file.hunks] == [(2, 1), (9, 1)]
+
+
+def test_a_file_that_could_not_be_reviewed_and_is_gone_since_stays(repo):
+    wt = create(repo, "claude")
+    (wt.path / "a.txt").unlink()
+    (wt.path / "a.txt").symlink_to("elsewhere")
+    seen = changes(repo, wt)
+    assert [file.kind for file in seen] == ["unsupported"]
+    (wt.path / "a.txt").unlink()
+    assert keep_all(repo, wt, seen).left == [("a.txt", "changed since")]
+    assert keep_file(repo, wt, seen[0]) == (False, AGENT_CHANGED)
+    assert (repo / "a.txt").read_text() == LINES
