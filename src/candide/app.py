@@ -116,6 +116,7 @@ from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
 from candide.ui.packages_window import THE_PROJECT, PackageTable
 from candide.ui.project_changes import ProjectChanges
+from candide.ui.outline_window import OutlineSide, OutlineSource
 from candide.ui.python_window import PythonSide
 from candide.ui.dropped_files import take_dropped
 from candide.ui.problems import ProblemsTree, cell_of, count_text
@@ -395,6 +396,7 @@ class _Window(prism.Model):
         self._tools = WindowTools(self)
         core.current_line = self._caret_line
         core.panels.add("files", "Files", self._build_files, area="left", icon=panel_icons.FILES)
+        self._outline = OutlineSide(self)
         core.panels.add("problems", "Problems", self._build_problems, area="bottom", icon=panel_icons.PROBLEMS)
         self._search = SearchSide(self)
         self._consoles = ConsoleSide(self)
@@ -1069,6 +1071,7 @@ class _Window(prism.Model):
             if self._monitor is not None:
                 self._monitor.close()
             self._failures.close()
+            self._outline.close()
             self._setup.close()
             if self._python is not None:
                 self._python.close()
@@ -2032,6 +2035,7 @@ class _Window(prism.Model):
             self._show_diagram_file(key)
         self._note_recent(key, recent)
         self._path = key
+        self._outline.shown(key)
         self._refresh_status()
         self._refresh_problems()
 
@@ -2135,6 +2139,7 @@ class _Window(prism.Model):
         self._refresh_problems()
         self._neovim.show(self._path)
         self._show_caret(self._path)
+        self._outline.shown(self._path)
         self._reveal_file(path if self._notebooks.has(path) else self._path)
         if is_diagram_key(path) and self._diagram_tabs is not None:
             self._diagram_tabs.focused(path)
@@ -2196,6 +2201,7 @@ class _Window(prism.Model):
         self._lsp.forget()
         self._neovim.edited(path)
         self._git.edited(path)
+        self._outline.edited(path)
         # simplify: rendered on each change; cmark parses a README in well under a
         # millisecond. Debounce if a long document makes typing lag.
         self._render(path)
@@ -2322,6 +2328,7 @@ class _Window(prism.Model):
         if document is not None:
             facts = self.core.facts.of(path, "diagnostic")
             document.set_marks(marks_of(document.text, facts))
+            self._outline.problems_told(path)
             self._show_coverage(path, document)
 
     def _show_coverage(self, path: str, document) -> None:
@@ -2437,6 +2444,7 @@ class _Window(prism.Model):
 
     def _show_caret(self, path: str | None) -> None:
         self._neovim.caret_moved(path)
+        self._outline.caret_moved(path)
         document = self._documents.get(path) if path == self._path else None
         if document is None:
             self.caret_place.value = ""
@@ -2480,6 +2488,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     watches = WatchesSource(core.debugger, core.post, lambda: None)
     exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
     more_source = MoreSource()
+    outline_source = OutlineSource()
     options, targets, dependencies, changes, wraps = OptionsTable(), Rows(), Rows(), ChangeRows(), Items()
     package_rows = PackageTable()
     commits, commit_files = LogTable(), ChangedFiles()
@@ -2535,6 +2544,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         files = prism.tree_field(source)
         symbol_more_source = more_source
         symbol_more = prism.tree_field(more_source)
+        ol_source = outline_source
+        ol_tree = prism.tree_field(outline_source)
+        ol_empty = prism.field(True)
+        ol_note = prism.label("", wrap=True)
         symbol_diagram = prism.Diagram()
         symbol_list_shown = prism.field(False)
         # MenuBar fills them, and shows those with something in them.

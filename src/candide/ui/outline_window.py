@@ -1,0 +1,163 @@
+"""The Outline panel: what the shown file is made of, followed by the caret. A double click goes there."""
+
+from __future__ import annotations
+
+import threading
+from concurrent.futures import Future
+
+from candide.core.outline import HEADING, Entry, at_line, headings, outline
+from candide.ui import panel_icons
+from candide.ui.editor_lsp import answer_of
+
+PANEL = "outline"
+_PAUSE = 0.6  # after the last letter typed
+_NO_FILE = "Open a file to see what it is made of"
+_NOTHING = "Nothing to show: no class, function or heading in it, or its language server does not say"
+_CLOSED_AT_FIRST = ("function", "method", "constructor")
+_ICONS = {
+    "class": "\U0000EB5B", "struct": "\U0000EA91", "interface": "\U0000EB61", "enum": "\U0000EA95", "module": "\U0000EA8B",
+    "namespace": "\U0000EA8B", "package": "\U0000EA8B", "function": "\U0000EA8C", "method": "\U0000EA8C", "constructor": "\U0000EA8C",
+    "field": "\U0000EB5F", "property": "\U0000EB65", "constant": "\U0000EB5D", "variable": "\U0000EA88", "enummember": "\U0000EB5E",
+}
+
+
+class OutlineSource:
+    """What prism.tree_field reads. A node keeps its number, and so stays open, while the file is edited."""
+
+    def __init__(self) -> None:
+        self.entries: list[Entry] = []
+        self._nodes: list[int] = []  # by entry
+        self._entry: dict[int, int] = {}
+        self._children: dict[int | None, list[int]] = {None: []}
+        self._known: dict[tuple, int] = {}
+
+    def show(self, path: str, entries: list[Entry]) -> None:
+        self.entries, self._nodes, self._children = entries, [], {None: []}
+        names: dict[tuple, int] = {}
+        for entry in entries:
+            parent = None if entry.parent is None else self._nodes[entry.parent]
+            named = (path, parent, entry.symbol.name)
+            names[named] = names.get(named, 0) + 1  # overloads have one name
+            node = self._known.setdefault((*named, names[named]), len(self._known))
+            self._nodes.append(node)
+            self._children[node] = []
+            self._children[parent].append(node)
+        self._entry = {node: number for number, node in enumerate(self._nodes)}
+
+    def entry(self, node: int) -> Entry | None:
+        return self.entries[self._entry[node]] if node in self._entry else None
+
+    def node_at(self, line: int) -> int | None:
+        found = at_line(self.entries, line)
+        return None if found is None else self._nodes[found]
+
+    def opened_at_first(self) -> list[int]:
+        return [node for node, entry in zip(self._nodes, self.entries) if self._children[node] and entry.symbol.kind not in _CLOSED_AT_FIRST]
+
+    def root_count(self) -> int:
+        return len(self._children[None])
+
+    def root_at(self, index: int) -> int:
+        return self._children[None][index]
+
+    def child_count(self, node: int) -> int:
+        return len(self._children.get(node, ()))
+
+    def child_at(self, node: int, index: int) -> int:
+        return self._children[node][index]
+
+    def has_children(self, node: int) -> bool:
+        return bool(self._children.get(node))
+
+    def label(self, node: int) -> str:
+        entry = self.entry(node)
+        return "" if entry is None else entry.symbol.name
+
+    def icon(self, node: int) -> str | None:
+        entry = self.entry(node)
+        return None if entry is None or entry.symbol.kind == HEADING else _ICONS.get(entry.symbol.kind, "\U0000EB63")
+
+
+class OutlineSide:
+    """Held by the window, `w`: its ol_* fields. UI thread."""
+
+    def __init__(self, window):
+        self.w = window
+        self._path: str | None = None  # whose outline is shown, or asked for
+        self._asked = 0
+        self._soon: threading.Timer | None = None
+        window.ol_tree.observe_activate(self._go)
+        window.core.panels.add(PANEL, "Outline", self.build, area="left", icon=panel_icons.OUTLINE)
+
+    def build(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.visible_if(w.ol_empty, lambda: vb.widget(w.ol_note)),
+                vb.tree(w.ol_tree, detail=False, filter=True),
+            )
+        )
+
+    def close(self) -> None:
+        if self._soon is not None:
+            self._soon.cancel()
+
+    def shown(self, path: str | None) -> None:
+        """Another file is in front; None for a tab that is no text."""
+        if path == self._path:
+            return
+        self._path = path
+        self._show([])
+        self._ask()
+
+    def edited(self, path: str) -> None:
+        if path != self._path:
+            return
+        self.close()
+        self._soon = threading.Timer(_PAUSE, lambda: self.w._post(self._ask))
+        self._soon.daemon = True
+        self._soon.start()
+
+    def problems_told(self, path: str) -> None:
+        """Its language server has read it: until then it may have had nothing to say."""
+        if path == self._path and not self.w.ol_source.entries:
+            self._ask()
+
+    def _ask(self) -> None:
+        w, path = self.w, self._path
+        self._asked += 1
+        asked = self._asked
+        if path is None or path not in w._documents:
+            return
+        if path.lower().endswith((".md", ".markdown")):
+            self._show(outline(headings(path, w._documents[path].text)))
+            return
+        w.core.code_model.document_symbols_async(path).add_done_callback(lambda done: w._post(lambda: self._answered(asked, done)))
+
+    def _answered(self, asked: int, done: Future) -> None:
+        if asked == self._asked:
+            self._show(outline(answer_of(done) or []))
+
+    def _show(self, entries: list[Entry]) -> None:
+        w = self.w
+        is_new = not w.ol_source.entries
+        w.ol_source.show(self._path or "", entries)
+        w.ol_empty.value = not entries
+        w.ol_note.value = _NO_FILE if self._path is None else _NOTHING
+        w.ol_tree.refresh()
+        if is_new and entries:
+            w.ol_tree.expand_all(w.ol_source.opened_at_first())
+        self.caret_moved(self._path)
+
+    def caret_moved(self, path: str | None) -> None:
+        w = self.w
+        if path is None or path != self._path or path not in w._documents:
+            return
+        node = w.ol_source.node_at(w._documents[path].caret[0])
+        if node is not None and node != w.ol_tree.selected:
+            w.ol_tree.reveal(node)
+
+    def _go(self, node: int) -> None:
+        entry = self.w.ol_source.entry(node)
+        if entry is not None:
+            self.w._jump_to(self.w._caret_location(), entry.symbol.location, "")

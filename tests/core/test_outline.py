@@ -1,0 +1,34 @@
+from candide.core.code_model import Symbol
+from candide.core.location import Location, Position, Range
+from candide.core.outline import at_line, headings, outline
+
+
+def _symbol(name, kind, first, last, column=0):
+    at = Position(first, column)
+    return Symbol(name, kind, Location("a.py", Range(at, at)), extent=Range(at, Position(last, 80)))
+
+
+def _tree(entries):
+    return [(entry.symbol.name, None if entry.parent is None else entries[entry.parent].symbol.name) for entry in entries]
+
+
+def test_what_holds_what_and_no_variable_of_a_function():
+    symbols = [
+        _symbol("Shape", "class", 0, 9), _symbol("area", "method", 1, 4, 4), _symbol("side", "variable", 2, 2, 8),
+        _symbol("helper", "function", 3, 4, 8), _symbol("name", "field", 5, 5, 4), _symbol("main", "function", 11, 20), _symbol("LIMIT", "constant", 22, 22),
+    ]
+    entries = outline(reversed(symbols))
+    assert _tree(entries) == [("Shape", None), ("area", "Shape"), ("helper", "area"), ("name", "Shape"), ("main", None), ("LIMIT", None)]
+    assert [at_line(entries, line) for line in (0, 2, 3, 5, 9, 10, 15, 30)] == [0, 1, 2, 3, 0, None, 4, None]
+
+
+def test_symbols_without_an_extent_are_a_list():
+    symbols = [Symbol(name, "function", Location("a.c", Range(Position(line, 5), Position(line, 9)))) for name, line in (("b", 4), ("a", 1))]
+    assert _tree(outline(symbols)) == [("a", None), ("b", None)]
+
+
+def test_the_headings_of_a_page():
+    text = "# One\ntext\n## Two ##\n```\n# no\n~~~\n```\n### Three\n## Four\n#hash\n# Five\n#\n"
+    entries = outline(headings("a.md", text))
+    assert _tree(entries) == [("One", None), ("Two", "One"), ("Three", "Two"), ("Four", "One"), ("Five", None)]
+    assert entries[at_line(entries, 7)].symbol.name == "Three" and entries[at_line(entries, 1)].symbol.name == "One"

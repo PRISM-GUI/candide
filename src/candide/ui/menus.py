@@ -126,6 +126,7 @@ RUN_MENU = (
 # A panel's item has its title: the window finds it by that.
 VIEW_MENU = (
     Item("Files", "view.files", needs="panel.files"),
+    Item("Outline", "view.outline", needs="panel.outline"),
     Item("Git", "view.git", needs="panel.git"),
     Item("GitHub", "view.github", needs="panel.github"),
     Item("Agents", "view.agents", needs="panel.agents"),

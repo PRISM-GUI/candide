@@ -328,7 +328,7 @@ def test_auto_hidden_panels_are_saved_and_restored(tmp_path):
     core = open_workspace(tmp_path)
     restored = build_window(core)
     try:
-        assert restored.layout.auto_hidden == [
+        assert [entry for entry in restored.layout.auto_hidden if entry["name"] != "outline"] == [
             {
                 "name": "files",
                 "side": "left",
@@ -517,7 +517,7 @@ def test_a_broken_closed_floating_or_auto_open_entry_is_ignored(tmp_path):
 
 def test_the_meson_panel_keeps_its_side_bar_entry_once_the_dock_is_built(tmp_path):
     (tmp_path / "meson.build").write_text("project('p', 'c')\n", encoding="utf-8")
-    saved = [_side_bar("meson", "right"), _side_bar("files", "left"), _side_bar("tests", "right")]
+    saved = [_side_bar("meson", "right"), _side_bar("files", "left"), _side_bar("outline", "left"), _side_bar("tests", "right")]
 
     def hide_meson(window):
         window.layout.value = prism.dock_group("start")
@@ -591,7 +591,7 @@ def test_a_saved_layout_of_this_version_is_restored(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
-        assert _group_of(window.layout.value, "files") == ["files"]
+        assert _group_of(window.layout.value, "files") == ["files", "outline"]
         assert window.layout.auto_hidden != core.panels.default_layout("start")[1]
     finally:
         window.close()
@@ -3649,6 +3649,7 @@ def test_the_run_menu_lists_its_entries():
         "Run Options…",
         "Profile File",
         "Profile Target…",
+        "Profile Compile Time",
         "Simulate",
         "Run Again",
         "Run All Tests",

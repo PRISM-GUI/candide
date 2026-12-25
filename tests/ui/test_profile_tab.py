@@ -52,6 +52,8 @@ def test_a_click_on_a_box_of_the_graph_names_its_function_and_one_more_opens_it(
         pf_chosen, pf_open, pf_has_chosen = prism.label(""), prism.link("Open"), prism.field(False)
         pf_ask = prism.button("Ask")
         pf_plot = prism.plot_field()
+        pf_has_when, pf_by_time = prism.field(False), prism.field(False)
+        pf_when, pf_how_long = prism.link("When"), prism.link("How long")
         pf_rows = prism.table_field(FunctionRows())
 
         def view(self, vb):

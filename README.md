@@ -60,7 +60,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - Rename or move a file from the Files panel: its tab (with what can be undone), its breakpoints, its open diff and what names it follow: Python's
   imports, the code below them and modules named in strings, `#include` lines, the sources in Meson's and CMake's files. What only you can tell is
   said. A source file renamed in a terminal or by an agent is noticed, and one line offers the same.
-- **Exploring code.** The symbol graph shows who calls what, around the symbol under the caret.
+- **Exploring code.** The Outline panel lists what the shown file is made of, its classes and functions or a page's headings, and follows the caret.
+  The symbol graph shows who calls what, around the symbol under the caret.
   The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
   close a circle, faint ones repeat what others say, and a click on a box shows its own links;
   click a folder to go inside it. As a matrix, it stays readable when thirty folders all know each other.
