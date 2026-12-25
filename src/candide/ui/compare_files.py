@@ -31,8 +31,7 @@ class FileComparison:
         opened = set(self.w._documents)
         others = [other for other in self.w.core.workspace.files() if other != path]
         others.sort(key=lambda other: (other not in opened, pathlib.PurePosixPath(other).name != name, other))
-        self.w.status.value = f"Compare {path} with\u2026"
-        self.w._choose(others, functools.partial(self.open, path))
+        self.w._choose(others, functools.partial(self.open, path), f"Compare {path} with which file?")
 
     def open(self, old: str, new: str) -> None:
         """A tab with what changes from `old` to `new`: their text in the editor, saved or not."""

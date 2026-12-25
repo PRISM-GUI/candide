@@ -10,6 +10,8 @@ import shlex
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
+import prism
+
 from candide.core.python_choice import candidates, chosen, python_in
 from candide.core.python_env import installation, uv_program, version_of
 from candide.core.trust import Trust
@@ -57,6 +59,8 @@ class PythonSide:
         window.py_state.observe(lambda _clicks: envs.cancel() if envs.making else self.show())
         for field in (window.py_version, window.py_with, window.py_itself):
             field.observe(lambda _value: self._preview())
+        for field in (window.py_version, window.py_with):
+            field.on_submit(lambda _text: self._create() if window.py_ready.value else None)
         window.py_get_uv.observe(lambda _clicks: self._get_uv())
         window.py_go.observe(lambda _clicks: self._create())
         window.py_cancel.observe(lambda _clicks: setattr(window.py_popup, "open", False))
@@ -180,10 +184,10 @@ class PythonSide:
         root = self._envs.root
         there = {_named(folder, root): folder for folder in candidates(root)}
         picks = {**({_AUTOMATIC: None} if chosen(root) else {}), **there}
-        self.w._choose([*picks, _ANOTHER], lambda label: self._browse() if label == _ANOTHER else self._chosen(picks[label]))
+        self.w._choose([*picks, _ANOTHER], lambda label: self._browse() if label == _ANOTHER else self._chosen(picks[label]), "Which Python runs this project?")
 
     def _browse(self) -> None:
-        self.w.choose_files(self._browsed, kind="folder", title="Choose the environment's folder")
+        prism.choose_files(self._browsed, kind="folder", title="Choose the environment's folder")
 
     def _browsed(self, folders: list[str], error: str) -> None:
         if error:

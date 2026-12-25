@@ -103,7 +103,7 @@ class FilesSide:
         own = "/".join(above)
         inside = {folder for folder in self.w.tree_source.folders() if folder == path or folder.startswith(f"{path}/")}
         folders = sorted({"", *self.w.tree_source.folders()} - inside - {own})
-        self.w._choose([folder or _TOP for folder in folders], lambda label: self._move(path, "" if label == _TOP else label, name))
+        self.w._choose([folder or _TOP for folder in folders], lambda label: self._move(path, "" if label == _TOP else label, name), f"Move {name} to which folder?")
 
     def _move(self, path: str, folder: str, name: str) -> None:
         new = f"{folder}/{name}" if folder else name
@@ -119,6 +119,7 @@ class FilesSide:
         self.w.file_name_title.value = f"{kind} in {'/'.join(folder)}" if folder and not current else kind
         self.w.file_name.value = current
         self.w.file_name_popup.open = True
+        self.w.file_name.focus()
 
     def new_file(self) -> None:
         """In the folder of the file shown."""

@@ -9,12 +9,16 @@ import logging
 from candide.core.place import place_of
 from candide.ui import go_to_place
 from candide.ui.editor_lsp import answer_of
-from candide.ui.palette import command_query, label, runnable
+from candide.ui.menus import is_in_menus
+from candide.ui.palette import command_query, label, matching as matching_actions, runnable
 from candide.ui.quick_open import displayable, moved, rank
 from candide.ui.search import Wanted, find, hit_label, pattern_of, text_query
 from candide.ui.symbols import file_query, matching, symbol_label, workspace_query
 
 _LOGGER = logging.getLogger(__name__)
+_WAYS = "A file, or file:line.   Start with  > actions   @ symbols of this file   # symbols of the project   % text"
+_KEYS = "Enter takes the first, or the one the arrows chose"
+_NOTHING = "Nothing matches"
 
 
 class QuickOpenSide:
@@ -25,6 +29,7 @@ class QuickOpenSide:
         self._actions: list = []  # what each row does when chosen
         # The rows a command offers (a target, a test, a folder) instead of files.
         self.choices: list[tuple[str, object]] | None = None
+        self._title = ""  # what is asked, over the rows
         self._moving = False
         self._search: concurrent.futures.Future | None = None
         self._searcher = concurrent.futures.ThreadPoolExecutor(
@@ -42,19 +47,20 @@ class QuickOpenSide:
         vb.vstack(
             lambda: (
                 vb.widget(self.w.quick_query),
+                vb.widget(self.w.quick_hint),
                 vb.list(self.w.quick_results, selectable=True),
             )
         )
 
     def show(self, query: str = "") -> None:
-        self._open(query, None)
+        self._open(query, None, "")
 
-    def choose(self, rows: list[tuple[str, object]]) -> None:
-        """Picks among `rows`, each a label and what choosing it calls."""
-        self._open("", rows)
+    def choose(self, rows: list[tuple[str, object]], title: str = "") -> None:
+        """Picks among `rows`, each a label and what choosing it calls. `title`: what is asked."""
+        self._open("", rows, title)
 
-    def _open(self, query: str, choices: list[tuple[str, object]] | None) -> None:
-        self.choices = choices
+    def _open(self, query: str, choices: list[tuple[str, object]] | None, title: str) -> None:
+        self.choices, self._title = choices, title
         self.w.quick_query.value = query
         self._refresh()
         self.w.quick_open.open = True
@@ -106,20 +112,21 @@ class QuickOpenSide:
             paths = rank(self.w.core.workspace.files(), query, self.w._recent)
             self._show_rows(paths, [functools.partial(self.w._see, path) for path in paths])
 
-    def _show_rows(self, labels: list[str], actions: list) -> None:
+    def _show_rows(self, labels: list[str], actions: list, none: str = _NOTHING) -> None:
         self._actions = actions
+        self.w.quick_hint.value = (self._title or (_KEYS if self.w.quick_query.value else _WAYS)) if labels else none
         self.w.quick_results.replace_all([displayable(text) for text in labels])
 
     def _show_commands(self, search: str) -> None:
-        commands = {info.name: info for info in runnable(self.w.core.commands.list())}
-        names = rank(list(commands), search, limit=len(commands))
-        self._show_rows(
-            [label(commands[name], self.w._keys.get(name, "")) for name in names],
-            [self.w._command_action(name) for name in names],
-        )
+        """The menus' items first, in their words, then what no menu has."""
+        others = [info for info in runnable(self.w.core.commands.list()) if not is_in_menus(info.name)]
+        actions = dict(self.w._menu_bar.actions())
+        actions |= {label(info, self.w._keys.get(info.name, "")): self.w._command_action(info.name) for info in others}
+        labels = matching_actions(list(actions), search)
+        self._show_rows(labels, [actions[text] for text in labels])
 
     def _search_text(self, query: str, needle: str) -> None:
-        self._show_rows([], [])
+        self._show_rows([], [], none="Searching…")
         if self._search is not None:
             self._search.cancel()  # not started yet: the newer query replaces it
         self._search = self._searcher.submit(lambda: find(self.w._search.texts(), pattern_of(Wanted(needle))))
@@ -143,7 +150,7 @@ class QuickOpenSide:
 
     def _symbols_in_file(self, query: str, needle: str) -> None:
         if self.w._path is None:
-            self._show_rows([], [])
+            self._show_rows([], [], none="No file is open")
             return
         self.w.core.code_model.document_symbols_async(self.w._path).add_done_callback(
             lambda future: self.w._post(
@@ -153,7 +160,7 @@ class QuickOpenSide:
 
     def _symbols_in_project(self, query: str, needle: str) -> None:
         if not needle.strip():
-            self._show_rows([], [])
+            self._show_rows([], [], none="Type a part of the symbol's name")
             return
         self.w.core.code_model.workspace_symbols_async(needle.strip()).add_done_callback(
             lambda future: self.w._post(

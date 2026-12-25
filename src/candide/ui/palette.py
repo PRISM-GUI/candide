@@ -1,5 +1,9 @@
 """The command palette: the quick-open popup with a query starting with ">"."""
 
+import re
+
+import prism
+
 from candide.core.commands import CommandInfo
 
 PROMPT = ">"
@@ -14,6 +18,16 @@ def runnable(infos: list[CommandInfo]) -> list[CommandInfo]:
 def command_query(query: str) -> str | None:
     """The command search in `query`, or None when it searches files."""
     return query[len(PROMPT) :] if query.startswith(PROMPT) else None
+
+
+def matching(labels: list[str], search: str) -> list[str]:
+    """The labels with every word of `search` in them, in their order, those where a word starts so first; with
+    none, those with its letters."""
+    words = search.lower().split()
+    found = [label for label in labels if all(word in label.lower() for word in words)]
+    if words and not found:
+        return [label for label, _score in prism.fuzzy_rank(labels, "".join(words), limit=len(labels))]
+    return sorted(found, key=lambda label: not all(re.search(rf"\b{re.escape(word)}", label.lower()) for word in words))
 
 
 def label(info: CommandInfo, key: str = "") -> str:

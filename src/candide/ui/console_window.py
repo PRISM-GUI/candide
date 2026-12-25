@@ -89,16 +89,22 @@ class ConsoleSide:
 
     def _reveal(self, event) -> None:
         if event.kind == "start":
-            self._show_output("run" if event.channel in _RUN_CHANNELS else "build")
+            self._show_output(event)
         elif event.kind == "finish" and event.channel not in _RUN_CHANNELS:
             self.w._meson.refresh()  # a compile may have reconfigured; a test run has results
 
-    def _show_output(self, name: str) -> None:
+    def _show_output(self, event) -> None:
         """The panel in front, unless that folds away the one in use: the Tests panel that started
-        the run, an agent's session."""
-        layout = self.w.layout
-        folded = name in [entry["name"] for entry in layout.auto_hidden]
-        if not folded or layout.auto_open in ("", "build", "run"):
+        the run, an agent's session, the Problems of the build before."""
+        layout, name = self.w.layout, "run" if event.channel in _RUN_CHANNELS else "build"
+        sides = {entry["name"]: entry["side"] for entry in layout.auto_hidden}
+        if event.by_agent:
+            gives_way = {"build", "run"}
+        elif event.channel == RUN_CHANNEL:  # what a program prints is what it was run for
+            gives_way = sides.keys() - {"agents"}
+        else:
+            gives_way = {other for other, side in sides.items() if side == sides.get(name)} - ({"problems"} if name == "build" else set())
+        if name not in sides or layout.auto_open in {"", *gives_way}:
             self.w._reveal_panel(name)
 
     def _build_bases(self) -> list[pathlib.Path]:

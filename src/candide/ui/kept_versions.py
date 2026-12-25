@@ -89,7 +89,7 @@ class KeptVersions:
         if not versions:
             self.w.status.value = f"Nothing is kept of {path} yet"
             return
-        self._choose([(said(version), functools.partial(self.open_diff, version)) for version in versions])
+        self._choose([(said(version), functools.partial(self.open_diff, version)) for version in versions], f"{path} as it was when?")
 
     def _offer_deleted(self, versions: list[Version]) -> None:
         if not versions:
@@ -101,11 +101,11 @@ class KeptVersions:
             if len(together) > 1:
                 rows.append((f"All {len(together)} files deleted {day(int(at))}", functools.partial(self._restore_all, together)))
             rows += [(f"{version.path}  {said(version)}", functools.partial(self.take_back, version)) for version in together]
-        self._choose(rows)
+        self._choose(rows, "Bring back which file?")
 
-    def _choose(self, rows: list[tuple[str, object]]) -> None:
+    def _choose(self, rows: list[tuple[str, object]], title: str) -> None:
         labels = distinct([label for label, _action in rows])
-        self.w._quick.choose(list(zip(labels, (action for _label, action in rows))))
+        self.w._quick.choose(list(zip(labels, (action for _label, action in rows))), title)
 
     def _restore_all(self, versions: list[Version]) -> None:
         self._read(lambda history: [(version, _text(history, version)) for version in versions], self._write_all)

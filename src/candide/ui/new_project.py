@@ -96,6 +96,7 @@ class Field:
             self.handle = late_field(w, prism.choice(labels, labels[0] if labels else None), name)
         else:
             self.handle = late_field(w, prism.text_field("", password=q.kind == "secret"), name)
+            self.handle.on_submit(lambda _text: side.create())
         for handle in [*getattr(self, "boxes", []), *([self.handle] if self.handle is not None else [])]:
             handle.observe(lambda _value: side.refresh())
         self.q = q
@@ -140,6 +141,8 @@ class NewProjectSide:
         window.np_list.observe_selected(self._row_selected)
         window.np_next.observe(lambda _clicks: self._other())
         window.np_create.observe(lambda _clicks: self.create())
+        window.np_source.on_submit(lambda _text: self._other())
+        window.np_dest.on_submit(lambda _text: self.create())
         window.np_cancel.observe(lambda _clicks: setattr(window.np_form_popup, "open", False))
         window.np_trust_yes.observe(lambda _clicks: self._trusted())
         window.np_trust_no.observe(lambda _clicks: setattr(window.np_trust_popup, "open", False))

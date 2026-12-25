@@ -1,6 +1,6 @@
 from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
 
-CLOSE = ["Close saved", "Close all", "Reopen closed tab"]
+CLOSE = ["Close saved", "Close all", "Reopen closed tab", "-", "Move to the other side"]
 
 
 def test_a_document_tab_offers_close_saved_and_the_path_items():

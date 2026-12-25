@@ -190,7 +190,7 @@ class WrapsSide:
         if not names:
             self.w.status.value = "No wrap of that name in WrapDB"
             return
-        self.w._choose(names, self._install)
+        self.w._choose(names, self._install, "Add which wrap to the project?")
 
     def _install(self, name: str) -> None:
         self._change(self._command("meson.wrap_install", name=name), then=self._acted)

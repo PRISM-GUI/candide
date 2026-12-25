@@ -14,7 +14,7 @@ import threading
 import prism
 
 from candide.core import navigation, server_choice, tools
-from candide.core.build_system import TITLES
+from candide.core.build_system import NO_TARGETS, TITLES
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -24,9 +24,9 @@ from candide.core.mermaid import block_index_at
 from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
-from candide.core.panels import holds, shown
+from candide.core.panels import across, holds, shown
 from candide.core.project_changes import is_ours, touches_files
-from candide.core.recent import RecentFiles
+from candide.core.recent import RecentFiles, RecentFolders
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
@@ -134,6 +134,7 @@ from candide.ui.symbol_graph_panel import (
 )
 from candide.ui.setup_window import SetupSide
 from candide.ui.start_tab import StartTab
+from candide.ui.start_window import shown as shown_folder
 from candide.ui.unsaved import Unsaved
 from candide.ui.symbols import (
     FILE_PREFIX,
@@ -280,6 +281,17 @@ def _valid_names(entries) -> list[str]:
     )
 
 
+def _valid_carets(carets) -> dict[str, tuple[int, int]]:
+    """Where the caret of each file was: (line, byte)."""
+    if not isinstance(carets, dict):
+        return {}
+    return {
+        path: (at[0], at[1])
+        for path, at in carets.items()
+        if isinstance(at, list) and len(at) == 2 and all(type(number) is int and 0 <= number < 1 << 31 for number in at)
+    }
+
+
 def _saved_places(payload: dict) -> dict:
     """The parts of a saved layout beside the docked tree: where each panel not in it went."""
     auto_open = payload.get("auto_open")
@@ -391,6 +403,7 @@ class _Window(prism.Model):
         self._place = AtCaret(core.code_model, self._post)
         self._jumps = navigation.History()
         self._quick = QuickOpenSide(self)
+        self._last_panel = "files"  # folded out last
         self._leaving = threading.Lock()  # between a call posted and the window that stops running them
         core.set_poster(self._post_for_core)
         core.on_ui_thread = lambda: threading.get_ident() == self._logic_thread
@@ -498,7 +511,7 @@ class _Window(prism.Model):
         self.build_menu.on_choice(self._build_chosen)
         self.run_menu.on_choice(self._run_chosen)
         self.keys_menu.on_choice(lambda name: self._command_action(name)())
-        self.review_menu.on_choice(lambda label: self.core.commands.run(_REVIEW_COMMANDS[label]))
+        self.review_menu.on_choice(self._review_chosen)
         self.files.observe_activate(self._activated)
         self.rename_name.on_submit(self._rename)
         self._files = FilesSide(self)
@@ -669,6 +682,10 @@ class _Window(prism.Model):
             self._save()
         elif label == "New Project\u2026":
             self._new_project.show_list()
+        elif label == "Open Folder\u2026":
+            prism.choose_files(self._folder_picked, kind="folder", title="Open Folder")
+        elif label == "Open Recent\u2026":
+            self._choose_recent_folder()
         elif label == "Go to File\u2026":
             self._quick.show()
         elif label == "Command Palette\u2026":
@@ -689,6 +706,25 @@ class _Window(prism.Model):
             self._kept.show_deleted()
         else:
             self._tabs.chosen(label)
+
+    def _folder_picked(self, folders: list[str], error: str) -> None:
+        if error:
+            self.status.value = error
+        elif folders:
+            self._new_project.launch(pathlib.Path(folders[0]))
+
+    def _choose_recent_folder(self) -> None:
+        here = pathlib.Path(self.core.workspace.root).resolve()
+        folders = {shown_folder(folder): folder for folder in RecentFolders().folders() if folder != here}
+        self._choose(
+            list(folders),
+            lambda label: self._new_project.launch(folders[label]),
+            "Open which folder, in a window of its own?",
+            "No other folder was opened yet: File > Open Folder opens one",
+        )
+
+    def _review_chosen(self, label: str) -> None:
+        self.core.commands.run(_REVIEW_COMMANDS[label])
 
     @property
     def _recent(self) -> list[str]:
@@ -723,6 +759,7 @@ class _Window(prism.Model):
         self._choose(
             [label for label, _name in rows],
             lambda label: self._pick_server(language.name, names[label]),
+            "The language server of this kind of file",
         )
 
     def _pick_server(self, language: str, name: str):
@@ -821,6 +858,8 @@ class _Window(prism.Model):
                 self._quick.show, WORKSPACE_PREFIX
             ),
             "Go to Line\u2026": functools.partial(self._quick.show, LINE_PREFIX),
+            "Next Problem": functools.partial(self._step_problem, True),
+            "Previous Problem": functools.partial(self._step_problem, False),
             "Back": self._go_back,
             "Forward": self._go_forward,
             "Show in symbol graph": self._show_in_symbol_graph,
@@ -1203,6 +1242,19 @@ class _Window(prism.Model):
     def _show_trends(self) -> None:
         self._open_tool_tab(TRENDS_KEY)
 
+    def _toggle_panel(self) -> None:
+        """The one folded out over the files; the keyboard returns to the text as it goes."""
+        self._last_panel, self.layout.auto_open = self.layout.auto_open or self._last_panel, "" if self.layout.auto_open else self._last_panel
+        if not self.layout.auto_open and self._path in self._documents:
+            self._documents[self._path].focus()
+
+    def _move_tab(self, name: str) -> None:
+        layout = across(self.layout.value, name, self.open_files.to_list())
+        if layout is None:
+            self.status.value = "Open another file first: the two then show side by side"
+        else:
+            self.layout.value = layout
+
     def _reset_layout(self) -> None:
         _, folded = self.core.panels.default_layout(_START)
         files = self.open_files.to_list()
@@ -1292,6 +1344,8 @@ class _Window(prism.Model):
         self._start.project.refresh()
 
     def _build_chosen(self, label: str) -> None:
+        if label in _NEED_FOLDER and not self._meson.has_folder():
+            return
         if label in _BUILD_COMMANDS:
             self._run_command(self._meson.command(_BUILD_COMMANDS[label]), worker=self.core.builder)
         elif label == "Load into the Board":
@@ -1311,6 +1365,8 @@ class _Window(prism.Model):
                 lambda name: self._run_command(
                     self._meson.command("build_target"), worker=self.core.builder, target=name
                 ),
+                "Build which target?",
+                NO_TARGETS,
             )
         elif label == "Run Test\u2026":
             model = self._meson.model()
@@ -1320,6 +1376,8 @@ class _Window(prism.Model):
                 lambda name: self._run_command(
                     self._meson.command("test_one"), worker=self.core.builder, name=name
                 ),
+                "Run which test?",
+                "The project has no test",
             )
         elif label == "New Build Folder\u2026":
             self._meson.show_setup()
@@ -1328,7 +1386,9 @@ class _Window(prism.Model):
         elif label == "Build Folder\u2026":
             names = self._meson.call("folders") or []
             self._choose(
-                names, lambda name: self._run_command(self._meson.command("select"), name=name)
+                names,
+                lambda name: self._run_command(self._meson.command("select"), name=name),
+                "Which build folder is used from now on?",
             )
 
     def _run_chosen(self, label: str) -> None:
@@ -1478,7 +1538,7 @@ class _Window(prism.Model):
             self.status.value = "No quick fix here"
             return
         by_title = dict(zip(distinct([action.title for action in actions]), actions))
-        self._choose(list(by_title), lambda title: self._apply_fix(path, by_title[title]))
+        self._choose(list(by_title), lambda title: self._apply_fix(path, by_title[title]), "Fix it how?")
 
     def _apply_fix(self, path: str, action) -> None:
         self._changes.make(action.title, action.edits, functools.partial(self._run_fix_command, path, action))
@@ -1565,6 +1625,7 @@ class _Window(prism.Model):
         self.rename_title.value = f"Rename {word} to"
         self.rename_name.value = word
         self.rename_popup.open = True
+        self.rename_name.focus()
 
     def _rename(self, new_name: str) -> None:
         self.rename_popup.open = False
@@ -1607,6 +1668,8 @@ class _Window(prism.Model):
             self._tabs.close_all()
         elif label == "Reopen closed tab":
             self._tabs.reopen()
+        elif label == "Move to the other side":
+            self._move_tab(name)
         elif label == TAKE_BACK:
             self._kept.take_back_shown(name)
         elif label == "Discard edits":
@@ -1703,9 +1766,13 @@ class _Window(prism.Model):
         if cancel in {info.name for info in self.core.commands.list()}:
             self.core.commands.run(cancel)
 
-    def _choose(self, labels: list[str], act) -> None:
-        """The quick-open popup, picking among `labels`; the chosen one goes to `act`."""
-        self._quick.choose([(label, functools.partial(act, label)) for label in labels])
+    def _choose(self, labels: list[str], act, title: str = "", none: str = "There is nothing to choose") -> None:
+        """The quick-open popup, picking among `labels`; the chosen one goes to `act`. `title` says what is asked,
+        `none` what the status bar says instead of an empty popup."""
+        if labels:
+            self._quick.choose([(label, functools.partial(act, label)) for label in labels], title)
+        else:
+            self.status.value = none
 
     def may_close(self) -> bool:
         """Logic thread: the user closes the window. False keeps it open, with a question."""
@@ -1924,6 +1991,7 @@ class _Window(prism.Model):
                     and payload.get("version") == _LAYOUT_VERSION
                     and _valid_layout(payload.get("layout"))
                 ):
+                    self._saved_carets = _valid_carets(payload.get("carets"))
                     places, layout, panels = _saved_places(payload), payload["layout"], self.core.panels
                     if not payload.get("tools_apart"):  # saved when a new panel could land among the files
                         layout = panels.out_of_documents(layout)
@@ -1932,6 +2000,7 @@ class _Window(prism.Model):
                         layout, places["auto_hidden"], {*places["closed"], *places["floating"]}
                     )
                     return layout, {**places, "auto_hidden": folded}
+        self._saved_carets = {}
         layout, folded = self.core.panels.default_layout(_START)
         return layout, {**_saved_places({}), "auto_hidden": folded}
 
@@ -1941,6 +2010,8 @@ class _Window(prism.Model):
         for path in _panel_names(self.layout.value):
             if path in files:
                 self._open(path, recent=False, focus=False)
+                if path in self._saved_carets and path in self._documents:
+                    self._documents[path].set_caret(*self._saved_carets[path])
 
     def _save_layout(self) -> None:
         persist_dir = self.core.persist_dir
@@ -1959,6 +2030,7 @@ class _Window(prism.Model):
                     "floating": self.layout.floating,
                     "auto_open": self.layout.auto_open,
                     "places": self.layout.places,
+                    "carets": {path: self._documents[path].caret for path in self.open_files.to_list() if path in self._documents},
                 },
             ),
         )
@@ -2417,7 +2489,7 @@ class _Window(prism.Model):
         if self._notebooks.has(shown := self.current_file.value):
             self.status.value = status_line(shown, shown not in self._modified)
         elif self._path is None:
-            self.status.value = "No file open"
+            self.status.value = "" if shown else "No file open"
         elif self._path in self._library:
             self.status.value = f"{self._path} (read-only)"
         else:
@@ -2441,6 +2513,16 @@ class _Window(prism.Model):
             document.jump_to(line, 0)
         elif self._notebooks.has(path):
             self._notebooks.go_to_line(path, line)
+
+    def _step_problem(self, forward: bool) -> None:
+        here = self._caret_location()
+        start = here.range.start if here is not None else None
+        fact = self.problems_source.step((here.path, start.line, start.character) if here is not None else ("", -1, 0), forward)
+        if fact is None:
+            self.status.value = "No problem to go to"
+            return
+        self._open_problem(fact)
+        self.status.value = fact.message.partition("\n")[0]
 
     def _open_problem(self, fact) -> None:
         path, start = fact.location.path, fact.location.range.start
@@ -2504,6 +2586,9 @@ _BUILD_COMMANDS = {
     "Reconfigure": "reconfigure",
     "Wipe and Rebuild": "wipe_rebuild",
 }
+
+
+_NEED_FOLDER = {*_BUILD_COMMANDS, "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026"}
 
 
 def build_window(core: Core, initial=None) -> prism.Model:
@@ -2754,7 +2839,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         rename_title = prism.label("")
         rename_name = prism.text_field("", placeholder="New name")
         quick_open = prism.popup(modal=True, width=640)
-        quick_query = prism.text_field("", placeholder="Go to file, or file:line")
+        quick_query = prism.text_field("", placeholder="Type to find")
+        quick_hint = prism.label("", wrap=True)
         quick_results = prism.list_field([])
         status = prism.label("")
         server = prism.label("")

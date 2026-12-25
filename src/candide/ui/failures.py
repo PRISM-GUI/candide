@@ -101,8 +101,13 @@ class FailureSide:
         what = what_failed(channel, start.title)
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
-            getattr(self.w, f"fl_{panel}_text").value = what
+            getattr(self.w, f"fl_{panel}_text").value = self._said(what)
             getattr(self.w, f"fl_{panel}").value = failed
+
+    def _said(self, what: str) -> str:
+        """The tool's last lines hide the error above them."""
+        key = self.w._keys.get("window.next_problem", "")
+        return f"{what}. {key} goes to the first error" if key and what == "The build failed" else what
 
     @property
     def can_ask(self) -> bool:

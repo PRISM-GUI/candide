@@ -40,6 +40,11 @@ class NewsSide:
         """A dot on the panel, unless it is in sight; the pointer resting on its tab reads `says`."""
         self.w.layout.add_news(panel, says=says)
 
+    def _unmark(self, panel: str) -> None:
+        """What the dot told is over."""
+        if panel in (marked := self.w.layout.news):
+            self.w.layout.news = [other for other in marked if other != panel]
+
     def tell(self, kind: str, panel: str, title: str, text: str, *, waits: bool = False) -> None:
         """A desktop notification, when the user is elsewhere and wants this `kind`; a click shows
         `panel`. `waits`: something waits for the user, so the window calls them too."""
@@ -112,6 +117,8 @@ class NewsSide:
         title, text = f"{_WHAT[event.channel]} {'failed' if failed else 'done'}", event.summary or start.title
         if failed:
             self.mark(panel, f"{title}: {text}")
+        else:
+            self._unmark(panel)
         if now - began >= LONG_SECONDS and not start.by_agent:  # the end of its turn is what is told
             self.tell("runs", panel, title, text)
 
@@ -120,5 +127,7 @@ class NewsSide:
     def problems_changed(self, before: Mapping[str, int], after: Mapping[str, int], current: str | None) -> None:
         """The errors by file, of the files that changed. Those of the open file show in its editor."""
         worse = [path for path, count in after.items() if path != current and count > before.get(path, 0)]
+        if not self.w.problems_source.has_errors():
+            self._unmark("problems")
         if worse:
             self.mark("problems", f"New errors in {worse[0]}" if len(worse) == 1 else f"New errors in {len(worse)} files")

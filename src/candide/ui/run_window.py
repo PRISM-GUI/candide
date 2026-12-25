@@ -9,6 +9,7 @@ from concurrent.futures import Future
 
 import prism
 
+from candide.core.build_system import NO_TARGETS
 from candide.core.run_options import OptionsError, RunOptions, of_target
 from candide.plugins.run import Program
 
@@ -66,7 +67,8 @@ class RunSide:
             self._run(w._path)
 
     def choose_target(self) -> None:
-        self.w._choose(self.w._executables(), lambda name: self._run(of_target(name)))
+        if self.w._meson.has_folder():
+            self.w._choose(self.w._executables(), lambda name: self._run(of_target(name)), "Build and run which program?", NO_TARGETS)
 
     def again(self) -> None:
         if self._in_terminal is not None:

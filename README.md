@@ -29,9 +29,10 @@ The book ends with "we must tend our garden": your code is your garden.
 
 Candide is early, but it is used every day on its own code and on PRISM's.
 
-- **Editing.** Files open in tabs you can move and split. Go to File (Ctrl+P), which takes a place too (`app.py:42`, or a line
+- **Editing.** Files open in tabs you can move and split (Ctrl+Alt+\\ puts one beside the others, and back); each opens again where its
+  caret was. F4 goes to the next error, Shift+F4 to the one before. Ctrl+J shows or hides the last panel. File > Open Folder (Ctrl+O) and Open Recent open another project. Go to File (Ctrl+P), which takes a place too (`app.py:42`, or a line
   pasted from a compiler or a traceback), Go to Line (Ctrl+G), the command palette
-  (Ctrl+Shift+P), New File (Ctrl+N; `folder/name.py` makes the folder), Save All (Ctrl+Alt+S), Reopen Closed Tab (Ctrl+Shift+T),
+  (Ctrl+Shift+P: everything the menus have, by its words), New File (Ctrl+N; `folder/name.py` makes the folder), Save All (Ctrl+Alt+S), Reopen Closed Tab (Ctrl+Shift+T),
   Expand and Shrink Selection (Shift+Alt+Right and Left), Organize Imports (Shift+Alt+O; the settings can do it at each save), syntax colouring for 280 languages (KDE's
   definitions), code folding (the triangles beside the lines; Ctrl+- and Ctrl+=). Drop files on the window to open them, or a picture to show it to the agent. A Markdown page is shown beside its source as on GitHub, with its pictures and badges; one that cannot be shown is in Problems. Issues, pull requests and releases show the pictures GitHub hosts.
 - **Two files compared.** Right-click a file in the Files panel, "Compare with…", or File > Compare With… for the one shown: the

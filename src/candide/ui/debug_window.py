@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 from candide.core import debug_adapters
+from candide.core.build_system import NO_TARGETS
 from candide.core.debugger import Frame, ThreadInfo
 from candide.plugins.debug import NoDebugger
 from candide.ui import panel_icons
@@ -45,6 +46,7 @@ class DebugSide:
         self._values = ValueHover(core.debugger, post)
         self.inline_notes: dict[str, list[tuple[int, str]]] = {}
         self._shown_stop = 0  # the stop whose frames the Debug panel lists
+        self._stopped_before = False  # in the program that runs
         self._selecting = False
         core.panels.add("debug", "Debug", self.build_panel, area="bottom", icon=panel_icons.DEBUG)
         core.panels.add("debug_console", "Debug Console", self.build_console, area="bottom", icon=panel_icons.DEBUG_CONSOLE)
@@ -111,6 +113,7 @@ class DebugSide:
         self.w.breakpoint_title.value = _BREAKPOINT_PROMPTS[field]
         self.w.breakpoint_text.value = getattr(held, field) if held else ""
         self.w.breakpoint_popup.open = True
+        self.w.breakpoint_text.focus()
 
     def _breakpoint_submitted(self, text: str) -> None:
         self.w.breakpoint_popup.open = False
@@ -161,6 +164,8 @@ class DebugSide:
         )
 
     def show_targets(self) -> None:
+        if not self.w._meson.has_folder():
+            return
         model = self.w._meson.model()
         names = [t.name for t in model.targets if t.type == "executable"] if model else []
         self.w._choose(
@@ -168,6 +173,8 @@ class DebugSide:
             lambda name: self.start(
                 self.w.core.languages.get("cpp"), "debug.target", {"target": name}
             ),
+            "Build and debug which program?",
+            NO_TARGETS,
         )
 
     def start(self, language, command: str, args: dict) -> None:
@@ -206,6 +213,8 @@ class DebugSide:
         self.w._choose(
             list(rows),
             lambda label: self._install_debugger(language, rows[label], retry),
+            "No debugger is installed for this language: install which one?",
+            "Candide knows no debugger for this language",
         )
 
     def _install_debugger(self, language, name: str, retry) -> None:
@@ -233,6 +242,7 @@ class DebugSide:
         opened = [*self._open_threads(), state.thread or 0] if same_stop else [state.thread or 0]
         still_shown = same_stop and self._shown_frame is not None
         self.w._menu_bar.refresh()
+        self._stopped_before = self._stopped_before and state.status in ("running", "paused")
         stack = self.w.debug_stack_source
         stack.show(state, same_stop)
         self._expand_threads(opened)
@@ -244,12 +254,19 @@ class DebugSide:
                 self._sync_inline()
             else:
                 self._select_frame(node)
+            self._reveal_first_stop()
         else:
             self._clear_paused()
             self.w.debug_vars_source.show(None)
             self.w.debug_watches_source.show(None)
         self.w.debug_paused.value = state.status == "paused"
         self.w.status.value = state.text  # last: opening the file would show its name
+
+    def _reveal_first_stop(self) -> None:
+        """The panel, at the first stop of a run: after that, whether it shows is the user's choice."""
+        if not self._stopped_before and self.w.layout.auto_open in ("", "run", "build"):
+            self.w._reveal_panel("debug")
+        self._stopped_before = True
 
     def _open_threads(self) -> list[int]:
         stack = self.w.debug_stack_source

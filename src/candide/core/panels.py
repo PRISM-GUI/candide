@@ -166,6 +166,35 @@ def beside(layout: dict, name: str, other: str) -> dict:
     return {**layout, "parts": [beside(part, name, other) for part in layout.get("parts", [])]}
 
 
+def across(layout: dict, name: str, documents: Collection[str]) -> dict | None:
+    """`layout` with open file `name` in the next group of open files, or in a new one at its right when they are
+    all together. None: nothing to be beside of."""
+    groups = [group for group in _groups(layout) if set(group["panels"]) & set(documents)]
+    own = next((at for at, group in enumerate(groups) if name in group["panels"]), None)
+    if own is None or (len(groups) == 1 and len(groups[0]["panels"]) == 1):
+        return None
+    if len(groups) == 1:
+        return beside(layout, next(other for other in groups[0]["panels"] if other != name), name)
+    neighbour = groups[(own + 1) % len(groups)]["panels"][0]
+    return shown(_beside(_without(layout, name), {neighbour}, name), name)
+
+
+def _groups(layout: dict) -> list[dict]:
+    return [layout] if layout.get("panels") else [group for part in layout.get("parts", []) for group in _groups(part)]
+
+
+def _without(layout: dict, name: str) -> dict:
+    if name in layout.get("panels", []):
+        kept = [panel for panel in layout["panels"] if panel != name]
+        return {**layout, "panels": kept, "active": min(layout.get("active", 0), max(len(kept) - 1, 0))}
+    sizes = layout.get("sizes", [])
+    parts = [_without(part, name) for part in layout.get("parts", [])]
+    left = [at for at, part in enumerate(parts) if part.get("panels") or part.get("parts")]
+    if len(left) == 1:
+        return parts[left[0]]
+    return {**layout, "parts": [parts[at] for at in left], "sizes": [sizes[at] for at in left] if len(sizes) == len(parts) else sizes}
+
+
 def in_one_group(layout: dict, name: str, other: str) -> bool:
     panels = layout.get("panels", [])
     return {name, other} <= set(panels) or any(in_one_group(part, name, other) for part in layout.get("parts", []))

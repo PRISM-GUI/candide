@@ -323,7 +323,7 @@ class HerdrSide:
             if not names:
                 w.status.value = "Herdr knows no other machine yet"
                 return
-            w._choose(names, lambda name: self._in_tab(f"Log in to {name}", "machine", "login", name))
+            w._choose(names, lambda name: self._in_tab(f"Log in to {name}", "machine", "login", name), "Log in to which machine?")
 
     def _target_given(self) -> None:
         """hc asks for passwords and before it installs itself there: in a terminal, where it can."""

@@ -44,7 +44,7 @@ def test_a_failure_offers_an_agent_until_the_next_run(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         _run(window, "ninja -C b", "build", "error")
         app.wait_until(lambda: window.fl_build.value, 5)
-        assert window.fl_build_text.value == "The build failed" and not window.fl_run.value and not window.fl_tests.value
+        assert window.fl_build_text.value == "The build failed. F4 goes to the first error" and not window.fl_run.value and not window.fl_tests.value
         window.core.output.start("ninja -C b", "build")
         app.wait_until(lambda: not window.fl_build.value, 5)
         _run(window, "python -m pytest", "tests", "error")

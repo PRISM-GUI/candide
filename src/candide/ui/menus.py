@@ -28,6 +28,8 @@ GREYED = frozenset({"file", "bookmarks", "runs", "tests", "debugging"})
 FILE_MENU = (
     Item("New File\u2026", "window.new_file", "Ctrl+N"),
     Item("New Project\u2026", "window.new_project"),
+    Item("Open Folder\u2026", "window.open_folder", "Ctrl+O"),
+    Item("Open Recent\u2026", "window.open_recent"),
     Item("Update from Template", "project.update", needs="template"),
     Item("&Save", "window.save", "Ctrl+S"),
     Item("Save All", "window.save_all", "Ctrl+Alt+S"),
@@ -89,6 +91,8 @@ GO_MENU = (
     Item("Next Bookmark", "window.next_bookmark", "Ctrl+Alt+J", needs="bookmarks"),
     Item("Previous Bookmark", "window.previous_bookmark", "Ctrl+Alt+Shift+J", needs="bookmarks"),
     Item("Bookmarks\u2026", "window.bookmarks", "Ctrl+Alt+Shift+B", needs="bookmarks"),
+    Item("Next Problem", "window.next_problem", "F4"),
+    Item("Previous Problem", "window.previous_problem", "Shift+F4"),
     Item("Switch Branch\u2026", "window.switch_branch", needs="panel.git"),
     Item("New Branch\u2026", "window.new_branch", needs="panel.git"),
     Item("Back", "window.back", f"{_ACROSS}Left"),
@@ -159,6 +163,8 @@ VIEW_MENU = (
     Item("Waves", "window.waves", needs="simulates"),
     Item("Block Diagram", "window.blocks", needs="simulates"),
     SEPARATOR,
+    Item("Show or Hide the Last Panel", "window.toggle_panel", "Ctrl+J"),
+    Item("Move Tab to the Other Side", "window.move_tab", "Ctrl+Alt+\\", needs="file"),
     Item("Wrap Long Lines", "window.wrap_lines", "Alt+Z", needs="file"),
     Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),
     Item("Zoom Out", "window.zoom_out", "Ctrl+Alt+-"),
@@ -310,6 +316,15 @@ def prism_items(menu: Iterable[Item | str], keys: Mapping[str, str], there: Coll
             item for item in menu if item == SEPARATOR or _shown(item, there)
         )
     ]
+
+
+def usable(item: Item, there: Collection[str]) -> bool:
+    """Neither hidden nor grey."""
+    return not item.needs or item.needs in there
+
+
+def is_in_menus(command: str) -> bool:
+    return said(command) != command and command not in _NOT_IN_MENUS
 
 
 def _shown(item: Item, there: Collection[str]) -> bool:

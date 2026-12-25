@@ -140,7 +140,6 @@ class BuildPlugin:
     def _on_active(self, argv_of, cancellable: bool, then=None) -> RunResult:
         folder = self._core.workspace.active_build
         if folder is None:
-            self._core.set_status(f"No {self.title} build folder: set one up first")
             return RunResult("", -1, False, 0.0)
         argv = argv_of(folder.path)
         finished = self._jobs.run(folder.name, argv, self._core.workspace.root, cancellable=cancellable)

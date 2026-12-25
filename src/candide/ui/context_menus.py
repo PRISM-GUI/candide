@@ -6,7 +6,7 @@ from candide.ui.menus import NOTEBOOK_MENU, SEPARATOR
 from candide.ui.review_window import PREFIX as REVIEW
 from candide.ui.tests_panel import ASK
 
-_CLOSE = ["Close saved", "Close all", "Reopen closed tab"]  # after the dock's own Close and Close others
+_CLOSE = ["Close saved", "Close all", "Reopen closed tab", "-", "Move to the other side"]  # after the dock's own Close and Close others
 
 
 def tab_items(name: str, documents: list[str], kept: bool = False) -> list[str]:

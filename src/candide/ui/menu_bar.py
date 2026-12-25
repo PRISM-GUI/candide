@@ -4,10 +4,13 @@ are grey (menus.py says what each needs)."""
 from __future__ import annotations
 
 import sys
+import functools
 from collections.abc import Mapping
 
 from candide.core.new_project import ANSWERS
 from candide.ui import menus
+
+_TYPED_IN = {"agents": "ag_prompt", "console": "console_input", "debug_console": "debug_console_input", "search": "se_query"}
 
 
 class MenuBar:
@@ -88,6 +91,35 @@ class MenuBar:
         }
         return panels | {need for need, met in now.items() if met}
 
+    def actions(self) -> list[tuple[str, object]]:
+        """What the menus offer now: "Edit: Toggle Comment  (Ctrl+/)" and what does it."""
+        there = self._there()
+        return [
+            (self._said(menu, item), functools.partial(self._choose, menu, item.text))
+            for menu, items in menus.BAR.items()
+            for item in items
+            if item != menus.SEPARATOR and item.id != "window.command_palette" and menus.usable(item, there)
+        ]
+
+    def _said(self, menu: str, item: menus.Item) -> str:
+        text = f"{menu.removesuffix('_menu').capitalize()}: {item.text}".replace("&", "")
+        key = self._keys.get(item.id, "")
+        return f"{text}  ({key})" if key else text
+
+    def _choose(self, menu: str, label: str) -> None:
+        w = self.w
+        {
+            "file_menu": w._menu_chosen,
+            "edit_menu": w._edit_chosen,
+            "view_menu": self._view_chosen,
+            "go_menu": w._go_chosen,
+            "build_menu": w._build_chosen,
+            "run_menu": w._run_chosen,
+            "debug_menu": w._debug.chosen,
+            "notebook_menu": w._notebooks.act,
+            "review_menu": w._review_chosen,
+        }[menu](label.replace("&", ""))
+
     def _view_chosen(self, label: str) -> None:
         actions = {
             "Terminal": self.w._terminals.toggle,
@@ -98,8 +130,13 @@ class MenuBar:
             "Block Diagram": self.w._blocks.show,
             "Profile": self.w._profile.show,
             "Reset Layout": self.w._reset_layout,
+            "Show or Hide the Last Panel": self.w._toggle_panel,
+            "Move Tab to the Other Side": lambda: self.w._move_tab(self.w.current_file.value),
         }
         if label in actions:
             actions[label]()
         else:
-            self.w._reveal_panel(self._titles[label])
+            panel = self._titles[label]
+            self.w._reveal_panel(panel)
+            if panel in _TYPED_IN:
+                getattr(self.w, _TYPED_IN[panel]).focus()

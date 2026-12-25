@@ -51,6 +51,11 @@ def _worst(facts: list[Fact]) -> int:
     return min(_RANK.get(severity(fact), 2) for fact in facts)
 
 
+def _spot(fact: Fact) -> tuple[str, int, int]:
+    start = fact.location.range.start
+    return fact.location.path, start.line, start.character
+
+
 class ProblemsTree:
     """A PRISM TreeSource: a row per file, its problems under it. A row keeps its id while the
     panel changes, so what the user folded stays folded."""
@@ -86,6 +91,9 @@ class ProblemsTree:
         """How many each of `paths` has."""
         return {path: sum(severity(fact) == "error" for fact in self._facts.get(path, [])) for path in paths}
 
+    def has_errors(self) -> bool:
+        return any(severity(fact) == "error" for facts in self._facts.values() for fact in facts)
+
     def set_current(self, path: str | None) -> None:
         self._current = path
         self._sort()
@@ -95,6 +103,14 @@ class ProblemsTree:
 
     def all(self) -> list[Fact]:
         return [fact for path in self._order for fact in self._facts[path]]
+
+    def step(self, here: tuple[str, int, int], forward: bool) -> Fact | None:
+        """The next error after `here` (a path, a line, a character), going round; a warning when there is no error.
+        simplify: not those of notebooks, whose caret has no place in the file; add the cell to `here` for them."""
+        facts = [fact for fact in self.all() if cell_of(fact) is None]
+        errors = [fact for fact in facts if severity(fact) == "error"]
+        order = sorted(errors or [fact for fact in facts if severity(fact) == "warning"], key=_spot, reverse=not forward)
+        return next((fact for fact in order if (_spot(fact) > here if forward else _spot(fact) < here)), order[0] if order else None)
 
     def text(self) -> str:
         return "\n".join(problem_line(fact.location.path, fact) for fact in self.all())

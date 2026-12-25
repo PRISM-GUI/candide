@@ -44,6 +44,8 @@ class MesonSide:
         window.setup_template.observe(lambda _clicks: self._new_machine_file())
         window.meson_setup.observe(lambda _clicks: self.show_setup())
         window.setup_go.observe(lambda _clicks: self._submit_setup())
+        for field in (window.setup_name, window.setup_options):
+            field.on_submit(lambda _text: self._submit_setup())
         window.setup_cancel.observe(lambda _clicks: setattr(window.setup_popup, "open", False))
 
     def build_panel(self, vb):
@@ -183,7 +185,7 @@ class MesonSide:
             command, name = rows[row]
             self.w._run_command(command, worker=self.w.core.builder, name=name)
 
-        self.w._choose(list(rows), chosen)
+        self.w._choose(list(rows), chosen, "Configure, build or test with which preset?")
 
     def model(self):
         return self.call("model")
@@ -204,6 +206,14 @@ class MesonSide:
             )
         )
 
+    def has_folder(self) -> bool:
+        """False, with the form that makes one, when there is nowhere to build yet."""
+        if self.system not in ("meson", "cmake") or self.model() is not None:
+            return True
+        self.show_setup()
+        self.w.status.value = "Nothing is built yet: first choose how"
+        return False
+
     def show_setup(self) -> None:
         self.w.setup_buildtype.value = BUILDTYPES[0]
         self.w.setup_name.value = f"build-{BUILDTYPES[0]}"
@@ -211,6 +221,7 @@ class MesonSide:
         self.w.setup_cross.replace_all([])
         self.w.setup_options.value = ""
         self.w.setup_popup.open = True
+        self.w.setup_name.focus()
 
     def _buildtype_changed(self, buildtype) -> None:
         # The name follows the build type until the user names the folder themselves.

@@ -5,6 +5,7 @@ from __future__ import annotations
 TITLES = {"meson": "Meson", "cmake": "CMake", "fpga": "FPGA"}
 NO_BUILD = "Candide builds Meson and CMake projects, and this is neither"
 NO_BUILD_FOLDER = "No build folder: set one up first"
+NO_TARGETS = "The project has no program to run"
 
 
 def build_system(core) -> str | None:

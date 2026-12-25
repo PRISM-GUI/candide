@@ -8,6 +8,7 @@ from concurrent.futures import Future
 
 from candide.agents.issue_prompt import profile_task
 from candide.core import profiles, trace_events
+from candide.core.build_system import NO_TARGETS
 from candide.core.code_model import Symbol
 from candide.core.location import Location, Position, Range
 from candide.core.profiles import Function, Profile
@@ -140,7 +141,10 @@ class ProfileSide:
         self._run("run.profile_build_test", name=name)
 
     def choose_target(self) -> None:
-        self.w._choose(self.w._executables(), lambda name: self._run("run.profile_target", target=name))
+        if self.w._meson.has_folder():
+            self.w._choose(
+                self.w._executables(), lambda name: self._run("run.profile_target", target=name), "Build and profile which program?", NO_TARGETS
+            )
 
     def compile_time(self) -> None:
         w = self.w

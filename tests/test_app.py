@@ -1632,11 +1632,9 @@ def test_the_palette_lists_the_window_commands_not_those_needing_arguments(tmp_p
     try:
         with prism.headless(window, timeout=10) as app:
             _palette_by_keys(app, window)
-            names = [item.split(" ")[0] for item in window.quick_results.to_list()]
-        assert {"window.save", "window.go_to_file", "window.go_to_definition"} <= set(
-            names
-        )
-        assert "facts.query" not in names
+            names = [item.split("  (")[0] for item in window.quick_results.to_list()]
+        assert {"File: Save", "File: Go to File…", "File: Settings…"} <= set(names)
+        assert not [name for name in names if name.startswith("facts.query")]
     finally:
         window.close()
 
@@ -1911,9 +1909,11 @@ def _fake_build(window, lines, summary="failed in 1.0 s"):
 
 
 def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
+    from candide.plugins.build_model import BuildModel
+
     (tmp_path / "hello.c").write_text("int x;\n")
     core = open_workspace(tmp_path)
-    core.commands.command("meson.model")(lambda: None)
+    core.commands.command("meson.model")(lambda: BuildModel(tmp_path / "b"))
     window = build_window(core)
     _fake_build(window, ["[1/1] Compiling", "../hello.c:1:3: error: x"])
     try:
