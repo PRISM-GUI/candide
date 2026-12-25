@@ -3,6 +3,7 @@ the form that makes it, with the commands it runs. Held by the window, `w`: its 
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import shlex
@@ -10,7 +11,7 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
 from candide.core.python_choice import candidates, chosen, python_in
-from candide.core.python_env import uv_program, version_of
+from candide.core.python_env import installation, uv_program, version_of
 from candide.core.trust import Trust
 from candide.ui.offers import Offer
 from candide.ui.packages_window import PANEL, PackagesSide
@@ -113,8 +114,12 @@ class PythonSide:
                 text = f"This needs {package}, and the project has no Python environment to install it in."
                 self.w._offers.make(Offer(key, text, "Create one\u2026", self.show))
             return
-        text = f"This needs {package}, which is not in the project's Python environment."
+        text = f"This needs {package}, which is not in the project's Python environment: {self._command(package)}"
         self.w._offers.make(Offer(key, text, "Install it", lambda: self._install(package, then)))
+
+    def _command(self, package: str) -> str:
+        program, *rest = installation(self._envs.current.python, package, uv=uv_program())
+        return shlex.join([pathlib.Path(program).name, *rest]).replace(f"{self._envs.root}{os.sep}", "")
 
     def _install(self, package: str, then: Callable[[], None]) -> None:
         self.w.status.value = f"Installing {package}\u2026"

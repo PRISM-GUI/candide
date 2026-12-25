@@ -1,12 +1,14 @@
 """Speaks as notebook_helper/candide_kernel.py does, without Jupyter: runs a cell with exec. `die()` ends it at once,
 `show(mime, data)` displays; a last line that is an expression is the result."""
 
+import _thread
 import ast
 import contextlib
 import json
 import os
-import signal
+import queue
 import sys
+import threading
 import traceback
 
 
@@ -42,19 +44,27 @@ def run(code, names, count):
         say("output", output={"output_type": "execute_result", "data": {"text/plain": repr(value)}, "metadata": {}, "execution_count": count})
 
 
+def listen(asked):
+    for line in sys.stdin:
+        what = json.loads(line)
+        if what["do"] == "interrupt":
+            _thread.interrupt_main()
+        else:
+            asked.put(what["code"])
+    asked.put(None)
+
+
 def main():
-    signal.signal(signal.SIGINT, signal.default_int_handler)
+    asked = queue.Queue()
+    threading.Thread(target=listen, args=(asked,), daemon=True).start()
     names = {"show": show, "die": lambda: os._exit(3)}
     say("ready")
     count = 0
-    for line in sys.stdin:
-        asked = json.loads(line)
-        if asked["do"] != "run":
-            continue
+    while (code := asked.get()) is not None:
         count += 1
         try:
             with contextlib.redirect_stdout(Out("stdout")), contextlib.redirect_stderr(Out("stderr")):
-                run(asked["code"], names, count)
+                run(code, names, count)
         except BaseException as error:
             told = traceback.format_exception_only(error)
             say("output", output={"output_type": "error", "ename": type(error).__name__, "evalue": str(error), "traceback": ["\x1b[31mTraceback\x1b[0m", *told]})

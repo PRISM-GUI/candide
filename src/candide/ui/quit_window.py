@@ -10,12 +10,13 @@ _SHOWN_NAMES = 8
 _GOES_ON = "The project goes on in the background: its agents, builds and tests are not stopped."
 
 
-def question(files: Collection[str], reviewed: Collection[str], shells: Collection[str]) -> str:
+def question(files: Collection[str], reviewed: Collection[str], shells: Collection[str], notebooks: Collection[str] = ()) -> str:
     """What closing now would lose; empty when nothing."""
     parts = [
         ("Not saved:", files),
         ("Not saved, in a review (Ctrl+S in its tab saves it):", reviewed),
         ("Still running in a terminal:", shells),
+        ("A cell is still running in:", notebooks),
     ]
     return "\n\n".join(f"{title}\n{_listed(sorted(names))}" for title, names in parts if names)
 
@@ -86,7 +87,7 @@ class QuitSide:
 
     def _lost(self) -> str:
         w = self.w
-        return question(w._modified, w._review.unsaved_paths(), w._terminals.busy_names())
+        return question(w._modified, w._review.unsaved_paths(), w._terminals.busy_names(), w._notebooks.running())
 
     def _ask(self, text: str) -> bool:
         w = self.w

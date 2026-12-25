@@ -72,6 +72,7 @@ class MenuBar:
             "diff": pull or w.rv_active.value,
             "file": w.current_path is not None,
             "file_changes": w._changes.can_undo,
+            "notebook": w._notebooks.shown() is not None,
             "tests": w._tests is not None,
             "debugging": w.core.debugger.state.status not in ("idle", "ended"),
         }

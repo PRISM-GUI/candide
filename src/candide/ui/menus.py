@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "pull" (a pull request or the user's changes under review), "diff" (either), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -137,6 +137,28 @@ VIEW_MENU = (
     SEPARATOR,
     Item("Reset Layout", "window.reset_layout"),
 )
+# Jupyter's Shift+Enter would never come here: an editor of PRISM keeps every key without Ctrl or Alt.
+NOTEBOOK_MENU = tuple(
+    item if item == SEPARATOR else item._replace(needs="notebook")
+    for item in (
+        Item("Run Cell", "notebook.run_cell", "Ctrl+Enter"),
+        Item("Run Cell and Go Down", "notebook.run_and_go_down", "Ctrl+Shift+Enter"),
+        Item("Run All Cells", "notebook.run_all"),
+        SEPARATOR,
+        Item("Insert Cell Above", "notebook.insert_above"),
+        Item("Insert Cell Below", "notebook.insert_below", "Ctrl+Alt+Enter"),
+        Item("Move Cell Up", "notebook.move_up"),
+        Item("Move Cell Down", "notebook.move_down"),
+        Item("Change to Text", "notebook.to_text"),
+        Item("Change to Code", "notebook.to_code"),
+        Item("Delete Cell", "notebook.delete_cell"),
+        Item("Undo Delete Cell", "notebook.undo_delete"),
+        SEPARATOR,
+        Item("Interrupt", "notebook.interrupt"),
+        Item("Restart Kernel", "notebook.restart"),
+        Item("Clear All Results", "notebook.clear"),
+    )
+)
 # With JetBrains' keys. Stop is the Run menu's.
 DEBUG_MENU = (
     Item("Debug File", "window.debug_file", "Shift+F9", needs="file"),
@@ -182,6 +204,7 @@ BAR = {
     "build_menu": BUILD_MENU,
     "run_menu": RUN_MENU,
     "debug_menu": DEBUG_MENU,
+    "notebook_menu": NOTEBOOK_MENU,
     "review_menu": REVIEW_MENU,
 }
 

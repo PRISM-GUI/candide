@@ -93,6 +93,15 @@ def test_a_dead_kernel_is_said_and_the_next_run_starts_another(window):
     assert _text(after) == "again\n" and window.session.trouble == "" and after["execution_count"] == 1
 
 
+def test_an_interrupt_ends_the_cell_and_forgets_those_that_wait(window):
+    slow, never = _cells("import time\nprint('on')\nfor _ in range(600): time.sleep(.1)", "1")
+    window.session.run([slow, never])
+    window.until(lambda: _text(slow))
+    window.session.interrupt()
+    window.until(lambda: not window.session.busy)
+    assert slow["outputs"][-1]["ename"] == "KeyboardInterrupt" and never["execution_count"] is None and window.session.alive
+
+
 def test_a_restart_forgets_the_names_and_what_the_old_kernel_says(window):
     (slow, name) = _cells("import time\nx = 1\nprint('on')\ntime.sleep(60)", "x")
     window.session.run([slow])

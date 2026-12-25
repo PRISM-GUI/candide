@@ -1,6 +1,7 @@
 """The right-click items of the editor tabs, the editor and the output panels."""
 
 from candide.ui.git_window import DIFF
+from candide.ui.menus import NOTEBOOK_MENU, SEPARATOR
 from candide.ui.review_window import PREFIX as REVIEW
 from candide.ui.tests_panel import ASK
 
@@ -69,3 +70,8 @@ def selected_text(text: str, selection) -> str:
         lines[0] = lines[0][start:]
         lines[-1] = lines[-1][:end]
     return b"\n".join(lines).decode()
+
+
+def notebook_items() -> list[str]:
+    """What the menu bar has for a notebook."""
+    return [item if item == SEPARATOR else item.text for item in NOTEBOOK_MENU]

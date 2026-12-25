@@ -35,7 +35,7 @@ from candide.ui import breakpoint_marks, menus, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.console_window import ConsoleSide
 from candide.agents.issue_prompt import selection_task
-from candide.ui.context_menus import editor_items, output_items, selected_lines, selected_text, tab_items
+from candide.ui.context_menus import editor_items, notebook_items, output_items, selected_lines, selected_text, tab_items
 from candide.ui.editor_lsp import (
     EditorLsp,
     answer_of,
@@ -71,6 +71,7 @@ from candide.ui.log_window import ChangedFiles, LogTable
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
+from candide.ui.notebook_window import NotebookSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, keys_of
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
@@ -369,6 +370,7 @@ class _Window(prism.Model):
         self._search = SearchSide(self)
         self._consoles = ConsoleSide(self)
         self._debug = DebugSide(self)
+        self._notebooks = NotebookSide(self, markdown=highlight_of(core, "a.md"))
         self._trends = TrendsSide(self)
         self._modules = ModuleMapSide(self)
         self._symbols: SymbolGraphPanel | None = None
@@ -982,6 +984,7 @@ class _Window(prism.Model):
                 self._consoles.close()
             self._terminals.close()
             self._herdr.close()
+            self._notebooks.close()
             self._trends.stop()
             self._modules.map.close()
             if self._tests is not None:
@@ -1625,7 +1628,7 @@ class _Window(prism.Model):
         """Closes the window to open the folder again: agents, plugins and GitHub start with the
         folder. False, and nothing happens, when that would lose edits or end a program."""
         debugging = self.core.debugger.state.status not in ("idle", "ended")
-        busy = self._modified or self.core.output.running or debugging or self._consoles.kernel_started or self._terminals.busy
+        busy = self._modified or self.core.output.running or debugging or self._consoles.kernel_started or self._terminals.busy or self._notebooks.busy
         if busy or not self.may_reopen:
             return False
         self.reopening = True
@@ -1712,6 +1715,9 @@ class _Window(prism.Model):
             return
         if is_release_key(path):
             self._github.releases.build_tab(vb, path)
+            return
+        if self._notebooks.has(path):
+            self._notebooks.build_tab(vb, path)
             return
         document = self._documents.get(path)
         if path in self._library:
@@ -1863,6 +1869,9 @@ class _Window(prism.Model):
             if focus and path in self._documents:
                 self._documents[path].focus()
             return
+        if self._notebooks.takes(path):
+            self._note_recent(self._notebooks.open(path, focus), recent)
+            return
         was_open = self.core.documents.get(path) is not None
         try:
             document = self.core.documents.open(path)
@@ -1892,12 +1901,15 @@ class _Window(prism.Model):
             source.focus()
         if key.lower().endswith(".mmd"):
             self._show_diagram_file(key)
-        if recent:
-            self._recent_files.add(key)
-            self._show_recent()
+        self._note_recent(key, recent)
         self._path = key
         self._refresh_status()
         self._refresh_problems()
+
+    def _note_recent(self, path: str, recent: bool) -> None:
+        if recent:
+            self._recent_files.add(path)
+            self._show_recent()
 
     def _new_document(self, path: str, text: str, library: bool = False):
         source = self.new_document(text)
@@ -1995,7 +2007,7 @@ class _Window(prism.Model):
         self._refresh_status()
         self._refresh_problems()
         self._show_caret(self._path)
-        self._reveal_file(self._path)
+        self._reveal_file(path if self._notebooks.has(path) else self._path)
         if is_diagram_key(path) and self._diagram_tabs is not None:
             self._diagram_tabs.focused(path)
 
@@ -2018,6 +2030,7 @@ class _Window(prism.Model):
             names = self._pulls.tabs_closed(names)
         if MODULES_KEY not in names:
             self._modules.map.leave()
+        names = self._notebooks.tabs_closed(names)
         names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY}
         for key in self._library - names:
             self._library.discard(key)
@@ -2059,7 +2072,7 @@ class _Window(prism.Model):
             self._refresh_status()
 
     def _save(self) -> None:
-        if self._review.save(self.current_file.value):
+        if self._review.save(self.current_file.value) or self._notebooks.save(self.current_file.value):
             return
         if self._path is None or self._path in self._library:
             return
@@ -2074,6 +2087,9 @@ class _Window(prism.Model):
             self._apply_edits(path, edits)
 
     def _write(self, path: str) -> None:
+        if self._notebooks.has(path):
+            self._notebooks.write(path)
+            return
         save_text(self.core.workspace.root / path, self._documents[path].text)
         self._modified.discard(path)
         self._refresh_status()
@@ -2120,6 +2136,7 @@ class _Window(prism.Model):
         """An open file changed on disk (an agent's edit) shows its new text, unless it has
         edits of its own."""
         self._page_pictures.files_changed(set(paths))
+        self._notebooks.files_changed(set(paths))
         shown = {path: document.text for path, document in self._documents.items()}
         keep = self._modified | self._library
         for path, text in changed_texts(self.core.workspace.root, paths, shown, keep).items():
@@ -2234,7 +2251,9 @@ class _Window(prism.Model):
         self.server.value = message
 
     def _refresh_status(self) -> None:
-        if self._path is None:
+        if self._notebooks.has(shown := self.current_file.value):
+            self.status.value = status_line(shown, shown not in self._modified)
+        elif self._path is None:
             self.status.value = "No file open"
         elif self._path in self._library:
             self.status.value = f"{self._path} (read-only)"
@@ -2377,6 +2396,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         build_menu_there = prism.field(False)
         run_menu = prism.menu("&Run", [])
         run_menu_there = prism.field(False)
+        notebook_menu = prism.menu("&Notebook", [])
+        notebook_menu_there = prism.field(False)
+        notebook_cell_menu = prism.context_menu(notebook_items())
         debug_menu = prism.menu("&Debug", [])
         debug_menu_there = prism.field(False)
         review_menu = prism.menu("Revie&w", [])

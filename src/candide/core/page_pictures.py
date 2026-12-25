@@ -62,7 +62,11 @@ def load(
 ) -> PageImage:
     """`address` as written in the file `page` of the project `root`; OSError or ValueError when there is none to show.
     `allowed`: the web addresses that may be asked, one it is sent on to as well."""
-    data = _from_web(address, allowed) if is_web(address) else _from_project(address, page, root)
+    return image_of(_from_web(address, allowed) if is_web(address) else _from_project(address, page, root))
+
+
+def image_of(data: bytes) -> PageImage:
+    """ValueError for what is no picture, or one too large to decode."""
     head = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
     if head.startswith((b"<svg", b"<?xml", b"<!--", b"<!DOCTYPE svg")):
         return PageImage(*draw_svg(data))

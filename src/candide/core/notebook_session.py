@@ -32,6 +32,7 @@ class Session:
         self._kernel: Runs | None = None
         self._turn = 0  # of the kernel: what an ended one still says is not heard
         self._results = Results()
+        self.gave = 0  # goes up when a cell's results or number change
         self.ready = False
         self.running: dict | None = None
         self.waiting: list[dict] = []
@@ -94,10 +95,11 @@ class Session:
         cell = self.running = self.waiting.pop(0)
         self._results = Results()
         cell["outputs"], cell["execution_count"] = [], None
+        self.gave += 1
         self._kernel.run(source_of(cell))
 
     def _told(self, turn: int, messages: list[dict]) -> None:
-        for message in messages:
+        for message in _merged(messages):
             if turn != self._turn:
                 return
             self._hear(message)
@@ -110,12 +112,13 @@ class Session:
                 self._next()
             case "count" if self.running is not None:
                 self.running["execution_count"] = message["count"]
+                self.gave += 1
             case "output" if self.running is not None:
                 self._results.add(message["output"])
-                self.running["outputs"] = self._results.outputs
+                self._write_results()
             case "clear" if self.running is not None:
                 self._results.clear(message["wait"])
-                self.running["outputs"] = self._results.outputs
+                self._write_results()
             case "done":
                 self._done()
             case "missing":
@@ -124,6 +127,10 @@ class Session:
                 self._end(f"The kernel does not start: {message['why'][:_WHY]}")
             case "died" | "ended":
                 self._end(_ended(message.get("why", "")))
+
+    def _write_results(self) -> None:
+        self.running["outputs"] = self._results.outputs
+        self.gave += 1
 
     def _done(self) -> None:
         self.running = None
@@ -134,6 +141,24 @@ class Session:
     def _end(self, trouble: str = "", missing: str = "") -> None:
         self.stop()
         self.missing, self.trouble = missing, trouble
+
+
+def _merged(messages: list[dict]) -> list[dict]:
+    """What a cell prints comes in many small pieces: those in a row as one."""
+    merged: list[dict] = []
+    for message in messages:
+        name = _stream_of(message)
+        if name is not None and merged and _stream_of(merged[-1]) == name:
+            before, text = merged[-1]["output"], message["output"]["text"]
+            merged[-1] = {"say": "output", "output": {**before, "text": before["text"] + text}}
+        else:
+            merged.append(message)
+    return merged
+
+
+def _stream_of(message: dict) -> str | None:
+    output = message["output"] if message["say"] == "output" else {}
+    return str(output.get("name")) if output.get("output_type") == "stream" and isinstance(output.get("text"), str) else None
 
 
 def _ended(why: str) -> str:

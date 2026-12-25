@@ -165,6 +165,22 @@ def test_a_package_is_never_installed_in_candides_own_python(window):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
+def test_the_offer_of_a_package_shows_its_command(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.ui.python_window.uv_program", lambda: "/home/me/bin/uv")
+    (tmp_path / "requirements.txt").touch()
+    _fake_environment(tmp_path, "#!/bin/sh\nexit 1\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._python.offer_package("ipykernel", lambda: None))
+            command = "uv pip install --python .venv/bin/python ipykernel"
+            app.wait_until(lambda: window.of_text.value.endswith(command) and window.of_yes.text == "Install it", 10)
+    finally:
+        window.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
 def test_the_status_bar_stops_an_install(tmp_path, monkeypatch):
     monkeypatch.setattr("candide.plugins.python_envs.uv_program", lambda: None)
     (tmp_path / "requirements.txt").touch()

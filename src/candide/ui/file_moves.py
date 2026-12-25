@@ -141,6 +141,9 @@ class FileMoves:
         shown = w.current_file.value
         for path in [path for path in w._documents if moved(path, old, new)]:
             self._open_again(path, moved(path, old, new))
+        for path in w._notebooks.paths():
+            if now := moved(path, old, new):
+                w._notebooks.moved(path, now)
         diffs = w._git.renamed(old, new)
         w.current_file.value = moved(shown, old, new) or diffs.get(shown, shown)
 
