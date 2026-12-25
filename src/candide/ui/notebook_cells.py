@@ -14,6 +14,7 @@ from candide.core.conflicts import BOTH, FIRST, SECOND, Conflict, find, take
 from candide.core.code_model import TextEdit
 from candide.core.facts import Fact
 from candide.core.notebook_session import Question
+from candide.core.wrapping import wraps
 from candide.ui import notebook_page
 from candide.ui.editor_keys import undone_apart
 from candide.ui.editor_lsp import byte_position, marks_of
@@ -46,6 +47,8 @@ class Acts:
     moved: Callable[[CellView], None]  # the caret in its code
     pressed: Callable[[CellView, object, str], bool]  # in this document of the cell
     edit: Callable[[CellView], None]
+    pressed_in: Callable[[CellView, int], None]  # with the mouse, anywhere in it; 2: a double click
+    build_tools: Callable[[CellView, object, str], None]  # those of the chosen cell, for what it is now
     show_page: Callable[[Block, notebook_page.Page, CellView], None]
     open_link: Callable[[str], None]
     complete: Callable[[CellView, int, int], list]
@@ -81,9 +84,11 @@ class CellView:
         make = lambda what, made: late_field(window, made, f"notebook_{name}_{what}")
         self.name, self._window, self._acts = name, window, acts
         self.cell: dict = {}
-        self.head = make("head", prism.label(""))
-        self.edit_link = make("edit", prism.link("Edit", tooltip="Or Enter, in the text"))
-        self.can_edit = make("can_edit", prism.field(False))
+        self.margin = make("margin", prism.field(""))
+        self.chosen = make("chosen", prism.field(False))
+        self.said = make("said", prism.label(""))  # what is to know of it besides
+        self.said_there = make("said_there", prism.field(False))
+        self.tools = make("tools", prism.list_field([]))  # one name while it is the chosen cell: what it is now
         self.editing = make("editing", prism.field(True))
         self.names = make("blocks", prism.list_field([]))
         self.code = window.new_document("")
@@ -97,7 +102,6 @@ class CellView:
         self._loading = False
         self._looked_at = "", False  # the text whose conflicts are shown, and whether an agent can be asked
         self.problems: list[Fact] = []
-        self.edit_link.observe(lambda *_: acts.edit(self))
         self._listen(self.code)
         self.code.observe_caret(lambda _at: acts.moved(self))
         self.code.set_phantom_click(self._take_side)
@@ -118,8 +122,14 @@ class CellView:
         return [self.code] * self.editing.value + [self.blocks[name].doc for name in self.shown_names if name not in _ANSWERS]
 
     def build(self, vb) -> None:
-        vb.hstack(lambda: (vb.widget(self.head), vb.visible_if(self.can_edit, lambda: vb.widget(self.edit_link))))
-        vb.visible_if(self.editing, lambda: vb.code_editor(self.code, minimap=False, grows=True))
+        vb.with_corner(
+            lambda: vb.part(lambda: self._build_content(vb), chosen=self.chosen, note=self.margin, on_press=lambda clicks: self._acts.pressed_in(self, clicks)),
+            lambda: vb.each(self.tools, lambda part, state: self._acts.build_tools(self, part, state)),
+        )
+
+    def _build_content(self, vb) -> None:
+        vb.visible_if(self.said_there, lambda: vb.widget(self.said))
+        vb.visible_if(self.editing, lambda: vb.code_editor(self.code, minimap=False, grows=True, tinted=True))
         vb.each(self.names, self._build_block)
 
     def _build_block(self, vb, name: str) -> None:
@@ -152,8 +162,12 @@ class CellView:
 
     def show(self, look: Look) -> None:
         cell = self.cell
-        self.head.value = f"{'▸ ' if look.chosen else ''}{notebook_page.label(cell, look.state)}{f" \u00b7 {look.note}" if look.note else ""}"
-        self.can_edit.value = self.is_text and not self.editing.value
+        self.margin.value = notebook_page.margin(cell, look.state)
+        self.chosen.value = look.chosen
+        self.said.value, self.said_there.value = look.note, bool(look.note)
+        state = ("editing" if self.editing.value else "reading") if self.is_text else "running" if look.state else cell["cell_type"]
+        if (tools := [state] * look.chosen) != self.tools.to_list():
+            self.tools.replace_all(tools)
         self._show_source(look)
         self._show_conflicts(look.may_ask)
         self._show_blocks(look.question)
@@ -168,6 +182,7 @@ class CellView:
         if language != self._language:
             self._language = language
             self.code.set_language(language)
+            self.code.set_wrap(wraps("cell.md" if self.is_text else "cell.py", self._window.core.settings.current.wrap))
         if (source := nb.source_of(self.cell)) != self._source:
             self._source = source
             if source != self.code.text:
@@ -267,6 +282,13 @@ class CellView:
             doc = docs[-1 if from_below and not self.editing.value else 0]
             doc.set_caret(doc.text.count("\n") if from_below else 0, 0)
             doc.focus()
+
+    def take_keyboard(self) -> None:
+        """Where the caret is, unless its code asks the user for something."""
+        if self._question is not None:
+            self.focus_answer()
+        elif docs := self.docs():
+            docs[0].focus()
 
     def leaves(self, doc, key: str) -> bool:
         """Whether this arrow key goes out of the document: up on its first line, down on its last."""

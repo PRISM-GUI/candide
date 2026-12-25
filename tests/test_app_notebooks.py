@@ -77,7 +77,13 @@ class Shown:
         return "\n".join(doc.text for doc in self.docs())
 
     def heads(self):
-        return [self.tab.views[id(cell)].head.value for cell in self.cells if id(cell) in self.tab.views]
+        """What stands beside each cell, after "▸" for the chosen one."""
+        views = [self.tab.views[id(cell)] for cell in self.cells if id(cell) in self.tab.views]
+        return ["▸" * view.chosen.value + view.margin.value for view in views]
+
+    def click(self, at, clicks):
+        """With the mouse, in a cell."""
+        self.window._post(lambda: self.window._notebooks._pressed_in(self.tab.in_order()[at], clicks))
 
     def press(self, key, at=0):
         """In the first document of a cell, as its editor hands it on. Whether the notebook took it."""
@@ -109,7 +115,7 @@ CELLS = [("markdown", "# Title\n\nwords"), ("code", "x = 20\nprint('hello')"), (
 def test_a_notebook_opens_as_a_page_and_nothing_runs(tmp_path):
     with Shown(tmp_path, *CELLS) as shown:
         assert shown.page.split("\n") == ["Title", "words", "x = 20", "print('hello')", "x + 1"]
-        assert shown.heads() == ["▸ Text", "In [ ]", "In [ ]"] and not shown.tab.session.alive
+        assert shown.heads() == ["▸", "[ ]", "[ ]"] and not shown.tab.session.alive
         assert shown.window.notebook_menu_there.value and shown.window.current_path is None
         assert shown.window.status.value == "a.ipynb"
 
@@ -120,7 +126,7 @@ def test_run_and_go_down_through_a_notebook_then_save_it(tmp_path):
             shown.act("Run Cell and Go Down")
         shown.until(lambda: len(shown.cells) == 4)
         shown.finished()
-        shown.until(lambda: "hello" in shown.page.split("\n") and "21" in shown.page and "In [2]" in shown.heads())
+        shown.until(lambda: "hello" in shown.page.split("\n") and "21" in shown.page and "[2]" in shown.heads())
         assert shown.tab.chosen is shown.cells[3] and shown.window.unsaved_files() == ["a.ipynb"]
         shown.window._post(shown.window._save)
         shown.until(lambda: len(shown.saved()["cells"]) == 4)
@@ -144,7 +150,7 @@ def test_the_keyboard_in_a_cell_chooses_it_its_text_changed_for_it_does_not(tmp_
         shown.docs(2)[0].set_caret(0, 2)
         shown.docs(1)[0].focus()
         shown.until(lambda: shown.tab.chosen is shown.cells[1])
-        shown.until(lambda: shown.tab.about.value == "Cell 2 of 3, code" and shown.heads() == ["Text", "▸ In [ ]", "In [ ]"])
+        shown.until(lambda: shown.tab.about.value == "Cell 2 of 3, code" and shown.heads() == ["", "▸[ ]", "[ ]"])
 
 
 def test_a_text_is_edited_as_written_and_read_again_when_run(tmp_path):
@@ -157,6 +163,48 @@ def test_a_text_is_edited_as_written_and_read_again_when_run(tmp_path):
         assert shown.press("Shift+Enter")
         shown.until(lambda: shown.docs(0)[0].text == "Other" and shown.tab.chosen is shown.cells[1])
         assert not shown.tab.session.alive
+
+
+def test_a_double_click_edits_a_text_and_only_chooses_a_code(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        shown.click(1, 1)
+        shown.until(lambda: shown.tab.chosen is shown.cells[1])
+        shown.click(1, 2)
+        shown.click(0, 1)
+        shown.until(lambda: shown.tab.chosen is shown.cells[0])
+        assert not shown.tab.view.editing.value
+        shown.click(0, 2)
+        shown.until(lambda: [doc.text for doc in shown.docs(0)] == ["# Title\n\nwords"])
+        assert shown.tab.view.code.wrap and not shown.tab.in_order()[1].code.wrap  # a paragraph is one long line
+
+
+def test_a_click_beside_the_text_of_a_cell_brings_the_keyboard_to_it(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        shown.click(2, 1)
+        shown.until(lambda: shown.tab.chosen is shown.cells[2])
+        shown.app.type_text("2 * ")
+        shown.until(lambda: nb.source_of(shown.cells[2]) == "2 * x + 1")
+
+
+def test_the_chosen_cell_has_its_tools_and_they_act_on_it(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        tools = lambda: [view.tools.to_list() for view in shown.tab.in_order()]
+        shown.until(lambda: tools() == [["reading"], [], []])
+        shown.tab.tools["Edit"].value += 1
+        shown.until(lambda: tools() == [["editing"], [], []])
+        shown.tab.tools["Show Text"].value += 1
+        shown.until(lambda: tools() == [["reading"], [], []])
+        shown.click(1, 1)
+        shown.until(lambda: tools() == [[], ["code"], []])
+        shown.tab.tools["Run Cell"].value += 1
+        shown.finished()
+        shown.until(lambda: "hello" in shown.page and tools() == [[], ["code"], []])
+        shown.tab.tools["Move Cell Down"].value += 1
+        shown.until(lambda: tools() == [[], [], ["code"]] and nb.source_of(shown.cells[2]).startswith("x = 20"))
+        shown.tab.tools["Insert Cell Below"].value += 1
+        shown.until(lambda: len(shown.cells) == 4 and shown.tab.chosen is shown.cells[3])
+        shown.tab.tools["Delete Cell"].value += 1
+        shown.until(lambda: len(shown.cells) == 3 and tools() == [[], [], ["code"]])
 
 
 def test_arrows_go_from_cell_to_cell_at_their_ends(tmp_path):

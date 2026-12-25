@@ -30,7 +30,7 @@ from candide.core.notebook_session import Session
 from candide.core.trust import Trust
 from candide.core.workspace import project_python
 from candide.plugins.run import python_env
-from candide.ui import notebook_kernels, notebook_page, page_drawings
+from candide.ui import notebook_kernels, notebook_page, page_drawings, panel_icons
 from candide.ui.at_caret import AtCaret
 from candide.ui.cells_as_one import CellsAsOne
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text
@@ -46,6 +46,19 @@ _LOGGER = logging.getLogger(__name__)
 _SOON = 0.12  # seconds: what comes within them is drawn once
 _MOST_DELETED = 50
 _MOST_PICTURES = 200
+EDIT = "Edit"
+# Of the chosen cell, small, in its corner: what each does (a label of the menu, but EDIT), its icon and its words.
+_TOOLS = (
+    ("Run Cell", panel_icons.RUN, "Run this cell (Ctrl+Enter); Shift+Enter also goes to the next one"),
+    ("Interrupt", panel_icons.STOP, "Stop what runs"),
+    (EDIT, "\U0000EA73", "Edit this text (or double-click it, or Enter)"),
+    ("Show Text", "\U0000EAB2", "Show it as it reads (Shift+Enter)"),
+    ("Move Cell Up", "\U0000EAA1", "Move this cell up"),
+    ("Move Cell Down", "\U0000EA9A", "Move this cell down"),
+    ("Insert Cell Below", "\U0000EA60", "A new cell below"),
+    ("Delete Cell", "\U0000EA81", "Delete this cell (Undo Delete Cell, in the right-click menu, brings it back)"),
+)
+_TOOLS_OF = {"code": ("Run Cell",), "running": ("Interrupt",), "reading": (EDIT,), "editing": ("Show Text",)}
 _KIND_WORDS = {"code": "code", "markdown": "text", "raw": "raw text"}
 
 
@@ -62,6 +75,7 @@ class _Tab:
     find: object
     find_there: object
     found: object
+    tools: dict[str, object]  # the buttons of the chosen cell, by what they do
     book: nb.Notebook | None = None  # None: not read, or closed since
     session: Session | None = None
     chosen: dict | None = None
@@ -148,7 +162,8 @@ class NotebookSide:
         )
 
     def _build_cells(self, vb, tab: _Tab) -> None:
-        vb.scroll(lambda: vb.each(tab.names, lambda part, name: self._views[name].build(part)))
+        cells = lambda: vb.each(tab.names, lambda part, name: self._views[name].build(part))
+        vb.scroll(cells, scrollbar="always")
         vb.context_menu(self.w.notebook_cell_menu)
 
     # Opening, saving and closing
@@ -241,10 +256,13 @@ class NotebookSide:
             make("find", prism.text_field("", placeholder="Find in the notebook")),
             make("find_there", prism.field(False)),
             make("found", prism.label("")),
+            {act: make(f"tool{at}", prism.button(icon, flat=True, tooltip=words)) for at, (act, icon, words) in enumerate(_TOOLS)},
         )
         tab.about.value = "Reading\u2026"
         tab.find.on_submit(lambda *_: self._find(tab, 1))
         tab.other_side.observe(lambda _clicks: self._take_other_side(tab))
+        for act, tool in tab.tools.items():
+            tool.observe(lambda _clicks, act=act: self._use_tool(tab, act))
         self._tabs[path] = tab
         return tab
 
@@ -439,7 +457,7 @@ class NotebookSide:
 
     def _make_view(self) -> CellView:
         acts = Acts(
-            self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._show_page, open_web, self._complete, self._hover, self._answer,
+            self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._pressed_in, self._build_tools, self._show_page, open_web, self._complete, self._hover, self._answer,
             self._ask_agent,
         )
         view = CellView(self.w, f"cell{len(self._views)}", acts)
@@ -562,6 +580,32 @@ class NotebookSide:
         tab.chosen = cell
         self._draw(tab)
         tab.view.enter(from_below)
+
+    def _pressed_in(self, view: CellView, clicks: int) -> None:
+        """With the mouse, on its text or beside: beside it, the keyboard comes to the cell too."""
+        tab = self._tab_of(view)
+        if tab is None or tab.book is None:
+            return
+        if view.cell is not tab.chosen:
+            self._choose(tab, view.cell)
+            view.take_keyboard()
+        if clicks == 2 and view.is_text and not view.editing.value:
+            self._edit_text(view)
+
+    def _build_tools(self, view: CellView, vb, state: str) -> None:
+        """In the corner of the chosen cell."""
+        if (tab := self._tab_of(view)) is not None:
+            shown = [tab.tools[act] for act in (*_TOOLS_OF.get(state, ()), "Move Cell Up", "Move Cell Down", "Insert Cell Below", "Delete Cell")]
+            vb.card(lambda: vb.hstack(*shown))
+
+    def _use_tool(self, tab: _Tab, act: str) -> None:
+        if tab.book is None:
+            return
+        if act == EDIT:
+            self._edit_text(tab.view)
+            return
+        self._actions["Run Cell" if act == "Show Text" else act](tab)
+        tab.view.take_keyboard()
 
     def _edit_text(self, view: CellView) -> None:
         if (tab := self._tab_of(view)) is not None:

@@ -2,7 +2,7 @@
 import pytest
 
 from candide.core import notebook as nb
-from candide.ui.notebook_page import as_text, label, results_of, shortened, table_of, text_page
+from candide.ui.notebook_page import as_text, margin, results_of, shortened, table_of, text_page
 
 
 def _code(source, *outputs, count=None):
@@ -34,7 +34,7 @@ def test_words_are_a_log_with_their_colours_and_the_rest_a_page_in_the_order_the
 
 def test_a_cell_that_runs_or_waits_says_so():
     cell = _code("x", count=4)
-    assert [label(cell), label(cell, "running"), label(_code("x"), "waiting"), label(_text("x"))] == ["In [4]", "In [*] running", "In [*] waiting", "Text"]
+    assert [margin(cell), margin(cell, "running"), margin(_code("x")), margin(_text("x"))] == ["[4]", "[*]", "[ ]", ""]
 
 
 def test_a_long_text_shows_its_ends():

@@ -25,7 +25,6 @@ _WIDEST = 2000  # characters of a line
 _MOST_HTML = 500_000
 _MOST_ROWS, _MOST_COLUMNS = 100, 40
 _ATTACHED = re.compile(r"\]\(attachment:([^)\s]+)")
-_NAMES = {"code": "In", "markdown": "Text", "raw": "Raw"}
 
 
 class Picture(NamedTuple):
@@ -77,11 +76,12 @@ def _into(pictures: dict[str, Picture]) -> Callable[[str, str], str]:
     return address
 
 
-def label(cell: dict, state: str = "") -> str:
+def margin(cell: dict, state: str = "") -> str:
+    """What stands beside a cell, as Jupyter writes it: nothing beside a text."""
     if cell["cell_type"] != "code":
-        return _NAMES.get(cell["cell_type"], "Cell")
+        return "raw" if cell["cell_type"] == "raw" else ""
     count = cell.get("execution_count")
-    return f"In [{'*' if state else count if type(count) is int else ' '}]{f' {state}' if state else ''}"
+    return f"[{'*' if state else count if type(count) is int else ' '}]"
 
 
 def _with_attached(cell: dict, picture: Callable[[str, str], str]) -> str:

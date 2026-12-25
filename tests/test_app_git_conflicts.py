@@ -184,14 +184,14 @@ def test_a_notebook_says_what_both_sides_changed_beside_its_text(tmp_path):
         app.wait_until(lambda: tab.note_there.value, 10)
         assert tab.note.value.startswith("Both sides changed the kernel: own was kept (") and "not lab (" in tab.note.value
         first, second = tab.in_order()
-        assert "both sides changed the tags: fast was kept" in first.head.value and "both sides" not in second.head.value
+        assert "both sides changed the tags: fast was kept" in first.said.value and "both sides" not in second.said.value
         tab.other_side.value += 1
-        app.wait_until(lambda: "lab was kept (" in tab.note.value and "slow was kept (" in first.head.value, 10)
+        app.wait_until(lambda: "lab was kept (" in tab.note.value and "slow was kept (" in first.said.value, 10)
         assert (tab.book.kernel_name, tab.book.cells[0]["metadata"]["tags"]) == ("lab", ["slow"]) and [nb.source_of(cell) for cell in tab.book.cells] == ["a2", "b2"]
         tab.other_side.value += 1
-        app.wait_until(lambda: "own was kept (" in tab.note.value and "fast was kept (" in first.head.value, 10)
+        app.wait_until(lambda: "own was kept (" in tab.note.value and "fast was kept (" in first.said.value, 10)
         window._post(lambda: window._git.conflicts._solved("a.ipynb"))
-        app.wait_until(lambda: not tab.note_there.value and not tab.may_take.value and "both sides" not in first.head.value, 10)
+        app.wait_until(lambda: not tab.note_there.value and not tab.may_take.value and "both sides" not in first.said.value, 10)
 
 
 def test_an_agent_is_asked_about_one_cell_of_a_notebook(tmp_path, monkeypatch):

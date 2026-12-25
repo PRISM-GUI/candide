@@ -146,6 +146,18 @@ Asked by the user, 2026-12-25.
   libraries. Measure first: a window with one button, by what it includes and links. The size on a small chip counts too.
 - PRISM's own build is getting long (over an hour on GitHub's Windows and Mac machines): find what takes the time.
 
+Looked at on 2026-12-25. To do, the first ones first:
+
+- **Building time.** A file that only includes `app/widget_tree.hpp` takes 30 s to compile with GCC 16 and 1.5 GB; `ui/delegate.hpp`, which has every
+  widget, takes 4. stdexec, which each program gets through `app/model_app.hpp`, is only 1 or 2 s of it. Find what the rest is, and move it out of the headers.
+- **To PRISM, from Candide.** Names for the icons of its font, instead of a number wherever one is drawn (52 places and two tables here). Fields added to a
+  window while it runs (`ui/late_fields.py` goes round what is missing, 19 uses). The popup to choose something by typing (`ui/quick_open_window.py`: commands,
+  files, symbols), as a widget. What an empty list, table or tree says (`ui/hints.py`). Later, if another application asks: the diff with its
+  notes above the lines (`ui/review_view.py`), the line that offers one thing (`ui/offers.py`).
+- **Stays here.** The rest of `src/candide/ui` is about projects, tools and agents: read file by file for its first lines and what it imports.
+- **The same families everywhere.** The gallery has "Inputs" and "Display" where the manual has "Controls", with Button under "Display", and lacks the table, the
+  texts, the scroll area and others. In the headers a widget is in `ui/`, `delegates/` or `widgets/` with no rule.
+
 ## Build systems
 
 Asked by the user, 2026-12-25: better integration, for example an easy limit on how many files compile at the same time, for small machines.
