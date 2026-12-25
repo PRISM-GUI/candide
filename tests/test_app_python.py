@@ -151,6 +151,37 @@ def test_tests_without_pytest_offer_to_install_it_then_run(tmp_path, monkeypatch
         window.close()
 
 
+def _offers_for(window, app, modules):
+    window._post(lambda: window._python.tests_lack(modules, lambda: None))
+    app.wait_until(lambda: modules[0] in window.of_text.value and window.of_there.value, 10)
+    return window.of_yes.text
+
+
+def test_failing_tests_without_an_environment_offer_to_make_one(window):
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window.of_there.value)
+        assert _offers_for(window, app, ("numpy",)) == "Create it\u2026"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
+def test_tests_that_do_not_find_the_project_offer_to_install_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.plugins.python_envs.uv_program", lambda: None)
+    (tmp_path / "pyproject.toml").write_text('[build-system]\nbuild-backend = "hatchling.build"\n[project]\nname = "demo"\nversion = "1"\n')
+    (tmp_path / "src" / "demo").mkdir(parents=True)
+    _fake_environment(tmp_path, _NO_PYTEST)
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._python.tests_lack(("numpy",), lambda: None))  # its package may have another name
+            assert _offers_for(window, app, ("demo", "numpy")) == "Install it"
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.status.value == "The project is installed", 10)
+            assert "-m pip install -e ." in (tmp_path / ".venv" / "bin" / "asked").read_text()
+    finally:
+        window.close()
+
+
 def test_a_package_is_never_installed_in_candides_own_python(window):
     with pytest.raises(ValueError, match="no Python environment"):
         window.core.python_envs.install("pytest")

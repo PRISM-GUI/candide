@@ -198,6 +198,17 @@ def test_without_pytest_the_answer_says_so(make, monkeypatch, tmp_path):
     assert str(answer).startswith("pytest is not installed for ") and answer.missing == "pytest"
 
 
+def test_modules_that_are_not_installed_are_named(make):
+    core = make({
+        "test_a.py": "import not_there_a\ndef test_x(): pass\n",
+        "test_b.py": "def test_y(): import not_there_b\ndef test_z(): import os.not_a_part\ndef test_ok(): pass\n",
+    })
+    answer = core.commands.run("tests.run")
+    assert set(answer.not_found) == {"not_there_a", "not_there_b"}
+    assert "Not installed: not_there_" in str(answer)
+    assert "Not installed" not in str(core.commands.run("tests.run", ids=["test_b.py::test_ok"]))
+
+
 def test_options_pytest_refuses_are_said(make):
     core = make({"test_a.py": "def test_x(): pass\n", "pytest.ini": "[pytest]\naddopts = --no-such-option\n"})
     assert "unrecognized arguments: --no-such-option" in str(core.commands.run("tests.run"))

@@ -196,6 +196,10 @@ class PythonEnvs:
         """Add a package to the project's environment, never to the Python Candide runs on. ValueError says why not."""
         self.change(lambda python: [installation(python, package, uv=uv_program())], f"{package} is not installed")
 
+    def install_itself(self) -> None:
+        """The project itself in its environment, editable. ValueError says why not."""
+        self.change(lambda python: [installation(python, "-e", ".", uv=uv_program())], "The project is not installed")
+
     def change(self, commands_for: Callable[[pathlib.Path], list[list[str]]], failed: str, then: Callable[[], None] | None = None) -> None:
         """Runs what changes the packages of the project's environment. `then`: once it worked, before the project's
         files are looked at again. ValueError says why it did not."""

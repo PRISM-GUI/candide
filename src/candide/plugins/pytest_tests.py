@@ -20,7 +20,7 @@ from candide.core.workspace import project_python, worktree_owner
 from candide.plugins import coverage_model
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.pytest_model import (
-    FAILURES, SOURCE, Test, counts, fact_of, file_of, from_facts, problems, records, reported, without_gone,
+    FAILURES, SOURCE, Test, counts, fact_of, file_of, from_facts, modules_not_found, problems, records, reported, without_gone,
 )
 from candide.plugins.run import python_env
 
@@ -53,6 +53,7 @@ class TestRun:
     coverage: float | None = None  # percentage of the lines run, when asked for
     problem: str = ""  # why pytest could not run
     missing: str = ""  # the package it needs, when that is why
+    not_found: tuple[str, ...] = ()  # the modules some of the tests failed without
 
     def __str__(self) -> str:
         """One line for the status bar."""
@@ -60,7 +61,8 @@ class TestRun:
             return self.problem
         ending = "stopped" if self.cancelled else f"in {self.seconds:.1f} s"
         covered = "" if self.coverage is None else f", {self.coverage:.0f} % of the lines run"
-        return f"{self.summary or 'no tests'}{covered} ({ending})"
+        lacking = f". Not installed: {', '.join(self.not_found)}" if self.not_found else ""
+        return f"{self.summary or 'no tests'}{covered} ({ending}){lacking}"
 
 
 class PytestPlugin:
@@ -239,7 +241,7 @@ class PytestPlugin:
         summary = counts(shown) if ran else f"{len(shown)} test{'s' if len(shown) != 1 else ''} found"
         return TestRun(
             finished.exit_code, finished.cancelled, finished.seconds, summary, tuple(map(_told, failed[:_TOLD])),
-            coverage=coverage_model.total(lines),
+            coverage=coverage_model.total(lines), not_found=modules_not_found(failed),
         )
 
     def _keep(self, files: set[str], known: dict[str, Test]) -> None:

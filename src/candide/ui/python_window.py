@@ -22,6 +22,7 @@ _OFFER = "python.environment"
 _NAMED = 4  # packages in one line
 _CREATE = "python.create_environment"
 _OUTDATED = "python.dependencies"
+_ITSELF = "python.itself"
 _ANOTHER = "Another folder\u2026"
 _AUTOMATIC = "The one in the project's folder"
 
@@ -38,6 +39,10 @@ def _outdated_text(environment) -> str:
         return "The project's dependencies changed since its Python environment was made."
     more = f" and {len(lacks) - _NAMED} more" if len(lacks) > _NAMED else ""
     return f"The project asks for packages its Python environment ({environment.folder}) does not have: {', '.join(lacks[:_NAMED])}{more}."
+
+
+def _holds(root: pathlib.Path, module: str) -> bool:
+    return any((folder / name).exists() for folder in (root, root / "src") for name in (module, f"{module}.py"))
 
 
 def _named(folder: pathlib.Path, root: pathlib.Path) -> str:
@@ -120,6 +125,25 @@ class PythonSide:
             return
         text = f"This needs {package}, which is not in the project's Python environment: {self._command(package)}"
         self.w._offers.make(Offer(key, text, "Install it", lambda: self._install(package, then)))
+
+    def tests_lack(self, modules: tuple[str, ...], again: Callable[[], None]) -> None:
+        """Some tests failed without `modules`. What the project declares and lacks has its own offer; the name of a
+        module does not tell which package to install."""
+        now, project = self._envs.current, self._envs.project()
+        named = ", ".join(modules[:_NAMED])
+        if project is None:
+            return
+        if now.python is None:
+            text = f"The tests need {named}, and the project has no Python environment: Candide can make one and install what it needs."
+            self.w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show))
+        elif project.package and any(_holds(self._envs.root, module) for module in modules):
+            text = f"The tests do not find {named}: the project itself is not installed in its Python environment ({now.folder})."
+            self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(again)))
+
+    def _install_itself(self, then: Callable[[], None]) -> None:
+        self.w.status.value = "Installing the project\u2026"
+        future = self._worker.submit(self._envs.install_itself)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._installed("The project", done, then)))
 
     def _command(self, package: str) -> str:
         program, *rest = installation(self._envs.current.python, package, uv=uv_program())

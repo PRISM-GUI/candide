@@ -18,6 +18,7 @@ SOURCE = "pytest"
 FAILURES = "pytest.failures"  # the failing lines, as problems
 BAD = ("FAIL", "ERROR")
 _PASSED = ("OK", "EXPECTEDFAIL")
+_NOT_FOUND = re.compile(r"No module named '([^'.]+)'")  # with a dot, a part of a module that is there
 
 
 @dataclass(frozen=True)
@@ -153,6 +154,11 @@ def counts(tests: Iterable[Test]) -> str:
     return ", ".join(
         f"{found.count(name)} {name}" for name in ("failed", "passed", "skipped", "not run") if name in found
     )
+
+
+def modules_not_found(tests: Iterable[Test]) -> tuple[str, ...]:
+    """The modules whose absence made some of `tests` fail."""
+    return tuple(dict.fromkeys(name for test in tests if test.bad for name in _NOT_FOUND.findall(test.message)))
 
 
 def _at(line: int) -> Range:

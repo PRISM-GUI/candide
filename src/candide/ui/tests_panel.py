@@ -211,6 +211,8 @@ class TestsSide:
         result = None if done.cancelled() or done.exception() else done.result()
         if self.w._python is not None and (missing := getattr(result, "missing", "")):
             self.w._python.offer_package(missing, again)
+        if self.w._python is not None and (modules := getattr(result, "not_found", ())):
+            self.w._python.tests_lack(modules, again)
         if self._system == "fpga" and (failed := getattr(result, "failed_tests", ())):
             self.w._waves.show(failed[0])
 

@@ -122,10 +122,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Go to File, the palette and the lists to pick from sit in the middle of the window and change size at each letter typed: PRISM's popups have no
   place nor least height to ask for.
 - The two icons at the end of a row of tabs (fold away, float) have no tooltip.
-- Buttons are not in the same order everywhere: Cancel is before the main one in some questions and after it in others.
-- After an agent's session starts, the keyboard is still in the file: click in the prompt first. Enter in the prompt with no session does nothing.
 - A commit does not say that some files are not saved, and leaves their edits out.
-- Tests that fail because the project itself is not installed do not say that the project has no environment.
 - F4 does not stop at the problems of a notebook.
 
 ## Set Up Tools
