@@ -144,3 +144,9 @@ def test_names_shared_by_several_modules():
     assert state_names(code, "state", "typedef enum {IDLE, RUN} t; localparam LAST = 7;") == {0: "IDLE", 1: "RUN", 7: "LAST"}
     assert state_names("localparam LAST = 3;" + code, "state", "localparam LAST = 7;") == {3: "LAST"}  # its own comes first
     assert state_names("signal state : t;", "state", "type t is (idle, run);") == {0: "idle", 1: "run"}
+
+
+def test_an_enumeration_that_starts_at_a_huge_number_is_not_counted():
+    """Each name after it would hold a number as large: 100,000 of them after one of a million digits are 100 GB."""
+    code = f"typedef enum {{A = 'h{'f' * 1000}, S1, S2}} t; localparam B = 3; state <= S1; state <= B;"
+    assert state_names(code, "state") == {3: "B"}

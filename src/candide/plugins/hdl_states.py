@@ -22,6 +22,7 @@ _OF_ONE_BIT = {"$not", "$and", "$or", "$xor"}
 Bits = tuple  # of numbers, for wires, and of "0", "1", "x"
 Drivers = dict[int, tuple[dict, int]]
 _LONGEST_MACHINE = 2000  # lines
+_MOST_DIGITS = 256  # of a constant: those counted from it are as large
 _CONSTANTS = re.compile(r"\b(?:localparam|parameter)\b")
 
 
@@ -362,7 +363,7 @@ def _states_named(lines: list[str]) -> tuple[str, ...]:
 
 def _verilog_number(text: str) -> int | None:
     match = re.fullmatch(r"(?:\d*'[sS]?([bBoOdDhH]))?([0-9a-fA-F_]+)", text)
-    if match is None:
+    if match is None or len(match[2]) > _MOST_DIGITS:
         return None
     try:
         return int(match[2].replace("_", ""), {"b": 2, "o": 8, "d": 10, "h": 16}[(match[1] or "d").lower()])

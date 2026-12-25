@@ -124,7 +124,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Diagrams
 
-- In a PNG of a diagram, Chinese, Japanese and Korean letters are empty boxes (its font has none); an SVG has them.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
 - Mermaid: `zenuml` and the newest kinds (`venn`, `ishikawa`, `treeView`, `wardley`...) are not read: opening one says so. A `C4` diagram does not
   follow what asks for a side (`Rel_U`, `Lay_R`), and an `architecture` with more than six services in a row is drawn smaller.
