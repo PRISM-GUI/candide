@@ -1,0 +1,16 @@
+# {{ project_name }}
+{% if description %}
+
+{{ description }}
+{% endif %}
+
+## Develop
+
+Node 24 or later runs the TypeScript as it is; the packages are for the check of its types.
+
+```sh
+npm install
+npm start
+npm test
+npm run build  # checks the types
+```

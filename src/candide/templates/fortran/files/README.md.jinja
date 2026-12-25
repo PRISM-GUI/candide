@@ -1,0 +1,17 @@
+# {{ project_name }}
+{% if description %}
+
+{{ description }}
+{% endif %}
+
+## Build and test
+
+```sh
+meson setup build
+meson compile -C build
+meson test -C build
+```
+{% if kind == 'program' %}
+
+Then `./build/{{ project_slug }}` runs it.
+{% endif %}

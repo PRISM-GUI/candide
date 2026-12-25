@@ -1,0 +1,6 @@
+program main
+  use {{ project_slug }}, only: add
+  implicit none
+
+  print '(a, i0)', '2 + 3 = ', add(2, 3)
+end program main

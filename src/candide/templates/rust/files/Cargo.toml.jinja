@@ -1,0 +1,11 @@
+[package]
+name = "{{ project_slug | replace('_', '-') }}"
+version = "0.1.0"
+edition = "2021"
+description = {{ description | tojson }}
+authors = [{{ author | tojson }}]
+{% if license == 'MIT' %}
+license = "MIT"
+{% endif %}
+
+[dependencies]

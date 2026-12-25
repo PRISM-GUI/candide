@@ -16,7 +16,8 @@ from candide.core.trust import user_settings
 _MAX_BYTES = 1_000_000
 _MOST_RECENT = 10
 _OWN = (  # in Candide's templates/ folder
-    ("C++ or C project", "meson"), ("Python package", "python"), ("FPGA module", "fpga"), ("FPGA board", "fpga_board"),
+    ("C++ or C project", "meson"), ("Python package", "python"), ("Rust crate", "rust"), ("Fortran project", "fortran"),
+    ("TypeScript for Node", "node"), ("FPGA module", "fpga"), ("FPGA board", "fpga_board"),
     ("Microcontroller board", "mcu_board"),
 )
 _SHIPPED = (("PRISM C++ app", "cpp_app"), ("PRISM Python app", "python_app"))

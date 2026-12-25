@@ -12,8 +12,9 @@ import pytest
 from candide.core.copier_form import default_of, error_of, load_questions
 from candide.core.new_project import generate
 from candide.core.templates import own_templates
+from tests_helpers_cargo import needs_cargo
 
-MESON, PYTHON, FPGA, FPGA_BOARD, MCU_BOARD = own_templates()
+MESON, PYTHON, RUST, FORTRAN, NODE, FPGA, FPGA_BOARD, MCU_BOARD = own_templates()
 HOSTILE = 'a "quoted" \\ {{ 7 * 7 }} """ line'
 
 
@@ -43,6 +44,47 @@ def test_a_meson_project_builds_and_its_test_passes(tmp_path, language, kind):
     assert (folder / "src" / f"main.{language}").exists() == (kind == "program")
 
 
+def _runs(folder, *argv):
+    done = subprocess.run(argv, cwd=folder, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+@needs_cargo
+@pytest.mark.parametrize("kind", ["program", "library"])
+def test_a_rust_crate_builds_without_a_warning_and_its_tests_pass(tmp_path, kind):
+    folder = made(tmp_path, RUST, kind=kind, description=HOSTILE, author=HOSTILE)
+    package = tomllib.loads((folder / "Cargo.toml").read_text(encoding="utf-8"))["package"]
+    assert (package["name"], package["description"], package["authors"]) == ("my-tool", HOSTILE, [HOSTILE])
+    said = _runs(folder, "cargo", "test", "--offline")
+    assert said.count("1 passed") == 3 and (folder / "src/main.rs").exists() == (kind == "program")
+    if kind == "program":
+        assert _runs(folder, "cargo", "run", "--offline", "-q") == "2 + 3 = 5\n"
+
+
+@pytest.mark.skipif(not shutil.which("gfortran"), reason="needs gfortran")
+@pytest.mark.parametrize("kind", ["program", "library"])
+def test_a_fortran_project_builds_and_its_test_passes(tmp_path, kind):
+    folder, meson = made(tmp_path, FORTRAN, kind=kind), [sys.executable, "-P", "-m", "mesonbuild.mesonmain"]
+    _runs(folder, *meson, "setup", "build", "--fatal-meson-warnings", "-Dwerror=true")
+    _runs(folder, *meson, "compile", "-C", "build")
+    _runs(folder, *meson, "test", "-C", "build")
+    if kind == "program":
+        assert _runs(folder, folder / "build/my_tool") == "2 + 3 = 5\n"
+
+
+def test_a_node_project_runs_its_tests_without_its_packages(tmp_path):
+    from candide.core import npm
+
+    folder = made(tmp_path, NODE, description=HOSTILE, author=HOSTILE)
+    package = json.loads((folder / "package.json").read_text(encoding="utf-8"))
+    assert (package["name"], package["description"], package["author"]) == ("my-tool", HOSTILE, HOSTILE)
+    if int(_runs(folder, npm.node(), "-p", "process.versions.node.split('.')[0]")) < 24:
+        pytest.skip("this node does not run TypeScript")
+    assert _runs(folder, npm.node(), "src/main.ts") == "2 + 3 = 5\n"
+    assert "pass 2" in _runs(folder, npm.node(), "--test")
+
+
 @pytest.mark.parametrize("command", [True, False])
 def test_a_python_package_runs_its_test(tmp_path, command):
     folder = made(tmp_path, PYTHON, command=command, description=HOSTILE, author=HOSTILE)
@@ -60,7 +102,7 @@ def test_a_python_package_runs_its_test(tmp_path, command):
         ast.parse(file.read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("template", [MESON, PYTHON])
+@pytest.mark.parametrize("template", [MESON, PYTHON, RUST, FORTRAN, NODE])
 def test_what_is_not_wanted_is_left_out_and_nothing_is_left_of_the_template(tmp_path, template):
     folder = made(tmp_path, template, license="none", github_ci=False)
     there = files(folder)
@@ -75,7 +117,7 @@ def test_the_ci_of_a_package_tests_each_python_from_the_oldest(tmp_path):
     assert 'python: ["3.13", "3.14"]' in text and "python-version: ${{ matrix.python }}" in text
 
 
-@pytest.mark.parametrize("template", [MESON, PYTHON])
+@pytest.mark.parametrize("template", [MESON, PYTHON, RUST, FORTRAN, NODE])
 def test_the_form_can_ask_everything(template):
     import pathlib
 
@@ -83,7 +125,7 @@ def test_the_form_can_ask_everything(template):
     assert {"project_name", "project_slug", "license", "github_ci"} <= questions.keys()
     slug = questions["project_slug"]
     assert default_of(slug, {"project_name": "3D Things"}) == "p_3d_things"
-    assert error_of(slug, {"project_slug": "class"}) and error_of(slug, {"project_slug": "a-b"}) and not error_of(slug, {"project_slug": "a_b"})
+    assert error_of(slug, {"project_slug": "tests"}) and error_of(slug, {"project_slug": "a-b"}) and not error_of(slug, {"project_slug": "a_b"})
     json.dumps([q.default for q in questions.values()])
 
 

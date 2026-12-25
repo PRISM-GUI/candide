@@ -1,0 +1,16 @@
+# {{ project_name }}
+{% if description %}
+
+{{ description }}
+{% endif %}
+
+## Build and test
+
+```sh
+cargo build
+cargo test
+```
+{% if kind == 'program' %}
+
+`cargo run` runs it.
+{% endif %}

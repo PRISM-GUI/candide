@@ -1,0 +1,21 @@
+{
+  "name": "{{ project_slug | replace('_', '-') }}",
+  "version": "0.1.0",
+  "description": {{ description | tojson }},
+  "author": {{ author | tojson }},
+{% if license == 'MIT' %}
+  "license": "MIT",
+{% endif %}
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc",
+    "start": "node src/main.ts",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

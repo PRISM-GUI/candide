@@ -1,0 +1,18 @@
+/// The sum of two numbers.
+///
+/// ```
+/// assert_eq!({{ project_slug }}::add(2, 3), 5);
+/// ```
+pub fn add(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adds_a_negative_number() {
+        assert_eq!(add(-1, 1), 0);
+    }
+}

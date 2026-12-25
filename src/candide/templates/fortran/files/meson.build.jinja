@@ -1,0 +1,23 @@
+project(
+  '{{ project_slug }}',
+  'fortran',
+  version: '0.1.0',
+{% if license == 'MIT' %}
+  license: 'MIT',
+{% endif %}
+  meson_version: '>=1.3',
+  default_options: ['warning_level=3', 'fortran_std=f2018'],
+)
+
+{% if kind == 'program' %}
+# The program's own code, for the program and for its tests.
+{{ project_slug }}_lib = static_library('{{ project_slug }}_core', 'src/{{ project_slug }}.f90')
+{% else %}
+{{ project_slug }}_lib = library('{{ project_slug }}', 'src/{{ project_slug }}.f90', install: true)
+{% endif %}
+{% if kind == 'program' %}
+
+executable('{{ project_slug }}', 'src/main.f90', link_with: {{ project_slug }}_lib, install: true)
+{% endif %}
+
+test('{{ project_slug }}', executable('test_{{ project_slug }}', 'tests/test_{{ project_slug }}.f90', link_with: {{ project_slug }}_lib))

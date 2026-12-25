@@ -1,0 +1,20 @@
+program test_{{ project_slug }}
+  use {{ project_slug }}, only: add
+  implicit none
+  integer :: failed = 0
+
+  call check(add(2, 3) == 5, '2 + 3 is 5')
+  call check(add(-1, 1) == 0, '-1 + 1 is 0')
+  if (failed > 0) error stop
+
+contains
+
+  subroutine check(good, what)
+    logical, intent(in) :: good
+    character(*), intent(in) :: what
+    if (good) return
+    print *, 'failed: ', what
+    failed = failed + 1
+  end subroutine check
+
+end program test_{{ project_slug }}
