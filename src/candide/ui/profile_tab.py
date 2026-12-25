@@ -1,0 +1,215 @@
+"""The Profile tab: where the time of a run went, as a flame graph and as a list of its functions. The programs are run,
+and the profiles read, by plugins/profiling.py; this shows the last one."""
+
+from __future__ import annotations
+
+import pathlib
+from concurrent.futures import Future
+
+from candide.agents.issue_prompt import profile_task
+from candide.core import profiles
+from candide.core.code_model import Symbol
+from candide.core.location import Location, Position, Range
+from candide.core.profiles import Function, Profile
+from candide.plugins.diagrams import workspace_key
+
+PROFILE_KEY = "profile:"  # its tab among the files; no file in the workspace is named so
+HOW = (
+    "Each box is a function, as wide as the time it took with what it calls, which is under it. "
+    "A click on one, or a double click on a row, opens its code"
+)
+_EMPTY = "Run > Profile File runs the shown Python file and shows here where its time went"
+_COLUMNS = ("Function", "Own", "Total", "Share", "Where")
+_WIDTHS = (0, 100, 100, 70, 320)
+_FOR_AGENTS = 20
+_WAIT_SECONDS = 20.0
+_CODE = ("function", "method", "constructor")
+
+
+class FunctionRows:
+    """What prism.table_field reads."""
+
+    def __init__(self) -> None:
+        self.functions: list[Function] = []
+        self._cells: list[tuple[str, ...]] = []
+
+    def show(self, profile: Profile, root: pathlib.Path) -> None:
+        self.functions = [row.function for row in profile.rows]
+        self._cells = [
+            (row.label, one_unit(row.own, profile), one_unit(row.total, profile), f"{row.share:.1%}", profiles.place(row.function, root))
+            for row in profile.rows
+        ]
+
+    def column_count(self) -> int:
+        return len(_COLUMNS)
+
+    def row_count(self) -> int:
+        return len(self._cells)
+
+    def header(self, col: int) -> str:
+        return _COLUMNS[col]
+
+    def column_width(self, col: int) -> float:
+        return _WIDTHS[col]
+
+    def align_right(self, col: int) -> bool:
+        return 1 <= col <= 3
+
+    def cell_text(self, row: int, col: int) -> str:
+        return self._cells[row][col] if row < len(self._cells) else ""
+
+
+def one_unit(value: float, profile: Profile) -> str:
+    """The same for a whole column, so that it sorts and compares."""
+    if profile.unit != "s":
+        return f"{value:.0f}"
+    return f"{value:.2f} s" if profile.total >= 10 else f"{value * 1000:.1f} ms"
+
+
+def title(profile: Profile) -> str:
+    whole = f"{profile.title}: {profiles.amount(profile.total, profile.unit)}"
+    return f"{whole} ({profile.note})" if profile.note else whole
+
+
+def defined(symbols: list[Symbol], name: list[str]) -> Location | None:
+    """Where the function called `name` (its scope first) is, among what a language server found."""
+    found = [each for each in symbols if each.name == name[-1] and _scope(each)[-1:] == name[-2:-1]]
+    found.sort(key=lambda each: each.kind not in _CODE)
+    return found[0].location if found else None
+
+
+def _scope(symbol: Symbol) -> list[str]:
+    return [part for part in symbol.container.split("::") if part and part != "(anonymous namespace)"]
+
+
+class ProfileSide:
+    """Held by the window, `w`: its pf_* fields. UI thread, but where it is said."""
+
+    def __init__(self, window):
+        self.w = window
+        self._profile: Profile | None = None
+        self._profiler = window.core.profiler
+        window.pf_can_ask.value = False
+        window.pf_title.value = _EMPTY
+        window.pf_plot.observe_click(lambda hit: self.open_label(hit.name))
+        window.pf_rows.observe_activate(self._row_opened)
+        window.pf_ask.observe(lambda _clicks: self.ask())
+        if self._profiler is not None:
+            window._unsubscribers.append(self._profiler.observe(self._arrived))
+            if self._profiler.latest is not None:
+                self._draw(self._profiler.latest)
+
+    def build(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.hstack(lambda: (vb.widget(w.pf_title), vb.visible_if(w.pf_can_ask, lambda: vb.widget(w.pf_ask)))),
+                vb.visible_if(w.pf_there, lambda: vb.canvas(w.pf_plot)),
+                vb.visible_if(w.pf_there, lambda: vb.table(w.pf_rows, filter=True, stretch=0)),
+            )
+        )
+
+    def show(self) -> None:
+        self.w._open_tool_tab(PROFILE_KEY)
+
+    # What the user runs
+
+    def profile_file(self) -> None:
+        w = self.w
+        if w._path is None:
+            w.status.value = "Open a file first"
+        elif not w._refuse_library("run"):
+            self._run("run.profile_file", path=w._path)
+
+    def choose_target(self) -> None:
+        self.w._choose(self.w._executables(), lambda name: self._run("run.profile_target", target=name))
+
+    def open_file(self, path: str) -> None:
+        self._run("run.open_profile", path=path)
+
+    def run_again(self) -> None:
+        self._run("run.again")
+
+    def _run(self, command: str, **arguments) -> None:
+        """What the user asked for is shown once it is there; an agent's only changes the tab."""
+        before = self._latest()
+        done = self.w._run_command(command, worker=self.w.core.builder, **arguments)
+        done.add_done_callback(lambda _done: self.w._post(lambda: self._show_new(before)))
+
+    def _show_new(self, before: Profile | None) -> None:
+        if self._latest() is not before:
+            self.show()
+
+    def _latest(self) -> Profile | None:
+        return self._profiler.latest if self._profiler is not None else None
+
+    # Showing
+
+    def _arrived(self, profile: Profile, asked: bool) -> None:  # any thread
+        self.w._post(lambda: self._draw(profile, asked))
+
+    def _draw(self, profile: Profile, asked: bool = False) -> None:
+        w, self._profile = self.w, profile
+        w.pf_title.value = title(profile)
+        w.pf_there.value = True
+        w.pf_can_ask.value = w.core.agents is not None
+        w.pf_plot.set_flame_graph(list(profile.stacks), unit=profile.unit)
+        w.pf_rows_source.show(profile, w.core.workspace.root)
+        w.pf_rows.sort = None
+        w.pf_rows.refresh()
+        if asked:
+            self.show()
+
+    def ask(self) -> None:
+        if self._profile is not None and self.w.core.agents is not None:
+            said = profiles.hottest(self._profile, self.w.core.workspace.root, _FOR_AGENTS)
+            self.w._agents.start_for(profile_task(self._profile.title, said), "folder", may_continue=True)
+
+    # Going to the code
+
+    def _row_opened(self, row: int) -> None:
+        if 0 <= row < len(self.w.pf_rows_source.functions):
+            self._open(self.w.pf_rows_source.functions[row])
+
+    def open_label(self, label: str) -> None:
+        function = self._profile.functions.get(label) if self._profile is not None else None
+        if function is not None and not function.is_thread:
+            self._open(function)
+
+    def _open(self, function: Function) -> None:
+        if not function.path:
+            self._look_up(function)
+        elif (self.w.core.workspace.root / function.path).is_file():
+            at = Position(function.line - 1, 0)
+            path = workspace_key(self.w.core.workspace.root, function.path)
+            self.w._jump_to(self.w._caret_location(), Location(path, Range(at, at)), "")
+        else:
+            self.w.status.value = f"{function.path} is not there"
+
+    def _look_up(self, function: Function) -> None:
+        """A compiled program says a name only: the language server knows where it is."""
+        name = profiles.symbol_name(function)
+        if not name or function.name.startswith("["):
+            self._unknown(function)
+            return
+        self.w.status.value = f"Looking for {'::'.join(name)}\u2026"
+        future = self.w._runner.submit(self._defined, name)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._found(function, done)))
+
+    def _defined(self, name: list[str]) -> Location | None:  # worker thread
+        code = self.w.core.code_model
+        for each in code.providers():
+            if getattr(each, "resting", False):
+                each.wait_ready(_WAIT_SECONDS)
+        return defined(code.workspace_symbols_async(name[-1]).result(_WAIT_SECONDS), name)
+
+    def _found(self, function: Function, done: Future) -> None:
+        location = None if done.cancelled() or done.exception() is not None else done.result()
+        if location is None:
+            self._unknown(function)
+        else:
+            self.w.status.value = ""
+            self.w._jump_to(self.w._caret_location(), location, "")
+
+    def _unknown(self, function: Function) -> None:
+        self.w.status.value = f"Where {profiles.short_cpp(function.name)} is in the code is not known"

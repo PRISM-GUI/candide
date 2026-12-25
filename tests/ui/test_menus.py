@@ -24,6 +24,12 @@ def test_an_fpga_project_simulates_and_has_no_build_folder():
     assert menus.said("fpga.simulate") == "Simulate"
 
 
+def test_only_linux_profiles_a_target():
+    assert "Profile Target\u2026" in _texts(menus.RUN_MENU, "build_folders", "perf")
+    assert "Profile Target\u2026" not in _texts(menus.RUN_MENU, "build_folders")
+    assert menus.said("run.profile_file") == "Profiling a file"
+
+
 def test_the_words_of_a_cmake_command_are_the_menus():
     assert menus.said("cmake.wipe_rebuild") == menus.said("meson.wipe_rebuild") == "Wipe and Rebuild"
     assert menus.said("cmake.test") == menus.said("meson.test") == "Run All Tests"
@@ -50,6 +56,6 @@ def test_no_separator_is_left_alone():
 
 
 def test_every_need_is_known():
-    known = menus.GREYED | {"", "builds", "build_folders", "simulates", "no_build", "presets", "cpp", "python", "review", "git", "pull", "diff", "template", "file_changes", "notebook", "kept"}
+    known = menus.GREYED | {"", "builds", "build_folders", "perf", "simulates", "no_build", "presets", "cpp", "python", "review", "git", "pull", "diff", "template", "file_changes", "notebook", "kept"}
     needs = {item.needs for menu in menus.BAR.values() for item in menu if item != "-"}
     assert {need for need in needs - known if not need.startswith("panel.")} == set()

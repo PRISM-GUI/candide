@@ -19,6 +19,8 @@ _MUTATING = frozenset(
         "window.save",
         "window.run_file",
         "window.run_target",
+        "window.profile_file",
+        "window.profile_target",
         "window.simulate",
         "window.debug_file",
         "window.debug_target",
@@ -82,6 +84,15 @@ _POSTED = {
         lambda w: w._show_run_targets(),
         "Builds an executable target of the build folder and runs it: picks one.",
     ),
+    "window.profile_file": (
+        lambda w: w._profile.profile_file(),
+        "Runs the shown Python file and shows where its time went.",
+    ),
+    "window.profile_target": (
+        lambda w: w._profile.choose_target(),
+        "Builds an executable target of the build folder, runs it and shows where its time went: picks one.",
+    ),
+    "window.profile": (lambda w: w._profile.show(), "Shows the last profile: where a program's time went."),
     "window.run_test_at_cursor": (
         lambda w: w._on_tests(TestsSide.run_at_caret),
         "Runs the pytest test the caret is in.",

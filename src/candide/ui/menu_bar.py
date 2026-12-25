@@ -3,6 +3,7 @@ are grey (menus.py says what each needs)."""
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 
 from candide.core.new_project import ANSWERS
@@ -62,6 +63,7 @@ class MenuBar:
         now = {
             "builds": w._meson.system is not None,
             "build_folders": w._meson.system in ("meson", "cmake"),
+            "perf": sys.platform == "linux" and w._meson.system in ("meson", "cmake"),
             "simulates": w._waves.there,
             "no_build": w._meson.system is None,
             "presets": w._meson.system == "cmake" and self._has_presets,
@@ -89,6 +91,7 @@ class MenuBar:
             "Trends": self.w._show_trends,
             "Waves": self.w._waves.show,
             "Block Diagram": self.w._blocks.show,
+            "Profile": self.w._profile.show,
             "Reset Layout": self.w._reset_layout,
         }
         if label in actions:

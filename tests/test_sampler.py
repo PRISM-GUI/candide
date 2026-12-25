@@ -1,6 +1,8 @@
 """candide/sampler.py, run as Candide runs it: on its own, in a Python that knows nothing of Candide."""
 
+import ast
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -133,10 +135,16 @@ def test_each_thread_has_its_name_and_deep_stacks_are_cut(tmp_path):
     assert "sampler" not in {stack[0] for stack, _ in profile.stacks}
 
 
-def test_it_needs_nothing_but_an_old_python(tmp_path):
-    """Read by the oldest Python here; the syntax is checked against 3.8's."""
-    import ast
+def test_the_oldest_python_here_runs_it(tmp_path):
+    older = next(filter(None, (shutil.which(f"python3.{minor}") for minor in range(8, 12))), None)
+    if older is None:
+        pytest.skip("no Python older than 3.12 here")
+    (tmp_path / "a.py").write_text(f"{BUSY}busy(0.3)\n")
+    subprocess.run([older, SAMPLER, str(tmp_path / "out.folded"), "a.py"], cwd=tmp_path, check=True, timeout=60)
+    assert _row(_profile(tmp_path), "busy").own > 0.2
 
+
+def test_it_needs_nothing_but_the_standard_library_of_python_3_8():
     tree = ast.parse(open(SAMPLER, encoding="utf-8").read(), feature_version=(3, 8))
     names = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     names |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}

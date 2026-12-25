@@ -15,6 +15,17 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - One review open in two windows keeps the drafts the last one wrote.
 - A file that is not text, or one of new files over 64 MB together, is only said to have changed.
 
+## Profiles
+
+- `perf` was tried by hand on one Linux machine only (perf 7.3), not in the tests: they use a fake one. Its refusal
+  (`perf_event_paranoid`) was never seen for real.
+- perf 7.3 loses most stacks of some programs (CPython, for one): their time shows as `[stack not read]`, and the tab says how many.
+- Functions the compiler put inside others count for the one that holds them (`perf script --no-inline`).
+- C and C++ on macOS and Windows; a program that already runs; the arguments of a program (as Run File and Run Target).
+- A program that starts others (`multiprocessing`, `subprocess`): only the first process of a Python file is measured.
+- A test, or one cell of a notebook, cannot be profiled.
+- The Python profile was tested on Linux with Candide's own Python only, not on 3.8, macOS or Windows.
+
 ## Projects in the background
 
 - Never run on macOS or Windows; there, a folder written in two cases (`Prog`, `prog`) and an entry file replaced while another

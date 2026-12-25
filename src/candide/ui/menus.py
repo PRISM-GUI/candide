@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "simulates" (an FPGA project), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -104,6 +104,8 @@ BUILD_MENU = (
 RUN_MENU = (
     Item("Run File", "window.run_file", "Ctrl+Shift+F10", needs="file"),
     Item("Run Target\u2026", "window.run_target", needs="build_folders"),
+    Item("Profile File", "window.profile_file", needs="file"),
+    Item("Profile Target\u2026", "window.profile_target", needs="perf"),
     Item("Simulate", "window.simulate", "F5", needs="simulates"),
     Item("Run Again", "run.again", "Shift+F10"),
     SEPARATOR,
@@ -143,6 +145,7 @@ VIEW_MENU = (
     SEPARATOR,
     Item("Module Map", "window.module_map"),
     Item("Trends", "window.trends"),
+    Item("Profile", "window.profile"),
     Item("Waves", "window.waves", needs="simulates"),
     Item("Block Diagram", "window.blocks", needs="simulates"),
     SEPARATOR,
@@ -244,6 +247,9 @@ _NOT_IN_MENUS = {
     "python.update_package": "Updating a package",
     "notebook.edit": "Changing a cell of a notebook",
     "notebook.run": "Running cells of a notebook",
+    "run.profile_file": "Profiling a file",
+    "run.profile_target": "Profiling a target",
+    "run.open_profile": "Reading the profile",
 }
 
 

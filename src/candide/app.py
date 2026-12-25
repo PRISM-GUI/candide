@@ -25,6 +25,7 @@ from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
 from candide.core.panels import holds, shown
+from candide.core.profiles import SUFFIXES as PROFILES
 from candide.core.project_changes import is_ours, touches_files
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
@@ -93,6 +94,7 @@ from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
 from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
+from candide.ui.profile_tab import HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
 from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tools import WindowTools
@@ -162,7 +164,7 @@ _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
 _RUN_COMMANDS = (
-    "run.file", "run.target", "run.again", "python.create_environment", "window.stop",
+    "run.file", "run.target", "run.again", "run.profile_file", "run.profile_target", "run.open_profile", "python.create_environment", "window.stop",
     "tests.run", "tests.run_failed", "tests.find", "tests.stop",
 )
 # a debug command's answer is a problem to show; a start or a step shows through the debug state
@@ -211,6 +213,8 @@ def _tab_title(key: str, library: set[str]) -> str:
         return "Waves"
     if key == BLOCKS_KEY:
         return "Block Diagram"
+    if key == PROFILE_KEY:
+        return "Profile"
     if is_diagram_key(key):
         return diagram_title(key)
     if is_review_key(key):
@@ -407,6 +411,7 @@ class _Window(prism.Model):
             core.panels.add(system, TITLES[system], self._meson.build_panel, area="right", icon=panel_icons.MESON)
         self._waves = WavesSide(self)
         self._blocks = BlocksSide(self)
+        self._profile = ProfileSide(self)
         by_pytest = core.tests is not None and has_tests(core.workspace.files())
         if system or by_pytest:
             self._tests = TestsSide(self, copy_text, system, by_pytest)
@@ -1292,10 +1297,14 @@ class _Window(prism.Model):
             self._run_file()
         elif label == "Run Target\u2026":
             self._show_run_targets()
+        elif label == "Profile File":
+            self._profile.profile_file()
+        elif label == "Profile Target\u2026":
+            self._profile.choose_target()
         elif label == "Simulate":
             self._waves.simulate()
         elif label == "Run Again":
-            self._run_command("run.again", worker=self.core.builder)
+            self._profile.run_again()
         elif label in _TEST_ITEMS:
             self._on_tests(_TEST_ITEMS[label])
         elif label == "Python Environment\u2026":
@@ -1317,11 +1326,13 @@ class _Window(prism.Model):
             return
         self._run_command("run.file", worker=self.core.builder, path=self._path)
 
-    def _show_run_targets(self) -> None:
+    def _executables(self) -> list[str]:
         model = self._meson.model()
-        names = [t.name for t in model.targets if t.type == "executable"] if model else []
+        return [target.name for target in model.targets if target.type == "executable"] if model else []
+
+    def _show_run_targets(self) -> None:
         self._choose(
-            names,
+            self._executables(),
             lambda name: self._run_command("run.target", worker=self.core.builder, target=name),
         )
 
@@ -1790,6 +1801,9 @@ class _Window(prism.Model):
         if path == BLOCKS_KEY:
             self._blocks.build(vb)
             return
+        if path == PROFILE_KEY:
+            self._profile.build(vb)
+            return
         if is_diagram_key(path):
             self._diagram_tabs.build(vb, path)
             return
@@ -1927,7 +1941,7 @@ class _Window(prism.Model):
             self.open_files.set(names.index(key), key)
 
     def _tab_tooltip(self, key: str) -> str:
-        if key in (TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY) or any(
+        if key in (TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, PROFILE_KEY) or any(
             is_one(key) for is_one in (is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
         ):
             return key
@@ -2081,7 +2095,10 @@ class _Window(prism.Model):
     def _activated(self, node) -> None:
         path = self.tree_source.path_of(node)
         if path is not None and self.tree_source.is_file(node):
-            self._open(path)
+            if path.endswith(PROFILES):
+                self._profile.open_file(path)
+            else:
+                self._open(path)
 
     def _current_changed(self, path: str) -> None:
         self._path = path if path in self._documents else None  # a diff tab is no file
@@ -2120,7 +2137,7 @@ class _Window(prism.Model):
         names = self._notebooks.tabs_closed(names)
         if ASSEMBLY_KEY not in names:
             self._assembly.leave()
-        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY}
+        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, PROFILE_KEY}
         for key in self._library - names:
             self._library.discard(key)
             del self._documents[key], self._names[key]
@@ -2438,6 +2455,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     commits, commit_files = LogTable(), ChangedFiles()
     used = ProgramTable()
     trends = TrendRows()
+    timed = FunctionRows()
     signals = SignalTree()
     matrix = MatrixRows()
     folded = MoreSource()
@@ -2611,6 +2629,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
         bl_path = prism.label("", tooltip="Double-click a module to go in")
         bl_note = prism.label("")
         bl_diagram = prism.Diagram()
+        pf_title = prism.label("", wrap=True, tooltip=PROFILE_HOW)
+        pf_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
+        pf_can_ask = prism.field(False)
+        pf_there = prism.field(False)
+        pf_plot = prism.plot_field()
+        pf_rows_source = timed
+        pf_rows = prism.table_field(timed)
         tr_chart = prism.choice([], placeholder="Chart")
         tr_back = prism.button("Back", primary=False)
         tr_title = prism.label("")

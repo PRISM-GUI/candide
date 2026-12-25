@@ -35,8 +35,8 @@ More facts, each one only a producer and a chart:
 - Size of a function in the binary (from a map file); its length in lines, from the language server, is done since 2026-12-25.
 
 More plots:
-- Flame graphs of profiles (perf, py-spy, PRISM's own `prism-trace` dumps): being done. (Names on the bars, and the steps
-  of the last build on a timeline, one row for each job: done 2026-12-25.)
+- PRISM's own `prism-trace` dumps in the Profile tab. (Profiles of Python files and of C and C++ targets as flame graphs, names on
+  the bars, the steps of the last build on a timeline: done 2026-12-25.)
 
 ## Agent sessions
 

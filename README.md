@@ -67,6 +67,9 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Run a file or a target from the Run menu. The menus only show what fits the project.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
   Python and gdb or lldb-dap for C and C++.
+- **Profiles.** "Run > Profile File" runs the shown Python file, "Profile Target…" a C or C++ program (Linux, with `perf`), and shows where
+  the time went: a flame graph, and the functions with their own and total time. A click goes to the code; an agent can be asked how to make
+  it faster. A `.folded` file, as py-spy writes, opens the same way.
 - **History.** The Git panel's second tab: the project's commits as a graph of its branches, at once on 100,000 commits, with a search over all of them.
   The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
   agent about it. Right-click a file for its own history, through its renames. A click on the bar over time above the list goes to
@@ -350,6 +353,24 @@ sql = "select path, max(seconds) as seconds from compile_times group by path ord
 The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, `compile_times` and
 `diagnostic_history`, `file_churn`, `hot_spots`, `notes`, `function_sizes` and `usage_history` are easier views on them. From the Python console or an agent:
 `run("trends.plot", sql="...")`.
+
+## Profiles
+
+"Run > Profile File" runs the shown Python file as "Run File" does, in the project's Python, with nothing to install. Its time is the
+clock's: a function that waits (a download, a sleep, another thread) counts too. "Stop" ends the program and shows what it did until then;
+"Run Again" measures again.
+
+"Run > Profile Target…" builds a C or C++ program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is
+the processor's: waiting does not count. A build with debug symbols (`buildtype=debugoptimized`, `RelWithDebInfo`) gives the best names.
+Some systems do not let programs be measured; Candide then says the command an administrator can run, and never runs it.
+
+In the Profile tab each box is a function, as wide as the time it took, above those it called; a click on one goes in, and opens its
+code. The table under it has the same functions, with a filter; a double-click opens the code. For C and C++ the language server says where a function
+is, so one of the project's C++ files must have been opened. "Ask an agent…" hands over the hottest functions.
+
+A `.folded` or `.collapsed` file opens as a profile from the Files panel: what `py-spy record --format raw` and the stackcollapse scripts
+write. The last ten profiles are kept in `.candide/profiles`. Agents measure with `run.profile_file` and `run.profile_target`, once you agree,
+and read `run.hottest`.
 
 ## FPGA modules
 

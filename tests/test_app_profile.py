@@ -1,0 +1,113 @@
+"""The window's Profile tab, on a real run of a small program."""
+
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.code_model import Symbol
+from candide.core.core import open_workspace
+from candide.core.location import Location, Position, Range
+from candide.core.trust import Trust
+from candide.ui.profile_tab import PROFILE_KEY
+
+SLOW = """\
+import time
+
+def busy(seconds):
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
+        pass
+
+busy(0.4)
+"""
+
+
+@pytest.fixture
+def window(tmp_path):
+    (tmp_path / "a.py").write_text(SLOW)
+    (tmp_path / "x.folded").write_text("main;app::step (b.cpp:2) 3\nmain;app::fill(int) 1\nmain;[libc.so.6] 1\n")
+    (tmp_path / "b.cpp").write_text("// one\nvoid step() {}\nvoid fill(int) {}\n")
+    Trust().trust(tmp_path)  # there are agents to ask
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window.app = app
+            yield window
+    finally:
+        window.close()
+
+
+def _on_ui(window, call):
+    window._post(call)
+
+
+def _labels(window):
+    source = window.pf_rows_source
+    return [source.cell_text(row, 0) for row in range(source.row_count())]
+
+
+def _line(window, path):
+    return window._documents[path].caret[0] if path in window._documents else None
+
+
+def test_the_shown_file_is_profiled_and_its_functions_lead_to_the_code(window):
+    _on_ui(window, lambda: window._open("a.py"))
+    window.app.wait_until(lambda: window.current_path == "a.py", 20)
+    _on_ui(window, lambda: window._run_chosen("Profile File"))
+    window.app.wait_until(lambda: window.current_file.value == PROFILE_KEY, 30)
+    assert _labels(window)[0] == "busy" and window.pf_title.value.startswith("a.py: ")
+    _on_ui(window, lambda: window._profile._row_opened(0))
+    window.app.wait_until(lambda: window.current_file.value == "a.py" and _line(window, "a.py") == 2, 20)
+    _on_ui(window, lambda: window._profile.open_label("MainThread"))  # no function: nothing happens
+    _on_ui(window, lambda: window._profile.open_label("a.py"))
+    window.app.wait_until(lambda: _line(window, "a.py") == 0, 20)
+
+
+def test_a_profile_an_agent_makes_does_not_come_in_front(window):
+    window.core.commands.run("run.profile_file", path="a.py")
+    window.app.wait_until(lambda: "busy" in _labels(window), 20)
+    assert window.current_file.value != PROFILE_KEY
+    _on_ui(window, lambda: window._menu_bar._view_chosen("Profile"))
+    window.app.wait_until(lambda: window.current_file.value == PROFILE_KEY, 20)
+
+
+def test_a_folded_file_opens_as_a_profile_and_cpp_names_are_looked_up(window, monkeypatch):
+    _on_ui(window, lambda: window._activated(window.tree_source.id_of("x.folded")))
+    window.app.wait_until(lambda: window.current_file.value == PROFILE_KEY, 20)
+    assert window.pf_title.value == "x.folded: 5 samples" and "x.folded" not in window.open_files.to_list()
+
+    at = Position(2, 5)
+    found = _Answered([Symbol("fill", "function", Location("b.cpp", Range(at, at)), "app")])
+    monkeypatch.setattr(window.core.code_model, "workspace_symbols_async", lambda name: found if name == "fill" else _Answered([]))
+    _on_ui(window, lambda: window._profile.open_label("app::fill"))
+    window.app.wait_until(lambda: _line(window, "b.cpp") == 2, 20)
+    _on_ui(window, lambda: window._profile.open_label("app::step"))
+    window.app.wait_until(lambda: _line(window, "b.cpp") == 1, 20)
+    _on_ui(window, lambda: window._profile.open_label("[libc.so.6]"))
+    window.app.wait_until(lambda: window.status.value == "Where [libc.so.6] is in the code is not known", 20)
+
+
+class _Answered:
+    def __init__(self, answer):
+        self._answer = answer
+
+    def result(self, _seconds):
+        return self._answer
+
+
+def test_an_agent_is_asked_about_what_is_shown(window, monkeypatch):
+    asked = []
+    monkeypatch.setattr(window._agents, "start_for", lambda task, place, may_continue: asked.append((task, place)))
+    _on_ui(window, lambda: window._profile.open_file("x.folded"))
+    window.app.wait_until(lambda: window.pf_can_ask.value, 20)
+    _on_ui(window, window._profile.ask)
+    window.app.wait_until(lambda: asked, 20)
+    [(task, place)] = asked
+    assert place == "folder" and "> 3 samples own (60%)" in task.prompt
+
+
+def test_a_window_that_comes_back_shows_the_last_profile(window):
+    window.core.profiler.open("x.folded")
+    _on_ui(window, lambda: window._run_chosen("Run Again"))
+    window.app.wait_until(lambda: window.status.value == "Nothing to run again", 20)
+    assert "app::fill" in _labels(window)
