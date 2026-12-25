@@ -163,7 +163,7 @@ class BuildPlugin:
     @property
     def _most_at_once(self) -> int:
         """Files compiled at the same time; 0: as the program that builds chooses."""
-        return self._core.settings.current.build_jobs
+        return build_limit.files_at_once(self._core.settings.current.build_jobs)
 
     def _first_folder(self) -> RunResult | None:
         """What setting it up gave; None when there is nothing to set up."""
