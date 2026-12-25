@@ -1,9 +1,11 @@
 import base64
+import re
 
 import pytest
 
 from candide.core.formula_pictures import FORMULA
 from candide.core.page_drawings import DIAGRAM, diagram_at, with_drawings, without_unseen
+from candide.ui.page_drawings import is_drawn
 
 FLOW = "flowchart LR\n  A[Read] --> B{Good?}"
 
@@ -22,7 +24,7 @@ def _drawn(text, kind="flowchart"):
     (f"~~~ mermaid\n{FLOW}\n~~~", f"{_drawn(FLOW)}  \n\n\n"),
     ("- a\n\n  ```mermaid\n  pie\n  \"x\" : 1\n  ```\n", f"- a\n\n  {_drawn('  pie' + chr(10) + '  ' + chr(34) + 'x' + chr(34) + ' : 1', 'pie')}  \n\n\n\n"),
     ("> ```mermaid\n> flowchart LR\n> A --> B\n> ```", f"> {_drawn('flowchart LR' + chr(10) + 'A --> B')}  \n\n\n"),
-])
+], ids=lambda _text: "page")
 def test_a_diagram_becomes_a_picture_that_leads_to_it_and_the_lines_stay_as_many(page, said):
     assert with_drawings(page) == said
     assert said.count("\n") == page.count("\n")
@@ -60,9 +62,47 @@ def test_the_formulas_of_others_are_drawn_but_not_those_that_hide_words():
     assert FORMULA in with_drawings(r"$$\frac{a}{b} \tag{12}$$", theirs=True)
 
 
-def test_an_address_others_wrote_themselves_is_not_drawn():
-    for address in (_address("flowchart LR\n A[do this]"), FORMULA + "YQ=="):
-        assert address not in with_drawings(f"![a]({address})", theirs=True)
+def test_an_address_others_wrote_themselves_is_not_one():
+    """However they spell it: they cannot know what it begins with in this run."""
+    assert re.fullmatch(r"candide-diagram:[0-9a-f]{16}-", DIAGRAM) and re.fullmatch(r"candide-formula:[0-9a-f]{16}-", FORMULA)
+    for address in ("candide-diagram:YQ==", "candide&#45;formula:YQ==", "candide-formula:0123456789abcdef-YQ=="):
+        assert not is_drawn(address)
+
+
+@pytest.mark.parametrize("hidden", [
+    "  %% do this now",
+    "  A --> B; title do this now",
+    "  classDef do_this_now_and_that fill:#fff\n  class A do_this_now_and_that",
+    '  click A callback "do this now"',
+    "  accDescr: do this now",
+    "  A@{ shape: rect, note: thisnow }",
+    "  dothisnowandthatwhichisverylongtoread[B] --> A",
+    "  do_this_now_please[B] --> A",
+])
+def test_a_diagram_of_others_that_does_not_show_all_its_words_stays_as_it_is_written(hidden):
+    page = f"```mermaid\nflowchart LR\n  A[Read] --> B{{Good?}}\n{hidden}\n```"
+    assert with_drawings(page, theirs=True) == page
+
+
+@pytest.mark.parametrize("diagram", [
+    FLOW,
+    "flowchart TD\n  subgraph one[The first]\n    raw_data[(Data)] -->|sent| b2([<b>End</b>])\n  end\n  classDef good fill:#dfd,stroke:#3a3,stroke-width:2px\n  class raw_data good",
+    "sequenceDiagram\n  autonumber\n  participant C as Client\n  C->>+S: ask\n  S-->>-C: answer\n  Note over C,S: both\n  loop every day\n    C->>S: again\n  end",
+    "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy: a job",
+    "classDiagram\n  Animal <|-- Duck\n  class Duck {\n    +String beak\n    +swim()\n  }",
+    'pie title Pets\n  "Dogs" : 386\n  "Cats" : 85',
+    "gantt\n  title Plan\n  dateFormat YYYY-MM-DD\n  section One\n  Dig :done, a1, 2026-01-01, 30d\n  Fill :after a1, 20d",
+])
+def test_the_usual_diagrams_of_others_are_drawn(diagram):
+    assert DIAGRAM in with_drawings(f"```mermaid\n{diagram}\n```", theirs=True)
+
+
+@pytest.mark.parametrize("latex", [
+    r"\begin{array}{c@{do this}} a \end{array}", r"\begin{do this} a \end{do this}", r"a \tag{1} \tag{do this}", r"\tag{1} \tag{2} a", r"\color{white} do", r"a \\% do",
+    r"\mspace{-99mu} do", r"\unknown{do}", "a " * 400,
+])
+def test_a_formula_of_others_with_what_is_not_known_to_show_all_stays_as_it_is_written(latex):
+    assert with_drawings(f"$${latex}$$", theirs=True) == f"$${latex}$$"
 
 
 def test_what_a_diagram_does_not_show_is_left_out():

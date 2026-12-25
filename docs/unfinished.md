@@ -298,7 +298,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - WebGPU: gradients never checked in a browser.
 - A file that is one line of 2 MB: with View > Wrap Long Lines each letter typed takes about 0.4 s, as the whole line is laid
   out again (0.1 s without wrapping). A line of more than 20,000 bytes has no colours.
-- Emoji, and Chinese, Japanese and Korean letters, are empty boxes everywhere: PRISM only looks in the fonts it brings. To be drawn with those of the system.
+- Emoji have the colour of the text around: a green and a red circle differ by their hatching only. A few that join several (a family, a flag) show their parts.
 
 ## Never checked on a real machine
 

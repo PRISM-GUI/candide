@@ -30,7 +30,7 @@ def test_a_formula_as_words(latex, words):
     ("so\n$$a \\\\ b$$", f"so  \n![a; b]({address_of('a ' + chr(92) * 2 + ' b')})  "),
     ("$$\nx\n$$\nand", f"![x]({address_of('x')})  \n\n\nand"),
     ("- a\n\n```math\n\\frac{a}{b}\n```\n", f"- a\n\n![a/b]({address_of(chr(92) + 'frac{a}{b}')})  \n\n\n"),
-])
+], ids=lambda _text: "page")
 def test_formulas_in_a_text(text, said):
     assert with_drawings(text, lambda words: words.replace("_", "[_]")) == said
 

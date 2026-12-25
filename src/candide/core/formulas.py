@@ -35,10 +35,25 @@ _TOKEN = re.compile(r"\\[A-Za-z]+\*?|\\.|\s+|.", re.DOTALL)
 # What a line of text says badly: those commands, an index or a power its letters have no small form for.
 _NEEDS_ROOM = re.compile(r"\\(?:[dt]?frac|binom|sqrt|begin|over|under|wide|x(?:right|left)arrow|substack|[bB]igg?\b|left\b)")
 _BADLY_SAID = re.compile(r"[\^_]")
-_HIDES = re.compile(
-    r"(?<!\\)%|\\(?:[hv]?phantom|(?:text|page|f?box)?color\w*|colorbox|fcolorbox|(?:math)?[rlc]lap|smash|hspace|hskip|kern|mkern|mskip|rule|label|"
-    r"raisebox|tiny|scriptscriptstyle|tag\*?\s*\{(?!\s*\w{1,4}\s*\}))"
-)
+# Those that show all they are given, beside the names above. Others may hide it (`\phantom`), or write it in white, very small, aside...
+_SHOW_ALL = {
+    *"frac dfrac tfrac cfrac binom sqrt mathbb mathfrak mathscr mathtt texttt textsf textnormal pmb rm bf it cal overset underset stackrel".split(),
+    *"substack overbrace underbrace underline overrightarrow overleftarrow xrightarrow xleftarrow middle not begin end".split(),
+    *"sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh coth ln log exp lim limsup liminf max min sup inf arg det dim ker deg".split(),
+    *"gcd Pr mod bmod pmod iiint coprod bigcup bigcap bigoplus bigotimes bigvee bigwedge bigsqcup star bullet setminus odot ominus cong".split(),
+    *"simeq asymp doteq prec succ preceq succeq supset supseteq sqcup sqcap uplus uparrow downarrow Uparrow Downarrow updownarrow".split(),
+    *"Leftarrow longrightarrow longleftarrow Longrightarrow Longleftarrow Longleftrightarrow longmapsto hookrightarrow nearrow searrow".split(),
+    *"swarrow nwarrow rightleftharpoons leadsto gets aleph Re Im imath jmath wp angle triangle square Box Diamond models vdash dashv".split(),
+    *"top bot because therefore lbrace rbrace lbrack rbrack lvert rvert colon ddots dotsb dotsc lesssim gtrsim leqslant geqslant".split(),
+    *"varrho varsigma varpi mathop mathrel mathbin mathord space aligned biggl biggr Biggl Biggr bigm lt gt land lnot flat sharp".split(),
+}
+_COMMAND = re.compile(r"\\([A-Za-z]+)")
+_COMMENT = re.compile(r"(?<!\\)(?:\\\\)*%")
+_BLOCK = re.compile(r"\\(?:begin|end)\s*\{([^{}]*)\}")
+_BLOCKS = re.compile(r"(?:equation|align|aligned|gather|gathered|eqnarray|split|cases|array|[pbvBV]?matrix|smallmatrix)\*?")
+_COLUMNS = re.compile(r"\\begin\s*\{array\}(?!\s*\{[\slcr|]*\})")
+_SHORT_TAG = re.compile(r"\\tag\*?\s*\{\s*\w{1,4}\s*\}")
+_WIDEST_READ = 600  # letters of a line: a page makes a wider picture so small that nobody reads it
 _DEEPEST = 40
 _LONGEST = 5000
 
@@ -62,8 +77,13 @@ def in_line(latex: str, escaped: Callable[[str], str]) -> str:
 
 
 def hides_words(latex: str) -> bool:
-    """Whether its drawing leaves out some of what it says, or puts it where it is not seen."""
-    return bool(_HIDES.search(latex))
+    """Whether its drawing may leave out some of what it says, or show it where, or as, nobody reads it: it does with a command,
+    or a block, that is not known to show everything."""
+    if _COMMENT.search(latex) or _COLUMNS.search(latex) or any(len(line) > _WIDEST_READ for line in latex.split(r"\\")):
+        return True
+    commands = set(_COMMAND.findall(_SHORT_TAG.sub("", latex, count=1))) - {"notag"}
+    shown = _NAMES.keys() | _BARE | _ACCENTS.keys() | (_AROUND - {"phantom"}) | _SHOW_ALL
+    return not commands <= shown or not all(_BLOCKS.fullmatch(name.strip()) for name in _BLOCK.findall(latex))
 
 
 def readable(latex: str) -> str:

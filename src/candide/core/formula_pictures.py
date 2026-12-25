@@ -7,10 +7,12 @@ import base64
 import binascii
 import functools
 import re
+import secrets
 import threading
 from xml.etree import ElementTree
 
-FORMULA = "candide-formula:"  # begins the address of one
+# Begins the address of one. New each time Candide starts: a page others wrote cannot hold one, only what drew it here made it.
+FORMULA = f"candide-formula:{secrets.token_hex(8)}-"
 _IN_LINE = "."  # after it, for one among words
 _LONGEST = 10_000  # letters
 _MOST_WORK = 4000  # about a millisecond each

@@ -240,7 +240,7 @@ in its place. Shift+Enter runs a cell and goes to the next one, Ctrl+Enter only 
 cell, Enter edits a text, Ctrl+F finds in all of them; the rest is in the Notebook menu and on a right click. Cells run in the project's own Python, which needs `ipykernel`: Candide offers to install it.
 F12, Shift+F12 and F2 (definition, uses, rename) work in a cell, for all cells and the project's files; a name renamed in a file is renamed in the notebooks that use it.
 Formulas are drawn, there and wherever Mermaid is: `$ ... $` in a sentence, `$$ ... $$` alone, GitHub's ``$` ... `$`` and `math` blocks; sympy's results as well.
-In what others wrote on GitHub, a formula that would hide some of its words (`\phantom`, white letters) stays LaTeX, and a diagram's comments are left out for agents as for you.
+In what others wrote on GitHub, a formula or a diagram that does not show all its words (`\phantom`, white letters, a link's description) stays as it is written: an agent reads that text too.
 "Notebook > Kernel" lists the other Jupyter kernels of the machine (R, Julia...). When a cell asks something (`input()`), a line under it takes the answer.
 Nothing runs, and nothing is loaded from the web, when a notebook opens. A saved file only changes where you changed it.
 Agents can read cells, and change and run them once you agree (`notebook.*`).
