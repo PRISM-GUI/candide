@@ -34,7 +34,7 @@ from candide.core.serial_port import SPEEDS
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
-from candide.ui import breakpoint_marks, menus, panel_icons
+from candide.ui import breakpoint_marks, hints, menus, panel_icons
 from candide.ui.at_caret import AtCaret
 from candide.ui.bookmarks_window import BookmarksSide
 from candide.ui.clipboard import copy_text
@@ -1194,6 +1194,7 @@ class _Window(prism.Model):
             reveal=self._reveal_symbol_graph,
         )
         self.symbol_more.observe_activate(self._symbols.more_chosen)
+        self._symbol_hint = hints.Hint(hints.SYMBOLS)
         self._symbol_menu = self._diagram_menu(lambda: self.symbol_diagram, "symbol graph")
         self.core.panels.add(
             "symbol_graph", "Symbol graph", self._build_symbol_graph, area="bottom", icon=panel_icons.SYMBOLS
@@ -1257,6 +1258,7 @@ class _Window(prism.Model):
             self.status.value = "Not in a git repository you trust"
 
     def _reveal_symbol_graph(self) -> None:
+        self._symbol_hint.show(False)
         self._reveal_panel("symbol_graph")
 
     def _reveal_panel(self, name: str) -> None:
@@ -1360,6 +1362,7 @@ class _Window(prism.Model):
     def _build_symbol_graph(self, vb):
         vb.vstack(
             lambda: (
+                self._symbol_hint.build(vb),
                 vb.diagram(self.symbol_diagram),
                 vb.context_menu(self._symbol_menu.menu),
                 vb.visible_if(
@@ -1753,20 +1756,20 @@ class _Window(prism.Model):
             markdown=self._path is not None and _is_markdown(self._path), agents=self.core.agents is not None,
             cpp=language is not None and language.name == "cpp", waves=self._waves.waves is not None,
             blocks=self.core.hdl_design is not None and self._path is not None and is_source(self._path),
+            test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         )
 
     def _editor_menu_choice(self, label: str) -> None:
-            test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         self._go_chosen(label)
         self._edit_chosen(label)
         self._clipboard_chosen(label)
-
-    def _clipboard_chosen(self, label: str) -> None:
-        if label == "Paste":
         if label == "Debug Test at Cursor":
             self._debug.chosen(label)
         elif label in _TEST_ITEMS:
             self._run_chosen(label)
+
+    def _clipboard_chosen(self, label: str) -> None:
+        if label == "Paste":
             prism.paste()
         elif label in ("Cut", "Copy"):
             self._copy_selection(cut=label == "Cut")
@@ -3341,7 +3344,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         problem_count = prism.label("")
         caret_place = prism.label("")
         console_lines = prism.document()
-        console_input = prism.text_field("", placeholder='Python: core, run("command")')
+        console_input = prism.text_field("", placeholder="A line of Python")
         tree_events = prism.channel(0)
         status_events = prism.channel("")
         calls = prism.channel(0)

@@ -13,7 +13,7 @@ from candide.plugins.meson import WRAPS_CHANNEL
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.pytest_tests import FIND_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
-from candide.ui import panel_icons
+from candide.ui import hints, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.console import History, code_lines, output_lines
 from candide.ui.console_log import ConsoleLog
@@ -33,15 +33,16 @@ class ConsoleSide:
         # Its own worker: a slow cell must not hold up the palette's commands.
         self._runner = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-console")
         self._run_cwd: pathlib.Path | None = None
-        self.build_log = self.log_for(window.build_lines, self._build_bases, window.build_output_menu)
+        builds = build_system(window.core) is not None
+        self._hints = {"build": hints.Hint(hints.BUILD if builds else hints.OUTPUT), "run": hints.Hint(hints.RUN), "console": hints.Hint(hints.CONSOLE)}
+        self.build_log = self.log_for(window.build_lines, self._build_bases, window.build_output_menu, self._hints["build"])
         self.wraps_log = self.log_for(window.wraps_lines, self._build_bases)
-        self.run_log = self.log_for(window.run_lines, self.run_bases, window.run_output_menu)
-        self.kernel_log = self.log_for(window.console_lines, self._kernel_bases, window.console_menu)
+        self.run_log = self.log_for(window.run_lines, self.run_bases, window.run_output_menu, self._hints["run"])
+        self.kernel_log = self.log_for(window.console_lines, self._kernel_bases, window.console_menu, self._hints["console"])
         window.console_input.on_submit(self.submit)
         window.console_input.on_key(self.key)
         panels = window.core.panels
         panels.add("console", "Console", self._build_console, area="bottom", icon=panel_icons.CONSOLE)
-        builds = build_system(window.core) is not None
         # Without a build it holds what the tools print: a server's install, a new project's setup.
         panels.add("build", "Build" if builds else "Output", self._output_panel("build", window.build_lines, window.build_output_menu), area="bottom", icon=panel_icons.BUILD)
         panels.add("run", "Run", self._output_panel("run", window.run_lines, window.run_output_menu), area="bottom", icon=panel_icons.RUN)
@@ -50,10 +51,11 @@ class ConsoleSide:
     def kernel_started(self) -> bool:
         return self._kernel is not None
 
-    def log_for(self, document, bases, menu=None) -> ConsoleLog:
+    def log_for(self, document, bases, menu=None, hint: hints.Hint | None = None) -> ConsoleLog:
         """`document` as a log whose file names open; relative ones are looked for in `bases()`.
-        `menu` is its right-click menu."""
-        log = ConsoleLog(document, bases, self.w.core.workspace.root)
+        `menu` is its right-click menu, `hint` what stands there without a line."""
+        said = (lambda empty: self.w._post(lambda: hint.show(empty))) if hint is not None else (lambda _empty: None)
+        log = ConsoleLog(document, bases, self.w.core.workspace.root, said)
         document.set_link_click(lambda target: self.w._open_link(target, document.text))
         if menu is not None:
             menu.on_choice(functools.partial(self.menu_choice, document, log))
@@ -121,12 +123,13 @@ class ConsoleSide:
 
     def _output_panel(self, name: str, document, menu):
         return lambda vb: vb.vstack(
-            lambda: (self.w._failures.line(vb, name), vb.log_view(document), vb.context_menu(menu))
+            lambda: (self.w._failures.line(vb, name), self._hints[name].build(vb), vb.log_view(document), vb.context_menu(menu))
         )
 
     def _build_console(self, vb):
         vb.vstack(
             lambda: (
+                self._hints["console"].build(vb),
                 vb.log_view(self.w.console_lines),
                 vb.widget(self.w.console_input),
                 vb.context_menu(self.w.console_menu),

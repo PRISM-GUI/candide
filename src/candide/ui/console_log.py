@@ -58,14 +58,17 @@ class ConsoleLog:
     Any thread: one lock orders decoding and appending, and events of a superseded run are dropped."""
 
     def __init__(
-        self, document, bases: Callable[[], list[pathlib.Path]], root: pathlib.Path
+        self, document, bases: Callable[[], list[pathlib.Path]], root: pathlib.Path, emptied: Callable[[bool], None] = lambda _on: None
     ) -> None:
+        """`emptied(on)` is told, on any thread, when the first line comes and when the last one goes."""
         self._document = document
         self._bases = bases
         self._root = root
         self._decoder = prism.AnsiDecoder()
         self._run: int | None = None
         self._lock = threading.Lock()
+        self._emptied = emptied
+        self._empty = True
 
     def apply(self, event: OutputEvent) -> None:
         with self._lock:
@@ -88,6 +91,7 @@ class ConsoleLog:
     def clear(self) -> None:
         with self._lock:
             self._document.clear()
+            self._note(empty=True)
 
     def reset_colour(self) -> None:
         """Forgets a colour a line left open: what is written next starts uncoloured."""
@@ -117,3 +121,10 @@ class ConsoleLog:
 
     def _append(self, lines: list[tuple[str, list[Span]]]) -> None:
         self._document.append(lines, max_lines=MAX_LINES)
+        if lines:
+            self._note(empty=False)
+
+    def _note(self, empty: bool) -> None:
+        if empty != self._empty:
+            self._empty = empty
+            self._emptied(empty)

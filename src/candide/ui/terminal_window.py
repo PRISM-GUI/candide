@@ -18,7 +18,7 @@ from candide.core.python_choice import folder_of, is_conda, is_environment
 from candide.core.workspace import is_network_path, project_python
 from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.run import python_env
-from candide.ui import panel_icons
+from candide.ui import hints, panel_icons
 from candide.ui.console_links import file_url_target, find_links
 
 PANEL = "terminal"
@@ -84,6 +84,8 @@ class TerminalSide:
         self._spare: list[_Shell] = []  # closed ones, used again: a window keeps every terminal it made
         self._quiet = False
         self._confirmed = None  # what the open question's yes does
+        self._hint = hints.Hint(hints.TERMINAL)
+        self._focus_built = False
         if not prism.has_terminal:
             return
         window.tm_tabs.observe_remove(lambda _index: self._tabs_changed())
@@ -95,6 +97,7 @@ class TerminalSide:
         ):
             button.observe(lambda _clicks, act=act: act())
         window.tm_more.on_choice(lambda item: {RENAME: self._ask_name, RESTART: self.restart}[item]())
+        window.layout.observe_shown(lambda names: PANEL in names and self._first_seen())
         window.core.panels.add(PANEL, "Terminal", self._build_panel, area="bottom", icon=panel_icons.TERMINAL)
 
     @property
@@ -125,6 +128,12 @@ class TerminalSide:
                 self.new()
             finally:
                 self._quiet = False
+
+    def _first_seen(self) -> None:
+        """Its tab was clicked: who opens a terminal wants a shell in it, and the keyboard there."""
+        empty = not self._shells
+        self.start()
+        self._focus_built = empty and self.w.layout.auto_open == PANEL
 
     def _in_sight(self) -> bool:
         layout = self.w.layout
@@ -190,6 +199,7 @@ class TerminalSide:
         self._shells[shell.name] = shell
         self._start(shell)
         w.tm_tabs.push(shell.name)
+        self._hint.show(False)
         self._order = w.tm_tabs.to_list()
         self._select(shell.name)
         self._show()
@@ -250,16 +260,24 @@ class TerminalSide:
 
     def _build_panel(self, vb) -> None:
         w = self.w
-        vb.hstack(
+        vb.vstack(
             lambda: (
-                vb.document_tabs(w.tm_tabs, w.tm_current, self._build_shell),
-                vb.vstack(w.tm_new, w.tm_more),
+                self._hint.build(vb),
+                vb.hstack(
+                    lambda: (
+                        vb.document_tabs(w.tm_tabs, w.tm_current, self._build_shell),
+                        vb.vstack(w.tm_new, w.tm_more),
+                    )
+                ),
             )
         )
 
     def _build_shell(self, vb, name: str) -> None:
         if name in self._shells:
             vb.terminal(self._shells[name].term)
+            if self._focus_built:  # the panel was in sight before its shell: not sooner
+                self._focus_built = False
+                self._focus()
 
     def build_name(self, vb) -> None:
         vb.vstack(lambda: (vb.widget(self.w.tm_name_title), vb.widget(self.w.tm_name)))
@@ -315,6 +333,7 @@ class TerminalSide:
             else:
                 self._forget(shell)
         self._order = [name for name in self._order if name in self._shells]
+        self._hint.show(not self._order)
 
     def _ask_close(self, shell: _Shell) -> None:
         if self._shells.get(shell.name) is not shell or shell.name in self.w.tm_tabs.to_list():

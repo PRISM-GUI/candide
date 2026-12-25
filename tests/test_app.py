@@ -4029,6 +4029,8 @@ def test_only_start_and_finish_post_a_reveal(tmp_path):
     window._post = posted.append
     try:
         window._consoles.output_arrived(OutputEvent(1, "lines", lines=("a",)))
+        posted.clear()  # the first line takes the hint of the empty panel away
+        window._consoles.output_arrived(OutputEvent(1, "lines", lines=("b",)))
         assert posted == []
         window._consoles.output_arrived(OutputEvent(1, "finish", summary="done"))
         assert len(posted) == 1

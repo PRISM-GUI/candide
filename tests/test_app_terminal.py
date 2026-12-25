@@ -195,6 +195,25 @@ def test_a_panel_left_open_has_a_shell_again_in_a_folder_one_trusts(window, tmp_
         again.close()
 
 
+@pytest.mark.parametrize("trusted", [True, False])
+def test_a_click_on_the_panels_tab_opens_a_shell_ready_to_type_in_a_folder_one_trusts(window, tmp_path, trusted):
+    if trusted:
+        Trust().trust(tmp_path)
+    with prism.headless(window, timeout=60) as app:
+        window._post(lambda: setattr(window.layout, "auto_open", "terminal"))
+        app.wait_until(lambda: "terminal" in window.layout.shown, 5)
+        if not trusted:
+            app.wait_until(lambda: window._terminals._hint.shown.value, 5)
+            assert _tabs(window) == []
+            return
+        _started(app, window)
+        assert not window._terminals._hint.shown.value
+        app.type_text("exit")
+        app.wait_until(lambda: "exit" in _shell(window).text, 5)
+        app.press_keys(["Enter"])
+        app.wait_until(lambda: _tabs(window) == [] and window._terminals._hint.shown.value, 10)
+
+
 def test_open_and_closed_terminals_follow_the_keys_the_user_chooses(window, monkeypatch):
     side = window._terminals
     with prism.headless(window, timeout=60) as app:

@@ -9,7 +9,7 @@ from candide.core.build_system import NO_TARGETS
 from candide.core.debugger import Frame, ThreadInfo
 from candide.plugins.debug import NoDebugger
 from candide.plugins.run import language_of_build
-from candide.ui import panel_icons
+from candide.ui import hints, panel_icons
 from candide.ui.console import History
 from candide.ui.debug_panel import open_thread
 from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception
@@ -35,8 +35,9 @@ class DebugSide:
     def __init__(self, window):
         self.w = window
         core, post = window.core, window._post
+        self._hint, self._console_hint = hints.Hint(hints.DEBUG), hints.Hint(hints.DEBUG_CONSOLE)
         self.console_log = window._consoles.log_for(
-            window.debug_console_lines, window._consoles.run_bases, window.debug_console_menu
+            window.debug_console_lines, window._consoles.run_bases, window.debug_console_menu, self._console_hint
         )
         self._history = History()
         self._marked = None  # the call stack tree node the user or the stop selected
@@ -73,27 +74,24 @@ class DebugSide:
             unsubscribe()
 
     def build_panel(self, vb):
-        vb.hstack(
+        vb.vstack(lambda: (self._hint.build(vb), vb.hstack(lambda: self._build_columns(vb))))
+
+    def _build_columns(self, vb):
+        vb.tree(self.w.debug_stack, detail=False)
+        vb.tree(self.w.debug_vars, detail=False)
+        vb.vstack(
             lambda: (
-                vb.tree(self.w.debug_stack, detail=False),
-                vb.tree(self.w.debug_vars, detail=False),
-                vb.vstack(
-                    lambda: (
-                        vb.tree(self.w.debug_watches, detail=False),
-                        vb.widget(self.w.watch_input),
-                        vb.context_menu(self.w.watches_menu),
-                        vb.visible_if(
-                            self.w.has_exception_filters,
-                            lambda: vb.tree(self.w.debug_exceptions, detail=False),
-                        ),
-                    )
-                ),
+                vb.tree(self.w.debug_watches, detail=False),
+                vb.widget(self.w.watch_input),
+                vb.context_menu(self.w.watches_menu),
+                vb.visible_if(self.w.has_exception_filters, lambda: vb.tree(self.w.debug_exceptions, detail=False)),
             )
         )
 
     def build_console(self, vb):
         vb.vstack(
             lambda: (
+                self._console_hint.build(vb),
                 vb.log_view(self.w.debug_console_lines),
                 vb.widget(self.w.debug_console_input, enabled=self.w.debug_paused),
                 vb.context_menu(self.w.debug_console_menu),
@@ -242,6 +240,7 @@ class DebugSide:
         opened = [*self._open_threads(), state.thread or 0] if same_stop else [state.thread or 0]
         still_shown = same_stop and self._shown_frame is not None
         self.w._menu_bar.refresh()
+        self._hint.show(state.status in ("idle", "ended"))
         self._stopped_before = self._stopped_before and state.status in ("running", "paused")
         stack = self.w.debug_stack_source
         stack.show(state, same_stop)
