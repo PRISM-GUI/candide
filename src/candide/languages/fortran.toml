@@ -8,8 +8,9 @@ compile = ["gfortran", "-g", "-fbacktrace", "-J", "{made}", "-o", "{exe}", "{pat
 
 [[servers]]
 name = "fortls"
-command = ["fortls"]
+command = ["fortls", "--disable_autoupdate"]  # it would ask PyPI at each start, and upgrade itself with pip
 install = "fortls"
+trusted_only = true  # the project's .fortls turns that on again, and names the folders it reads
 
 [[formatters]]
 name = "fprettify"

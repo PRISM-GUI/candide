@@ -1,6 +1,8 @@
 """The languages that only have a toml, with their real servers and formatters where those are installed."""
 
+import http.server
 import subprocess
+import threading
 import time
 
 import pytest
@@ -157,3 +159,36 @@ def test_nothing_of_a_project_runs_before_it_is_trusted(tmp_path):
         assert told == ["rust-analyzer runs what the project brings: it starts once you trust the folder"]
     finally:
         core.close()
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_a_json_file_chooses_an_address_to_ask_only_in_a_trusted_folder(tmp_path, trusted):
+    asked = []
+
+    class Schemas(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"type": "object", "required": ["name"]}')
+
+        def log_message(self, *_args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Schemas)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    if trusted:
+        Trust().trust(tmp_path)
+    (tmp_path / "a.json").write_text(f'{{"$schema": "http://127.0.0.1:{server.server_port}/s.json", "a": 1, "a": 2}}')
+    core = open_workspace(tmp_path)
+    try:
+        _needs("json", core)
+        core.workspace.watch()
+        core.documents.open("a.json")
+        said = _until(lambda: [message for message in _problems(core, "a.json") if trusted == ("name" in message)], 20)
+        assert said, "it still says what is wrong with the file"
+        assert asked == (["/s.json"] if trusted else [])
+    finally:
+        core.close()
+        server.shutdown()
+        server.server_close()

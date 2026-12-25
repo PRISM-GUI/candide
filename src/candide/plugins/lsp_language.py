@@ -522,6 +522,10 @@ class LspLanguage:
             return None
         return [*server_choice.command(server), *self._spec.arguments(self._core.workspace.active_build)]
 
+    def _settings_of(self, server: Server) -> dict:
+        settings = self._spec.settings(self._core, self._core.workspace.active_build, server)
+        return settings if Trust().trusts(self._core.workspace.root) else settings | server.untrusted
+
     def _may_run(self, program: Server | Formatter) -> bool:
         return not program.trusted_only or Trust().trusts(self._core.workspace.root)
 
@@ -553,7 +557,7 @@ class LspLanguage:
         session = LspSession(
             command,
             self._core.workspace.root,
-            self._spec.settings(self._core, self._core.workspace.active_build, server),
+            self._settings_of(server),
             self._publish_diagnostics,
             self._core.set_status,
             language=self._spec.language,

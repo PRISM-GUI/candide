@@ -11,10 +11,13 @@ class Server:
     name: str
     command: list[str]
     settings: dict = field(default_factory=dict)
+    untrusted: dict = field(default_factory=dict)  # settings more, in a folder the user does not trust
     install: str | None = None  # a bare pip project name that installs the server's program
     npm: list[str] = field(default_factory=list)  # the packages npm installs for it, when pip has none
     get: str = ""  # for one Candide does not install: the command the user runs in a terminal, or its page
-    trusted_only: bool = False  # it runs programs the project names, or asks the network what its files say
+    # It runs what the project brings or names, or asks the network what its files say. Each program without it has its
+    # reason in tests/core/test_language_trust.py.
+    trusted_only: bool = False
 
     @property
     def installable(self) -> bool:

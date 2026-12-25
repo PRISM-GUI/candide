@@ -8,8 +8,10 @@ aside = true
 name = "neocmakelsp"
 command = ["neocmakelsp", "stdio"]
 get = "https://github.com/neocmakelsp/neocmakelsp/releases"
+trusted_only = true  # the project's .neocmake.toml can name the program that formats
 
 [[formatters]]
 name = "gersemi"
 command = ["gersemi", "--stdin-filepath", "{path}", "-"]
 install = "gersemi"
+trusted_only = true  # the project's .gersemirc names extensions, which are Python files it runs

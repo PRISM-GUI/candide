@@ -9,6 +9,7 @@ name = "vscode-json-language-server"
 command = ["vscode-json-language-server", "--stdio"]
 npm = ["vscode-langservers-extracted"]
 settings = { provideFormatter = true }
+untrusted = { handledSchemaProtocols = [] }  # no schema is read, from the network or the disk, because a file names it
 
 [[formatters]]
 name = "language server"
