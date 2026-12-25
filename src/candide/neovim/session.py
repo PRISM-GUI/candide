@@ -1,0 +1,347 @@
+"""The editors' files in a running Neovim: keys go there, its changes, caret and modes come back.
+
+All of it runs on the window's thread. The rules by which the two texts meet are in
+docs/superpowers/specs/2026-12-25-neovim-design.md."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.resources
+import logging
+import re
+import threading
+from collections.abc import Callable, Collection
+from concurrent.futures import Future
+from dataclasses import dataclass
+from typing import Protocol
+
+from candide.neovim.keys import for_neovim, typed
+from candide.neovim.mirror import Edit, LineChange, Mirror, Place, edit_of, in_document, lines_of
+
+_LOGGER = logging.getLogger(__name__)
+_HOLD_SECONDS = 0.15  # a Neovim that waits for a key answers nothing before it
+_SCREEN = (200, 200)  # as wide and high as any editor; nobody sees it
+_TRIES = 6
+_MODES = {
+    "n": "NORMAL", "i": "INSERT", "R": "REPLACE", "v": "VISUAL", "V": "VISUAL LINE", "\x16": "VISUAL BLOCK", "c": "COMMAND",
+    "s": "SELECT", "S": "SELECT", "\x13": "SELECT", "t": "TERMINAL",
+}
+
+
+@dataclass(frozen=True)
+class Shown:
+    """Where Neovim is in a file: the anchor and the caret meet when nothing is selected."""
+
+    anchor: Place
+    caret: Place
+    block: tuple[tuple[Place, Place], ...] = ()  # each line of a visual block
+
+
+@dataclass(frozen=True)
+class Options:
+    name: str  # the file's whole path
+    width: int
+    tabs: bool
+    read_only: bool
+
+
+class Host(Protocol):
+    """The window."""
+
+    def text(self, path: str) -> str: ...
+    def options(self, path: str) -> Options: ...
+    def replace(self, path: str, edit: Edit) -> None: ...
+    def place(self, path: str, shown: Shown) -> None: ...
+    def placed(self, path: str) -> tuple[Place, Place]:
+        """The document's own anchor and caret."""
+    def scroll(self, path: str, top: int) -> None: ...
+    def in_sight(self, path: str) -> tuple[int, int] | None:
+        """The first line shown, and how many."""
+    def complete(self, path: str) -> None: ...
+    def mode(self, letter: str, name: str) -> None: ...
+    def command_line(self, text: str | None) -> None: ...
+    def say(self, text: str) -> None: ...
+    def save(self, path: str) -> None: ...
+    def reread(self, path: str) -> None: ...
+    def close(self, path: str) -> None: ...
+    def open(self, path: str, at: Place) -> None: ...
+    def lost(self, why: str) -> None: ...
+
+
+class Session:
+    """`client`: a NeovimClient; `post` runs a call on the window's thread, from any."""
+
+    def __init__(self, client, host: Host, post: Callable[[Callable[[], None]], object]):
+        self._client = client
+        self._host = host
+        self._post = post
+        self.own_keys: Collection[str] = ()
+        self._mirrors: dict[str, Mirror] = {}
+        self._tries: dict[str, int] = {}
+        self.shown: str | None = None
+        self.mode = "n"
+        self._recording = ""
+        self._applying = False  # the document changes, or its caret moves, because Neovim says so
+        self._placed = 0  # the last caret sent
+        self._view = (0, 0)
+        self._asked = 0  # calls not answered yet
+        self._held: list[str] = []
+        self._word_typed = False
+
+    def begin(self, project: str) -> Future:
+        """Sends Candide's side; the answer is whether this Neovim is recent enough."""
+        started: Future = Future()
+        code = importlib.resources.files("candide.neovim").joinpath("candide.lua").read_text(encoding="utf-8")
+
+        def loaded(recent) -> None:
+            self._client.notify("nvim_ui_attach", *_SCREEN, {"ext_cmdline": True, "ext_messages": True, "rgb": True})
+            started.set_result(bool(recent))
+
+        def load(info) -> None:
+            channel = info[0]
+            _then(self._client.request("nvim_exec_lua", code, [channel, project]), loaded, started)
+
+        _then(self._client.request("nvim_get_api_info"), load, started)
+        return started
+
+    # From Candide
+
+    def show(self, path: str | None) -> None:
+        """The file whose editor is in front; None for a tab that is no file."""
+        self.shown = path
+        if path is not None and path not in self._mirrors:
+            options, lines = self._host.options(path), lines_of(self._host.text(path))
+            self._mirrors[path] = Mirror(lines)
+            self._ask("open", path, lines, vars(options))
+        self._ask("show", path)
+        if path is not None:
+            self._match_view()
+            self._send_place(path, *self._host.placed(path))
+
+    def forget(self, open_paths: Collection[str]) -> None:
+        """Files closed since."""
+        for path in self._mirrors.keys() - set(open_paths):
+            del self._mirrors[path]
+            self._tries.pop(path, None)
+            self._ask("forget", path)
+
+    def edited(self, path: str) -> None:
+        if not self._applying and path in self._mirrors:
+            self._sync(path)
+
+    def caret_moved(self, path: str) -> None:
+        if self._applying or path != self.shown or path not in self._mirrors:
+            return
+        anchor, caret = self._host.placed(path)
+        if self.mode[0] in "vV\x16" or (anchor != caret and self.mode != "n"):
+            self._type("<Esc>")
+        self._send_place(path, anchor, caret)
+
+    def key(self, kind: str, value: str) -> bool:
+        """A key, a typed text or a paste in the shown editor; whether Neovim takes it."""
+        if kind == "paste":
+            self._answered_later(self._client.request("nvim_paste", value, True, -1))
+            return True
+        keys = typed(value) if kind == "text" else for_neovim(value, self.mode, self.own_keys)
+        if keys is None:
+            return False
+        self._word_typed = kind == "text" and self.mode.startswith("i") and (value[-1:].isalnum() or value[-1:] == "_")
+        self._match_view()
+        self._type(keys)
+        return True
+
+    def _match_view(self) -> None:
+        view = self._host.in_sight(self.shown) if self.shown is not None else None
+        if view is not None and view[1] > 0 and view != self._view:
+            self._view = view
+            self._ask("view", *view)
+
+    def _send_place(self, path: str, anchor: Place, caret: Place) -> None:
+        mirror = self._mirrors[path]
+        self._placed += 1
+        self._ask("place", self._placed, path, mirror.generation, mirror.seen + mirror.waiting, anchor, caret)
+
+    # Keys overtake calls in Neovim: they wait for those sent before them.
+
+    def _ask(self, function: str, *arguments) -> None:
+        self._answered_later(self._client.request("nvim_exec_lua", f"return _candide.{function}(...)", arguments))
+
+    def _answered_later(self, future: Future) -> None:
+        self._asked += 1
+        future.add_done_callback(lambda done: self._post(lambda: self._answered(done)))
+
+    def _answered(self, future: Future) -> None:
+        self._asked -= 1
+        if error := future.exception():
+            _LOGGER.warning("Neovim refused a call: %s", error)
+        if self._asked == 0:
+            self._send_held()
+
+    def _type(self, keys: str) -> None:
+        if self._asked == 0 and not self._held:
+            self._client.notify("nvim_input", keys)
+            return
+        if not self._held:
+            timer = threading.Timer(_HOLD_SECONDS, self._post, [self._send_held])
+            timer.daemon = True
+            timer.start()
+        self._held.append(keys)
+
+    def _send_held(self) -> None:
+        if self._held:
+            self._client.notify("nvim_input", "".join(self._held))
+            self._held.clear()
+
+    # The two texts
+
+    def _sync(self, path: str) -> None:
+        mirror = self._mirrors[path]
+        if mirror.waiting:
+            return
+        difference = mirror.difference(self._host.text(path))
+        edit = edit_of(difference, mirror.lines) if difference is not None else None
+        if edit is None:
+            self._tries.pop(path, None)
+            return
+        self._tries[path] = self._tries.get(path, 0) + 1
+        if self._tries[path] > _TRIES:
+            self._host.lost(f"Neovim does not take the text of {path}")
+            return
+        mirror.waiting = True
+        self._ask("edit", path, mirror.generation, mirror.seen, *edit.start, *edit.end, edit.text.split("\n"))
+
+    def _reset(self, path: str) -> None:
+        """Neovim's text again from the document."""
+        lines = lines_of(self._host.text(path))
+        mirror = self._mirrors[path] = Mirror(lines, generation=self._mirrors[path].generation + 1)
+        self._ask("reset", path, mirror.generation, lines)
+
+    def _lines_told(self, path: str, generation: int, own: bool, change: LineChange, count: int) -> None:
+        mirror = self._mirrors.get(path)
+        if mirror is None or mirror.generation != generation:
+            return
+        before = list(mirror.lines)
+        if not mirror.told(change, count):
+            _LOGGER.warning("Neovim has another text of %s: it is set again", path)
+            self._reset(path)
+        elif not own:
+            self._change_document(path, change, before)
+            self._sync(path)
+
+    def _change_document(self, path: str, change: LineChange, before: list[str]) -> None:
+        text = self._host.text(path)
+        moved = in_document(change, before, text)
+        edit = edit_of(moved, lines_of(text)) if moved is not None else None
+        if edit is not None:
+            self._apply(lambda: self._host.replace(path, edit))
+
+    def _apply(self, work: Callable[[], None]) -> None:
+        self._applying = True
+        try:
+            work()
+        finally:
+            self._applying = False
+
+    def _settled(self, path: str, generation: int) -> None:
+        mirror = self._mirrors.get(path)
+        if mirror is not None and mirror.generation == generation:
+            mirror.waiting = False
+            self._sync(path)
+
+    def _save(self, path: str, checksum: str) -> None:
+        mirror = self._mirrors.get(path)
+        if mirror is None:
+            return
+        text = "\n".join(mirror.lines)
+        if "\0" not in text and "\ufffd" not in text and hashlib.sha256(text.encode()).hexdigest() != checksum:
+            _LOGGER.warning("Neovim has another text of %s: it is set again", path)
+            self._reset(path)
+        self._host.save(path)
+
+    def _reread(self, path: str) -> None:
+        if path in self._mirrors:
+            self._apply(lambda: self._host.reread(path))
+            self._reset(path)
+
+    # From Neovim
+
+    def told(self, name: str, arguments: list) -> None:
+        match name, arguments:
+            case "lines", [path, generation, own, first, last, lines, count]:
+                self._lines_told(path, generation, own, LineChange(first, last, lines), count)
+            case "settled", [path, generation, _taken]:
+                self._settled(path, generation)
+            case "state", [placed, path, mode, anchor, caret, block, top]:
+                self._set_mode(mode)
+                if placed == self._placed and path == self.shown and path in self._mirrors and not self._mirrors[path].waiting:
+                    self._show_place(path, Shown(tuple(anchor), tuple(caret), _block(block)), top)
+            case "save", [path, checksum]:
+                self._save(path, checksum)
+            case "reread", [path]:
+                self._reread(path)
+            case "close", [path]:
+                if path in self._mirrors:
+                    self._host.close(path)
+            case "open", [path, line, byte]:
+                self._host.open(path, (line, byte))
+            case "say", [text]:
+                self._host.say(text)
+            case "redraw", events:
+                for event, *calls in events:
+                    for call in calls:
+                        self._screen(event, call)
+
+    def _set_mode(self, mode: str) -> None:
+        self.mode = mode or "n"
+        name = _MODES.get(self.mode[0], "NORMAL")
+        self._host.mode(self.mode[0], f"{name} {self._recording}".rstrip())
+
+    def _show_place(self, path: str, shown: Shown, top: int) -> None:
+        self._apply(lambda: self._host.place(path, shown))
+        if top != self._view[0]:
+            self._view = (top, self._view[1])
+            self._host.scroll(path, top)
+        if self._word_typed and self.mode.startswith("i"):
+            self._host.complete(path)
+        self._word_typed = False
+
+    def _screen(self, event: str, call: list) -> None:
+        match event, call:
+            case "cmdline_show", [content, at, first, prompt, *_]:
+                text = _text(content).encode()
+                before, after = (part.decode("utf-8", "replace") for part in (text[:at], text[at:]))
+                self._host.command_line(f"{first}{prompt}{before}\u258f{after}")
+            case "cmdline_hide", _:
+                self._host.command_line(None)
+            case "msg_show", ["return_prompt", *_]:
+                self._client.notify("nvim_input", "<CR>")
+            case "msg_show", [_kind, content, *_]:
+                if text := " ".join(_text(content).split()):
+                    self._host.say(text)
+            case "msg_showmode", [content]:
+                recording = re.search(r"recording @.", _text(content))
+                self._recording = recording.group() if recording else ""
+                self._set_mode(self.mode)
+
+
+SCREEN_EVENTS = frozenset({"cmdline_show", "cmdline_hide", "msg_show", "msg_showmode"})
+
+
+def _then(answer: Future, act: Callable[[object], None], whole: Future) -> None:
+    """`act` on the answer; its failure is that of `whole`."""
+
+    def answered(future: Future) -> None:
+        try:
+            act(future.result())
+        except Exception as error:
+            whole.set_exception(error)
+
+    answer.add_done_callback(answered)
+
+
+def _text(content: list) -> str:
+    return "".join(chunk[1] for chunk in content)
+
+
+def _block(rows: list) -> tuple[tuple[Place, Place], ...]:
+    return tuple(((line, first), (line, last)) for line, first, last in rows)
