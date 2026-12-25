@@ -5,7 +5,7 @@ from __future__ import annotations
 from candide.core.core import Core
 from candide.plugins.lsp_language import LspLanguage, Spec
 
-_WITH_A_PLUGIN = {"python", "cpp"}
+_WITH_A_PLUGIN = {"python", "cpp", "arduino"}
 
 
 def activate(core: Core):

@@ -38,6 +38,6 @@ def test_a_sketch_is_built_and_its_board_changed(window):
     app.wait_until(lambda: window.bo_title.value == "Arduino Mega 2560", 20)
 
 
-def test_a_sketch_is_coloured_as_cpp_and_has_no_language_server(window):
+def test_a_sketch_is_coloured_as_cpp(window):
     language = window.core.languages.for_path("blink.ino")
-    assert language.display == "Arduino" and language.highlight == "cpp" and not language.servers
+    assert language.display == "Arduino" and language.highlight == "cpp"

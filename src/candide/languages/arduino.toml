@@ -1,9 +1,15 @@
 name = "arduino"
 display = "Arduino"
-# simplify: no language server. clangd alone does not know what arduino-cli adds to a sketch, and would underline all of it.
-# Upgrade: arduino-language-server, which gives clangd the file arduino-cli makes.
 patterns = ["*.ino"]
 highlight = "cpp"
+
+# clangd alone does not know what arduino-cli adds to a sketch, and would underline all of it: this one gives it the file
+# arduino-cli makes. What it is started with is in plugins/arduino_lang.py.
+[[servers]]
+name = "arduino-language-server"
+command = ["arduino-language-server"]
+get = "https://github.com/arduino/arduino-language-server/releases"
+trusted_only = true  # it has arduino-cli prepare a build, with what the sketch and its libraries name
 
 [[formatters]]
 name = "clang-format"

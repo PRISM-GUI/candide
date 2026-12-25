@@ -418,7 +418,7 @@ def test_a_single_marked_string_returns_its_code():
 def _events(log):
     if not log.exists():
         return []
-    return [json.loads(line) for line in log.read_text().splitlines()]
+    return [json.loads(line) for line in log.read_text().split("\n")[:-1]]
 
 
 def _recording_session(project):
@@ -515,6 +515,23 @@ def test_a_reopen_of_the_original_text_after_a_change_is_sent(project):
         events = _events(log)
         assert [event["event"] for event in events[-2:]] == ["close", "open"]
         assert events[-1]["text"] == "x = 1\n"
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(60)
+def test_a_server_that_follows_edits_is_told_only_what_changed(project):
+    script, log = project / "fake_server.py", project / "opened.log"
+    script.write_text(RECORDING_SERVER.replace('"result": {"capabilities": {}}', '"result": {"capabilities": {"textDocumentSync": 2}}'))
+    server = LspSession([sys.executable, str(script), str(log)], project, {}, lambda *args: None, lambda status: None)
+    try:
+        server.start()
+        server.open("a.py", "python", "x = 1\ny = 2\n", 0)
+        assert _wait(lambda: log.exists() and len(_events(log)) == 1)
+        for version in range(1, 40):
+            server.change("a.py", f"x = 1\ny = {'2' * (version + 1)}\n", version)
+        assert _wait(lambda: len(_events(log)) == 40), _events(log)
+        assert [(event["text"], event["version"]) for event in _events(log)[1:]] == [("2", version) for version in range(1, 40)]
     finally:
         server.stop()
 

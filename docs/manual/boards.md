@@ -112,6 +112,8 @@ under the variables, then has each peripheral, its registers and their fields. O
   [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/). `sketch.yaml` keeps the board: "Build > Board…" writes it there, from the
   usual ones and those of the platforms you installed. "File > Set Up Tools…" gives the command that installs the board's compiler. The
   Board panel listens to the serial port at the speed of the sketch's `Serial.begin`. With several boards plugged in, open the port of the one to load there.
+  With [arduino-language-server](https://github.com/arduino/arduino-language-server/releases) and `clangd` on your `PATH`, a sketch has
+  completion, errors while you type and jumps to definitions, for the board the sketch names, once the folder is trusted.
 
 `board.toml` makes a Meson or CMake project one for a board:
 

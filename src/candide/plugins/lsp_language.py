@@ -50,6 +50,10 @@ def _no_arguments(folder: BuildFolder | None) -> list[str]:
     return []
 
 
+class CannotStart(Exception):
+    """The language's server lacks something to start with; the message says what, for the status bar."""
+
+
 @dataclass(frozen=True)
 class Spec:
     language: str
@@ -528,7 +532,11 @@ class LspLanguage:
         if not self._may_run(server):
             self._say_why_not(f"{server.name} runs what the project brings: it starts once you trust the folder")
             return None
-        return [*server_choice.command(server), *self._spec.arguments(self._core.workspace.active_build)]
+        try:
+            return [*server_choice.command(server), *self._spec.arguments(self._core.workspace.active_build)]
+        except CannotStart as why:
+            self._say_why_not(str(why))
+            return None
 
     def _settings_of(self, server: Server) -> dict:
         settings = self._spec.settings(self._core, self._core.workspace.active_build, server)

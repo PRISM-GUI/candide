@@ -39,6 +39,7 @@ from candide.core.notebook import is_notebook
 from candide.core.notebook_places import NotebookPlaces, in_json
 from candide.core.process_group import OWN_GROUP, own_group, signal_group
 from candide.lsp.class_bases import class_bases
+from candide.lsp.text_change import text_change
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -190,7 +191,7 @@ class LspSession:
         self._stopping = False
         self._generation = 0
         self._documents: dict[str, tuple[str, str, int]] = {}
-        self._documents_lock = threading.Lock()
+        self._documents_lock = threading.RLock()
         self._sent_to: dict[str, tuple[int, str, int]] = {}
         self._published: dict[str, list[types.Diagnostic]] = {}
         self._one_command = asyncio.Lock()
@@ -253,26 +254,23 @@ class LspSession:
             self._open_document(client, path, language, text, version)
 
     def change(self, path: str, text: str, version: int) -> None:
-        self._remember_text(path, text, version)
-        client = self._client
-        if client is not None:
-            with self._documents_lock:
-                mark = self._sent_to.get(path)
-                if mark is not None and mark[0] == client.generation:
-                    self._sent_to[path] = (client.generation, text, version)
-        uri = self._uri(path)
-        self._notify(
-            lambda client: client.text_document_did_change(
-                types.DidChangeTextDocumentParams(
-                    text_document=types.VersionedTextDocumentIdentifier(
-                        uri=uri, version=version
-                    ),
-                    content_changes=[
-                        types.TextDocumentContentChangeWholeDocument(text=text)
-                    ],
-                )
-            )
-        )
+        with self._documents_lock:  # to the end: a server that follows edits needs them in this order
+            self._remember_text(path, text, version)
+            if (client := self._client) is None:
+                return
+            language, before = self._documents[path][0], self._sent_to.get(path)
+            if before is None or before[0] != client.generation:  # its opening comes: of this text then
+                self._open_document(client, path, language, text, version)
+                return
+            self._sent_to[path] = (client.generation, text, version)
+            change = text_change(before[1], text) if self._follows_edits() else types.TextDocumentContentChangeWholeDocument(text=text)
+            document = types.VersionedTextDocumentIdentifier(uri=self._uri(path), version=version)
+            self._deliver(client, lambda client: client.text_document_did_change(types.DidChangeTextDocumentParams(document, [change])))
+
+    def _follows_edits(self) -> bool:
+        sync = self._capabilities and self._capabilities.text_document_sync
+        kind = sync.change if isinstance(sync, types.TextDocumentSyncOptions) else sync
+        return kind == types.TextDocumentSyncKind.Incremental
 
     def close(self, path: str) -> None:
         with self._documents_lock:
@@ -949,7 +947,7 @@ class LspSession:
             if self._sent_to.get(path, (None,))[0] == client.generation:
                 return
             self._sent_to[path] = (client.generation, text, version)
-        self._did_open(client, path, language, text, version)
+            self._did_open(client, path, language, text, version)
 
     def _open_document(
         self, client: _Client, path: str, language: str, text: str, version: int
@@ -962,9 +960,9 @@ class LspSession:
                 return
             reopened = mark is not None and mark[0] == client.generation
             self._sent_to[path] = (client.generation, text, version)
-        if reopened:
-            self._did_close(client, path)
-        self._did_open(client, path, language, text, version)
+            if reopened:
+                self._did_close(client, path)
+            self._did_open(client, path, language, text, version)
 
     def _did_open(
         self, client: _Client, path: str, language: str, text: str, version: int
@@ -1039,7 +1037,8 @@ class LspSession:
                     ),
                     document_highlight=types.DocumentHighlightClientCapabilities(),
                     semantic_tokens=types.SemanticTokensClientCapabilities(
-                        requests=types.ClientSemanticTokensRequestOptions(full=True),
+                        # not `full=True`, which says the same: arduino-language-server never answers a client that writes it so
+                        requests=types.ClientSemanticTokensRequestOptions(full=types.ClientSemanticTokensRequestFullDelta(delta=False)),
                         token_types=[kind.value for kind in types.SemanticTokenTypes],
                         token_modifiers=[],
                         formats=[types.TokenFormat.Relative],
