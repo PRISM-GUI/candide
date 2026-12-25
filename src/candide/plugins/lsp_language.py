@@ -6,6 +6,8 @@ from __future__ import annotations
 import concurrent.futures
 import pathlib
 import subprocess
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -32,6 +34,9 @@ from candide.core.languages import Formatter, Language, Server
 from candide.core.location import Location, Position, Range, byte_to_utf16
 from candide.core.workspace import BuildFolder
 from candide.lsp.session import Diagnostic, LspSession
+
+
+IDLE_SECONDS = 600.0  # a server nobody asks, in a project without a window, is stopped after that
 
 
 def _no_settings(core: Core, folder: BuildFolder | None, server: Server) -> dict:
@@ -174,7 +179,11 @@ class LspLanguage:
     def __init__(self, core: Core, spec: Spec):
         self._core = core
         self._spec = spec
-        self._session: LspSession | None = None
+        self._running: LspSession | None = None  # `_session` is the one to ask
+        self._using = threading.RLock()  # around `_running` and what follows
+        self._used = 0.0  # when it was last asked
+        self.resting = False  # it was stopped because nobody asked it: the next question starts it
+        self._idle: threading.Timer | None = None
         self._missing_reported = False
         self._open: dict[str, Document] = {}
         self._format_pool = concurrent.futures.ThreadPoolExecutor(1)
@@ -189,10 +198,43 @@ class LspLanguage:
         self._unsubscribe_documents()
         self._unsubscribe_build()
         self._unsubscribe_files()
-        session, self._session = self._session, None
+        with self._using:
+            session, self._running, self.resting = self._running, None, False
+            idle, self._idle = self._idle, None
+        if idle is not None:
+            idle.cancel()
+            idle.join()  # it may be stopping the server
         if session is not None:
             session.stop()
         self._format_pool.shutdown()
+
+    @property
+    def _session(self) -> LspSession | None:
+        """The server to ask or to tell of an edit, started again when it was stopped for want of questions."""
+        with self._using:
+            self._used = time.monotonic()
+            return self._ensure_session() if self.resting else self._running
+
+    def _watch_idle(self, seconds: float) -> None:
+        if self._idle is not None:
+            self._idle.cancel()
+        self._idle = threading.Timer(seconds, self._rest_if_idle)
+        self._idle.daemon = True
+        self._idle.start()
+
+    def _rest_if_idle(self) -> None:
+        """An agent's worktree and a project in the background have no window."""
+        with self._using:
+            session = self._running
+            if session is None or self._idle is not threading.current_thread():
+                return
+            in_use = self._core.window is not None or session.indexing
+            left = IDLE_SECONDS if in_use else self._used + IDLE_SECONDS - time.monotonic()
+            if left > 0:
+                self._watch_idle(left)
+                return
+            self._running, self.resting = None, True
+        session.stop()
 
     def wait_ready(self, timeout: float) -> bool:
         """The server is connected, waiting up to `timeout` s for it; False without a session."""
@@ -201,7 +243,7 @@ class LspLanguage:
 
     @property
     def indexing(self) -> bool:
-        session = self._session
+        session = self._running
         return session is not None and session.indexing
 
     def definition(self, loc: Location) -> list[Location]:
@@ -368,34 +410,29 @@ class LspLanguage:
             return
         if event == "open":
             self._open[document.path] = document
-            session = self._ensure_session()
-            if session is not None:
-                session.open(
-                    document.path, document.language, document.text, document.version
-                )
+            before = self._running
+            if (session := self._ensure_session()) is not None and session is before:  # a new one has the open files
+                session.open(document.path, document.language, document.text, document.version)
         elif event == "change":
             self._open[document.path] = document
-            if self._session is not None:
-                self._session.change(document.path, document.text, document.version)
+            if (session := self._session) is not None:
+                session.change(document.path, document.text, document.version)
         elif event == "close":
             self._open.pop(document.path, None)
-            if self._session is not None:
-                self._session.close(document.path)
+            if (session := self._running) is not None:
+                session.close(document.path)
 
     def restart(self) -> None:
         """Stops the running session, if any, and starts the chosen server for the open documents."""
-        old, self._session = self._session, None
+        with self._using:
+            old, self._running = self._running, None
+            self.resting = self.resting or old is not None
         if old is not None:
             old.stop()
         self._missing_reported = False
         self._core.facts.clear(self._spec.source)
-        session = self._ensure_session() if self._open else None
-        if session is None:
-            return
-        for document in list(self._open.values()):
-            session.open(
-                document.path, document.language, document.text, document.version
-            )
+        if self._open:
+            self._ensure_session()
 
     def _server(self) -> Server | None:
         bundle = self._core.languages.get(self._spec.language)
@@ -413,27 +450,36 @@ class LspLanguage:
         return [*command, *self._spec.arguments(self._core.workspace.active_build)]
 
     def _ensure_session(self) -> LspSession | None:
-        if self._session is None:
-            server = self._server()
-            command = self._command(server) if server is not None else None
-            if command is None:
-                return None
-            session = LspSession(
-                command,
-                self._core.workspace.root,
-                self._spec.settings(self._core, self._core.workspace.active_build, server),
-                self._publish_diagnostics,
-                self._core.set_status,
-                language=self._spec.language,
-            )
-            session.start()
-            self._session = session
-        return self._session
+        """The session; when there is none, a new one with the open documents."""
+        with self._using:
+            self._used = time.monotonic()
+            if self._running is None and (session := self._start_session()) is not None:
+                for document in list(self._open.values()):
+                    session.open(document.path, document.language, document.text, document.version)
+                self._running, self.resting = session, False
+            return self._running
+
+    def _start_session(self) -> LspSession | None:
+        server = self._server()
+        command = self._command(server) if server is not None else None
+        if command is None:
+            return None
+        session = LspSession(
+            command,
+            self._core.workspace.root,
+            self._spec.settings(self._core, self._core.workspace.active_build, server),
+            self._publish_diagnostics,
+            self._core.set_status,
+            language=self._spec.language,
+        )
+        session.start()
+        self._watch_idle(IDLE_SECONDS)
+        return session
 
     def _files_changed(self, paths: set[str]) -> None:
         """A file is told as created the first time: the watcher does not say if it is new, and a
         server ignores a change to a file it does not know."""
-        session = self._session
+        session = self._running
         if session is None:
             return
         there = {path for path in paths if (self._core.workspace.root / path).exists()}

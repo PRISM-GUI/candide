@@ -47,7 +47,6 @@ over MCP, a preamble, folder or worktree sessions, merge/discard and auto mode. 
 past session can be continued: `.candide/agents.json` finds it, the agent replays it (`session/load`).
 
 Left:
-- A worktree's language server (about 260 MB for Python) starts at the agent's first question on the code, then stays until the session ends: stop it when idle.
 - Done 2026-12-23: a session can start *workers*, here or in another trusted project (`agents.*`,
   `docs/superpowers/specs/2026-12-23-manager-agent-design.md`); the "+" popup has a Project choice too.
   A worker of another project is reviewed from this window too since 2026-12-25. Left: workers on other machines.

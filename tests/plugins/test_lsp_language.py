@@ -488,3 +488,71 @@ def test_the_language_forwards_every_code_provider_request():
     wanted = {n for n in vars(CodeProvider) if not n.startswith("_")}
 
     assert sorted(n for n in wanted if not hasattr(LspLanguage, n)) == []
+
+
+@pytest.fixture
+def idle(tmp_path, monkeypatch):
+    """A language whose server is stopped after a moment without questions, in a project without a window."""
+    monkeypatch.setattr("candide.plugins.lsp_language.IDLE_SECONDS", 1.0)
+    fake = Language("fake", ["*.fake"], "", servers=[_fake_server(tmp_path, "server")])
+    core = _core(tmp_path, Languages([fake]))
+    (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+    plugin = LspLanguage(core, Spec("fake"))
+    yield plugin, core
+    plugin.stop()
+
+
+def _until(done, seconds=20.0):
+    deadline = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.02)
+
+
+def _openings(tmp_path):
+    return sum(line.startswith("server opened") for line in _log(tmp_path))
+
+
+@pytest.mark.timeout(90)
+def test_a_server_nobody_asks_is_stopped_and_starts_again_when_asked(idle, tmp_path):
+    plugin, core = idle
+    core.documents.open("a.fake")
+    assert _wait_for_line(tmp_path, "server opened")
+    server = plugin._running._client._server
+
+    _until(lambda: plugin.resting and server.returncode is not None)
+    core.documents.close("a.fake")
+    plugin._files_changed({"a.fake"})
+    assert plugin.resting and plugin._running is None  # neither is a question
+
+    core.documents.open("a.fake")
+    assert plugin.wait_ready(30) and not plugin.resting
+    _until(lambda: _openings(tmp_path) == 2)
+
+
+@pytest.mark.timeout(90)
+def test_a_question_alone_wakes_the_server_with_the_open_files(idle, tmp_path):
+    plugin, core = idle
+    core.documents.open("a.fake")
+    assert plugin.wait_ready(30)
+    _until(lambda: plugin.resting)
+    assert plugin.wait_ready(30)
+    _until(lambda: _openings(tmp_path) == 2)
+
+
+@pytest.mark.timeout(90)
+def test_a_server_that_is_asked_or_has_a_window_goes_on(idle):
+    plugin, core = idle
+    core.documents.open("a.fake")
+    assert plugin.wait_ready(30)
+    server = plugin._running
+    until = time.monotonic() + 2.5
+    while time.monotonic() < until:
+        plugin.hover_async(Location("a.fake", Range(Position(0, 0), Position(0, 0))))
+        time.sleep(0.1)
+    assert plugin._running is server
+    core.window = object()
+    time.sleep(2.5)
+    assert plugin._running is server
+    core.window = None
+    _until(lambda: plugin.resting)
