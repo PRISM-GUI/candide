@@ -101,8 +101,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Diagrams
 
-- A label can cover a group's title; three or more parallel links touch each other's wires.
-- Two arrows cross as they leave a box when one of them goes round a group: their order at the box ignores the detour.
 - In a saved picture, or one for an agent, Chinese, Japanese and Korean letters are narrow: PRISM measures them as Latin ones there.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
 - Mermaid: `gantt` and the rarer kinds (`journey`, `gitGraph`, `quadrantChart`...) are not read: opening one says so.
@@ -180,13 +178,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   further in, has nothing to fold. The "…" of a closed line is not read by a screen reader.
 - Zoom: only an SDL window has it, not a framebuffer target (`FrameOptions::ui_scale`, fixed at the start); never seen on a Mac or with WebGPU.
   A text that wraps gives way in its own row only, not through a column inside a row.
-- Menu keys (Alt and a letter) are ASCII letters only: the keyboard's own character is not known to PRISM.
-- Tables fed by Python: the first key typed in the filter box reads every cell (about half a second for 100,000 rows of 5 columns).
-- Node boards: no height inside a scroll area; every publish lays the whole board out again.
-- Accessibility: containers have no bounds, images and links no role.
+- Accessibility: the rows of a table and the items of a tree are said by their table, and are no elements of their own.
 - WebGPU: gradients never checked in a browser.
 - Syntax: a folder of definitions cannot be unloaded.
-- "nanobind: leaked" lines when Candide's whole test suite ends: cause not looked for.
 
 ## Never checked on a real machine
 
