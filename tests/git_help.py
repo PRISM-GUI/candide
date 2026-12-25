@@ -68,8 +68,12 @@ def shown(root, seconds=20):
 
 
 def rows(window):
+    """Read here while the window's thread may put other rows: again then."""
     source = window.git_rows_source
-    return [_read(source, index) for index in range(source.root_count())]
+    for _again in range(5):
+        with contextlib.suppress(IndexError):
+            return [_read(source, index) for index in range(source.root_count())]
+    return []
 
 
 def _read(source, index):

@@ -1,6 +1,7 @@
 """The window's git side: branch in the status bar, tree letters, the Git panel, diff tabs and
 the changed-line bars, on real repositories made in tmp_path."""
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -52,9 +53,12 @@ def _choose(window, label):
 
 
 def _labels(window):
-    """Each row as it reads: its letter, its text, then what is dimmed after it."""
+    """Each row as it reads: its letter, its text, then what is dimmed after it. Read here while the window's thread may put other rows: again then."""
     source = window.git_rows_source
-    return [_read(source, index) for index in range(source.root_count())]
+    for _again in range(5):
+        with contextlib.suppress(IndexError):
+            return [_read(source, index) for index in range(source.root_count())]
+    return []
 
 
 def _read(source, index):
