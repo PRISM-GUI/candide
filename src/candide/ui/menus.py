@@ -108,6 +108,7 @@ RUN_MENU = (
     Item("Run Options\u2026", "window.run_options", needs="runs"),
     Item("Profile File", "window.profile_file", needs="file"),
     Item("Profile Target\u2026", "window.profile_target", needs="perf"),
+    Item("Profile Compile Time", "window.profile_compile_time", needs="cpp"),
     Item("Simulate", "window.simulate", "F5", needs="simulates"),
     Item("Run Again", "run.again", "Shift+F10"),
     SEPARATOR,
@@ -252,6 +253,7 @@ _NOT_IN_MENUS = {
     "run.set_options": "Keeping how it runs",
     "run.profile_file": "Profiling a file",
     "run.profile_target": "Profiling a target",
+    "run.profile_compiling": "Timing the compiler",
     "run.open_profile": "Reading the profile",
 }
 

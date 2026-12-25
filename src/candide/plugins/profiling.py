@@ -10,7 +10,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 
-from candide.core import perf, profiles, setup
+from candide.core import perf, profiles, setup, trace_events
 from candide.core.build_system import build_system
 from candide.core.core import Core
 from candide.core.files import read_regular
@@ -20,6 +20,7 @@ from candide.core.python_env import names_its_needs
 from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.workspace import project_python
+from candide.plugins.assembly import NoAssembly
 from candide.plugins.meson_jobs import Finished
 from candide.plugins.run import Built, Program, RunPlugin, exit_line, kind_of, python_env
 
@@ -46,6 +47,7 @@ class Profiler:
         for name, function, mutating in (
             ("run.profile_file", self.file, True),
             ("run.profile_target", self.target, True),
+            ("run.profile_compiling", self.compiling, True),
             ("run.open_profile", self.open, False),
             ("run.hottest", self.hottest, False),
         ):
@@ -83,14 +85,35 @@ class Profiler:
             return built
         return self._run.repeatable(lambda: self._record(program, target, built))
 
+    def compiling(self, path: str) -> str:
+        """Compile a C or C++ file with clang, as the project does, and note where the compiler's time goes: the headers
+        it reads, the templates it makes. run.hottest then says it, and the user's Profile tab shows it."""
+        assembler = self._core.assembler
+        if assembler is None:
+            return "No way to compile C++ here"
+        try:
+            made, command = assembler.times(path, self._run.aside)
+            text = assembler.demangled(trace_events.folded(made))
+        except (NoAssembly, ValueError, OSError) as error:
+            return f"unavailable: {error}"
+        profile = profiles.read(text, f"Compiling {path}", unit="s", per_unit=1e6, threads=True, note=command)
+        if not profile.stacks:
+            return "It was too short to profile"
+        self._show(profile, asked=False)
+        return f"Compiled in {profiles.amount(profile.total, 's')}, {len(profile.rows)} steps, headers and templates"
+
     def open(self, path: str) -> str:
-        """Show a profile that is a file of the project, in the folded format (`main;load;read 12` a line: py-spy's
-        `--format raw`, the stackcollapse scripts), in the user's Profile tab; run.hottest then reads it."""
+        """Show a profile that is a file of the project in the user's Profile tab; run.hottest then reads it. Folded text
+        (`main;load;read 12` a line: py-spy's `--format raw`, the stackcollapse scripts), or a recording in Chrome's trace
+        format (PRISM's prism-trace, clang's -ftime-trace, viztracer)."""
         whole = (self._root / path).resolve()
         if not whole.is_relative_to(self._root):
             raise ProfileError(f"{path} is not in the project")
-        text = read_regular(whole, profiles.MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
-        profile = profiles.read(text, path)
+        data = read_regular(whole, profiles.MOST_BYTES, allow_symlink=False)
+        try:
+            profile = _recording(data, path) if whole.suffix.lower() == ".json" else profiles.read(data.decode("utf-8", "replace"), path)
+        except ValueError as error:
+            raise ProfileError(f"{path} is no profile: {error}") from None
         if not profile.stacks:
             raise ProfileError(f"{path} has no line such as `main;load;read 12`")
         self._show(profile, asked=True)
@@ -181,6 +204,10 @@ class Profiler:
         except OSError:
             return None
         return folder
+
+
+def _recording(data: bytes, title: str) -> Profile:
+    return profiles.read(trace_events.folded(data), title, unit="s", per_unit=1e6, threads=True, note=_CLOCK)
 
 
 def _forget_old(folder: pathlib.Path) -> None:

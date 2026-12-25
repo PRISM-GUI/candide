@@ -25,7 +25,6 @@ from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
 from candide.core.panels import holds, shown
-from candide.core.profiles import SUFFIXES as PROFILES
 from candide.core.project_changes import is_ours, touches_files
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
@@ -167,7 +166,7 @@ _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
 _RUN_COMMANDS = (
-    "run.file", "run.target", "run.again", "run.profile_file", "run.profile_target", "run.open_profile", "python.create_environment", "window.stop",
+    "run.file", "run.target", "run.again", "run.profile_file", "run.profile_target", "run.profile_compiling", "run.open_profile", "python.create_environment", "window.stop",
     "tests.run", "tests.run_failed", "tests.find", "tests.stop",
 )
 # a debug command's answer is a problem to show; a start or a step shows through the debug state
@@ -1316,6 +1315,8 @@ class _Window(prism.Model):
             self._profile.profile_file()
         elif label == "Profile Target\u2026":
             self._profile.choose_target()
+        elif label == "Profile Compile Time":
+            self._profile.compile_time()
         elif label == "Simulate":
             self._waves.simulate()
         elif label == "Run Again":
@@ -2027,7 +2028,9 @@ class _Window(prism.Model):
 
     def _see(self, path: str) -> None:
         """Opened to be looked at: a table as one, not as its text, unless that is open already."""
-        if self._file_pages.takes(path) and path not in self.open_files.to_list():
+        if self._profile.takes(path):
+            self._profile.open_file(path)
+        elif self._file_pages.takes(path) and path not in self.open_files.to_list():
             self._file_pages.open(path)
             self._note_recent(path, True)
         else:
@@ -2113,10 +2116,7 @@ class _Window(prism.Model):
     def _activated(self, node) -> None:
         path = self.tree_source.path_of(node)
         if path is not None and self.tree_source.is_file(node):
-            if path.endswith(PROFILES):
-                self._profile.open_file(path)
-            else:
-                self._see(path)
+            self._see(path)
 
     def _current_changed(self, path: str) -> None:
         self._path = path if path in self._documents else None  # a diff tab is no file

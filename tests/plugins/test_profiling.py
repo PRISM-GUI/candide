@@ -131,9 +131,37 @@ def test_a_folded_file_of_the_project_is_opened(core, tmp_path):
             core.commands.run("run.open_profile", path=path)
 
 
+def test_a_recording_in_chromes_format_is_opened(core):
+    draw = {"ph": "X", "pid": 1, "tid": 1, "name": "draw", "ts": 0, "dur": 2500}
+    _write(core, "t.json", json.dumps({"traceEvents": [draw]}))
+    assert core.commands.run("run.open_profile", path="t.json") == "1 functions"
+    assert core.profiler.latest.unit == "s" and core.profiler.latest.total == pytest.approx(0.0025)
+    _write(core, "package.json", '{"name": "x"}')
+    with pytest.raises(profiling.ProfileError, match="package.json is no profile: it has no traceEvents"):
+        core.commands.run("run.open_profile", path="package.json")
+
+
+def test_where_the_compilers_time_goes(core, monkeypatch):
+    class Compiled:
+        def times(self, path, run):
+            assert run == core.programs.aside
+            header = {"pid": 1, "tid": 1, "cat": "Source", "name": "Source"}
+            events = [{**header, "ph": "b", "ts": 0, "args": {"detail": "/usr/include/vector"}}, {**header, "ph": "e", "ts": 5e5}]
+            return json.dumps({"traceEvents": events}).encode(), "clang++ -O2"
+
+        def demangled(self, text):
+            return text
+
+    monkeypatch.setattr(core, "assembler", Compiled())
+    assert core.commands.run("run.profile_compiling", path="a.cpp") == "Compiled in 500.0 ms, 1 steps, headers and templates"
+    assert core.profiler.latest.note == "clang++ -O2" and core.profiler.latest.rows[0].function.path == "/usr/include/vector"
+    monkeypatch.setattr(core, "assembler", None)
+    assert core.commands.run("run.profile_compiling", path="a.cpp") == "No way to compile C++ here"
+
+
 def test_agents_must_ask_to_run_and_not_to_read(core):
     asks = {info.name: info.mutating for info in core.commands.list() if info.name.startswith("run.")}
-    assert asks["run.profile_file"] and asks["run.profile_target"] and not asks["run.hottest"] and not asks["run.open_profile"]
+    assert asks["run.profile_file"] and asks["run.profile_target"] and asks["run.profile_compiling"] and not asks["run.hottest"] and not asks["run.open_profile"]
 
 
 @pytest.fixture

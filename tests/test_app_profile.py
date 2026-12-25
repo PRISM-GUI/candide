@@ -1,3 +1,4 @@
+import json
 """The window's Profile tab, on a real run of a small program."""
 
 import prism
@@ -114,3 +115,14 @@ def test_a_window_that_comes_back_shows_the_last_profile(window):
     _on_ui(window, lambda: window._run_chosen("Run Again"))
     window.app.wait_until(lambda: window.status.value == "Nothing to run again", 20)
     assert "app::fill" in _labels(window)
+
+
+def test_a_recording_opens_as_a_profile_and_another_json_as_text(window, tmp_path):
+    root = window.core.workspace.root
+    draw = {"ph": "X", "pid": 1, "tid": 1, "name": "draw", "ts": 0, "dur": 2500}
+    (root / "t.json").write_text(json.dumps({"traceEvents": [draw]}))
+    (root / "p.json").write_text('{"name": 1}')
+    _on_ui(window, lambda: window._see("t.json"))
+    window.app.wait_until(lambda: window.current_file.value == PROFILE_KEY and "t.json" in window.pf_title.value, 20)
+    _on_ui(window, lambda: window._see("p.json"))
+    window.app.wait_until(lambda: window.current_file.value == "p.json", 20)

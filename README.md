@@ -384,7 +384,11 @@ In the Profile tab each box is a function, as wide as the time it took, above th
 "Open its code" there goes to it. The table under it has the same functions, with a filter; a double-click opens the code. For C and C++ the language server says where a function
 is, so one of the project's C++ files must have been opened. "Ask an agent…" hands over the hottest functions.
 
-A `.folded` or `.collapsed` file opens as a profile from the Files panel: what `py-spy record --format raw` and the stackcollapse scripts
+"Run > Profile Compile Time" compiles the shown C or C++ file with clang, by the project's own command, and shows where the compiler's time
+goes: each header it reads, each template it makes. GCC cannot say it: a GCC project is timed with clang when that is installed.
+
+Recordings in Chrome's trace format (a `.json`) open as profiles too: what PRISM's `prism-trace`, clang's `-ftime-trace` and viztracer
+write. A `.folded` or `.collapsed` file opens as a profile from the Files panel: what `py-spy record --format raw` and the stackcollapse scripts
 write. The last ten profiles are kept in `.candide/profiles`. Agents measure with `run.profile_file` and `run.profile_target`, once you agree,
 and read `run.hottest`.
 

@@ -7,7 +7,7 @@ import pathlib
 from concurrent.futures import Future
 
 from candide.agents.issue_prompt import profile_task
-from candide.core import profiles
+from candide.core import profiles, trace_events
 from candide.core.code_model import Symbol
 from candide.core.location import Location, Position, Range
 from candide.core.profiles import Function, Profile
@@ -126,6 +126,23 @@ class ProfileSide:
 
     def choose_target(self) -> None:
         self.w._choose(self.w._executables(), lambda name: self._run("run.profile_target", target=name))
+
+    def compile_time(self) -> None:
+        w = self.w
+        if w._path is None:
+            w.status.value = "Open a C or C++ file first"
+        elif not w._refuse_library("compiled"):
+            self._run("run.profile_compiling", path=w._path)
+
+    def takes(self, path: str) -> bool:
+        """Whether a file of the project is a profile: by its name, or by its first bytes for a .json."""
+        if not path.lower().endswith(".json"):
+            return path.lower().endswith(profiles.SUFFIXES)
+        try:
+            with open(self.w.core.workspace.root / path, "rb") as file:
+                return trace_events.is_trace(file.read(trace_events.HEAD))
+        except OSError:
+            return False
 
     def open_file(self, path: str) -> None:
         self._run("run.open_profile", path=path)

@@ -262,3 +262,39 @@ def test_the_language_server_tells_which_lines_are_the_function(tmp_path):
     core.code_model.document_symbols_async = Server().document_symbols_async
     asked = assembler.asked_at("src/shapes.cpp", 5)
     assert (asked.first, asked.last, asked.function) == (4, 6, True)
+
+
+def _runs(argv, folder, on_line):
+    done = subprocess.run(argv, cwd=folder, capture_output=True, text=True)
+    for line in (done.stdout + done.stderr).splitlines():
+        on_line(line)
+    return done.returncode == 0
+
+
+@pytest.mark.skipif("clang++" not in COMPILERS, reason="needs clang")
+@pytest.mark.parametrize("compiler", COMPILERS)
+def test_what_clang_does_while_it_compiles(tmp_path, compiler):
+    _core_, assembler = _project(tmp_path, compiler, "-O2 -DX=1 -save-temps -fno-gnu-unique" if compiler == "g++" else "-O2 -DX=1")
+    before = _files(tmp_path)
+    made, command = assembler.times("src/shapes.cpp", _runs)
+    names = [event["args"]["detail"] for event in json.loads(made)["traceEvents"] if event["name"] == "Source" and "args" in event]
+    assert any(name.endswith("/vector") for name in names) and command == "clang++ -O2"
+    assert _files(tmp_path) == before
+
+
+@pytest.mark.skipif("clang++" not in COMPILERS, reason="needs clang")
+def test_a_file_clang_refuses_is_not_timed(tmp_path):
+    _core_, assembler = _project(tmp_path)
+    (tmp_path / "src" / "shapes.cpp").write_text("int f() { return z; }\n")
+    with pytest.raises(NoAssembly, match="src/shapes.cpp:1:.*undeclared"):
+        assembler.times("src/shapes.cpp", _runs)
+    _command(tmp_path, "g++ -fplugin=./x.so -o shapes.o -c ../src/shapes.cpp")
+    with pytest.raises(NoAssembly, match="may run something else"):
+        assembler.times("src/shapes.cpp", _runs)
+
+
+def test_without_clang_nothing_is_timed(tmp_path, monkeypatch):
+    _core_, assembler = _project(tmp_path)
+    monkeypatch.setattr("candide.core.programs.find", lambda name, outside=(): None)
+    with pytest.raises(NoAssembly, match="only clang says"):
+        assembler.times("src/shapes.cpp", _runs)

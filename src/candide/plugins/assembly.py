@@ -11,7 +11,7 @@ import re
 import subprocess
 import tempfile
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -21,6 +21,7 @@ from candide.core.compile_flags import (
     entry_words, expanded, is_msvc, is_plain, said, split_command, with_level, without_outputs,
 )
 from candide.core.core import Core
+from candide.core.files import read_regular
 from candide.core.imports import CPP_SUFFIXES
 from candide.core.trust import Trust
 
@@ -33,6 +34,7 @@ _MOST_SAID = 200  # lines of errors
 _MOST_ROWS = 20_000  # shown
 _FUNCTIONS = frozenset({"function", "method", "constructor", "operator"})
 _ERROR = re.compile(r"\berror: ")
+_UNKNOWN = re.compile(r"error: (?:unknown|unsupported) (?:argument|option):? '([^']+)'")
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -124,6 +126,49 @@ class Assembler:
         if source != asked.path:
             note = " ".join(filter(None, (note, f"Compiled in {source}, with this file as saved.")))
         return Answer(listing(found, names, _MOST_ROWS), said(compiler, flags), readable(note, names), source)
+
+    def times(self, path: str, run: Callable[[list[str], pathlib.Path, Callable[[str], None]], bool]) -> tuple[bytes, str]:
+        """What clang does while it compiles `path` as its project does (its `-ftime-trace`), and the command in a few
+        words. `run(argv, folder, on_line)` runs a program to its end. NoAssembly says what went wrong."""
+        if not Trust().trusts(self._root):
+            raise NoAssembly("compiling runs what the project's files say: trust this folder first")
+        path = self._inside(path)
+        folder, command, source = self._command_for(path)
+        compiler, own = split_command(command)
+        compiler, flags = self._clang(compiler, folder), self._flags(own, folder, source)
+        self._check(Asked(path, "", 1, 1, unasked=True), source, folder, compiler, flags)
+        for _try in range(2):
+            made, lines = self._timed(compiler, flags, folder, source, run)
+            if made or not (unknown := set(_UNKNOWN.findall("\n".join(lines)))):
+                break
+            flags = [flag for flag in flags if flag not in unknown]  # GCC's own
+        if not made:
+            raise NoAssembly(self._errors(lines) or "clang was stopped")
+        return made, said(compiler, flags)
+
+    def _clang(self, compiler: str, folder: pathlib.Path) -> str:
+        """The project's own when it is one: GCC does not say where its time goes."""
+        name = pathlib.PurePath(compiler).stem.lower()
+        if "clang" in name and name != "clang-cl":
+            return self._program(compiler, folder)
+        found = programs.find("clang" if re.search(r"(?:^|-)(?:gcc|cc)\b", name) else "clang++", outside=[self._root])
+        if found is None:
+            raise NoAssembly("only clang says where its time goes, and it is not installed")
+        return found
+
+    def _timed(self, compiler: str, flags: list[str], folder: pathlib.Path, source: str, run) -> tuple[bytes, list[str]]:
+        """What clang wrote, empty when it failed, and its first lines."""
+        whole, lines = self._root / source, []
+        with tempfile.TemporaryDirectory(prefix="candide-times-") as place:
+            copy, out = pathlib.Path(place) / whole.name, pathlib.Path(place) / "compiled.o"
+            copy.write_text(f"#line 1 {_quoted(str(whole))}\n{self.text_of(source).removeprefix(chr(0xFEFF))}", encoding="utf-8")
+            ours = ["-w", "-fdiagnostics-color=never", "-ftime-trace", "-c", "-o", str(out), str(copy)]
+            argv = [compiler, "-iquote", str(whole.parent), *flags, *ours]
+            try:
+                went = run(argv, folder, lambda line: lines.append(line[:1000]) if len(lines) < _MOST_SAID else None)
+            except OSError as error:
+                raise NoAssembly(f"{compiler} does not start: {error.strerror}") from None
+            return read_regular(out.with_suffix(".json"), _MOST_BYTES, allow_symlink=False) if went else b"", lines
 
     def _check(self, asked: Asked, source: str, folder: pathlib.Path, compiler: str, flags: list[str]) -> None:
         """What the user did not ask for runs a known compiler with harmless flags: an agent may have changed the command."""
@@ -281,15 +326,19 @@ class Assembler:
 
     def _readable_names(self, functions: Iterable[Function]) -> dict[str, str]:
         names = mangled(functions)
+        lines = self.demangled("\n".join(names)).splitlines() if names else []
+        return dict(zip(names, lines)) if len(lines) == len(names) else {}
+
+    def demangled(self, text: str) -> str:
+        """`text` with the C++ names in it as people write them; as it is without a program that does it."""
         program = programs.find("c++filt", outside=[self._root]) or programs.find("llvm-cxxfilt", outside=[self._root])
-        if not names or program is None:
-            return {}
+        if program is None:
+            return text
         try:
-            done = subprocess.run([program], input="\n".join(names), capture_output=True, text=True, timeout=_NAMES_SECONDS)
+            done = subprocess.run([program], input=text, capture_output=True, text=True, timeout=_NAMES_SECONDS)
         except (OSError, subprocess.SubprocessError):
-            return {}
-        said_names = done.stdout.splitlines()
-        return dict(zip(names, said_names)) if len(said_names) == len(names) else {}
+            return text
+        return done.stdout if done.returncode == 0 else text
 
 
 def _state(program: str) -> tuple[int, ...]:
