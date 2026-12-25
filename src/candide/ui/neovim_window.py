@@ -49,6 +49,7 @@ class NeovimSide:
         self._block = False  # the several selections are Neovim's visual block, not the user's carets
         self._line = ""  # the command line as last shown
         self._offered: str | None = None  # the file where Neovim's completions show
+        self._slow_timer: threading.Timer | None = None
 
     # The setting
 
@@ -102,9 +103,15 @@ class NeovimSide:
         session.begin(str(self.w.core.workspace.root)).add_done_callback(
             lambda future: self.w._post(lambda: self._begun(run, session, future))
         )
-        slow = threading.Timer(_SLOW_SECONDS, self.w._post, [lambda: self._slow(run)])
-        slow.daemon = True
-        slow.start()
+        self._slow_timer = threading.Timer(_SLOW_SECONDS, self.w._post, [lambda: self._slow(run)])
+        self._slow_timer.daemon = True
+        self._slow_timer.start()
+
+    def _forget_timer(self) -> None:
+        """It holds the window."""
+        if self._slow_timer is not None:
+            self._slow_timer.cancel()
+            self._slow_timer = None
 
     def _slow(self, run: int) -> None:
         if run == self._run and self._client is not None and self._session is None:
@@ -120,6 +127,7 @@ class NeovimSide:
             self._stop()
             self._say("Neovim keys need Neovim 0.10 or newer")
         else:
+            self._forget_timer()
             session.own_keys = self._own_keys
             self._session = session
             for path in self.w._documents:
@@ -136,6 +144,7 @@ class NeovimSide:
 
     def _stop(self) -> None:
         self._run += 1
+        self._forget_timer()
         client, self._client = self._client, None
         if self._session is not None:
             for path, document in self.w._documents.items():
@@ -152,6 +161,7 @@ class NeovimSide:
     def close(self) -> None:
         """With the window."""
         self._run += 1
+        self._forget_timer()
         self._session = None
         if self._client is not None:
             self._client.close()

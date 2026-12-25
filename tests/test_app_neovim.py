@@ -1,6 +1,8 @@
 """The window with Neovim keys on: a real Neovim, and PRISM's part of the keys when this PRISM has none."""
 
+import threading
 import time
+from concurrent.futures import Future
 
 import prism
 import pytest
@@ -326,3 +328,35 @@ def test_a_project_cannot_turn_it_on(folder):
     assert not core.settings.current.neovim
     core.close()
     assert not (user_settings() / "settings.toml").exists()
+
+
+class SilentNeovim:
+    """Its client and its session: it starts, and never answers."""
+
+    def __init__(self, *_about):
+        self.began = Future()
+
+    def begin(self, _root):
+        return self.began
+
+    def close(self, *_how):
+        pass
+
+
+def _timers_of(window):
+    return [each for each in threading.enumerate() if isinstance(each, threading.Timer) and each.function == window._post]
+
+
+def test_a_neovim_that_never_answered_does_not_keep_a_closed_window(folder, keys, monkeypatch):
+    monkeypatch.setattr(neovim_window, "find", lambda name, **_: "nvim" if name == "nvim" else None)
+    for name in ("NeovimClient", "Session"):
+        monkeypatch.setattr(neovim_window, name, SilentNeovim)
+    window = build_window(open_workspace(folder))
+    with prism.headless(window, timeout=40) as app:
+        window._post(lambda: window.core.settings.set("neovim", True))
+        app.wait_until(lambda: _timers_of(window), 10)
+    window.close()
+    end = time.monotonic() + 2
+    while _timers_of(window) and time.monotonic() < end:
+        time.sleep(0.02)
+    assert _timers_of(window) == []
