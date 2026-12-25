@@ -26,7 +26,8 @@ _LOG_FORMAT = "%H%x00%an%x00%at%x00%s"
 # Candide runs status and diffs by itself, on opening a folder: a .git/config that came with the
 # folder (an unpacked archive) must not run its programs through them. simplify: filter drivers
 # (.gitattributes + filter.*.clean) still run; a workspace-trust prompt is the complete answer.
-_SAFE = ("-c", "core.fsmonitor=false", "-c", "core.quotePath=false")
+# log.showSignature: log and show would run gpg.program on a signed commit.
+_SAFE = ("-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "log.showSignature=false")
 _NO_PROGRAMS = ("--no-ext-diff", "--no-textconv")
 _MAX_WHOLE_FILE = 2_000_000
 _AS_A_PATCH = ("--no-color", "--no-relative", "-U3", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short")

@@ -12,6 +12,9 @@ from candide.core.trust import Trust
 from candide.plugins.git_branches import GitBranches
 from candide.plugins.git import Git, activate
 from candide.plugins.git_log import ChangedPath, GitLog
+from candide.plugins.github import GitHub
+from candide.plugins.github_model import PrTarget
+from candide.agents.worktree import AgentWorktree, unpublished
 
 
 def _git(root, *args):
@@ -445,6 +448,55 @@ def test_a_repository_config_cannot_run_programs_through_status_or_diff(tmp_path
 
     assert [change.path for change in git.status().files] == ["f.txt"]
     assert "+two" in git.diff("f.txt")
+    assert not ran.exists()
+
+
+_SIGNED = """tree {tree}
+parent {parent}
+author A <a@b.c> 1700000000 +0000
+committer A <a@b.c> 1700000000 +0000
+gpgsig -----BEGIN PGP SIGNATURE-----
+ 
+ x
+ -----END PGP SIGNATURE-----
+
+signed
+"""
+
+
+def _out(root, *args, given=None):
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True, input=given).stdout.strip()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the program is a shell script")
+def test_a_repository_config_cannot_run_the_program_that_checks_signatures(tmp_path):
+    root, ran = tmp_path / "repo", tmp_path / "ran"
+    _repo(root, ("f.txt", "one\n"))
+    _git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(root, "remote", "add", "origin", str(root))
+    _git(root, "branch", "--set-upstream-to=origin/main")
+    (root / "f.txt").write_text("two\n")
+    _git(root, "add", "-A")
+    commit = _SIGNED.format(tree=_out(root, "write-tree"), parent=_out(root, "rev-parse", "HEAD"))
+    _git(root, "update-ref", "HEAD", _out(root, "hash-object", "-t", "commit", "-w", "--stdin", given=commit))
+    program = tmp_path / "program"
+    program.write_text(f"#!/bin/sh\ntouch {ran}\n")
+    program.chmod(0o755)
+    _git(root, "config", "gpg.program", str(program))
+    _git(root, "config", "log.showSignature", "true")
+    _git(root, "log", "-1")
+    assert ran.exists()  # what git does by itself
+    ran.unlink()
+
+    git, target = Git(root), PrTarget("origin", "a/b", "a:main", "main", "")
+    did = {
+        "show": git.show("HEAD"),
+        "changed": git.changed_ranges("HEAD"),
+        "outgoing": git._log("origin/main..HEAD", 5),
+        "proposed": GitHub(root).proposed(target),
+        "unpublished": unpublished(AgentWorktree("x", root, "main"), ["origin"]).files,
+    }
+    assert all(did.values()) and did["proposed"] == ("signed", "")
     assert not ran.exists()
 
 

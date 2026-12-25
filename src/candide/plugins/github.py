@@ -220,7 +220,7 @@ class GitHub:
         known = self._git_lines("for-each-ref", "--format=%(refname)", f"refs/remotes/*/{target.base}")
         if not known:
             return "", ""
-        said = "\n".join(self._git_lines("log", "--reverse", "--no-merges", f"-{_MOST_TOLD}", "--format=%B%x00", "HEAD", "--not", *known))
+        said = "\n".join(self._git_lines("log", "--reverse", "--no-merges", "--no-show-signature", f"-{_MOST_TOLD}", "--format=%B%x00", "HEAD", "--not", *known))
         return proposed(target.head.partition(":")[2], [message for message in said.split("\0") if message.strip()])
 
     def _git_lines(self, *args: str) -> list[str]:
