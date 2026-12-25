@@ -149,7 +149,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## PRISM
 
 - Text: pictures show their alt text.
-- Code folding: what is closed is kept when Candide closes, not when it is killed. It goes by the indent: a class whose `public:` is as far left as its name, or a namespace whose content is not
+- Code folding: it goes by the indent: a class whose `public:` is as far left as its name, or a namespace whose content is not
   further in, has nothing to fold. The "…" of a closed line is not read by a screen reader.
 - Zoom: only an SDL window has it, not a framebuffer target (`FrameOptions::ui_scale`, fixed at the start); never seen on a Mac or with WebGPU.
   A text that wraps gives way in its own row only, not through a column inside a row.

@@ -19,7 +19,7 @@ def test_what_is_closed_is_there_the_next_time_and_follows_a_rename(tmp_path):
     closed.note("b.py", TEXT, [0])
     closed.note("b.py", TEXT, [])
     closed.move("a.py", "c.py")
-    closed.save()
+    closed.write(closed.text())
     again = ClosedSections(tmp_path)
     assert again.paths() == ["c.py"] and again.heads("c.py", TEXT) == [0, 3] and again.heads("a.py", TEXT) == []
 
@@ -29,4 +29,4 @@ def test_a_file_a_cloned_project_shipped_is_checked(tmp_path):
     (tmp_path / "closed_sections.json").write_text(json.dumps(kept))
     again = ClosedSections(tmp_path)
     assert again.paths() == ["a.py"] and again.heads("a.py", "x") == [0]
-    ClosedSections(None).save()
+    ClosedSections(None).write("{}")

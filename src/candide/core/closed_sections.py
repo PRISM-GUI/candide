@@ -55,9 +55,13 @@ class ClosedSections:
     def paths(self) -> list[str]:
         return list(self._files)
 
-    def save(self) -> None:
+    def text(self) -> str:
+        """For `write`, on any thread."""
+        return json.dumps(dict(list(self._files.items())[-_KEPT_FILES:]))
+
+    def write(self, text: str) -> None:
         if self._file is not None:
-            write_atomic(self._file, json.dumps(dict(list(self._files.items())[-_KEPT_FILES:])))
+            write_atomic(self._file, text)
 
 
 def _checked(stored: object) -> dict[str, list[Line]]:
