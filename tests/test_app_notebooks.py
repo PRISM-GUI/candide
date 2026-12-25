@@ -250,3 +250,50 @@ def test_a_link_out_of_the_project_is_not_followed(tmp_path):
         app.wait_until(lambda: window.open_files.to_list(), 10)
         assert not window._notebooks.paths() and "read-only" in window.status.value
     window.close()
+
+
+def _ran(shown, name, **args):
+    """The command's answer, run on another thread as the MCP server runs it."""
+    future = shown.window._runner.submit(shown.window.core.commands.run, name, **args)
+    shown.until(future.done, 20)
+    return future.result()
+
+
+def test_an_agent_reads_cells_without_their_pictures(tmp_path):
+    with Shown(tmp_path, *CELLS, ("code", f"show('image/png', '{PNG}')")) as shown:
+        answer = _ran(shown, "notebook.run", path="a.ipynb", cells=["2", shown.cells[3]["id"]])
+        assert answer["kernel"] == "idle" and [each["cell"] for each in answer["ran"]] == [2, 4]
+        assert answer["ran"][0]["results"] == ["hello"] and answer["ran"][1]["results"] == ["[a picture: image/png, 1 kB] <shown>"]
+        read = _ran(shown, "notebook.cells", path="a.ipynb", first=2, count=2)
+        assert read["cells"] == 4 and [each["source"] for each in read["shown"]] == [CELLS[1][1], CELLS[2][1]]
+        assert read["shown"][0]["run"] == 1 and read["shown"][1]["results"] == []
+
+
+def test_an_agent_changes_cells_where_the_user_sees_it(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        first = shown.cells[0]["id"]
+        assert _ran(shown, "notebook.edit", path="a.ipynb", cell=first, source="# New") == "cell 1 is changed"
+        assert "cell 2 is new" in _ran(shown, "notebook.edit", path="a.ipynb", cell="1", source="y = 1", action="below")
+        assert "deleted, 3 left" in _ran(shown, "notebook.edit", path="a.ipynb", cell="4", action="delete")
+        shown.until(lambda: "New" in shown.page.split("\n") and "y = 1" in shown.page and "x + 1" not in shown.page)
+        assert shown.tab.code.text == "# New" and shown.window.unsaved_files() == ["a.ipynb"]
+        assert shown.saved()["cells"][0]["source"] == ["# Title\n", "\n", "words"]
+        with pytest.raises(ValueError, match="no cell"):
+            _ran(shown, "notebook.edit", path="a.ipynb", cell="9")
+
+
+def test_an_agent_opens_a_notebook_of_the_project_and_no_other(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        _write(tmp_path, ("code", "2"), name="b.ipynb")
+        assert _ran(shown, "notebook.cells", path="b.ipynb")["shown"][0]["source"] == "2"
+        for path in ("gone.ipynb", "../a.ipynb", "/etc/passwd"):
+            with pytest.raises(ValueError, match="no notebook"):
+                _ran(shown, "notebook.cells", path=path)
+
+
+def test_an_agent_cannot_run_in_a_folder_not_trusted_and_is_always_asked(tmp_path):
+    with Shown(tmp_path, *CELLS, trusted=False) as shown:
+        with pytest.raises(ValueError, match="trust"):
+            _ran(shown, "notebook.run", path="a.ipynb")
+        asks = {info.name: info.mutating for info in shown.window.core.commands.list() if info.name.startswith("notebook.")}
+        assert asks == {"notebook.cells": False, "notebook.edit": True, "notebook.run": True}

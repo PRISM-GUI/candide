@@ -7,6 +7,7 @@ import inspect
 
 from candide.core.core import NO_WINDOW, Core, NoWindow
 from candide.ui.new_project import NewProjectSide
+from candide.ui.notebook_tools import NotebookTools
 from candide.ui.symbol_graph_panel import register_commands
 from candide.ui.tests_panel import TestsSide
 from candide.ui.module_map_tab import ModuleMapSide
@@ -164,6 +165,9 @@ _ANSWERING = {
     "window.output": (WindowTools.output, lambda w: w._tools, False),
     "window.terminal_text": (WindowTools.terminal_text, lambda w: w._tools, True),
     "graph.show_modules": (ModuleMapSide.show_command, lambda w: w._modules, False),
+    "notebook.cells": (NotebookTools.cells, lambda w: w._notebook_tools, False),
+    "notebook.edit": (NotebookTools.edit, lambda w: w._notebook_tools, True),
+    "notebook.run": (NotebookTools.run, lambda w: w._notebook_tools, True),
     "trends.charts": (TrendsSide.names, lambda w: w._trends, False),
     "trends.show": (TrendsSide.show_command, lambda w: w._trends, False),
     "trends.plot": (TrendsSide.plot_command, lambda w: w._trends, False),

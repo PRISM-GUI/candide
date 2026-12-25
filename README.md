@@ -82,6 +82,11 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   them: warnings, compile time per file, time per test, tests that got slower or fail now and then. It also has the files
   that change most and have problems, and the project's TODO, FIXME and HACK notes.
 - **A Python console** (IPython) in the bottom panel.
+- **Jupyter notebooks.** An `.ipynb` file opens as a page: its text, code, tables, pictures and errors. Click a cell to
+  edit it below. Ctrl+Enter runs it, Ctrl+Shift+Enter runs it and goes to the next one; the rest is in the Notebook menu
+  and on a right click. Cells run in the project's own Python, which needs `ipykernel`: Candide offers to install it.
+  Nothing runs, and nothing is loaded from the web, when a notebook opens. A saved file only changes where you changed it.
+  Agents can read cells, and change and run them once you agree (`notebook.*`).
 - **Agents.** Claude Code, opencode and Mistral Vibe side by side in the Agents panel. Each session gets Candide's
   tools over MCP and a preamble saying what to use them for, and works in this folder or in its
   own git worktree.

@@ -51,6 +51,21 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   badge, nor those pasted in a private repository, which GitHub gives to a signed-in browser only.
 - PRISM's own SVG decoder (nanosvg) draws no text: a C++ program has no badge. Candide draws SVG with resvg.
 
+## Notebooks
+
+- One editor, under the page, for the chosen cell: PRISM's Python package has no scroll area, no code editor as tall as its
+  text and no list of parts, so a cell cannot be edited in its place. What was typed cannot be undone once another cell is chosen.
+- Shift+Enter does not run a cell: a PRISM editor keeps every key without Ctrl or Alt, a menu never gets it. Ctrl+Shift+Enter does.
+  With a notebook in front, Ctrl+Enter runs the cell also when the keyboard is in another panel, an agent's prompt for example.
+- A traceback and what a program prints lose their colours: a Markdown page of PRISM takes no coloured text.
+- Only the project's Python runs, no other kernel (R, Julia): such notebooks can be read and edited.
+- Widgets, `input()`, plots in JavaScript, formulas, and outputs that change in place (`update_display`) do not show. A table with
+  merged cells shows as plain text.
+- No completion, hover or language server in a cell; no find over the code of all cells but the page's own Ctrl+F.
+- Find in Files opens a notebook, not at the cell. A git diff of one is its JSON.
+- The whole page is written again at each change: a notebook with hundreds of cells was not measured.
+- Never run with a real ipykernel: the tests' machine has none, and its test (`test_a_real_kernel`) is skipped there.
+
 ## Python environments
 
 - Windows: an environment in use when it is made again cannot be set aside; when the install then fails, nothing is left of it.

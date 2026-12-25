@@ -37,8 +37,9 @@ a widget. Instead:
 The page is one Markdown document. A cell's header is a link whose address holds a secret made for this tab, so that a
 notebook cannot forge one. A Markdown cell that swallows the next header (a code fence left open) is shown as its source.
 
-A Notebook menu, there only with a notebook in front, has the actions and their keys: Shift+Enter runs and goes on,
-Ctrl+Enter runs. The same on a right click.
+A Notebook menu, there only with a notebook in front, has the actions and their keys. The same on a right click.
+Ctrl+Enter runs. Jupyter's Shift+Enter cannot come to a menu while an editor of PRISM has the keyboard, so
+Ctrl+Shift+Enter runs and goes on.
 
 ## Security
 

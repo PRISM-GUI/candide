@@ -43,6 +43,7 @@ HINTS = {
         "When the user says \"this\" or \"here\", ask window.context. Show them a place you speak of "
         "with window.show_file."
     ),
+    "notebook": "Read, change and run a .ipynb with these, not through its JSON: the user sees it live.",
     "graph": (
         "To find callers, callees or a module's dependencies, ask the graph.* tools before "
         "searching text."
@@ -90,7 +91,7 @@ WORKTREE_HINTS = {
 
 
 # Their names say enough here: each tool has its whole description anyway, and every session pays for this text.
-_NAMES_ONLY = frozenset({"debug", "python"})
+_NAMES_ONLY = frozenset({"debug", "notebook", "python"})
 
 
 def preamble(

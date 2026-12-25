@@ -40,8 +40,6 @@ More plots:
   package only has lines, so the binding comes first.
 - Histograms, and names on the axis instead of numbers: PRISM too.
 
-Then the embedded Jupyter kernel and notebooks discussed earlier.
-
 ## Agent sessions
 
 Done 2026-12-16: Claude Code and opencode side by side in the Agents panel, with Candide's tools

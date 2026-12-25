@@ -71,6 +71,7 @@ from candide.ui.log_window import ChangedFiles, LogTable
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
+from candide.ui.notebook_tools import NotebookTools
 from candide.ui.notebook_window import NotebookSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, keys_of
@@ -370,6 +371,7 @@ class _Window(prism.Model):
         self._search = SearchSide(self)
         self._consoles = ConsoleSide(self)
         self._debug = DebugSide(self)
+        self._notebook_tools = NotebookTools(self)
         self._notebooks = NotebookSide(self, markdown=highlight_of(core, "a.md"))
         self._trends = TrendsSide(self)
         self._modules = ModuleMapSide(self)
