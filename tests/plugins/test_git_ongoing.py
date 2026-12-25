@@ -144,3 +144,30 @@ def test_a_file_that_one_side_deleted(repo, which, there):
 
 def test_what_was_set_aside_meets_other_changes():
     assert set_aside("main").sides == ("yours (main)", "what was set aside")
+
+
+@pytest.mark.parametrize("name", ["*", "[ab].txt"])
+@pytest.mark.parametrize("which", [FIRST, SECOND])
+def test_a_file_named_like_a_pattern_is_only_itself(tmp_path, name, which):
+    """One side deleted it: taking that side deletes this file and no other."""
+    others = {"a_txt": "a\n", "b_txt": "b\n", "c_md": "c\n"}
+    made(tmp_path, **others)
+    (tmp_path / name).write_text("old\n")
+    commit(tmp_path, "the odd name")
+    git(tmp_path, "switch", "-c", "fix")
+    (tmp_path / name).write_text("new\n")
+    commit(tmp_path, "changed")
+    git(tmp_path, "switch", "main")
+    (tmp_path / name).unlink()
+    commit(tmp_path, "deleted")
+    git(tmp_path, "merge", "fix", check=False)
+    (tmp_path / "a.txt").write_text("not staged\n")
+    ongoing = GitOngoing(Git(tmp_path))
+
+    ok, said = ongoing.take(name, which)
+
+    assert ok, said
+    assert (tmp_path / name).exists() is (which == SECOND)
+    assert (tmp_path / "a.txt").read_text() == "not staged\n"
+    assert git(tmp_path, "ls-files").split() == sorted(["a.txt", "b.txt", "c.md", *([name] if which == SECOND else [])])
+    assert git(tmp_path, "diff", "--name-only").split() == ["a.txt"]

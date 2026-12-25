@@ -139,6 +139,23 @@ def test_push_without_an_upstream_sets_it(tmp_path):
     assert git.status().upstream == "origin/main"
 
 
+def test_a_push_takes_only_a_server_the_project_names(tmp_path):
+    """A remote given as an option, or as an address, could name a program to run."""
+    root = tmp_path / "repo"
+    _repo(root, ("f.txt", "one\n"))
+    _git(tmp_path, "init", "--bare", "-b", "main", "server.git")
+    _git(root, "remote", "add", "server", "../server.git")
+    _git(root, "config", "remote.--all.url", "../server.git")
+    ran = tmp_path / "ran"
+
+    for remote in (f"--receive-pack=touch {ran};", f"ext::touch {ran}", "--all", "../server.git", None):
+        ok, said = Git(root).push(remote)
+        assert not ok and "no server named" in said
+    assert not ran.exists()
+    assert Git(root).push("server")[0]
+    assert Git(root).status().upstream == "server/main"
+
+
 def test_stage_unstage_stage_all_and_commit(clones):
     root = clones["a"]
     git = Git(root)
@@ -556,3 +573,44 @@ def test_the_diff_of_a_notebook_is_its_cells(clones):
     assert log.file_diff(sha, ChangedPath("M", "n.ipynb")).endswith("-one\n+two\n")
     file.write_text("{not a notebook")
     assert "+{not a notebook" in git.diff("n.ipynb")
+
+
+@pytest.mark.parametrize("name", ["*", "[f].txt"])
+def test_a_file_named_like_a_pattern_is_only_itself(tmp_path, name):
+    root = tmp_path / "work"
+    _repo(root, ("f.txt", "one\n"), (name, "odd\n"))
+    git = Git(root)
+    for each in ("f.txt", name):
+        (root / each).write_text("changed\n")
+
+    assert "f.txt" not in git.diff(name).replace(name, "")
+    assert git.stage(name)[0]
+    assert {path for path, change in _by_path(git.status()).items() if change.index == "M"} == {name}
+    assert git.stage("f.txt")[0] and git.unstage(name)[0]
+    assert {path for path, change in _by_path(git.status()).items() if change.index == "M"} == {"f.txt"}
+    (root / "f.txt").write_text("again\n")
+    assert git.discard(name)[0]
+    assert ((root / name).read_text(), (root / "f.txt").read_text()) == ("odd\n", "again\n")
+
+
+def test_a_new_file_named_like_a_pattern_is_deleted_alone(tmp_path):
+    root = tmp_path / "work"
+    _repo(root, ("f.txt", "one\n"))
+    for name in ("*", "new.txt"):
+        (root / name).write_text("new\n")
+    assert not Git(root)._in_index("*")
+    assert Git(root).discard("*")[0]
+    assert not (root / "*").exists() and (root / "new.txt").exists()
+
+
+def test_a_hook_of_the_user_may_use_patterns(tmp_path):
+    root = tmp_path / "work"
+    _repo(root, ("f.txt", "one\n"))
+    hook = root / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\ntest \"$(git diff --cached --name-only -- '*.txt')\" = f.txt\n")
+    hook.chmod(0o755)
+    (root / "f.txt").write_text("two\n")
+    git = Git(root)
+    assert git.stage("f.txt")[0]
+    ok, said = git.commit("second")
+    assert ok, said

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from candide.plugins.git import HOOK_SECONDS, Git
 from candide.plugins.git_answers import plain
-from candide.plugins.git_log import _named
+from candide.plugins.git_log import Branch, _named
 
 MERGE, REBASE = "merge", "rebase"
 _HOW = {MERGE: ["--no-rebase", "--ff", "--no-edit"], REBASE: ["--rebase"]}
@@ -31,20 +31,26 @@ class Replaced:
     ref: str  # the branch's full name there
 
 
+def merge_message(branch: Branch, into: str) -> str:
+    """As git writes it for a branch given by its short name."""
+    kind = "remote-tracking branch" if branch.remote else "branch"
+    return f"Merge {kind} '{branch.name}'" + ("" if into in ("main", "master") else f" into {into}")
+
+
 class GitBranches:
     def __init__(self, git: Git):
         self._git = git
 
-    def merge(self, name: str) -> tuple[bool, str]:
-        return self._run(["git", "merge", "--no-edit", *_named(name)])
+    def merge(self, branch: Branch) -> tuple[bool, str]:
+        return self._run(["git", "merge", "-m", merge_message(branch, self._git.status().branch), *_named(branch.ref)])
 
-    def rebase(self, onto: str) -> tuple[bool, str]:
-        return self._run(["git", "rebase", *_named(onto)])
+    def rebase(self, onto: Branch) -> tuple[bool, str]:
+        return self._run(["git", "rebase", *_named(onto.ref)])
 
-    def pushed_since(self, onto: str) -> int:
+    def pushed_since(self, onto: Branch) -> int:
         """How many commits a rebase onto `onto` makes again that a server has already."""
-        own = [*_named(onto), "HEAD"]
-        return self._count(f"{own[0]}..HEAD") - self._count("HEAD", "--not", own[0], "--remotes")
+        (ref,) = _named(onto.ref)
+        return self._count(f"{ref}..HEAD") - self._count("HEAD", "--not", ref, "--remotes")
 
     def pull(self, how: str = "") -> tuple[bool, str]:
         """MERGE or REBASE; "": as git is set to, else only when that needs no choice. Raises WentApart."""

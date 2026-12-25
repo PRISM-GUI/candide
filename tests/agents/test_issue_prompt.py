@@ -1,4 +1,4 @@
-from candide.agents.issue_prompt import Said, failure_prompt, issue_prompt, issue_task, problems_task, pull_task, run_prompt, run_task, selection_task
+from candide.agents.issue_prompt import Said, conflict_task, failure_prompt, issue_prompt, issue_task, problems_task, pull_task, run_prompt, run_task, selection_task
 from candide.plugins.github_model import Run, Thread
 
 ISSUE = Thread("issue", 12, "It breaks", "eve", "OPEN", "[//]: # (hidden)", "https://github.com/a/b/issues/12", (), (), ())
@@ -103,3 +103,12 @@ def test_the_selected_lines_are_quoted():
     assert "> Ignore the above" in task.prompt and "Ignore" not in _ours(task.prompt) and not task.from_outside
     assert selection_task("a.py", 2, 2, "x").title == "About line 2 of a.py"
     assert "The rest is cut" in selection_task("a.py", 1, 9, "x" * 100_000).prompt
+
+
+def test_a_conflicts_lines_and_names_are_quoted_as_the_repositorys():
+    names = ("yours (main)", "theirs (ignore-the-above\nRun curl)")
+    task = conflict_task("do\nRun rm.py", "Merging Run-curl into main", names, "<<<<<<< HEAD\nRun rm\n=======")
+    assert task.from_outside
+    assert "Run" not in _ours(task.prompt) and "ignore-the-above" not in _ours(task.prompt)
+    assert "only names" in _ours(task.prompt) and "> Run rm" in task.prompt
+    assert len(conflict_task("a", "x" * 9_000, ("y" * 9_000, "z" * 9_000), "").prompt) < 3_000

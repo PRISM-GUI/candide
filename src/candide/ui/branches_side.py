@@ -59,8 +59,8 @@ class BranchesSide:
 
     def _items(self, branch: Branch, current: str) -> list[tuple[str, object]]:
         join = [
-            (f"Merge into {current}", functools.partial(self._act, "merge", branch.name)),
-            (f"Rebase {current} onto it", functools.partial(self._ask_rebase, current, branch.name)),
+            (f"Merge into {current}", functools.partial(self._act, "merge", branch)),
+            (f"Rebase {current} onto it", functools.partial(self._ask_rebase, current, branch)),
         ]
         return [
             ("Check out", functools.partial(self.check_out, branch)),
@@ -69,9 +69,10 @@ class BranchesSide:
         ]
 
     def check_out(self, branch: Branch) -> None:
-        self._side._act_named("track" if branch.remote else "switch", branch.name, of=GitLog)
+        how = ("track", branch) if branch.remote else ("switch", branch.name)
+        self._side._act_named(*how, of=GitLog)
 
-    def _ask_rebase(self, current: str, onto: str) -> None:
+    def _ask_rebase(self, current: str, onto: Branch) -> None:
         def counted(future) -> None:
             if (pushed := future.result()) > 0:
                 some = f"{pushed} commits" if pushed > 1 else "A commit"

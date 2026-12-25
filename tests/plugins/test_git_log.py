@@ -133,7 +133,7 @@ def test_branches_come_with_those_only_the_server_has(repo, tmp_path_factory):
     assert {(b.name, b.current, b.remote) for b in log.branches()} == {
         ("main", True, False), ("origin/side", False, True), ("origin/team/fix", False, True),
     }
-    assert log.track("origin/team/fix")[0]
+    assert log.track(next(branch for branch in log.branches() if branch.name == "origin/team/fix"))[0]
     assert [b.name for b in log.branches()][:2] in (["main", "team/fix"], ["team/fix", "main"])
     assert "origin/team/fix" not in {b.name for b in log.branches()}
 

@@ -48,6 +48,12 @@ def _environment() -> dict[str, str]:
     }
 
 
+def named(path: str) -> str:
+    """The file `path` and no other: git takes a plain name that has a "*" or a "[" for a pattern. Not by the environment:
+    the user's hooks would get it too."""
+    return f":(literal){path}"
+
+
 def inside_repository(root: pathlib.Path) -> bool:
     """Without running git, which would read the repository's own config."""
     folder = pathlib.Path(root).resolve()
@@ -100,13 +106,13 @@ class Git:
         """As git writes it, whatever the user's settings for diffs: `apply_part` takes parts of it."""
         diff = ["git", "diff", *_NO_PROGRAMS, *_AS_A_PATCH]
         if staged:
-            _, out, _ = self._run_bytes([*diff, "--cached", "--", path])
+            _, out, _ = self._run_bytes([*diff, "--cached", "--", named(path)])
             return out
         if not self._in_index(path):
             # An untracked file has no git diff: show the whole file as added.
             code, out, _ = self._run_bytes([*diff, "--no-index", "--", "/dev/null", path])
             return out if code in (0, 1) else b""
-        _, out, _ = self._run_bytes([*diff, "--", path])
+        _, out, _ = self._run_bytes([*diff, "--", named(path)])
         return out
 
     def apply_part(self, act: str, path: str, seen: bytes, chosen: Collection[int]) -> tuple[bool, str]:
@@ -181,21 +187,26 @@ class Git:
         return self._action(["git", "fetch"], _NETWORK_SECONDS)
 
     def push(self, remote: str | None = None) -> tuple[bool, str]:
-        where = [] if self.status().upstream else ["-u", remote or "origin", "HEAD"]
+        where = []
+        if not self.status().upstream:
+            name = remote or "origin"
+            if name.startswith("-") or name not in self._run(["git", "remote"])[1].splitlines():
+                return False, f"This project has no server named {name!r} (git remote add)"
+            where = ["-u", "--", name, "HEAD"]
         ok, output = self._action(["git", "push", *where], HOOK_SECONDS)
         return ok, output if ok else plain(output)
 
     def stage(self, path: str) -> tuple[bool, str]:
-        return self._action(["git", "add", "--", path])
+        return self._action(["git", "add", "--", named(path)])
 
     def unstage(self, path: str) -> tuple[bool, str]:
-        return self._action(["git", "restore", "--staged", "--", path])
+        return self._action(["git", "restore", "--staged", "--", named(path)])
 
     def discard(self, path: str) -> tuple[bool, str]:
         """Revert the file to its committed contents; a new file or folder is deleted."""
         if not self._in_index(path):
-            return self._action(["git", "clean", "-f", "-d", "--", path])
-        return self._action(["git", "restore", "--worktree", "--", path])
+            return self._action(["git", "clean", "-f", "-d", "--", named(path)])
+        return self._action(["git", "restore", "--worktree", "--", named(path)])
 
     def stage_all(self) -> tuple[bool, str]:
         return self._action(["git", "add", "-A"])
@@ -258,7 +269,7 @@ class Git:
         return Hunk(path, 0, lines, 0, 0) if lines else None
 
     def _in_index(self, path: str) -> bool:
-        code, out, _ = self._run(["git", "ls-files", "--", path])
+        code, out, _ = self._run(["git", "ls-files", "--", named(path)])
         return code == 0 and out.strip() != ""
 
     def _action(self, argv: list[str], timeout: float = _SECONDS) -> tuple[bool, str]:

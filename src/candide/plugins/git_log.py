@@ -9,7 +9,7 @@ from candide.core.commit_times import Made, by_author, days_of
 from candide.core.files import is_own_file
 from candide.core.line_match import lines_before
 from candide.core.notebook import is_notebook
-from candide.plugins.git import _NO_PROGRAMS, Git
+from candide.plugins.git import _NO_PROGRAMS, Git, named
 from candide.plugins.git_answers import plain
 from candide.plugins.git_model import log_records, seconds
 from candide.plugins.notebook_diff import notebook_diff
@@ -56,6 +56,7 @@ class Branch:
     current: bool
     remote: bool
     subject: str
+    ref: str  # its full name: a tag, or a server's branch, may have the same short one
 
 
 def parse_branches(raw: str) -> list[Branch]:
@@ -68,7 +69,7 @@ def parse_branches(raw: str) -> list[Branch]:
         short = name.removeprefix("refs/remotes/").removeprefix("refs/heads/")
         if target or (remote and short.partition("/")[2] in local):  # origin/HEAD points at another one
             continue
-        branches.append(Branch(short, head == "*", remote, subject))
+        branches.append(Branch(short, head == "*", remote, subject, name))
     return branches
 
 
@@ -143,7 +144,7 @@ class GitLog:
                 return ""
             what = ["-s", f"-L{lines[0]},{lines[1]}:{scope.path}", "HEAD", "--"]
         elif scope.path:
-            what = ["--follow", "HEAD", "--", scope.path]
+            what = ["--follow", "HEAD", "--", named(scope.path)]
         until = [f"--until=@{int(scope.until)} +0000"] if scope.until else []
         code, out, err = self._git._run(["git", "log", "-z", "--no-show-signature", *how, *until, *what], _SECONDS)
         if code == 0:
@@ -175,7 +176,7 @@ class GitLog:
             before = self._text_at(f"{sha}^", file.old_path or file.path)
             if (cells := notebook_diff(file.path, before, self._text_at(sha, file.path))) is not None:
                 return cells
-        paths = [f":(top){path}" for path in (file.old_path, file.path) if path]
+        paths = [f":(top,literal){path}" for path in (file.old_path, file.path) if path]
         return self._show(sha, ["--no-ext-diff", "--no-textconv", _FIRST_PARENT, "-M", "--format="], paths)
 
     def _text_at(self, sha: str, path: str) -> str | None:
@@ -195,9 +196,9 @@ class GitLog:
         """Checks out the local branch `name`."""
         return self._switch("--no-guess", *_named(name))
 
-    def track(self, name: str) -> tuple[bool, str]:
-        """Makes a local branch of the server's `name` (`origin/fix`) and checks it out."""
-        return self._switch("--track", *_named(name))
+    def track(self, branch: Branch) -> tuple[bool, str]:
+        """Makes a local branch of the server's one (`origin/fix`) and checks it out."""
+        return self._switch("--track", *_named(branch.ref))
 
     def detach(self, sha: str) -> tuple[bool, str]:
         return self._switch("--detach", *_named(sha))

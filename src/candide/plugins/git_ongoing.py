@@ -7,7 +7,7 @@ import pathlib
 from dataclasses import dataclass
 
 from candide.core.conflicts import FIRST, markers_left
-from candide.plugins.git import HOOK_SECONDS, Git
+from candide.plugins.git import HOOK_SECONDS, Git, named
 from candide.plugins.git_answers import plain
 from candide.plugins.git_model import FileChange
 
@@ -93,17 +93,17 @@ class GitOngoing:
         file = self._git.root / path
         if file.is_file() and markers_left(file.read_bytes().decode("utf-8", "replace")):
             return False, f"{path} still has conflicts"
-        return self._git._action(["git", "add", "-A", "--", path])
+        return self._git._action(["git", "add", "-A", "--", named(path)])
 
     def take(self, path: str, which: str) -> tuple[bool, str]:
         """The whole file of one side."""
-        _, out, _ = self._git._run(["git", "ls-files", "-u", "-z", "--", path])
+        _, out, _ = self._git._run(["git", "ls-files", "-u", "-z", "--", named(path)])
         stages = {entry.partition("\t")[0].split(" ")[-1] for entry in out.split("\0") if entry}
         ours = which == FIRST
         if ("2" if ours else "3") not in stages:
-            return self._git._action(["git", "rm", "-q", "-f", "--", path])
-        ok, said = self._git._action(["git", "checkout", "--ours" if ours else "--theirs", "--", path])
-        return self._git._action(["git", "add", "--", path]) if ok else (ok, said)
+            return self._git._action(["git", "rm", "-q", "-f", "--", named(path)])
+        ok, said = self._git._action(["git", "checkout", "--ours" if ours else "--theirs", "--", named(path)])
+        return self._git._action(["git", "add", "--", named(path)]) if ok else (ok, said)
 
     def _step(self, ongoing: Ongoing, how: str) -> tuple[bool, str]:
         ok, output = self._git._action(["git", ongoing.kind, how], HOOK_SECONDS)

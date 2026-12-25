@@ -5,6 +5,7 @@ import pytest
 from candide.plugins.git import Git
 from candide.plugins.git_answers import CONFLICTS, IN_THE_WAY, plain
 from candide.plugins.git_branches import MERGE, REBASE, GitBranches, WentApart
+from candide.plugins.git_log import GitLog
 from candide.plugins.git_tools import GitTools
 from git_help import commit, configured, git, made, without_settings, write
 
@@ -34,6 +35,10 @@ def apart(two):
     git(b, "push")
     commit(a, "from a", c_txt="c\n")
     return a
+
+
+def _branch(root, name):
+    return next(branch for branch in GitLog(Git(root)).branches() if branch.name == name)
 
 
 def _log(root):
@@ -95,15 +100,43 @@ def test_merge_and_rebase_of_branches(two):
     git(a, "switch", "main")
     commit(a, "more", m_txt="m\n")
     branches = GitBranches(Git(a))
-    assert branches.merge("fix")[0]
+    assert branches.merge(_branch(a, "fix"))[0]
     assert _log(a)[0] == "Merge branch 'fix'"
     git(a, "reset", "--hard", "HEAD~1")
     git(a, "switch", "fix")
-    assert branches.pushed_since("main") == 0
-    assert branches.rebase("main")[0]
+    assert branches.pushed_since(_branch(a, "main")) == 0
+    assert branches.rebase(_branch(a, "main"))[0]
     assert _log(a) == ["fix", "more", "first"]
-    with pytest.raises(ValueError):
-        branches.merge("--abort")
+
+
+def test_a_tag_or_a_server_with_the_branchs_name_is_not_taken_for_it(two):
+    a, _b = two
+    git(a, "switch", "-c", "fix")
+    commit(a, "the branch", f_txt="f\n")
+    git(a, "switch", "-c", "side", "main")
+    git(a, "tag", "fix", commit(a, "the tag", t_txt="t\n"))
+    git(a, "update-ref", "refs/heads/origin/new", "HEAD")  # a local branch named like a server's
+    git(a, "update-ref", "refs/remotes/origin/new", "refs/heads/fix")
+    git(a, "switch", "main")
+    fix = _branch(a, "fix")
+    branches = GitBranches(Git(a))
+    commit(a, "more", m_txt="m\n")
+
+    assert branches.merge(fix)[0]
+    assert _log(a)[0] == "Merge branch 'fix'"
+    assert (a / "f.txt").exists() and not (a / "t.txt").exists()
+
+    git(a, "reset", "--hard", "HEAD~1")
+    assert branches.pushed_since(fix) == 0
+    assert branches.rebase(fix)[0]
+    assert _log(a) == ["more", "the branch", "first"]
+
+    (new,) = [branch for branch in GitLog(Git(a)).branches() if branch.name == "origin/new" and branch.remote]
+    assert GitLog(Git(a)).track(new)[0]
+    assert git(a, "branch", "--show-current") == "new\n"
+    assert _log(a) == ["the branch", "first"]
+    assert branches.merge(_branch(a, "side"))[0]
+    assert _log(a)[0] == "Merge branch 'side' into new"
 
 
 def test_a_rebase_counts_what_the_server_has(two):
@@ -115,7 +148,7 @@ def test_a_rebase_counts_what_the_server_has(two):
     git(a, "switch", "main")
     commit(a, "more", m_txt="m\n")
     git(a, "switch", "fix")
-    assert GitBranches(Git(a)).pushed_since("main") == 1
+    assert GitBranches(Git(a)).pushed_since(_branch(a, "main")) == 1
 
 
 def test_a_merge_with_changes_in_the_way_or_with_conflicts(two):
@@ -125,11 +158,11 @@ def test_a_merge_with_changes_in_the_way_or_with_conflicts(two):
     git(a, "switch", "main")
     write(a, a_txt="mine\n")
     branches = GitBranches(Git(a))
-    assert branches.merge("fix") == (False, f"{IN_THE_WAY}: a.txt")
-    assert branches.rebase("fix") == (False, IN_THE_WAY)
+    assert branches.merge(_branch(a, "fix")) == (False, f"{IN_THE_WAY}: a.txt")
+    assert branches.rebase(_branch(a, "fix")) == (False, IN_THE_WAY)
     commit(a, "mine")
-    assert branches.merge("fix") == (False, CONFLICTS)
-    assert branches.merge("fix")[1].startswith("Something is under way")
+    assert branches.merge(_branch(a, "fix")) == (False, CONFLICTS)
+    assert branches.merge(_branch(a, "fix"))[1].startswith("Something is under way")
 
 
 def test_a_push_replaces_only_what_was_here(two):

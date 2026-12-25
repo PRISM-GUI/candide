@@ -119,7 +119,7 @@ def test_an_agent_is_told_whose_each_side_is(repo, monkeypatch):
         app.wait_until(lambda: given, 10)
     (task,) = given
     assert task.title == "To solve the conflict in a.txt"
-    assert "Merging fix into main. Above each \"=======\" is yours (main), below it theirs (fix)." in task.prompt
+    assert "> Under way: 'Merging fix into main'\n> Above each =======: 'yours (main)'\n> Below it: 'theirs (fix)'" in task.prompt
     assert "> MAIN\n> =======\n> FIX" in task.prompt and "> main" not in task.prompt
 
 
