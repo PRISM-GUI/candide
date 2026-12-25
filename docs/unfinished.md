@@ -134,8 +134,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Symbols, search, code
 
-- The colours a language server gives are asked for a whole file each time the typing rests, up to 1 MB. Neither they nor the hints come in a
-  notebook's cells.
+- The colours a language server gives are asked for a whole file each time the typing rests, up to 1 MB.
 - Python subclasses are read from the project's sources (basedpyright does not tell them): not those of a class from a library, nor a base that
   is computed; a project whose packages are neither in its folder nor in `src` is followed by relative imports only.
 - A code action that deletes a folder is refused. Of what a server asks its editor to do after an edit, only a rename is done. Never seen with a

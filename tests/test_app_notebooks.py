@@ -10,7 +10,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core import notebook as nb
-from candide.core.code_model import Signature
+from candide.core.code_model import Coloured, Hint, Signature
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.code_model import TextEdit
@@ -34,6 +34,12 @@ def _write(tmp_path, *cells, name="a.ipynb"):
     book.cells[:] = [nb.new_cell(book, kind, source) for kind, source in cells]
     (tmp_path / name).write_bytes(nb.write(book))
     return tmp_path / name
+
+
+def _answered(value):
+    done = concurrent.futures.Future()
+    done.set_result(value)
+    return done
 
 
 class Shown:
@@ -423,6 +429,31 @@ def test_find_goes_through_all_the_cells_and_round(tmp_path):
         assert shown.press("F3")
         shown.until(lambda: shown.tab.found.value == "Not found")
         assert shown.press("Esc") and not shown.tab.find_there.value
+
+
+def test_the_names_of_the_cells_have_the_colours_and_hints_of_a_file(tmp_path, monkeypatch):
+    with Shown(tmp_path, ("code", "def f(size): ...\n%time f(1)"), CELLS[0], ("code", "y = f(2)")) as shown:
+        model, settings = shown.window.core.code_model, shown.window.core.settings
+
+        def names(path):
+            lines = shown.window.core.documents.get(path).text.split("\n")
+            return _answered([Coloured(n, (line.index("f("), line.index("f(") + 1), "function") for n, line in enumerate(lines) if "f(" in line])
+
+        hint = lambda path, _lines: _answered([Hint(Position(shown.window.core.documents.get(path).text.count("\n") - 1, 1), ": int")])
+        monkeypatch.setattr(model, "colours_async", names)
+        monkeypatch.setattr(model, "hints_async", hint)
+        shown.window._post(lambda: settings.set("code_hints", True))
+        first, text, last = shown.tab.in_order()
+        spans, hints = lambda view: [tuple(each) for each in view.code.semantic_spans], lambda view: [tuple(each) for each in view.code.inlay_hints]
+        shown.until(lambda: (spans(first), spans(last), hints(last)) == ([(0, 4, 5, "function"), (1, 6, 7, "function")], [(0, 4, 5, "function")], [(0, 1, ": int")]))
+        assert not spans(text) and not hints(first)
+        last.code.set_text("import a\nyy = f(2)")
+        shown.until(lambda: spans(last) == [(1, 5, 6, "function")] and hints(last) == [(1, 1, ": int")])
+        shown.window._post(lambda: settings.set("code_hints", False))
+        shown.until(lambda: not hints(last) and spans(last))
+        shown.act("Change to Text")
+        chosen = shown.tab.view
+        shown.until(lambda: chosen.is_text and not spans(chosen))
 
 
 def test_a_cell_is_completed_with_what_the_cells_above_name(tmp_path, monkeypatch):

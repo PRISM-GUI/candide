@@ -33,6 +33,7 @@ from candide.core.workspace import project_python
 from candide.plugins.run import python_env
 from candide.ui import notebook_kernels, notebook_page, page_drawings, panel_icons
 from candide.ui.at_caret import AtCaret
+from candide.ui.cell_looks import CellLooks
 from candide.ui.cells_as_one import CellsAsOne
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text
 from candide.ui.editor_lsp import answer_of, line_of, location_at
@@ -375,6 +376,7 @@ class NotebookSide:
             kept = " and ".join(["unsaved edits"] * (tab.path in self.w._modified) + ["a kernel"] * tab.session.alive)
             self.w._post(lambda: setattr(self.w.status, "value", f"{tab.path} is closed with {kept}: open it again to find them"))
             return
+        self.w._looks.forget(code_name(tab.path))
         self.w.core.documents.close(code_name(tab.path))
         self._list_problems(tab, [])
         self._spare += tab.views.values()
@@ -384,6 +386,7 @@ class NotebookSide:
     def moved(self, old: str, new: str) -> None:
         """The file has another name now, and its tab with it."""
         tab = self._tabs.pop(old)
+        self.w._looks.forget(code_name(old))
         self.w.core.documents.close(code_name(old))
         self._list_problems(tab, [])
         tab.path = new
@@ -735,10 +738,29 @@ class NotebookSide:
         known = documents.get(name)
         if known is None:
             documents.open_text(name, "python", code.text)
+            self._look_again(tab, after=0.0)
         elif known.text != code.text:
             self.w._lsp.forget()
             documents.change(name, code.text)
+            self._look_again(tab)
         return code
+
+    def settings_changed(self) -> None:
+        for tab in self._tabs.values():
+            self._look_again(tab, after=0.0)
+
+    def _look_again(self, tab: _Tab, after: float | None = None) -> None:
+        """What the language server knows of the code may have changed."""
+        if tab.book is not None and self.w.core.documents.get(code_name(tab.path)) is not None:
+            self.w._looks.look(code_name(tab.path), CellLooks(lambda: self._code_cells(tab)), self.w.core.settings.current.code_hints, after)
+
+    def _code_cells(self, tab: _Tab) -> list[tuple[int, object]]:
+        """The first line of each in the code, and what shows it. Empty while the server knows another text than theirs."""
+        code = code_of(tab.book.cells) if tab.book is not None else None
+        known = self.w.core.documents.get(code_name(tab.path))
+        if code is None or known is None or known.text != code.text:
+            return []
+        return [(first, tab.views[cell].code) for cell, first in code.first_lines.items() if cell in tab.views]
 
     def _facts_changed(self, path: str) -> None:
         tab = next((tab for tab in self._tabs.values() if code_name(tab.path) == path and tab.book is not None), None)
@@ -748,6 +770,7 @@ class NotebookSide:
         for cell, found in problems.items():
             if cell in tab.views:
                 tab.views[cell].show_problems(found)
+        self._look_again(tab)
         self._list_problems(tab, [
             replace(each, location=Location(tab.path, each.location.range), data={**(each.data or {}), "cell": number})
             for number, cell in enumerate(tab.book.cells, 1) for each in problems.get(id(cell), ())

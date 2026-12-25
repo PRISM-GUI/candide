@@ -2521,6 +2521,7 @@ class _Window(prism.Model):
         self._set_typing_everywhere()
         for path in self._open_paths:
             self._look_again(path, after=0.0)
+        self._notebooks.settings_changed()
         self._neovim.apply(settings)
         self._git.settings_changed()
         keys, _problems = keys_of(settings)

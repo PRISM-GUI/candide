@@ -181,6 +181,8 @@ class CellView:
         if language != self._language:
             self._language = language
             self.code.set_language(language)
+            self.code.set_semantic_spans([])
+            self.code.set_inlay_hints([])
             self.code.set_wrap(wraps("cell.md" if self.is_text else "cell.py", self._window.core.settings.current.wrap))
         if (source := nb.source_of(self.cell)) != self._source:
             self._source = source

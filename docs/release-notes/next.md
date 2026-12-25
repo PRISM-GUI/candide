@@ -32,3 +32,4 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Language servers** installed by hand while a file is open start at its next save.
 - **A project opens faster**: 2.6 s where it took 3.7, for one of 39,000 files. PRISM watches the files now, without the build folders: what a build writes costs nothing,
   and starting to watch no longer stops the window. The language servers of the files that were open start after the window.
+- **Names in notebooks** have the colours of what they are, and the types and argument names of View > Types and Argument Names, as in a file.
