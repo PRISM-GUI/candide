@@ -98,6 +98,7 @@ class ReviewSide:
         self._reloading: str | None = None
         self._session: int | str | None = None  # a session's id, or a leftover's name
         self._wt: AgentWorktree | None = None
+        self._root = window.core.workspace.root  # of the project it works for: a worker's may be another one
         self._snapshot = Snapshot((), {})
         window.rv_rows.observe_activate(window.rv_rows_source.activate)
         window.rv_keep_all.observe(lambda _clicks: self.keep_all())
@@ -125,7 +126,7 @@ class ReviewSide:
     def start(self, which: int | AgentWorktree) -> None:
         """Reviews a session, by id, or a leftover worktree."""
         w = self.w
-        label, wt = self._resolve(which)
+        label, wt, root = self._resolve(which)
         if wt is None:
             w.status.value = "only a worktree session can be reviewed"
             return
@@ -134,8 +135,8 @@ class ReviewSide:
                 w.status.value = f"save the review of {', '.join(pending)} first"
                 return
             self.close()
-        self._session, self._wt = label, wt
-        w.rv_title.value = f"Review of {wt.branch}"
+        self._session, self._wt, self._root = label, wt, root
+        w.rv_title.value = f"Review of {wt.branch}" + ("" if self._own() else f" in {root.name}")
         w.rv_active.value = True
         w._reveal_panel("agents")
         self._submit(lambda: None, then=lambda result: self._show(result, open_first=True))
@@ -174,7 +175,7 @@ class ReviewSide:
             self.drop(path_of(key), tag)
 
     def keep(self, path: str, index: int) -> None:
-        if path in self.w._modified:
+        if path in self._modified():
             self.w.status.value = f"save or close {path} first"
             return
         self._decide(
@@ -188,13 +189,13 @@ class ReviewSide:
         self._decide(path, index, review.drop, review.drop_binary)
 
     def keep_all(self) -> None:
-        unsaved = sorted({file.path for file in self._snapshot.files} & self.w._modified)
+        unsaved = sorted({file.path for file in self._snapshot.files} & self._modified())
         if reviewed := self._pending_edits():
             self.w.status.value = f"save the review of {', '.join(reviewed)} first"
         elif unsaved:
             self.w.status.value = f"save or close {', '.join(unsaved)} first"
         elif self._wt is not None:
-            root, wt = self.w.core.workspace.root, self._wt
+            root, wt = self._root, self._wt
             self._submit(lambda: review.keep_all(root, wt), then=self._kept_all)
 
     def save(self, key: str) -> bool:
@@ -207,7 +208,7 @@ class ReviewSide:
         if self._working():
             self.w.status.value = WORKING
             return True
-        root, wt, path = self.w.core.workspace.root, self._wt, path_of(key)
+        root, wt, path = self._root, self._wt, path_of(key)
         text = self.documents[key].text
         data, loaded = text.encode("utf-8"), self._loaded[key].encode("utf-8")
         self._submit(
@@ -310,7 +311,7 @@ class ReviewSide:
             return
         if file is None or (file.kind != "binary" and not 0 <= index < len(file.hunks)):
             return
-        root, wt, then = self.w.core.workspace.root, self._wt, then or self._acted
+        root, wt, then = self._root, self._wt, then or self._acted
         if file.kind == "binary":
             self._submit(lambda: on_binary(root, wt, path), then=then)
         else:
@@ -352,7 +353,7 @@ class ReviewSide:
     def _unsaved_note(self, written: list[str]) -> str:
         """Keep checked the user's buffers before writing, in the background: one modified since
         lacks what was kept, and saving it would silently erase it."""
-        stale = sorted(set(written) & self.w._modified)
+        stale = sorted(set(written) & self._modified())
         if not stale:
             return ""
         whose = "its" if len(stale) == 1 else "their"
@@ -487,18 +488,27 @@ class ReviewSide:
         elif self._wt is not None:
             self.w._agents.ask_discard_leftover(self._wt)
 
-    def _resolve(self, which: int | AgentWorktree) -> tuple[int | str, AgentWorktree | None]:
+    def _resolve(self, which: int | AgentWorktree) -> tuple[int | str, AgentWorktree | None, pathlib.Path]:
+        own = self.w.core.workspace.root
         if isinstance(which, AgentWorktree):
-            return which.name, which
+            return which.name, which, own
         try:
-            return which, self.w.core.agents.get(which).worktree
+            running = self.w.core.agents.get(which)
+            return which, running.worktree, running.root or own
         except KeyError:
-            return which, None
+            return which, None, own
+
+    def _own(self) -> bool:
+        return self._root.resolve() == self.w.core.workspace.root.resolve()
+
+    def _modified(self) -> set[str]:
+        """The files with unsaved edits here, of the project under review."""
+        return self.w._modified if self._own() else set()
 
     def _submit(self, call, then) -> None:
         """Runs `call` then reads the session again, both on the command worker; `then` gets
         (what `call` returned, the new Snapshot) on the logic thread."""
-        w, root, wt = self.w, self.w.core.workspace.root, self._wt
+        w, root, wt = self.w, self._root, self._wt
         future = w._runner.submit(lambda: (call(), read_snapshot(root, wt)))
         future.add_done_callback(lambda done: w._post(lambda: self._done(done, wt, then)))
 

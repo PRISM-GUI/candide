@@ -853,5 +853,16 @@ def test_a_session_can_start_in_another_trusted_project(window, tmp_path_factory
         app.wait_until(lambda: f"of {other.name}" in window.ag_header.value, 20)
         (id,) = window._agents._views
         assert window.core.agents.get(id).worktree.path.is_relative_to(other.resolve())
+        (window.core.workspace.root / "b.txt").write_text("mine\n")
+        window.open_file("b.txt")
+        app.wait_until(lambda: window.current_path == "b.txt", 5)
+        window._modified.add("b.txt")  # not that project's
+        (window.core.agents.get(id).worktree.path / "b.txt").write_text("bee\n")
         window._post(lambda: window._agents._more_chosen("Review"))
-        app.wait_until(lambda: window.status.value.startswith(f"Open {other.name} to review"), 5)
+        app.wait_until(lambda: f"review:{id}:b.txt" in window.open_files.to_list(), 15)
+        assert window.rv_title.value.endswith(f" in {other.name}")
+        window._post(lambda: window._review.keep("b.txt", 0))
+        app.wait_until(lambda: window.rv_done.value, 15)
+        assert (other / "b.txt").read_text() == "bee\n"
+        assert (window.core.workspace.root / "b.txt").read_text() == "mine\n"
+        window._modified.discard("b.txt")

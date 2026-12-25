@@ -894,8 +894,6 @@ class AgentsSide:
             return
         if label == "Close":
             self._close(view)
-        elif label == "Review" and view.project:
-            self.w.status.value = f"Open {view.project} to review {view.branch}; here you can merge or discard it"
         elif label == "Review":
             self.w._review.start(view.id)
         elif label == "Pull request…":
