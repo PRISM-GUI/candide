@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import pathlib
 import sys
+from collections.abc import Sequence
 
 from candide.core.core import Core
 from candide.core.languages import Server
@@ -16,21 +17,38 @@ from candide.plugins.lsp_language import (
     install_server,
     update_servers,
 )
+from candide.plugins.open_scripts import OpenScripts
 
 LANGUAGE = "python"
 # the servers whose analysis.extraPaths comes from the build folder
 EXTRA_PATHS_SERVERS = ("basedpyright", "pyright")
 
 
-def _settings(core: Core, folder: BuildFolder | None, server: Server) -> dict:
+class PythonLanguage(LspLanguage):
+    def __init__(self, core: Core):
+        self._scripts = OpenScripts(core, self.restart)
+        super().__init__(core, Spec(LANGUAGE, settings=self._settings))
+
+    def _settings(self, core: Core, folder: BuildFolder | None, server: Server) -> dict:
+        return _settings(core, folder, server, self._scripts.packages())
+
+    def stop(self) -> None:
+        self._scripts.stop()
+        super().stop()
+
+
+def _settings(core: Core, folder: BuildFolder | None, server: Server, of_scripts: Sequence[pathlib.Path] = ()) -> dict:
+    """`of_scripts`: folders of packages, for a project without an environment."""
     settings = copy.deepcopy(server.settings)
     if server.name not in EXTRA_PATHS_SERVERS:
         return settings
     python = project_python(core.workspace.root)
     # The checker runs this Python to find its packages: only a trusted folder's own.
-    if python != pathlib.Path(sys.executable) and Trust().trusts(core.workspace.root):
+    has_its_own = python != pathlib.Path(sys.executable)
+    if has_its_own and Trust().trusts(core.workspace.root):
         settings.setdefault("python", {})["pythonPath"] = str(python)
-    paths = [str(path) for path in folder.python_paths] if folder is not None else []
+    built = folder.python_paths if folder is not None else []
+    paths = [str(path) for path in (*built, *(() if has_its_own else of_scripts))]
     for section in ("basedpyright", "python"):
         analysis = settings.setdefault(section, {}).setdefault("analysis", {})
         analysis["extraPaths"] = paths
@@ -89,7 +107,7 @@ def _update_servers_command(core: Core):
 
 
 def activate(core: Core):
-    plugin = LspLanguage(core, Spec(LANGUAGE, settings=_settings))
+    plugin = PythonLanguage(core)
     # simplify: the Python plugin owns the language-neutral commands (diagnostics.list and the
     # language.* server commands); move them to the core when a build has no Python plugin.
     core.commands.command("diagnostics.list")(_diagnostics_list(core))

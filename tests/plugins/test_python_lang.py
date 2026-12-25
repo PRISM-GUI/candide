@@ -12,6 +12,7 @@ from candide.core.facts import Fact, Facts
 from candide.core.languages import Languages
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
+from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, Workspace
 from candide.plugins.python_lang import _settings, activate
 
@@ -227,6 +228,37 @@ def test_extra_paths_reach_only_the_servers_that_read_them(tmp_path):
     assert _settings(core, None, servers["ty"]) == {}
 
 
+def test_a_script_is_checked_with_its_own_packages_once_it_ran(monkeypatch, tmp_path):
+    made = tmp_path / "cache" / "environments-v2" / "a-1f"
+    monkeypatch.setattr("candide.plugins.open_scripts.script_python", lambda script, root: made / "bin" / "python" if made.exists() else None)
+    monkeypatch.setattr("candide.plugins.lsp_language.LspSession", _FakeSession)
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "a.py").write_text("# /// script\n# dependencies = ['rich']\n# ///\n")
+    (root / "plain.py").write_text("")
+    Trust().trust(root)
+    core = _core(root)
+    teardown = activate(core)
+    plugin = teardown.__self__
+    server = next(each for each in Languages.load_builtin().get("python").servers if each.name == "basedpyright")
+    paths = lambda: plugin._settings(core, None, server)["basedpyright"]["analysis"]["extraPaths"]
+    try:
+        core.documents.open("plain.py")
+        core.documents.open("a.py")
+        first = _FakeSession.last
+        packages = made / "lib" / "python3.14" / "site-packages"
+        packages.mkdir(parents=True)
+        core.output.finish(core.output.start("a.py", channel="run"), "done")
+        assert _wait(lambda: paths() == [str(packages)]) and _wait(lambda: _FakeSession.last is not first)
+        (root / ".venv" / "bin").mkdir(parents=True)
+        (root / ".venv" / "pyvenv.cfg").write_text("")
+        (root / ".venv" / "bin" / "python").write_text("")
+        assert paths() == []  # the project's own
+    finally:
+        teardown()
+        core.close()
+
+
 def test_the_choose_command_saves_the_server_and_lists_as_runnable(core, monkeypatch):
     core, _teardown = core
     monkeypatch.setattr(server_choice, "installed", lambda server: True)
@@ -251,7 +283,6 @@ def test_empty_diagnostics_clear_the_files_facts(core, tmp_path):
 
 def test_a_trusted_projects_own_python_is_the_checkers(tmp_path):
     from candide.core.core import open_workspace
-    from candide.core.trust import Trust
     from candide.core.workspace import project_python
 
     python = tmp_path / ".venv" / "bin" / "python"

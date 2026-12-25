@@ -368,6 +368,21 @@ def test_debug_file_launches_with_the_virtualenv_python_of_the_workspace(tmp_pat
     assert events[0].title == f"Debugging a.py with {python}"
 
 
+def test_a_script_that_names_its_packages_is_debugged_with_them_once_it_ran(tmp_path, log, monkeypatch):
+    ran = tmp_path / "cache" / "environments-v2" / "a-1f"
+    monkeypatch.setattr("candide.plugins.debug.script_python", lambda script, root: ran / "bin" / "python" if ran.exists() else None)
+    (tmp_path / "a.py").write_text("# /// script\n# dependencies = []\n# ///\none = 1\n")
+    core = _core(tmp_path)
+    assert "run it once" in core.commands.run("debug.file", path="a.py")
+    assert log() == []
+    ran.mkdir(parents=True)
+    core.breakpoints.toggle("a.py", 3)
+    assert core.commands.run("debug.file", path="a.py") is None
+    _paused(core)
+    launch = next(each["arguments"] for each in log() if each["command"] == "launch")
+    assert launch["python"] == str(ran / "bin" / "python")
+
+
 def test_the_evaluate_command_answers_the_text_of_an_expression_in_the_top_frame(tmp_path, log):
     core = _core(tmp_path)
     _debug(core, tmp_path)

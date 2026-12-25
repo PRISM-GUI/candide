@@ -75,11 +75,11 @@ def packages(root: pathlib.Path, environment: pathlib.Path, project: PythonProje
 
 
 def _distributions(environment: pathlib.Path) -> Iterable[importlib.metadata.Distribution]:
-    places = _packages_of(environment)
+    places = packages_of(environment)
     return importlib.metadata.distributions(path=[str(place) for place in places]) if places else ()
 
 
-def _packages_of(environment: pathlib.Path) -> list[pathlib.Path]:
+def packages_of(environment: pathlib.Path) -> list[pathlib.Path]:
     return [*environment.glob("lib/python*/site-packages"), *environment.glob("Lib/site-packages")]
 
 
@@ -93,7 +93,7 @@ def asked_by(root: pathlib.Path, project: PythonProject) -> dict[str, tuple[str,
 
 def lacking(root: pathlib.Path, project: PythonProject, environment: pathlib.Path) -> tuple[str, ...]:
     """What the project itself asks for, extras left out, and this environment does not have. Nothing when that cannot be known."""
-    places = _packages_of(environment)
+    places = packages_of(environment)
     if not places or _sees_another(environment):
         return ()
     there = {canonical(name): each.version for each in _distributions(environment) if (name := each.metadata.get("Name"))}

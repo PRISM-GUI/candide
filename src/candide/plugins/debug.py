@@ -11,6 +11,8 @@ from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, 
 from candide.core.core import Core
 from candide.core.debugger import DebugState
 from candide.core.languages import Debugger, Language
+from candide.core.python_env import names_its_needs
+from candide.core.script_env import script_python
 from candide.core.workspace import project_python
 from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
@@ -79,12 +81,17 @@ class DebugPlugin:
         if adapter is None:
             return not_installed(language.display_name)
         root = self._core.workspace.root
-        context = {"path": str(root / path), "root": str(root), "project_python": str(project_python(root))}
+        python = project_python(root)
+        if of_its_own := language.name == "python" and names_its_needs(root / path):
+            python = script_python(root / path, root)
+            if python is None:
+                return f"{path} names the packages it needs: run it once, uv installs them then"
+        context = {"path": str(root / path), "root": str(root), "project_python": str(python)}
         try:
             launch = debug_adapters.fill(adapter.launch, context)
         except KeyError:
             return f"{language.display_name} files are debugged through a target"
-        env = python_env(self._core)
+        env = {} if of_its_own else python_env(self._core)
         title = f"Debugging {path}" + (f" with {launch['python']}" if "python" in launch else "")
         return self._begin(adapter, launch if not env else {**launch, "env": env}, root, title)
 

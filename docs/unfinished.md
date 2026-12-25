@@ -62,7 +62,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   (Installing what changed keeps it, since 2026-12-25.)
 - Without uv, the environment has Candide's own version of Python unless another is asked for and is on the PATH as `python3.12`,
   a name Windows does not give it.
-- A script with its own dependencies (`# /// script`) runs with uv; debugging it and the language server use the project's environment.
+- A script with its own dependencies (`# /// script`): the language server knows its packages once it ran, and only in a
+  project without an environment of its own (one server checks a folder with one environment).
 - Of an environment made elsewhere (conda's, a shared one), the packages the project itself asks for are looked for by name and
   version: not those of its extras, nor of a `setup.py`, nor in one that also sees the packages of its base Python.
 - Without uv, a package added to
