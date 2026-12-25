@@ -521,8 +521,8 @@ class PullReviewSide:
         self.w.pv_is_text.value, self.w.pv_is_sides.value = file.text is not None, file.text is None
         if file.text is None:
             self._show_versions(file)
-        document.set_text(file.text or "")
-        document.set_language(self._highlight(path))
+        document.set_text(diff.file.text or "")
+        document.set_language(self._highlight(f"{path}.py" if diff.file is not file else path))
         document.set_phantom_lines(diff.phantoms, words=diff.removed_words)
         document.set_line_changes(diff.bars, tint=True)
         document.set_changed_words(diff.added_words)
@@ -534,7 +534,7 @@ class PullReviewSide:
             self.w.pv_files.reveal(node)
         if path in self._carets:
             document.set_caret(*self._carets[path])
-        elif (first := change_block(file, -1, len((file.text or "").split("\n")), True)) is not None:
+        elif (first := change_block(diff.file, -1, len((file.text or "").split("\n")), True)) is not None:
             document.jump_to(first, 0)
         self._show_place()
 
@@ -582,9 +582,9 @@ class PullReviewSide:
 
     def step(self, forward: bool) -> None:
         """Moves the caret to the next change, or the previous one."""
-        file = self._files().get(self._path) if self.active else None
-        if file is None:
+        if not self.active or self._path not in self._files():
             return
+        file = self._read_one.diffs[self._path].file
         block = change_block(file, self.w.pv_diff.caret[0], (file.text or "").count("\n") + 1, forward)
         if block is None:
             self.w.status.value = f"no change {'below' if forward else 'above'} the caret"

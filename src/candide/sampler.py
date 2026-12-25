@@ -173,8 +173,8 @@ def start_here(out):
     others = set(sys._current_frames()) - {me}
     _here = Sampler(out, inside={me: shell.user_global_ns}, ignored=others, cell_of=cell_of)
     _here.start()
-    with contextlib.suppress(OSError):  # no folder: the cell alone is noted
-        os.makedirs(out + ".processes", exist_ok=True)
+    with contextlib.suppress(OSError):  # no folder, or one somebody else made: the cell alone is noted
+        os.mkdir(out + ".processes", 0o700)
         _before = {name: os.environ.get(name) for name in (_FOLDER, "PYTHONPATH")}
         os.environ[_FOLDER] = os.path.abspath(out + ".processes")
         _follow_the_others()

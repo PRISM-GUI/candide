@@ -532,6 +532,7 @@ def test_the_uses_of_a_name_are_listed_by_cell_and_a_choice_goes_there(tmp_path,
         places = [("used.py", 0, 0), ("a.ipynb", 6, 20), ("a.ipynb.cells.py", 0, 17), ("a.ipynb.cells.py", 2, 6)]
         answer.set_result([Location(path, Range(Position(line, at), Position(line, at + 4))) for path, line, at in places])
         monkeypatch.setattr(window.core.code_model, "references_async", lambda at: asked.append(at) or answer)
+        shown.until(lambda: window._notebooks.place_in_code() is not None)
         window._post(window._find_references)
         shown.until(lambda: window.quick_open.open)
         assert window._quick._labels == ["used.py:1  rate = 1", "a.ipynb, cell 1:1  from used import rate", "a.ipynb, cell 3:2  print(rate)"]

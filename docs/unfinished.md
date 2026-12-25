@@ -77,7 +77,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Widgets and plots in JavaScript do not show. Formulas are one line of text: a matrix or a tall fraction is hard to read.
 - A name renamed in a cell (F2) stays in the lines only IPython reads (`%time f()`), and the status bar says so. The problems of a notebook are
   known while it is open only.
-- A review shows what changed in one as its JSON (its diff and the History show cells): a comment goes to a line of the file, which cells do not have.
+- The review of what an agent changed in its own copy (Keep, Drop) shows a notebook as its JSON; a review of a pull request, a branch or the
+  uncommitted changes shows its cells. All the cells there have Python's colours, whatever their language.
 - With hundreds of cells PRISM lays out all of them at each change, also those out of sight (300 cells: about 9 ms a frame).
 - The tests need a Python with ipykernel (`CANDIDE_KERNEL_PYTHON`) to try a real kernel; the CI has none. Only tried on Linux.
 

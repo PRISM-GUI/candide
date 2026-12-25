@@ -11,6 +11,7 @@ from candide.core.trust import Trust, user_settings
 from candide.plugins.git import Git
 from candide.plugins.review_kept import Kept, KeptReviews
 from candide.ui.pull_review_view import moved_line
+from git_help import commit, notebook
 from test_app_agents import FAKE_SPEC, _git, _on_logic_thread
 from test_app_pull_review import _at
 from test_app_review_agent import _agent, _ask, _said
@@ -213,3 +214,23 @@ def test_a_new_file_left_out_is_read_when_it_is_shown(repo, window, monkeypatch)
         assert window.pv_seen.value == "1 of 1 seen"
         (repo / "a.txt").write_text("other\n")
         _follows(window, app, lambda: window.pv_seen.value == "1 of 2 seen")
+
+
+def test_a_notebook_reads_as_its_cells_and_a_comment_goes_to_the_files_line(repo, window):
+    commit(repo, "a notebook", a_ipynb=notebook("a = 1\nb = 2", "c", ran=1))
+    (repo / "a.ipynb").write_text(notebook("a = 1\nb = 3", "c", ran=2))
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        document, line = window.pv_diff, document_line(repo / "a.ipynb", "b = 3")
+        assert document.text.split("\n")[line] == "b = 3" and document.caret[0] == line
+        assert [phantom[2] for phantom in document.phantom_lines] == [["b = 2"]]
+        assert "Cell 1" in document.folds[0][2] and not any(first <= line < first + count for first, count, _ in document.folds)
+        _on_logic_thread(window, app, lambda: side.step(True))
+        assert window.status.value == "no change below the caret"
+        _on_logic_thread(window, app, lambda: side._review.begin("a.ipynb", line + 1, None, "why 3?", who="agent"))
+        app.wait_until(lambda: "why 3?" in side._talk, 5)
+        assert window.core.commands.run("change.diff", path="a.ipynb").count("\n       - b = 2\n") == 1
+
+
+def document_line(path, words):
+    return next(at for at, line in enumerate(path.read_text().split("\n")) if words in line)

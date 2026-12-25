@@ -19,18 +19,24 @@ _MOST_KEPT = 8
 
 
 def code_cells(text: str) -> list[list[tuple[int, int]]]:
-    """Of each cell with code, where the strings of its source are in the file: from after the quote to the next one.
+    """Of each cell with code, where its source is, as `all_cells` says it."""
+    return [strings for kind, strings in all_cells(text) if kind == "code"]
+
+
+def all_cells(text: str) -> list[tuple[str, list[tuple[int, int]]]]:
+    """Of each cell its kind, and where the strings of its source are in the file: from after the quote to the next one.
     ValueError for what is no notebook."""
     cells = next((at for key, at in _members(text, _start(text, 0)) if key == "cells"), None)
     found = []
     for cell in _elements(text, cells) if cells is not None else ():
         parts = dict(_members(text, cell))
-        if "source" in parts and "cell_type" in parts and _value(text, parts["cell_type"])[0] == "code":
+        if "source" in parts and "cell_type" in parts:
             source = parts["source"]
             strings = [source] if text[source] == '"' else list(_elements(text, source))
             if any(text[at] != '"' for at in strings):
                 raise ValueError("a source that is no text")
-            found.append([(at + 1, scanstring(text, at + 1)[1] - 1) for at in strings])
+            kind = str(_value(text, parts["cell_type"])[0])
+            found.append((kind, [(at + 1, scanstring(text, at + 1)[1] - 1) for at in strings]))
     return found
 
 

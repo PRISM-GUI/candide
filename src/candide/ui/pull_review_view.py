@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from candide.core.changed_words import Word, changed_words
 from candide.core.page_pictures import PageImage, image_of, size_of
 from candide.plugins.change_review import Talk
+from candide.plugins.notebook_review import folds_of_cells, reading_of
 from candide.plugins.github_model import Draft, LineComment, visible
 from candide.plugins.changed_files import size_text, why_no_text
 from candide.plugins.pull_review import PullFile, PullHunk
@@ -37,9 +38,12 @@ class Diff:
     removed_words: dict[int, list[Word]]  # by tag
     added_words: list[Word]
     bars: list[tuple[int, int, str]]
+    file: PullFile  # as it is read: a notebook's lines are those of its cells
 
 
 def diff_of(file: PullFile) -> Diff:
+    reading = reading_of(file)
+    file = reading.file if reading is not None else file
     lines = (file.text or "").split("\n")
     phantoms, gone, got = [], {}, []
     for index, hunk in enumerate(file.hunks):
@@ -56,11 +60,17 @@ def diff_of(file: PullFile) -> Diff:
         for hunk in file.hunks
         if hunk.new_count
     ]
-    return Diff(phantoms, gone, got, bars)
+    return Diff(phantoms, gone, got, bars, file)
 
 
 def folds_of(file: PullFile, said: Iterable[Said]) -> list[tuple[int, int, str]]:
-    """The lines hidden at first: those away from a change and from what was said."""
+    """The lines hidden at first: those away from a change and from what was said; of a notebook, what is beside its cells."""
+    if (reading := reading_of(file)) is not None:
+        return folds_of_cells(reading, _far_lines(reading.file, said) if reading.file.hunks else [(0, file.text.count("\n") + 1, "")])
+    return _far_lines(file, said)
+
+
+def _far_lines(file: PullFile, said: Iterable[Said]) -> list[tuple[int, int, str]]:
     if not file.text or not file.hunks:
         return []
     count = file.text.count("\n") + 1
