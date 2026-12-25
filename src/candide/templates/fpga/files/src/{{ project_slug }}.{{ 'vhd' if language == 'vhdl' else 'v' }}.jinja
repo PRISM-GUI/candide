@@ -1,0 +1,72 @@
+{% if language == 'vhdl' %}
+-- Counts the clock's rising edges while enable is high, and starts again after the last value.
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity {{ project_slug }} is
+  generic (
+    WIDTH : positive := 4
+  );
+  port (
+    clk    : in  std_logic;
+    reset  : in  std_logic;
+    enable : in  std_logic;
+    count  : out unsigned(WIDTH - 1 downto 0)
+  );
+end entity;
+
+architecture rtl of {{ project_slug }} is
+  type state_t is (idle, counting);
+  signal state : state_t := idle;
+  signal value : unsigned(WIDTH - 1 downto 0) := (others => '0');
+begin
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if reset = '1' then
+        state <= idle;
+        value <= (others => '0');
+      elsif enable = '1' then
+        state <= counting;
+        value <= value + 1;
+      else
+        state <= idle;
+      end if;
+    end if;
+  end process;
+
+  count <= value;
+end architecture;
+{% else %}
+// Counts the clock's rising edges while enable is high, and starts again after the last value.
+
+`default_nettype none
+
+module {{ project_slug }} #(
+  parameter WIDTH = 4
+) (
+  input  wire             clk,
+  input  wire             reset,
+  input  wire             enable,
+  output reg  [WIDTH-1:0] count
+);
+  localparam IDLE = 1'b0, COUNTING = 1'b1;
+  reg state = IDLE;
+
+  initial count = 0;
+
+  always @(posedge clk)
+    if (reset) begin
+      state <= IDLE;
+      count <= 0;
+    end else if (enable) begin
+      state <= COUNTING;
+      count <= count + 1'b1;
+    end else
+      state <= IDLE;
+endmodule
+
+`default_nettype wire
+{% endif %}

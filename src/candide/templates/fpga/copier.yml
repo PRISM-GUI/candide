@@ -1,0 +1,28 @@
+_subdirectory: files
+_envops:
+  trim_blocks: true
+  lstrip_blocks: true
+
+project_name:
+  type: str
+  help: Your project's name
+  default: My counter
+  validator: >-
+    {% if not project_name.strip() %}A project name is required.{% endif %}
+
+project_slug:
+  type: str
+  help: The name of its first module
+  default: >-
+    {%- set base = project_name | trim | lower | replace(' ', '_') | replace('-', '_') -%}
+    {%- if base and base[0].isdigit() -%}m_{{ base }}{%- else -%}{{ base }}{%- endif -%}
+  validator: >-
+    {% if not project_slug or not project_slug[0].isalpha() or project_slug[-1] == '_' or '__' in project_slug or not (project_slug | replace('_', 'x')).isalnum() or not project_slug.isascii() or project_slug | lower in ['entity', 'module', 'signal', 'process', 'begin', 'end', 'port', 'in', 'out', 'wire', 'reg', 'logic', 'input', 'output', 'architecture', 'component', 'library', 'work', 'test', 'rtl', 'clk', 'reset', 'enable', 'count', 'value', 'state'] %}Use ASCII letters, digits and single underscores, start with a letter, and not a word the language or the module keeps for itself.{% endif %}
+
+language:
+  type: str
+  help: The language
+  choices:
+    VHDL: vhdl
+    Verilog: verilog
+  default: vhdl

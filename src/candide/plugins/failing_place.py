@@ -1,4 +1,5 @@
-"""Where a C or C++ test failed, as its framework prints it: doctest, Catch2, GoogleTest, Boost.Test and assert()."""
+"""Where a C or C++ test failed, as its framework prints it: doctest, Catch2, GoogleTest, Boost.Test and assert(); and
+a VHDL or Verilog test bench, as GHDL and Icarus print it."""
 
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ _PLACES = [
     re.compile(rf"^{_FILE}(?::|\()(?P<line>\d+)\)?: (?:(?:FATAL )?ERROR: |(?:fatal )?error: |Failure\b|FAILED:)"),
     re.compile(rf"^(?:[^:\s]+: )?{_FILE}:(?P<line>\d+): .*\bAssertion [`'].*' failed"),  # glibc's assert
     re.compile(r"^Assertion failed: .*, file (?P<file>[^\n]+?), line (?P<line>\d+)"),  # a Mac's and Windows's
+    re.compile(rf"^{_FILE}:(?P<line>\d+):\d+:(?:@\w+:\((?:assertion|report) (?:error|failure)\)|error):"),  # GHDL's
+    re.compile(rf"^(?:ERROR|FATAL): {_FILE}:(?P<line>\d+): "),  # Icarus's
 ]
 
 

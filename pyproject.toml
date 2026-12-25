@@ -43,6 +43,7 @@ candide = "candide.__main__:main"
 [project.entry-points."candide.plugins"]
 meson = "candide.plugins.meson:activate"
 cmake = "candide.plugins.cmake:activate"
+fpga = "candide.plugins.fpga:activate"
 git = "candide.plugins.git:activate"
 python = "candide.plugins.python_lang:activate"
 python_envs = "candide.plugins.python_envs:activate"

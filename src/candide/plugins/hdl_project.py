@@ -1,0 +1,121 @@
+"""An FPGA project's own file, fpga.toml: its top module, its sources and its test benches. It names files and never a
+command. Pure, but for reading the project."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from candide.core.workspace import names_a_project_file
+
+FILE = "fpga.toml"
+VHDL, VERILOG = frozenset({".vhd", ".vhdl"}), frozenset({".v", ".sv"})
+BUILD = "build"  # what Candide makes goes there: none of it is a source
+MOST_FILES = 5_000
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_TIME = re.compile(r"(\d{1,12}) ?(fs|ps|ns|us|ms|s)")
+_KEYS = {"top": str, "sources": list, "tests": list, "stop": str}
+_ENTITY = re.compile(r"^[ \t]*entity\s+(\w+)\s+is\b(.*?)\bend\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
+_MODULE = re.compile(r"^[ \t]*module\s+(?:automatic\s+)?(\w+)\s*(#\s*\(.*?\)\s*)?(\(\s*[^\s)])?", re.MULTILINE | re.DOTALL)
+_VHDL_COMMENT = re.compile(r"--[^\n]*")
+_VERILOG_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+
+ReadText = Callable[[pathlib.Path], str | None]
+
+
+class ProjectError(ValueError):
+    """fpga.toml cannot be used; the message says why."""
+
+
+@dataclass(frozen=True)
+class Project:
+    top: str
+    sources: tuple[str, ...]  # patterns, relative to the project
+    tests: tuple[str, ...] = ()
+    stop: str = "1 ms"  # of simulated time: a test bench whose clock never stops would fill the disk
+
+
+@dataclass(frozen=True)
+class Bench:
+    """A module of the test files that has no port: nothing outside drives it."""
+
+    name: str
+    path: str
+    line: int  # from 0
+
+    @property
+    def is_vhdl(self) -> bool:
+        return pathlib.PurePath(self.path).suffix.lower() in VHDL
+
+
+def read_project(root: pathlib.Path) -> Project:
+    try:
+        said = tomllib.loads((root / FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ProjectError(f"{FILE}: {error}") from error
+    if unknown := set(said) - set(_KEYS):
+        raise ProjectError(f"{FILE}: unknown {', '.join(sorted(unknown))}; it takes {', '.join(_KEYS)}")
+    for name, kind in _KEYS.items():
+        if not isinstance(said.get(name, kind()), kind):
+            raise ProjectError(f"{FILE}: {name} is a {'text' if kind is str else 'list of texts'}")
+    if not _NAME.fullmatch(said.get("top", "")):
+        raise ProjectError(f"{FILE}: top is the name of a module")
+    if not _TIME.fullmatch(said.get("stop", "1 ms")):
+        raise ProjectError(f'{FILE}: stop is a time, as "1 ms"')
+    return Project(said["top"], _patterns(said, "sources"), _patterns(said, "tests"), said.get("stop", "1 ms"))
+
+
+def _patterns(said: dict, name: str) -> tuple[str, ...]:
+    patterns = said.get(name, [])
+    if wrong := [each for each in patterns if not isinstance(each, str) or not names_a_project_file(each)]:
+        raise ProjectError(f"{FILE}: {name}: {wrong[0]!r} is not a file of the project")
+    return tuple(patterns)
+
+
+def files_of(root: pathlib.Path, patterns: tuple[str, ...]) -> list[str]:
+    """The VHDL and Verilog files, in the patterns' order; none that a link takes out of the project."""
+    whole, found = root.resolve(), {}
+    for pattern in patterns:
+        for path in sorted(root.glob(pattern)):
+            name = path.relative_to(root).as_posix()
+            if path.suffix.lower() in VHDL | VERILOG and not name.startswith(f"{BUILD}/") and _is_in(path, whole):
+                found[_argument(name)] = None
+            if len(found) > MOST_FILES:
+                raise ProjectError(f"{FILE}: {pattern!r} is more than {MOST_FILES} files")
+    return list(found)
+
+
+def _is_in(path: pathlib.Path, root: pathlib.Path) -> bool:
+    return path.is_file() and path.resolve().is_relative_to(root)
+
+
+def _argument(path: str) -> str:
+    """No tool takes it for an option."""
+    return path if path[0].isalnum() or path[0] == "_" else f"./{path}"
+
+
+def is_vhdl(path: str) -> bool:
+    return pathlib.PurePath(path).suffix.lower() in VHDL
+
+
+def benches(root: pathlib.Path, project: Project, read_text: ReadText) -> list[Bench]:
+    return [bench for path in files_of(root, project.tests) for bench in _benches_in(path, read_text(root / path) or "")]
+
+
+def _benches_in(path: str, text: str) -> list[Bench]:
+    if is_vhdl(path):
+        code = _blanked(_VHDL_COMMENT, text)
+        # GHDL names what it makes in lower case.
+        found = [(match[1].lower(), match.start(1)) for match in _ENTITY.finditer(code) if not re.search(r"\bport\b", match[2], re.IGNORECASE)]
+    else:
+        code = _blanked(_VERILOG_COMMENT, text)
+        found = [(match[1], match.start(1)) for match in _MODULE.finditer(code) if match[3] is None]
+    return [Bench(name, path, text.count("\n", 0, at)) for name, at in found]
+
+
+def _blanked(comment: re.Pattern, text: str) -> str:
+    """Without its comments, every line where it was."""
+    return comment.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), text)

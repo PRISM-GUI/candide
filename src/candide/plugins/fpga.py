@@ -1,0 +1,262 @@
+"""FPGA projects (fpga.toml): their test benches run by a simulator, through the same jobs, facts and Tests panel as a
+Meson or CMake build. A test bench is a test, and leaves its waves."""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+import time
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+
+from candide.core import fpga_tools
+from candide.core.setup import Check, FpgaTools, Page
+from candide.core.trust import Trust
+from candide.core.vcd import Waves, read_vcd
+from candide.core.workspace import BuildFolder
+from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, TestResult
+from candide.plugins.build_plugin import BuildPlugin, result_of
+from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
+from candide.plugins.hdl_messages import Moment, Said, read_messages
+from candide.plugins.hdl_project import FILE, Bench, Project, ProjectError, VERILOG, VHDL, benches, files_of, read_project
+from candide.plugins.hdl_simulation import FOLDER, Simulation, programs, simulation
+from candide.plugins.meson_jobs import Finished, RunResult
+from candide.plugins.waves_text import waves_text
+
+_CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Made by Candide: it can be deleted.\n"
+_STOPPED = ("simulation stopped by --stop-time", "Stopped after ")
+
+
+_SIMULATORS = (  # whether for VHDL, the program, and how it is presented
+    (True, "ghdl", "GHDL", "Runs the test benches in VHDL"),
+    (False, "iverilog", "Icarus Verilog", "Runs the test benches in Verilog"),
+)
+_GHDL_PAGE = "https://github.com/ghdl/ghdl/releases"
+
+
+def activate(core):
+    root = core.workspace.root
+    if not (root / FILE).is_file() or any((root / other).is_file() for other in ("meson.build", "CMakeLists.txt")):
+        return None
+    return FpgaPlugin(core).stop
+
+
+class FpgaError(ValueError):
+    """What was asked cannot be done; the message says why."""
+
+
+@dataclass(frozen=True)
+class Simulated:
+    """A test bench's last run."""
+
+    bench: str
+    waves: pathlib.Path
+    ok: bool
+    failed_at: Moment | None
+    note: str
+    number: int  # of the run: another one has other waves
+
+
+class FpgaBuild:
+    name = "fpga"
+
+    def folders(self) -> list[BuildFolder]:
+        return []  # none to choose or to set up
+
+
+class FpgaPlugin(BuildPlugin):
+    title = "FPGA"
+    file = FILE
+
+    def __init__(self, core):
+        self._root = core.workspace.root
+        self._results: dict[str, TestResult] = {}
+        self._simulated: dict[str, Simulated] = {}
+        self._runs = 0
+        super().__init__(core, FpgaBuild())
+        self._unwatch = core.workspace.observe(self._files_changed)
+        core.tool_checks.append(self._tool_checks)
+
+    def stop(self) -> None:
+        self._unwatch()
+        super().stop()
+
+    def _tool_checks(self) -> list[Check]:
+        """The simulators of the languages its test bench are written in."""
+        used = {bench.is_vhdl for bench in self._benches()}
+        return [_check(name, title, why, self._root) for vhdl, name, title, why in _SIMULATORS if vhdl in used]
+
+    def _files_changed(self, paths: set[str]) -> None:
+        if any(path == FILE or pathlib.PurePath(path).suffix.lower() in VHDL | VERILOG for path in paths):
+            self._tell()
+
+    def _tell(self) -> None:
+        """The window reads the test benches and their results again."""
+        workspace = self._core.workspace
+        self._core.post(lambda: workspace.set_active_build(workspace.active_build))
+
+    def _commands(self):
+        return {
+            "model": (self.model, False),
+            "tests": (self.tests, False),
+            "build": (self.build, True),
+            "test": (self.test, True),
+            "test_one": (self.test_one, True),
+            "simulate": (self.simulate, True),
+            "simulated": (self.simulated, False),
+            "waves": (self.waves, False),
+            "cancel": (self.cancel, False),
+        }
+
+    def model(self) -> BuildModel:
+        """The project's test benches and their last results."""
+        found = self._benches()
+        tests = tuple(Test(bench.name, path=bench.path, line=bench.line) for bench in found)
+        results = tuple(self._results[test.name] for test in tests if test.name in self._results)
+        return BuildModel(self._root, tests=tests, results=results)
+
+    def build(self) -> RunResult:
+        """Compile every test bench with what it tests, without running it; errors and warnings become facts."""
+        project, found = self._project()
+        started, runs = time.monotonic(), []
+        for bench in found:
+            runs.append(self._run(project, bench, whole=False))
+            if runs[-1].cancelled:
+                break
+        said = self._keep_messages(runs)
+        ok = all(run.exit_code == 0 for run in runs)
+        if not any(run.cancelled for run in runs):
+            self._core.facts.record(
+                BUILD_SOURCE, list(said.facts), commit=self._core.commit(), ok=ok, seconds=time.monotonic() - started
+            )
+        return self._result(runs, said)
+
+    def test(self, names: list[str] | None = None) -> RunResult:
+        """Simulate the test benches, or those of `names`; the results become facts."""
+        return self._test(names or [])
+
+    def simulate(self, bench: str = "") -> RunResult:
+        """Simulate a test bench (without a name: the one simulated last, else the first); fpga.waves then reads its waves."""
+        return self._test([bench or self._usual()])
+
+    def simulated(self, bench: str = "") -> Simulated | None:
+        """The last simulation, or the last one of a test bench: where its waves are and when it failed."""
+        runs = [run for run in self._simulated.values() if bench in ("", run.bench)]
+        return max(runs, key=lambda run: run.number, default=None)
+
+    def waves(self, bench: str = "", signals: list[str] | None = None, first: str = "", last: str = "") -> str:
+        """The waves of the last simulation, drawn as text: a line for each signal, the values of a bus where they start.
+        `signals`: names or parts of names; `first` and `last`: times, as "120 ns". The values on the left are those when
+        the test bench failed."""
+        run = self.simulated(bench)
+        if run is None:
+            raise FpgaError("nothing was simulated yet: run fpga.simulate")
+        return waves_text(self._read_waves(run), signals or [], first, last, run.failed_at, run.note)
+
+    def _read_waves(self, run: Simulated) -> Waves:
+        return read_vcd(run.waves)
+
+    def _usual(self) -> str:
+        last, known = self.simulated(), self.tests()
+        if last is not None and last.bench in known:
+            return last.bench
+        if not known:
+            raise FpgaError(f"no test bench: the files of tests in {FILE} have no module without a port")
+        return known[0]
+
+    def _benches(self) -> list[Bench]:
+        try:
+            return benches(self._root, read_project(self._root), self._core.runner.read_text)
+        except ProjectError as error:
+            self._core.set_status(str(error))
+            return []
+
+    def _project(self) -> tuple[Project, list[Bench]]:
+        if not Trust().trusts(self._root):
+            raise FpgaError("trust this folder first: its test benches are programs")
+        project = read_project(self._root)
+        return project, benches(self._root, project, self._core.runner.read_text)
+
+    def _test(self, names: list[str]) -> RunResult:
+        project, found = self._project()
+        chosen = [bench for bench in found if not names or bench.name in names]
+        if missing := set(names) - {bench.name for bench in chosen}:
+            raise FpgaError(f"no test bench named {', '.join(sorted(missing))}")
+        runs = []
+        for bench in chosen:
+            finished = self._run(project, bench, whole=True)
+            runs.append(finished)
+            if finished.cancelled:
+                break
+            self._keep_result(bench, finished)
+        said = self._keep_messages(runs)
+        ran = replace(self.model(), results=tuple(self._results[bench.name] for bench, run in zip(chosen, runs) if not run.cancelled))
+        failed = self._keep_tests(ran, _joined(runs), not names)
+        self._tell()
+        return replace(self._result(runs, said), failed_tests=failed)
+
+    def _run(self, project: Project, bench: Bench, whole: bool) -> Finished:
+        files = list(dict.fromkeys(files_of(self._root, (*project.sources, *project.tests))))
+        plan = simulation(bench, files, project.stop, self._program)
+        self._prepare(plan, whole)
+        runs = []
+        for step in plan.steps if whole else plan.steps[:-1]:
+            runs.append(self._jobs.run(FOLDER, list(step), self._root, cancellable=True, env=fpga_tools.environment()))
+            if runs[-1].cancelled or runs[-1].exit_code != 0:
+                break
+        finished = _joined(runs)
+        if len(runs) == len(plan.steps) and not finished.cancelled and (self._root / plan.waves).is_file():
+            self._runs += 1
+            said = self._read(finished.lines)
+            ok = finished.exit_code == 0 and not said.count("error")
+            stopped = f"Stopped after {project.stop} (stop in {FILE})" if any(mark in line for line in finished.lines for mark in _STOPPED) else ""
+            self._simulated[bench.name] = Simulated(bench.name, self._root / plan.waves, ok, said.failed_at, stopped, self._runs)
+        return finished
+
+    def _program(self, name: str) -> str:
+        if (found := fpga_tools.program(name, self._root)) is None:
+            raise FpgaError(f"{name} is not installed: File > Set Up Tools says how to get it")
+        return found
+
+    def _prepare(self, plan: Simulation, whole: bool) -> None:
+        folder = self._root / plan.folder
+        folder.mkdir(parents=True, exist_ok=True)
+        (self._root / FOLDER / "CACHEDIR.TAG").write_text(_CACHE_TAG, encoding="utf-8")
+        (self._root / plan.library).unlink(missing_ok=True)
+        if whole:
+            (self._root / plan.waves).unlink(missing_ok=True)
+        for path, text in plan.writes:
+            (self._root / path).write_text(text, encoding="utf-8")
+
+    def _read(self, lines: Iterable[str]) -> Said:
+        return read_messages(lines, self._root)
+
+    def _keep_result(self, bench: Bench, finished: Finished) -> None:
+        ok = finished.exit_code == 0 and not self._read(finished.lines).count("error")
+        output = "" if ok else "\n".join(finished.lines)[-MAX_OUTPUT_CHARS:]
+        self._results[bench.name] = TestResult(bench.name, "OK" if ok else "FAIL", finished.seconds, output)
+
+    def _keep_messages(self, runs: list[Finished]) -> Said:
+        said = self._read(dict.fromkeys(line for run in runs for line in run.lines))
+        self._replace_build_facts(list(said.facts))
+        return said
+
+    def _result(self, runs: list[Finished], said: Said) -> RunResult:
+        errors = said.count("error") + len(said.placeless)
+        result = result_of(_joined(runs), command=self.title, errors=errors, warnings=said.count("warning"))
+        return replace(result, exit_code=result.exit_code or int(errors > 0))
+
+
+def _check(name: str, title: str, why: str, root: pathlib.Path) -> Check:
+    if name == "ghdl" and sys.platform == "win32":  # the suite has none for Windows
+        fix = Page(_GHDL_PAGE)
+    else:
+        fix = FpgaTools() if fpga_tools.has_release() else Page(fpga_tools.PAGE)
+    return Check(title, why, fpga_tools.program(name, root) or "", needed=True, fix=fix)
+
+
+def _joined(runs: list[Finished]) -> Finished:
+    """Several commands as one: the first that failed decides."""
+    code = next((run.exit_code for run in runs if run.exit_code != 0), 0)
+    lines = tuple(line for run in runs for line in run.lines)
+    return Finished(code, any(run.cancelled for run in runs), sum(run.seconds for run in runs), lines)

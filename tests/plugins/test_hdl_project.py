@@ -1,0 +1,146 @@
+import os
+
+import pytest
+
+from candide.plugins.hdl_messages import Moment, read_messages
+from candide.plugins.hdl_project import Bench, ProjectError, benches, files_of, read_project
+from candide.plugins.hdl_simulation import programs, simulation
+
+VHDL_BENCH = """-- entity commented is end entity;
+library ieee;
+entity Counter_TB is
+  -- port of nothing
+end entity;
+entity helper is
+  port (a : in bit);
+end entity;
+"""
+VERILOG_BENCH = """`timescale 1ns / 1ps
+// module commented;
+module counter_tb;
+endmodule
+module other_tb #(parameter W = 4) ();
+endmodule
+module helper(input a);
+endmodule
+"""
+
+
+def _project(tmp_path, text='top = "counter"\nsources = ["src/*.vhd", "src/*.v"]\ntests = ["test/*"]\n', **files):
+    (tmp_path / "fpga.toml").write_text(text)
+    for path, content in {"src/counter.vhd": "", "test/a.vhd": VHDL_BENCH, "test/b.v": VERILOG_BENCH, **files}.items():
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text(content)
+    return tmp_path
+
+
+def _read(path):
+    return path.read_text()
+
+
+def test_the_benches_are_the_modules_without_a_port(tmp_path):
+    root = _project(tmp_path)
+    assert benches(root, read_project(root), _read) == [
+        Bench("counter_tb", "test/a.vhd", 2), Bench("counter_tb", "test/b.v", 2), Bench("other_tb", "test/b.v", 4),
+    ]
+
+
+@pytest.mark.parametrize("text", [
+    "", "top = 3", 'top = "a b"', 'top = "$(rm)"', "not toml", 'top = "a"\ncommand = "ls"', 'top = "a"\nsources = "x"',
+    'top = "a"\nsources = ["../secret.v"]', 'top = "a"\nsources = ["/etc/x.v"]', 'top = "a"\nsources = [3]',
+    'top = "a"\nstop = "soon"', 'top = "a"\nstop = "1 ms; $system"',
+])
+def test_a_file_that_makes_no_sense_is_refused_with_a_reason(tmp_path, text):
+    with pytest.raises(ProjectError, match="fpga.toml"):
+        read_project(_project(tmp_path, text))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links need rights there")
+def test_a_link_out_of_the_project_is_left_out(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    _project(root)
+    (tmp_path / "secret.v").write_text("")
+    (root / "src/link.v").symlink_to(tmp_path / "secret.v")
+    (root / "src/notes.txt").write_text("")
+    assert files_of(root, ("src/*",)) == ["src/counter.vhd"]
+
+
+def test_a_file_that_looks_like_an_option_does_not_pass_for_one(tmp_path):
+    root = _project(tmp_path, **{"-o.v": ""})
+    assert files_of(root, ("*.v",)) == ["./-o.v"]
+
+
+def test_a_vhdl_bench_is_run_by_ghdl_with_the_vhdl_files():
+    made = simulation(Bench("tb", "test/tb.vhd", 0), ["src/a.vhd", "src/b.v", "test/tb.vhd"], "2 us", str)
+    assert programs(Bench("tb", "test/tb.vhd", 0)) == ("ghdl",)
+    assert made.steps == (
+        ("ghdl", "-i", "--std=08", "--workdir=build/sim/tb", "src/a.vhd", "test/tb.vhd"),
+        ("ghdl", "-m", "--std=08", "--workdir=build/sim/tb", "-o", "build/sim/tb/tb", "tb"),
+        ("ghdl", "--elab-run", "--std=08", "--workdir=build/sim/tb", "-o", "build/sim/tb/tb", "tb",
+         "--vcd=build/sim/tb/tb.vcd", "--vcd-enums", "--stop-time=2us"),
+    )
+
+
+def test_a_verilog_bench_is_run_by_icarus_and_writes_its_waves():
+    made = simulation(Bench("tb", "test/tb.v", 0), ["src/a.vhd", "src/b.v", "test/tb.v"], "2 us", str)
+    compile, run = made.steps
+    assert compile[-4:] == ("build/sim/tb/tb.vvp", "build/sim/tb/candide_waves.v", "src/b.v", "test/tb.v")
+    assert ("-s", "tb", "-s", "candide_waves") == compile[compile.index("-s") :][:4]
+    assert {"-Isrc", "-Itest"} <= set(compile)
+    assert run == ("vvp", "-n", "build/sim/tb/tb.vvp")
+    (path, text), = made.writes
+    assert path == "build/sim/tb/candide_waves.v"
+    assert '$dumpfile("build/sim/tb/tb.vcd")' in text and "$dumpvars(0, tb)" in text and "#2000000 " in text
+
+
+def _said(tmp_path, *lines):
+    said = read_messages(lines, tmp_path)
+    return said, [(f.location.path, f.location.range.start.line, f.location.range.start.character, f.data["severity"], f.message) for f in said.facts]
+
+
+def test_ghdl_errors_have_their_place(tmp_path):
+    said, facts = _said(
+        tmp_path, 'src/x.vhd:12:16:error: no declaration for "x"', "  led <= x;", "         ^",
+        "src/x.vhd:3:1:warning: unit is not used [-Wunused]", "/opt/suite/libexec/ghdl:error: cannot find entity tip",
+    )
+    assert facts == [("src/x.vhd", 11, 15, "error", 'no declaration for "x"'), ("src/x.vhd", 2, 0, "warning", "unit is not used [-Wunused]")]
+    assert said.placeless == ("cannot find entity tip",)
+    assert said.failed_at is None
+
+
+def test_a_column_after_a_tab_is_the_editors(tmp_path):
+    (tmp_path / "x.vhd").write_text("\n\tcount <= vlue;\n", encoding="utf-8")
+    _all, facts = _said(tmp_path, 'x.vhd:2:18:error: no declaration for "vlue"')
+    assert facts[0][:3] == ("x.vhd", 1, 10)
+
+
+def test_a_failed_assertion_says_when(tmp_path):
+    said, facts = _said(
+        tmp_path, "test/tb.vhd:20:5:@10ns:(report note): starting", "test/tb.vhd:24:5:@70ns:(assertion error): expected 6, got 5",
+        "test/tb.vhd:25:5:@80ns:(assertion failure): worse",
+    )
+    assert facts[0] == ("test/tb.vhd", 23, 4, "error", "expected 6, got 5")
+    assert len(facts) == 2
+    assert said.failed_at == Moment(70, -9)
+    assert said.failed_at.in_units_of(-15) == 70_000_000
+
+
+def test_icarus_errors_have_their_place(tmp_path):
+    said, facts = _said(
+        tmp_path, "src/bad.v:1: syntax error", "I give up.", "src/b.v:4: error: Unknown module type: y", "src/b.v:5: warning: implicit wire",
+        "ERROR: test/tb.v:13: expected 6, got 5", "       Time: 70000  Scope: tb", "INFO: test/tb.v:14: fine", "FATAL: test/tb.v:15: stop",
+        "       Time: 80000  Scope: tb", 'error: Unable to find the root module "z" in the Verilog source.',
+    )
+    assert facts == [
+        ("src/bad.v", 0, 0, "error", "syntax error"), ("src/b.v", 3, 0, "error", "Unknown module type: y"),
+        ("src/b.v", 4, 0, "warning", "implicit wire"), ("test/tb.v", 12, 0, "error", "expected 6, got 5"),
+        ("test/tb.v", 14, 0, "error", "stop"),
+    ]
+    assert said.placeless == ('Unable to find the root module "z" in the Verilog source.',)
+
+
+def test_the_time_of_a_failure_in_icarus_is_in_the_unit_of_its_waves(tmp_path):
+    said, _facts = _said(tmp_path, "ERROR: test/tb.v:13: no", "       Time: 70000  Scope: tb")
+    assert said.failed_at == Moment(70_000)
+    assert said.failed_at.in_units_of(-12) == 70_000

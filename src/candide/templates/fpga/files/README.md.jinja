@@ -1,0 +1,23 @@
+# {{ project_name }}
+
+`src/` has the module, `test/` its test bench, and `fpga.toml` says which is which.
+
+In Candide, F5 simulates the test bench and shows its waves.
+{% if language == 'vhdl' %}
+By hand, with [GHDL](https://ghdl.github.io/ghdl/):
+
+```sh
+mkdir -p build
+ghdl -i --std=08 --workdir=build src/*.vhd test/*.vhd
+ghdl -m --std=08 --workdir=build -o build/{{ project_slug }}_tb {{ project_slug }}_tb
+ghdl --elab-run --std=08 --workdir=build -o build/{{ project_slug }}_tb {{ project_slug }}_tb --vcd=build/waves.vcd
+```
+{% else %}
+By hand, with [Icarus Verilog](https://steveicarus.github.io/iverilog/):
+
+```sh
+mkdir -p build
+iverilog -g2012 -s {{ project_slug }}_tb -o build/{{ project_slug }}_tb.vvp src/*.v test/*.v
+vvp -n build/{{ project_slug }}_tb.vvp
+```
+{% endif %}

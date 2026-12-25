@@ -1,0 +1,211 @@
+import os
+
+import pytest
+
+from candide.core.code_model import CodeModel
+from candide.core.commands import Commands
+from candide.core.core import Core
+from candide.core.documents import Documents
+from candide.core.facts import Facts
+from candide.core.languages import Languages
+from candide.core.panels import Panels
+from candide.core.trust import Trust
+from candide.core.workspace import Workspace
+from candide.plugins import fpga
+from conftest import write_program
+
+BENCH = "entity counter_tb is\nend entity;\n"
+OTHER = "entity other_tb is\nend entity;\n"
+WAVES = """$timescale 1 fs $end
+$scope module counter_tb $end
+$var reg 1 ! clk $end
+$var reg 4 $ count[3:0] $end
+$scope module dut $end
+$var reg 1 ! clk $end
+$var string 8 * state $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+b0000 $
+sidle *
+#5000000
+1!
+b0101 $
+scounting *
+#80000000
+0!
+"""
+# Says what it is asked to in `said`, for the step it is at; writes waves as it runs.
+GHDL = f"""
+import pathlib, sys
+step = sys.argv[1]
+with open("asked", "a") as asked:
+    print(*sys.argv[1:], file=asked)
+if step == "--elab-run":
+    waves = next(each for each in sys.argv if each.startswith("--vcd="))[6:]
+    pathlib.Path(waves).write_text({WAVES!r})
+said = pathlib.Path("said" + step.replace("-", "_"))
+if said.exists():
+    print(said.read_text())
+    sys.exit(1 if ":error:" in said.read_text() else 0)
+"""
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    write_program(bin, "ghdl", GHDL)
+    monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
+    root = tmp_path / "project"
+    (root / "src").mkdir(parents=True)
+    (root / "test").mkdir()
+    (root / "src/counter.vhd").write_text("")
+    (root / "test/counter_tb.vhd").write_text(BENCH)
+    (root / "fpga.toml").write_text('top = "counter"\nsources = ["src/*.vhd"]\ntests = ["test/*.vhd"]\n')
+    Trust().trust(root)
+    return root
+
+
+def new_core(root):
+    workspace, languages = Workspace(root), Languages.load_builtin()
+    documents = Documents(languages, workspace=workspace)
+    return Core(workspace, documents, CodeModel(documents), Facts(None), Panels(), Commands(), languages)
+
+
+def _core(root):
+    core = new_core(root)
+    assert fpga.activate(core) is not None
+    return core
+
+
+def test_a_folder_without_its_file_or_built_by_another_system_is_left_alone(tmp_path):
+    assert fpga.activate(new_core(tmp_path)) is None
+    (tmp_path / "fpga.toml").write_text('top = "a"')
+    (tmp_path / "meson.build").write_text("")
+    assert fpga.activate(new_core(tmp_path)) is None
+
+
+def test_a_test_bench_that_passes_is_a_test_that_passes(project):
+    core = _core(project)
+    result = core.commands.run("fpga.simulate")
+    assert (result.exit_code, result.failed_tests) == (0, ())
+    model = core.commands.run("fpga.model")
+    assert [(test.name, test.path) for test in model.tests] == [("counter_tb", "test/counter_tb.vhd")]
+    assert [result.result for result in model.results] == ["OK"]
+    assert [line.split()[0] for line in (project / "asked").read_text().splitlines()] == ["-i", "-m", "--elab-run"]
+    assert (project / "build/sim/CACHEDIR.TAG").is_file()
+
+
+def test_a_failed_test_bench_goes_to_problems_and_says_when(project):
+    (project / "said__elab_run").write_text("test/counter_tb.vhd:2:5:@70ns:(assertion error): expected 6, got 5")
+    core = _core(project)
+    result = core.commands.run("fpga.test")
+    assert (result.exit_code, result.errors, result.failed_tests) == (1, 1, ("counter_tb",))
+    (fact,) = core.facts.all("diagnostic")
+    assert (fact.location.path, fact.location.range.start.line, fact.message) == ("test/counter_tb.vhd", 1, "expected 6, got 5")
+    run = core.commands.run("fpga.simulated")
+    assert not run.ok and run.waves == project / "build/sim/counter_tb/counter_tb.vcd"
+    assert run.failed_at.in_units_of(-15) == 70_000_000
+    (project / "said__elab_run").unlink()
+    assert core.commands.run("fpga.simulate").exit_code == 0
+    assert core.facts.all("diagnostic") == []
+
+
+def test_what_does_not_compile_is_not_run(project):
+    (project / "said_m").write_text('src/counter.vhd:3:4:error: no declaration for "x"')
+    core = _core(project)
+    result = core.commands.run("fpga.simulate")
+    assert (result.exit_code, result.errors) == (1, 1)
+    assert "--elab-run" not in (project / "asked").read_text()
+
+
+def test_build_compiles_every_bench_and_runs_none(project):
+    (project / "test/other_tb.vhd").write_text(OTHER)
+    result = _core(project).commands.run("fpga.build")
+    assert result.exit_code == 0
+    assert [line.split()[0] for line in (project / "asked").read_text().splitlines()] == ["-i", "-m"] * 2
+
+
+def test_simulate_again_takes_the_last_one(project):
+    (project / "test/other_tb.vhd").write_text(OTHER)
+    core = _core(project)
+    core.commands.run("fpga.simulate", bench="other_tb")
+    core.commands.run("fpga.simulate")
+    assert core.commands.run("fpga.simulated").bench == "other_tb"
+    assert core.commands.run("fpga.simulated", bench="counter_tb") is None
+    with pytest.raises(ValueError, match="no test bench named x"):
+        core.commands.run("fpga.simulate", bench="x")
+
+
+def test_nothing_runs_in_a_folder_that_is_not_trusted(project):
+    Trust().distrust(project)
+    core = _core(project)
+    for command in ("fpga.simulate", "fpga.build", "fpga.test"):
+        with pytest.raises(ValueError, match="trust"):
+            core.commands.run(command)
+    assert not (project / "asked").exists()
+
+
+def test_a_simulator_in_the_project_is_not_used(project, monkeypatch):
+    write_program(project, "ghdl", GHDL)
+    monkeypatch.setenv("PATH", str(project))
+    with pytest.raises(ValueError, match="ghdl is not installed"):
+        _core(project).commands.run("fpga.simulate")
+
+
+def test_the_shared_copy_is_used_when_the_path_has_none(project, monkeypatch, tmp_path):
+    from candide.core.fpga_tools import suite_dir
+
+    (suite_dir() / "bin").mkdir(parents=True)
+    write_program(suite_dir() / "bin", "ghdl", GHDL)
+    monkeypatch.setenv("PATH", str(tmp_path / "none"))
+    assert _core(project).commands.run("fpga.simulate").exit_code == 0
+
+
+def test_an_agent_reads_the_waves_as_text(project):
+    (project / "said__elab_run").write_text("test/counter_tb.vhd:2:5:@70ns:(assertion error): expected 6, got 5")
+    core = _core(project)
+    with pytest.raises(ValueError, match="nothing was simulated"):
+        core.commands.run("fpga.waves")
+    core.commands.run("fpga.simulate")
+    text = core.commands.run("fpga.waves")
+    assert "failed at 70 ns" in text
+    assert "Not shown: counter_tb.dut.clk." in text  # the same wire as counter_tb.clk
+    count = next(line for line in text.splitlines() if line.startswith("count"))
+    assert count.split()[1] == "5" and "│0" in count and "│5" in count
+    part = core.commands.run("fpga.waves", signals=["state"], first="4 ns", last="6 ns")
+    assert "From 4 ns to 6 ns of 80 ns." in part and "idle" in part and "clk " not in part
+    for wrong in ({"signals": ["nope"]}, {"first": "soon"}):
+        with pytest.raises(ValueError):
+            core.commands.run("fpga.waves", **wrong)
+
+
+def test_reading_is_free_and_running_asks(project):
+    asks = {info.name: info.mutating for info in _core(project).commands.list() if info.name.startswith("fpga.")}
+    assert {name for name, mutating in asks.items() if mutating} == {"fpga.build", "fpga.test", "fpga.test_one", "fpga.simulate"}
+
+
+def test_a_project_file_that_cannot_be_read_is_said_not_raised(project):
+    core = _core(project)
+    said = []
+    core.observe_status(lambda *_: said.append(_))
+    (project / "fpga.toml").write_text("top = 3")
+    assert core.commands.run("fpga.model").tests == ()
+    assert "top is a text" in str(said)
+
+
+def test_the_simulator_a_project_needs_is_among_its_tools(project, monkeypatch, tmp_path):
+    from candide.core.setup import FpgaTools
+
+    core = _core(project)
+    (looks,) = core.tool_checks
+    assert [(check.title, check.missing, check.needed) for check in looks()] == [("GHDL", False, True)]
+    monkeypatch.setenv("PATH", str(tmp_path / "none"))
+    monkeypatch.setattr(fpga.fpga_tools, "has_release", lambda: True)
+    monkeypatch.setattr(fpga.sys, "platform", "linux")
+    (project / "test/other.v").write_text("module other_tb;\nendmodule\n")
+    (project / "fpga.toml").write_text('top = "counter"\ntests = ["test/*"]\n')
+    assert [(check.title, check.missing, check.fix) for check in looks()] == [("GHDL", True, FpgaTools()), ("Icarus Verilog", True, FpgaTools())]

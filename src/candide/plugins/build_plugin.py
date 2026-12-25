@@ -40,7 +40,11 @@ class BuildPlugin:
         saved = self._saved()
         self._restore(saved)
         self._activate(saved.get("active"))
-        self._register({
+        self._register(self._commands())
+
+    def _commands(self) -> dict[str, tuple[Callable, bool]]:
+        """Each with whether it changes something."""
+        return {
             "folders": (self.folders, False),
             "model": (self.model, False),
             "tests": (self.tests, False),
@@ -54,7 +58,7 @@ class BuildPlugin:
             "wipe_rebuild": (self.wipe_rebuild, True),
             "configure": (self.configure, True),
             "cancel": (self.cancel, False),
-        })
+        }
 
     def _register(self, commands: dict[str, tuple[Callable, bool]]) -> None:
         for name, (function, mutating) in commands.items():

@@ -13,7 +13,7 @@ from candide.core.copier_form import default_of, error_of, load_questions
 from candide.core.new_project import generate
 from candide.core.templates import own_templates
 
-MESON, PYTHON = own_templates()
+MESON, PYTHON, FPGA = own_templates()
 HOSTILE = 'a "quoted" \\ {{ 7 * 7 }} """ line'
 
 
@@ -85,3 +85,25 @@ def test_the_form_can_ask_everything(template):
     assert default_of(slug, {"project_name": "3D Things"}) == "p_3d_things"
     assert error_of(slug, {"project_slug": "class"}) and error_of(slug, {"project_slug": "a-b"}) and not error_of(slug, {"project_slug": "a_b"})
     json.dumps([q.default for q in questions.values()])
+
+
+@pytest.mark.parametrize(("language", "suffix"), [("vhdl", "vhd"), ("verilog", "v")])
+def test_an_fpga_module_has_a_test_bench_candide_finds(tmp_path, language, suffix):
+    from candide.plugins.hdl_project import benches, files_of, read_project
+
+    folder = made(tmp_path, FPGA, language=language)
+    assert files(folder) >= {"README.md", ".gitignore", "fpga.toml", f"src/my_tool.{suffix}", f"test/my_tool_tb.{suffix}"}
+    assert not any("{" in name or name.endswith(".jinja") for name in files(folder))
+    project = read_project(folder)
+    assert (project.top, files_of(folder, project.sources)) == ("my_tool", [f"src/my_tool.{suffix}"])
+    assert [bench.name for bench in benches(folder, project, lambda path: path.read_text())] == ["my_tool_tb"]
+    assert "{{" not in "".join(path.read_text() for path in folder.rglob("*") if path.is_file() and ".git/" not in path.as_posix())
+
+
+def test_a_module_is_not_named_as_the_language_forbids():
+    import pathlib
+
+    slug = {q.name: q for q in load_questions(pathlib.Path(FPGA.source) / "copier.yml", {})}["project_slug"]
+    assert default_of(slug, {"project_name": "7 segments"}) == "m_7_segments"
+    assert all(error_of(slug, {"project_slug": wrong}) for wrong in ("Entity", "a__b", "a_", "_a", "3a", "a-b", ""))
+    assert not error_of(slug, {"project_slug": "uart_tx2"})

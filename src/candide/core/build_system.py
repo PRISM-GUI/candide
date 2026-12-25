@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-TITLES = {"meson": "Meson", "cmake": "CMake"}
+TITLES = {"meson": "Meson", "cmake": "CMake", "fpga": "FPGA"}
 NO_BUILD = "Candide builds Meson and CMake projects, and this is neither"
 NO_BUILD_FOLDER = "No build folder: set one up first"
 

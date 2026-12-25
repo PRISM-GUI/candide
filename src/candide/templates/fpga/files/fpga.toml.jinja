@@ -1,0 +1,10 @@
+# What Candide simulates here. The paths are from this folder, * is any name and ** any folder.
+{% set suffix = 'vhd' if language == 'vhdl' else 'v' %}
+top = "{{ project_slug }}"
+sources = ["src/**/*.{{ suffix }}"]
+
+# A test bench is a module of these files that has no port.
+tests = ["test/*_tb.{{ suffix }}"]
+
+# A simulation that does not end by itself is stopped at this time.
+stop = "1 ms"

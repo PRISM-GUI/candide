@@ -1,0 +1,80 @@
+{% if language == 'vhdl' %}
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity {{ project_slug }}_tb is
+end entity;
+
+architecture sim of {{ project_slug }}_tb is
+  constant PERIOD : time := 10 ns;
+  signal clk    : std_logic := '0';
+  signal reset  : std_logic := '1';
+  signal enable : std_logic := '0';
+  signal count  : unsigned(3 downto 0);
+begin
+  clk <= not clk after PERIOD / 2;
+
+  dut : entity work.{{ project_slug }}
+    port map (clk => clk, reset => reset, enable => enable, count => count);
+
+  process
+    procedure expect(value : natural) is
+    begin
+      assert count = value
+        report "expected " & integer'image(value) & ", got " & integer'image(to_integer(count))
+        severity error;
+    end procedure;
+  begin
+    wait for 2 * PERIOD;
+    expect(0);
+
+    reset  <= '0';
+    enable <= '1';
+    wait for 5 * PERIOD;
+    expect(5);
+
+    enable <= '0';
+    wait for 3 * PERIOD;
+    expect(5);
+
+    enable <= '1';
+    wait for 11 * PERIOD;
+    expect(0);
+
+    std.env.finish;
+  end process;
+end architecture;
+{% else %}
+`timescale 1ns / 1ps
+
+module {{ project_slug }}_tb;
+  localparam PERIOD = 10;
+  reg clk = 0, reset = 1, enable = 0;
+  wire [3:0] count;
+
+  always #(PERIOD / 2) clk = ~clk;
+
+  {{ project_slug }} dut (.clk(clk), .reset(reset), .enable(enable), .count(count));
+
+  task expect_count(input [3:0] value);
+    if (count !== value) $error("expected %0d, got %0d", value, count);
+  endtask
+
+  initial begin
+    #(2 * PERIOD) expect_count(0);
+
+    reset  = 0;
+    enable = 1;
+    #(5 * PERIOD) expect_count(5);
+
+    enable = 0;
+    #(3 * PERIOD) expect_count(5);
+
+    enable = 1;
+    #(11 * PERIOD) expect_count(0);
+
+    $finish;
+  end
+endmodule
+{% endif %}
