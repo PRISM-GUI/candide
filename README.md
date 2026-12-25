@@ -73,7 +73,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Assembly.** Right-click in a C or C++ file > Show Assembly: what the compiler makes of the function, or of the selected lines, beside
   the code and kept up to date while you type. A line chosen on one side lights up the other. Choose the optimisation level, another compiler
   or more flags there; Compare puts a second result beside the first and marks what differs. Nothing is written in the build folder.
-- **Building and running.** Meson, CMake and Cargo projects build and test from the Build menu,
+- **Building and running.** Meson, CMake, Cargo, Go and Node projects build and test from the Build menu,
   with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
   panel, which also sets up the first build folder; CMake's presets are in the Build menu.
   The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran.
@@ -131,7 +131,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Nucleos, the Black Pill) or an ESP32 (DevKits of the ESP32, S3, C3 and C6, the ESP32-S31-Korvo-1). Ctrl+B builds it and says how full
   the chip is, "Build > Load into the Board" writes it to the board, and the Board panel shows what it writes on its serial port. A firmware of
   your own is recognised too.
-- **Tests.** The Tests panel lists the project's tests (Meson, CMake, Cargo or pytest, and test benches) with their last results:
+- **Tests.** The Tests panel lists the project's tests (Meson, CMake, Cargo, Go, vitest, jest, node or pytest, and test benches) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
   sequence, state, entity, requirement and block diagrams, mindmaps, timelines, git graphs, gantts, journeys, quadrants, boards
@@ -168,9 +168,9 @@ environment does not have it.
 | Python | basedpyright, ty, pyright, pylsp | ruff, black | files, pytest, debugpy |
 | C, C++ | clangd | clangd, clang-format | Meson, CMake; gdb, lldb-dap |
 | Rust | rust-analyzer | rustfmt | Cargo, a file alone; gdb, lldb-dap |
-| Fortran | fortls | fprettify | Meson, CMake, a file alone with gfortran; gdb |
-| JavaScript, TypeScript | typescript-language-server | prettier | "Run File" with node (24 runs `.ts` too) |
-| Go | gopls | gopls | no |
+| Fortran | fortls | fprettify | Meson, CMake, a file and the modules beside it with gfortran; gdb |
+| JavaScript, TypeScript | typescript-language-server | prettier | the scripts of package.json, vitest, jest, `node --test`; "Run File" with node (24 runs `.ts` too) |
+| Go | gopls | gopls | go; delve |
 | Bash | bash-language-server | shfmt | no |
 | LaTeX | texlab | latexindent | no |
 | YAML, JSON | yaml-language-server, vscode-json-language-server | the server, prettier | |
@@ -193,16 +193,37 @@ project) and the features; "Build Target…", "Run Target…" and "Debug Target�
 or on an example runs that program.
 
 The Tests panel lists the tests as they are written in the sources, before anything is built, and those of the documentation once they ran. A
-Python package written in Rust shows its Rust tests and its pytest ones together. Candide does not run `maturin develop`: build the module
-yourself before its Python tests.
+Python package written in Rust shows its Rust tests and its pytest ones together; when those need the module and it is not built, Candide
+offers to build it (`maturin develop`). A file of tests with a harness of its own (`harness = false`) is one test. "Run Target…" lists the
+benchmarks too.
+
+"Build > Check the Code" runs clippy: what it says is in Problems, and stays there when you build. rust-analyzer reads the code with the
+features chosen in the Cargo panel.
 
 Cargo runs programs that a project brings (build scripts, macros). In a folder you do not trust nothing of it runs, not even to list what the
 project builds.
 
+### Go
+
+A folder with a `go.mod` or a `go.work` builds with go. "Build > Check the Code" runs `go vet`. The Tests panel lists the tests as they are
+written in the sources, then each case of `t.Run` once it ran, with its time. "Debug Target…" and "Debug" on a test need
+[delve](https://github.com/go-delve/delve). The programs go in `.candide/go`, nothing in your folders. Candide never lets go download another
+version of itself, even when `go.mod` asks for one. In a folder you do not trust, go does not run.
+
+### JavaScript and TypeScript
+
+A folder with a `package.json`, and none of the build systems above, has a Node panel with its scripts: a double click runs one, "Build" runs
+the `build` script. npm, pnpm, yarn or bun runs them, by the lock file there is; npm comes with Candide. When the packages are not installed,
+one line above the files offers to do it.
+
+Where the `test` script starts vitest, jest or `node --test`, the Tests panel lists the tests one by one, as they are written in the sources,
+and runs those you choose. Any other `test` script shows as one test. Installing, running and testing run the project's code: in a trusted
+folder only, and an agent asks you first.
+
 ### Fortran
 
 Meson and CMake projects in Fortran build, run, test and debug as those in C++ do, and gfortran's messages are in Problems. In a folder without
-a build system, "Run File" and "Debug File" compile the shown file alone with gfortran, and leave nothing in the folder.
+a build system, "Run File" and "Debug File" compile the shown file with gfortran, with the files of its folder that have the modules it uses, and leave nothing in the folder.
 
 ## Agents
 
@@ -398,7 +419,7 @@ neovim = true             # your own Neovim edits the text
 
 ## Tests
 
-A project with pytest files has a Tests panel; so has one of Meson, CMake or Cargo, with the tests of its build. "Run all" runs them with the project's own Python
+A project with pytest files has a Tests panel; so has one of Meson, CMake, Cargo, Go or Node, with the tests of its build. "Run all" runs them with the project's own Python
 (its virtualenv, else the one Candide runs on, which needs pytest); results show while they come.
 "Find" lists the tests without running them. The arrow on a row runs a file, a class or one test;
 a double-click goes to the line that failed; a right-click debugs it. "Run > Run Test at Cursor"
@@ -419,7 +440,7 @@ Once the tests are listed, a saved test file is looked at again by itself, in a 
 
 ## Trends
 
-Candide keeps the result of each Meson, CMake or Cargo build and of each Meson, CMake, Cargo or pytest test run in `.candide/facts.duckdb`. The command
+Candide keeps the result of each build and of each test run in `.candide/facts.duckdb`. The command
 `facts.snapshot` keeps the current problems too. "View > Trends" shows a chart; double-click a row
 to follow one test or one file over time.
 
@@ -471,7 +492,7 @@ clock's: a function that waits (a download, a sleep, another thread) counts too.
 "Run Again" measures again. The Python processes it starts (`multiprocessing`, `subprocess`) are measured too, together under one name beside its threads.
 
 "Profile Cell", in the Notebook menu, runs the chosen cell in its kernel, with what the others left there, and shows the same for it. "Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
-test of Meson, CMake or Cargo it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
+test of Meson, CMake, Cargo or Go it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
 
 "Run > Profile Target…" builds a C, C++, Fortran or Rust program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is
 the processor's: waiting does not count. A build with debug symbols (`buildtype=debugoptimized`, `RelWithDebInfo`) gives the best names.
@@ -594,7 +615,7 @@ A board is a file of plain data. For one of your own, copy
 "File > New Project…" and the "New Project…" button on the Start panel make a project from a template.
 Candide uses Copier for this.
 
-The list holds a C++ or C project built with Meson, a Python package, an FPGA module, a blinking LED for an FPGA or a microcontroller board, and two PRISM templates: a C++ app and a Python app.
+The list holds a C++ or C project built with Meson, a Python package, a Rust crate, a Fortran project built with Meson, TypeScript for Node, an FPGA module, a blinking LED for an FPGA or a microcontroller board, and two PRISM templates: a C++ app and a Python app.
 It also lists the online templates you used before. Another template goes in the field below:
 a git URL, `gh:owner/repo`, `gl:owner/repo` or a local folder.
 

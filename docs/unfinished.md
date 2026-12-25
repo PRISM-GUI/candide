@@ -162,16 +162,19 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   macOS or Windows.
 - Rust: a breakpoint was never seen to stop (the build machine forbids it): what is started, and with what, is tested. rust-gdb, gdb and
   lldb-dap are tried in this order; how each shows a `Vec` or an `enum` was not looked at.
-- Cargo: benchmarks, and tests with a harness of their own (`harness = false`, criterion), are not listed; no time per test (stable cargo does
-  not say it), no coverage, no compile time per file in Trends. `cargo clippy` is not offered. The features chosen in the Cargo panel are not told to
-  rust-analyzer.
+- Cargo: no time per test (stable cargo does not say it), no coverage, no compile time per file in Trends. A benchmark is run, its times are
+  not read; a file of tests with a harness of its own is one row, whatever it holds.
 - Cargo: the tests are found by reading the sources: one that a macro makes shows after the first run, and one under a `#[cfg]` that is off
   shows and never runs. Two packages with a program of the same name show it twice under one name.
-- A test of a Python package written in Rust needs `maturin develop` first: nobody offers it.
-- Fortran: a file alone is compiled alone: one that uses the module of another file needs Meson or CMake. In a project of both C++ and Fortran
+- A Python package written in Rust: `maturin develop` is offered when the module is missing, not when it is older than the sources.
+- Fortran: a file alone is compiled with the modules of its own folder, not of others. In a project of both C++ and Fortran
   the debugger is chosen as for Fortran.
-- JavaScript and TypeScript: no debugger, no `npm test`; Go: neither building nor tests.
-- New Project has no template for Rust or Fortran.
+- Go: delve was never run: that Candide listens and an adapter calls it back is tested with another one. No coverage, benchmarks are not listed.
+  Only the go.mod or go.work of the project's own folder counts. A test whose name is made by a program shows after a run.
+- JavaScript and TypeScript: no debugger, no coverage. Only the package.json of the project's own folder counts: the packages of a workspace
+  have no tests of their own here. Beside another build system at the root, or in a folder below it, a package.json is not looked at. mocha,
+  ava, tap and the others are one test, "test". A chosen test runs without what the `test` script starts before it (`pretest`, `tsc && ...`), and
+  test files that only a configuration of vitest or jest names show after a run. pnpm, yarn and bun were never run for real.
 
 ## Builds and tests
 
