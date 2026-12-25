@@ -48,7 +48,15 @@ def named_formatter(language: Language, name: str) -> Formatter:
 def command(server: Server | Formatter) -> list[str]:
     """Its command with the executable found: in the tools environment first, then on
     the PATH, then next to the interpreter."""
-    return [_executable(server.command[0]), *server.command[1:]]
+    return _found(server.command)
+
+
+def imports_command(formatter: Formatter) -> list[str]:
+    return _found(formatter.imports)
+
+
+def _found(command: list[str]) -> list[str]:
+    return [_executable(command[0]), *command[1:]]
 
 
 def _executable(name: str) -> str:

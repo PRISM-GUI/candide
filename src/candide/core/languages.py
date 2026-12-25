@@ -17,10 +17,12 @@ class Server:
 @dataclass(frozen=True)
 class Formatter:
     """A program that reads a file's text and writes it formatted. "{path}" in the command is the file's path, for
-    the project's own rules. An empty command: the language server formats."""
+    the project's own rules. An empty command: the language server formats. `imports` is the same for what only puts
+    the imports in order; empty: the language server does."""
 
     name: str
     command: list[str] = field(default_factory=list)
+    imports: list[str] = field(default_factory=list)
     install: str | None = None  # a bare pip project name that installs the program
 
 

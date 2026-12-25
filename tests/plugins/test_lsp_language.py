@@ -556,3 +556,22 @@ def test_a_server_that_is_asked_or_has_a_window_goes_on(idle):
     assert plugin._running is server
     core.window = None
     _until(lambda: plugin.resting)
+
+
+def test_imports_are_put_in_order_by_the_formatter_that_can(tmp_path, started):
+    script = _write_script(tmp_path, "import sys\nprint(*sorted(sys.stdin.read().split('\\n')[:-1]), sep='\\n')\n")
+    fake = Formatter("fake", [sys.executable, "-c", "raise SystemExit(1)"], [sys.executable, str(script), "{path}"])
+    core = _core(tmp_path, Languages([Language("python", ["*.py"], "", formatters=[fake])]))
+    language = started(core, Spec(language="python"))
+    (tmp_path / "a.py").write_text("import sys\nimport os\n", encoding="utf-8")
+
+    edits = language.organize_imports_async("a.py").result(5)
+
+    assert [edit.new_text for edit in edits] == ["import os\nimport sys\n"]
+
+
+def test_without_a_program_nor_a_server_imports_stay(tmp_path, started):
+    core = _core(tmp_path)
+    (tmp_path / "a.py").write_text("import sys\n", encoding="utf-8")
+    core.documents.open("a.py")
+    assert started(core, Spec(language="python")).organize_imports_async("a.py").result(5) == []

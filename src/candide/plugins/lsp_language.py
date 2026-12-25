@@ -328,10 +328,20 @@ class LspLanguage:
     ) -> concurrent.futures.Future[list[TextEdit]]:
         formatter = self._formatter()
         if formatter.command:
-            return self._format_pool.submit(self._format_with, formatter, path)
+            return self._format_pool.submit(self._format_with, formatter, server_choice.command, path)
         if formatter is server_choice.NO_FORMATTER or self._session is None:
             return _answered([])
         return self._session.formatting_async(path, tab_size, insert_spaces)
+
+    def organize_imports_async(self, path: str) -> concurrent.futures.Future[list[Change]]:
+        formatter = self._formatter()
+        if formatter.imports:
+            return self._format_pool.submit(self._format_with, formatter, server_choice.imports_command, path)
+        document = self._core.documents.get(path)
+        if self._session is None or document is None:
+            return _answered([])
+        whole = Range(Position(0, 0), Position(document.text.count("\n"), 0))
+        return self._session.organize_imports_async(Location(path, whole))
 
     def code_actions_async(
         self, loc: Location
@@ -378,7 +388,7 @@ class LspLanguage:
         bundle = self._core.languages.get(self._spec.language)
         return server_choice.formatter(bundle) if bundle is not None else server_choice.NO_FORMATTER
 
-    def _format_with(self, formatter: Formatter, path: str) -> list[TextEdit]:
+    def _format_with(self, formatter: Formatter, command: Callable[[Formatter], list[str]], path: str) -> list[TextEdit]:
         if not server_choice.installed(formatter):
             raise RuntimeError(f"{formatter.name} is not installed")
         relative = self._relative(path)
@@ -387,7 +397,7 @@ class LspLanguage:
             text = document.text
         else:
             text = (self._core.workspace.root / relative).read_text(encoding="utf-8")
-        argv = [item.replace("{path}", relative) for item in server_choice.command(formatter)]
+        argv = [item.replace("{path}", relative) for item in command(formatter)]
         process = subprocess.run(
             argv,
             input=text.encode("utf-8"),

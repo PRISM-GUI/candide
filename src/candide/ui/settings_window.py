@@ -117,7 +117,7 @@ class LanguagesPage:
 
     def build(self, vb) -> None:
         w = self.w
-        vb.vstack(lambda: (vb.form(lambda: self._rows(vb)), vb.widget(w.st_format)))
+        vb.vstack(lambda: (vb.form(lambda: self._rows(vb)), vb.widget(w.st_format), vb.widget(w.st_organize_imports)))
 
     def _rows(self, vb) -> None:
         for language in self._languages:
@@ -173,6 +173,7 @@ class SettingsSide:
         for name in _NUMBERS:
             getattr(window, f"st_{name}").observe(functools.partial(self._number_chosen, name))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
+        window.st_organize_imports.observe(lambda on: self._set("organize_imports_on_save", bool(on)))
         window.st_close_pairs.observe(lambda on: self._set("close_pairs", bool(on)))
         window.st_neovim.observe(lambda on: self._set("neovim", bool(on)))
         window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
@@ -234,6 +235,7 @@ class SettingsSide:
             self._show_number(name, getattr(settings, name))
         self._languages.show()
         self.w.st_format.value = settings.format_on_save
+        self.w.st_organize_imports.value = settings.organize_imports_on_save
         self.w.st_close_pairs.value = settings.close_pairs
         self.w.st_neovim.value = settings.neovim
         self.w.st_web_pictures.value = settings.web_pictures

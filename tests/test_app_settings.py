@@ -405,3 +405,80 @@ def test_prose_wraps_code_does_not_and_the_user_decides_for_a_file(make, tmp_pat
         window.st_wrap.value = "In every file"
         app.wait_until(lambda: code.wrap is True, 5)
         assert prose.wrap is False and _saved() == {"wrap": "always"}
+
+
+class _Imports:
+    """A code model that puts a line first, when `answer` lets it."""
+
+    def __init__(self, window):
+        import concurrent.futures
+
+        self.future = concurrent.futures.Future()
+        window.core.code_model.organize_imports_async = lambda _path: self.future
+
+    def answer(self, path="a.py"):
+        self.future.set_result([TextEdit(path, Range(Position(0, 0), Position(0, 0)), "import os\n")])
+
+
+def test_organize_imports_is_one_step_of_undo(make, tmp_path):
+    window = make()
+    imports = _Imports(window)
+    with prism.headless(window, timeout=20) as app:
+        _edited(window, app)
+        app.press_keys(["Shift+Alt+O"])
+        imports.answer()
+        app.wait_until(lambda: window._documents["a.py"].text == "import os\nx = 2\n", 5)
+        assert window.status.value == "Imports organized" and window.modified
+        window._post(window._documents["a.py"].undo)
+        app.wait_until(lambda: window._documents["a.py"].text == "x = 2\n", 5)
+
+
+def test_a_file_typed_in_meanwhile_is_not_organized(make):
+    window = make()
+    imports = _Imports(window)
+    with prism.headless(window, timeout=20) as app:
+        _edited(window, app)
+        window._post(window._tidy_code.organize_imports)
+        app.wait_until(lambda: imports.future._done_callbacks, 5)
+        window._documents["a.py"].set_text("x = 3\n")
+        app.wait_until(lambda: window.current_text == "x = 3\n", 5)
+        imports.answer()
+        app.wait_until(lambda: "meanwhile" in window.status.value, 5)
+        assert window._documents["a.py"].text == "x = 3\n"
+
+
+def test_a_save_organizes_the_imports_then_formats_when_the_settings_say_so(make, tmp_path):
+    _settings("format_on_save = true\norganize_imports_on_save = true\n")
+    window = make()
+    imports, formats = _Imports(window), _Formats(window)
+    with prism.headless(window, timeout=20) as app:
+        _edited(window, app)
+        window._post(window.save_current)
+        app.wait_until(lambda: (tmp_path / "a.py").read_text() == "x = 2\n", 5)
+        imports.answer()
+        app.wait_until(lambda: (tmp_path / "a.py").read_text() == "import os\nx = 2\n", 5)
+        formats.answer()
+        app.wait_until(lambda: (tmp_path / "a.py").read_text() == "Xmport os\nx = 2\n", 5)
+        app.wait_until(lambda: not window.modified, 5)
+
+
+def test_imports_that_cannot_be_organized_do_not_hold_the_format_back(make, tmp_path):
+    _settings("format_on_save = true\norganize_imports_on_save = true\n")
+    window = make()
+    imports, formats = _Imports(window), _Formats(window)
+    with prism.headless(window, timeout=20) as app:
+        _edited(window, app)
+        window._post(window.save_current)
+        imports.future.set_exception(RuntimeError("ruff is not installed"))
+        app.wait_until(lambda: "imports were left as they are: ruff is not installed" in window.status.value, 5)
+        formats.answer()
+        app.wait_until(lambda: (tmp_path / "a.py").read_text() == "X = 2\n", 5)
+
+
+def test_a_save_leaves_the_imports_unless_the_settings_say_so(make):
+    window = make()
+    window.core.code_model.organize_imports_async = lambda _path: pytest.fail("not asked for")
+    with prism.headless(window, timeout=20) as app:
+        _edited(window, app)
+        window._post(window.save_current)
+        app.wait_until(lambda: not window.modified, 5)

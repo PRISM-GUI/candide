@@ -85,6 +85,7 @@ from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
 from candide.ui.kept_rows import TAKE_BACK
 from candide.ui.kept_versions import KeptVersions
 from candide.ui.tabs import TabsSide
+from candide.ui.tidy_code import TidyCode
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
@@ -401,6 +402,7 @@ class _Window(prism.Model):
         self._tabs = TabsSide(self)
         self._kept = KeptVersions(self)
         self._grow = GrowSelection(self)
+        self._tidy_code = TidyCode(self)
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
@@ -1322,6 +1324,7 @@ class _Window(prism.Model):
             "Shrink Selection": self._grow.shrink,
             "Undo File Changes": self._changes.undo,
             "Format Document": self._format_document,
+            "Organize Imports": self._tidy_code.organize_imports,
             "Quick Fix\u2026": self._quick_fix,
             "Show What the Call Takes": self._say_call,
             "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),
@@ -2116,8 +2119,7 @@ class _Window(prism.Model):
     def _save_file(self, path: str) -> None:
         self._tidy(path)
         self._write(path)
-        if self.core.settings.current.format_on_save:
-            self._format_saved(path)
+        self._tidy_code.saved(path)
 
     def _tidy(self, path: str) -> None:
         edits = tidied(path, self._documents[path].text, editorconfig(self.core.workspace.root, path))
@@ -2133,22 +2135,6 @@ class _Window(prism.Model):
             self._kept.saved(path)
         self._modified.discard(path)
         self._refresh_status()
-
-    def _format_saved(self, path: str) -> None:
-        """The file is saved first: a slow or absent formatter never holds a save back."""
-        asked_on = self._documents[path].text
-        self._formatting(path).add_done_callback(
-            lambda future: self._post(lambda: self._saved_formatted(path, asked_on, future))
-        )
-
-    def _saved_formatted(self, path: str, asked_on: str, future) -> None:
-        if (error := future.exception()) is not None:
-            self.status.value = f"Saved, but not formatted: {error}"
-            return
-        edits = future.result()
-        if edits and path in self._documents and self._documents[path].text == asked_on:
-            self._apply_edits(path, edits)
-            self._write(path)
 
     def welcome(self) -> None:
         """Candide's first start on this computer, straight into a project."""
@@ -2479,6 +2465,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_cpu_alert_minutes = prism.choice([])
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save")
+        st_organize_imports = prism.checkbox(False, "Organize imports on save")
         st_close_pairs = prism.checkbox(True, "Close brackets and quotes")
         st_neovim = prism.checkbox(False, "Neovim keys: your own Neovim edits the text", tooltip="With its configuration, in the folders you trust. Needs nvim")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust. On GitHub's pages, those GitHub hosts")

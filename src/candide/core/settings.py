@@ -36,6 +36,7 @@ class Settings(pydantic.BaseModel):
     zoom: int = pydantic.Field(100, ge=50, le=300)  # percent, of everything in the windows
     font: str = ""  # of code, by its family's name; "": Candide's own. Read when Candide opens
     format_on_save: bool = False
+    organize_imports_on_save: bool = False
     tab_size: int = pydantic.Field(4, ge=1, le=16)  # columns, for a file that is not indented yet
     wrap: Wrap = "prose"  # the files whose long lines go on in the next row
     close_pairs: bool = True  # a bracket or a quote typed brings the one that closes it

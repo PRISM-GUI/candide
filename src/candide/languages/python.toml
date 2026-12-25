@@ -29,6 +29,7 @@ install = "python-lsp-server"
 [[formatters]]
 name = "ruff"
 command = ["ruff", "format", "--stdin-filename", "{path}", "-"]
+imports = ["ruff", "check", "--select", "I", "--fix-only", "--quiet", "--stdin-filename", "{path}", "-"]
 install = "ruff"
 
 [[formatters]]

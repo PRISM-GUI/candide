@@ -649,6 +649,7 @@ project = sys.argv[1]
 switch_error = "--switch-error" in sys.argv
 formats = "--formatting" in sys.argv
 selection_ranges = "--selection-ranges" in sys.argv
+imports = next((arg.partition("=")[2] for arg in sys.argv if arg.startswith("--imports=")), "")
 quick_fixes = "--quick-fixes" in sys.argv
 commands = "--commands" in sys.argv
 renames_files = "--renames-files" in sys.argv
@@ -753,6 +754,9 @@ while True:
         capabilities = {"documentFormattingProvider": True} if formats else {}
         if quick_fixes:
             capabilities["codeActionProvider"] = {"provided": True, "resolveProvider": True}
+        if imports:
+            capabilities["codeActionProvider"] = True
+            capabilities["executeCommandProvider"] = {"commands": ["sort.imports"]}
         if selection_ranges:
             capabilities["selectionRangeProvider"] = True
         if renames_files:
@@ -904,6 +908,16 @@ while True:
                 for at in message["params"]["positions"]
             ],
         })
+    elif method == "textDocument/codeAction" and imports:
+        with open(project + "/codeactions.log", "a", encoding="utf-8") as opened:
+            opened.write(json.dumps(message["params"]) + "\\n")
+        action = {"title": "Organize Imports", "kind": "source.organizeImports"}
+        if imports == "command":
+            action["command"] = {"title": "", "command": "sort.imports"}
+        else:
+            action["edit"] = {"changes": {uri(project + "/a.c"): [{"range": span(0, 0), "newText": "sorted"}]}}
+        other = {"title": "Not asked for", "kind": "quickfix", "edit": {"changes": {}}}
+        send({"jsonrpc": "2.0", "id": message["id"], "result": [other] if imports == "none" else [other, action]})
     elif method == "textDocument/codeAction":
         with open(project + "/codeactions.log", "a", encoding="utf-8") as opened:
             opened.write(json.dumps(message["params"]) + "\\n")
@@ -1084,6 +1098,7 @@ def _fixed_session(
     hierarchy_error: bool = False,
     hierarchy_hang: bool = False,
     selection_ranges: bool = False,
+    imports: str = "",
 ):
     script = project / "fixed_server.py"
     script.write_text(FIXED_SERVER)
@@ -1094,6 +1109,8 @@ def _fixed_session(
         args.append("--formatting")
     if selection_ranges:
         args.append("--selection-ranges")
+    if imports:
+        args.append(f"--imports={imports}")
     if commands:
         args.append("--commands")
     if renames_files:
@@ -2099,5 +2116,23 @@ def test_selection_ranges_come_smallest_first_from_a_server_that_has_them(projec
 
         answer = server.selection_ranges_async("a.c", [Position(0, 4), Position(0, 1)]).result(5)
         assert answer == ([[span(4, 5), span(0, 6)], [span(1, 2), span(0, 6)]] if able else [])
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize(("how", "written"), [("edit", "sorted"), ("command", "ran"), ("none", None)])
+def test_organize_imports_is_the_servers_own_action_for_it(project, how, written):
+    server = _fixed_session(project, imports=how)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        whole = Location("a.c", Range(Position(0, 0), Position(1, 0)))
+
+        changes = server.organize_imports_async(whole).result(5)
+
+        assert [change.new_text for change in changes if isinstance(change, TextEdit)] == ([written] if written else [])
+        asked = json.loads((project / "codeactions.log").read_text().splitlines()[0])
+        assert asked["context"]["only"] == ["source.organizeImports"]
     finally:
         server.stop()

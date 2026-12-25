@@ -155,6 +155,8 @@ class CodeProvider(Protocol):
         self, path: str, tab_size: int, insert_spaces: bool
     ) -> concurrent.futures.Future[list[TextEdit]]: ...
 
+    def organize_imports_async(self, path: str) -> concurrent.futures.Future[list[Change]]: ...
+
     def code_actions_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[CodeAction]]: ...
@@ -306,6 +308,11 @@ class CodeModel:
         if provider is None:
             return _answered([])
         return provider.formatting_async(path, tab_size, insert_spaces)
+
+    def organize_imports_async(self, path: str) -> concurrent.futures.Future[list[Change]]:
+        """[] when they are in order, or when nothing can tell."""
+        provider = self._provider_for_path(path)
+        return provider.organize_imports_async(path) if provider is not None else _answered([])
 
     def code_actions_async(
         self, loc: Location

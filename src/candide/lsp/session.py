@@ -45,6 +45,7 @@ _FIRST_LOOK_SECONDS = 120.0  # a server has read a large project by then
 # prepare and relation are two requests; the headless commands wait 20 s at most
 _HIERARCHY_TIMEOUT = 20.0
 _READING_SECONDS, _READING_PAUSE = 6.0, 0.25  # a server that just started reads the project first
+_ORGANIZE_IMPORTS = "source.organizeImports"
 _MOST_NESTED = 500  # ranges one round the other
 _INDEX_PROGRESS_TOKEN = "backgroundIndexProgress"
 
@@ -446,8 +447,20 @@ class LspSession:
             [],
         )
 
+    def organize_imports_async(self, loc: Location) -> concurrent.futures.Future[list[Change]]:
+        """What the server's own action for it changes, `loc` being the whole file."""
+        return _then(self.code_actions_async(loc, _ORGANIZE_IMPORTS), self._changes_of_first)
+
+    def _changes_of_first(self, actions: list[CodeAction]) -> concurrent.futures.Future[list[Change]]:
+        action = next((action for action in actions if action.kind.startswith(_ORGANIZE_IMPORTS)), None)
+        if action is not None and not action.edits and action.command is not None:
+            return self.run_command_async(action.command)
+        answer: concurrent.futures.Future = concurrent.futures.Future()
+        _answer(answer, action.edits if action is not None else [])
+        return answer
+
     def code_actions_async(
-        self, loc: Location
+        self, loc: Location, only: str = ""
     ) -> concurrent.futures.Future[list[CodeAction]]:
         async def request(client: _Client) -> list[types.CodeAction] | None:
             capabilities = self._capabilities
@@ -468,7 +481,7 @@ class LspSession:
                 types.CodeActionParams(
                     text_document=types.TextDocumentIdentifier(uri=uri),
                     range=_lsp_range(loc.range),
-                    context=types.CodeActionContext(diagnostics=diagnostics),
+                    context=types.CodeActionContext(diagnostics=diagnostics, only=[only] if only else None),
                 )
             )
             if answer is None:
@@ -1201,6 +1214,24 @@ def _answer(future: concurrent.futures.Future, value) -> None:
         future.set_exception(value)
     else:
         future.set_result(value)
+
+
+def _then(first: concurrent.futures.Future, call: Callable[[object], concurrent.futures.Future]) -> concurrent.futures.Future:
+    """`call(answer of first)`'s own answer; a failure of either is the failure."""
+    last: concurrent.futures.Future = concurrent.futures.Future()
+
+    def finished(done: concurrent.futures.Future) -> None:
+        error = done.exception()
+        _answer(last, error if error is not None else done.result())
+
+    def go_on(done: concurrent.futures.Future) -> None:
+        if done.exception() is not None:
+            finished(done)
+        else:
+            call(done.result()).add_done_callback(finished)
+
+    first.add_done_callback(go_on)
+    return last
 
 
 def _sites(ranges) -> tuple[Range, ...]:

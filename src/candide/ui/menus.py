@@ -64,6 +64,7 @@ EDIT_MENU = (
     Item("Add Caret Below", "edit.add_caret_below", "Ctrl+Alt+Down", needs="file"),
     SEPARATOR,
     Item("Format Document", "edit.format_document", "Shift+Alt+F", needs="file"),
+    Item("Organize Imports", "edit.organize_imports", "Shift+Alt+O", needs="file"),
     Item("Quick Fix\u2026", "edit.quick_fix", "Ctrl+.", needs="file"),
     Item("Show What the Call Takes", "edit.show_call", "Ctrl+Shift+Space", needs="file"),
     SEPARATOR,

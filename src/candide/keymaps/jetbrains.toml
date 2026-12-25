@@ -24,3 +24,4 @@
 "window.close_tab" = "Ctrl+F4"
 "edit.expand_selection" = "Ctrl+W"
 "edit.shrink_selection" = "Ctrl+Shift+W"
+"edit.organize_imports" = "Ctrl+Alt+O"
