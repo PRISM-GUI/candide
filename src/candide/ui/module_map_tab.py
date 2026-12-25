@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 from candide.core.core import NoWindow
 from candide.core.location import Location, Position, Range
-from candide.core.module_map import FolderView, Node, dependency_order, normalize_folder, without_outside
+from candide.core.module_map import FolderView, Node, dependency_order, normalize_folder, way_in, without_outside
 from candide.ui.symbol_graph_panel import Card, Plan, paint, register_family_colors
 
 MODULES_KEY = "modules:"  # its tab among the files; no file in the workspace is named so
@@ -140,6 +140,7 @@ class ModuleMap:
         self._how, self._outside = VIEWS[0], True
         self._before: list[str] = []  # the folders shown before this one
         self._folded: list[str] = []
+        self._opening = False  # on the whole project: where its code is, is found then
         self._fit = self._reading = self._read_again = self._closed = False
         self._unsubscribe: Callable[[], None] | None = None
         register_family_colors()
@@ -163,6 +164,7 @@ class ModuleMap:
 
     def show(self, folder: str = "") -> None:
         folder = normalize_folder(folder)
+        self._opening = self.folder is None and not folder
         if self.folder is not None and folder != self.folder:
             self._before.append(self.folder)
         self._go(folder)
@@ -199,12 +201,14 @@ class ModuleMap:
         if self._reading:
             self._read_again = True
             return
-        self._reading, folder = True, self.folder
-        self._spawn(lambda: self._read(folder))
+        self._reading, folder, opening = True, self.folder, self._opening
+        self._spawn(lambda: self._read(folder, opening))
 
-    def _read(self, folder: str) -> None:  # worker thread
+    def _read(self, folder: str, opening: bool) -> None:  # worker thread
         try:
             found = self._core.module_map.view(folder)
+            while opening and (inner := way_in(found)) is not None:
+                found = self._core.module_map.view(inner)
         except Exception as error:
             found = error
         self._core.post(lambda: self._arrived(folder, found))
@@ -217,7 +221,8 @@ class ModuleMap:
             if isinstance(found, Exception):
                 self._say(f"Could not read the map: {found}")
             else:
-                self._view = found
+                self.folder, self._view, self._opening = found.folder, found, False
+                self._ways(bool(self._before), bool(self.folder))
                 self._draw()
         if self._read_again:
             self._read_again = False

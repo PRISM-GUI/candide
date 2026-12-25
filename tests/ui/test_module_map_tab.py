@@ -8,7 +8,7 @@ import pytest
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.location import Location, Position, Range
-from candide.core.module_map import FolderView, Node
+from candide.core.module_map import FolderView, Node, folder_view
 from candide.ui.module_map_tab import MATRIX, MODULES_KEY, VIEWS, MatrixRows, ModuleMap, module_plan
 from candide.ui.symbol_graph_panel import MoreSource
 
@@ -144,17 +144,17 @@ def test_show_while_partial_says_so(project):
 
 def test_activating_a_folder_card_shows_that_folder_and_back_returns(project):
     env = make(project)
-    outer = FolderView("", (Node("src", "folder", 1),), ())
+    outer = FolderView("", (Node("app", "folder", 1), Node("src", "folder", 1)), ())
     inner = FolderView("src", (Node("src/a.py", "file", 1),), ())
     env.core.module_map = FakeModules({"": outer, "src": inner})
     env.map.show()
-    assert env.titles() == ["src/"]
+    assert env.titles() == ["app/", "src/"]
     env.activate("src/")
     assert env.titles() == ["a.py"]
     assert env.said[-1] == "1 module"
     env.map.back()
-    assert env.titles() == ["src/"]
-    assert env.said[-1] == "1 module"
+    assert env.titles() == ["app/", "src/"]
+    assert env.said[-1] == "2 modules"
 
 
 def test_activating_a_file_card_opens_it_at_the_top(project):
@@ -343,7 +343,7 @@ def test_activating_an_outside_file_looks_on_the_disk(project):
 
 def test_activating_an_outside_folder_card_navigates(project):
     env = make(project)
-    outer = FolderView("", (Node("src", "folder", 1), Node("lib", "outside", 2)), ((0, 1, 1),))
+    outer = FolderView("", (Node("src", "folder", 1), Node("app", "folder", 1), Node("lib", "outside", 2)), ((0, 2, 1),))
     inner = FolderView("lib", (Node("lib/x.py", "file", 1),), ())
     env.core.module_map = FakeModules({"": outer, "lib": inner})
     env.map.show()
@@ -456,3 +456,14 @@ def test_the_window_opens_the_map_in_a_tab(tmp_path):
             assert VIEWS[0] == "Left to right"
     finally:
         window.close()
+
+
+def test_the_whole_project_opens_where_its_code_is(project):
+    env = make(project)
+    views = {"": folder_view([], ["src/app/a.py", "src/app/b.py", "tests/t.py"], ""), "src": folder_view([], ["src/app/a.py", "src/app/b.py"], "src")}
+    env.core.module_map = FakeModules({**views, "src/app": folder_view([], ["src/app/a.py", "src/app/b.py"], "src/app")})
+    env.map.show()
+    assert (env.map.folder, env.titles()) == ("src/app", ["a.py", "b.py"])
+    env.map.up()
+    env.map.up()
+    assert (env.map.folder, len(env.titles())) == ("", 2)  # asked for, it stays

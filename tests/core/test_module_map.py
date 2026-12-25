@@ -2,7 +2,9 @@
 
 import time
 
-from candide.core.module_map import FolderView, Node, dependency_order, folder_view, normalize_folder, without_outside
+import pytest
+
+from candide.core.module_map import FolderView, Node, dependency_order, folder_view, normalize_folder, way_in, without_outside
 
 
 def test_normalize_folder_strips_slashes_and_dots():
@@ -263,3 +265,15 @@ def test_what_is_outside_the_folder_can_be_left_out():
         "src", (Node("src/a", "folder", 2), Node("tests", "outside", 3), Node("src/b.py", "file", 1)), ((0, 2, 4), (1, 0, 7))
     )
     assert without_outside(view) == FolderView("src", (view.nodes[0], view.nodes[2]), ((0, 1, 4),))
+
+
+@pytest.mark.parametrize("files, inner", [
+    (["src/app/a.py", "tests/test_a.py", "setup.py"], "src"),
+    (["src/a.py", "lib/b.py"], None),
+    (["src/a.py", "main.py"], None),
+    (["main.py", "tests/test_a.py"], None),  # a file: there is nothing to go into
+    (["tests/test_a.py"], None),
+    ([], None),
+])  # fmt: skip
+def test_where_the_code_of_a_project_is(files, inner):
+    assert way_in(folder_view([], files, "")) == inner

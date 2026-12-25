@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+_BESIDE = frozenset({"tests", "test", "doc", "docs", "examples", "benchmarks", "scripts", "tools", "setup.py", "conftest.py", "noxfile.py"})
+
 
 @dataclass(frozen=True)
 class Node:
@@ -113,6 +115,12 @@ def folder_view(
     index = {p: i for i, p in enumerate(ordered)}
     links = tuple(sorted((index[a], index[b], w) for (a, b), w in weights.items()))
     return FolderView(folder, nodes, links)
+
+
+def way_in(view: FolderView) -> str | None:
+    """The folder that holds the code, when this one holds nothing else but what goes with it: its tests, a `setup.py`."""
+    inside = [node for node in view.nodes if node.kind != "outside" and node.path.rpartition("/")[2] not in _BESIDE]
+    return inside[0].path if len(inside) == 1 and inside[0].kind == "folder" else None
 
 
 def without_outside(view: FolderView) -> FolderView:
