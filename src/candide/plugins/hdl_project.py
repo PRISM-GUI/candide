@@ -14,6 +14,7 @@ from candide.core.workspace import names_a_project_file
 
 FILE = "fpga.toml"
 VHDL, VERILOG, PYTHON = "vhdl", "verilog", "python"  # Python: Amaranth and Migen, which make Verilog
+MIXED = "mixed"  # a design in both VHDL and Verilog
 _LANGUAGES = {".vhd": VHDL, ".vhdl": VHDL, ".v": VERILOG, ".sv": VERILOG, ".py": PYTHON}
 STOP = "1 ms"  # of simulated time: a test bench in VHDL or Verilog whose clock never stops would fill the disk
 BUILD = "build"  # what Candide makes goes there: none of it is a source
@@ -165,7 +166,6 @@ def classes_of(text: str) -> list[str]:
 
 
 def file_of_top(root: pathlib.Path, project: Project, files: list[str], read_text: ReadText) -> str:
-    """simplify: the modules of the other languages are left out: they are then blocks without an inside."""
     if project.no_top:
         raise ProjectError(project.no_top)
     for path in files:

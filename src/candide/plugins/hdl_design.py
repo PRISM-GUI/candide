@@ -3,27 +3,24 @@ Python writes what Amaranth and LiteX make. Here its modules and wires: nothing 
 
 from __future__ import annotations
 
+import itertools
 import pathlib
 import subprocess
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from candide.core import fpga_tools
 from candide.core.ansi import strip_ansi
 from candide.core.runner import RunHandle, Runner
 from candide.plugins.hdl_blocks import FOLDER, BlocksError, Design, read_design
-from candide.plugins.hdl_project import PYTHON, VHDL, Project, ReadText, file_of_top, files_of, in_language, language_of
+from candide.plugins.hdl_mixed import YOSYS, Mixed, entities_of, to_verilog
+from candide.plugins.hdl_project import MIXED, PYTHON, VERILOG, VHDL, Project, ReadText, file_of_top, files_of, in_language, language_of
 from candide.plugins.hdl_python import design_step
 
 _NETLIST = f"{FOLDER}/design.json"
-YOSYS = ("-q", "-f", "verilog -sv")
 _MOST_BYTES = 200_000_000
 _MOST_SECONDS = 300
-
-
-def to_verilog(ghdl: str, top: str, files: list[str], folder: str, made: str) -> tuple[str, ...]:
-    return (ghdl, "synth", "--std=08", f"--workdir={folder}", "--out=verilog", f"-o={made}", *files, "-e", top)
 
 
 @dataclass(frozen=True)
@@ -32,10 +29,19 @@ class Reading:
 
     top: str
     language: str
-    before: tuple[tuple[str, ...], ...] = ()
+    before: Iterable[tuple[str, ...]] = ()  # each is made when the one before has run
     script: str = ""
     files: tuple[str, ...] = ()
     pins: str = ""  # the file of the pins, when the steps before write it
+    finds_top: bool = False  # Yosys does: GHDL's output has one, spelled in lower case or not after GHDL's version
+
+    @property
+    def top_option(self) -> str:
+        """For `synth_...`, which finds it when it is not told."""
+        return "" if self.finds_top else f" -top {self.top}"
+
+    def then(self, steps: Iterable[tuple[str, ...]]) -> Iterable[tuple[str, ...]]:
+        return (*self.before, *steps) if isinstance(self.before, tuple) else itertools.chain(self.before, steps)
 
 
 def reading(
@@ -45,9 +51,13 @@ def reading(
     source = file_of_top(root, project, files, read_text)
     language = language_of(source)
     ours = in_language(files, language)
+    vhdl, verilog = tuple(in_language(files, VHDL)), tuple(in_language(files, VERILOG))
+    if language != PYTHON and vhdl and verilog:
+        texts = {path: read_text(root / path) or "" for path in vhdl}
+        return _mixed(root, project.top, language, folder, vhdl, verilog, texts, program)
     if language == VHDL:
-        top, made = project.top.lower(), f"{folder}/design.v"  # GHDL names what it makes in lower case
-        return Reading(top, language, (to_verilog(program("ghdl"), top, ours, folder, made),), files=(made,))
+        top, made = project.top.lower(), f"{folder}/design.v"
+        return Reading(top, language, (to_verilog(program("ghdl"), top, vhdl, folder, made),), files=(made,), finds_top=True)
     if language == PYTHON:
         made = f"{folder}/{project.top}"
         before = design_step(root, ours, source, project, folder, program, diagram)
@@ -55,10 +65,18 @@ def reading(
     return Reading(project.top, language, files=tuple(ours))
 
 
-def steps(design: Reading, program: Callable[[str], str]) -> list[tuple[str, ...]]:
+def _mixed(root, top: str, language: str, folder: str, vhdl, verilog, texts: dict[str, str], program) -> Reading:
+    is_vhdl, made = language == VHDL, f"{folder}/design.v"
+    top = top.lower() if is_vhdl else top
+    before = (to_verilog(program("ghdl"), top, vhdl, folder, made, "-Wno-binding"),) if is_vhdl else ()
+    steps = Mixed(root, folder, top, vhdl, verilog, before, (made,) if is_vhdl else (), entities_of(texts), program)
+    return Reading(top, MIXED, steps, steps.script, finds_top=is_vhdl)
+
+
+def steps(design: Reading, program: Callable[[str], str]) -> Iterable[tuple[str, ...]]:
     """`hierarchy` and `proc` rather than `prep`: that one refuses a design with a block of the chip, such as a PLL."""
-    script = f"{design.script}hierarchy -top {design.top}; proc; write_json {_NETLIST}"
-    return [*design.before, (program("yosys"), *YOSYS, "-p", script, *design.files)]
+    script = f"{design.script}hierarchy{design.top_option or ' -auto-top'}; proc; write_json {_NETLIST}"
+    return design.then([(program("yosys"), *YOSYS, "-p", script, *design.files)])
 
 
 class RunsCode(BlocksError):

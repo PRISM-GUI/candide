@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from candide.core.workspace import names_a_project_file
-from candide.plugins.hdl_project import PYTHON, VERILOG, VHDL
+from candide.plugins.hdl_project import MIXED, PYTHON, VERILOG, VHDL
 
 FOLDER = "build/blocks"
 MOST_LOGIC = 12  # boxes of logic in a module; more are shown as one
@@ -137,7 +137,7 @@ class _Reader:
 
     def __init__(self, key: str, module: dict, modules: dict, clocks: _Clocks, language: str):
         self._key, self._raw, self._modules, self._language = key, module, modules, language
-        self._vhdl = language == VHDL
+        self._vhdl = self._is_vhdl(key)
         self._names = self._names_of_bits()
         self._everywhere = clocks.bits(key) | self._bits_named_as_clocks()
         self._from_outside = {bit for port in module["ports"].values() if port["direction"] == "input" for bit in port["bits"]}
@@ -155,11 +155,16 @@ class _Reader:
             self._title(self._key), tuple(_ports_of(self._raw)), tuple(self._boxes), tuple(self._wires()), self._names_everywhere()
         )
 
+    def _is_vhdl(self, key: str) -> bool:
+        """In a design of both languages, what GHDL made of it is a file of Candide's."""
+        made = str(self._modules.get(key, {"attributes": {}})["attributes"].get("src", "")).startswith(f"{FOLDER}/")
+        return self._language == VHDL or (self._language == MIXED and made)
+
     def _title(self, key: str) -> str:
         name = self._modules[key]["attributes"].get("hdlname", key) if key in self._modules else key
         if self._language == PYTHON:
             return self._last_part(name)
-        return _GHDL_MODULE.sub("", name) if self._vhdl else name
+        return _GHDL_MODULE.sub("", name) if self._is_vhdl(key) else name
 
     def _last_part(self, name: str) -> str:
         """Amaranth names a module after all those that hold it, Top.uart.tx; so does LiteX, Top__uart__tx."""

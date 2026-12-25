@@ -8,7 +8,7 @@ import json
 import pathlib
 import re
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from candide.core.trust import user_settings
@@ -49,7 +49,7 @@ class Plan:
     bitstream: str
     report: str
     pins: str
-    steps: tuple[tuple[str, ...], ...]
+    steps: Iterable[tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,7 @@ class _Job:
 def _gowin(job: _Job):
     part = job.chip["part"]
     return ".fs", (
-        job.yosys(f"synth_gowin -top {job.design.top} -family {job.chip['synth']}"),
+        job.yosys(f"synth_gowin{job.design.top_option} -family {job.chip['synth']}"),
         (job.program("nextpnr-himbaechel"), "-q", "--device", job.chip["device"], "--vopt", f"family={part}", "--vopt", f"cst={job.pins}",
          "--json", f"{job.made}.json", "--write", f"{job.made}.pnr.json", *job.placed),
         (job.program("gowin_pack"), "-c", "-d", part, "-o", f"{job.made}.fs", f"{job.made}.pnr.json"),
@@ -84,7 +84,7 @@ def _gowin(job: _Job):
 
 def _ecp5(job: _Job):
     return ".bit", (
-        job.yosys(f"synth_ecp5 -top {job.design.top}"),
+        job.yosys(f"synth_ecp5{job.design.top_option}"),
         (job.program("nextpnr-ecp5"), "-q", f"--{job.chip['size']}", "--package", job.chip["package"], "--speed", job.chip["speed"],
          "--lpf", job.pins, "--json", f"{job.made}.json", "--textcfg", f"{job.made}.config", *job.placed),
         (job.program("ecppack"), "--compress", "--input", f"{job.made}.config", "--bit", f"{job.made}.bit"),
@@ -93,7 +93,7 @@ def _ecp5(job: _Job):
 
 def _gatemate(job: _Job):
     return ".bit", (
-        job.yosys(f"synth_gatemate -top {job.design.top} -luttree -nomx8"),
+        job.yosys(f"synth_gatemate{job.design.top_option} -luttree -nomx8"),
         (job.program("nextpnr-himbaechel"), "-q", f"--device={job.chip['device']}", "--router", "router2", "--vopt", f"ccf={job.pins}",
          "--vopt", f"out={job.made}.txt", "--json", f"{job.made}.json", *job.placed),
         (job.program("gmpack"), f"{job.made}.txt", f"{job.made}.bit"),
@@ -133,7 +133,7 @@ def steps(board: Board, chip: dict[str, str], design: Reading, pins: str, progra
     folder, pins = folder_of(board), design.pins or pins
     job = _Job(design, board.clock, chip, pins, f"{folder}/{design.top}", report_of(board), program)
     ending, made = _FAMILIES[board.family].steps(job)
-    return Plan(folder, job.made + ending, job.report, pins, (*design.before, *made))
+    return Plan(folder, job.made + ending, job.report, pins, design.then(made))
 
 
 def load_steps(board: Board, bitstream: str, flash: bool, program: Callable[[str], str]) -> tuple[str, ...]:

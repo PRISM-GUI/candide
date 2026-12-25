@@ -63,7 +63,7 @@ def test_vhdl_goes_through_ghdl(project, core):
     assert core.hdl_design.design().top == "counter"
     ghdl, yosys = _asked(project)
     assert ghdl == "ghdl synth --std=08 --workdir=build/blocks --out=verilog -o=build/blocks/design.v src/Counter.vhd -e counter"
-    assert yosys == "yosys -q -f verilog -sv -p hierarchy -top counter; proc; write_json build/blocks/design.json build/blocks/design.v"
+    assert yosys == "yosys -q -f verilog -sv -p hierarchy -auto-top; proc; write_json build/blocks/design.json build/blocks/design.v"
 
 
 def test_verilog_goes_to_yosys_as_it_is(project, core):
@@ -72,12 +72,6 @@ def test_verilog_goes_to_yosys_as_it_is(project, core):
     core.hdl_design.design()
     (yosys,) = _asked(project)
     assert "-top Counter; proc" in yosys and yosys.endswith(" src/counter.v")
-
-
-def test_the_language_is_the_one_of_the_top_module(project, core):
-    (project / "src/other.v").write_text("module other(input clk);\nendmodule\n")
-    core.hdl_design.design()
-    assert "other.v" not in _asked(project)[0]
 
 
 def test_it_is_read_again_only_when_a_file_changed(project, core):
