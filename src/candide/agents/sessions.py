@@ -71,6 +71,7 @@ WriteFile = Callable[[Path, str, str | None], bool | None]
 class _Approval:
     id: int
     command: str
+    always: bool = False  # only the user answers, whatever the session approves by itself
     decided: bool = False  # the first answer counts
     future: concurrent.futures.Future = field(default_factory=concurrent.futures.Future)
 
@@ -569,7 +570,9 @@ class Sessions:
         if not on:
             return
         with self._telling, self._lock:  # a question is registered and told in one step
-            answered = [waiting for waiting in self._approvals.pop(id, []) if not waiting.future.done()]
+            all_waiting = self._approvals.pop(id, [])
+            self._approvals[id] = [waiting for waiting in all_waiting if waiting.always]
+            answered = [waiting for waiting in all_waiting if not waiting.always and not waiting.future.done()]
             for waiting in answered:
                 waiting.future.set_result("auto")
         for waiting in answered:
@@ -756,10 +759,10 @@ class Sessions:
                 running = self._running.get(session_id)
                 if running is None or running.ended or running.session is None:
                     refusal = "the session ended"
-                elif running.session.auto:
+                elif running.session.auto and not info.always_asks:
                     notice_auto = True
                 else:
-                    waiting = _Approval(next(self._approval_ids), info.name)
+                    waiting = _Approval(next(self._approval_ids), info.name, info.always_asks)
                     self._approvals.setdefault(session_id, []).append(waiting)
             if waiting is not None:
                 question = ApprovalAsk(waiting.id, info.name, arguments)

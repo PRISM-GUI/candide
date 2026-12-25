@@ -17,6 +17,7 @@ class CommandInfo:
     mutating: bool
     schema: dict
     asks: Callable[[dict], bool] | None = None  # whether these arguments need the user's approval
+    always_asks: bool = False  # also of an agent whose requests are approved by themselves: it reaches beyond this computer
 
     def needs_approval(self, arguments: dict) -> bool:
         return self.mutating or (self.asks is not None and self.asks(arguments))
@@ -54,7 +55,9 @@ class Commands:
     def __init__(self) -> None:
         self._commands: dict[str, _Command] = {}
 
-    def command(self, name: str, *, mutating: bool = False, asks: Callable[[dict], bool] | None = None) -> Callable:
+    def command(
+        self, name: str, *, mutating: bool = False, asks: Callable[[dict], bool] | None = None, always_asks: bool = False
+    ) -> Callable:
         def register(function: Callable) -> Callable:
             if name in self._commands:
                 raise ValueError(f"command {name!r} is already registered")
@@ -63,7 +66,7 @@ class Commands:
                 function,
                 model,
                 CommandInfo(
-                    name, function.__doc__ or "", mutating, model.model_json_schema(), asks
+                    name, function.__doc__ or "", mutating or always_asks, model.model_json_schema(), asks, always_asks
                 ),
             )
             return function

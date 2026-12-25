@@ -573,6 +573,24 @@ def test_user_allow_and_deny_emit_notices(window):
     assert "b.txt" not in window["called"]
 
 
+def test_what_always_asks_is_never_approved_by_itself(window):
+    """Neither in a session that approves by itself, nor when it is told to while the question waits."""
+    written, answers = [], []
+    window["core"].commands.command("demo.write_flash", always_asks=True)(lambda: written.append(1))
+    rig = window["make"](ask=lambda _session, _command, _arguments, answer: answers.append(answer))
+    session_id = rig.sessions.open("fake", "folder", True)
+    running, results = rig.sessions.get(session_id), []
+    token = rig.sessions._tokens[session_id]
+    worker = threading.Thread(target=lambda: results.append(_call(running.mcp_url, token, "demo.write_flash", {})), daemon=True)
+    worker.start()
+    wait_for(lambda: answers)
+    rig.sessions.set_auto(session_id, True)
+    assert (written, worker.is_alive()) == ([], True)
+    answers[0](False)
+    worker.join(5)
+    assert (written, _text(results[0])) == ([], "refused by the user")
+
+
 def test_set_auto_answers_waiting_approvals(window):
     answers = []
 
