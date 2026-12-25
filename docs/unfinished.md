@@ -250,7 +250,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A design of both VHDL and Verilog has its diagram and its bitstream, but a test bench is simulated with the files of its own language only. From
   Verilog, a generic is a number, a boolean, a bit, bits or a text; a Verilog module used in VHDL is spelled in its component as it is in Verilog.
 - Block diagram: past 200
-  boxes only those nearest the module's ports are drawn, and it is said (a filter shows the others); a clock also used as data is not drawn either.
+  boxes only those nearest the module's ports are drawn, and it is said (a filter shows the others). A clock is drawn to what reads it as data; what a
+  block of the chip does with one is not known, so its pins only name it.
 - FPGA boards: nothing was loaded into a real board yet, nor written to a flash. The size of a ULX3S's chip is asked in New Project, and checked
   against the board before loading, by a name openFPGALoader is expected to say; its flash is not written when the board does not say it. Yosys and nextpnr name lines of the Verilog
   GHDL makes, not of the VHDL.

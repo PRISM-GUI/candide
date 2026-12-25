@@ -141,6 +141,35 @@ def test_a_clock_made_inside_is_on_the_boxes_too():
     assert [str(port) for box in module.boxes for port in box.ports] == ["clk = fast", "CLKI = clk", "CLKO = fast"]
 
 
+def _register(clock, data, out):
+    return _cell("$dff", {"CLK": [clock], "D": [data], "Q": [out]}, inputs=("CLK", "D"))
+
+
+def test_a_clock_that_is_data_too_is_drawn_to_what_reads_it():
+    gate = _cell("$and", {"A": [2], "B": [3], "Y": [5]}, inputs="AB")
+    top = _module(
+        [("clk", "input", [2]), ("on", "input", [3]), ("clk_out", "output", [2]), ("y", "output", [5]), ("z", "output", [6])],
+        [("$1", gate), ("$2", _register(2, 7, 6))], [("clk", [2])], top="1",
+    )
+    module = _design(top=top).modules["top"]
+    assert _wires(module) == [("clk", "clk_out", ("clk",)), ("clk", "logic", ("clk",)), ("on", "logic", ("on",)), ("logic", "y", ("y",)), ("logic 2", "z", ("z",))]
+    assert module.everywhere_text() == "clk (but where it is data)"
+
+
+def test_a_clock_is_drawn_to_the_module_that_reads_it_as_data_and_to_no_other():
+    counts = _module([("c", "input", [2]), ("q", "output", [3])], [("$1", _register(2, 4, 3))])
+    looks = _module([("c", "input", [2]), ("q", "output", [3])], [("$1", _cell("$not", {"A": [2], "Y": [3]}, inputs="A"))])
+    top = _module(
+        [("beat", "input", [2]), ("a", "output", [3]), ("b", "output", [4])],
+        [("one", _cell("counts", {"c": [2], "q": [3]}, inputs="c")), ("two", _cell("looks", {"c": [2], "q": [4]}, inputs="c"))], top="1",
+    )
+    assert _wires(_design(top=top, counts=counts, looks=looks).modules["top"]) == [("beat", "two", ("beat",)), ("one", "a", ("a",)), ("two", "b", ("b",))]
+
+
+def test_a_reset_read_by_gates_is_still_not_drawn(design):
+    assert not [names for _source, _target, names in _wires(design.modules["top"]) if "reset" in names]
+
+
 def test_a_port_left_open_keeps_its_width():
     top = _module([], [("one", _cell("counter_Brtl", {"count": []}))], top="1")
     assert list(map(str, _design(top=top, counter_Brtl=COUNTER).modules["top"].boxes[0].ports)) == ["count [2]"]

@@ -46,7 +46,7 @@ def drawing(module: Module, words: str = "", around: str = "") -> Drawing:
     notes = [
         f"{len(shown)} of {len(module.boxes)} boxes" if len(shown) < len(module.boxes) else "",
         f"nothing here is named {words}" if words and not found else "",
-        f"not drawn: {', '.join(module.everywhere)}" if module.everywhere else "",
+        f"not drawn: {module.everywhere_text()}" if module.everywhere else "",
     ]
     return Drawing(shown, tuple(_card(module.boxes[box]) for box in shown), links, wires, "; ".join(filter(None, notes)))
 

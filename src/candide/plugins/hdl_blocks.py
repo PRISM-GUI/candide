@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict, deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from candide.core.workspace import names_a_project_file
@@ -14,8 +14,9 @@ from candide.plugins.hdl_project import MIXED, PYTHON, VERILOG, VHDL
 
 FOLDER = "build/blocks"
 MOST_LOGIC = 12  # boxes of logic in a module; more are shown as one
-_CLOCK_PINS = {"CLK", "RD_CLK", "WR_CLK", "ARST", "SRST"}
+_CLOCK_PINS = {"CLK", "RD_CLK", "WR_CLK", "ARST", "SRST", "TRG"}
 _CLOCK_WORD = re.compile(r"(?:sys|a|s)?(?:clk|clock|rst|reset)n?\d*", re.IGNORECASE)
+_RESET_WORD = re.compile(r"(?:sys|a|s)?(?:rst|reset)n?\d*", re.IGNORECASE)
 _GHDL_WIRE = re.compile(r"n\d+")  # one GHDL named itself
 _GHDL_MODULE = re.compile(r"_B\w+$")  # it adds the architecture and the generics to an entity's name
 _DIRECTIONS = {"input": "in", "output": "out", "inout": "inout"}
@@ -61,7 +62,11 @@ class Module:
     ports: tuple[Port, ...]
     boxes: tuple[Box, ...]
     wires: tuple[Wire, ...]
-    everywhere: tuple[str, ...]  # clocks and resets: the boxes list them, no wire is drawn
+    everywhere: tuple[str, ...]  # clocks and resets: the boxes list them, a wire is drawn only to what reads a clock as data
+
+    def everywhere_text(self) -> str:
+        drawn = {name for wire in self.wires for name in wire.names}
+        return ", ".join(f"{name} (but where it is data)" if name in drawn else name for name in self.everywhere)
 
 
 @dataclass(frozen=True)
@@ -107,11 +112,13 @@ def read_design(netlist: bytes, language: str = VERILOG) -> Design:
 
 
 class _Clocks:
-    """What drives the clocks and resets of each module, there or further down: its bits, and its input ports."""
+    """What drives the clocks and resets of each module, there or further down: its bits, and its input ports; and what is read as
+    data, which a clock may be too."""
 
     def __init__(self, modules: dict):
         self._modules = modules
         self._found: dict[str, set[str]] = {}
+        self._as_data: dict[str, set[str]] = {}
 
     def ports(self, key: str) -> set[str]:
         if key not in self._found:
@@ -122,6 +129,29 @@ class _Clocks:
                 name for name, port in ports.items() if port["direction"] == "input" and driven & set(port["bits"])
             }
         return self._found[key]
+
+    def read_as_data(self, key: str) -> set[str]:
+        """The input ports that a gate, a register's data or an output has. A reset without a pin of its own is read by gates too: it is left out."""
+        if key not in self._as_data:
+            self._as_data[key] = set()  # for a module that would hold itself
+            read = self.data_bits(key)
+            ports = self._modules.get(key, {"ports": {}})["ports"]
+            self._as_data[key] = {
+                name for name, port in ports.items() if port["direction"] == "input" and read & set(port["bits"]) and not _names_a_reset(name)
+            }
+        return self._as_data[key]
+
+    def data_bits(self, key: str) -> set[int]:
+        module = self._modules.get(key, {"ports": {}, "cells": {}})
+        read = [port["bits"] for port in module["ports"].values() if port["direction"] != "input"]
+        read += [cell["connections"][pin] for cell in module["cells"].values() for pin in self.data_pins(cell)]
+        return {bit for bits in read for bit in bits if isinstance(bit, int)}
+
+    def data_pins(self, cell: dict) -> set[str]:
+        """Those that read data; of a block of the chip, whose pins say nothing of it, none."""
+        if _is_logic(cell):
+            return {pin for pin in cell["connections"] if cell["port_directions"][pin] == "input" and pin not in _CLOCK_PINS}
+        return self.read_as_data(cell["type"]) & set(cell["connections"])
 
     def bits(self, key: str) -> set[int]:
         found = set()
@@ -139,7 +169,9 @@ class _Reader:
         self._key, self._raw, self._modules, self._language = key, module, modules, language
         self._vhdl = self._is_vhdl(key)
         self._names = self._names_of_bits()
-        self._everywhere = clocks.bits(key) | self._bits_named_as_clocks()
+        self._clocks = clocks
+        self._everywhere = clocks.bits(key) | self._bits_named(_names_a_clock)
+        self._drawn_too = (self._everywhere & clocks.data_bits(key)) - self._bits_named(_names_a_reset)
         self._from_outside = {bit for port in module["ports"].values() if port["direction"] == "input" for bit in port["bits"]}
         self._boxes: list[Box] = []
         self._drivers: dict[int, list[int]] = defaultdict(list)
@@ -204,8 +236,8 @@ class _Reader:
                 places.setdefault((name, width), set()).add(place)
         return tuple(_part(name, width, sorted(which)) for (name, width), which in places.items())
 
-    def _bits_named_as_clocks(self) -> set[int]:
-        return {bit for bit, (name, _, width) in self._names.items() if width == 1 and _names_a_clock(name)}
+    def _bits_named(self, named: Callable[[str], bool]) -> set[int]:
+        return {bit for bit, (name, _, width) in self._names.items() if width == 1 and named(name)}
 
     def _names_everywhere(self) -> tuple[str, ...]:
         return self._spelled(sorted(self._everywhere))
@@ -215,19 +247,22 @@ class _Reader:
     def _add_edges(self) -> None:
         for wanted, kind in (("input", "input"), ("output", "output"), ("inout", "output")):
             for name, port in self._raw["ports"].items():
-                if port["direction"] == wanted and not set(port["bits"]) <= self._everywhere:
+                if port["direction"] == wanted and not set(port["bits"]) <= self._everywhere - self._drawn_too:
                     self._boxes.append(Box(name, kind, str(Port(name, "", len(port["bits"])))))
                     self._connect(port["bits"], self._drivers if kind == "input" else self._readers)
 
     def _add_block(self, name: str, cell: dict) -> None:
         known, kind = cell.get("port_directions"), "module" if cell["type"] in self._modules else "outside"
         path, line = _place(cell)
-        ports = []
+        ports, as_data = [], self._clocks.data_pins(cell)
         self._boxes.append(Box(name, kind))
         for pin, bits in cell["connections"].items():
             direction = _DIRECTIONS[known[pin]] if known else "in" if self._are_driven(bits) else "out"
             ports.append(Port(pin, direction, self._width(cell["type"], pin, bits), self._clock_of(pin, bits)))
-            self._connect(bits, self._readers if direction == "in" else self._drivers)
+            if direction == "in":
+                self._connect(bits, self._readers, as_data=pin in as_data)
+            else:
+                self._connect(bits, self._drivers)
         module = cell["type"] if kind == "module" else ""
         self._boxes[-1] = Box(name, kind, self._title(cell["type"]), module, tuple(ports), (), path, line)
 
@@ -255,13 +290,17 @@ class _Reader:
             name = "logic" if number == 1 else f"logic {number}"
             self._boxes.append(Box(name, "logic", registers=registers, path=path, line=line))
             for cell in group:
-                self._connect(_bits(cell, "input"), self._readers)
+                as_data = self._clocks.data_pins(cell)
+                for pin, bits in cell["connections"].items():
+                    if cell["port_directions"][pin] == "input":
+                        self._connect(bits, self._readers, as_data=pin in as_data)
                 self._connect(_bits(cell, "output"), self._drivers)
 
-    def _connect(self, bits: Iterable, ends: dict[int, list[int]]) -> None:
-        box = len(self._boxes) - 1
+    def _connect(self, bits: Iterable, ends: dict[int, list[int]], as_data: bool = True) -> None:
+        """`as_data`: False where a clock is a clock, which is not drawn."""
+        box, hidden = len(self._boxes) - 1, self._everywhere - self._drawn_too if as_data else self._everywhere
         for bit in bits:
-            if isinstance(bit, int) and bit not in self._everywhere and box not in ends[bit]:
+            if isinstance(bit, int) and bit not in hidden and box not in ends[bit]:
                 ends[bit].append(box)
 
     def _wires(self) -> Iterable[Wire]:
@@ -297,6 +336,10 @@ def signal_name(said: str) -> str:
 
 def _names_a_clock(name: str) -> bool:
     return any(_CLOCK_WORD.fullmatch(word) for word in name.split("_"))
+
+
+def _names_a_reset(name: str) -> bool:
+    return any(_RESET_WORD.fullmatch(word) for word in name.split("_"))
 
 
 def _part(name: str, width: int, places: list[int]) -> str:
@@ -342,7 +385,7 @@ def blocks_text(design: Design, name: str) -> str:
     module = design.modules[design.named(name)]
     lines = [module.title, *_ports_text(module.ports, "  ")]
     if module.everywhere:
-        lines.append(f"everywhere, so not among the wires: {', '.join(module.everywhere)}")
+        lines.append(f"everywhere, so not among the wires: {module.everywhere_text()}")
     lines.append("boxes")
     for box in module.boxes:
         if box.kind in ("module", "outside", "logic"):
