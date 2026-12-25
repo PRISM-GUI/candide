@@ -11,7 +11,7 @@ import webbrowser
 
 from candide.agents.issue_prompt import Task
 from candide.core.commit_lanes import CommitLanes, LaneRow
-from candide.core.commit_times import Timeline, named_time, timeline
+from candide.core.commit_times import Timeline, churn_text, named_time, timeline
 from candide.plugins.git_log import Branch, ChangedPath, GitLog, LoggedCommit, Scope
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import letter_tone
@@ -187,7 +187,13 @@ class LogSide:
         vb.vstack(
             lambda: (
                 vb.visible_if(
-                    w.log_one_file, lambda: vb.hstack(lambda: (vb.widget(w.log_title), vb.widget(w.log_all), vb.spacer()))
+                    w.log_one_file,
+                    lambda: vb.vstack(
+                        lambda: (
+                            vb.hstack(lambda: (vb.widget(w.log_title), vb.widget(w.log_all), vb.spacer())),
+                            vb.widget(w.log_churn),
+                        )
+                    ),
                 ),
                 vb.split(
                     [
@@ -229,6 +235,7 @@ class LogSide:
         if scope != self._scope:
             self._scope = scope
             self.w.log_title.value = title(scope)
+            self.w.log_churn.value = ""
             self.w.log_one_file.value = bool(path)
             self.w.log_jumped.value = False
             self._kept = []
@@ -256,14 +263,15 @@ class LogSide:
         self._timed = wanted
         self._git._submit(self._read_timeline, self._scope, then=functools.partial(self._draw_times, wanted))
 
-    def _read_timeline(self, scope: Scope) -> Timeline:  # worker thread
-        return timeline(self._log.times(scope))
+    def _read_timeline(self, scope: Scope) -> tuple[Timeline, str]:  # worker thread
+        made = self._log.made(scope)
+        return timeline(commit.time for commit in made), churn_text(made) if scope.path else ""
 
     def _draw_times(self, wanted, future) -> None:
         if wanted != self._timed:
             return
         try:
-            self._timeline = future.result()
+            self._timeline, self.w.log_churn.value = future.result()
         except (RuntimeError, OSError):  # the list of commits says why
             self._timeline = Timeline("day", ())
         periods, plot = self._timeline.periods, self.w.log_times

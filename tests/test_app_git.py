@@ -898,9 +898,10 @@ def test_the_history_of_a_selection_and_two_commits_compared(trusted):
             app.wait_until(lambda: "new.py" in window._documents)
             window._post(lambda: window._go_chosen("History of these lines"))
             app.wait_until(lambda: window.log_title.value == "History of line 1 of new.py" and window.log_table.row_count() == 1)
+            app.wait_until(lambda: window.log_churn.value.startswith("1 commit by "))
             log = window._git.log
             window._post(lambda: log.show(""))
-            app.wait_until(lambda: window.log_table.row_count() == 2)
+            app.wait_until(lambda: window.log_table.row_count() == 2 and window.log_churn.value == "")
             window.log_rows.selection = [1]
             app.wait_until(lambda: log._chosen is not None and log._chosen.subject == "first")
             window._post(lambda: log._choose("Mark to compare"))

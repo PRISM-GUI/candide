@@ -207,6 +207,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - History: a search stops at the newest 200,000 commits, and says so.
   A second read of the whole history draws it, about as long as the list's.
 - Trends: the churn reads the last year's newest 5,000 commits; its git commands were never timed on a repository as large as LLVM.
+- Trends: the sizes of the functions in the programs are read with `nm` when a chart or an agent asks, not after each build; a stripped program
+  tells none, and macOS's `nm` gives no sizes (never tried there). Only the 100 largest functions of a program are kept over time.
 - Trends: "Longest functions" opens every file in its language server, one at a time: slow for a large C++ project (it goes on while the
   chart is shown, and keeps what it has).
 - Waves: a change inside a column is not placed finer than the column; no right-click menu on the waves; what was chosen is lost when Candide

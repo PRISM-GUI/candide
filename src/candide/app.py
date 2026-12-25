@@ -2912,6 +2912,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         log_files_source = commit_files
         log_files = prism.tree_field(commit_files)
         log_title = prism.label("")
+        log_churn = prism.label("")
         log_one_file = prism.field(False)
         log_all = prism.button("Show every branch", primary=False)
         log_times = prism.plot_field()

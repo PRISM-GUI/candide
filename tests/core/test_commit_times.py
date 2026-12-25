@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 
-from candide.core.commit_times import named_time, timeline
+from candide.core.commit_times import Made, churn_text, named_time, timeline
 
 
 def at(*day):
@@ -47,3 +47,12 @@ def test_a_day_or_a_month_is_named_by_its_date(text, name, last):
 @pytest.mark.parametrize("text", ["", "2025", "2025-13", "2025-02-30", "2025-11 fix", "9999-12", "0000-01", "\u0662\u0660\u0662\u0665-11"])
 def test_other_words_are_searched(text):
     assert named_time(text) is None
+
+
+def test_who_made_the_commits_in_a_line():
+    noon = int(datetime.datetime(2024, 2, 1, 12).timestamp())
+    assert churn_text([]) == ""
+    assert churn_text([Made(noon, "Ann")]) == "1 commit by Ann, 2024-02-01"
+    assert churn_text([Made(noon + 86400, "Bob"), Made(noon, "Ann"), Made(noon, "Bob")]) == "3 commits by Bob (2) and Ann (1), 2024-02-01 to 2024-02-02"
+    many = [Made(noon, name) for name in "aabbccde"]
+    assert churn_text(many) == "8 commits by a (2), b (2), c (2) and 2 others, 2024-02-01"

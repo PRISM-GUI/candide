@@ -30,9 +30,8 @@ Done 2026-12-22: each Meson build and test run is kept with its date and commit
 (`charts.toml`, the user's own beside `settings.toml`): warnings, build and test times, compile time
 per file, tests that got slower or fail now and then.
 
-More facts, each one only a producer and a chart:
-- Git churn and authors per line range (per file, and the hot spots, are done since 2026-12-25).
-- Size of a function in the binary (from a map file); its length in lines, from the language server, is done since 2026-12-25.
+Since 2026-12-25 also: git churn and authors, per file and for some lines, the hot spots, the length of functions, and their
+size in the built programs.
 
 More plots:
 - Done 2026-12-25: profiles of Python files, of C and C++ targets and of a file's compiling as flame graphs, what `prism-trace` writes

@@ -8,7 +8,7 @@
 #   open    the column holding the file a double-clicked row opens
 #   line    the column holding the line (from 1) of that file
 #   reads   what is read again when the chart is picked: "churn" (the commits), "notes" (TODO and the
-#           like) or "sizes" (functions, from the language servers)
+#           like), "sizes" (functions, from the language servers) or "binaries" (the built programs)
 #   total   true when the first plotted column adds up: the sum is written above the plot
 #   hidden  true for a chart only reached through another's detail
 # Your own go in charts.toml in the settings folder, in the same form.
@@ -260,6 +260,44 @@ line = "line"
 reads = "sizes"
 empty = "No function known: this needs a language server (File > Set Up Tools)."
 sql = "select name, lines, path, line, container from function_sizes limit 1000"
+
+[[chart]]
+name = "Largest functions in the programs"
+kind = "bars"
+y = ["bytes"]
+detail = "Size of one function"
+reads = "binaries"
+empty = "No program with symbols: build first (a stripped one, or one of macOS, tells no sizes)."
+sql = "select name, bytes, change, program from binary_functions limit 1000"
+
+[[chart]]
+name = "Size of one function"
+hidden = true
+kind = "line"
+y = ["bytes"]
+sql = """
+select taken, commit_id as commit, max(bytes) as bytes, arg_max(program, bytes) as program from binary_history
+where kind = 'binary_function' and name = $key group by run, taken, commit_id order by run
+"""
+
+[[chart]]
+name = "Code size of the programs"
+kind = "bars"
+y = ["bytes"]
+detail = "Code size of one program"
+total = true
+reads = "binaries"
+empty = "No program with symbols: build first (a stripped one, or one of macOS, tells no sizes)."
+sql = "select program, bytes, change, functions from program_sizes where bytes > 0"
+
+[[chart]]
+name = "Code size of one program"
+hidden = true
+kind = "line"
+y = ["bytes"]
+sql = """
+select taken, commit_id as commit, bytes from binary_history where kind = 'binary' and program = $key order by run
+"""
 
 [[chart]]
 name = "Memory peaks, each half hour"

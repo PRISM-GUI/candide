@@ -41,7 +41,7 @@ def test_every_built_in_chart_runs_on_an_empty_history_and_names_real_columns(na
     assert not chart.open or chart.open in columns
     assert not chart.line or chart.line in columns
     assert (chart.start in columns) == (chart.kind == "timeline")
-    assert chart.reads in {"", "churn", "notes", "sizes"}
+    assert chart.reads in {"", "churn", "notes", "sizes", "binaries"}
     assert not chart.detail or CHARTS[chart.detail].hidden
 
 

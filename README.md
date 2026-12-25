@@ -85,6 +85,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
   agent about it. Right-click a file for its own history, through its renames. A click on the bar over time above the list goes to
   that day, week or month; so does a date typed in the search (`2025-11`, `2025-11-03`), then Enter.
+  For one file or for the lines you selected ("History of these lines"), it also says how many commits changed them and who made
+  them (`git.churn` for agents).
 - **What a file was before.** Candide keeps a version at each save, and each time an agent, a tool or git changes a file, with who
   wrote it when it is known. "History of this file" shows them among its commits: open the change since one, or take it back in the
   editor. File, Deleted Files… brings deleted ones back. Kept on this computer only, outside the project, for 30 days (50 versions a file,
@@ -357,6 +359,9 @@ double-click for one program over the days (also a right-click in the Monitor pa
 
 "Longest functions" asks the language servers for the length of every function, the largest files first, and shows what it has
 meanwhile. A file is read again only once it changed. For agents: `facts.longest_functions`.
+
+"Largest functions in the programs" and "Code size of the programs" read what the active build folder made with `nm`, and
+`change` says what each gained or lost since the time before; a double-click follows one over time. Agents: `facts.binary_sizes`.
 
 Your own charts go in `charts.toml`, next to `settings.toml`:
 

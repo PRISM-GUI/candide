@@ -380,6 +380,7 @@ def test_a_trusted_repository_registers_the_git_commands(clones):
             "git.log",
             "git.commit_details",
             "facts.hot_spots",
+            "git.churn",
             "facts.notes",
         }
         assert core.commands.run("git.status").branch == "main"

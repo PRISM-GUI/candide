@@ -68,6 +68,30 @@ SCHEMA = (
     from facts where kind = 'function' order by lines desc, path, line
     """,
     """
+    create or replace view binary_history as
+    select run, taken, commit_id, path as program, fact_history.kind, message as name, cast(value as bigint) as bytes
+    from fact_history join runs using (run) where fact_history.kind in ('binary', 'binary_function')
+    """,
+    """
+    create or replace view binary_before as
+    select kind, program, name, bytes as before from binary_history
+    qualify row_number() over (partition by kind, program, name order by run desc) = 2
+    """,
+    """
+    create or replace view program_sizes as
+    select path as program, cast(value as bigint) as bytes, cast(value as bigint) - before as change,
+           cast(json_extract(data, '$.functions') as integer) as functions
+    from facts left join binary_before on binary_before.kind = 'binary' and binary_before.program = path
+    where facts.kind = 'binary' order by bytes desc, program
+    """,
+    """
+    create or replace view binary_functions as
+    select message as name, cast(value as bigint) as bytes, cast(value as bigint) - before as change, path as program
+    from facts left join binary_before on binary_before.kind = 'binary_function' and binary_before.program = path
+         and binary_before.name = message
+    where facts.kind = 'binary_function' order by bytes desc, name, program
+    """,
+    """
     create or replace view usage_history as
     select run, taken, message as name, value as memory_mb, cast(json_extract(data, '$.cpu_percent') as double) as cpu_percent,
            cast(json_extract(data, '$.disk_mb') as double) as disk_mb

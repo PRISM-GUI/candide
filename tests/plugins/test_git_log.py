@@ -5,8 +5,9 @@ import subprocess
 
 import pytest
 
+from candide.core.core import open_workspace
 from candide.plugins.git import Git
-from candide.plugins.git_log import ChangedPath, GitLog, Ref, Scope, parse_name_status, parse_refs
+from candide.plugins.git_log import ChangedPath, GitLog, GitLogCommands, Ref, Scope, parse_name_status, parse_refs
 from candide.ui.log_window import day
 
 
@@ -188,13 +189,31 @@ def test_the_history_up_to_a_moment_and_when_each_commit_was_made(repo):
         env = {**os.environ, "GIT_COMMITTER_DATE": f"{date}T12:00:00", "GIT_AUTHOR_DATE": f"{date}T12:00:00"}
         subprocess.run(["git", "commit", "--allow-empty", "-m", date], cwd=repo, check=True, capture_output=True, env=env)
     log = GitLog(Git(repo))
-    times = log.times()
+    times = [commit.time for commit in log.made()]
     assert len(times) == 6 and sorted(times)[1] - sorted(times)[0] == pytest.approx(60 * 86400, abs=7200)
     until = sorted(times)[0] + 1
     assert [commit.subject for commit in log.page(0, 10, Scope(until=until))] == ["2020-01-05"]
-    assert len(log.times(Scope("b.py", until=until))) == 2  # the whole time of the file
+    assert len(log.made(Scope("b.py", until=until))) == 2  # the whole time of the file
 
 
 def test_no_commit_has_no_time(tmp_path):
     git(tmp_path, "init")
-    assert GitLog(Git(tmp_path)).times() == []
+    assert GitLog(Git(tmp_path)).made() == []
+
+
+def test_who_changed_some_lines_and_how_often(repo):
+    text = "x = 1\ny = 5\nz = 3\n"
+    (repo / "b.py").write_text(text)
+    git(repo, "-c", "user.name=Bob B", "commit", "-am", "y")
+    core = open_workspace(repo)
+    commands = GitLogCommands(core, GitLog(Git(repo)))
+    (repo / "b.py").write_text("new\n" + text)  # the lines as they are now, one lower than in the last commit
+    lines = commands.churn("b.py", 3, 3)
+    assert lines["commits"] == 2 and {each["name"]: each["commits"] for each in lines["authors"]} == {"Bob B": 1, "Ada": 1}
+    assert lines["first"] <= lines["last"] and len(lines["last"]) == 10
+    assert commands.churn("b.py", 4, 4)["commits"] == 1
+    assert commands.churn("b.py")["commits"] == 3  # with its rename
+    assert commands.churn("b.py", 1, 1) == {"commits": 0, "first": "", "last": "", "authors": []}
+    with pytest.raises(ValueError):
+        commands.churn("../b.py", 1, 1)
+    core.close()

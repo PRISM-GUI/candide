@@ -8,10 +8,52 @@ import re
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import NamedTuple
 
 _DAYS, _WEEKS = 90, 730  # a history up to so many days is told by days, then by weeks, then by months
 _EARLIEST = 315532800  # 1980: a broken clock's 1970 would squeeze the others into one bar
+_MOST_NAMED = 3  # authors
 _DAY = datetime.timedelta(days=1)
+
+
+class Made(NamedTuple):
+    """A commit: when, in seconds since 1970, and by whom."""
+
+    time: int
+    author: str
+
+
+def by_author(made: Iterable[Made]) -> list[tuple[str, int]]:
+    """How many commits each made, the busiest first."""
+    return collections.Counter(commit.author for commit in made).most_common()
+
+
+def days_of(made: Iterable[Made]) -> tuple[str, str] | None:
+    """The day of the oldest and of the newest."""
+    times = [commit.time for commit in made]
+    return (_day(min(times)), _day(max(times))) if times else None
+
+
+def _day(at: int) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(at))
+
+
+def churn_text(made: list[Made]) -> str:
+    """`7 commits by Ann (4), Bob (2) and 1 other, 2024-02-01 to 2026-11-30`; nothing without a commit."""
+    if not made:
+        return ""
+    authors, (first, last) = by_author(made), days_of(made)
+    when = first if first == last else f"{first} to {last}"
+    return f"{len(made)} commit{'s' if len(made) > 1 else ''} by {_named(authors)}, {when}"
+
+
+def _named(authors: list[tuple[str, int]]) -> str:
+    if len(authors) == 1:
+        return authors[0][0]
+    named = [f"{name} ({commits})" for name, commits in authors[:_MOST_NAMED]]
+    if others := len(authors) - len(named):
+        named.append(f"{others} other{'s' if others > 1 else ''}")
+    return f"{', '.join(named[:-1])} and {named[-1]}"
 
 
 @dataclass(frozen=True)
