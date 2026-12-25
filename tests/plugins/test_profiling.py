@@ -117,7 +117,7 @@ def test_what_cannot_be_profiled_is_said(core, monkeypatch):
 
 def test_only_the_last_profiles_are_kept(core, monkeypatch):
     monkeypatch.setattr(profiling, "_KEPT", 2)
-    _write(core, "a.py", BUSY + "busy(0.05)\n")
+    _write(core, "a.py", BUSY + "busy(0.3)\n")
     for _ in range(4):
         core.commands.run("run.profile_file", path="a.py")
     assert len(_kept(core)) == 2
