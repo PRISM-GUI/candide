@@ -20,10 +20,14 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - The time axis of a data file's plot shows seconds since 1970 until PRISM has dates on its axes (written, not connected yet), and
   the two plots are not lined up nor zoomed together.
 - Sorting a table by a click on a column reads every cell: slow on a file of millions of rows ("order by" in the field is quick).
-- A picture cannot be zoomed. FITS and NetCDF 3 files are not read.
-- CDF, HDF5 and NetCDF files: a variable with more than two axes is drawn as the mean over the others; energies that change with time are those
-  of the first row; two variables cannot be drawn together; the file's own attributes are not shown; a time inside an HDF5 file without units is
-  not known as one.
+- A picture cannot be zoomed: PRISM draws one no wider than the page and cannot move it. It needs a picture that is zoomed and dragged.
+- CDF, HDF5, NetCDF and FITS files: plots below each other start with the same time range, but are zoomed each on its own and are not lined up
+  (the colour bar and the numbers beside them take what room they need): PRISM's Python has no shared x axis and no range to read or set.
+- Powers of ten are drawn as their logarithm, on both the energies and the colours: PRISM has no logarithmic axis, and its colours are in dB.
+- A spectrogram or a curve of too many rows shows one row in N, not their mean or their extremes.
+- FITS: no compressed images, no ASCII tables, no columns of varying length, no file inside a .gz; an image's axes are pixels, not its sky or
+  wavelengths (WCS). A table's TIME is taken for UTC, up to 70 s off.
+- A time in an HDF5 file is known as numbers only, not when it is written as text.
 
 ## Run options
 

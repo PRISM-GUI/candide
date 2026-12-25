@@ -1,4 +1,4 @@
-"""CDF, HDF5 and NetCDF 4 files, read by science_helper/read_science.py in a process of its own: with the project's Python,
+"""CDF, HDF5, NetCDF and FITS files, read by science_helper/read_science.py in a process of its own: with the project's Python,
 where such packages are, else with Candide's."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import NamedTuple
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 
-SUFFIXES = (".cdf", ".h5", ".hdf5", ".he5", ".nc", ".nc4")
+SUFFIXES = (".cdf", ".h5", ".hdf5", ".he5", ".nc", ".nc4", ".fits", ".fit", ".fts")
 HELPER = pathlib.Path(__file__).parent.parent / "science_helper" / "read_science.py"
 _SECONDS = 120.0
 _MOST_BYTES = 200_000_000  # the helper gives a sixth of it at most
@@ -40,25 +40,31 @@ class Variable(NamedTuple):
     is_drawn: bool
 
 
+class Contents(NamedTuple):
+    variables: list[Variable]
+    about: dict[str, str]  # the file's own attributes
+
+
 class Series(NamedTuple):
     said: dict  # the first line the helper wrote
     x: memoryview  # doubles
     curves: list[memoryview]  # empty for a grid
-    levels: memoryview | None = None  # where the columns of a grid are
+    levels: memoryview | None = None  # the edges of a grid's columns: one more than these
     grid: memoryview | None = None  # rows by columns, floats
 
 
-def variables(root: pathlib.Path, path: pathlib.Path) -> list[Variable]:
+def contents(root: pathlib.Path, path: pathlib.Path) -> Contents:
     """Blocks: for a worker thread, as `series`."""
     head, _rest = _ask(root, "tell", str(path))
-    return [Variable(**each) for each in head["variables"]]
+    return Contents([Variable(**each) for each in head["variables"]], head["about"])
 
 
-def series(root: pathlib.Path, path: pathlib.Path, name: str) -> Series:
-    said, rest = _ask(root, "give", str(path), name)
+def series(root: pathlib.Path, path: pathlib.Path, name: str, picked: dict | None = None) -> Series:
+    """`picked`: how more than two axes are drawn, as science_helper/read_science.py says."""
+    said, rest = _ask(root, "give", str(path), name, json.dumps(picked or {}))
     rows, columns = said["rows"], said["columns"]
     is_grid = said["is_grid"]
-    start = rows + (columns if is_grid else 0)
+    start = rows + (columns + 1 if is_grid else 0)
     if len(rest) != 8 * start + (4 if is_grid else 8) * rows * columns:
         raise ScienceError("what was read was cut short")
     if is_grid:

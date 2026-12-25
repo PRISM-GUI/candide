@@ -98,11 +98,11 @@ def test_the_variables_of_a_cdf_file_are_listed_and_drawn(window, tmp_path):
     window._post(lambda: window._open("a.cdf"))
     window.app.wait_until(lambda: "page:a.cdf" in window._file_pages._pages, 20)
     page = window._file_pages._pages["page:a.cdf"]
-    window.app.wait_until(lambda: page.drawn.value and page.plot.series_count() == 3, 30)
-    assert page.note.value == "3 variables" and page.about.value == "B [nT]: The field. 1 (blue), 2 (orange), 3 (green)"
+    window.app.wait_until(lambda: page.plots[0].drawn.value and page.plots[0].plot.series_count() == 3, 30)
+    assert page.note.value == "3 variables. Ctrl+click: several together" and page.plots[0].about.value == "B [nT]: The field. 1 (blue), 2 (orange), 3 (green)"
     assert [page.source.cell_text(row, 0) for row in range(3)] == ["B", "Flux", "Epoch"] and page.source.cell_text(0, 3) == "6 \u00d7 3"
     window._post(lambda: setattr(page.table, "selection", [1]))
-    window.app.wait_until(lambda: page.plot.series_count() == 0 and page.about.value == "Flux", 30)
+    window.app.wait_until(lambda: page.plots[0].plot.series_count() == 0 and page.plots[0].about.value == "Flux", 30)
     window._post(lambda: setattr(page.table, "selection", [2]))
     window.app.wait_until(lambda: window.status.value == "Epoch is no series of numbers: nothing to draw", 20)
 
@@ -111,7 +111,7 @@ def test_the_package_that_reads_it_is_offered(window, tmp_path, monkeypatch):
     def refuse(_root, _path):
         raise MissingPackage("pycdfpp")
 
-    monkeypatch.setattr(science_file, "variables", refuse)
+    monkeypatch.setattr(science_file, "contents", refuse)
     (tmp_path / "a.cdf").write_bytes(b"\xcd\xf3\0\1\0")
     asked = []
     monkeypatch.setattr(window.core.commands, "run", lambda name, **args: asked.append((name, args)))
@@ -127,3 +127,63 @@ def _open_page(window, path):
     page = window._file_pages._pages[f"page:{path}"]
     window.app.wait_until(lambda: page.note.value != "Reading\u2026", 20)
     return page
+
+
+@pytest.fixture
+def science(window, tmp_path):
+    """A field and its strength in nT, a density, a spectrogram that starts later, and a cube."""
+    pycdfpp, np = pytest.importorskip("pycdfpp"), pytest.importorskip("numpy")
+    cdf = pycdfpp.CDF()
+    cdf.add_attribute("Mission", ["Themis"])
+    times = np.datetime64("2025-01-03T00:00", "ns") + np.arange(8) * np.timedelta64(60, "s")
+    for name, along in (("Epoch", times), ("Later", times + np.timedelta64(120, "s"))):
+        cdf.add_variable(name, values=along, data_type=pycdfpp.DataType.CDF_TIME_TT2000, attributes={"VAR_TYPE": ["support_data"]})
+    cdf.add_variable("Phi", values=np.arange(4.0) * 90, attributes={"UNITS": ["deg"], "VAR_TYPE": ["support_data"]})
+    data = (
+        ("B", (8, 3), "nT", "Epoch"), ("Btot", (8,), "nT", "Later"), ("N", (8,), "cm^-3", "Epoch"), ("Flux", (8, 20), "", "Later"), ("Cube", (8, 4, 10, 3), "", "Epoch"),
+    )
+    for name, shape, unit, along in data:
+        about = {"DEPEND_0": [along], "VAR_TYPE": ["data"], **({"UNITS": [unit]} if unit else {}), **({"DEPEND_1": ["Phi"]} if name == "Cube" else {})}
+        cdf.add_variable(name, values=np.arange(float(np.prod(shape))).reshape(shape), attributes=about)
+    pycdfpp.save(cdf, str(tmp_path / "b.cdf"))
+    page = _open_page(window, "b.cdf")
+    window.app.wait_until(lambda: page.plots[0].drawn.value, 30)
+    return page
+
+
+def _select(window, page, *names):
+    rows = sorted([each.name for each in page.source.variables].index(name) for name in names)
+    window._post(lambda: setattr(page.table, "selection", rows))
+
+
+def _plots(page):
+    return [plot.about.value for plot in page.plots if plot.drawn.value]
+
+
+def test_several_variables_are_drawn_together(window, science):
+    _select(window, science, "B", "Btot", "N", "Flux")
+    window.app.wait_until(lambda: len(_plots(science)) == 3, 30)
+    assert _plots(science) == ["B [nT]. 1 (blue), 2 (orange), 3 (green). Btot [nT]. Btot (red)", "N [cm^-3]", "Flux"]
+    assert science.plots[0].plot.series_count() == 5 and science.plots[0].plot.y_label == "nT"  # and one unseen, for the range
+    assert not science.picks.there.value
+    _select(window, science, "N")
+    window.app.wait_until(lambda: _plots(science) == ["N [cm^-3]"] and science.plots[0].plot.series_count() == 1, 30)
+
+
+def test_where_a_variable_of_many_axes_is_cut(window, science):
+    _select(window, science, "Cube")
+    picks = science.picks
+    window.app.wait_until(lambda: picks.there.value, 30)
+    assert (picks.along.value, picks.up.value) == ("Epoch", "Phi")
+    names = [(name.value, choice.value) for there, name, choice in picks.others if there.value]
+    assert names == [("axis 3", "1"), ("axis 4", "1")]
+    window._post(lambda: setattr(picks.up, "value", "axis 3"))
+    window.app.wait_until(lambda: picks.others[0][1].value == "Phi" and picks.others[0][2].value == "mean", 30)
+    window._post(lambda: setattr(picks.others[0][2], "value", "2: 90 deg"))
+    window.app.wait_until(lambda: picks.by_name.get("Cube") == {"along": 0, "up": 2, "at": {"1": 1, "3": 0}}, 30)
+    window._post(lambda: setattr(picks.along, "value", "axis 3"))  # the two change places
+    window.app.wait_until(lambda: (picks.along.value, picks.up.value) == ("axis 3", "Epoch"), 30)
+
+
+def test_what_the_file_says_of_itself_is_folded(window, science):
+    assert science.has_facts.value and not science.facts_open.value and science.facts.text == "Mission: Themis"
