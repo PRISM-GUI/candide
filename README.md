@@ -636,6 +636,9 @@ S31, by their own USB port. The Black Pill needs an ST-LINK, a Pico a Raspberry 
 While a program is debugged on a board, the conditions of breakpoints, the log points, the watches and what an agent evaluates only read: no
 call and no change, a hit count is a plain number. What you type in the debug console is yours. OpenOCD opens no port on your computer.
 
+To see the chip's registers by name, put the SVD file its maker publishes anywhere in the project (`STM32F7x6.svd` for an STM32F746): "Peripherals",
+under the variables, then has each peripheral, its registers and their fields. Only the registers of a peripheral you open are read, since reading some changes them.
+
 - **STM32**: Meson and `arm-none-eabi-gcc`, with a start-up file, a memory layout and a `board.h` short enough to read; nothing of ST's is
   downloaded. OpenOCD loads the boards that have an ST-LINK. The Black Pill has none: `dfu-util` loads it by its own USB port, once BOOT0
   is held while NRST is pressed.

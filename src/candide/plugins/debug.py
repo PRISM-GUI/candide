@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from candide.core import debug_adapters, processes
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
+from candide.core.chip_registers import Chip
 from candide.core.commands import CALLER
 from candide.core.core import Core
 from candide.core.debugger import DebugState
@@ -18,6 +19,7 @@ from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.trust import Trust
 from candide.core.workspace import project_python
+from candide.dap.registers import WithRegisters
 from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
 from candide.plugins.build_model import SCRIPT, Target, targets_of
@@ -214,10 +216,13 @@ class DebugPlugin:
         title = f"Debugging {program.name[:_MOST_TITLE]} ({pid})"
         return self._begin(adapter, {"request": "attach", **said}, self._core.workspace.root, title, joined=True, outside=not processes.is_started_here(pid))
 
-    def attach(self, adapter: Debugger, launch: dict, title: str, again: str, env: dict[str, str] | None = None) -> Callable[[], None]:
-        """Debug a program that is on a board. `again`: the command that starts over. Returns what ends this session, and no other."""
+    def attach(
+        self, adapter: Debugger, launch: dict, title: str, again: str, env: dict[str, str] | None = None, chip: Chip | str | None = None
+    ) -> Callable[[], None]:
+        """Debug a program that is on a board. `again`: the command that starts over. `chip`: its registers, or why they are not known.
+        Returns what ends this session, and no other."""
         self._again = functools.partial(self._ask_again, again)
-        self._begin(adapter, launch, self._core.workspace.root, title, env=env, on_board=True)
+        self._begin(adapter, launch, self._core.workspace.root, title, env=env, on_board=True, chip=chip)
         return self._session.stop
 
     def _ask_again(self, command: str, **arguments) -> str | None:
@@ -407,7 +412,7 @@ class DebugPlugin:
         debugger = self._core.debugger
         frame = debugger.frame_id if debugger.frame_id is not None else debugger.state.frames[0].id
         try:
-            scopes = debugger.scopes(frame).result(_EVALUATE_TIMEOUT)[:_MOST_SCOPES]
+            scopes = self._session.scopes(frame).result(_EVALUATE_TIMEOUT)[:_MOST_SCOPES]  # without the registers of a chip
             return {
                 scope.name: {
                     variable.name: variable.value[:_MOST_VALUE]
@@ -490,7 +495,7 @@ class DebugPlugin:
 
     def _begin(
         self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "", env: dict[str, str] | None = None, on_board: bool = False,
-        joined: bool = False, outside: bool = False,
+        joined: bool = False, outside: bool = False, chip: Chip | str | None = None,
     ) -> None:
         """`joined`: it runs already, maybe from the Run panel: that one is not stopped then."""
         argv = debug_adapters.resolve(adapter)
@@ -514,7 +519,7 @@ class DebugPlugin:
             reads_only=on_board,
         )
         self._session, self._on_board, self._joined = session, on_board, joined
-        self._core.debugger.source = session
+        self._core.debugger.source = session if chip is None else WithRegisters(session, chip)
         session.start()
         self._is_outside = outside  # not sooner: until then the last session's state shows
 

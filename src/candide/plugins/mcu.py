@@ -17,7 +17,8 @@ from dataclasses import replace
 
 from candide.core.board import Board as ProjectsBoard
 from candide.core.build_system import build_command
-from candide.core.files import write_bytes_atomic
+from candide.core.chip_registers import MOST_BYTES, Chip, RegistersError, file_for, read_chip
+from candide.core.files import is_own_file, read_regular, write_bytes_atomic
 from candide.core.programs import find
 from candide.core.setup import Check, Page, Typed, install, package_manager
 from candide.core.trust import Trust
@@ -317,8 +318,22 @@ class McuPlugin:
         if loaded.cancelled or loaded.exit_code != 0:
             return f"Not started: {loaded}"
         program, title = self._debugged_program(board), f"Debugging on the {board.title}"
-        self._leave_board = self._core.attach_debugger(adapter(gdb), launch(program, serve_argv(openocd, board)), title, "mcu.debug", environment or None)
+        self._leave_board = self._core.attach_debugger(
+            adapter(gdb), launch(program, serve_argv(openocd, board)), title, "mcu.debug", environment or None, self._registers(board)
+        )
         return None
+
+    def _registers(self, board: Board) -> Chip | str | None:
+        """Those of its chip, by the SVD file the project has for it; or what is wrong with that file."""
+        path = file_for(board.chip, self._core.workspace.files())
+        if not path:
+            return None
+        if not is_own_file(self._root, path):
+            return f"{path} is a link"
+        try:
+            return read_chip(read_regular(self._root / path, MOST_BYTES, allow_symlink=False))
+        except (OSError, RegistersError) as error:
+            return f"{path} cannot be read: {error}"
 
     def _write_argv(self, openocd: str, board: Board, _folder: pathlib.Path) -> list[str]:
         return write_argv(board, openocd, self._debugged_program(board).relative_to(self._root).as_posix())

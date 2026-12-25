@@ -4,12 +4,11 @@ the notes after them, and the answers of the adapter that fill them."""
 import io
 import keyword
 import re
-import threading
 import tokenize
 from collections.abc import Callable
 from concurrent.futures import Future
 
-from candide.core.debugger import Debugger, EvalResult
+from candide.core.debugger import Debugger, EvalResult, when_all_done
 
 _VALUE_CHARS = 40
 _NOTE_CHARS = 120
@@ -175,7 +174,7 @@ def _scopes_read(debugger: Debugger, done: Future, values: Future) -> None:
     except Exception as error:
         values.set_exception(error)
         return
-    _when_all_done(reads, lambda: _merge(reads, values))
+    when_all_done(reads, lambda: _merge(reads, values))
 
 
 def _merge(reads: list[Future], values: Future) -> None:
@@ -183,20 +182,3 @@ def _merge(reads: list[Future], values: Future) -> None:
         values.set_result({variable.name: variable.value for read in reads for variable in read.result()})
     except Exception as error:
         values.set_exception(error)
-
-
-def _when_all_done(futures: list[Future], then: Callable[[], None]) -> None:
-    remaining = [len(futures)]
-    lock = threading.Lock()
-
-    def one_done(_done: Future) -> None:
-        with lock:
-            remaining[0] -= 1
-            last = remaining[0] == 0
-        if last:
-            then()
-
-    if not futures:
-        then()
-    for future in futures:
-        future.add_done_callback(one_done)

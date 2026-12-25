@@ -1,6 +1,7 @@
 """One debug session: the adapter's start-up, the breakpoints it is given, and what each stop
 shows. Runs on its own thread; it reports through `on_state` and `on_output` from there."""
 
+import base64
 import dataclasses
 import logging
 import pathlib
@@ -192,13 +193,13 @@ class DebugSession:
             pass
 
     def scopes(self, frame_id: int) -> Future:
-        return _mapped(
+        return mapped(
             self._ask("scopes", {"frameId": frame_id}),
             lambda body: [Scope(scope["name"], scope.get("variablesReference", 0)) for scope in body["scopes"]],
         )
 
     def variables(self, ref: int) -> Future:
-        return _mapped(
+        return mapped(
             self._ask("variables", {"variablesReference": ref}),
             lambda body: [
                 Variable(
@@ -212,9 +213,15 @@ class DebugSession:
         )
 
     def frames(self, thread: int) -> Future:
-        return _mapped(
+        return mapped(
             self._ask("stackTrace", {"threadId": thread, "startFrame": 0, "levels": _FRAMES}),
             lambda body: tuple(self._frame(entry, thread) for entry in body.get("stackFrames", [])),
+        )
+
+    def read_memory(self, address: int, count: int) -> Future:
+        """The bytes there, fewer when some cannot be read."""
+        return mapped(
+            self._ask("readMemory", {"memoryReference": hex(address), "count": count}), lambda body: base64.b64decode(body.get("data", ""))
         )
 
     def evaluate(self, expression: str, frame_id: int, context: str) -> Future:
@@ -223,7 +230,7 @@ class DebugSession:
             if not only_reads(expression):
                 return _failed(ValueError(WHY_NOT))
             context = "hover"
-        return _mapped(
+        return mapped(
             self._ask("evaluate", {"expression": expression, "frameId": frame_id, "context": context}),
             lambda body: EvalResult(
                 body.get("result", ""), body.get("type", ""), body.get("variablesReference", 0)
@@ -704,7 +711,7 @@ def _result(line: int, answer: dict) -> tuple[bool, int | None, str]:
     return answer.get("verified", True), None if moved_to == line else moved_to, answer.get("message", "")
 
 
-def _mapped(future: Future, convert: Callable[[dict], object]) -> Future:
+def mapped(future: Future, convert: Callable[[dict], object]) -> Future:
     mapped: Future = Future()
 
     def done(source: Future) -> None:

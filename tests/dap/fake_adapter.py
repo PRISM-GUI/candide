@@ -22,6 +22,7 @@ A start that fails late: FAKE_DAP_LATE_REFUSAL (the launch is refused with this 
 FAKE_DAP_NOTHING_THERE (it is said to work, and no program follows). FAKE_DAP_EVENTS_AFTER: seconds
 between the answer to the launch and the events of the program."""
 
+import base64
 import json
 import os
 import subprocess
@@ -268,6 +269,13 @@ class Adapter:
         }
         tables[10][0]["value"] = self.x_value()
         respond(request, {"variables": tables.get(request["arguments"]["variablesReference"], [])})
+
+    def on_readMemory(self, request):
+        """Each byte is the low one of its address; nothing answers from 0xF0000000 on."""
+        asked = request["arguments"]
+        first = int(asked["memoryReference"], 16)
+        data = b"" if first >= 0xF0000000 else bytes((first + place) & 0xFF for place in range(asked["count"]))
+        respond(request, {"address": hex(first), "data": base64.b64encode(data).decode()})
 
     def on_evaluate(self, request):
         arguments = request["arguments"]

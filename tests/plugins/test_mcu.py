@@ -479,6 +479,18 @@ def log(tmp_path, monkeypatch):
     return lambda: [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
+SVD = """<?xml version="1.0"?><device><size>32</size><access>read-write</access><peripherals>
+<peripheral><name>GPIOA</name><description>General-purpose
+ I/Os</description><baseAddress>0x40020040</baseAddress><registers>
+<register><name>DR</name><addressOffset>0x20</addressOffset><readAction>clear</readAction></register>
+<register><name>BSRR</name><addressOffset>0x18</addressOffset><access>write-only</access></register>
+<register><name>MODER</name><addressOffset>0</addressOffset><fields>
+<field><name>MODER0</name><description>Port x mode</description><bitOffset>0</bitOffset><bitWidth>2</bitWidth></field>
+<field><name>MODER3</name><description>Port x mode</description><bitRange>[7:6]</bitRange>
+<enumeratedValues><enumeratedValue><name>Output</name><value>1</value></enumeratedValue></enumeratedValues></field>
+</fields></register></registers></peripheral></peripherals></device>"""
+
+
 @pytest.fixture
 def debugged(core):
     """The board's project, with the Debug panel's plugin."""
@@ -584,6 +596,47 @@ def test_on_a_board_what_was_kept_before_only_reads_too(debugged, log, as_agent,
     as_agent(debugged, "debug.add_logpoint", path="src/main.cpp", line=2, message="{f(1)}")
     _wait(lambda: not dict(debugged.breakpoints.items("src/main.cpp"))[2].verified)
     assert [said["arguments"]["breakpoints"] for said in log() if said.get("command") == "setBreakpoints"][-1] == []
+
+
+def _opened(core, *names):
+    """The rows under Peripherals, then under each of these."""
+    debugger = core.debugger
+    rows = debugger.variables(debugger.scopes(1000).result(5)[-1].ref).result(5)
+    for name in names:
+        rows = debugger.variables(next(row.ref for row in rows if row.name == name)).result(5)
+    return [(row.name, row.value) for row in rows]
+
+
+def test_the_chips_registers_are_shown_by_the_makers_file(debugged, log):
+    (debugged.workspace.root / "STM32F4x6.svd").write_text(SVD)
+    (debugged.workspace.root / "STM32F746.svd").write_text("not this chip's")
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    assert [scope.name for scope in debugged.debugger.scopes(1000).result(5)] == ["Locals", "Peripherals"]
+    assert _opened(debugged)[0] == ("GPIOA", "General-purpose I/Os")
+    assert not [said for said in log() if said.get("command") == "readMemory"]  # reading a register may act: only when it is opened
+    assert _opened(debugged, "GPIOA") == [("MODER", "0x43424140"), ("BSRR", "can only be written"), ("DR", "not read: that would change it")]
+    assert _opened(debugged, "GPIOA", "MODER") == [("MODER3", "1  Output"), ("MODER0", "0  Port x mode")]
+    asked = [said["arguments"] for said in log() if said.get("command") == "readMemory"]
+    assert {(said["memoryReference"], said["count"]) for said in asked} == {("0x40020040", 4)}
+    assert debugged.commands.run("debug.state")["variables"].keys() == {"Locals"}  # long, and an agent did not ask for it
+
+
+@pytest.mark.parametrize("spoilt, said", [
+    ("link", "is a link"), ("<!DOCTYPE device [<!ENTITY a 'b'>]><device/>", "declares a document type"), ("<device>", "no XML"), ("<a/>", "no SVD file"),
+])
+def test_a_makers_file_that_is_wrong_is_said_and_the_program_debugged(debugged, tmp_path_factory, spoilt, said):
+    file = debugged.workspace.root / "STM32F446.svd"
+    if spoilt == "link":
+        outside = tmp_path_factory.mktemp("elsewhere") / "private.svd"
+        outside.write_text(SVD)
+        file.symlink_to(outside)
+    else:
+        file.write_text(spoilt)
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    scope = debugged.debugger.scopes(1000).result(5)[-1]
+    assert scope.name.startswith("Peripherals: STM32F446.svd") and said in scope.name and scope.ref == 0
 
 
 def test_another_chip_or_none_is_not_debugged(debugged):

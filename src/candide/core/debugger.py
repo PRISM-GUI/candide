@@ -3,6 +3,7 @@ what the user asks of it (the frame to look at, the watches, whether values show
 
 The session (in `candide.dap`) publishes here; the window observes. Any thread."""
 
+import threading
 import logging
 from collections.abc import Callable
 from concurrent.futures import Future
@@ -172,3 +173,20 @@ class Debugger:
             failed.set_exception(RuntimeError("no debug session"))
             return failed
         return ask(source)
+
+
+def when_all_done(futures: list[Future], then: Callable[[], None]) -> None:
+    remaining = [len(futures)]
+    lock = threading.Lock()
+
+    def one_done(_done: Future) -> None:
+        with lock:
+            remaining[0] -= 1
+            last = remaining[0] == 0
+        if last:
+            then()
+
+    if not futures:
+        then()
+    for future in futures:
+        future.add_done_callback(one_done)
