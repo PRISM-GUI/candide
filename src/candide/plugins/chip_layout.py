@@ -7,8 +7,9 @@ import json
 import pathlib
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
+from typing import Any
 
 _PLACE = re.compile(r"X(\d{1,6})/?Y(\d{1,6})/(.+)")  # X44/Y9/SLICEC.K0 on an ECP5, X3Y43/LUT0 on the others
 _TILE_NAME = re.compile(r"X(\d{1,6})/?Y(\d{1,6})/")
@@ -107,6 +108,7 @@ class Layout:
     cells: tuple[Cell, ...]
     path: Path | None  # the slowest
     uses: tuple[Use, ...] = ()  # the fullest first
+    routed: dict[str, list[str]] = field(default_factory=dict, repr=False)  # by a cell's name, the wires it drives as nextpnr wrote them
 
     def of_line(self, path: str, line: int, part: str | None = None) -> frozenset[int]:
         """The cells made from this line, or when none is from the nearest one above it. `part`: only those that are a module's own."""
@@ -118,6 +120,10 @@ class Layout:
                 if source.path == path and source.line <= line:
                     by_line[source.line].add(number)
         return frozenset(by_line[max(by_line)]) if by_line else frozenset()
+
+    def wires_of(self, cell: Cell) -> tuple[Tile, ...]:
+        """All the tiles the signals of a cell pass, as one line that comes back at the end of each branch."""
+        return tuple(tile for routed in self.routed.get(cell.name, ()) for tile in branches(routed, (cell.x, cell.y)))
 
     def of_part(self, part: str) -> frozenset[int]:
         """Those of a module, with the modules inside it."""
@@ -140,12 +146,12 @@ def read_layout(placed: str | bytes, report: str, root: pathlib.Path) -> Layout:
     try:
         modules = json.loads(placed)["modules"]
         top, module = max(modules.items(), key=lambda item: len(item[1].get("cells", {})))
-        cells = tuple(_cells(module, root))
+        cells, routed = tuple(_cells(module, root)), _routed(module)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         raise LayoutError("the placed design cannot be read") from error
     if not cells:
         raise LayoutError("the placed design says no places")
-    return Layout(top, cells, _slowest(report, root, module.get("netnames", {})), _uses(report))
+    return Layout(top, cells, _slowest(report, root, module.get("netnames", {})), _uses(report), routed)
 
 
 def _cells(module: dict, root: pathlib.Path) -> Iterator[Cell]:
@@ -156,6 +162,20 @@ def _cells(module: dict, root: pathlib.Path) -> Iterator[Cell]:
             sources = tuple(_sources(str(attributes.get("src", "")).split("|"), root))
             part = _part(name) or _part(_drives(said, wires))
             yield Cell(name, str(said.get("type", "")), int(place[1]), int(place[2]), place[3], part, sources)
+
+
+def _routed(module: dict) -> dict[str, list[str]]:
+    said = ((net.get("bits", ()), str(net.get("attributes", {}).get("ROUTING", "")).strip()) for net in module.get("netnames", {}).values())
+    found = {bit: routed for bits, routed in said if routed for bit in bits}  # another name of the same wire may say nothing
+    wires = defaultdict(list)
+    for name, cell in module["cells"].items():
+        wires[name] += [found[bit] for bit in _driven(cell) if bit in found]
+    return dict(wires)
+
+
+def _driven(cell: dict) -> Iterator[int]:
+    ways = cell.get("port_directions", {})
+    return (bit for port, found in cell.get("connections", {}).items() if ways.get(port) == "output" for bit in found if isinstance(bit, int))
 
 
 def _wire_names(named: dict) -> dict[int, str]:
@@ -170,9 +190,7 @@ def _wire_names(named: dict) -> dict[int, str]:
 
 def _drives(cell: dict, wires: dict[int, str]) -> str:
     """The name of a wire the cell drives: what is left of the module of a cell whose own name was made up."""
-    ways = cell.get("port_directions", {})
-    bits = (bit for port, found in cell.get("connections", {}).items() if ways.get(port) == "output" for bit in found if isinstance(bit, int))
-    return min((wires[bit] for bit in bits if bit in wires), key=lambda name: "$" in name, default="")
+    return min((wires[bit] for bit in _driven(cell) if bit in wires), key=lambda name: "$" in name, default="")
 
 
 def _part(name: str) -> str:
@@ -228,12 +246,55 @@ def _steps(said: list[dict], root: pathlib.Path, nets: dict) -> Iterator[Step]:
 def way(routed: str, start: Tile, end: Tile) -> tuple[Tile, ...]:
     """The tiles from one to the other, of those the wire `routed` is in: "wire;what feeds it;strength", again and again. ()
     when it does not go there."""
-    said = routed.split(";")
-    fed = {wire: _feeding(by) if by else "" for wire, by in zip(said[::3], said[1::3])}
-    tiles = {_tile_of(wire) for wire in fed} - {None}
+    fed = _fed(routed)
+    tiles = _tiles_of(fed)
     if len(tiles) > _MOST_TILES or start not in tiles or end not in tiles:
         return ()
-    return _along(fed, start, end) or _by_hops(tiles, start, end)
+    return _along(fed, start, end) or _way_back(_by_hops(tiles, start, end), end)
+
+
+def branches(routed: str, start: Tile) -> tuple[Tile, ...]:
+    """All the tiles the wire is in, from `start` and back at the end of each branch; () when it is not there, or everywhere."""
+    fed = _fed(routed)
+    tiles = _tiles_of(fed)
+    if len(tiles) > _MOST_TILES or start not in tiles:
+        return ()
+    after = defaultdict(list)
+    for wire in fed:
+        after[_before(fed, wire)].append(wire)
+    walked = _walk(after, [wire for wire in after[""] if _tile_of(wire) == start], _tile_of)
+    if set(walked) == tiles:
+        return walked
+    after = defaultdict(list)
+    for tile, before in _by_hops(tiles, start, None).items():
+        if tile != before:
+            after[before].append(tile)
+    return _walk(after, [start], lambda tile: tile)
+
+
+def _walk(after: dict, starts: list, tile_of: Callable[[Any], Tile | None]) -> tuple[Tile, ...]:
+    walked, left = [], [(start, False) for start in reversed(starts)]
+    while left:
+        at, is_back = left.pop()
+        if walked[-1:] != [tile_of(at)]:
+            walked.append(tile_of(at))
+        if not is_back:
+            left += [step for each in after.get(at, ()) for step in ((at, True), (each, False))]
+    return tuple(walked)
+
+
+def _fed(routed: str) -> dict[str, str]:
+    """Each piece of a wire, and the name of the one that feeds it."""
+    said = routed.split(";")
+    return {wire: _feeding(by) if by else "" for wire, by in zip(said[::3], said[1::3])}
+
+
+def _before(fed: dict[str, str], wire: str) -> str:
+    return next((name for name in _names(fed.get(wire, "")) if name in fed), "")
+
+
+def _tiles_of(fed: dict[str, str]) -> set[Tile]:
+    return {tile for wire in fed if (tile := _tile_of(wire)) is not None}
 
 
 def _along(fed: dict[str, str], start: Tile, end: Tile) -> tuple[Tile, ...]:
@@ -246,7 +307,7 @@ def _along(fed: dict[str, str], start: Tile, end: Tile) -> tuple[Tile, ...]:
         while wire and wire not in seen:
             seen.add(wire)
             back.append(_tile_of(wire))
-            wire = next((name for name in _names(fed.get(wire, "")) if name in fed), "")
+            wire = _before(fed, wire)
         if back[-1] == start:
             ways.append(tuple(tile for place, tile in enumerate(reversed(back)) if place == 0 or tile != back[-place]))
     return min(ways, key=len, default=())
@@ -277,18 +338,22 @@ def _tile_of(wire: str) -> Tile | None:
     return (int(match[1]), int(match[2])) if (match := _TILE_NAME.match(wire)) else None
 
 
-def _by_hops(tiles: set[Tile], start: Tile, end: Tile) -> tuple[Tile, ...]:
-    """The tree that grows from `start` one nearest tile at a time.
+def _by_hops(tiles: set[Tile], start: Tile, end: Tile | None) -> dict[Tile, Tile]:
+    """The tree that grows from `start` one nearest tile at a time, until it has `end`, or all: each tile, and the one before it.
     simplify: where a wire passes close to itself, that can be another branch than the one the signal takes; reading the names
     of the other chips' switches, as for the ECP5 and Gowin's, would tell."""
     came = {tile: (_hops(start, tile), start) for tile in tiles - {start}}
     joined = {start: start}
-    while end not in joined:
+    while came and end not in joined:
         tile = min(came, key=lambda each: (came[each][0], each))
         joined[tile] = came.pop(tile)[1]
         came = {each: min(known, (_hops(tile, each), tile)) for each, known in came.items()}
+    return joined
+
+
+def _way_back(joined: dict[Tile, Tile], end: Tile) -> tuple[Tile, ...]:
     back = [end]
-    while back[-1] != start:
+    while joined[back[-1]] != back[-1]:
         back.append(joined[back[-1]])
     return tuple(reversed(back))
 

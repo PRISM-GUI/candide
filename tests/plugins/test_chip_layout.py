@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from candide.plugins.chip_layout import LayoutError, Source, layout_text, place_text, plain, plan, read_layout, way
+from candide.plugins.chip_layout import LayoutError, Source, branches, layout_text, place_text, plain, plan, read_layout, way
 
 ROOT = pathlib.Path("/work/blink")
 LIBRARY = "/opt/oss-cad-suite/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
@@ -179,3 +179,24 @@ def test_how_much_of_the_chip_is_taken(layout):
     assert [(use.name, use.taken, use.of, use.share) for use in layout.uses] == [("ODDR", 2, 8, "25 %"), ("Memory blocks", 26, 208, "12 %"), ("Logic", 3, 83640, "< 1 %")]
     assert "Memory blocks: 26 of 208 (12 %)" in layout_text(layout)
     assert read_layout(PLACED, "", ROOT).uses == () == read_layout(PLACED, '{"utilization": {"A": 1}}', ROOT).uses
+
+
+@pytest.mark.parametrize("routed, start, tiles", [
+    (ECP5, (101, 14), ((101, 14), (101, 12), (102, 12), (102, 14), (102, 12), (101, 12), (101, 14))),
+    (GOWIN, (3, 44), ((3, 44), (2, 44), (2, 43), (2, 44), (3, 44))),
+    (OTHER, (4, 32), ((4, 32), (6, 32), (9, 31), (6, 32), (4, 32))),
+    (GOWIN, (9, 9), ()),
+    ("X1Y44/A;X1Y44/A/B;1;X1Y44/B;X1Y44/B/A;1;X2Y44/C;X2Y44/C/E101;1", (1, 44), ((1, 44), (2, 44), (1, 44))),  # fed by itself
+])
+def test_all_the_wires_of_a_cell_as_one_line(routed, start, tiles):
+    walked = branches(routed, start)
+    assert (walked or (None,))[-1] == (start if tiles else None) and set(walked) == set(tiles)
+    assert walked == tiles or walked == tiles[: len(walked)]
+
+
+def test_the_wires_of_a_cell_are_those_it_drives():
+    cells = {"a": _cell("LUT4", "X3Y44/LUT0", drives=7), "b": _cell("LUT4", "X2Y43/LUT1", drives=8)}
+    cells["b"]["connections"]["I"] = [7]
+    nets = {"n": {"bits": [7], "attributes": {"ROUTING": GOWIN}}, "m": {"bits": [8], "attributes": {}}}
+    layout = read_layout(json.dumps({"modules": {"top": {"cells": cells, "netnames": nets}}}), "", ROOT)
+    assert set(layout.wires_of(layout.cells[0])) == {(3, 44), (2, 44), (2, 43)} and layout.wires_of(layout.cells[1]) == ()

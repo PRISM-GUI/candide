@@ -20,6 +20,7 @@ _OTHERS = "#7d8794"  # the modules after those
 _UNLIT = "#5a6270"
 _LIT = "#ffb000"
 _SLOWEST = "#ff3b30"  # no module's
+_WIRES = {True: "#1c2030", False: "#ffffff"}  # in a light window, in a dark one: as far from the modules' colours
 _PARTS = ("", "Module", "Logic", "Registers")
 _STEPS = ("ns", "Through", "Code")
 _USES = ("Of the chip", "Taken", "Of", "")
@@ -50,6 +51,14 @@ def path_line(shown: Drawn, path: Path) -> tuple[list[float], list[float]]:
     for step in path.steps:
         places += [shown.plan.middle_of_tile(x, y) for x, y in step.tiles[1:-1]]
         places += [place for place in of_cell(step.cell) if places[-1:] != [place]]
+    return [x for x, _y in places], [y for _x, y in places]
+
+
+def wires_line(shown: Drawn, cell: int) -> tuple[list[float], list[float]]:
+    """From the middle of the cell along all it drives, on the plot."""
+    box = next(box for box in shown.plan.boxes if box.cell == cell)
+    tiles = shown.layout.wires_of(shown.layout.cells[cell])
+    places = [shown.plan.middle(box), *(shown.plan.middle_of_tile(x, y) for x, y in tiles[1:])] if len(tiles) > 1 else []
     return [x for x, _y in places], [y for _x, y in places]
 
 
@@ -112,8 +121,8 @@ class ChipSide:
         window.ch_menu.on_open(self._offered)
         window.ch_menu.on_choice(lambda label: self._acts()[label]())
         window.ch_code.observe(lambda _clicks: self._open_code())
-        window.ch_all.observe(lambda _clicks: self._light(None, ""))
-        window.ch_path.observe(lambda _shown: self._draw_path())
+        window.ch_all.observe(lambda _clicks: self._all())
+        window.ch_path.observe(lambda _shown: self.draw_lines())
         window.ch_parts.observe_selection(self._part_chosen)
         window.ch_steps.observe_selection(self._step_chosen)
         window.ch_steps.observe_activate(self._step_opened)
@@ -225,7 +234,7 @@ class ChipSide:
             table.refresh()
         self._say_title("")
         self._draw_cells()
-        self._draw_path()
+        self.draw_lines()
         w.ch_plot.x_range, w.ch_plot.y_range = found.plan.busy()
 
     def _draw_cells(self) -> None:
@@ -238,11 +247,19 @@ class ChipSide:
             colors=[colour(box) for box in boxes], tips=[place_text(cells[box.cell]) for box in boxes], unit="", row_height=0,
         )
 
-    def _draw_path(self) -> None:
+    def _all(self) -> None:
+        """Every module in its colour, and no cell chosen."""
+        self._chosen = None
+        self._light(None, "")
+        self.draw_lines()
+
+    def draw_lines(self) -> None:
+        """The slowest path, and the wires of the chosen cell."""
         shown = self._drawn
         path = shown.layout.path if shown is not None and self.w.ch_path.value else None
-        xs, ys = path_line(shown, path) if path is not None else ([], [])
-        self.w.ch_plot.replace_series(xs, ys, color=_SLOWEST)
+        slowest = path_line(shown, path) if path is not None else ([], [])
+        wires = wires_line(shown, self._chosen) if shown is not None and self._chosen is not None else ([], [])
+        self.w.ch_plot.replace_series([(*slowest, _SLOWEST), (*wires, _WIRES[self.w.light])])
 
     def _say(self, note: str) -> None:
         self.w.ch_note.value, self.w.ch_has_note.value = note, bool(note)
@@ -275,6 +292,7 @@ class ChipSide:
     def _choose(self, cell: int) -> None:
         self._chosen = cell
         self._say_title(place_text(self._drawn.layout.cells[cell]).replace("\n", "   "))
+        self.draw_lines()
 
     def _offered(self) -> list[str]:
         """Of the cell under the pointer, or of the one chosen before."""
@@ -283,7 +301,7 @@ class ChipSide:
         return list(self._acts())
 
     def _acts(self) -> dict[str, Callable[[], None]]:
-        whole = {"Show the Whole Chip": self.w.ch_plot.reset_view, "All Modules": lambda: self._light(None, "")}
+        whole = {"Show the Whole Chip": self.w.ch_plot.reset_view, "All Modules": self._all}
         if self._chosen is None or self._drawn is None:
             return whole
         part = self._drawn.layout.cells[self._chosen].part

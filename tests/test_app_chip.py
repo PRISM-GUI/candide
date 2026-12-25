@@ -1,5 +1,6 @@
 """The window on an FPGA project that was built for a board: its cells on the chip."""
 
+import json
 import os
 import time
 
@@ -133,3 +134,17 @@ def test_a_module_lights_its_cells_and_a_cell_goes_back_to_its_box(window):
     window.app.wait_until(lambda: asked == ["d1"], 5)
     window._post(lambda: window._chip._acts()["Light Its Module"]())
     window.app.wait_until(lambda: window.ch_title.value == "d1: 2 cells", 5)
+
+
+def test_a_chosen_cell_shows_the_wires_it_drives_in_a_colour_of_the_theme(window, root):
+    placed = json.loads(PLACED)
+    placed["modules"]["top"]["netnames"]["d2.tick"]["attributes"] = {"ROUTING": "X45Y9/A;;1;X45Y9/B;X45Y9/B/A;1;X44Y9/C;X44Y9/C/X;1"}
+    (root / "build" / "board" / "ulx3s" / "top.pnr.json").write_text(json.dumps(placed))
+    _shown(window)
+    cell = next(number for number, each in enumerate(window._chip._drawn.layout.cells) if each.part == "d2")
+    window._post(lambda: window._chip._choose(cell))
+    window.app.wait_until(lambda: window.ch_plot.series_len(1) >= 2, 5)
+    window._post(lambda: window._set_light(not window.light))
+    window._post(window._chip._all)
+    window.app.wait_until(lambda: window.ch_plot.series_len(1) == 0, 5)
+    assert window._chip._chosen is None
