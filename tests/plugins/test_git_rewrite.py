@@ -51,6 +51,21 @@ def test_joined_with_the_one_before(repo):
     assert _rewrite(repo, JOIN, "both", "all")[0] and _log(repo) == ["c", "all"]
 
 
+def test_several_joined_whichever_is_named_first(repo):
+    rewrite = GitRewrite(Git(repo))
+    plan = rewrite.plan_join(_at(repo, "c"), _at(repo, "a"))
+    assert plan == rewrite.plan_join(_at(repo, "a"), _at(repo, "c")) and plan.joined == 3
+    assert plan.message == "a\n\nwhy a\n\nb\n\nwhy b\n\nc\n\nwhy c"
+    was = git(repo, "rev-parse", "HEAD").strip()
+    assert rewrite.do(rewrite.plan_join(_at(repo, "a"), _at(repo, "b")), "a and b")[0]
+    assert _log(repo)[0] == "c" and git(repo, "log", "--format=%s").splitlines()[1:] == ["a and b", "first"]
+    assert git(repo, "diff", was, "HEAD") == ""
+    git(repo, "switch", "-c", "side", "HEAD~1")
+    commit(repo, "side", d_txt="d\n")
+    assert rewrite.plan_join(git(repo, "rev-parse", "HEAD").strip(), was) in ("They are not both on the branch", "This commit is not on the branch")
+    assert rewrite.plan_join(_at(repo, "side"), _at(repo, "side")) == "It takes two commits"
+
+
 def test_moved_and_taken_out(repo):
     assert _rewrite(repo, OLDER, "c")[0] and _log(repo) == ["b", "c", "a", "first"]
     assert _rewrite(repo, NEWER, "a")[0] and _log(repo) == ["b", "a", "c", "first"]

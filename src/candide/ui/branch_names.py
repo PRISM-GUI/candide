@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from candide.plugins.git_log import Branch, Ref
 from candide.plugins.git_names import GitNames, Going, There, going_words, main_stays
+from candide.plugins.git_undo import KEEP
 from candide.ui.clipboard import copy_text
 
 PUSH_TAGS = "Push all tags…"
@@ -92,7 +93,7 @@ class NamesSide:
         self._read(lambda names: names.going(f"refs/tags/{name}"), lambda going: self._ask_delete(f"the tag {name}", going, too))
 
     def _ask_delete(self, what: str, going: Going, then: Callable[[], None] | None) -> None:
-        self._side.ask(f"Delete {what}? {going_words(going)}", _yes(going), lambda: self._act("delete", going, then=then))
+        self._side.ask(f"Delete {what}? {going_words(going)}", _yes(going), lambda: self._act("delete", going, then=then, undo=(f"{what.removeprefix('the ')} deleted", KEEP)))
 
     def _ask_server_branch(self, branch: Branch) -> None:
         self._ask_server(lambda names: names.remote_branch(branch.ref), f"{branch.name} is on the server, for everybody")
@@ -122,8 +123,8 @@ class NamesSide:
 
         self._side.read(lambda git: call(GitNames(git)), answered)
 
-    def _act(self, name: str, *args, then=None) -> None:
-        self._side._act_named(name, *args, of=GitNames, then=then)
+    def _act(self, name: str, *args, then=None, undo: tuple[str, str] | None = None) -> None:
+        self._side._act_named(name, *args, of=GitNames, then=then, undo=undo)
 
     def _say(self, text: str) -> None:
         self.w.status.value = text

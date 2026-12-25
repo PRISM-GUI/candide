@@ -3,6 +3,7 @@
 import pytest
 
 from candide.ui.commit_moves import _CHANGES
+from candide.ui.log_window import MARK
 from git_help import commit, git, made, shown, write
 
 
@@ -168,6 +169,24 @@ def test_commits_are_joined_and_moved(repo):
         assert window.cm_message.value == "first\n\nthird" and window.cm_yes.text == "Join"
         window.cm_yes.value += 1
         app.wait_until(lambda: _log(repo) == ["second", "first"], 10)
+        app.wait_until(lambda: window.git_more.items[0] == "Take back: 2 commits joined", 10)
+        window._post(lambda: window._git._more_choice("Take back: 2 commits joined"))
+        app.wait_until(lambda: _log(repo) == ["second", "third", "first"], 10)
+
+
+def test_all_the_commits_between_two_are_joined(repo):
+    commit(repo, "third", b_txt="b\n")
+    was = git(repo, "rev-parse", "HEAD^{tree}")
+    with shown(repo) as (window, app):
+        _choose(window, app, "third", MARK)
+        app.wait_until(lambda: window._git.log._marked is not None, 10)
+        _choose(window, app, "first", f"Join with {window._git.log._marked.sha[:7]}, and those between…")
+        app.wait_until(lambda: window.cm_popup.open, 10)
+        assert window.cm_message.value == "first\n\nsecond\n\nthird" and window.cm_title.value.startswith("3 commits")
+        window.cm_message.value = "all"
+        window.cm_yes.value += 1
+        app.wait_until(lambda: _log(repo) == ["all"], 10)
+    assert git(repo, "rev-parse", "HEAD^{tree}") == was
 
 
 def test_a_commit_is_taken_out_once_the_user_agrees(repo):

@@ -1,11 +1,13 @@
-"""A commit of the branch, not only the last, given another message, joined with the one before, moved by one, or taken out.
+"""A commit of the branch, not only the last, given another message, joined with others before it, moved by one, or taken out.
 Git's own rebase does it, from a list of steps written here: its conflicts are those of any rebase."""
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import shlex
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from candide.plugins.git import HOOK_SECONDS, Git
@@ -32,9 +34,10 @@ class Plan:
     commits: tuple[str, ...]  # those made again, the oldest first
     message: str  # to start from, for MESSAGE and JOIN
     pushed: bool  # a server has some of them
+    joined: int = 2  # for JOIN, how many of the first ones become one
 
 
-def steps(action: str, commits: tuple[str, ...]) -> str:
+def steps(action: str, commits: tuple[str, ...], joined: int = 2) -> str:
     """Git's list; `commits` start with the one that changes first."""
     first, rest = commits[0], commits[1:]
     if action == MESSAGE:
@@ -42,7 +45,7 @@ def steps(action: str, commits: tuple[str, ...]) -> str:
     elif action == REMOVE:
         done = [] if rest else ["noop"]
     elif action == JOIN:
-        done, rest = [f"pick {first}", f"squash {rest[0]}"], rest[1:]
+        done, rest = [f"pick {first}", *(f"squash {sha}" for sha in commits[1:joined])], commits[joined:]
     else:
         done, rest = [f"pick {rest[0]}", f"pick {first}"], rest[1:]
     return "".join(f"{step}\n" for step in [*done, *(f"pick {sha}" for sha in rest)])
@@ -73,8 +76,25 @@ class GitRewrite:
         if action == REMOVE and not base and len(commits) == 1:
             return "It is the only commit"
         said = {MESSAGE: [sha], JOIN: [first, sha]}.get(action, [])
-        message = "\n\n".join(self._read("log", "-1", "--no-show-signature", "--format=%B", each) for each in said)
-        return Plan(action, head, base, commits, message, GitCommits(self._git).pushed(first))
+        return Plan(action, head, base, commits, self._messages(said), GitCommits(self._git).pushed(first))
+
+    def plan_join(self, one: str, other: str) -> Plan | str:
+        """The commits from one of them to the other made one, whichever is older."""
+        (one,), (other,) = _named(one), _named(other)
+        older = one if self._git._run(["git", "merge-base", "--is-ancestor", one, other])[0] == 0 else other
+        plan = self.plan(older, MESSAGE)
+        newer = other if older == one else one
+        if isinstance(plan, str):
+            return plan
+        if newer not in plan.commits:
+            return "They are not both on the branch"
+        joined = plan.commits.index(newer) + 1
+        if joined < 2:
+            return "It takes two commits"
+        return dataclasses.replace(plan, action=JOIN, joined=joined, message=self._messages(plan.commits[:joined]))
+
+    def _messages(self, commits: Iterable[str]) -> str:
+        return "\n\n".join(self._read("log", "-1", "--no-show-signature", "--format=%B", each) for each in commits)
 
     def do(self, plan: Plan, message: str = "") -> tuple[bool, str]:
         if plan.action in (MESSAGE, JOIN) and not message.strip():
@@ -83,12 +103,12 @@ class GitRewrite:
             return False, "Another commit was made meanwhile: nothing was changed"
         with tempfile.TemporaryDirectory(prefix="candide-rebase-", ignore_cleanup_errors=True) as folder:
             editors = {
-                "GIT_SEQUENCE_EDITOR": _writes(pathlib.Path(folder) / "steps", steps(plan.action, plan.commits)),
+                "GIT_SEQUENCE_EDITOR": _writes(pathlib.Path(folder) / "steps", steps(plan.action, plan.commits, plan.joined)),
                 "GIT_EDITOR": _writes(pathlib.Path(folder) / "message", message.strip() + "\n") if plan.message else ":",
             }
             settings = [word for name, value in _OURS.items() for word in ("-c", f"{name}={value}")]
             code, out, err = self._git._run(["git", *settings, "rebase", "-i", plan.base or "--root"], HOOK_SECONDS, editors)
-        return code == 0, f"It was at {plan.head[:10]}: a branch made there has it as it was" if code == 0 else plain(out + err)
+        return code == 0, f"Done: “…” above the changes takes it back (it was at {plan.head[:10]})" if code == 0 else plain(out + err)
 
     def _parent(self, sha: str) -> str:
         """The first, "" without one."""

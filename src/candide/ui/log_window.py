@@ -90,13 +90,16 @@ class ChangedFiles(Items):
         return f"was {old}" if old else ""
 
 
+MARK, _JOIN = "Mark, to compare or join", "Join with "
+
+
 def menu_items(commit: LoggedCommit, on_github: bool, marked: LoggedCommit | None = None, branch: str = "") -> list[str]:
     branches = [ref.name for ref in commit.refs if ref.kind == "branch"][:_BRANCH_ITEMS]
     return [
         "Open diff",
         "Compare with my files",
-        *([f"Compare with {marked.sha[:7]}"] if marked not in (None, commit) else []),
-        "Mark to compare",
+        *([f"Compare with {marked.sha[:7]}", f"{_JOIN}{marked.sha[:7]}, and those between…"] if marked not in (None, commit) else []),
+        MARK,
         "-",
         "Copy hash",
         "Ask an agent about it…",
@@ -465,7 +468,7 @@ class LogSide:
         actions = {
             "Open diff": lambda: self._git._open_diff(("commit", commit.sha)),
             "Compare with my files": lambda: self._compare(commit.sha),
-            "Mark to compare": lambda: self._mark(commit),
+            MARK: lambda: self._mark(commit),
             "Copy hash": lambda: copy_text(commit.sha),
             "Ask an agent about it…": lambda: self.w._agents.start_for(commit_task(commit), place="folder"),
             "Open on GitHub": lambda: webbrowser.open(self._link) if self._link else None,
@@ -484,13 +487,15 @@ class LogSide:
         elif label.startswith("Compare with ") and self._marked is not None:
             older, newer = sorted((self._marked, commit), key=lambda each: each.time)
             self._compare(older.sha, newer.sha)
+        elif label.startswith(_JOIN) and self._marked is not None:
+            self._moves.join(self._marked, commit)
         elif label.startswith("Check out "):
             name = label.removeprefix("Check out ")
             self._git.branches.go(name, "switch", name)
 
     def _mark(self, commit: LoggedCommit) -> None:
         self._marked = commit
-        self.w.status.value = f"{commit.sha[:7]} is marked: right-click another commit to compare them"
+        self.w.status.value = f"{commit.sha[:7]} is marked: right-click another commit to compare the two, or join all from one to the other"
 
     def _compare(self, old: str, new: str = "") -> None:
         name = f"{old[:7]}..{new[:7] or 'my files'}"

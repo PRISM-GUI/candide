@@ -199,10 +199,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - PRISM draws no right-click menu over a modal popup: a branch's actions take the place of the list.
 - A long question makes its popup as wide as the window before its text wraps (PRISM).
 - A binary file with a conflict: only a whole side can be taken, from its row.
-- Conflicts inside notebooks (`.ipynb`): no actions in the page; take a whole side, or solve the JSON as text elsewhere.
+- Conflicts inside notebooks (`.ipynb`), merged cell by cell: a cell that was moved is one deleted and one added; when both sides changed
+  the kernel or a cell's tags, yours stay and nothing says so; an agent can be asked about the file, not about one cell.
 - Staging one hunk is not offered for a notebook, a submodule or a binary file.
-- A commit is joined or moved one step at a time, and not across a merge; several chosen commits are not joined at once.
-- A branch or a tag renamed or deleted here is not taken back by a click: the status bar says the commit it was at.
+- A commit is moved one step at a time, and not across a merge; nor are commits joined across one.
+- "Take back" knows the last thing done from this window only: not a pull, a rename, a branch deleted on the server, nor a rebase or merge that
+  stopped at conflicts and went on.
 - In a folder that is a part of its repository, Abort, a hard reset and Drop also touch the files outside of it: the local history does not
   have those, and the question says so.
 - Commits that are signed with a key that asks for its password in a terminal were not tried.

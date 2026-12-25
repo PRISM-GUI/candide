@@ -23,6 +23,7 @@ from candide.plugins.git_log import GitLog
 from candide.plugins.git_model import Commit, GitStatus, line_changes
 from candide.plugins.git_ongoing import GitOngoing, Ongoing
 from candide.plugins.git_stash import Aside, GitStash
+from candide.plugins.git_undo import KEEP, GitUndo
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
@@ -53,6 +54,7 @@ _FETCH_SECONDS = 300.0
 _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
 PANEL = "git"
 _HISTORY_TAB = 1
+TAKE_LAST_BACK = "Take back: "
 _MORE = ["Review changes", "Review branch", "Stage all", "Unstage all"]
 _OFF = "Git is off: activate to trust this folder"
 
@@ -206,6 +208,7 @@ class GitSide:
         if not self.repository:
             return
         self._ongoing = GitOngoing(Git(root))
+        self._undo = GitUndo()
         self._worker = concurrent.futures.ThreadPoolExecutor(
             1, thread_name_prefix="candide-git"
         )
@@ -466,12 +469,16 @@ class GitSide:
         if w._pulls is not None:
             w._pulls.changed()
 
-    def _act_named(self, name: str, *args, then=None, of=None, refused=None) -> None:
-        """The method `name` of git, or of what `of` makes with it. `refused(output)` when it could not."""
+    def _act_named(self, name: str, *args, then=None, of=None, refused=None, undo: tuple[str, str] | None = None) -> None:
+        """The method `name` of git, or of what `of` makes with it. `refused(output)` when it could not. `undo`: how the "…"
+        menu names what was done, to take it back, and the kind of reset that does."""
         if self.git is None:
             self.w.status.value = "Trust this folder first"
             return
-        self._act(getattr(of(self.git) if of else self.git, name), *args, then=then, refused=refused)
+        action = getattr(of(self.git) if of else self.git, name)
+        if undo is not None:
+            action = functools.partial(self._undo.doing, self.git, *undo, action)
+        self._act(action, *args, then=then, refused=refused)
 
     def read(self, call: Callable[[Git], object], then) -> None:
         """`then(future)` with what `call(git)` found."""
@@ -490,6 +497,7 @@ class GitSide:
         except (RuntimeError, OSError) as error:
             ok, output = False, str(error)
         self.w.status.value = last_line(output) or ("Done" if ok else "git failed")
+        self.show_more()
         if ok and then is not None:
             then()
         if not ok and refused is not None:
@@ -540,13 +548,26 @@ class GitSide:
         self._choose(self._menu_row, label)
 
     def show_more(self) -> None:
-        self.w.git_more.items = [*_MORE, "-", *self.box.items(), SET_ASIDE, PUSH_TAGS]
+        last = self._undo.last
+        take_back = [f"{TAKE_LAST_BACK}{last.words}", "-"] if last is not None else []
+        self.w.git_more.items = [*take_back, *_MORE, "-", *self.box.items(), SET_ASIDE, PUSH_TAGS]
+
+    def _take_last_back(self) -> None:
+        last = self._undo.last
+        if last is None or self.git is None:
+            return
+        if last.how == KEEP and self.w._modified:
+            self.w.status.value = f"Save {min(self.w._modified)} first"
+        else:
+            self._act(self._undo.take_back, self.git, last)
 
     def _more_choice(self, label: str) -> None:
         if label in self.box.items():
             self.box.choose(label)
         elif label == SET_ASIDE:
             self.asides.ask()
+        elif label.startswith(TAKE_LAST_BACK):
+            self._take_last_back()
         elif label == PUSH_TAGS:
             self.branches.names.push_all()
         else:

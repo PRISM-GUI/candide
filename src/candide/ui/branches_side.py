@@ -6,6 +6,7 @@ import functools
 
 from candide.plugins.git_branches import MERGE, REBASE, GitBranches, Replaced, WentApart
 from candide.plugins.git_log import Branch, GitLog
+from candide.plugins.git_undo import KEEP
 from candide.ui.branch_names import NamesSide
 from candide.ui.clipboard import copy_text
 
@@ -66,7 +67,7 @@ class BranchesSide:
 
     def _items(self, branch: Branch, current: str) -> list[tuple[str, object]]:
         join = [
-            (f"Merge {branch.name} into {current}", functools.partial(self._act, "merge", branch)),
+            (f"Merge {branch.name} into {current}", functools.partial(self._act, "merge", branch, undo=(f"{branch.name} merged", KEEP))),
             (f"Rebase {current} onto {branch.name}", functools.partial(self._ask_rebase, current, branch)),
         ]
         elsewhere = [(f"Check out {branch.name}", functools.partial(self.check_out, branch)), *(join if current else [])]
@@ -87,6 +88,8 @@ class BranchesSide:
         self._side._act_named(how, *args, of=GitLog, refused=functools.partial(asides.refused, where, again))
 
     def _ask_rebase(self, current: str, onto: Branch) -> None:
+        rebase = functools.partial(self._act, "rebase", onto, undo=(f"{current} rebased", KEEP))
+
         def counted(future) -> None:
             if (pushed := future.result()) > 0:
                 some = f"{pushed} commits" if pushed > 1 else "A commit"
@@ -94,9 +97,9 @@ class BranchesSide:
                     f"{some} of {current} the server has already. A rebase makes them again: the next push has to "
                     "replace them there, and whoever pulled them has to pull again."
                 )
-                self._side.ask(question, "Rebase", lambda: self._act("rebase", onto))
+                self._side.ask(question, "Rebase", rebase)
             else:
-                self._act("rebase", onto)
+                rebase()
 
         self._side.read(lambda git: GitBranches(git).pushed_since(onto), counted)
 
@@ -120,8 +123,8 @@ class BranchesSide:
         )
         self._side.ask(question, "Replace", lambda: self._act("replace", there))
 
-    def _act(self, name: str, *args) -> None:
-        self._side._act_named(name, *args, of=GitBranches)
+    def _act(self, name: str, *args, undo: tuple[str, str] | None = None) -> None:
+        self._side._act_named(name, *args, of=GitBranches, undo=undo)
 
     def _say(self, text: str) -> None:
         self.w.status.value = text

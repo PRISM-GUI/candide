@@ -108,7 +108,10 @@ Candide is early, but it is used every day on its own code and on PRISM's.
     already, Candide asks first, and the next push asks before it replaces it there.
   - *Conflicts.* They are the first rows of the Changes tab. In the editor, each has "Take yours", "Take theirs", "Take both" and "Ask an
     agent…" above it, with the branches' names, the right way round in a rebase too; Alt+F5 goes to the next one. A line above
-    the changes says what is under way (a merge, a rebase and how far it is), with Continue, Skip and Abort.
+    the changes says what is under way (a merge, a rebase and how far it is), with Continue, Skip and Abort. A notebook has "Merge cell by
+    cell": what each side changed or ran again comes together, and only a cell that both changed asks which text to keep.
+  - *Taking it back.* After a branch is deleted, merged or reset, or commits are joined, moved or amended, "Take back" is the first item of
+    the pane's "…" menu.
   - *Branches.* A click on the branch's name lists them; a right click on one merges it into yours, rebases yours onto it, renames it or
     deletes it. Commits that are nowhere else are counted before they go, and the server's branch has a question of its own. When you and
     the server both have new commits, a pull asks: merge or rebase, this time or always in this project.

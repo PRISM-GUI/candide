@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from candide.plugins.git_commits import GitCommits, LastCommit
+from candide.plugins.git_commits import SOFT, GitCommits, LastCommit
 
 AMEND, UNDO, LEAVE = "Amend the last commit", "Undo the last commit", "Do not amend"
 _NAMED = 3
@@ -55,7 +55,7 @@ class CommitBox:
 
     def _commit(self, message: str) -> None:
         if self._amended is not None:
-            self._side._act_named("amend", message, self._amended, then=self._leave, of=GitCommits)
+            self._side._act_named("amend", message, self._amended, then=self._leave, of=GitCommits, undo=("a commit amended", SOFT))
         else:
             self._side._act_named("commit", message, then=lambda: self._show_message(""))
 
@@ -92,7 +92,7 @@ class CommitBox:
         self._changed()
 
     def _undo(self, last: LastCommit) -> None:
-        self._side._act_named("undo", last, then=lambda: self._undone(last), of=GitCommits)
+        self._side._act_named("undo", last, then=lambda: self._undone(last), of=GitCommits, undo=("the last commit undone", SOFT))
 
     def _undone(self, last: LastCommit) -> None:
         if not self.w.git_message.value.strip():

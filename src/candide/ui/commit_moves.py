@@ -7,6 +7,7 @@ import functools
 from candide.plugins.git_commits import HARD, MIXED, SOFT, GitMoves, Leaving
 from candide.plugins.git_log import LoggedCommit
 from candide.plugins.git_rewrite import JOIN, MESSAGE, NEWER, OLDER, REMOVE, GitRewrite, Plan
+from candide.plugins.git_undo import KEEP
 from candide.ui.git_view import after_discarding
 
 UNDO, TAG, CHANGE = "Undo with a new commit (revert)", "Tag here…", "Change this commit…"
@@ -17,6 +18,7 @@ _CHANGES = {
     NEWER: "Move it after the one after it",
     REMOVE: "Take it out of the branch…",
 }
+_DONE = {MESSAGE: "a message changed", OLDER: "a commit moved", NEWER: "a commit moved", REMOVE: "a commit taken out"}
 _SERVER_HAS_IT = "The server has it already: the next push has to replace its branch, and whoever pulled it has to pull again."
 _ON_NO_BRANCH = "(detached)"
 
@@ -78,10 +80,10 @@ class CommitMoves:
         return act is not None
 
     def _copy(self, commit: LoggedCommit) -> None:
-        self._act("copy", commit.sha, len(commit.parents))
+        self._act("copy", commit.sha, len(commit.parents), undo=(f"{commit.sha[:7]} copied here", KEEP))
 
     def _undo(self, commit: LoggedCommit) -> None:
-        self._act("undo", commit.sha, len(commit.parents))
+        self._act("undo", commit.sha, len(commit.parents), undo=(f"{commit.sha[:7]} undone", KEEP))
 
     def _ask_tag(self, commit: LoggedCommit) -> None:
         self._side.log.ask_name(f"New tag at {commit.sha[:7]}: {commit.subject}", lambda name: self._act("tag", name, commit.sha))
@@ -101,10 +103,21 @@ class CommitMoves:
         )
 
     def _prepare(self, commit: LoggedCommit, action: str) -> None:
-        if (unsaved := next(iter(sorted(self.w._modified)), None)) is not None:
-            self.w.status.value = f"Save {unsaved} first"
+        if self._is_unsaved():
             return
         self._side.read(lambda git: GitRewrite(git).plan(commit.sha, action), functools.partial(self._prepared, commit))
+
+    def join(self, one: LoggedCommit, other: LoggedCommit) -> None:
+        """The two and those between, made one commit."""
+        if not self._is_unsaved():
+            self._side.read(lambda git: GitRewrite(git).plan_join(one.sha, other.sha), functools.partial(self._prepared, other))
+
+    def _is_unsaved(self) -> bool:
+        """Whether a file has edits that git would not see; says so."""
+        unsaved = next(iter(sorted(self.w._modified)), None)
+        if unsaved is not None:
+            self.w.status.value = f"Save {unsaved} first"
+        return unsaved is not None
 
     def _prepared(self, commit: LoggedCommit, done) -> None:
         try:
@@ -121,7 +134,8 @@ class CommitMoves:
     def _ask_message(self, commit: LoggedCommit, plan: Plan) -> None:
         w, self._plan = self.w, plan
         joined = plan.action == JOIN
-        w.cm_title.value = f"{commit.sha[:7]} and the one before it become one commit" if joined else f"The message of {commit.sha[:7]}"
+        some = f"{plan.joined} commits" if plan.joined > 2 else "Two commits"
+        w.cm_title.value = f"{some} become one, with this message" if joined else f"The message of {commit.sha[:7]}"
         w.cm_message.value = plan.message
         w.cm_note.value = _SERVER_HAS_IT if plan.pushed else ""
         w.cm_yes.text = "Join" if joined else "Change"
@@ -147,14 +161,15 @@ class CommitMoves:
             self._change(plan)
 
     def _change(self, plan: Plan, message: str = "") -> None:
-        self._side._act_named("do", plan, message, of=GitRewrite)
+        done = f"{plan.joined} commits joined" if plan.action == JOIN else _DONE[plan.action]
+        self._side._act_named("do", plan, message, of=GitRewrite, undo=(done, KEEP))
 
     def _reset(self, sha: str, how: str) -> None:
         self._side.read(lambda git: GitMoves(git).leaving(sha), lambda done: self._ask_reset(sha, how, done.result()))
 
     def _ask_reset(self, sha: str, how: str, leaving: Leaving) -> None:
         branch = self._side.branch
-        reset = functools.partial(self._act, "reset", sha, how)
+        reset = functools.partial(self._act, "reset", sha, how, undo=(f"{branch} reset to {sha[:7]}", KEEP if how == HARD else how))
         if how == HARD:
             self._ask_hard(sha, branch, leaving, reset)
         elif leaving.pushed:
@@ -164,8 +179,7 @@ class CommitMoves:
 
     def _ask_hard(self, sha: str, branch: str, leaving: Leaving, reset) -> None:
         """Twice; the local history has the files before the first question."""
-        if (unsaved := next(iter(sorted(self.w._modified)), None)) is not None:
-            self.w.status.value = f"Save {unsaved} first"
+        if self._is_unsaved():
             return
         again = f"Really reset {branch} to {sha[:7]}? Git does not undo this."
 
@@ -175,5 +189,5 @@ class CommitMoves:
 
         self._side.hold(list(leaving.files), held, everywhere=True)
 
-    def _act(self, name: str, *args) -> None:
-        self._side._act_named(name, *args, of=GitMoves)
+    def _act(self, name: str, *args, undo: tuple[str, str] | None = None) -> None:
+        self._side._act_named(name, *args, of=GitMoves, undo=undo)

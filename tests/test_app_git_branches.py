@@ -167,6 +167,10 @@ def test_a_branch_with_commits_of_its_own_is_deleted_when_the_user_says_so(repo)
         app.wait_until(lambda: _heads(repo) == ["main"], 10)
         app.wait_until(lambda: "It was at" in window.status.value, 10)
         assert not window.discard_popup.open
+        assert window.git_more.items[0] == "Take back: branch fix deleted"
+        window._post(lambda: window._git._more_choice("Take back: branch fix deleted"))
+        app.wait_until(lambda: _heads(repo) == ["fix", "main"], 10)
+        app.wait_until(lambda: window.status.value == "Taken back: branch fix deleted" and "Take back" not in window.git_more.items[0], 10)
 
 
 def test_a_branch_is_deleted_here_then_on_the_server_after_a_question_of_its_own(repo):

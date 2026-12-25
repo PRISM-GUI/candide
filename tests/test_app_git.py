@@ -12,6 +12,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.ui.git_view import ADD, Row, menu_items
+from candide.ui.log_window import MARK
 
 
 def _git(root, *args):
@@ -904,7 +905,7 @@ def test_the_history_of_a_selection_and_two_commits_compared(trusted):
             app.wait_until(lambda: window.log_table.row_count() == 2 and window.log_churn.value == "")
             window.log_rows.selection = [1]
             app.wait_until(lambda: log._chosen is not None and log._chosen.subject == "first")
-            window._post(lambda: log._choose("Mark to compare"))
+            window._post(lambda: log._choose(MARK))
             app.wait_until(lambda: log._marked is not None)
             window.log_rows.selection = [0]
             app.wait_until(lambda: log._chosen.subject == "second")

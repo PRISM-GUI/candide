@@ -99,7 +99,7 @@ class GitNames:
             if branch.folder:
                 return False, _elsewhere(name, branch.folder)
         ok, output = self._git._action(["git", "branch", "-D", name] if kind == BRANCH else ["git", "tag", "-d", name])
-        return ok, f"Deleted {name}. It was at {going.sha[:10]}: a branch made there brings it back" if ok else output
+        return ok, f"Deleted {name}: “…” above the changes brings it back. It was at {going.sha[:10]}" if ok else output
 
     def branch_there(self, name: str) -> There | None:
         """The server's branch of the same name that the branch `name` follows."""
