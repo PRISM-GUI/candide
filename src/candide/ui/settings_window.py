@@ -30,6 +30,7 @@ ZOOMS = (50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)  # percent
 # A number's choices: what each value is called.
 _NUMBERS = {
     "tab_size": {2: "2", 3: "3", 4: "4", 8: "8"},
+    "build_jobs": {0: "As many as the machine can", **{each: f"{each} at most" for each in (1, 2, 3, 4, 6, 8, 12, 16)}},
     "memory_alert_percent": {each: f"{each}% of the memory" for each in (25, 50, 75, 90)},
     "cpu_alert_minutes": {0: "Never", **{each: f"{each} minutes" for each in (5, 10, 30, 60, 120)}},
 }
@@ -235,6 +236,7 @@ class SettingsSide:
                     vb.form_row("Font of code", w.st_font),
                     vb.form_row("Wrap long lines", w.st_wrap),
                     vb.form_row("Indent new files by", w.st_tab_size),
+                    vb.form_row("Files compiled at once", w.st_build_jobs),
                     prism.has_terminal and vb.form_row("Shell of terminals", w.st_shell),
                     vb.form_row("Say when a program uses", w.st_memory_alert_percent),
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),

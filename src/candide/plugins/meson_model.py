@@ -34,6 +34,15 @@ def read_model(folder: pathlib.Path, read_text: ReadText) -> BuildModel:
     )
 
 
+def files_of_tests(folder: pathlib.Path, names: list[str], read_text: ReadText) -> list[str]:
+    """What ninja has to make before the tests `names` run, by its paths in the folder."""
+    info = folder / "meson-info"
+    made = {target.id: target.filenames for target in _targets(json_list(read_text, info / "intro-targets.json"))}
+    tests = [item for item in json_list(read_text, info / "intro-tests.json") if isinstance(item, dict) and item.get("name") in names]
+    files = [pathlib.Path(file) for test in tests for id in test.get("depends", []) for file in made.get(str(id), ())]
+    return sorted({file.relative_to(folder).as_posix() for file in files if file.is_relative_to(folder)})
+
+
 def _targets(items: list) -> list[Target]:
     return [
         Target(

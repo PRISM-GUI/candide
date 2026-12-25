@@ -10,7 +10,7 @@ from candide.plugins import gcov_coverage
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
 from candide.plugins.build_plugin import BuildPlugin
-from candide.plugins.meson_model import read_model
+from candide.plugins.meson_model import files_of_tests, read_model
 from candide.plugins.meson_wraps import (
     Wrap,
     lost_keys,
@@ -100,7 +100,10 @@ class MesonPlugin(BuildPlugin):
         return read_model(folder, self._core.runner.read_text)
 
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
-        return [*meson_program(), "compile", "-C", str(folder), *targets]
+        return [*meson_program(), "compile", "-C", str(folder), *self._jobs_asked(), *targets]
+
+    def _jobs_asked(self) -> list[str]:
+        return ["-j", str(most)] if (most := self._most_at_once) else []
 
     def setup(
         self,
@@ -228,9 +231,18 @@ class MesonPlugin(BuildPlugin):
         return finished.exit_code == 0, "\n".join(finished.lines)
 
     def _test(self, names: list[str]) -> RunResult:
-        return self._run_tests(
-            names, lambda folder: [*meson_program(), "test", "-C", str(folder), "--print-errorlogs", *names]
-        )
+        built = []
+        if self._jobs_asked():  # `meson test` builds what it runs, with as many jobs as ninja likes
+            compiled = self._built(lambda folder: [*self._build_argv(folder, []), *self._only_for(folder, names)], whole=not names)
+            if compiled.cancelled or compiled.exit_code != 0:
+                return compiled
+            built = ["--no-rebuild"]
+        return self._run_tests(names, lambda folder: [*meson_program(), "test", "-C", str(folder), *built, "--print-errorlogs", *names])
+
+    def _only_for(self, folder: pathlib.Path, names: list[str]) -> list[str]:
+        """So that a build makes what the tests `names` run, and no more."""
+        files = files_of_tests(folder, names, self._core.runner.read_text) if names else []
+        return [f"--ninja-args={files}"] if files else []
 
     def _counts_lines(self, model: BuildModel) -> bool:
         return any(option.name == "b_coverage" and option.value is True for option in model.options)

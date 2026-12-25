@@ -2846,6 +2846,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_shell = prism.choice([OWN_SHELL])
         st_wrap = prism.choice(list(WRAPS.values()))
         st_tab_size = prism.choice([])
+        st_build_jobs = prism.choice([])
         st_memory_alert_percent = prism.choice([])
         st_cpu_alert_minutes = prism.choice([])
         st_keymap = prism.choice(list(KEYMAPS.values()))

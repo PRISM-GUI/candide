@@ -379,3 +379,24 @@ def test_an_agent_builds_programs_and_libraries_only(project, as_agent):
     program = next(target.name for target in core.commands.run("meson.model").targets if target.type == "executable")
     assert as_agent(core, "meson.build_target", target=program).exit_code == 0 and not (project / "ran").exists()
     assert core.commands.run("meson.build_target", target="flash").exit_code == 0 and (project / "ran").exists()
+
+
+@needs_meson
+@pytest.mark.timeout(120)
+def test_as_many_files_at_once_as_the_settings_say(project):
+    with (project / "meson.build").open("a", encoding="utf-8") as file:
+        file.write("\nother = executable('other', 'hello.c')\ntest('other', other)\n")
+    core = _core(project)
+    core.settings.set("build_jobs", 1)
+    core.commands.run("meson.setup", name="builddir")
+    titles = []
+    core.output.observe(lambda event: event.kind == "start" and titles.append(event.title))
+    assert core.commands.run("meson.test_one", name="other").exit_code == 0
+    assert "-j 1" in titles[0] and "--no-rebuild" in titles[1]
+    built = {path.name for path in (project / "builddir").iterdir() if path.is_file()}
+    assert any(name.startswith("other") for name in built) and not any(name.startswith("hello") for name in built), built
+    assert core.commands.run("meson.test").exit_code == 0
+    assert "-j 1" in titles[2] and "--no-rebuild" in titles[3]
+    core.settings.set("build_jobs", 0)
+    core.commands.run("meson.test")
+    assert "-j" not in titles[4] and "--no-rebuild" not in titles[4]

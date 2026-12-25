@@ -139,6 +139,9 @@ subgraph, longer arrows and `~~~` for the ranks).
 
 Asked by the user, 2026-12-25: better integration, for example an easy limit on how many files compile at the same time, for small machines.
 
+- The limit is done, 2026-12-25: Settings > "Files compiled at once", for Meson, CMake, Cargo, Go and Arduino. Left: a limit that
+  follows the free memory, one for a single project, how far a build is (37 of 120) in the status bar, the slowest files at its end.
+
 ## FPGA and microcontrollers
 
 Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run experience and project templates.

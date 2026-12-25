@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 
+from candide.core import build_limit
 from candide.core.commands import CALLER
 from candide.core.facts import Fact
 from candide.core.files import read_json
@@ -157,7 +158,12 @@ class BuildPlugin:
         return self._on_active(argv_of, True, facts)
 
     def _environment(self) -> dict[str, str]:
-        return {} if self._core.firmware is None else self._core.firmware.environment()
+        return {**build_limit.environment(self._most_at_once), **({} if self._core.firmware is None else self._core.firmware.environment())}
+
+    @property
+    def _most_at_once(self) -> int:
+        """Files compiled at the same time; 0: as the program that builds chooses."""
+        return self._core.settings.current.build_jobs
 
     def _first_folder(self) -> RunResult | None:
         """What setting it up gave; None when there is nothing to set up."""

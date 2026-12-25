@@ -45,6 +45,7 @@ class Settings(pydantic.BaseModel):
     line_authors: bool = False  # who wrote each line, left of the line numbers
     review_talk_below: bool = False  # a review's conversation is under the changes, not beside them
     keymap: Keymap = "candide"
+    build_jobs: int = pydantic.Field(0, ge=0, le=1024)  # files compiled at the same time; 0: as many as the build tool chooses
     shell: str = ""  # of the terminals, by its name or its path; "": the system's own
     serial_ending: SerialEnding = "return"  # what follows a line sent to a board
     neovim: bool = False  # the user's own Neovim edits the text

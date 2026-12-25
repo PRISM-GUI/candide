@@ -87,7 +87,7 @@ def test_a_build_says_how_full_the_chip_is(core, tools):
     assert (board.title, board.build, board.load, board.speed) == ("Arduino Uno", "arduino.build", "arduino.load", 9600) and "2341:0043" in board.usb
     result = core.commands.run("arduino.build")
     assert result.exit_code == 0 and result.note == core.board.now.note == "5.0 % of the flash used, 10.0 % of the RAM"
-    assert _asked(tools) == [f"compile --no-color --warnings more --build-path {root / 'build' / 'arduino'} {root}"]
+    assert _asked(tools) == [f"compile --no-color --warnings more --jobs 0 --build-path {root / 'build' / 'arduino'} {root}"]
 
 
 def test_what_does_not_compile_is_a_problem_once_and_is_not_loaded(core, tools):

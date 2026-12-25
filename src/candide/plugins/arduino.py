@@ -203,7 +203,7 @@ class ArduinoPlugin(BuildPlugin):
             yield pathlib.Path(shutil.copytree(self._root, pathlib.Path(folder) / main.stem, ignore=_NOT_COPIED, symlinks=True))
 
     def _compile_sketch(self, sketch: pathlib.Path) -> RunResult:
-        argv = [self._program(), "compile", "--no-color", "--warnings", "more", "--build-path", str(self._root / _FOLDER), str(sketch)]
+        argv = [self._program(), "compile", "--no-color", "--warnings", "more", "--jobs", str(self._most_at_once), "--build-path", str(self._root / _FOLDER), str(sketch)]
         started = time.monotonic()
         finished = self._jobs.run(_FOLDER, argv, self._root, cancellable=True, env=_IN_ENGLISH)
         found = self._found(finished, sketch)

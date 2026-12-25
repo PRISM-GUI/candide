@@ -264,7 +264,7 @@ class CMakePlugin(BuildPlugin):
         return [part for name in self._build.configuration(folder) for part in (flag, name)]
 
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
-        jobs = [] if (folder / "build.ninja").is_file() else ["--parallel"]  # make builds one at a time else
+        jobs = [] if (folder / "build.ninja").is_file() else ["--parallel", *([str(most)] if (most := self._most_at_once) else [])]  # make builds one at a time else
         return [program("cmake"), "--build", str(folder), *self._config(folder, "--config"), *jobs, *(["--target", *targets] if targets else [])]
 
     def _compile(self, targets: list[str]) -> RunResult:
