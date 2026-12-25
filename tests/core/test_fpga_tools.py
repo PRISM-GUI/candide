@@ -3,9 +3,11 @@ import hashlib
 import io
 import json
 import os
+import pathlib
 import tarfile
 
 import pytest
+from conftest import write_program
 
 from candide.core import download
 from candide.core.fpga_tools import DownloadError, Release, environment, install, latest, program, suite_dir
@@ -140,3 +142,21 @@ def test_on_windows_the_programs_find_their_libraries():
     install(_release(GOOD), print, open_url=_serving(GOOD))
     assert environment(True)["PATH"].endswith(str(suite_dir() / "lib"))
     assert environment(False) == {}
+
+
+def test_the_tools_go_where_no_folder_has_a_space_and_an_older_copy_moves_there(tmp_path, monkeypatch):
+    support, home = tmp_path / "Application Support" / "candide", tmp_path / "home"
+    monkeypatch.setenv("CANDIDE_DATA_DIR", str(support))
+    monkeypatch.setattr(pathlib.Path, "home", lambda: home)
+    old = support / "oss-cad-suite" / "bin"
+    old.mkdir(parents=True)
+    write_program(old, "gowin_pack", "print('packed')")
+    found = program("gowin_pack", tmp_path / "project")
+    assert found == str(home / ".local/share/candide/oss-cad-suite/bin" / pathlib.Path(found).name)
+    assert not old.exists() and pathlib.Path(found).is_file()
+
+
+def test_with_a_space_in_the_home_folder_too_the_tools_stay_in_the_usual_place(tmp_path, monkeypatch):
+    monkeypatch.setenv("CANDIDE_DATA_DIR", str(tmp_path / "a b"))
+    monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path / "Ada L")
+    assert suite_dir() == tmp_path / "a b" / "oss-cad-suite"

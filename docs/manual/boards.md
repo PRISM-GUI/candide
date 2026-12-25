@@ -82,7 +82,8 @@ A board is a file of plain data. For one of your own, copy
 "New Project… > Microcontroller board" asks for the board and the language. Ctrl+B sets the build folder up the first time, builds,
 and says how much of the flash and the RAM is used; errors go to Problems. "Build > Load into the Board" builds, then writes the program to
 the board's flash, where it takes the place of the one before, and starts it. An agent's request to load always waits for your yes.
-"File > Set Up Tools…" says what is missing and how to get it.
+"File > Set Up Tools…" says what is missing and how to get it. The FPGA tools it downloads are one copy for all projects,
+in `~/.local/share/candide/oss-cad-suite` on Linux and macOS: several of them do not run in a folder with a space in its name.
 
 Before an STM32 is written, OpenOCD (0.12 or newer) asks the chip which one it is: when it is not the project's, nothing is written and Candide
 says which one answers. This matters most for the two H7 boards, whose chips are fed in different ways: the program of one can lock the other.

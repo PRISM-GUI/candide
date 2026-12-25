@@ -4,6 +4,7 @@ every project. How that copy is found, checked and unpacked; whoever calls has a
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pathlib
 import platform
@@ -17,6 +18,7 @@ from candide.core.download import TIMEOUT, DownloadError, Release, Said, megabyt
 from candide.core.programs import find
 from candide.core.tools import tools_dir
 
+_LOGGER = logging.getLogger(__name__)
 SUITE = "oss-cad-suite"
 PAGE = "https://github.com/YosysHQ/oss-cad-suite-build"
 _LATEST = "https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest"
@@ -30,11 +32,27 @@ _MOST_BYTES = 3_000_000_000  # of the archive; it is 0.7 GB
 
 
 def suite_dir() -> pathlib.Path:
-    return tools_dir().parent / SUITE
+    """A folder without a space if there is one: many of the suite's scripts, and the make that Verilator builds with, take
+    none, and a Mac's own place for such data is "Application Support"."""
+    usual, plain = tools_dir().parent, pathlib.Path.home() / ".local" / "share" / "candide"
+    return (plain if " " in str(usual) and " " not in str(plain) else usual) / SUITE
+
+
+def _bring_over() -> None:
+    """The copy an older Candide put in the folder with a space moves: it finds its files from where it is."""
+    old, now = tools_dir().parent / SUITE, suite_dir()
+    if old == now or now.exists() or not old.is_dir():
+        return
+    try:
+        now.parent.mkdir(parents=True, exist_ok=True)
+        old.rename(now)
+    except OSError as error:
+        _LOGGER.warning("cannot move %s to %s: %s", old, now, error)
 
 
 def program(name: str, root: pathlib.Path) -> str | None:
     """Never one of the project at `root`."""
+    _bring_over()
     return find(name, outside=[root]) or find(name, [str(suite_dir() / "bin")], outside=[root])
 
 
