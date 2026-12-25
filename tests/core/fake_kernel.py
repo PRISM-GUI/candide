@@ -1,6 +1,6 @@
 """Speaks as notebook_helper/candide_kernel.py does, without Jupyter: runs a cell with exec. `die()` ends it at once,
 `show(mime, data, name)` displays, `again(mime, data, name)` draws it again, `clear(wait)` clears, `input` and `getpass`
-ask, `KERNEL` is the kernelspec it was given; a last line that is an expression is the result."""
+ask; a cell that is profiled took half a second in `work`, a function of the first cell. `KERNEL` is the kernelspec it was given; a last line that is an expression is the result."""
 
 import _thread
 import ast
@@ -67,7 +67,7 @@ def listen(asked):
         elif what["do"] == "answer":
             answers.put(what["text"])
         else:
-            asked.put(what["code"])
+            asked.put((what["code"], what.get("profile")))
     asked.put(None)
 
 
@@ -80,7 +80,8 @@ def main():
     }
     say("ready")
     count = 0
-    while (code := asked.get()) is not None:
+    while (what := asked.get()) is not None:
+        code, profile = what
         count += 1
         try:
             with contextlib.redirect_stdout(Out("stdout")), contextlib.redirect_stderr(Out("stderr")):
@@ -88,6 +89,9 @@ def main():
         except BaseException as error:
             told = traceback.format_exception_only(error)
             say("output", output={"output_type": "error", "ename": type(error).__name__, "evalue": str(error), "traceback": ["\x1b[31mTraceback\x1b[0m", *told]})
+        if profile and code:
+            with open(profile, "w", encoding="utf-8") as file:
+                file.write(f"MainThread;<module> (In[{count}]:1);work (In[1]:2) 500000\n")
         say("done")
 
 

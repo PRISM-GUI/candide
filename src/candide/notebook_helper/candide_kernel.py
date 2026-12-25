@@ -2,7 +2,7 @@
 folder, or the kernel its argument describes (a kernelspec's JSON, for R or Julia), and speaks for it, one JSON object
 a line. Only the standard library and what ipykernel brings.
 
-In:  {"do": "run", "code": "..."}, one at a time; {"do": "interrupt"}; {"do": "answer", "text": "..."} to what the cell
+In:  {"do": "run", "code": "..."}, one at a time, with "profile": a file that tells afterwards where its time went; {"do": "interrupt"}; {"do": "answer", "text": "..."} to what the cell
      asks. The end of the input ends the kernel.
 Out: {"say": ...}: ready, missing (package), failed (why), count (count), output (output, and its display when it has a
      name), update (display, output), ask (prompt, password), clear (wait), done, died.
@@ -17,6 +17,13 @@ import threading
 _READY_SECONDS = 60
 _TURN_SECONDS = 0.2
 _MOST_OF_A_MESSAGE = 24_000_000  # characters; Candide reads no longer line
+_SAMPLER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sampler.py")
+_NOTE = """\
+exec(compile(open(%(path)r, encoding="utf-8").read(), %(path)r, "exec"), __import__("sys").modules.setdefault(
+    "candide_sampler", __import__("types").ModuleType("candide_sampler")).__dict__)
+__import__("sys").modules["candide_sampler"].start_here(%(out)r)
+"""  # it leaves no name in the notebook
+_NOTED = '__import__("sys").modules["candide_sampler"].end_here()'
 _OUTPUTS = {
     "stream": ("name", "text"),
     "display_data": ("data", "metadata"),
@@ -51,7 +58,7 @@ def main():
         client.start_channels()
         client.wait_for_ready(timeout=_READY_SECONDS)
         say("ready")
-        _Conversation(manager, client, _asked(), say).go_on()
+        _Conversation(manager, client, _asked(), say, can_note=told is None).go_on()
     except Exception as error:
         say("failed", why="%s: %s" % (type(error).__name__, error))
     finally:
@@ -96,7 +103,8 @@ class _Ended(Exception):
 
 
 class _Conversation:
-    def __init__(self, manager, client, asked, say):
+    def __init__(self, manager, client, asked, say, can_note=False):
+        self._can_note = can_note  # the kernel is a Python
         self._manager, self._client, self._asked, self._say = manager, client, asked, say
         self._waits_for_answer = False
 
@@ -104,7 +112,7 @@ class _Conversation:
         try:
             while self._manager.is_alive():
                 wanted = self._next(1)
-                if wanted is not None and wanted["do"] == "run" and not self._run(wanted["code"]):
+                if wanted is not None and wanted["do"] == "run" and not self._run(wanted["code"], wanted.get("profile")):
                     break
         except _Ended:
             return
@@ -119,8 +127,11 @@ class _Conversation:
             raise _Ended
         return wanted
 
-    def _run(self, code):
+    def _run(self, code, profile=None):
         """False when the kernel ends first."""
+        noted = profile and self._can_note
+        if noted:
+            self._aside(_NOTE % {"path": _SAMPLER, "out": profile})
         sent = self._client.execute(code, allow_stdin=True)
         self._waits_for_answer = False
         while True:
@@ -137,8 +148,16 @@ class _Conversation:
                 continue
             if message["parent_header"].get("msg_id") == sent and self._pass_on(message["msg_type"], message["content"]):
                 break
+        if noted:
+            self._aside(_NOTED)
         self._say("done")
         return True
+
+    def _aside(self, code):
+        """Runs what is no cell: it has no number and nothing of it shows."""
+        sent = self._client.execute(code, silent=True, store_history=False, allow_stdin=False)
+        while self._manager.is_alive() and not self._replied(sent, _TURN_SECONDS):
+            pass
 
     def _obey(self, wanted):
         if wanted is None:
@@ -159,10 +178,10 @@ class _Conversation:
             content = message["content"]
             self._say("ask", prompt=str(content.get("prompt", "")), password=bool(content.get("password")))
 
-    def _replied(self, sent):
+    def _replied(self, sent, seconds=0):
         while True:
             try:
-                reply = self._client.get_shell_msg(timeout=0)
+                reply = self._client.get_shell_msg(timeout=seconds)
             except queue.Empty:
                 return False
             if reply["parent_header"].get("msg_id") == sent:

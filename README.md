@@ -30,7 +30,7 @@ The book ends with "we must tend our garden": your code is your garden.
 Candide is early, but it is used every day on its own code and on PRISM's.
 
 - **Editing.** Files open in tabs you can move and split (Ctrl+Alt+\\ puts one beside the others, and back); each opens again where its
-  caret was. F4 goes to the next error, Shift+F4 to the one before. Ctrl+J shows or hides the last panel. File > Open Folder (Ctrl+O) and Open Recent open another project. Go to File (Ctrl+P), which takes a place too (`app.py:42`, or a line
+  caret was. F4 goes to the next error, Shift+F4 to the one before. Ctrl+Alt+B marks a line with a bookmark: Ctrl+Alt+J goes to the next one, Go > Bookmarks… lists them. Ctrl+J shows or hides the last panel. File > Open Folder (Ctrl+O) and Open Recent open another project. Go to File (Ctrl+P), which takes a place too (`app.py:42`, or a line
   pasted from a compiler or a traceback), Go to Line (Ctrl+G), the command palette
   (Ctrl+Shift+P: everything the menus have, by its words), New File (Ctrl+N; `folder/name.py` makes the folder), Save All (Ctrl+Alt+S), Reopen Closed Tab (Ctrl+Shift+T),
   Expand and Shrink Selection (Shift+Alt+Right and Left), Organize Imports (Shift+Alt+O; the settings can do it at each save), syntax colouring for 280 languages (KDE's
@@ -391,7 +391,7 @@ Profile all use it. Agents read it with `run.options`, and change it with `run.s
 clock's: a function that waits (a download, a sleep, another thread) counts too. "Stop" ends the program and shows what it did until then;
 "Run Again" measures again.
 
-"Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
+"Profile Cell", in the Notebook menu, runs the chosen cell in its kernel, with what the others left there, and shows the same for it. "Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
 test of Meson or CMake it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
 
 "Run > Profile Target…" builds a C or C++ program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is

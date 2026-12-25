@@ -2,7 +2,7 @@
 `python sampler.py OUT -m PACKAGE [args]` for a package that runs.
 
 It runs in the project's Python, whatever is installed there: only the standard library, Python 3.8 or later, and nothing
-of Candide's. A thread looks at every thread's stack about every 5 ms and gives it the time gone since its last look; so a
+of Candide's. In a notebook's kernel, `start_here(OUT)` and `end_here()` note what a cell does. A thread looks at every thread's stack about every 5 ms and gives it the time gone since its last look; so a
 C function that keeps the others from running counts for as long as it took. OUT gets a line a stack, from the outside in:
 `thread;function (file:first line);... microseconds`."""
 
@@ -25,10 +25,15 @@ _MOST_LETTERS = 24000000
 _WRITE_EVERY = 1.0
 _CUT = "..."
 _OWN = (lambda: 0).__code__.co_filename
+_ASKS = {"start_here", "end_here"}  # what Candide runs before and after a cell is no part of it
 
 
 class Sampler:
-    def __init__(self, out):
+    def __init__(self, out, inside=None, ignored=(), cell_of=None):
+        """`inside`: {thread: names}, one of which only what runs with these global names counts, and what that calls.
+        `cell_of(file)`: what to call the file of a notebook's cell, None for another file."""
+        self._inside, self._ignored, self._cell_of = inside or {}, set(ignored), cell_of
+        self._over = False
         self._out = os.path.abspath(out)
         self._start = os.getcwd()  # the program may go elsewhere, and its files are named from here
         self._process = os.getpid()
@@ -40,11 +45,17 @@ class Sampler:
 
     def start(self):
         self._thread.start()
+        with self._lock:  # on a busy machine it has seen this very start
+            self._stacks.clear()
+            self._last = perf_counter()
 
     def _look(self):
+        self._ignored.add(threading.get_ident())
         cost, next_write = 0.0, self._last + _WRITE_EVERY
         while True:
             sleep(max(_EVERY, _LEAST_REST * cost))
+            if self._over:
+                return
             before = perf_counter()
             with self._lock:
                 self._note()
@@ -59,8 +70,8 @@ class Sampler:
         now = perf_counter()
         gone, self._last = now - self._last, now
         for thread, frame in sys._current_frames().items():
-            if thread != self._thread.ident:
-                self._add(self._stack(frame), thread, gone)
+            if thread != self._thread.ident and thread not in self._ignored:
+                self._add(self._stack(frame, self._inside.get(thread)), thread, gone)
 
     def _add(self, stack, thread, gone):
         if not stack:
@@ -71,14 +82,18 @@ class Sampler:
             key = (key[0], "(other stacks)")
         self._stacks[key] = self._stacks.get(key, 0.0) + gone
 
-    def _stack(self, frame):
+    def _stack(self, frame, inside=None):
         """From the outside in; the middle of one that is too deep is left out."""
-        found = []
+        found, begins = [], 0
         while frame is not None:
             name = self._name(frame.f_code)
             if name:
                 found.append(name)
+                if frame.f_globals is inside:
+                    begins = len(found)
             frame = frame.f_back
+        if inside is not None:
+            del found[begins:]
         found.reverse()
         if len(found) > _DEEPEST:
             half = _DEEPEST // 2
@@ -96,9 +111,12 @@ class Sampler:
 
     def _written(self, code):
         file = code.co_filename
-        if file == _OWN or file.startswith("<frozen importlib"):
+        if file == _OWN or file.startswith("<frozen importlib") or _ASKS.intersection(code.co_names):
             return ""
-        if not file.startswith("<"):
+        cell = self._cell_of(file) if self._cell_of is not None else None
+        if cell is not None:
+            file = cell
+        elif not file.startswith("<"):
             file = os.path.normpath(os.path.join(self._start, file))
         return _clean("%s (%s:%d)" % (getattr(code, "co_qualname", code.co_name), file, code.co_firstlineno))
 
@@ -127,6 +145,33 @@ class Sampler:
         with self._lock:
             self._note()
             self.write()
+            self._over = True
+
+
+_here = None  # what notes the cell that runs, in a kernel
+
+
+def start_here(out):
+    """In a notebook's kernel, on the thread of the cells. The kernel's own threads do not count, those a cell starts do."""
+    global _here
+    shell = sys.modules["IPython"].get_ipython()
+    named = getattr(shell.compile, "format_code_name", None)  # ("Cell", "In[3]"), from IPython 8 on
+
+    def cell_of(file):
+        found = named(file) if named is not None else None
+        return found[1] if found else None
+
+    me = threading.get_ident()
+    others = set(sys._current_frames()) - {me}
+    _here = Sampler(out, inside={me: shell.user_global_ns}, ignored=others, cell_of=cell_of)
+    _here.start()
+
+
+def end_here():
+    global _here
+    ended, _here = _here, None
+    if ended is not None:
+        ended.finish()
 
 
 def _clean(name):

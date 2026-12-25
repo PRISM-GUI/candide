@@ -66,6 +66,7 @@ class _Tab:
     picked: bool = False  # `kernel` is the user's choice: else the notebook's
     kernel: Kernelspec | None = None  # None: the project's Python
     at_hand: bool = False  # the user ran the cells and has typed nothing since
+    profiled: tuple[dict, pathlib.Path] | None = None  # the cell being profiled, and where the kernel writes it
     asked: object = None  # the question the keyboard went to
     gave: int = 0
     drawing: bool = False
@@ -103,6 +104,7 @@ class NotebookSide:
             "Run Cell": self._run_chosen,
             "Run Cell and Go Down": self._run_and_go_down,
             "Run All Cells": lambda tab: self._run_by_hand(tab, tab.book.cells),
+            "Profile Cell": self._profile,
             "Insert Cell Above": lambda tab: self._insert(tab, 0),
             "Insert Cell Below": lambda tab: self._insert(tab, 1),
             "Move Cell Up": lambda tab: self._move(tab, -1),
@@ -193,6 +195,15 @@ class NotebookSide:
         tab = self.read_tab(path)
         if tab is not None and at < len(tab.book.cells):
             self._go_to_source(tab, tab.book.cells[at], line)
+
+    def go_to_number(self, path: str, number: int, line: int) -> None:
+        """To a line of the cell that has this number now."""
+        tab = self.read_tab(path)
+        cell = next((cell for cell in tab.book.cells if cell.get("execution_count") == number), None) if tab is not None else None
+        if cell is None:
+            self.w.status.value = f"No cell of {path} is In[{number}] any more" if tab is not None else f"{path} is not open"
+        else:
+            self.go_to_cell(path, tab.book.index(cell), line)
 
     def _go_to_source(self, tab: _Tab, cell: dict, line: int | None) -> None:
         self._go_to(tab, cell)
@@ -688,6 +699,44 @@ class NotebookSide:
         if tab.chosen["cell_type"] == "code":
             self._run_by_hand(tab, [tab.chosen])
 
+    def _profile(self, tab: _Tab) -> None:
+        """Runs the chosen cell, in its kernel, and shows where its time went."""
+        why = self._cannot_run(tab) or self._cannot_profile(tab)
+        if why:
+            self.w.status.value = why
+            return
+        cell = tab.chosen
+        self._submit(self.w.core.profiler.for_cell, then=lambda done: self._run_profiled(tab, cell, done))
+
+    def _cannot_profile(self, tab: _Tab) -> str:
+        if tab.chosen["cell_type"] != "code":
+            return "Choose a cell with code to profile it"
+        if self._kernel_of(tab) is not None:
+            return "Only the kernel of the project's Python can be profiled"
+        if tab.profiled is not None or tab.session.waits(tab.chosen):
+            return "This cell runs already" if tab.profiled is None else "A cell is being profiled"
+        return ""
+
+    def _run_profiled(self, tab: _Tab, cell: dict, done: concurrent.futures.Future) -> None:
+        if done.exception() is not None:
+            self.w.status.value = f"Not profiled: {done.exception()}"
+        elif tab.book is not None and not self._cannot_profile(tab):
+            tab.wanted, tab.at_hand = [cell], True
+            tab.profiled = (cell, done.result())
+            tab.session.profile(cell, str(done.result()))
+
+    def _read_profile(self, tab: _Tab) -> None:
+        """Once the cell has run, however it ended."""
+        cell, out = tab.profiled
+        if tab.session.waits(cell):
+            return
+        tab.profiled = None
+        name = f"Cell {cell['execution_count'] or ''}".strip() + f" of {tab.path}"
+        self._submit(self.w.core.profiler.cell, out, name, tab.path, then=self._told_profile)
+
+    def _told_profile(self, done: concurrent.futures.Future) -> None:
+        self.w.status.value = str(done.exception() or done.result())
+
     def _run_by_hand(self, tab: _Tab, cells: list[dict]) -> None:
         tab.at_hand = True
         self.run(tab, cells)
@@ -836,6 +885,8 @@ class NotebookSide:
         if tab.session.gave != tab.gave:
             tab.gave = tab.session.gave
             self._touched(tab)
+        if tab.profiled is not None:
+            self._read_profile(tab)
         if tab.session.missing and tab.wanted and self.w._python is not None:
             wanted, tab.wanted = tab.wanted, []
             package = "ipykernel" if self._kernel_of(tab) is None else "jupyter_client"

@@ -128,6 +128,20 @@ class Profiler:
         self._show(profile, asked=False)
         return f"Compiled in {profiles.amount(profile.total, 's')}, {len(profile.rows)} steps, headers and templates"
 
+    def for_cell(self) -> pathlib.Path:
+        """Where a notebook's kernel is to write the profile of a cell."""
+        return self._new_file()
+
+    def cell(self, out: pathlib.Path, title: str, notebook: str) -> str:
+        """Shows what the kernel left in `out`; says how it went."""
+        text = read_regular(out, profiles.MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
+        profile = replace(profiles.read(text, title, unit="s", per_unit=1e6, threads=True, note=_CLOCK), notebook=notebook)
+        if not profile.stacks:
+            out.unlink(missing_ok=True)
+            return "The cell was too short to profile"
+        self._show(profile, asked=True)
+        return f"Profiled: {profiles.amount(profile.total, 's')}, {len(profile.rows)} functions"
+
     def open(self, path: str) -> str:
         """Show a profile that is a file of the project in the user's Profile tab; run.hottest then reads it. Folded text
         (`main;load;read 12` a line: py-spy's `--format raw`, the stackcollapse scripts), or a recording in Chrome's trace

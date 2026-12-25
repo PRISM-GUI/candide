@@ -5,10 +5,12 @@ import queue
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 
 from candide.core import notebook as nb
+from candide.core import profiles
 from candide.core.notebook_kernel import HELPER, Kernel, understood
 from candide.core.notebook_session import Session
 
@@ -174,6 +176,19 @@ def test_a_program_that_cannot_start_is_said(tmp_path):
     assert "does not start" in window.session.trouble
 
 
+def test_what_a_kernel_says_just_before_it_ends_is_told():
+    changes = []
+    posted = []
+    session = Session(lambda hear: heard.append(hear) or types.SimpleNamespace(stop=lambda: None), posted.append, lambda: changes.append(session.missing))
+    heard = []
+    session.run(_cells("1"))
+    heard[0]({"say": "missing", "package": "ipykernel"})
+    heard[0]({"say": "ended", "why": ""})  # both before the window looks
+    for call in posted:
+        call()
+    assert changes[-1] == "ipykernel"
+
+
 def test_why_a_kernel_ended_is_what_it_said_last(tmp_path):
     window = Window(tmp_path, [sys.executable, "-c", "raise SystemExit('no memory left')"])
     window.run(*_cells("1"))
@@ -310,9 +325,20 @@ def test_a_python_without_ipykernel_says_so(tmp_path):
     assert json.loads(done.stdout)["say"] == "missing" and json.loads(done.stdout)["package"] == "ipykernel"
 
 
-def test_a_real_kernel(tmp_path):
-    pytest.importorskip("ipykernel")
-    window = Window(tmp_path, [sys.executable, "-I", str(HELPER)])
+@pytest.fixture
+def real(tmp_path):
+    """The window with a real kernel: this Python's, or the one CANDIDE_KERNEL_PYTHON names."""
+    python = os.environ.get("CANDIDE_KERNEL_PYTHON", "")
+    if not python:
+        pytest.importorskip("ipykernel")
+    window = Window(tmp_path, [python or sys.executable, "-I", str(HELPER)])
+    yield window
+    window.session.stop()
+    window.kernels[0]._process.wait(10)
+
+
+def test_a_real_kernel(real):
+    window = real
     first, second, slow = _cells("x = 6\nprint('hello')", "x * 7", "import time\ntime.sleep(60)")
     window.run(first, second)
     assert _text(first) == "hello\n" and second["outputs"][0]["data"]["text/plain"] == ["42"]
@@ -321,5 +347,37 @@ def test_a_real_kernel(tmp_path):
     window.session.interrupt()
     window.until(lambda: not window.session.busy)
     assert slow["outputs"][0]["ename"] == "KeyboardInterrupt"
-    window.session.stop()
-    window.kernels[0]._process.wait(10)
+
+
+_WORK = """
+def work(seconds):
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end: pass
+"""
+
+
+def _profiled(window, cell, out):
+    window.session.profile(cell, str(out))
+    window.until(lambda: not window.session.busy)
+    return profiles.read(out.read_text(), "cell", unit="s", per_unit=1e6, threads=True)
+
+
+def test_a_cell_is_profiled_in_its_kernel(real, tmp_path):
+    first, cell, names = _cells("import threading, time" + _WORK, "y = 1\nwork(0.6)\ntime.sleep(0.2)", "y, [n for n in dir() if 'candide' in n or 'here' in n]")
+    real.run(first)
+    profile = _profiled(real, cell, tmp_path / "out.folded")
+    stacks = {tuple(function for function in stack) for stack, _ in profile.stacks}
+    assert {stack[:2] for stack in stacks} == {("MainThread", "In[2]")}
+    (work,) = [row for row in profile.rows if row.function.name == "work"]
+    assert work.total == pytest.approx(0.6, abs=0.2) and (work.function.path, work.function.line) == ("In[1]", 2)
+    assert profile.total == pytest.approx(0.8, abs=0.3)
+    real.run(names)
+    assert names["execution_count"] == 3 and "".join(names["outputs"][0]["data"]["text/plain"]) == "(1, [])"
+
+
+def test_threads_a_profiled_cell_starts_count_and_the_kernels_do_not(real, tmp_path):
+    code = "import threading, time" + _WORK + "one = threading.Thread(target=work, args=(0.4,), name='mine')\none.start()\none.join()\n1 / 0"
+    (cell,) = _cells(code)
+    profile = _profiled(real, cell, tmp_path / "out.folded")
+    assert cell["outputs"][0]["ename"] == "ZeroDivisionError"
+    assert {stack[0] for stack, _ in profile.stacks} == {"MainThread", "mine"}

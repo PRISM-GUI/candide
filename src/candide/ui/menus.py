@@ -179,6 +179,7 @@ NOTEBOOK_MENU = tuple(
         Item("Run Cell", "notebook.run_cell", "Ctrl+Enter"),
         Item("Run Cell and Go Down", "notebook.run_and_go_down", "Ctrl+Shift+Enter"),
         Item("Run All Cells", "notebook.run_all"),
+        Item("Profile Cell", "notebook.profile_cell"),
         SEPARATOR,
         Item("Insert Cell Above", "notebook.insert_above"),
         Item("Insert Cell Below", "notebook.insert_below", "Ctrl+Alt+Enter"),

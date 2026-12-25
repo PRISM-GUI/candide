@@ -45,8 +45,9 @@ class Kernel:
         self._complaining.start()
         threading.Thread(target=self._read, daemon=True).start()
 
-    def run(self, code: str) -> None:
-        self._ask({"do": "run", "code": code})
+    def run(self, code: str, profile: str = "") -> None:
+        """`profile`: the file that tells afterwards where the time went, as candide/sampler.py writes it."""
+        self._ask({"do": "run", "code": code, **({"profile": profile} if profile else {})})
 
     def interrupt(self) -> None:
         self._ask({"do": "interrupt"})

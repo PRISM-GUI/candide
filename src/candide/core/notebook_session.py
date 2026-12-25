@@ -18,7 +18,7 @@ _HIDDEN = "\u2022" * 8  # for a password, however long
 
 
 class Runs(Protocol):
-    def run(self, code: str) -> None: ...
+    def run(self, code: str, profile: str = "") -> None: ...
     def interrupt(self) -> None: ...
     def answer(self, text: str) -> None: ...
     def stop(self) -> None: ...
@@ -56,6 +56,7 @@ class Session:
         self.ready = False
         self.running: dict | None = None
         self.waiting: list[dict] = []
+        self._profiled: tuple[dict, str] | None = None  # the cell to profile, and the file for it
         self.missing = ""  # the package the project's Python has not
         self.trouble = ""  # why there is no kernel any more
 
@@ -74,6 +75,16 @@ class Session:
             self._open()
         self._next()
         self._changed()
+
+    def profile(self, cell: dict, out: str) -> None:
+        """Runs `cell`, and `out` tells afterwards where its time went."""
+        if not self.waits(cell):
+            self._profiled = (cell, out)
+            self.run([cell])
+
+    def waits(self, cell: dict) -> bool:
+        """Whether it runs, or is going to."""
+        return any(each is cell for each in (self.running, *self.waiting))
 
     def forget(self, cell: dict) -> None:
         self.waiting = [each for each in self.waiting if each is not cell]
@@ -107,6 +118,7 @@ class Session:
 
     def _leave(self, trouble: str = "") -> None:
         self._kernel, self.ready, self.running, self.waiting = None, False, None, []
+        self._profiled = None
         self.question, self._displays = None, {}
         self.trouble = trouble
 
@@ -128,12 +140,15 @@ class Session:
         self._forget_displays(cell)
         cell["outputs"], cell["execution_count"] = [], None
         self.gave += 1
-        self._kernel.run(source_of(cell))
+        profiled, out = self._profiled or (None, "")
+        self._kernel.run(source_of(cell), out if profiled is cell else "")
+        if profiled is cell:
+            self._profiled = None
 
     def _told(self, turn: int, messages: list[dict]) -> None:
         for message in _merged(messages):
             if turn != self._turn:
-                return
+                break  # its last words may have been heard just now: they are told
             self._hear(message)
         self._changed()
 

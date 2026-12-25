@@ -653,3 +653,32 @@ def test_an_agent_cannot_run_in_a_folder_not_trusted_and_is_always_asked(tmp_pat
             _ran(shown, "notebook.run", path="a.ipynb")
         asks = {info.name: info.mutating for info in shown.window.core.commands.list() if info.name.startswith("notebook.")}
         assert asks == {"notebook.cells": False, "notebook.edit": True, "notebook.run": True}
+
+
+def test_a_cell_is_profiled_and_a_function_opens_in_its_cell(tmp_path):
+    with Shown(tmp_path, ("code", "import time\ndef work(): pass"), ("code", "work()"), ("markdown", "text")) as shown:
+        window = shown.window
+        shown.act("Run Cell")
+        shown.finished()
+        window._post(lambda: window._notebooks.go_to_cell("a.ipynb", 1, 0))
+        shown.until(lambda: shown.tab.chosen is shown.cells[1])
+        shown.act("Profile Cell")
+        shown.until(lambda: window.pf_title.value.startswith("Cell 2 of a.ipynb: 500.0 ms"))
+        shown.until(lambda: window.status.value == "Profiled: 500.0 ms, 2 functions")
+        assert ("work", "In[1]:2") in {(row.function.name, f"{row.function.path}:{row.function.line}") for row in window._profile._profile.rows}
+        window._post(lambda: window._profile.open_label("work"))
+        shown.until(lambda: shown.tab.chosen is shown.cells[0] and shown.tab.view.code.caret[0] == 1)
+        shown.cells[0]["execution_count"] = 9
+        window._post(lambda: window._profile.open_label("work"))
+        shown.until(lambda: window.status.value == "No cell of a.ipynb is In[1] any more")
+
+
+@pytest.mark.parametrize(("at", "says"), [(0, "Choose a cell with code to profile it"), (1, "The cell was too short to profile")])
+def test_what_cannot_be_profiled_is_said(tmp_path, at, says):
+    with Shown(tmp_path, ("markdown", "text"), ("code", "")) as shown:
+        window = shown.window
+        window._post(lambda: window._notebooks.go_to_cell("a.ipynb", at, 0))
+        shown.until(lambda: shown.tab.chosen is shown.cells[at])
+        shown.act("Profile Cell")
+        shown.until(lambda: window.status.value == says)
+        assert not list(tmp_path.glob(".candide/profiles/*"))

@@ -38,7 +38,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Functions the compiler put inside others count for the one that holds them (`perf script --no-inline`).
 - C and C++ on macOS and Windows; a program that already runs.
 - A program that starts others (`multiprocessing`, `subprocess`): only the first process of a Python file is measured.
-- One cell of a notebook cannot be profiled.
+- A cell of a notebook that asks for input, or a kernel other than the project's Python: not profiled. With IPython 7, the functions written in
+  cells have the names of temporary files.
 - A test of Meson or CMake is debugged and profiled with the environment the project sets for it, not with what CMake's
   ENVIRONMENT_MODIFICATION changes; one that a script starts can be profiled, not debugged.
 - PRISM's raw dumps go through `prism-trace` first. A Python or perf profile has no timeline: only a recording knows when each step ran.
@@ -82,7 +83,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - In a cell: no rename; its problems are known while the notebook is open only.
 - A review shows what changed in one as its JSON (its diff and the History show cells): a comment goes to a line of the file, which cells do not have.
 - With hundreds of cells PRISM lays out all of them at each change, also those out of sight (300 cells: about 9 ms a frame).
-- The tests have no real ipykernel (`test_a_real_kernel` is skipped): one was tried by hand, on Linux only.
+- The tests need a Python with ipykernel (`CANDIDE_KERNEL_PYTHON`) to try a real kernel; the CI has none. Only tried on Linux.
 
 ## Python environments
 

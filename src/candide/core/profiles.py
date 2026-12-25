@@ -17,6 +17,7 @@ MOST_BYTES = 32 * 1024 * 1024
 MOST_STACKS = 100_000
 _DEEPEST = 1000
 _LONGEST_NAME = 160
+_CELL = re.compile(r"In\[(\d{1,9})\]")
 _COMPILERS_OWN = re.compile(r" ?\[clone |\.(?:isra|part|constprop|cold|lto_priv|llvm)\b")
 
 
@@ -56,6 +57,7 @@ class Profile:
     total: float
     note: str = ""  # what the times are, and what is missing
     timeline: tuple[tuple[str, list[tuple[float, float, str]]], ...] = ()  # for set_timeline; empty when only sums are known
+    notebook: str = ""  # whose cells the functions of `In[3]` are in
 
 
 def with_steps(profile: Profile, steps: Iterable[Step]) -> Profile:
@@ -228,6 +230,12 @@ def amount(value: float, unit: str) -> str:
     if unit != "s":
         return f"{value:.0f} {unit}"
     return f"{value:.2f} s" if value >= 1 else f"{value * 1000:.1f} ms"
+
+
+def cell_number(function: Function) -> int | None:
+    """Of a function written in a notebook's cell: the number the cell had when it ran."""
+    found = _CELL.fullmatch(function.path)
+    return int(found[1]) if found else None
 
 
 def place(function: Function, root: pathlib.Path) -> str:

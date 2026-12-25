@@ -239,7 +239,9 @@ class ProfileSide:
             self._open(function)
 
     def _open(self, function: Function) -> None:
-        if not function.path:
+        if self._profile.notebook and (number := profiles.cell_number(function)) is not None:
+            self.w._notebooks.go_to_number(self._profile.notebook, number, function.line - 1)
+        elif not function.path:
             self._look_up(function)
         elif profiles.elsewhere(function, self.w.core.workspace.root):
             self.w.status.value = f"{function.path} is on another computer: not opened"
