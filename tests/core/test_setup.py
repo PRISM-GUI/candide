@@ -135,3 +135,9 @@ def test_a_short_path_gets_the_usual_folders_at_its_end(tmp_path, monkeypatch):
     before = environment["PATH"]
     setup.complete_path(environment)
     assert environment["PATH"] == before
+
+
+def test_on_windows_a_program_is_not_looked_for_in_the_folder_candide_was_started_from():
+    environment = {"PATH": "C:\\Windows"}
+    setup.complete_path(environment, windows=True)
+    assert environment == {"PATH": "C:\\Windows", "NoDefaultCurrentDirectoryInExePath": "1"}

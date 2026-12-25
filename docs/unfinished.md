@@ -80,9 +80,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Whether an agent is logged in: Claude Code is asked when `claude` is on the PATH; else, and for opencode and Vibe, only a kept
   login is seen (it may have expired), and without one Candide says it cannot tell.
 
-## Terminal
-
-
 ## Diagrams
 
 - A label can cover a group's title; three or more parallel links touch each other's wires.
@@ -146,8 +143,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Text: pictures show their alt text.
 - Code folding: what is closed is kept when Candide closes, not when it is killed. It goes by the indent: a class whose `public:` is as far left as its name, or a namespace whose content is not
   further in, has nothing to fold. The "…" of a closed line is not read by a screen reader.
-- What changed since a command last worked is known only for the runs of this window: closed and opened again, Candide has forgotten them.
-  A failed test asked about from its row does not say it.
 - Zoom: only an SDL window has it, not a framebuffer target (`FrameOptions::ui_scale`, fixed at the start); never seen on a Mac or with WebGPU.
   A text that wraps gives way in its own row only, not through a column inside a row.
 - Menu keys (Alt and a letter) are ASCII letters only: the keyboard's own character is not known to PRISM.
@@ -162,4 +157,5 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Never checked on a real machine
 
 - macOS: the menu bar, the terminal, notifications of quitting, pasted pictures.
-- Windows: Candide as a whole since 2026-12-22. Candide's CI needs prism-gui 0.1.16 to run.
+- Windows: Candide as a whole since 2026-12-22; that a program of the project's own folder is never taken for git or another tool
+  (`complete_path`; a build that counts on the opposite would need `.\tool`). Candide's CI needs prism-gui 0.1.16 to run.

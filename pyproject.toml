@@ -26,6 +26,7 @@ dependencies = [
   "meson>=1.5",  # used when no meson is on PATH (a macOS app from the Dock)
   "ninja",
   "copier>=9.11.2",
+  "packaging",
   "psutil>=7",
   "resvg-py>=0.5",  # an SVG with its text, for Markdown pages: PRISM's decoder draws none
   "regex",  # find in files: a time limit re does not have

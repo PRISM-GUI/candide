@@ -251,10 +251,12 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess | None:
 _USUAL_FOLDERS = ("/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.cargo/bin")
 
 
-def complete_path(environment: dict[str, str] = os.environ) -> None:  # type: ignore[assignment]
+def complete_path(environment: dict[str, str] = os.environ, windows: bool = os.name == "nt") -> None:  # type: ignore[assignment]
     """A program started from a Mac's Dock, or from a desktop's menu, has a short PATH: the folders tools usually
-    go to are added at its end, where they hide nothing."""
-    if os.name == "nt":
+    go to are added at its end, where they hide nothing. Windows would look in the folder Candide was started from
+    first, often the project, whose files are other people's: it is told not to."""
+    if windows:
+        environment.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
         return
     path = [folder for folder in environment.get("PATH", "").split(os.pathsep) if folder]
     more = [folder for folder in map(os.path.expanduser, _USUAL_FOLDERS) if folder not in path and os.path.isdir(folder)]
