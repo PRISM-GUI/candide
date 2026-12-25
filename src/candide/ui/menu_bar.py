@@ -88,6 +88,7 @@ class MenuBar:
             "diff": pull or w.rv_active.value or w._git.has_steps(w.current_file.value),
             "file_diff": w._git.is_file_diff(w.current_file.value),
             "file": w.current_path is not None,
+            "code": w.current_path is not None or w._notebooks.shown() is not None,
             "bookmarks": bool(w.core.bookmarks.paths()),
             "file_changes": w._changes.can_undo,
             "notebook": w._notebooks.shown() is not None,

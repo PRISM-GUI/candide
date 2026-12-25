@@ -13,6 +13,7 @@ from candide.core import notebook as nb
 from candide.core.code_model import Signature
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
+from candide.core.code_model import TextEdit
 from candide.core.location import Location, Position, Range
 from candide.core.notebook_code import code_of
 from candide.core.trust import Trust
@@ -498,6 +499,47 @@ def test_f12_goes_to_the_cell_or_the_file_that_defines_a_name(tmp_path, monkeypa
         assert shown.press("F12", 2)
         shown.until(lambda: shown.tab.chosen is shown.cells[1] and shown.docs(1)[0].caret[0] == 1)
         assert asked[0].path == "a.ipynb.cells.py" and asked[0].range.start.line == 2
+
+
+def test_a_name_is_renamed_in_every_cell_and_in_the_files_at_once(tmp_path, monkeypatch):
+    (tmp_path / "used.py").write_text("rate = 1\n")
+    cells = [("code", "é = 1; rate = 2"), ("markdown", "rate"), ("code", "%time rate\nrate + rate")]
+    with Shown(tmp_path, *cells) as shown:
+        asked, answer = [], concurrent.futures.Future()
+        places = [("a.ipynb.cells.py", 0, 7), ("a.ipynb.cells.py", 2, 0), ("a.ipynb.cells.py", 2, 7), ("used.py", 0, 0)]
+        answer.set_result([TextEdit(path, Range(Position(line, at), Position(line, at + 4)), "speed") for path, line, at in places])
+        monkeypatch.setattr(shown.window.core.code_model, "rename_async", lambda at, name: asked.append((at, name)) or answer)
+        view = shown.tab.in_order()[0]
+        shown.window._post(lambda: (view.code.focus(), view.code.set_caret(0, 9)))
+        shown.until(lambda: view.code.caret == (0, 9))
+        shown.app.press_keys(["F2"])
+        shown.until(lambda: shown.window.rename_popup.open)
+        assert shown.window.rename_name.value == "rate"
+        shown.window._post(lambda: shown.window._rename("speed"))
+        shown.until(lambda: nb.source_of(shown.cells[2]) == "%time rate\nspeed + speed")
+        assert [nb.source_of(cell) for cell in shown.cells[:2]] == ["é = 1; speed = 2", "rate"]
+        assert (asked[0][0].path, asked[0][0].range.start.character, asked[0][1]) == ("a.ipynb.cells.py", 8, "speed")
+        shown.until(lambda: (tmp_path / "used.py").read_text() == "speed = 1\n" or "used.py" in shown.window._modified)
+        assert shown.window.status.value.startswith("Renamed 4 places in 2 files; not in the lines that start with %")
+        shown.tab.in_order()[2].code.undo()
+        shown.until(lambda: nb.source_of(shown.cells[2]) == "%time rate\nrate + rate")
+
+
+def test_the_uses_of_a_name_are_listed_by_cell_and_a_choice_goes_there(tmp_path, monkeypatch):
+    (tmp_path / "used.py").write_text("rate = 1\n")
+    with Shown(tmp_path, ("code", "from used import rate"), ("markdown", "rate"), ("code", "x = 1\nprint(rate)")) as shown:
+        window, answer, asked = shown.window, concurrent.futures.Future(), []
+        places = [("used.py", 0, 0), ("a.ipynb", 6, 20), ("a.ipynb.cells.py", 0, 17), ("a.ipynb.cells.py", 2, 6)]
+        answer.set_result([Location(path, Range(Position(line, at), Position(line, at + 4))) for path, line, at in places])
+        monkeypatch.setattr(window.core.code_model, "references_async", lambda at: asked.append(at) or answer)
+        window._post(window._find_references)
+        shown.until(lambda: window.quick_open.open)
+        assert window._quick._labels == ["used.py:1  rate = 1", "a.ipynb, cell 1:1  from used import rate", "a.ipynb, cell 3:2  print(rate)"]
+        assert asked[0].path == "a.ipynb.cells.py"
+        window._post(lambda: window._quick.open_row(2))
+        shown.until(lambda: shown.tab.chosen is shown.cells[2] and shown.tab.view.code.caret[0] == 1)
+        window._post(window._go_back)
+        shown.until(lambda: shown.tab.chosen is shown.cells[0])
 
 
 def test_a_cell_keeps_its_editor_and_what_can_be_undone_when_others_come(tmp_path):

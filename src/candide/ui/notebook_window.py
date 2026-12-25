@@ -16,12 +16,13 @@ import prism
 
 from candide.core import notebook as nb
 from candide.core import page_pictures
+from candide.core.code_model import TextEdit
 from candide.core.conflicts import find
 from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.facts import Fact
 from candide.core.notebook import is_notebook
 from candide.core.location import Location, byte_to_utf16, utf16_to_byte
-from candide.core.notebook_code import Code, code_of, problems_in_cells
+from candide.core.notebook_code import Code, code_name, code_of, edits_in_cells, ipython_lines, notebook_of, problems_in_cells
 from candide.core.kernelspecs import Kernelspec
 from candide.core.notebook_kernel import Kernel
 from candide.core.notebook_session import Session
@@ -37,6 +38,7 @@ from candide.ui.github_window import open_web
 from candide.ui.late_fields import late_field
 from candide.ui.notebook_cells import Acts, Block, CellView, Look
 from candide.ui.notebook_kernels import kernel_command
+from candide.ui.rename import word_at
 from candide.ui.terminal_window import project_environment
 
 _LOGGER = logging.getLogger(__name__)
@@ -349,7 +351,7 @@ class NotebookSide:
             kept = " and ".join(["unsaved edits"] * (tab.path in self.w._modified) + ["a kernel"] * tab.session.alive)
             self.w._post(lambda: setattr(self.w.status, "value", f"{tab.path} is closed with {kept}: open it again to find them"))
             return
-        self.w.core.documents.close(_code_name(tab.path))
+        self.w.core.documents.close(code_name(tab.path))
         self._list_problems(tab, [])
         self._spare += tab.views.values()
         tab.book, tab.chosen, tab.views = None, None, {}
@@ -358,7 +360,7 @@ class NotebookSide:
     def moved(self, old: str, new: str) -> None:
         """The file has another name now, and its tab with it."""
         tab = self._tabs.pop(old)
-        self.w.core.documents.close(_code_name(old))
+        self.w.core.documents.close(code_name(old))
         self._list_problems(tab, [])
         tab.path = new
         self._tabs[new] = tab
@@ -539,15 +541,81 @@ class NotebookSide:
         asked = self.w.core.code_model.definition_async(location_at(name, self.w.core.documents.get(name).text, first + line, byte))
         asked.add_done_callback(lambda future: self.w._post(lambda: self._show_definition(tab, name, answer_of(future))))
 
+    def go_to_definition(self) -> bool:
+        """Of the name at the caret, when a notebook is in front."""
+        if (tab := self.shown()) is not None and tab.book is not None:
+            self._go_to_definition(tab)
+        return tab is not None
+
+    def name_at_caret(self) -> tuple[Location, str] | None:
+        """For a language server: where it is in the cells' code, and the word, "" between two."""
+        tab = self.shown()
+        code = self._told_code(tab.view) if tab is not None and tab.book is not None else None
+        if code is None:
+            return None
+        name, first = code
+        line, byte = tab.view.code.caret
+        return location_at(name, self.w.core.documents.get(name).text, first + line, byte), word_at(line_of(tab.view.code.text, line), byte)
+
+    def place_in_code(self) -> Location | None:
+        """Of the caret, when a notebook is in front."""
+        at = self.name_at_caret()
+        return at[0] if at is not None else None
+
+    def edit_cells(self, edits: list[TextEdit]) -> list[TextEdit]:
+        """What a language server changes in the cells of open notebooks; what it changes elsewhere is given back."""
+        tabs = self._read_as_code()
+        for name, tab in tabs.items():
+            inside = edits_in_cells([edit for edit in edits if edit.path == name], code_of(tab.book.cells).first_lines)
+            for cell, own in inside.items():
+                if cell in tab.views:
+                    tab.views[cell].edit_code(own)
+        return [edit for edit in edits if edit.path not in tabs]
+
+    def not_read(self, word: str) -> int:
+        """Lines of the notebook in front that have it and are IPython's, not Python."""
+        tab = self.shown()
+        return ipython_lines(tab.book.cells, word) if tab is not None and tab.book is not None else 0
+
     def _show_definition(self, tab: _Tab, name: str, found: list | None) -> None:
         if not found:
             self.w.status.value = "No definition found"
-        elif found[0].path != name:
-            self.w._show_location(found[0])
-        elif tab.book is not None:
-            line, first_lines = found[0].range.start.line, code_of(tab.book.cells).first_lines
-            cell = [cell for cell in tab.book.cells if first_lines.get(id(cell), line + 1) <= line][-1]
-            self._go_to_source(tab, cell, line - first_lines[id(cell)])
+        else:
+            self.w._show_location(next((place for place in found if place.path == name), found[0]))
+
+    def go_to_code(self, place: Location) -> bool:
+        """To a place of the cells' code; whether it is one."""
+        if (path := notebook_of(place.path)) is None:
+            return False
+        self.w._open(path)
+        if (at := self._in_cell(place)) is not None:
+            tab, cell, line = at
+            self._go_to_source(tab, cell, line, place.range.start.character)
+        return True
+
+    def _in_cell(self, place: Location) -> tuple[_Tab, dict, int] | None:
+        """The cell of an open notebook that a place of its code is in, and the line there."""
+        tab = self._read_as_code().get(place.path)
+        first_lines = code_of(tab.book.cells).first_lines if tab is not None else {}
+        line = place.range.start.line
+        cells = [cell for cell in tab.book.cells if first_lines.get(id(cell), line + 1) <= line] if tab is not None else []
+        return (tab, cells[-1], line - first_lines[id(cells[-1])]) if cells else None
+
+    def _read_as_code(self) -> dict[str, _Tab]:
+        """The open notebooks whose cells a language server has, by the name it knows their code by."""
+        return {code_name(path): tab for path, tab in self._tabs.items() if tab.book is not None and tab.book.language == "python"}
+
+    def once(self, places: list) -> list:
+        """Places or changes without those in the file of an open notebook: the server has its cells too, as they are now."""
+        shown = {tab.path for tab in self._read_as_code().values()}
+        return [place for place in places if getattr(place, "path", "") not in shown]
+
+    def said_of(self, place: Location) -> str | None:
+        """For a list: the cell, the line and its text; None for what is no cell's code."""
+        if (at := self._in_cell(place)) is None:
+            return None
+        tab, cell, line = at
+        return f"{tab.path}, cell {tab.book.index(cell) + 1}:{line + 1}  {line_of(nb.source_of(cell), line).strip()}"
 
     def _moved(self, view: CellView) -> None:
         tab = self._tab_of(view)
@@ -556,13 +624,13 @@ class NotebookSide:
 
     def _look_at_caret(self, tab: _Tab) -> None:
         if (cells := self._cells_as_one(tab)) is not None:
-            self._place.moved(_code_name(tab.path), cells)
+            self._place.moved(code_name(tab.path), cells)
 
     def say_call(self) -> bool:
         """Of the notebook in front. False when the caret is in no call."""
         tab = self.shown()
         cells = self._cells_as_one(tab) if tab is not None else None
-        return cells is not None and self._place.say_call(_code_name(tab.path), cells)
+        return cells is not None and self._place.say_call(code_name(tab.path), cells)
 
     def _cells_as_one(self, tab: _Tab) -> CellsAsOne | None:
         """None while a text is the chosen cell."""
@@ -575,14 +643,14 @@ class NotebookSide:
         """The name the language server has the notebook's code under, as it is now, and the cell's first line in it."""
         tab = self._tab_of(view)
         code = self._tell_code(tab) if tab is not None and view.cell["cell_type"] == "code" else None
-        return None if code is None else (_code_name(tab.path), code.first_lines[id(view.cell)])
+        return None if code is None else (code_name(tab.path), code.first_lines[id(view.cell)])
 
     def _tell_code(self, tab: _Tab) -> Code | None:
         """To the language server: the cells' code as it is now."""
         if tab.book.language != "python":
-            self.w.core.documents.close(_code_name(tab.path))
+            self.w.core.documents.close(code_name(tab.path))
             return None
-        documents, name, code = self.w.core.documents, _code_name(tab.path), code_of(tab.book.cells)
+        documents, name, code = self.w.core.documents, code_name(tab.path), code_of(tab.book.cells)
         known = documents.get(name)
         if known is None:
             documents.open_text(name, "python", code.text)
@@ -592,7 +660,7 @@ class NotebookSide:
         return code
 
     def _facts_changed(self, path: str) -> None:
-        tab = next((tab for tab in self._tabs.values() if _code_name(tab.path) == path and tab.book is not None), None)
+        tab = next((tab for tab in self._tabs.values() if code_name(tab.path) == path and tab.book is not None), None)
         if tab is None or self._stopped:
             return
         problems = problems_in_cells(self.w.core.facts.of(path, "cell_diagnostic"), code_of(tab.book.cells).first_lines)
@@ -938,10 +1006,6 @@ def _state_of(session: Session, language: str) -> str:
     if session.question is not None:
         return f"{language}, waits for your answer"
     return f"{language}, running" + (f", {len(session.waiting)} waiting" if session.waiting else "")
-
-
-def _code_name(path: str) -> str:
-    return f"{path}.cells.py"
 
 
 def _places(view: CellView, words: str) -> list[tuple[int, int, int, int]]:

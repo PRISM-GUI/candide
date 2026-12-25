@@ -11,11 +11,12 @@ import prism
 from candide.core import notebook as nb
 from candide.core.ansi import strip_ansi
 from candide.core.conflicts import BOTH, FIRST, SECOND, Conflict, find, take
+from candide.core.code_model import TextEdit
 from candide.core.facts import Fact
 from candide.core.notebook_session import Question
 from candide.ui import notebook_page
 from candide.ui.editor_keys import undone_apart
-from candide.ui.editor_lsp import marks_of
+from candide.ui.editor_lsp import byte_position, marks_of
 from candide.ui.late_fields import late_field
 
 _EMPTY_TEXT = "*An empty text*"
@@ -127,6 +128,13 @@ class CellView:
             vb.log_view(doc, grows=True)
         else:
             vb.text_editor(doc, read_only=True, grows=True)
+
+    def edit_code(self, edits: list[TextEdit]) -> None:
+        """One step to take back, whatever their number."""
+        text = self.code.text
+        with undone_apart(self.code):
+            for edit in sorted(edits, key=lambda each: (each.range.start.line, each.range.start.character), reverse=True):
+                self.code.replace(byte_position(text, edit.range.start), byte_position(text, edit.range.end), edit.new_text)
 
     # What it shows
 

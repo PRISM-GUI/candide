@@ -23,7 +23,7 @@ class Item(NamedTuple):
 
 SEPARATOR = "-"
 _ACROSS = "Ctrl+Alt+" if sys.platform == "darwin" else "Alt+"  # Option+Left moves by word in a Mac's text
-GREYED = frozenset({"file", "bookmarks", "runs", "tests", "debugging"})
+GREYED = frozenset({"file", "code", "bookmarks", "runs", "tests", "debugging"})
 
 FILE_MENU = (
     Item("New File\u2026", "window.new_file", "Ctrl+N"),
@@ -79,12 +79,12 @@ EDIT_MENU = (
     Item("Unfold All", "edit.unfold_all", "Ctrl+Shift+=", needs="file"),
 )
 GO_MENU = (
-    Item("Go to Definition", "window.go_to_definition", "F12", needs="file"),
+    Item("Go to Definition", "window.go_to_definition", "F12", needs="code"),
     Item("Go to Declaration", "window.go_to_declaration", needs="file"),
-    Item("Find References", "window.find_references", "Shift+F12", needs="file"),
+    Item("Find References", "window.find_references", "Shift+F12", needs="code"),
     Item("Switch Header/Source", "window.switch_header_source", "Alt+O", needs="cpp"),
     Item("Show Assembly", "window.show_assembly", needs="cpp"),
-    Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="file"),
+    Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="code"),
     Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
     Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),
     Item("Go to Line\u2026", "window.go_to_line", "Ctrl+G", needs="file"),

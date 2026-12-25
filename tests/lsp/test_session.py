@@ -26,7 +26,7 @@ from candide.core.code_model import (
     Unavailable,
 )
 from candide.core.location import Location, Position, Range
-from candide.lsp.session import LspSession, _hover_text, _signature, _symbol_kind, _workspace_symbol
+from candide.lsp.session import LspSession, _Places, _hover_text, _signature, _symbol_kind, _workspace_symbol
 
 CONTENT = 'x: int = "a"\ndef f():\n    return 1\nf()\n'
 
@@ -1654,7 +1654,7 @@ def test_a_rangeless_symbol_location_becomes_the_empty_range():
         location=types.LocationUriOnly(uri="file:///project/e.py"),
     )
 
-    symbol = _workspace_symbol(item, lambda uri: "e.py")
+    symbol = _workspace_symbol(item, _Places(pathlib.Path("/project")))
 
     assert symbol == Symbol(
         "W", "class", Location("e.py", Range(Position(0, 0), Position(0, 0)))

@@ -9,11 +9,13 @@ import functools
 import pathlib
 import re
 
+from candide.core import notebook
 from candide.core.code_model import FileChange, RenameError, Unavailable
 from candide.core.core import Core
 from candide.core.edits import apply_edits
 from candide.core.files import save_text
 from candide.core.location import Location, Position, Range
+from candide.core.notebook_code import code_of, notebook_of
 
 WAIT_SECONDS = 20.0
 _MOST_LINES = 200
@@ -83,7 +85,9 @@ class CodeTools:
         if files := [edit.path for edit in edits if isinstance(edit, FileChange)]:
             return f"refused: it also renames {', '.join(files)}, which the user does with Rename Symbol"
         by_path: dict[str, list] = {}
-        for edit in edits:
+        if unsaved := self._unsaved_notebooks(edits):
+            return f"refused: unsaved edits in {', '.join(unsaved)}"
+        for edit in _in_files(edits):
             if self._in_project(edit.path):
                 by_path.setdefault(self._files.key(edit.path), []).append(edit)
         texts = {name: self._text(name) for name in by_path}
@@ -92,6 +96,12 @@ class CodeTools:
         for name, some in by_path.items():
             save_text(self._root / name, apply_edits(texts[name], some))
         return f"Renamed {sum(map(len, by_path.values()))} places in {', '.join(by_path) or 'no file'}"
+
+    def _unsaved_notebooks(self, edits: list) -> list[str]:
+        """The open ones whose cells are not as in the file: only the file is written, and the window reads it again."""
+        names = {edit.path: path for edit in edits if (path := notebook_of(edit.path)) is not None}
+        saved = lambda path: code_of(notebook.read((self._root / path).read_bytes()).cells).text
+        return [path for name, path in names.items() if self._text(name) != saved(path)]
 
     def _in_project(self, path: str) -> bool:
         return not pathlib.PurePath(self._files.key(path)).is_absolute()
@@ -116,6 +126,7 @@ class CodeTools:
         return Location(key, Range(at, at))
 
     def _places(self, found: list[Location], limit: int, nothing: str) -> str:
+        found = _in_files(found)
         texts: dict[str, list[str]] = {}
 
         def line_of(place: Location) -> str:
@@ -134,6 +145,11 @@ class CodeTools:
             for place in found
         ]
         return _listed(said, limit, nothing)
+
+
+def _in_files(found: list) -> list:
+    """Places or edits, without those in the code of a notebook's cells: the server says them in its file too."""
+    return [each for each in found if notebook_of(each.path) is None]
 
 
 def _answer(future: concurrent.futures.Future):

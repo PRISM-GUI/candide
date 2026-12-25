@@ -949,7 +949,8 @@ class _Window(prism.Model):
             breakpoint_marks.show(document, path, self.core.breakpoints, self.core.bookmarks)
 
     def _go_to_definition(self) -> None:
-        self._toggle_from(self._caret_location())
+        if not self._notebooks.go_to_definition():
+            self._toggle_from(self._caret_location())
 
     def _followed(self, path: str, at: tuple[int, int]) -> None:
         """Ctrl+click: the editor moved the caret to `at`; go where F12 would."""
@@ -1002,6 +1003,8 @@ class _Window(prism.Model):
         self._show_location(target)
 
     def _show_location(self, target) -> None:
+        if self._notebooks.go_to_code(target):
+            return
         path = os.path.normpath(self.core.workspace.root / target.path) if is_outside(target.path) else target.path
         self._open(path)
         opened = self.core.documents.get(path)
@@ -1034,7 +1037,7 @@ class _Window(prism.Model):
             self._show_location(target)
 
     def _find_references(self) -> None:
-        here = self._caret_location()
+        here = self._notebooks.place_in_code() or self._caret_location()
         if here is None:
             return
         self.core.code_model.references_async(here).add_done_callback(
@@ -1043,15 +1046,14 @@ class _Window(prism.Model):
 
     def _references_found(self, here, future) -> None:
         places = [
-            place for place in answer_of(future) or [] if not is_outside(place.path)
+            place for place in self._notebooks.once(answer_of(future) or []) if not is_outside(place.path)
         ]
         if not places:
             self.status.value = "No references found"
             return
-        hits = [self._hit_at(place) for place in places]
         self._quick.choose([
-            (hit_label(hit), functools.partial(self._jump_to, here, place, ""))
-            for hit, place in zip(hits, places)
+            (self._notebooks.said_of(place) or hit_label(self._hit_at(place)), functools.partial(self._jump_to, here, place, ""))
+            for place in places
         ])
 
     def _hit_at(self, place) -> Hit:
@@ -1651,7 +1653,7 @@ class _Window(prism.Model):
             self._blocks.show_code(here.path, here.range.start.line)
 
     def _show_rename(self) -> None:
-        here, word = self._caret_location(), self._word_at_caret()
+        here, word = self._notebooks.name_at_caret() or (self._caret_location(), self._word_at_caret())
         if here is None:
             return
         if not word:
@@ -1670,10 +1672,10 @@ class _Window(prism.Model):
         if not new_name or new_name == old:
             return
         self.core.code_model.rename_async(here, new_name).add_done_callback(
-            lambda future: self._post(lambda: self._renamed(f"Rename {old} to {new_name}", future))
+            lambda future: self._post(lambda: self._renamed(f"Rename {old} to {new_name}", future, old))
         )
 
-    def _renamed(self, title: str, future) -> None:
+    def _renamed(self, title: str, future, old: str = "") -> None:
         try:
             edits = future.result()
         except RenameError as error:
@@ -1686,13 +1688,14 @@ class _Window(prism.Model):
         if touches_files(edits):
             self._changes.make(title, edits)
             return
-        edits = [edit for edit in edits if not is_outside(edit.path)]
+        edits = [edit for edit in self._notebooks.once(edits) if not is_outside(edit.path)]
         if not edits:
             self.status.value = "Nothing to rename"
             return
-        left = self._apply_everywhere(edits)
+        left = self._apply_everywhere(self._notebooks.edit_cells(edits))
         done = rename_summary([edit for edit in edits if edit.path not in left])
-        self.status.value = f"{done}; not in {', '.join(left)}" if left else done
+        kept = [*left, *(["the lines that start with % or !"] if old and self._notebooks.not_read(old) else [])]
+        self.status.value = f"{done}; not in {', '.join(kept)}" if kept else done
 
     def _tab_menu(self, name: str) -> list[str]:
         return tab_items(name, self.open_files.to_list(), kept=self._kept.is_shown(name))

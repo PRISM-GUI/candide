@@ -33,6 +33,8 @@ from candide.core.code_model import (
     Unavailable,
 )
 from candide.core.location import Location, Position, Range
+from candide.core.notebook import is_notebook
+from candide.core.notebook_places import NotebookPlaces, in_json
 from candide.core.process_group import OWN_GROUP, own_group, signal_group
 from candide.lsp.class_bases import class_bases
 
@@ -110,6 +112,44 @@ async def _kill(server: asyncio.subprocess.Process) -> None:
         _LOGGER.warning("a language server's children outlived it")
 
 
+class _Places:
+    """The project's names for the files of a server's answers, and the places in them: `a.ipynb#1` is the second cell with
+    code of a notebook, whose lines it counts from the cell's first."""
+
+    def __init__(self, root: pathlib.Path):
+        self._root = root
+        self._notebooks = NotebookPlaces()
+
+    def __call__(self, uri: str) -> str:
+        path = to_fs_path(uri)
+        if path is None:
+            return uri
+        try:
+            return pathlib.Path(path).relative_to(self._root).as_posix()
+        except ValueError:
+            return pathlib.Path(path).as_posix()
+
+    def cell(self, uri: str) -> int | None:
+        """The number of the notebook's cell that it names."""
+        address, _, cell = uri.partition("#")
+        return int(cell) if is_notebook(address) and cell.isascii() and cell.isdigit() else None
+
+    def location(self, uri: str, span: types.Range) -> Location:
+        """The file's beginning, for a cell that is not in it any more."""
+        path, at = self(uri), Range(_position(span.start), _position(span.end))
+        if (cell := self.cell(uri)) is not None:
+            at = self._notebooks.in_file(self._root / path, cell, at) or Range(Position(0, 0), Position(0, 0))
+        return Location(path, at)
+
+    def edit(self, uri: str, item: types.TextEdit) -> TextEdit:
+        path, at = self(uri), Range(_position(item.range.start), _position(item.range.end))
+        if (cell := self.cell(uri)) is None:
+            return TextEdit(path, at, item.new_text)
+        if (inside := self._notebooks.in_file(self._root / path, cell, at)) is None:
+            raise RenameError(f"{path} changed meanwhile: try again")
+        return TextEdit(path, inside, in_json(item.new_text))
+
+
 class LspSession:
     """A language server session.
 
@@ -128,6 +168,7 @@ class LspSession:
     ):
         self._command = list(command)
         self._root = pathlib.Path(root).resolve()
+        self._path = _Places(self._root)
         self._settings = dict(settings)
         self._language = language
         self._on_diagnostics = on_diagnostics
@@ -729,9 +770,7 @@ class LspSession:
         return HierarchyItem(
             item.name,
             _symbol_kind(item.kind),
-            Location(
-                self._path(item.uri), Range(_position(span.start), _position(span.end))
-            ),
+            self._path.location(item.uri, span),
             item.detail or "",
         )
 
@@ -1034,6 +1073,8 @@ class LspSession:
 
     def _diagnostics(self, params: types.PublishDiagnosticsParams) -> None:
         # the raw objects: their data field matters to code action servers
+        if self._path.cell(params.uri) is not None:
+            return  # of a closed notebook: those of an open one are of its code as one file
         path = self._path(params.uri)  # not the address: a server may write it its own way
         self._published[path] = list(params.diagnostics)
         items = [
@@ -1152,6 +1193,9 @@ class LspSession:
                 return
             try:
                 value = convert(done.result())
+            except RenameError as error:
+                self._settle(future, None if errors else default, error if errors else None)
+                return
             except Exception:
                 _LOGGER.exception("language server result conversion failed")
                 value = default
@@ -1206,15 +1250,6 @@ class LspSession:
         if not candidate.is_absolute():
             candidate = self._root / candidate
         return from_fs_path(str(candidate))
-
-    def _path(self, uri: str) -> str:
-        path = to_fs_path(uri)
-        if path is None:
-            return uri
-        try:
-            return pathlib.Path(path).relative_to(self._root).as_posix()
-        except ValueError:
-            return pathlib.Path(path).as_posix()
 
 
 def _unreadable_as_unavailable(convert):
@@ -1283,7 +1318,7 @@ def _severity(severity: types.DiagnosticSeverity | int | None) -> str:
     }[value]
 
 
-def _locations(result, to_path: Callable[[str], str]) -> list[Location]:
+def _locations(result, to_path: _Places) -> list[Location]:
     if result is None:
         return []
     items = result if isinstance(result, (list, tuple)) else [result]
@@ -1293,9 +1328,7 @@ def _locations(result, to_path: Callable[[str], str]) -> list[Location]:
             uri, span = item.target_uri, item.target_selection_range
         else:
             uri, span = item.uri, item.range
-        locations.append(
-            Location(to_path(uri), Range(_position(span.start), _position(span.end)))
-        )
+        locations.append(to_path.location(uri, span))
     return locations
 
 
@@ -1328,7 +1361,7 @@ def _flatten_symbols(item, container: str, path: str, symbols: list[Symbol]) -> 
         _flatten_symbols(child, item.name, path, symbols)
 
 
-def _document_symbols(result, path: str, to_path) -> list[Symbol]:
+def _document_symbols(result, path: str, to_path: _Places) -> list[Symbol]:
     if result is None:
         return []
     # the server answers either a DocumentSymbol tree or a flat SymbolInformation list
@@ -1344,7 +1377,7 @@ def _document_symbols(result, path: str, to_path) -> list[Symbol]:
     return [_workspace_symbol(item, to_path) for item in result]
 
 
-def _workspace_symbol(item, to_path) -> Symbol:
+def _workspace_symbol(item, to_path: _Places) -> Symbol:
     span = getattr(item.location, "range", None)
     if span is None:
         # a WorkspaceSymbol's location may name only the file (LocationUriOnly)
@@ -1355,15 +1388,12 @@ def _workspace_symbol(item, to_path) -> Symbol:
     return Symbol(
         name=item.name,
         kind=_symbol_kind(item.kind),
-        location=Location(
-            to_path(item.location.uri),
-            Range(_position(span.start), _position(span.end)),
-        ),
+        location=to_path.location(item.location.uri, span),
         container=item.container_name or "",
     )
 
 
-def _workspace_symbols(result, to_path) -> list[Symbol]:
+def _workspace_symbols(result, to_path: _Places) -> list[Symbol]:
     if result is None:
         return []
     return [_workspace_symbol(item, to_path) for item in result]
@@ -1432,15 +1462,8 @@ def _completions(result) -> list[Completion]:
     return [_completion(item) for item in items]
 
 
-def _text_edits(uri: str, items, to_path: Callable[[str], str]) -> list[TextEdit]:
-    return [
-        TextEdit(
-            to_path(uri),
-            Range(_position(item.range.start), _position(item.range.end)),
-            item.new_text,
-        )
-        for item in items
-    ]
+def _text_edits(uri: str, items, to_path: _Places) -> list[TextEdit]:
+    return [to_path.edit(uri, item) for item in items]
 
 
 def _growing(item: types.SelectionRange | None) -> list[Range]:
@@ -1463,7 +1486,7 @@ def _touches(span: types.Range, where: Range) -> bool:
     return span.start.line <= where.end.line and span.end.line >= where.start.line
 
 
-def _code_action(item: types.CodeAction, to_path: Callable[[str], str]) -> CodeAction:
+def _code_action(item: types.CodeAction, to_path: _Places) -> CodeAction:
     return CodeAction(
         title=item.title,
         kind=item.kind or "",
@@ -1473,14 +1496,14 @@ def _code_action(item: types.CodeAction, to_path: Callable[[str], str]) -> CodeA
     )
 
 
-def _code_actions(result, to_path: Callable[[str], str]) -> list[CodeAction]:
+def _code_actions(result, to_path: _Places) -> list[CodeAction]:
     actions = [_code_action(item, to_path) for item in result]
     # stable: the preferred ones first, then the server's order
     actions.sort(key=lambda action: not action.preferred)
     return actions
 
 
-def _workspace_changes(result: types.WorkspaceEdit | None, to_path: Callable[[str], str]) -> list[Change]:
+def _workspace_changes(result: types.WorkspaceEdit | None, to_path: _Places) -> list[Change]:
     if result is None:
         return []
     if result.document_changes is None:
@@ -1488,7 +1511,7 @@ def _workspace_changes(result: types.WorkspaceEdit | None, to_path: Callable[[st
     return [change for item in result.document_changes for change in _document_change(item, to_path)]
 
 
-def _document_change(item, to_path: Callable[[str], str]) -> list[Change]:
+def _document_change(item, to_path: _Places) -> list[Change]:
     if isinstance(item, types.TextDocumentEdit):
         return _text_edits(item.text_document.uri, item.edits, to_path)
     options = item.options
