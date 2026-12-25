@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from candide.core.changed_words import Word, changed_words
+from candide.core.page_drawings import with_drawings
 from candide.core.page_pictures import PageImage, image_of, size_of
 from candide.plugins.change_review import Talk
 from candide.plugins.notebook_review import folds_of_cells, reading_of, without_results
@@ -156,7 +157,7 @@ def _words_of(one: Said, target: int | None) -> str:
 
 
 def _quoted(text: str) -> str:
-    return "\n".join(f"> {line}" for line in visible(text).splitlines())
+    return "\n".join(f"> {line}" for line in with_drawings(visible(text), theirs=True).splitlines())
 
 
 def overview_text(said: Sequence[Said]) -> str:

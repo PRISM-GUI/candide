@@ -14,7 +14,8 @@ from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
 from candide.core.formulas import picture as formula_picture
-from candide.core.formulas import escaped, readable, with_formulas
+from candide.core.formulas import escaped, readable
+from candide.core.page_drawings import with_drawings
 from candide.core.notebook import outputs_of, source_of, text_of
 
 PICTURE = "candide-picture:"  # begins the address of one that is in the notebook
@@ -49,7 +50,7 @@ class Page(NamedTuple):
 def text_page(cell: dict, empty: str) -> Page:
     """A text cell as it reads; `empty` for one with no words."""
     pictures: dict[str, Picture] = {}
-    return Page(with_formulas(_with_attached(cell, _into(pictures)), escaped) if source_of(cell).strip() else empty, pictures)
+    return Page(with_drawings(_with_attached(cell, _into(pictures)), escaped) if source_of(cell).strip() else empty, pictures)
 
 
 def results_of(outputs: Iterable[dict]) -> list[tuple[str, Page]]:
@@ -134,7 +135,7 @@ def _shown(output: dict, picture: Callable[[str, str], str]) -> str:
         return table
     if formula := _formula_in(data):
         return formula_picture(formula, escaped)
-    return with_formulas(text_of(data.get("text/markdown")), escaped) or f"*{escaped(nothing_shown(data))}*"
+    return with_drawings(text_of(data.get("text/markdown")), escaped) or f"*{escaped(nothing_shown(data))}*"
 
 
 def as_text(output: dict) -> str:

@@ -15,14 +15,14 @@ import threading
 import prism
 
 from candide.core import navigation, server_choice, setup, tools
-from candide.core.formulas import with_formulas
 from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
 from candide.core.files import read_json, read_regular, save_text, write_atomic
 from candide.core.edits import apply_edits, changed_span
-from candide.core.mermaid import block_index_at
+from candide.core.mermaid import block_index_at, mermaid_blocks, parse
+from candide.core.page_drawings import DIAGRAM, diagram_at, with_drawings
 from candide.core.languages import Server
 from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
@@ -1384,7 +1384,7 @@ class _Window(prism.Model):
 
     def _render(self, path: str) -> None:
         if path in self._rendered:
-            self._rendered[path].set_text(with_formulas(self._documents[path].text), markdown=True)
+            self._rendered[path].set_text(with_drawings(self._documents[path].text), markdown=True)
             self._page_pictures.show(path, self._rendered[path])
 
     def _build_folder_changed(self) -> None:
@@ -1917,7 +1917,29 @@ class _Window(prism.Model):
             self.status.value = "Save your files and end what runs first"
             self.offer_reopen()
 
+    def open_drawing(self, target: str, where: str) -> bool:
+        """The diagram clicked in a page, in a tab of its own with zoom, checked against the code; `where` names the tab, or is the
+        project's file that has it. False for any other link."""
+        if not target.startswith(DIAGRAM):
+            return False
+        plugin = self.core.diagrams
+        if plugin is None:
+            self.status.value = "The diagrams plugin is not there"
+            return True
+        text = diagram_at(target)
+        blocks = mermaid_blocks(self._documents[where].text) if where in self._documents else []
+        index = next((at for at, block in enumerate(blocks) if block.text.rstrip("\n") == text), None)
+        if index is not None:
+            self._show_diagram_file(where, index)
+        else:
+            name = pathlib.PurePosixPath(where).name or "chat"
+            self._runner.submit(plugin.show, text, f"{name} {parse(text).kind}")
+        return True
+
     def _follow_in_page(self, page: str, target: str) -> None:
+        if self.open_drawing(target, page):
+            return
+
         def go_to(path: str, fragment: str) -> None:
             document = self._documents.get(path)
             line = line_of_fragment(document.text, fragment) if document is not None else None
@@ -2453,8 +2475,8 @@ class _Window(prism.Model):
             self._diagram_tabs.set_light(light)
         if light != self.light:
             self.light = light
-            self._page_pictures.draw_formulas_again()
-            self._notebooks.draw_formulas_again()
+            self._page_pictures.draw_again()
+            self._notebooks.draw_again()
             self._agents.set_light(light)
 
     def _settings_changed(self, settings) -> None:

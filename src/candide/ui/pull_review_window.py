@@ -691,7 +691,7 @@ class PullReviewSide:
         if target.startswith(TALK_LINK):
             self._pick(target.removeprefix(TALK_LINK))
         elif at == target:
-            self._open_web(target)
+            self.w.open_drawing(target, f"#{self.pull.number}") or self._open_web(target)
         elif at.isdecimal() and int(at) < len(said):
             self._go_to(said[int(at)])
 

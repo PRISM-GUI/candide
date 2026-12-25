@@ -20,10 +20,11 @@ _DEFINES = re.compile(r"\\(?:(?:re)?new(?!line|page)|provide|def|gdef|edef|xdef|
 _SIZE = 19  # of its letters, more than those of the text around: indices stay readable
 _IN_LINE_SIZE = 17  # of one among words
 _SCALE = 2  # pixels per unit: sharp on a dense screen
-_WIDEST, _HIGHEST = 2000, 1500
+_WIDEST, _HIGHEST = 3000, 1500
 _LIGHT_INK, _DARK_INK = "#24292f", "#d6daea"
 _NO_NUMBER = re.compile(r"\\begin\{(align|gather)\}|\\end\{(align|gather)\}")
 _LEFT_OUT = re.compile(r"\\(?:label|tag\*?)\s*\{[^{}]*\}|\\(?:nonumber|notag)\b")
+_ROOM_AFTER_LINE = re.compile(r"(?<!\\)((?:\\\\)+)\s*\[\s*-?[\d.]+\s*(?:pt|px|ex|em|mm|cm|in|mu)\s*\]")  # `\\[4pt]`: ziamath writes it out
 _ARRAY = re.compile(r"\\(begin|end)\{eqnarray\*?\}")
 _drawing = threading.Lock()  # ziamath keeps its fonts and settings in one place
 
@@ -57,7 +58,7 @@ def draw_formula(address: str, light: bool) -> tuple[bytes, float, float | None]
     ink = _LIGHT_INK if light else _DARK_INK
     try:
         with _drawing:
-            formula = ElementTree.fromstring(tex2mml(latex, inline=in_line))
+            formula = _with_both_bounds(ElementTree.fromstring(tex2mml(latex, inline=in_line)))
             if _work(formula) > _MOST_WORK:
                 raise ValueError("it takes too long")
             formula.set("mathcolor", ink)
@@ -71,6 +72,17 @@ def draw_formula(address: str, light: bool) -> tuple[bytes, float, float | None]
     # the line over or under letters keeps its own colour
     picture = bytes(resvg_py.svg_to_bytes(svg_string=svg.replace('"black"', f'"{ink}"'), zoom=_SCALE))
     return picture, _SCALE, _depth(svg) if in_line else None
+
+
+def _with_both_bounds(formula: ElementTree.Element) -> ElementTree.Element:
+    """A sum with one bound gets an empty second one: ziamath 0.13
+    makes the brackets around it, `\\left(\\sum_k q\\right)`, 2000 units tall."""
+    for element in formula.iter():
+        space, _end, name = element.tag.rpartition("}")
+        if name in ("msub", "msup") and len(element) == 2 and element[0].tag.endswith("}mo"):
+            element.tag = f"{space}}}msubsup"
+            element.insert(2 if name == "msub" else 1, ElementTree.Element(f"{space}}}mrow"))
+    return formula
 
 
 def _depth(svg: str) -> float | None:
@@ -95,4 +107,4 @@ def _as_known(latex: str) -> str:
     """In the words ziamath has: no number beside an equation, since those of a page are not counted."""
     if _ARRAY.search(latex):
         latex = _ARRAY.sub(r"\\\1{align*}", re.sub(r"&([^&\\]*)&", r"&\1", latex))
-    return _NO_NUMBER.sub(lambda found: found[0].replace("}", "*}"), _LEFT_OUT.sub(" ", latex)).strip()
+    return _NO_NUMBER.sub(lambda found: found[0].replace("}", "*}"), _LEFT_OUT.sub(" ", _ROOM_AFTER_LINE.sub(r"\1", latex))).strip()

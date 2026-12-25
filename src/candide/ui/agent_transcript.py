@@ -18,7 +18,7 @@ from candide.agents.events import (
     approval_key,
     permission_key,
 )
-from candide.core.formulas import with_formulas
+from candide.core.page_drawings import with_drawings
 from candide.manager.news import FROM_CANDIDE
 
 
@@ -90,12 +90,12 @@ def _blocks_markdown(entries: list, open_thoughts: set[int]) -> list[str]:
     return blocks
 
 
-_BLOCK = re.compile(r"\s*(```|!\[|~~~|#{1,6}\s|[-*+]\s|\d+[.)]\s|[|><])")
+_BLOCK = re.compile(r"\s*(```|\[?!\[|~~~|#{1,6}\s|[-*+]\s|\d+[.)]\s|[|><])")
 
 
 def _answer(text: str) -> str:
     """A block, code or a list, only begins on a line of its own."""
-    text = with_formulas(text)
+    text = with_drawings(text)
     return f"**agent:**\n\n{text}" if _BLOCK.match(text) else f"**agent:** {text}"
 
 

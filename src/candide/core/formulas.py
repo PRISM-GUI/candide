@@ -1,4 +1,4 @@
-"""LaTeX formulas in a Markdown text. One with lines of its own is a picture (formula_pictures.py draws it), its words those
+"""LaTeX formulas as Markdown. One with lines of its own is a picture (formula_pictures.py draws it), its words those
 that show until it is drawn, or when it cannot be. One among words is plain text when that says it as well: $x_i^2 \\le y$ is
 xᵢ² ≤ y; else, with a fraction, a root, bounds, it is a picture at the letters' height."""
 
@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from candide.core.formula_pictures import FORMULA, address_of
+from candide.core.formula_pictures import address_of
 
 _NAMES = {
     "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ϵ", "varepsilon": "ε", "zeta": "ζ", "eta": "η", "theta": "θ",
@@ -32,44 +32,19 @@ _BLACKBOARD = dict(zip("CHNPQRZE", "ℂℍℕℙℚℝℤ𝔼"))
 _RAISED = dict(zip("0123456789+-−=()abcdefghijklmnoprstuvwxyzT∗′†", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᵀ*′†"))
 _LOWERED = dict(zip("0123456789+-−=()aehijklmnoprstuvxβγρφχ", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓᵦᵧᵨᵩᵪ"))
 _TOKEN = re.compile(r"\\[A-Za-z]+\*?|\\.|\s+|.", re.DOTALL)
-_MATHS = re.compile(r"(?:`{3,}|~{3,})[ \t]*math[ \t]*\n(.*?)\n?[ \t]*(?:`{3,}|~{3,})?", re.DOTALL)
-_BEFORE = re.compile(rf"(?<=\S)(\n[ \t]*!\[[^\n]*\]\({FORMULA}(?!\.))")  # it begins a line of its own, whatever is above
 # What a line of text says badly: those commands, an index or a power its letters have no small form for.
 _NEEDS_ROOM = re.compile(r"\\(?:[dt]?frac|binom|sqrt|begin|over|under|wide|x(?:right|left)arrow|substack|[bB]igg?\b|left\b)")
 _BADLY_SAID = re.compile(r"[\^_]")
+_HIDES = re.compile(
+    r"(?<!\\)%|\\(?:[hv]?phantom|(?:text|page|f?box)?color\w*|colorbox|fcolorbox|(?:math)?[rlc]lap|smash|hspace|hskip|kern|mkern|mskip|rule|label|"
+    r"raisebox|tiny|scriptscriptstyle|tag\*?\s*\{(?!\s*\w{1,4}\s*\}))"
+)
 _DEEPEST = 40
 _LONGEST = 5000
-
-_FORMULA = re.compile(
-    r"(?P<code>^(?P<fence>`{3,}|~{3,}).*?(?:^(?P=fence)|\Z)|(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)|\\\$)"
-    r"|\$\$(?P<shown>(?:(?!\n[ \t]*\n).)+?)\$\$"
-    r"|(?P<named>\\begin\{(?P<kind>equation|align|gather|eqnarray)\*?\}.+?\\end\{(?P=kind)\*?\})"
-    r"|(?<![\w$])\$(?P<inside>(?=\S)[^$`\n]*?[^\s$`\\])\$(?!\w)|(?<![A-Za-z$])\$(?P<sure>[^$`\n]*[\\^][^$`\n]*)\$(?!\d)",
-    re.DOTALL | re.MULTILINE,
-)
-
 
 def escaped(text: str) -> str:
     """Words as Markdown writes them, whatever they hold."""
     return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", text)
-
-
-def with_formulas(markdown: str, escaped: Callable[[str], str] = escaped) -> str:
-    """Code is left alone, but for GitHub's blocks of ```math. The lines of the text
-    are as many as before: a page follows its editor by them."""
-
-    def said(found: re.Match) -> str:
-        maths = _MATHS.fullmatch(found["code"] or "")
-        if found["code"] and not maths:
-            return found[0]
-        whole = maths[1] if maths else found["shown"] or found["named"]
-        if whole is None:
-            return in_line(found["inside"] or found["sure"], escaped)
-        return picture(whole, escaped) + "  " + "\n" * found[0].count("\n")
-
-    if not any(sign in markdown for sign in ("$", "\\begin", "math")):
-        return markdown
-    return _BEFORE.sub(r"  \1", _FORMULA.sub(said, markdown))
 
 
 def picture(latex: str, escaped: Callable[[str], str]) -> str:
@@ -84,6 +59,11 @@ def in_line(latex: str, escaped: Callable[[str], str]) -> str:
     if not _NEEDS_ROOM.search(latex) and not _BADLY_SAID.search(words):
         return escaped(words)
     return f"![{escaped(words)}]({address_of(latex.strip(), in_line=True)})"
+
+
+def hides_words(latex: str) -> bool:
+    """Whether its drawing leaves out some of what it says, or puts it where it is not seen."""
+    return bool(_HIDES.search(latex))
 
 
 def readable(latex: str) -> str:

@@ -1,7 +1,8 @@
 import pytest
 
 from candide.core.formula_pictures import address_of
-from candide.core.formulas import readable, with_formulas
+from candide.core.formulas import readable
+from candide.core.page_drawings import with_drawings
 
 
 @pytest.mark.parametrize("latex, words", [
@@ -31,10 +32,10 @@ def test_a_formula_as_words(latex, words):
     ("- a\n\n```math\n\\frac{a}{b}\n```\n", f"- a\n\n![a/b]({address_of(chr(92) + 'frac{a}{b}')})  \n\n\n"),
 ])
 def test_formulas_in_a_text(text, said):
-    assert with_formulas(text, lambda words: words.replace("_", "[_]")) == said
+    assert with_drawings(text, lambda words: words.replace("_", "[_]")) == said
 
 
 def test_a_text_of_dollars_takes_no_time():
     for text in ("$a " * 50_000, "`a " * 20_000, "$$a " * 20_000, "$" * 50_000):
-        with_formulas(text, str)
+        with_drawings(text, str)
     readable("{" * 5000), readable("\\frac" * 900)

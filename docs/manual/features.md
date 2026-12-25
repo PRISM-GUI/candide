@@ -207,7 +207,9 @@ More: [Tests](tests-and-runs.md#tests).
 
 ## Diagrams
 
-A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
+A Mermaid block is drawn in its page: in Markdown files, notebooks, the chats with agents, and GitHub's issues, pull requests, reviews and
+releases. A click opens it in a tab, with zoom. One that cannot be read, or with more than 300 boxes and arrows, stays as text. A `.mmd` file opens as a
+drawing too. Those that are read: flowcharts, class,
 sequence, state, entity, requirement and block diagrams, architectures, C4 models, mindmaps, timelines, git graphs, gantts, journeys, quadrants, boards
 (`kanban`), packets, flows (`sankey`), radars, treemaps, and charts (`xychart`, and `pie` drawn as bars). A box linked to code opens it with a double click, and
 one whose link leads nowhere turns red. Agents draw them too. A right click saves the whole of a
@@ -237,7 +239,8 @@ An `.ipynb` file opens as a page: its text, code, tables, pictures and errors, e
 in its place. Shift+Enter runs a cell and goes to the next one, Ctrl+Enter only runs it, the arrows go from cell to
 cell, Enter edits a text, Ctrl+F finds in all of them; the rest is in the Notebook menu and on a right click. Cells run in the project's own Python, which needs `ipykernel`: Candide offers to install it.
 F12, Shift+F12 and F2 (definition, uses, rename) work in a cell, for all cells and the project's files; a name renamed in a file is renamed in the notebooks that use it.
-Formulas (`$ ... $` in a sentence, `$$ ... $$` alone) are drawn, there and in Markdown pages, where a `math` block is one too; sympy's results as well.
+Formulas are drawn, there and wherever Mermaid is: `$ ... $` in a sentence, `$$ ... $$` alone, GitHub's ``$` ... `$`` and `math` blocks; sympy's results as well.
+In what others wrote on GitHub, a formula that would hide some of its words (`\phantom`, white letters) stays LaTeX, and a diagram's comments are left out for agents as for you.
 "Notebook > Kernel" lists the other Jupyter kernels of the machine (R, Julia...). When a cell asks something (`input()`), a line under it takes the answer.
 Nothing runs, and nothing is loaded from the web, when a notebook opens. A saved file only changes where you changed it.
 Agents can read cells, and change and run them once you agree (`notebook.*`).

@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from candide.core.page_drawings import without_unseen
+
 _FAILING = {
     "FAILURE",
     "TIMED_OUT",
@@ -89,7 +91,7 @@ _HIDDEN = re.compile(r"<!--.*?(-->|\Z)", re.DOTALL)
 
 def visible(body: str) -> str:
     """The text of an issue or a comment without its hidden parts."""
-    return _HIDDEN.sub("", body).strip()
+    return without_unseen(_HIDDEN.sub("", body).replace("\r\n", "\n")).strip()
 
 
 _QUOTE = re.compile(r"(?:\s|[*+-]\s|\d+[.)]\s)*>\s?")

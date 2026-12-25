@@ -58,3 +58,14 @@ def test_what_cannot_be_drawn_is_said_and_never_a_large_picture(latex):
 def test_an_address_that_holds_no_formula():
     with pytest.raises(ValueError):
         draw_formula("candide-formula:%%", True)
+
+
+@pytest.mark.parametrize("latex", [r"\left(\sum_k q\right)", r"\left[\prod^n q\right]", r"\eta\left[a - w\Big(n - \sum_k q_k \boldsymbol{\Gamma}_k\Big)\right]"])
+def test_the_brackets_around_a_sum_with_one_bound_are_as_tall_as_it(latex):
+    picture, scale, _depth = draw_formula(address_of(latex), True)
+    assert 25 < size_of(picture)[1] / scale < 80
+
+
+def test_the_room_asked_after_a_line_is_not_written_out():
+    asked, plain = (draw_formula(address_of(rf"\begin{{aligned}} a &= 1 \\{room} b &= 2 \\ [c] &= 3 \end{{aligned}}"), True) for room in ("[4pt]", ""))
+    assert asked == plain

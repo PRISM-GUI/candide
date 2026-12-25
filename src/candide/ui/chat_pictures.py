@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Callable
 
 from candide.core import page_pictures
-from candide.core.formula_pictures import FORMULA, draw_formula
+from candide.ui import page_drawings
 
 _LOGGER = logging.getLogger(__name__)
 _MOST = 50  # the newest of a chat
@@ -24,7 +24,7 @@ class ChatPictures:
         self._document, self._post, self._say = document, post, say
         self._root: pathlib.Path | None = None  # where the files of the chat shown are; None: they are not known
         self._light = light  # the window
-        self._read: set[str] = set()  # the files and formulas asked for
+        self._read: set[str] = set()  # the files, formulas and diagrams asked for
         self._loaded: set[str] = set()  # the web addresses the user picked, and that came
         self._offered: dict[str, str] = {}  # the address of each menu item
         self._loaders = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-chat-pictures")
@@ -41,9 +41,9 @@ class ChatPictures:
         for address in self._named():
             if address in self._read:
                 continue
-            if address.startswith(FORMULA):
+            if page_drawings.is_drawn(address):
                 self._read.add(address)
-                self._loaders.submit(self._show_formula, address, self._light)
+                self._loaders.submit(self._show_drawing, address, self._light)
             elif root is not None and not page_pictures.is_web(address):
                 self._read.add(address)
                 self._loaders.submit(self._show_file, address, root)
@@ -53,10 +53,10 @@ class ChatPictures:
         self._read.clear()
 
     def set_light(self, light: bool) -> None:
-        """The window became light, or dark: its formulas are drawn again."""
+        """The window became light, or dark: its formulas and diagrams are drawn again."""
         if light != self._light:
             self._light = light
-            self._read = {address for address in self._read if not address.startswith(FORMULA)}
+            self._read = {address for address in self._read if not page_drawings.is_drawn(address)}
             self.drawn(self._root)
 
     def menu_items(self) -> list[str]:
@@ -75,11 +75,11 @@ class ChatPictures:
             self._say(f"Loading {page_pictures.asked_as(address)}")
             self._loaders.submit(self._show_web, address)
 
-    def _show_formula(self, address: str, light: bool) -> None:
+    def _show_drawing(self, address: str, light: bool) -> None:
         try:
-            self._document.set_image(address, *draw_formula(address, light))
+            self._document.set_image(address, *page_drawings.draw(address, light))
         except ValueError as error:  # its words show
-            _LOGGER.info("no picture for a formula: %s", error)
+            _LOGGER.info("no picture for a formula or a diagram: %s", error)
 
     def _show_file(self, address: str, root: pathlib.Path) -> None:
         image = None

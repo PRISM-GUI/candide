@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import prism
 
-from candide.core.formulas import with_formulas
+from candide.core.page_drawings import with_drawings
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import MARKS, Release, Run, visible
 from candide.ui.late_fields import late_field
@@ -35,7 +35,7 @@ def release_markdown(release: Release, runs: list[Run]) -> str:
         [
             f"# {release.name or release.tag}",
             about,
-            with_formulas(visible(release.body)) or "*No notes.*",
+            with_drawings(visible(release.body), theirs=True) or "*No notes.*",
             *(["**Files**\n\n" + "\n".join(files)] if files else []),
             *(["**CI runs of the tag**\n\n" + "\n".join(ran)] if ran else []),
         ]
@@ -91,7 +91,7 @@ class ReleaseSide:
             self.w, prism.button(text, primary=False), f"release_{len(self._made)}_{what}"
         )
         tab = _Tab(self.w.new_document("Reading…"), make("browser", "Open in browser"), make("refresh", "Refresh"))
-        tab.document.set_link_click(self._open_web)
+        tab.document.set_link_click(lambda target: self.w.open_drawing(target, release_title(key)) or self._open_web(target))
         tab.browser.observe(lambda _clicks: self._open_web(tab.url))
         tab.refresh.observe(lambda _clicks: self._read(key))
         return tab

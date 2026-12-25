@@ -7,6 +7,8 @@ from candide.app import build_window
 from candide.core import page_pictures
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
+from candide.plugins import diagrams
+from candide.ui import page_drawings
 
 pytestmark = pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
 WEB = "https://example.org/b.png"
@@ -147,14 +149,38 @@ def test_a_formula_is_drawn_and_drawn_again_when_the_window_becomes_light(tmp_pa
     window = build_window(open_workspace(tmp_path), tmp_path / "a.md")
     try:
         with prism.headless(window, timeout=30) as app:
-            drawn, given = page_pictures.load, []
-            monkeypatch.setattr(page_pictures, "load", lambda *args: given.append(args[-1]) or drawn(*args))
+            drawn, given = page_drawings.load, []
+            monkeypatch.setattr(page_drawings, "load", lambda *args: given.append(args[-1]) or drawn(*args))
             page = window.rendered("a.md")
             window._post(lambda: (page.set_text("", markdown=True), window._page_pictures.closed("a.md"), window._render("a.md")))
             app.wait_until(lambda: len(given) == 1, 10)
             assert page.images()[0].startswith("candide-formula:") and not window.light
             window._post(lambda: window._set_light(True))
             app.wait_until(lambda: given == [False, True], 10)
+            assert not window.core.facts.all("diagnostic")
+    finally:
+        window.close()
+
+
+def test_a_mermaid_block_is_drawn_in_its_page_and_a_click_opens_it_in_a_tab(tmp_path):
+    (tmp_path / "a.md").write_text("one\n\n```mermaid\npie\n  \"x\" : 1\n```\n\ntwo\n\n```mermaid\nflowchart LR\n  A[Read] --> B{Good?}\n```\n")
+    core = open_workspace(tmp_path)
+    if core.diagrams is None:
+        diagrams.activate(core)
+    window = build_window(core, tmp_path / "a.md")
+    try:
+        with prism.headless(window, timeout=30) as app:
+            page = window.rendered("a.md")
+            app.wait_until(lambda: len(page.images()) == 2, 10)
+            pie, flow = page.images()
+            for address in (pie, flow):
+                image = page_drawings.draw(address, light=False)
+                width, height = page_pictures.size_of(image.data)
+                assert width > 100 and height > 50 and image.data != page_drawings.draw(address, light=True).data
+            window._post(lambda: window._follow_in_page("a.md", flow))
+            app.wait_until(lambda: window.current_file.value == "diagram:a.md#2", 10)
+            window._post(lambda: window._follow_in_page("", flow))  # of a chat
+            app.wait_until(lambda: window.current_file.value == "diagram:agent:chat flowchart", 10)
             assert not window.core.facts.all("diagnostic")
     finally:
         window.close()

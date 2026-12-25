@@ -13,7 +13,6 @@ import urllib.request
 from collections.abc import Callable
 from typing import NamedTuple
 
-from candide.core.formula_pictures import FORMULA, draw_formula
 from candide.core.files import read_regular
 from candide.core.svg_draw import draw_svg, draw_webp
 
@@ -95,12 +94,10 @@ def places_of(address: str, text: str) -> list[tuple[int, int, int]]:
 
 
 def load(
-    address: str, page: pathlib.Path, root: pathlib.Path, allowed: Callable[[str], bool] = lambda address: True, light: bool = False
+    address: str, page: pathlib.Path, root: pathlib.Path, allowed: Callable[[str], bool] = lambda address: True
 ) -> PageImage:
     """`address` as written in the file `page` of the project `root`; OSError or ValueError when there is none to show.
-    `allowed`: the web addresses that may be asked, one it is sent on to as well. `light`: for a light window."""
-    if address.startswith(FORMULA):
-        return PageImage(*draw_formula(address, light))
+    `allowed`: the web addresses that may be asked, one it is sent on to as well."""
     return image_of(_from_web(address, allowed) if is_web(address) else _from_project(address, page, root))
 
 

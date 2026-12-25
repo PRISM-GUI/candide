@@ -12,9 +12,9 @@ from collections.abc import Callable, Collection
 
 from candide.core import page_pictures
 from candide.core.facts import Fact
-from candide.core.formula_pictures import FORMULA
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
+from candide.ui import page_drawings
 
 _LOGGER = logging.getLogger(__name__)
 _PAUSE = 0.7  # after the last key: an address being typed is not asked for letter by letter
@@ -44,11 +44,11 @@ class PagePictures:
             timer.cancel()
         self._loaders.shutdown(wait=False, cancel_futures=True)
 
-    def draw_formulas_again(self) -> None:
+    def draw_again(self) -> None:
         """The window became light, or dark."""
         for path, page in self._pages.items():
             for address in self._asked.get(path, ()):
-                if address.startswith(FORMULA):
+                if page_drawings.is_drawn(address):
                     self._loaders.submit(self._give, path, page, address)
 
     def closed(self, path: str) -> None:
@@ -75,7 +75,7 @@ class PagePictures:
         return self.w.core.settings.current.web_pictures and Trust().trusts(self.w.core.workspace.root)
 
     def _show(self, path: str, page, wanted: Callable[[str], bool], allowed: Callable[[str], bool] = lambda _: True) -> None:
-        """`wanted`: the addresses of the page to load, besides its formulas; `allowed`: the web addresses
+        """`wanted`: the addresses of the page to load, besides its formulas and diagrams; `allowed`: the web addresses
         that may be asked, on the way too."""
         if path not in self._asked:
             self._asked[path] = set()
@@ -98,7 +98,7 @@ class PagePictures:
         named = page.images()
         self._pages[path] = page
         for address in named[:_MOST]:
-            if address not in asked and (address.startswith(FORMULA) or wanted(address)):
+            if address not in asked and (page_drawings.is_drawn(address) or wanted(address)):
                 asked.add(address)
                 self._loaders.submit(self._give, path, page, address, allowed)
         if path in self._missing:
@@ -110,19 +110,19 @@ class PagePictures:
         root = self.w.core.workspace.root
         for path, asked in self._asked.items():
             for address in asked:
-                if not page_pictures.is_web(address) and not address.startswith(FORMULA) and _named(address, path, root) in paths:
+                if not page_pictures.is_web(address) and not page_drawings.is_drawn(address) and _named(address, path, root) in paths:
                     self._loaders.submit(self._give, path, self.w.rendered(path), address)
 
     def _give(self, path: str, page, address: str, allowed: Callable[[str], bool] = lambda _: True) -> None:
         root = self.w.core.workspace.root
         why = ""
         try:
-            image = page_pictures.load(address, root / path, root, allowed, self.w.light)
+            image = page_drawings.load(address, root / path, root, allowed, self.w.light)
             if not self._stopped:
                 page.set_image(address, *image)
         except (OSError, ValueError) as error:  # its words show
             _LOGGER.info("no picture for %s in %s: %s", address, path, error)
-            if not address.startswith(FORMULA):  # the words of one read well
+            if not page_drawings.is_drawn(address):  # the words of a formula read well
                 why = str(getattr(error, "strerror", None) or getattr(error, "reason", None) or error)
             if not self._stopped:
                 page.set_image(address, None)

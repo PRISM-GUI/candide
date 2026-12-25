@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import prism
 
 from candide.agents.issue_prompt import Said, Task, issue_task, pull_task
+from candide.core.page_drawings import with_drawings
 from candide.plugins.git import Git
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
@@ -49,7 +50,8 @@ def thread_title(key: str) -> str:
     return "#" + key.rpartition(":")[2]
 
 
-def thread_markdown(thread: Thread) -> str:
+def thread_markdown(thread: Thread, drawn: Callable[[str], str] = str) -> str:
+    """`drawn`: what each one's words go through."""
     about = [thread.state.lower(), f"by {thread.author}", *thread.labels]
     passing = sum(state == "passing" for _name, state in thread.checks)
     checks = [f"- {MARKS.get(state, '')} {name}" for name, state in thread.checks if state != "passing"]
@@ -57,11 +59,15 @@ def thread_markdown(thread: Thread) -> str:
     parts = [
         f"# {thread.title}",
         " · ".join(about),
-        visible(thread.body) or "*No description.*",
+        drawn(visible(thread.body)) or "*No description.*",
         *(["**Checks**\n\n" + "\n".join(checks)] if checks else []),
-        *(f"---\n\n**{c.author}**, {c.when}\n\n{visible(c.body)}" for c in thread.comments),
+        *(f"---\n\n**{c.author}**, {c.when}\n\n{drawn(visible(c.body))}" for c in thread.comments),
     ]
     return "\n\n".join(parts)
+
+
+def _drawn(words: str) -> str:
+    return with_drawings(words, theirs=True)
 
 
 def is_mine(entry: Issue | PullRequest, login: str) -> bool:
@@ -404,7 +410,7 @@ class GitHubSide:
         )
         number = int(key.rpartition(":")[2])
         tab.review.observe(lambda _clicks: self.pulls.start(number))
-        tab.document.set_link_click(open_web)
+        tab.document.set_link_click(lambda target: self.w.open_drawing(target, thread_title(key)) or open_web(target))
         tab.send.observe(lambda _clicks: self._send_comment(key))
         tab.browser.observe(lambda _clicks: open_web(tab.thread.url if tab.thread else ""))
         tab.refresh.observe(lambda _clicks: self._read_thread(key))
@@ -428,7 +434,7 @@ class GitHubSide:
             if tab.thread is None:
                 tab.document.set_text(f"Could not read it: {error}")
             return
-        text = thread_markdown(tab.thread)
+        text = thread_markdown(tab.thread, _drawn)
         tab.document.set_text(text, markdown=prism.has_markdown)
         self.w._page_pictures.show_said(key, tab.document, tab.document.images())
 
@@ -438,7 +444,7 @@ class GitHubSide:
         if tab.thread.kind == "pr":
             self.w._git.check_out(tab.thread.number)
         elif self._give is not None:
-            self._give(issue_task(tab.thread, tab.document.text))
+            self._give(issue_task(tab.thread, self._as_shown(thread_markdown(tab.thread))))
 
     def _give_pull(self, number: int) -> None:
         def read() -> tuple[Thread, list[LineComment]]:
