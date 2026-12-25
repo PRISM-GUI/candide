@@ -55,6 +55,7 @@ from candide.ui.debug_window import DebugSide
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.failures import FailureSide
 from candide.ui.go_to_place import LINE_PREFIX
+from candide.ui.grow_selection import GrowSelection
 from candide.ui.files import FileTree
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
@@ -399,6 +400,7 @@ class _Window(prism.Model):
         self._quitting = QuitSide(self)
         self._tabs = TabsSide(self)
         self._kept = KeptVersions(self)
+        self._grow = GrowSelection(self)
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
@@ -1316,6 +1318,8 @@ class _Window(prism.Model):
             "Find Previous": lambda: self._find("find_step", -1),
             **{label: functools.partial(self._edit_lines, what) for label, what in _LINE_EDITS.items()},
             **{label: functools.partial(self._add_carets, where) for label, where in _MORE_CARETS.items()},
+            "Expand Selection": self._grow.expand,
+            "Shrink Selection": self._grow.shrink,
             "Undo File Changes": self._changes.undo,
             "Format Document": self._format_document,
             "Quick Fix\u2026": self._quick_fix,

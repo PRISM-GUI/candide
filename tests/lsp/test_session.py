@@ -648,6 +648,7 @@ from pygls.uris import from_fs_path
 project = sys.argv[1]
 switch_error = "--switch-error" in sys.argv
 formats = "--formatting" in sys.argv
+selection_ranges = "--selection-ranges" in sys.argv
 quick_fixes = "--quick-fixes" in sys.argv
 commands = "--commands" in sys.argv
 renames_files = "--renames-files" in sys.argv
@@ -752,6 +753,8 @@ while True:
         capabilities = {"documentFormattingProvider": True} if formats else {}
         if quick_fixes:
             capabilities["codeActionProvider"] = {"provided": True, "resolveProvider": True}
+        if selection_ranges:
+            capabilities["selectionRangeProvider"] = True
         if renames_files:
             capabilities["workspace"] = {"fileOperations": {"willRename": {"filters": [{"pattern": {"glob": "**/*"}}]}}}
         if commands:
@@ -890,6 +893,17 @@ while True:
                     "newText": "fmt",
                 }],
             })
+    elif method == "textDocument/selectionRange":
+        def around(first, last):
+            return {"start": {"line": 0, "character": first}, "end": {"line": 0, "character": last}}
+        send({
+            "jsonrpc": "2.0",
+            "id": message["id"],
+            "result": [
+                {"range": around(at["character"], at["character"] + 1), "parent": {"range": around(0, 6)}}
+                for at in message["params"]["positions"]
+            ],
+        })
     elif method == "textDocument/codeAction":
         with open(project + "/codeactions.log", "a", encoding="utf-8") as opened:
             opened.write(json.dumps(message["params"]) + "\\n")
@@ -1069,6 +1083,7 @@ def _fixed_session(
     hierarchy: bool = False,
     hierarchy_error: bool = False,
     hierarchy_hang: bool = False,
+    selection_ranges: bool = False,
 ):
     script = project / "fixed_server.py"
     script.write_text(FIXED_SERVER)
@@ -1077,6 +1092,8 @@ def _fixed_session(
         args.append("--switch-error")
     if formatting:
         args.append("--formatting")
+    if selection_ranges:
+        args.append("--selection-ranges")
     if commands:
         args.append("--commands")
     if renames_files:
@@ -2067,3 +2084,20 @@ def test_a_servers_answer_about_a_call():
     assert shown(["x: int"], 4, signatures=3).note == "1 of 3"
     assert shown([], None, note="Adds\nboth.\n\nAnd more.").note == "Adds both."
     assert _signature(None) is None and _signature(types.SignatureHelp([])) is None
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize("able", [True, False])
+def test_selection_ranges_come_smallest_first_from_a_server_that_has_them(project, able):
+    server = _fixed_session(project, selection_ranges=able)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+
+        def span(first, last):
+            return Range(Position(0, first), Position(0, last))
+
+        answer = server.selection_ranges_async("a.c", [Position(0, 4), Position(0, 1)]).result(5)
+        assert answer == ([[span(4, 5), span(0, 6)], [span(1, 2), span(0, 6)]] if able else [])
+    finally:
+        server.stop()

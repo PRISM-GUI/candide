@@ -313,6 +313,9 @@ class LspLanguage:
             return _answered([])
         return self._session.document_symbols_async(path)
 
+    def selection_ranges_async(self, path: str, places: list[Position]) -> concurrent.futures.Future[list[list[Range]]]:
+        return self._session.selection_ranges_async(path, places) if self._session is not None else _answered([])
+
     def workspace_symbols_async(
         self, query: str
     ) -> concurrent.futures.Future[list[Symbol]]:

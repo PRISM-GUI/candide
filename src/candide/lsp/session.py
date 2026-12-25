@@ -45,6 +45,7 @@ _FIRST_LOOK_SECONDS = 120.0  # a server has read a large project by then
 # prepare and relation are two requests; the headless commands wait 20 s at most
 _HIERARCHY_TIMEOUT = 20.0
 _READING_SECONDS, _READING_PAUSE = 6.0, 0.25  # a server that just started reads the project first
+_MOST_NESTED = 500  # ranges one round the other
 _INDEX_PROGRESS_TOKEN = "backgroundIndexProgress"
 
 
@@ -397,6 +398,16 @@ class LspSession:
             lambda result: _document_symbols(result, path, self._path),
             [],
         )
+
+    def selection_ranges_async(self, path: str, places: list[Position]) -> concurrent.futures.Future[list[list[Range]]]:
+        async def request(client: _Client) -> list[types.SelectionRange] | None:
+            if self._capabilities is None or not self._capabilities.selection_range_provider:
+                return None  # it would be an error
+            at = [types.Position(line=place.line, character=place.character) for place in places]
+            document = types.TextDocumentIdentifier(uri=self._uri(path))
+            return await client.text_document_selection_range_async(types.SelectionRangeParams(text_document=document, positions=at))
+
+        return self._request_async(request, lambda result: [_growing(item) for item in result or []], [])
 
     def workspace_symbols_async(
         self, query: str
@@ -932,6 +943,7 @@ class LspSession:
                     document_symbol=types.DocumentSymbolClientCapabilities(
                         hierarchical_document_symbol_support=True
                     ),
+                    selection_range=types.SelectionRangeClientCapabilities(),
                     call_hierarchy=types.CallHierarchyClientCapabilities(
                         dynamic_registration=False
                     ),
@@ -1374,6 +1386,14 @@ def _text_edits(uri: str, items, to_path: Callable[[str], str]) -> list[TextEdit
         )
         for item in items
     ]
+
+
+def _growing(item: types.SelectionRange | None) -> list[Range]:
+    ranges = []
+    while item is not None and len(ranges) < _MOST_NESTED:
+        ranges.append(_range(item))
+        item = item.parent
+    return ranges
 
 
 def _lsp_range(span: Range) -> types.Range:

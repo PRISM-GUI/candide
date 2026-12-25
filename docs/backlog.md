@@ -75,7 +75,7 @@ Left:
 What people reach for without thinking and Candide lacked on 2026-12-25 (looked for in the code). Being done:
 
 - What a call takes, shown while it is typed, and the other uses of the name under the caret, lit: done 2026-12-25.
-- The selection grown to what is round it, and back. Imports put in order.
+- Imports put in order.
 - Long lines wrapped: done the same day (View menu, Alt+Z).
 
 ## A Herdr client

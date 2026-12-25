@@ -31,7 +31,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 
 - **Editing.** Files open in tabs you can move and split. Go to File (Ctrl+P), which takes a place too (`app.py:42`, or a line
   pasted from a compiler or a traceback), Go to Line (Ctrl+G), the command palette
-  (Ctrl+Shift+P), New File (Ctrl+N; `folder/name.py` makes the folder), Save All (Ctrl+Alt+S), Reopen Closed Tab (Ctrl+Shift+T), syntax colouring for 280 languages (KDE's
+  (Ctrl+Shift+P), New File (Ctrl+N; `folder/name.py` makes the folder), Save All (Ctrl+Alt+S), Reopen Closed Tab (Ctrl+Shift+T),
+  Expand and Shrink Selection (Shift+Alt+Right and Left), syntax colouring for 280 languages (KDE's
   definitions), code folding (the triangles beside the lines; Ctrl+- and Ctrl+=). Drop files on the window to open them, or a picture to show it to the agent. A Markdown page is shown beside its source as on GitHub, with its pictures and badges; one that cannot be shown is in Problems. Issues, pull requests and releases show the pictures GitHub hosts.
 - **A project just opened?** The Start tab says what Candide found (build system, Python, tests, GitHub) and what is left
   to do, a build folder say; a click does it.

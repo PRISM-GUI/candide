@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from candide.core.documents import Documents
-from candide.core.location import Location, Range
+from candide.core.location import Location, Position, Range
 
 
 @dataclass(frozen=True)
@@ -145,6 +145,8 @@ class CodeProvider(Protocol):
         self, path: str
     ) -> concurrent.futures.Future[list[Symbol]]: ...
 
+    def selection_ranges_async(self, path: str, places: list[Position]) -> concurrent.futures.Future[list[list[Range]]]: ...
+
     def workspace_symbols_async(
         self, query: str
     ) -> concurrent.futures.Future[list[Symbol]]: ...
@@ -282,6 +284,11 @@ class CodeModel:
         if provider is None:
             return _answered([])
         return provider.document_symbols_async(path)
+
+    def selection_ranges_async(self, path: str, places: list[Position]) -> concurrent.futures.Future[list[list[Range]]]:
+        """For each place, what is round it, the smallest first; [] when the server does not say."""
+        provider = self._provider_for_path(path)
+        return provider.selection_ranges_async(path, places) if provider is not None else _answered([])
 
     def workspace_symbols_async(
         self, query: str

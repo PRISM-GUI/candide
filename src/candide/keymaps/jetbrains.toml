@@ -22,3 +22,5 @@
 "edit.move_line_up" = "Alt+Shift+Up"
 "edit.move_line_down" = "Alt+Shift+Down"
 "window.close_tab" = "Ctrl+F4"
+"edit.expand_selection" = "Ctrl+W"
+"edit.shrink_selection" = "Ctrl+Shift+W"

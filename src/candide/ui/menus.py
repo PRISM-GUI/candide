@@ -56,6 +56,8 @@ EDIT_MENU = (
     Item("Duplicate Line", "edit.duplicate_line", "Ctrl+Shift+D", needs="file"),
     Item("Delete Line", "edit.delete_line", "Ctrl+Shift+K", needs="file"),
     SEPARATOR,
+    Item("Expand Selection", "edit.expand_selection", "Shift+Alt+Right", needs="file"),
+    Item("Shrink Selection", "edit.shrink_selection", "Shift+Alt+Left", needs="file"),
     Item("Select Next Match", "edit.select_next_match", "Ctrl+D", needs="file"),
     Item("Select All Matches", "edit.select_all_matches", "Ctrl+Shift+L", needs="file"),
     Item("Add Caret Above", "edit.add_caret_above", "Ctrl+Alt+Up", needs="file"),
