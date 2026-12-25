@@ -34,6 +34,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   (Ctrl+Shift+P), New File (Ctrl+N; `folder/name.py` makes the folder), Save All (Ctrl+Alt+S), Reopen Closed Tab (Ctrl+Shift+T),
   Expand and Shrink Selection (Shift+Alt+Right and Left), Organize Imports (Shift+Alt+O; the settings can do it at each save), syntax colouring for 280 languages (KDE's
   definitions), code folding (the triangles beside the lines; Ctrl+- and Ctrl+=). Drop files on the window to open them, or a picture to show it to the agent. A Markdown page is shown beside its source as on GitHub, with its pictures and badges; one that cannot be shown is in Problems. Issues, pull requests and releases show the pictures GitHub hosts.
+- **Two files compared.** Right-click a file in the Files panel, "Compare with…", or File > Compare With… for the one shown: the
+  difference opens in a tab, what is not saved yet included.
 - **Pictures and data files.** A picture opens as one, with its size. A CSV, TSV, JSON lines or Parquet file opens as a table: type
   `speed > 400 order by time` to see only those rows (it is SQL's WHERE), and choose the columns to plot. Millions of rows are read
   in the background. "Open as text" is there too.

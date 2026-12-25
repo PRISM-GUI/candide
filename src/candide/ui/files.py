@@ -19,7 +19,7 @@ def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
     if not is_file:
         items += ["Find in this folder\u2026", "Show in module map"]
     else:
-        items.append("History of this file")
+        items += ["Compare with\u2026", "History of this file"]
     if is_file and letter is not None:
         items += ["-", "Open diff", "Stage"]
     return items

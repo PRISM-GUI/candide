@@ -56,6 +56,7 @@ from candide.ui.debug_panel import (
 )
 from candide.ui.debug_window import DebugSide
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
+from candide.ui.compare_files import FileComparison
 from candide.ui.failures import FailureSide
 from candide.ui.go_to_place import LINE_PREFIX
 from candide.ui.grow_selection import GrowSelection
@@ -418,6 +419,7 @@ class _Window(prism.Model):
         self._profile = ProfileSide(self)
         self._runs = RunSide(self)
         self._file_pages = FilePages(self)
+        self._comparison = FileComparison(self)
         by_pytest = core.tests is not None and has_tests(core.workspace.files())
         if system or by_pytest:
             self._tests = TestsSide(self, copy_text, system, by_pytest)
@@ -673,6 +675,8 @@ class _Window(prism.Model):
             self._setup.show()
         elif label == "New File\u2026":
             self._files.new_file()
+        elif label == "Compare With\u2026":
+            self._comparison.ask(self.current_path)
         elif label == "Deleted Files\u2026":
             self._kept.show_deleted()
         else:
@@ -1046,6 +1050,7 @@ class _Window(prism.Model):
             self._herdr.close()
             self._notebooks.close()
             self._file_pages.close()
+            self._comparison.close()
             self._trends.stop()
             self._waves.stop()
             self._blocks.diagram.leave()

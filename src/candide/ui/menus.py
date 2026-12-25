@@ -34,6 +34,7 @@ FILE_MENU = (
     Item("Close Tab", "window.close_tab", "Ctrl+W"),
     Item("Close All", "window.close_all"),
     Item("Reopen Closed Tab", "window.reopen_tab", "Ctrl+Shift+T"),
+    Item("Compare With\u2026", "window.compare", needs="file"),
     Item("Deleted Files\u2026", "window.deleted_files", needs="kept"),
     Item("Go to File\u2026", "window.go_to_file", "Ctrl+P"),
     Item("Command Palette\u2026", "window.command_palette", "Ctrl+Shift+P"),

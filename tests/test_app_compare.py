@@ -1,0 +1,48 @@
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.core import open_workspace
+
+KEY = "diff:a.py \u2192 src/b.py"
+
+
+@pytest.fixture
+def window(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "a.py").write_text("one = 1\ntwo = 2\n")
+    (tmp_path / "src/b.py").write_text("one = 1\ntwo = 3\n")
+    (tmp_path / "src/a.py").write_text("one = 1\ntwo = 2\n")
+    (tmp_path / "raw.bin").write_bytes(b"\xff\xfe\0")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window.app = app
+            yield window
+    finally:
+        window.close()
+
+
+def test_two_files_as_a_diff(window):
+    window._post(lambda: window.files.__setattr__("selected", window.tree_source.id_of("a.py")))
+    window._post(lambda: window._files.menu_choice("Compare with\u2026"))
+    window.app.wait_until(lambda: window.quick_open.open, 20)
+    assert window.quick_results.to_list()[0] == "src/a.py"  # the same name first
+    window._post(lambda: window._comparison.open("a.py", "src/b.py"))
+    window.app.wait_until(lambda: window.current_file.value == KEY, 20)
+    assert window._git.diffs[KEY].text == "--- a/a.py\n+++ b/src/b.py\n@@ -1,2 +1,2 @@\n one = 1\n-two = 2\n+two = 3\n"
+
+
+def test_what_is_not_saved_is_compared_and_two_same_files_say_so(window):
+    window._post(lambda: window._open("a.py"))
+    window.app.wait_until(lambda: "a.py" in window._documents, 20)
+    window._post(lambda: window._comparison.open("a.py", "src/a.py"))
+    window.app.wait_until(lambda: window.status.value == "a.py and src/a.py are the same", 20)
+    window._post(lambda: window._replace_text("a.py", "one = 1\ntwo = 4\n"))
+    window._post(lambda: window._comparison.open("a.py", "src/a.py"))
+    window.app.wait_until(lambda: "-two = 4\n+two = 2" in "".join(d.text for d in window._git.diffs.values()), 20)
+
+
+def test_a_file_that_is_not_text(window):
+    window._post(lambda: window._comparison.open("a.py", "raw.bin"))
+    window.app.wait_until(lambda: window.status.value == "Not compared: raw.bin is not a text file", 20)

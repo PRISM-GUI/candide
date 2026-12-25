@@ -32,6 +32,7 @@ def test_a_file_without_a_git_letter_gets_no_diff_or_stage():
         "-",
         "Copy path",
         "Copy relative path",
+        "Compare with\u2026",
         "History of this file",
     ]
 
@@ -46,6 +47,7 @@ def test_a_changed_file_gets_diff_and_stage():
         "-",
         "Copy path",
         "Copy relative path",
+        "Compare with\u2026",
         "History of this file",
         "-",
         "Open diff",

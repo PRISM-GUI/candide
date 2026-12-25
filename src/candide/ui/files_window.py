@@ -88,6 +88,8 @@ class FilesSide:
             self.w._search.show(where=f"./{path}")
         elif label == "Show in module map":
             self.w._show_module_map(path)
+        elif label == "Compare with\u2026":
+            self.w._comparison.ask(path)
         elif label == "History of this file":
             self.w._show_history(path)
         elif label == "Open diff":
