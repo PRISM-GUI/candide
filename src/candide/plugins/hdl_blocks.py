@@ -6,13 +6,14 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict, deque
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Collection, Container, Iterable
 from dataclasses import dataclass, field
 
 from candide.core.soc import Soc
 from candide.plugins.hdl_netlist import CLOCK_PINS, FOLDER, BlocksError, Box, Module, Port, Wire, bits_of, is_register, place_of, signal_name
 from candide.plugins.hdl_project import MIXED, PYTHON, VERILOG, VHDL
 from candide.plugins.hdl_schematic import MOST_PARTS, schematic, states_module
+from candide.plugins.hdl_signals import shared_code
 from candide.plugins.hdl_states import Machine, amaranth_state_names, drivers_of, machine_of, state_names
 
 MOST_LOGIC = 12  # boxes of logic in a module; more are shown as one
@@ -76,14 +77,16 @@ class Design:
         return None
 
 
-def read_design(netlist: bytes, language: str = VERILOG, read_text: Callable[[str], str | None] = lambda _path: None) -> Design:
-    """`read_text`: a file of the project, where the names of states are looked for."""
+def read_design(
+    netlist: bytes, language: str = VERILOG, read_text: Callable[[str], str | None] = lambda _path: None, files: Collection[str] = ()
+) -> Design:
+    """`read_text`: a file of the project, where the names of states are looked for; `files`: the design's, that may have them in a package."""
     try:
         modules = json.loads(netlist)["modules"]
         clocks = _Clocks(modules)
         readers = {key: _Reader(key, module, modules, clocks, language) for key, module in modules.items()}
         read = {key: reader.module() for key, reader in readers.items()}
-        machines = {key: made for reader in readers.values() for key, made in reader.machines(read_text).items()}
+        machines = {key: made for reader in readers.values() for key, made in reader.machines(read_text, files).items()}
         schematics = {key: made for reader in readers.values() for key, made in reader.schematics(machines).items()}
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise BlocksError("Yosys wrote no netlist that can be read") from error
@@ -186,7 +189,7 @@ class _Reader:
     def _machine_key(self, register: str) -> str:
         return f"{self._key}/states of {register}"
 
-    def machines(self, read_text: Callable[[str], str | None]) -> dict[str, Module]:
+    def machines(self, read_text: Callable[[str], str | None], files: Collection[str]) -> dict[str, Module]:
         found = {}
         for cells in self._logic.values():
             drivers = drivers_of(cells)
@@ -196,7 +199,7 @@ class _Reader:
                 names = self._spelled(value)
                 if machine is not None and len(names) == 1:
                     signal = signal_name(names[0])
-                    self._names_of_states[signal] = self._state_names(signal, machine, read_text)
+                    self._names_of_states[signal] = self._state_names(signal, machine, read_text, files)
                     found[self._machine_key(names[0])] = states_module(signal, machine, self._names_of_states[signal])
         return found
 
@@ -211,7 +214,7 @@ class _Reader:
                 return value[-len(bits):]
         return ""
 
-    def _state_names(self, signal: str, machine: Machine, read_text: Callable[[str], str | None]) -> dict[int, str]:
+    def _state_names(self, signal: str, machine: Machine, read_text: Callable[[str], str | None], files: Collection[str]) -> dict[int, str]:
         """Those a language gives to the netlist, else those of the code where the signal is declared."""
         net = {"attributes": {}, **self._raw["netnames"].get(signal, {})}
         listed = {key.removeprefix("enum_value_"): str(name).removeprefix("\\") for key, name in net["attributes"].items() if key.startswith("enum_value_")}
@@ -221,7 +224,8 @@ class _Reader:
             path, _line = place_of(self._raw)
             return amaranth_state_names(read_text(path) or "", len(machine.states)) if path else {}
         path, _line = place_of(net)
-        return state_names(read_text(path) or "", signal) if path else {}
+        code = read_text(path) or "" if path else ""
+        return state_names(code, signal) or state_names(code, signal, shared_code(path, files, read_text)) if code else {}
 
     def _read_outside(self, box: int) -> set[int]:
         return {bit for bit, readers in self._readers.items() if any(reader != box for reader in readers)}

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from candide.core import fpga_tools
 from candide.core.ansi import strip_ansi
+from candide.core.files import is_own_file
 from candide.core.runner import RunHandle, Runner
 from candide.core.soc import Soc, read_soc
 from candide.plugins.hdl_blocks import Design, read_design
@@ -154,7 +155,9 @@ class HdlDesign:
             raise BlocksError("Yosys wrote no netlist")
         if netlist.stat().st_size > _MOST_BYTES:
             raise BlocksError("the design is too large to be shown")
-        return dataclasses.replace(read_design(netlist.read_bytes(), design.language, lambda path: self._runner.read_text(self._root / path)), soc=_soc_in(soc))
+        read = lambda path: self._runner.read_text(self._root / path) if is_own_file(self._root, path) else None
+        found = read_design(netlist.read_bytes(), design.language, read, files_of(self._root, project.sources))
+        return dataclasses.replace(found, soc=_soc_in(soc))
 
     def _run(self, step: tuple[str, ...]) -> None:
         lines: list[str] = []

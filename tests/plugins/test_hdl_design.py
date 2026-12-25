@@ -11,7 +11,8 @@ from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_project import ProjectError
 from conftest import write_program
 from plugins.test_fpga import new_core
-from candide.plugins import fpga
+from candide.plugins import fpga, hdl_design
+from candide.plugins.hdl_blocks import Design
 
 NETLIST = {"modules": {"counter": {"attributes": {"top": "1"}, "ports": {}, "cells": {}, "netnames": {}}}}
 TOOL = """
@@ -64,6 +65,17 @@ def test_vhdl_goes_through_ghdl(project, core):
     ghdl, yosys = _asked(project)
     assert ghdl == "ghdl synth --std=08 --workdir=build/blocks --out=verilog -o=build/blocks/design.v src/Counter.vhd -e counter"
     assert yosys == "yosys -q -f verilog -sv -p hierarchy -auto-top; proc; write_json build/blocks/design.json build/blocks/design.v"
+
+
+def test_what_names_the_states_is_read_in_the_project_only(project, core, monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(hdl_design, "read_design", lambda _netlist, _language, read, files: asked.extend([read, files]) or Design("counter", {}))
+    (tmp_path / "secret.vh").write_text("localparam A = 1;")
+    (project / "src/link.vh").symlink_to(tmp_path / "secret.vh")
+    core.hdl_design.design()
+    read, files = asked
+    assert files == ["src/Counter.vhd"] and read("src/Counter.vhd").startswith("entity")
+    assert read(str(tmp_path / "secret.vh")) is None and read("src/link.vh") is None and read("../secret.vh") is None
 
 
 def test_verilog_goes_to_yosys_as_it_is(project, core):

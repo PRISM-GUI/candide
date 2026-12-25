@@ -5,7 +5,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Waves** closer to GTKWave: rows with colours, curves for numbers, marks, headings, values in hexadecimal, decimal, binary, octal or
   text. A value that has a name in the code shows it, as the states of a machine: from VHDL types, Verilog constants, SystemVerilog
   enumerations, packages and included files.
-- **Block diagram.** The logic inside a module as a schematic and its state machines as diagrams, with the names of the code. The system LiteX
+- **Block diagram.** The logic inside a module as a schematic and its state machines as diagrams, with the names of the code, packages included. The system LiteX
   makes as a diagram: processor, memories and peripherals with their addresses. Without yosys, a button leads to what gets it.
 - **Chip.** A box of the block diagram lights its cells on the chip, and a cell leads back to its box. The slowest path follows its real
   wires, a chosen cell shows the wires it drives, and a list says how much of the chip is taken.

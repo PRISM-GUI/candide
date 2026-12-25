@@ -6,7 +6,7 @@ from __future__ import annotations
 import bisect
 import pathlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from candide.plugins.hdl_project import PYTHON, VERILOG, VHDL, language_of, simulates, without_comments
@@ -72,6 +72,16 @@ def _packages(code: Mapping[str, str], units: list[_Unit]) -> dict[str, str]:
             name = match[1].lower()
             found[name] = "" if name in found else text[match.end() : ends[bisect.bisect_right(ends, match.start())]]
     return found
+
+
+def shared_code(path: str, files: Iterable[str], read_text: Callable[[str], str | None]) -> str:
+    """What the packages a file uses and the files it includes from beside it say. `files`: those of the design."""
+    included = [str(pathlib.PurePosixPath(path).parent / name) for name in _INCLUDED.findall(read_text(path) or "")]
+    texts = {each: text for each in (path, *files, *included) if ".." not in each and (text := read_text(each))}
+    if path not in texts:
+        return ""
+    code, units = _read(texts)
+    return _shared_with(path, code, _packages(code, units))
 
 
 def _shared_with(path: str, code: Mapping[str, str], packages: Mapping[str, str]) -> str:

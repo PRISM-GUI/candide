@@ -259,13 +259,13 @@ def test_a_reset_that_works_when_low_and_bits_that_do_not_matter_are_said():
     assert [str(port) for port in inside.boxes[0].ports] == ["clock = clk", "reset when low = rst_n", "enable", "next = 1-"]
 
 
-def _machine_design(read_text):
+def _machine_design(read_text, files=()):
     is_0 = _cell("$logic_not", {"A": [5, 6], "Y": [7]}, inputs="A")
     chosen = _cell("$mux", {"A": ["0", "0"], "B": ["1", "0"], "S": [7], "Y": [8, 9]}, "a.v:5.1", inputs="ABS")
     keeps = _cell("$dff", {"CLK": [2], "D": [8, 9], "Q": [5, 6]}, "a.v:4.1", inputs=("CLK", "D"))
     module = _module([("clk", "input", [2]), ("state", "output", [5, 6])], [("$n", is_0), ("$m", chosen), ("$r", keeps)], [("state", [5, 6])], top="1")
     module["netnames"]["state"]["attributes"] = {"src": "a.v:2.3-2.8", "init": "00"}
-    return read_design(json.dumps({"modules": {"top": module}}).encode(), "verilog", read_text)
+    return read_design(json.dumps({"modules": {"top": module}}).encode(), "verilog", read_text, files)
 
 
 def test_a_register_that_keeps_a_state_leads_to_its_states():
@@ -280,6 +280,18 @@ def test_a_register_that_keeps_a_state_leads_to_its_states():
     assert "states of state: OFF (0, first), ON (1)\n  OFF -> ON: always\n  ON -> OFF: always\n" in blocks_text(design, "")
     plain = _machine_design(lambda _path: None)
     assert [box.name for box in next(iter(plain.machines.values())).boxes] == ["0", "1"]
+
+
+@pytest.mark.parametrize("uses, file, text", [
+    ("import states::*;", "lib/states.sv", "package states;\nlocalparam OFF = 0, ON = 1;\nendpackage"),
+    ('`include "states.vh"', "states.vh", "localparam OFF = 0, ON = 1;"),
+])
+def test_the_names_of_states_may_be_in_a_package_or_an_included_file(uses, file, text):
+    code = f"{uses}\nif (state == OFF) state <= ON; else state <= OFF;"
+    files = {"a.v": code, file: text}
+    names = lambda design: [box.name for box in next(iter(design.machines.values())).boxes]
+    assert names(_machine_design(files.get, [path for path in files if path.endswith("v")])) == ["OFF", "ON"]
+    assert names(_machine_design({"a.v": code}.get, ["a.v", file])) == ["0", "1"]
 
 
 def test_a_test_against_a_constant_is_said_where_it_is_used():
