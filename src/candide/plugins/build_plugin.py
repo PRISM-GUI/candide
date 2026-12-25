@@ -7,14 +7,15 @@ import logging
 import pathlib
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
+from candide.core.commands import CALLER
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import BuildSystem
 from candide.plugins import coverage_model, gcov_coverage
-from candide.plugins.build_model import FAILED, BuildModel, compiled_files
+from candide.plugins.build_model import FAILED, PROGRAMS_AND_LIBRARIES, BuildModel, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.failing_place import failing_place
@@ -115,7 +116,7 @@ class BuildPlugin:
         return self._compile([]) if made is None or made.exit_code == 0 else made
 
     def build_target(self, target: str) -> RunResult:
-        """Build one target of the active folder."""
+        """Build one target of the active folder. An agent's is a program or a library: another could do anything, as load a board."""
         return self._compile([target])
 
     def test_one(self, name: str) -> RunResult:
@@ -127,7 +128,19 @@ class BuildPlugin:
         self._jobs.cancel_all()
 
     def _compile(self, targets: list[str]) -> RunResult:
+        self._check_asked(targets)
         return self._built(lambda folder: self._build_argv(folder, targets), whole=not targets)
+
+    def _check_asked(self, targets: Iterable[str]) -> None:
+        """An agent's build never needs more than the yes to building: what else a project's targets do is not known."""
+        if CALLER.get() is None or (model := self.model()) is None:
+            return
+        made = {target.name for target in model.targets if target.type in PROGRAMS_AND_LIBRARIES}
+        if others := [target for target in targets if target not in made]:
+            raise ValueError(
+                f"{', '.join(others)}: not a program or a library of this build, and an agent builds only those. "
+                "A microcontroller's board is loaded with mcu.load, which asks the user"
+            )
 
     def _built(self, argv_of, whole: bool) -> RunResult:
         before = self._ninja_steps()

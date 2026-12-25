@@ -23,6 +23,8 @@ class Target:
     filenames: tuple[str, ...]
 
 
+PROGRAMS_AND_LIBRARIES = {"executable", "static library", "shared library", "shared module", "object library"}  # of Meson and CMake
+
 FAILED = ("FAIL", "TIMEOUT", "ERROR", "UNEXPECTEDPASS")
 
 

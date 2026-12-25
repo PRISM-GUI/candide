@@ -245,7 +245,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   emulators only, and the ESP32 ones only compiled. A chip that is not the project's is not noticed before an STM32 is written. The two H7
   boards feed their chip in different ways: a program made for one can lock the other until it is started with BOOT0 held.
 - Microcontroller boards: the RAM counted is the chip's main one. The Board panel does not say whether an ESP32 is plugged in: boards of the
-  same name were sold with several USB chips; nor a Black Pill, which shows on USB only while BOOT0 waits. There is no debugging on the board yet. ESP-IDF on Windows and on a Mac is as its documents say, not tried.
+  same name were sold with several USB chips; nor a Black Pill, which shows on USB only while BOOT0 waits. There is no debugging on the board yet.
+  An agent cannot name a target that loads (`flash`, `erase-flash`): it builds programs and libraries only, and `mcu.load` asks. One that may edit
+  the build files could still make the ordinary build do it, and one with a shell of its own runs what that shell is allowed. ESP-IDF on Windows and on a Mac is as its documents say, not tried.
 - FPGA tools: the download was tried on Linux only; there is no GHDL in it for Windows. Old copies are replaced when asked, never by themselves.
 
 ## PRISM

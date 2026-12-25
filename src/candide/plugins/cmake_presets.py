@@ -19,6 +19,7 @@ class Preset:
     kind: str  # "configure", "build", "test"
     name: str
     configure: str  # the configure preset that says its folder: its own name for one of these
+    asks: tuple[str, ...] = ()  # of a build: its targets, its words for the build program, and what it inherits from that is not there
 
 
 def read_presets(root: pathlib.Path) -> list[Preset]:
@@ -34,7 +35,7 @@ def read_presets(root: pathlib.Path) -> list[Preset]:
         for name, preset in presets.items():
             configure = name if kind == "configure" else _inherited(presets, name, "configurePreset")
             if not preset.get("hidden") and configure in said["configure"]:
-                found.append(Preset(kind, name, configure))
+                found.append(Preset(kind, name, configure, _asked(presets, name) if kind == "build" else ()))
     return found
 
 
@@ -59,15 +60,27 @@ def _dicts(entries: object) -> list[dict]:
 
 def _inherited(presets: dict[str, dict], name: str, key: str) -> str | None:
     """The preset's own `key`, else that of the first it inherits from that has one."""
-    waiting, seen = [name], set()
+    said = (presets.get(each, {}).get(key) for each in _line_of(presets, name))
+    return next((value for value in said if isinstance(value, str)), None)
+
+
+def _asked(presets: dict[str, dict], name: str) -> tuple[str, ...]:
+    """Of all it inherits from, also what CMake would leave out: more than it does, never less."""
+    line = _line_of(presets, name)
+    said = [word for each in line for key in ("targets", "nativeToolOptions") for word in _words(presets.get(each, {}).get(key))]
+    return (*said, *(each for each in line if each not in presets))
+
+
+def _line_of(presets: dict[str, dict], name: str) -> list[str]:
+    """The preset, then all it inherits from, the nearest first; also those that are not there."""
+    waiting, line = [name], []
     while waiting:
         now = waiting.pop(0)
-        preset = presets.get(now)
-        if preset is None or now in seen:
-            continue
-        seen.add(now)
-        if isinstance(preset.get(key), str):
-            return preset[key]
-        above = preset.get("inherits", [])
-        waiting[:0] = [str(each) for each in ([above] if isinstance(above, str) else above if isinstance(above, list) else [])]
-    return None
+        if now not in line:
+            line.append(now)
+            waiting[:0] = _words(presets.get(now, {}).get("inherits"))
+    return line
+
+
+def _words(said: object) -> list[str]:
+    return [said] if isinstance(said, str) else [str(each) for each in said] if isinstance(said, list) else []

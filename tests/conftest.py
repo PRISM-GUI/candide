@@ -59,6 +59,21 @@ def process_alive(pid: int) -> bool:
     return bool(state.stdout.strip()) and not state.stdout.lstrip().startswith("Z")
 
 
+@pytest.fixture
+def as_agent():
+    """Runs a command as the agent of session 1 does, once it is approved."""
+    from candide.core.commands import CALLER
+
+    def run(core, name, /, **arguments):
+        before = CALLER.set(1)
+        try:
+            return core.commands.run(name, **arguments)
+        finally:
+            CALLER.reset(before)
+
+    return run
+
+
 def write_program(folder, name, code):
     """A program named `name` in `folder` running `code` (Python), started by its name on every
     system; returns its path. Windows runs no script by itself: it gets a small .exe launcher."""

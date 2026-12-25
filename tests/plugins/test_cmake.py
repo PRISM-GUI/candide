@@ -3,6 +3,7 @@
 import json
 import pathlib
 import shutil
+import subprocess
 import time
 
 import pytest
@@ -260,3 +261,61 @@ def test_a_failed_test_points_at_the_line_that_failed(opened, project):
     assert (fact.data["name"], fact.message, fact.location.range.start.line) == ("checks", "FAIL", 1)
     core.commands.run("cmake.test_one", name="good")
     assert core.facts.of("check.cpp", "test") == []
+
+
+LOADS = """
+foreach(name flash erase-flash)
+  add_custom_target(${name} COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_SOURCE_DIR}/ran-${name}")
+endforeach()
+"""
+
+
+@pytest.fixture
+def with_loads(project):
+    (project / "CMakeLists.txt").write_text((project / "CMakeLists.txt").read_text() + LOADS)
+    return project
+
+
+def _ran(project):
+    return sorted(path.name for path in project.glob("ran-*"))
+
+
+def test_an_agent_builds_programs_and_libraries_only(opened, with_loads, as_agent):
+    core = opened()
+    core.commands.run("cmake.setup", name="build")
+    for target in ("flash", "erase-flash", "nowhere", "--clean-first"):
+        with pytest.raises(ValueError, match=f"{target}: not a program or a library.*mcu.load"):
+            as_agent(core, "cmake.build_target", target=target)
+    assert _ran(with_loads) == []
+    assert as_agent(core, "cmake.build_target", target="app").exit_code == 0 and list((with_loads / "build").glob("app*"))
+    assert as_agent(core, "cmake.build").exit_code == 0 and _ran(with_loads) == []
+    assert core.commands.run("cmake.build_target", target="flash").exit_code == 0 and _ran(with_loads) == ["ran-flash"]  # the user's click
+
+
+def test_an_agent_builds_in_a_folder_set_up_outside_candide(opened, with_loads, as_agent):
+    subprocess.run(["cmake", "-S", with_loads, "-B", with_loads / "build"], check=True, capture_output=True)
+    core = opened()
+    with pytest.raises(ValueError, match="mcu.load"):
+        as_agent(core, "cmake.build_target", target="flash")
+    assert as_agent(core, "cmake.build_target", target="app").exit_code == 0 and _ran(with_loads) == []
+
+
+@pytest.mark.skipif(shutil.which("ninja") is None, reason="needs ninja")
+def test_an_agents_build_preset_loads_nothing_either(opened, with_loads, as_agent):
+    builds = {
+        "lib": {"targets": "util"}, "load": {"targets": ["app", "flash"]}, "above": {"inherits": "load"},
+        "hidden": {"nativeToolOptions": ["flash"]}, "whole": {},
+    }
+    presets = {
+        "version": 6,
+        "configurePresets": [{"name": "dev", "generator": "Ninja", "binaryDir": "${sourceDir}/build"}],
+        "buildPresets": [{"name": name, "configurePreset": "dev", **said} for name, said in builds.items()],
+    }
+    (with_loads / "CMakePresets.json").write_text(json.dumps(presets))
+    core = opened()
+    for name in ("load", "above", "hidden"):
+        with pytest.raises(ValueError, match="flash: not a program or a library"):
+            as_agent(core, "cmake.build_preset", name=name)
+    assert [as_agent(core, "cmake.build_preset", name=name).exit_code for name in ("lib", "whole")] == [0, 0]
+    assert _ran(with_loads) == []
+    assert core.commands.run("cmake.build_preset", name="hidden").exit_code == 0 and _ran(with_loads) == ["ran-flash"]

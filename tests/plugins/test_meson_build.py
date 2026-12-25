@@ -363,3 +363,17 @@ def test_test_runs_are_kept_and_one_test_is_not_a_whole_run(project):
         {"name": "hello", "result": "OK", "failed": False, "complete": True},
         {"name": "hello", "result": "OK", "failed": False, "complete": False},
     ]
+
+
+@needs_meson
+@pytest.mark.timeout(120)
+def test_an_agent_builds_programs_and_libraries_only(project, as_agent):
+    file = project / "meson.build"
+    file.write_text(file.read_text() + "\nrun_target('flash', command: ['touch', meson.project_source_root() / 'ran'])\n")
+    core = _core(project)
+    core.commands.run("meson.setup", name="build")
+    with pytest.raises(ValueError, match="flash: not a program or a library.*mcu.load"):
+        as_agent(core, "meson.build_target", target="flash")
+    program = next(target.name for target in core.commands.run("meson.model").targets if target.type == "executable")
+    assert as_agent(core, "meson.build_target", target=program).exit_code == 0 and not (project / "ran").exists()
+    assert core.commands.run("meson.build_target", target="flash").exit_code == 0 and (project / "ran").exists()

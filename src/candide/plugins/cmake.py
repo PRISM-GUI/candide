@@ -30,7 +30,7 @@ from candide.plugins.cmake_model import (
     source_folder,
 )
 from candide.plugins.cmake_dependencies import Dependency, read_dependencies
-from candide.plugins.cmake_presets import read_presets
+from candide.plugins.cmake_presets import Preset, read_presets
 from candide.plugins.meson import ninja_env
 from candide.plugins.meson_jobs import RunResult
 
@@ -124,22 +124,26 @@ class CMakePlugin(BuildPlugin):
 
     def build_preset(self, name: str) -> RunResult:
         """Build with a build preset, in the folder of its configure preset, which becomes the active one."""
-        made = self._folder_of("build", name)
-        return made if _stopped(made) else self._built(lambda _folder: [program("cmake"), "--build", "--preset", name], whole=False)
+        preset = self._preset("build", name)
+        made = self._set_up(preset.configure)
+        if _stopped(made):
+            return made
+        self._check_asked(preset.asks)
+        return self._built(lambda _folder: [program("cmake"), "--build", "--preset", name], whole=False)
 
     def test_preset(self, name: str) -> RunResult:
         """Build, then run the tests a test preset chooses, in the folder of its configure preset, which becomes the
         active one."""
-        made = self._folder_of("test", name)
+        made = self._set_up(self._preset("test", name).configure)
         if _stopped(made) or _stopped(made := self._compile([])):
             return made
         return self._ctest([name], lambda _folder: ["--preset", name])
 
-    def _folder_of(self, kind: str, name: str) -> RunResult:
+    def _preset(self, kind: str, name: str) -> Preset:
         preset = next((each for each in read_presets(self._root) if (each.kind, each.name) == (kind, name)), None)
         if preset is None:
             raise ValueError(f"no {kind} preset named {name!r}")
-        return self._set_up(preset.configure)
+        return preset
 
     def setup_preset(self, name: str) -> RunResult:
         """Set up the build folder of a configure preset; it becomes the active one."""
@@ -269,7 +273,7 @@ class CMakePlugin(BuildPlugin):
             configured = self.reconfigure()
             if _stopped(configured):
                 return configured
-        return self._built(lambda folder: self._build_argv(folder, targets), whole=not targets)
+        return super()._compile(targets)
 
     def _built(self, argv_of, whole: bool) -> RunResult:
         folder = self._core.workspace.active_build
