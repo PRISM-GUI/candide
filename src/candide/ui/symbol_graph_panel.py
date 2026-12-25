@@ -35,6 +35,7 @@ FAMILY_COLORS = {
     "class": "#d6a04f",
     "external": "#7f8794",
     "unavailable": "#a17f7f",
+    "unchecked": "#a17f7f",
     "more": "#5fa39a",
     "folder": "#4fd67f",
     "file": "#d67f9f",

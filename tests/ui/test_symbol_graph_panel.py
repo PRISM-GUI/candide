@@ -589,7 +589,7 @@ def test_the_card_families_get_their_colours_when_the_panel_is_made(project, mon
     monkeypatch.setattr(prism, "set_family_color", lambda name, dark, light=None: calls.append((name, dark, light)))
     make(project)
     assert {name for name, _, _ in calls} == {
-        "function", "method", "class", "external", "unavailable", "more", "folder", "file", "outside",
+        "function", "method", "class", "external", "unavailable", "unchecked", "more", "folder", "file", "outside",
     }
     assert all(re.fullmatch("#[0-9a-f]{6}", dark) for _, dark, _ in calls)
 

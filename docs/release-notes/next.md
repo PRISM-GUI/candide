@@ -24,3 +24,5 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Tooltips** of what comes while Candide runs (the Compare box of the assembly tab, the buttons of a notebook) show: they never did.
 - **Quitting** while a page's diagram was being drawn could end in a crash report.
 - **Empty lists** say why: no change in the Git pane, no wrap, nothing downloaded by CMake, nothing in the outline; "Nothing matches" when a filter hides every row.
+- **Diagrams** can be read while their boxes are not checked, or when no language server answers: they were veiled. Such a box says "unchecked".
+- **Set Up Tools** no longer shows, for an instant, a list from before its last look.

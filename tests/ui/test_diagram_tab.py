@@ -91,10 +91,10 @@ def test_diagram_plan_cards():
     assert card_of(plan, "F").family == "class"
     assert (card_of(plan, "B").subtitle, card_of(plan, "B").emphasis) == ("a.py#nope", "flagged")
     assert card_of(plan, "B").tooltip == "a.py#nope\nno such symbol"
-    assert card_of(plan, "C").emphasis == "muted"
+    assert (card_of(plan, "C").family, card_of(plan, "C").emphasis) == ("unchecked", "normal")  # it stays readable
     assert (card_of(plan, "D").family, card_of(plan, "D").emphasis) == ("", "normal")
     assert card_of(plan, "D").location is None
-    assert (card_of(plan, "E").subtitle, card_of(plan, "E").emphasis) == ("", "muted")
+    assert (card_of(plan, "E").subtitle, card_of(plan, "E").emphasis) == ("", "normal")
 
 
 def test_diagram_plan_file_anchor_and_members():
@@ -542,6 +542,8 @@ def test_the_legend_says_what_the_colours_mean_unless_the_diagram_names_no_code(
     source = "classDiagram\nclass Base\nclass Derived\nBase <|-- Derived\n"
     links, families = legend_of(plan_of(source, boxes, {("Derived", "Base", 0): ArrowCheck("unconfirmed")}))
     assert ("flagged", "not found in the code") in links and ("class", "class") in families
+    no_server = {name: Resolution("unknown", reason="no language server for a.py") for name in boxes}
+    assert ("unchecked", "not checked") in legend_of(plan_of(source, no_server))[1]
     steps = {"A": Resolution("unanchored"), "B": Resolution("unanchored")}
     assert legend_of(plan_of("flowchart LR\nA[one] --> B[two]\n", steps)) == ([], [])
 

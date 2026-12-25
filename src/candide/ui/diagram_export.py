@@ -22,7 +22,7 @@ def png_from_svg(diagram, max_side: int = 4000) -> bytes:
 
 def png_of(diagram, max_side: int) -> bytes:
     """Of a diagram no window shows: PRISM's own picture, or one with the computer's fonts when PRISM's lack a letter."""
-    own = diagram.png(max_side=max_side)  # first: it lays the cards out, which an SVG does not
+    own = diagram.png(max_side=max_side)
     if is_measured(diagram.svg()):
         return own
     try:

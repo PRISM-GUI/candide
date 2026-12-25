@@ -89,7 +89,7 @@ class DiagramPlan:
     checked: bool = False  # some of its arrows say something of the code
 
 
-CARD_EMPHASIS = {"broken": "flagged", "unknown": "muted", "": "muted"}
+CARD_EMPHASIS = {"broken": "flagged"}  # never muted: a box's words are read, checked or not
 LINK_EMPHASIS = {"unconfirmed": "flagged", "unknown": "muted", "unchecked": "muted", "": "muted"}
 DIAMOND_AT_SOURCE = ("owns", "has")  # `A *-- B` draws B to A, the diamond sits at the head
 RESOLVED = ("ok", "ambiguous")
@@ -97,6 +97,8 @@ RESOLVED = ("ok", "ambiguous")
 
 def _card_family(found: Resolution | None) -> str:
     """No family for a box that names no code: a step, an idea, or an anchor that leads nowhere."""
+    if found is not None and found.status == "unknown":
+        return "unchecked"
     if found is None or found.status not in RESOLVED:
         return ""
     return "file" if found.kind == "file" else FAMILY_OF_KIND.get(found.kind, "function")

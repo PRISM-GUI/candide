@@ -48,5 +48,4 @@ def _draw_diagram(address: str, light: bool) -> tuple[bytes, float]:
     diagram = prism.Diagram()
     shown = Shown(parsed, text, None, 0, 1, 0)
     paint(diagram, diagram_plan(shown, {box.id: _PROSE for box in parsed.boxes}, {}))
-    diagram.png(max_side=16)  # it lays the cards out, which an SVG does not
     return draw_svg(svg_of(diagram, light=light))

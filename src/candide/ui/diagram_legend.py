@@ -9,6 +9,7 @@ FAMILIES = [
     ("external", "outside the project"),
     ("outside", "outside this folder"),
     ("unavailable", "no answer"),
+    ("unchecked", "not checked"),
     ("more", "more of them"),
 ]
 USES = [
