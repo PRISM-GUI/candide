@@ -44,7 +44,7 @@ def test_a_failure_is_placed_on_the_innermost_line_of_the_project():
     (test,) = reported({}, record, ROOT).values()
     assert test.failed_at == ("lib.py", 9)
     (problem,) = problems([test])["lib.py"]
-    assert problem.location.range.start.line == 9 and problem.message == "assert 1 == 2 (test_b)"
+    assert problem.location.range.start.line == 9 and problem.message == "test_b: assert 1 == 2"
 
 
 def test_only_the_tests_asked_for_can_be_gone():

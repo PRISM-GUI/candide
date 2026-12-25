@@ -109,7 +109,7 @@ def test_replacing_edits_the_open_file_and_writes_the_others(window, tmp_path):
         window.se_replace_with.value = "pin"
         window._post(window._search._ask_replace)
         app.wait_until(lambda: window.se_replace_popup.open, 5)
-        assert window.se_replace_text.value.startswith("Replace 5 in 2 files? 1 of the files is not open")
+        assert window.se_replace_text.value.startswith("Replace “needle” with “pin”, 5 in 2 files? 1 of the files is not open")
         window._post(window._search._replace)
         app.wait_until(lambda: window.status.value == "Replaced 5", 5)
         assert (tmp_path / "c.py").read_text() == "pin pin\nneedle\n"

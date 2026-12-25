@@ -176,7 +176,7 @@ class SearchSide:
         elif len(hits) >= LIMIT:
             w.status.value = "Too many places to replace at once: ask for something narrower"
         else:
-            w.se_replace_text.value = replace_question(hits, w._documents)
+            w.se_replace_text.value = replace_question(hits, w._documents, self._found_with.needle, w.se_replace_with.value)
             w.se_replace_popup.open = True
 
     def _replace(self) -> None:

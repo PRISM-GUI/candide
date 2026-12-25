@@ -113,9 +113,9 @@ def _amount(hits: list[Hit]) -> str:
     return f"{sum(hit.count for hit in hits)} in {files} file{'' if files == 1 else 's'}"
 
 
-def replace_question(hits: list[Hit], opened: Collection[str]) -> str:
+def replace_question(hits: list[Hit], opened: Collection[str], old: str, new: str) -> str:
     closed = len({hit.path for hit in hits} - set(opened))
-    asked = f"Replace {_amount(hits)}?"
+    asked = f"Replace \u201c{old}\u201d with \u201c{new}\u201d, {_amount(hits)}?" if new else f"Remove \u201c{old}\u201d, {_amount(hits)}?"
     if not closed:
         return asked
     return f"{asked} {closed} of the files {'is' if closed == 1 else 'are'} not open and will be written to disk."

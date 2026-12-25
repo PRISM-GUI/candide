@@ -193,7 +193,7 @@ def problems(tests: Iterable[Test]) -> dict[str, list[Fact]]:
     for test in tests:
         if test.bad:
             path, line = test.failed_at or (test.path, test.line)
-            message = f"{test.message or test.result} ({test.id.rpartition('::')[2]})"
+            message = f"{test.id.rpartition('::')[2]}: {test.message or test.result}"
             fact = Fact("diagnostic", Location(path, _at(line)), FAILURES, None, message, data={"severity": "error"})
             by_path.setdefault(path, []).append(fact)
     return by_path
