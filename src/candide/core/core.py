@@ -69,6 +69,7 @@ class Core:
         # The symbol graph plugin, once loaded: the window's Symbol graph panel draws on it.
         self.symbol_graph: "SymbolGraphPlugin | None" = None
         self.module_map = None  # the module map plugin, once loaded
+        self.assembler = None  # what shows the assembly of C and C++ files, the same way
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
         self.diagrams: "DiagramsPlugin | None" = None
         self.tests = None  # the pytest plugin, once loaded

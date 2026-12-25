@@ -1,0 +1,337 @@
+"""The assembly of some lines of a C or C++ file: the file compiled alone, by the project's own command, in a private
+folder. For the window's Assembly tab and, as text, for agents."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import pathlib
+import re
+import subprocess
+import tempfile
+import threading
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from typing import Literal
+
+from candide.core import programs
+from candide.core.assembly import Function, Listing, holding, lines_around, listing, mangled, parse, readable, starting_in
+from candide.core.compile_flags import (
+    entry_words, expanded, is_msvc, loads_code, said, split_command, with_level, without_outputs,
+)
+from candide.core.core import Core
+from candide.core.trust import Trust
+
+Level = Literal["", "-O0", "-O1", "-O2", "-O3", "-Os", "-Og"]
+SECONDS = 60.0  # to compile one file
+_SYMBOL_SECONDS = 3.0
+_NAMES_SECONDS = 10.0
+_MOST_BYTES = 64_000_000  # of assembly
+_MOST_SAID = 200  # lines of errors
+_MOST_ROWS = 20_000  # shown
+_FUNCTIONS = frozenset({"function", "method", "constructor", "operator"})
+_ERROR = re.compile(r"\berror: ")
+_LOGGER = logging.getLogger(__name__)
+
+
+class NoAssembly(Exception):
+    """Why there is none, in the user's words."""
+
+
+@dataclass(frozen=True)
+class Asked:
+    path: str  # relative to the project
+    text: str  # the file as it is in the editor
+    first: int  # the lines, from 1
+    last: int
+    level: Level = ""  # empty: the project's own
+    compiler: str = ""  # empty: the project's own
+    more: tuple[str, ...] = ()  # flags after the project's
+    function: bool = False  # these lines are a whole function
+    unasked: bool = False  # for an agent, which no user approved: nothing but an installed compiler runs
+
+
+@dataclass(frozen=True)
+class Answer:
+    listing: Listing
+    said: str  # the compiler and its flags, in a few words
+    note: str = ""  # what to know of it
+    source: str = ""  # the file compiled: the one asked for, or for a header one that includes it
+
+
+class Stop:
+    """What ends a compile that nobody waits for any more. Any thread."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._handle = None
+        self.asked = False
+
+    def __call__(self) -> None:
+        with self._lock:
+            self.asked, handle = True, self._handle
+        if handle is not None:
+            handle.cancel(0)
+
+    def ends(self, handle) -> None:
+        with self._lock:
+            self._handle, late = handle, self.asked
+        if late:
+            handle.cancel(0)
+
+
+class Assembler:
+    def __init__(self, core: Core):
+        self._core, self._root = core, core.workspace.root
+        core.commands.command("code.assembly")(self.for_agent)
+
+    def for_agent(self, path: str, line: int, level: Level = "", limit: int = 150) -> str:
+        """The assembly of the C or C++ function at the 1-based `line` of `path`, each instruction after the source
+        line it comes from. By the project's own flags; `level` (-O2) for another optimisation. `limit`: lines."""
+        try:
+            answer = self.compile(replace(self.asked_at(self._inside(path), line, level), unasked=True))
+        except (NoAssembly, OSError, ValueError) as error:
+            return f"unavailable: {error}"
+        return _as_text(answer, os.path.realpath(self._root / path), max(1, limit))
+
+    def asked_at(self, path: str, line: int, level: Level = "") -> Asked:
+        """The function at a line; the line alone when none is known there. Worker thread."""
+        text = self.text_of(path)
+        extent = self._extent(path, line)
+        first, last = extent or (line, line)
+        return Asked(path, text, first, last, level, function=extent is not None)
+
+    def compile(self, asked: Asked, stop: Stop | None = None) -> Answer:
+        """Blocks until the compiler is done: call it from a worker thread. NoAssembly says what went wrong."""
+        if not Trust().trusts(self._root):
+            raise NoAssembly("compiling runs what the project's files say: trust this folder first")
+        stop = stop or Stop()
+        if stop.asked:
+            raise NoAssembly("stopped")
+        folder, command, source = self._command_for(asked.path)
+        project_compiler, project_flags = split_command(command)
+        compiler = self._program(asked.compiler or project_compiler, folder)
+        own, more = (self._flags(some, folder, source) for some in (project_flags, asked.more))
+        flags = [*with_level(own, asked.level), *more]
+        if asked.unasked and (loads_code(flags) or not self._is_installed(compiler)):
+            raise NoAssembly("its command runs a program or a plugin of its own: the user can ask for it, with Show Assembly")
+        functions = self._compiled(compiler, flags, folder, source, asked, stop)
+        found, note = _chosen(functions, os.path.realpath(self._root / asked.path), asked)
+        names = self._readable_names(found)
+        if source != asked.path:
+            note = " ".join(filter(None, (note, f"Compiled in {source}, with this file as saved.")))
+        return Answer(listing(found, names, _MOST_ROWS), said(compiler, flags), readable(note, names), source)
+
+    def text_of(self, path: str) -> str:
+        document = self._core.documents.get(path)
+        if document is not None:
+            return document.text
+        text = self._core.runner.read_text(self._root / path)
+        if text is None:
+            raise NoAssembly(f"{path} cannot be read")
+        return text
+
+    def _inside(self, path: str) -> str:
+        whole = (self._root / path).resolve()
+        if not whole.is_relative_to(self._root):
+            raise NoAssembly(f"{path} is not in the project")
+        return whole.relative_to(self._root).as_posix()
+
+    def _extent(self, path: str, line: int) -> tuple[int, int] | None:
+        """The lines of the function at `line`, as the language server sees it; the innermost of those there."""
+        try:
+            symbols = self._core.code_model.document_symbols_async(path).result(_SYMBOL_SECONDS)
+        except Exception:  # no server, not ready, or a file it cannot read: the assembly tells instead
+            _LOGGER.info("no symbols of %s", path, exc_info=True)
+            return None
+        extents = [
+            (symbol.extent.start.line + 1, symbol.extent.end.line + 1)
+            for symbol in symbols if symbol.kind in _FUNCTIONS and symbol.extent is not None
+        ]
+        return min((one for one in extents if one[0] <= line <= one[1]), key=lambda one: one[1] - one[0], default=None)
+
+    def _command_for(self, path: str) -> tuple[pathlib.Path, list[str], str]:
+        """Where a file is compiled, by which command, and the source compiled: for a header, one that includes it."""
+        entries = self._entries()
+        source = path if path in entries else self._including(path, entries)
+        if source is None:
+            raise NoAssembly(f"no target of {self._build_name()} compiles {path}, nor a file that includes it")
+        entry = entries[source]
+        return pathlib.Path(entry["directory"]), entry_words(entry), source
+
+    def _entries(self) -> dict[str, dict]:
+        """Each compiled file of the project with its command; of a file that several targets compile, the first."""
+        build = self._core.workspace.active_build
+        file = (build and build.compile_commands) or self._root / "compile_commands.json"
+        try:
+            listed = json.loads(self._core.runner.read_text(file) or "")
+        except ValueError:
+            raise NoAssembly("no compile commands: set up a build folder first (Build menu)") from None
+        entries: dict[str, dict] = {}
+        for entry in listed if isinstance(listed, list) else []:
+            if isinstance(entry, dict) and isinstance(entry.get("file"), str) and isinstance(entry.get("directory"), str):
+                whole = pathlib.Path(os.path.realpath(os.path.join(entry["directory"], entry["file"])))
+                if whole.is_relative_to(self._root):
+                    entries.setdefault(whole.relative_to(self._root).as_posix(), entry)
+        return entries
+
+    def _build_name(self) -> str:
+        build = self._core.workspace.active_build
+        return build.name if build is not None else "compile_commands.json"
+
+    def _including(self, path: str, entries: dict[str, dict]) -> str | None:
+        """The nearest compiled file that includes `path`; one of the same name first."""
+        users: dict[str, list[str]] = {}
+        for user, used in self._core.module_map.uses() if self._core.module_map is not None else ():
+            users.setdefault(used, []).append(user)
+        seen, level = {path}, [path]
+        while level:
+            if compiled := sorted(one for one in level if one in entries):
+                stem = pathlib.PurePath(path).stem
+                return next((one for one in compiled if pathlib.PurePath(one).stem == stem), compiled[0])
+            level = [user for user in dict.fromkeys(user for one in level for user in users.get(one, ())) if user not in seen]
+            seen.update(level)
+        return None
+
+    def _program(self, compiler: str, folder: pathlib.Path) -> str:
+        if not compiler:
+            raise NoAssembly("the compile command names no compiler")
+        if is_msvc(compiler):
+            raise NoAssembly("the assembly of Microsoft's compiler is not read: choose another compiler")
+        if os.path.dirname(compiler):
+            return os.path.normpath(folder / compiler)
+        found = programs.find(compiler, outside=[self._root])
+        if found is None:
+            raise NoAssembly(f"{compiler} is not installed")
+        return found
+
+    def _is_installed(self, compiler: str) -> bool:
+        """Not one an agent may just have written: on the PATH, or where the user cannot write."""
+        on_path = programs.find(os.path.basename(compiler), outside=[self._root])
+        if on_path is not None and os.path.realpath(on_path) == os.path.realpath(compiler):
+            return True
+        inside = pathlib.Path(os.path.realpath(compiler)).is_relative_to(self._root)
+        return not inside and not os.access(compiler, os.W_OK) and not os.access(os.path.dirname(compiler), os.W_OK)
+
+    def _flags(self, flags: Iterable[str], folder: pathlib.Path, source: str) -> list[str]:
+        whole = list(expanded(flags, lambda name: self._core.runner.read_text(folder / name)))
+        return without_outputs(self._without_source(whole, folder, source))
+
+    def _without_source(self, flags: list[str], folder: pathlib.Path, source: str) -> list[str]:
+        whole = os.path.realpath(self._root / source)
+        name = os.path.basename(source)
+        return [flag for flag in flags if os.path.basename(flag) != name or os.path.realpath(folder / flag) != whole]
+
+    def _compiled(self, compiler: str, flags: list[str], folder: pathlib.Path, source: str, asked: Asked, stop: Stop) -> list[Function]:
+        """The compiler gets a copy of the text, which says whose copy it is: errors and lines name the file itself."""
+        whole = self._root / source
+        text = asked.text if source == asked.path else self.text_of(source)
+        with tempfile.TemporaryDirectory(prefix="candide-assembly-") as place:
+            copy, out = pathlib.Path(place) / whole.name, pathlib.Path(place) / "out" / "assembly.s"
+            out.parent.mkdir()
+            copy.write_text(f"#line 1 {_quoted(str(whole))}\n{text.removeprefix(chr(0xFEFF))}", encoding="utf-8")
+            ours = ["-g1", "-w", "-fdiagnostics-color=never", "-S", "-o", str(out), str(copy)]
+            self._run([compiler, "-iquote", str(whole.parent), *flags, *ours], folder, place, stop)
+            if out.stat().st_size > _MOST_BYTES:
+                raise NoAssembly(f"its assembly is too long to read ({out.stat().st_size / 1e6:.0f} MB)")
+            return parse(out.read_text(encoding="utf-8", errors="replace"), str(folder), os.path.realpath)
+
+    def _run(self, argv: list[str], folder: pathlib.Path, place: str, stop: Stop) -> None:
+        lines: list[str] = []
+
+        def keep(line: str) -> None:
+            if len(lines) < _MOST_SAID:
+                lines.append(line[:1000])
+
+        try:
+            handle = self._core.runner.run(argv, folder, keep, env=dict.fromkeys(("TMPDIR", "TMP", "TEMP"), place))
+        except OSError as error:
+            raise NoAssembly(f"{argv[0]} does not start: {error.strerror}") from None
+        stop.ends(handle)
+        try:
+            code = handle.wait(SECONDS)
+        except subprocess.TimeoutExpired:
+            handle.cancel(0)
+            raise NoAssembly(f"compiling took more than {SECONDS:g} s") from None
+        if stop.asked:
+            raise NoAssembly("stopped")
+        if code != 0:
+            raise NoAssembly(self._errors(lines) or f"{os.path.basename(argv[0])} ended with code {code}")
+
+    def _errors(self, lines: list[str]) -> str:
+        """The errors alone, a line each, files named as in the project."""
+        errors = [line for line in lines if _ERROR.search(line)] or lines[:3]
+        return "\n".join(errors).replace(f"{self._root}{os.sep}", "")
+
+    def _readable_names(self, functions: Iterable[Function]) -> dict[str, str]:
+        names = mangled(functions)
+        program = programs.find("c++filt", outside=[self._root]) or programs.find("llvm-cxxfilt", outside=[self._root])
+        if not names or program is None:
+            return {}
+        try:
+            done = subprocess.run([program], input="\n".join(names), capture_output=True, text=True, timeout=_NAMES_SECONDS)
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        said_names = done.stdout.splitlines()
+        return dict(zip(names, said_names)) if len(said_names) == len(names) else {}
+
+
+def _quoted(path: str) -> str:
+    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _chosen(functions: list[Function], file: str, asked: Asked) -> tuple[list[Function], str]:
+    """The functions of the lines asked for, else those that hold them, and what to know of them."""
+    around = None if asked.function or asked.first != asked.last else lines_around(functions, file, asked.first)
+    first, last = around or (asked.first, asked.last)
+    own, inside = starting_in(functions, file, first, last), holding(functions, file, first, last)
+    if own:
+        return own, ""
+    if inside and first == last and not around or inside and asked.function:  # no function around: its own is not there
+        return inside, f"It has no assembly of its own: it is inlined in {_named(inside)}."
+    if inside:
+        return inside, ""
+    return [], (
+        "No assembly comes from it: a template, an inline or a static function is only compiled where it is used, "
+        "and the compiler leaves out what has no effect."
+    )
+
+
+def _named(functions: list[Function]) -> str:
+    names = list(dict.fromkeys(one.name for one in functions))
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def _as_text(answer: Answer, file: str, limit: int) -> str:
+    """`12 | mov ...`: the source line stands before the first of the instructions it gave; of another file, its name too."""
+    rows, before = [], None
+    for text, place in zip(answer.listing.text.split("\n"), answer.listing.places):
+        where = "" if place is None or place == before else str(place[1]) if place[0] == file else f"{os.path.basename(place[0])}:{place[1]}"
+        rows.append(f"{where:>6} | {text}" if text else "")
+        before = place or before
+    more = len(rows) - limit + answer.listing.left_out
+    return "\n".join([
+        *filter(None, (answer.said, answer.note)), *rows[:limit], *([f"... and {more} more lines"] if more > 0 else []),
+    ])
+
+
+_COMPILERS = {
+    "C++": re.compile(r"(?:[\w.]+-)*(?:g\+\+|clang\+\+)(?:-[\d.]+)?(?:\.exe)?"),
+    "C": re.compile(r"(?:[\w.]+-)*(?:gcc|clang)(?:-[\d.]+)?(?:\.exe)?"),
+}
+
+
+def installed_compilers(path: str) -> list[str]:
+    """The compilers of the PATH that take the file `path`, each once, by its shortest name."""
+    name = _COMPILERS["C" if path.endswith(".c") else "C++"]
+    found: dict[tuple[int, int], str] = {}
+    for place in filter(os.path.isabs, os.environ.get("PATH", "").split(os.pathsep)):
+        try:
+            programs_there = sorted((one for one in os.listdir(place) if name.fullmatch(one)), key=lambda one: (len(one), one))
+            for one in programs_there:
+                status = os.stat(os.path.join(place, one))
+                found.setdefault((status.st_dev, status.st_ino) if status.st_ino else (0, hash(one)), one)
+        except OSError:  # a folder that is not there, a link that leads nowhere
+            continue
+    return sorted(set(found.values()), key=lambda one: (len(one), one))

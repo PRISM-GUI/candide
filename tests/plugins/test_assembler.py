@@ -1,0 +1,240 @@
+"""The assembly of a real project's file, with the compilers there are, and what agents are told of it."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+
+import pytest
+
+from candide.core.commands import Commands
+from candide.core.code_model import CodeModel, Symbol
+from candide.core.core import Core
+from candide.core.documents import Documents
+from candide.core.facts import Facts
+from candide.core.languages import Languages
+from candide.core.location import Location, Position, Range
+from candide.core.panels import Panels
+from candide.core.trust import Trust
+from candide.core.workspace import BuildFolder, Workspace
+from candide.plugins.assembly import Asked, Assembler, NoAssembly, Stop, installed_compilers
+
+SOURCE = """#include "twice.hpp"
+#include <vector>
+
+static int area(int w, int h) {
+    return w / h;
+}
+
+int total(int w, int n) {
+    int s = 0;
+    for (int i = 0; i < n; ++i)
+        s += area(w, i + 1);
+    return s;
+}
+
+template <class T> T unused(T x) {
+    return x;
+}
+
+int four(int x) {
+    return twice(twice(x));
+}
+"""
+HEADER = "#pragma once\ntemplate <class T>\ninline T twice(T x) {\n    return x + x;\n}\n"
+LISTS = """cmake_minimum_required(VERSION 3.20)
+project(demo CXX)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+add_library(shapes STATIC src/shapes.cpp)
+target_compile_options(shapes PRIVATE -O2 -save-temps -fstack-usage)
+"""
+COMPILERS = [name for name in ("g++", "clang++") if shutil.which(name)]
+needs_compiler = pytest.mark.skipif(not COMPILERS, reason="no compiler")
+
+
+def _core(root):
+    workspace, languages = Workspace(root), Languages.load_builtin()
+    documents = Documents(languages, workspace=workspace)
+    return Core(workspace, documents, CodeModel(documents), Facts(None), Panels(), Commands(), languages)
+
+
+def _project(root, compiler="g++", flags="-O2"):
+    (root / "src").mkdir()
+    (root / "build").mkdir()
+    (root / "src" / "shapes.cpp").write_text(SOURCE)
+    (root / "src" / "twice.hpp").write_text(HEADER)
+    _command(root, f"{compiler} {flags} -o shapes.o -c ../src/shapes.cpp")
+    Trust().trust(root)
+    core = _core(root)
+    core.workspace.active_build = BuildFolder(root / "build", "build", root / "build" / "compile_commands.json", [])
+    return core, Assembler(core)
+
+
+def _command(root, command):
+    entry = {"directory": str(root / "build"), "file": "../src/shapes.cpp", "command": command}
+    (root / "build" / "compile_commands.json").write_text(json.dumps([entry]))
+
+
+def _asked(first, last=None, text=SOURCE, **more):
+    return Asked("src/shapes.cpp", text, first, last or first, **more)
+
+
+def _files(folder):
+    return {path: path.stat().st_mtime_ns for path in folder.rglob("*")}
+
+
+@needs_compiler
+@pytest.mark.parametrize("compiler", COMPILERS)
+def test_a_function_and_where_its_instructions_come_from(tmp_path, compiler):
+    _core_, assembler = _project(tmp_path, compiler)
+    before = _files(tmp_path)
+    answer = assembler.compile(_asked(9))
+    file = str((tmp_path / "src" / "shapes.cpp").resolve())
+    assert answer.listing.text.startswith("total(int, int):") and answer.said == f"{compiler} -O2" and answer.note == ""
+    assert answer.listing.rows_of((file, 11)) and answer.listing.instructions > 5
+    assert _files(tmp_path) == before
+
+
+@needs_compiler
+@pytest.mark.skipif(shutil.which("cmake") is None, reason="needs cmake")
+def test_a_cmake_project_whose_flags_write_files_gets_none(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "shapes.cpp").write_text(SOURCE)
+    (tmp_path / "src" / "twice.hpp").write_text(HEADER)
+    (tmp_path / "CMakeLists.txt").write_text(LISTS)
+    build = tmp_path / "build"
+    subprocess.run(["cmake", "-S", tmp_path, "-B", build], check=True, capture_output=True)
+    Trust().trust(tmp_path)
+    core = _core(tmp_path)
+    core.workspace.active_build = BuildFolder(build, "build", build / "compile_commands.json", [])
+    before = _files(tmp_path)
+    assert "total(int, int):" in Assembler(core).compile(_asked(9)).listing.text
+    assert _files(tmp_path) == before
+
+
+@needs_compiler
+def test_the_text_being_typed_is_what_is_compiled_and_its_errors_name_the_file(tmp_path):
+    _core_, assembler = _project(tmp_path)
+    typed = SOURCE.replace("return s;", "return s + 4242;")
+    assert "4242" in assembler.compile(_asked(9, text=typed)).listing.text
+    with pytest.raises(NoAssembly) as problem:
+        assembler.compile(_asked(9, text=SOURCE.replace("return s;", "return z;")))
+    assert str(problem.value).startswith("src/shapes.cpp:12:") and "error:" in str(problem.value)
+
+
+@needs_compiler
+def test_an_inline_function_shows_where_it_is_inlined(tmp_path):
+    _core_, assembler = _project(tmp_path)
+    answer = assembler.compile(_asked(4, 6, function=True))
+    assert answer.note == "It has no assembly of its own: it is inlined in total(int, int)."
+    assert answer.listing.text.startswith("total(int, int):")
+    assert assembler.compile(_asked(5)).note == answer.note  # and when nothing knows it is a function
+    nothing = assembler.compile(_asked(15, 17, function=True))
+    assert nothing.listing.text == "" and "only compiled where it is used" in nothing.note
+
+
+@needs_compiler
+def test_a_header_is_compiled_in_a_file_that_includes_it(tmp_path):
+    core, assembler = _project(tmp_path)
+    with pytest.raises(NoAssembly, match="nor a file that includes it"):
+        assembler.compile(Asked("src/twice.hpp", HEADER, 2, 5, function=True))
+    core.module_map = type("Map", (), {"uses": lambda _self: [("src/shapes.cpp", "src/twice.hpp"), ("src/twice.hpp", "src/shapes.cpp")]})()
+    answer = assembler.compile(Asked("src/twice.hpp", HEADER, 2, 5, function=True))
+    assert "inlined in four(int)" in answer.note and "Compiled in src/shapes.cpp" in answer.note and answer.source == "src/shapes.cpp"
+
+
+@needs_compiler
+def test_another_level_other_flags_another_compiler(tmp_path):
+    _core_, assembler = _project(tmp_path, flags="-O0 -DA")
+    plain, better = assembler.compile(_asked(9)), assembler.compile(_asked(9, level="-O2"))
+    assert "not optimised" in plain.said and "-O2" in better.said
+    assert "area" in plain.listing.text and "area" not in better.listing.text
+    more = assembler.compile(_asked(9, text=SOURCE.replace("int s = 0;", "int s = EXTRA;"), more=("-DEXTRA=777", "-o", str(tmp_path / "x.s"))))
+    assert "777" in more.listing.text and not (tmp_path / "x.s").exists()
+    with pytest.raises(NoAssembly, match="no-such-compiler is not installed"):
+        assembler.compile(_asked(9, compiler="no-such-compiler"))
+    last = assembler.compile(_asked(9, level="-O2", more=("-O0",)))
+    assert "not optimised" in last.said and "area" in last.listing.text  # what is typed has the last word
+    if len(COMPILERS) == 2:
+        assert assembler.compile(_asked(9, compiler="clang++")).said.startswith("clang++")
+        assert set(COMPILERS) <= set(installed_compilers("a.cpp"))
+
+
+def test_nothing_is_compiled_in_a_folder_that_is_not_trusted(tmp_path):
+    core, assembler = _project(tmp_path)
+    Trust().distrust(tmp_path)
+    core.runner.run = None
+    with pytest.raises(NoAssembly, match="trust this folder"):
+        assembler.compile(_asked(9))
+    assert core.commands.run("code.assembly", path="src/shapes.cpp", line=9).startswith("unavailable: compiling runs")
+
+
+def test_without_a_build_folder_it_is_said(tmp_path):
+    core, assembler = _project(tmp_path)
+    core.workspace.active_build = None
+    with pytest.raises(NoAssembly, match="set up a build folder"):
+        assembler.compile(_asked(9))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a script as a compiler")
+def test_a_compile_that_nobody_waits_for_ends(tmp_path):
+    slow = tmp_path / "slow++"
+    slow.write_text(f"#!{sys.executable}\nimport time\nprint('here', flush=True)\ntime.sleep(60)\n")
+    slow.chmod(0o755)
+    _core_, assembler = _project(tmp_path, compiler=str(slow))
+    stop, said = Stop(), []
+
+    def compile_it():
+        with pytest.raises(NoAssembly) as problem:
+            assembler.compile(_asked(9), stop)
+        said.append(str(problem.value))
+
+    thread = threading.Thread(target=compile_it)
+    thread.start()
+    threading.Timer(0.5, stop).start()
+    thread.join(10)
+    assert said == ["stopped"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a script as a compiler")
+@pytest.mark.parametrize("flags", ["", "-fplugin=mine.so", "-Xclang -load -Xclang mine.so", "-B.", "@hidden.rsp"])
+def test_an_agent_gets_nothing_run_but_an_installed_compiler(tmp_path, flags):
+    ran = tmp_path / "ran"
+    mine = tmp_path / "g++"
+    mine.write_text(f"#!/bin/sh\ntouch {ran}\n")
+    mine.chmod(0o755)
+    core, assembler = _project(tmp_path, compiler="g++" if flags else str(mine), flags=flags)
+    (tmp_path / "build" / "hidden.rsp").write_text("-fplugin=mine.so")
+    core.runner.run = lambda *_args, **_more: ran.touch()
+    said = core.commands.run("code.assembly", path="src/shapes.cpp", line=9)
+    assert said.startswith("unavailable: ") and not ran.exists()
+
+
+@needs_compiler
+def test_agents_read_the_function_at_a_line_with_a_limit(tmp_path):
+    core, _assembler = _project(tmp_path)
+    said = core.commands.run("code.assembly", path="src/shapes.cpp", line=9)
+    assert said.startswith("g++ -O2\n") and "total(int, int):" in said and "\n    11 |     " in said
+    short = core.commands.run("code.assembly", path="src/shapes.cpp", line=9, level="-O3", limit=3).splitlines()
+    assert short[0] == "g++ -O3" and len(short) == 5 and short[-1].startswith("... and ")
+    assert core.commands.run("code.assembly", path="../x.cpp", line=1).startswith("unavailable: ../x.cpp is not in the project")
+    assert not next(info for info in core.commands.list() if info.name == "code.assembly").mutating
+
+
+@needs_compiler
+def test_the_language_server_tells_which_lines_are_the_function(tmp_path):
+    core, assembler = _project(tmp_path)
+    span = Range(Position(3, 0), Position(5, 1))
+
+    class Server:
+        def document_symbols_async(self, _path):
+            import concurrent.futures
+            answer = concurrent.futures.Future()
+            answer.set_result([Symbol("area", "function", Location("src/shapes.cpp", span), extent=span)])
+            return answer
+
+    core.code_model.document_symbols_async = Server().document_symbols_async
+    asked = assembler.asked_at("src/shapes.cpp", 5)
+    assert (asked.first, asked.last, asked.function) == (4, 6, True)
