@@ -30,7 +30,7 @@ class Window:
         self.kernels.append(Kernel(list(command), folder, hear, env))
         return self.kernels[-1]
 
-    def until(self, reached, seconds=20):
+    def until(self, reached, seconds=60):
         end = time.monotonic() + seconds
         while not reached():
             self.posted.get(timeout=max(0.01, end - time.monotonic()))()

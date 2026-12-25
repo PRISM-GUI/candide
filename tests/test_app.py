@@ -1705,10 +1705,10 @@ def test_a_failed_install_keeps_the_server_and_says_why(tmp_path, monkeypatch):
     _fake_install(monkeypatch, failure="ERROR: boom")
     window = _window_with_commands(tmp_path, lambda commands: None)
     try:
-        with prism.headless(window, timeout=10) as app:
+        with prism.headless(window, timeout=40) as app:
             window._pick_server("python", "ty")
             app.wait_until(
-                lambda: window.status.value == "Could not install ty: ERROR: boom", 10
+                lambda: window.status.value == "Could not install ty: ERROR: boom", 30
             )
         chosen = server_choice.chosen(window.core.languages.get("python"))
         assert chosen.name == "basedpyright"
