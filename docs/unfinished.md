@@ -10,20 +10,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Reviewing a change with an agent
 
 - Never run with a real agent.
-- "Review > Conversation Below or Beside" is the user's to choose: a window that gets narrow does not do it by itself (PRISM
-  does not tell a window's width to Python).
 
 ## Pictures and data files
 
-- The time axis of a data file's plot shows seconds since 1970 until PRISM has dates on its axes (written, not connected yet), and
-  the two plots are not lined up nor zoomed together.
-- Sorting a table by a click on a column reads every cell: slow on a file of millions of rows ("order by" in the field is quick).
-- A picture cannot be zoomed: PRISM draws one no wider than the page and cannot move it. It needs a picture that is zoomed and dragged.
-- CDF, HDF5, NetCDF and FITS files: plots below each other start with the same time range, but are zoomed each on its own and are not lined up
-  (the colour bar and the numbers beside them take what room they need): PRISM's Python has no shared x axis and no range to read or set.
-- Powers of ten are drawn as their logarithm, on both the energies and the colours: PRISM has no logarithmic axis, and its colours are in dB.
-- FITS: no compressed images, no ASCII tables, no columns of varying length, no file inside a .gz; an image's axes are pixels, not its sky or
-  wavelengths (WCS). A table's TIME is taken for UTC, up to 70 s off.
+- FITS: a compressed image needs astropy in the project's Python. The axes of a turned image, or of a sky seen through a projection, are pixels.
 - A time in an HDF5 file is known as numbers only, not when it is written as text.
 
 ## Run options
@@ -72,7 +62,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Markdown pages
 
-- AVIF and animated WebP pictures, animated GIFs, videos: the words, or the first picture.
+- AVIF pictures and videos: the words only. Of an animated WebP or PNG, the first picture (a GIF plays).
 - In issues, pull requests, releases and reviews, only the pictures GitHub hosts load (another host would learn who reads): not a
   badge, nor those pasted in a private repository, which GitHub gives to a signed-in browser only.
 - PRISM's own SVG decoder (nanosvg) draws no text: a C++ program has no badge. Candide draws SVG with resvg.
@@ -115,16 +105,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Two `:q` in the same instant end Neovim; the status bar says how to start it again.
 - Undo is Neovim's while its keys are on. What was typed before they were turned on cannot be taken back meanwhile.
 
-## Using the window
-
-- A tab does not say that its file is not saved; the status bar counts those that are not. PRISM asks for a tab's title only when the
-  tabs are built again: `document_panel` in `dock_builder.hpp`. A `retitle` of one tab would do.
-- A list: a click on the row the arrows already chose does nothing (PRISM tells changes of the selection, not clicks), so the first row of
-  Go to File, which Enter takes, is not lit either.
-- Go to File, the palette and the lists to pick from sit in the middle of the window and change size at each letter typed: PRISM's popups have no
-  place nor least height to ask for.
-- The two icons at the end of a row of tabs (fold away, float) have no tooltip.
-
 ## Set Up Tools
 
 - Never run on macOS or Windows; the package names of apt, pacman, Homebrew and winget were not tried.
@@ -140,7 +120,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Mermaid: `sankey`, `block`, `architecture`, `radar`, `treemap`, `requirementDiagram`, `C4...` and `zenuml` are not read: opening one says so.
 - Mermaid: a gantt does not follow its `axisFormat` and `tickInterval`, nor shows today; a `gitGraph` goes from the top down whichever way it
   asks, its main branch is always called `main`, and `order:` is not followed.
-- A chart is dark when the look is "As the system", in a light window too: PRISM does not say which one it took.
 
 ## Symbols, search, code
 
@@ -160,10 +139,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Assembly
 
-- A right click does not move the caret (PRISM's editor ignores the right button), so Show Assembly takes the function at the caret,
-  not the one under the pointer.
-- The lines lit are in the green of changed words: PRISM has no colour of its own for them (`Document.set_uses` is for the name at
-  the caret). They are scrolled into sight only with a PRISM that has `Document.scroll_to_line`.
 - Microsoft's compiler is not read. With link-time optimisation, what is shown is the code before the linker changes it.
 - A header is compiled in a file that includes it, with the header as saved: it follows saving, not typing.
 - For agents, a compiler that is neither on the PATH nor out of the user's reach, or a compiler plugin, is refused.
@@ -214,7 +189,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - Who wrote a line: only the caret's, in the status bar. Every line's author in the margin needs text beside the line numbers, which PRISM
   does not have (its margin takes dots and bars only). Off for a file over 1 MB.
-- A right click in the editor, or in a diff, does not move the caret (PRISM): the diff's menu says which line it is about.
 - PRISM draws no right-click menu over a modal popup: a branch's actions take the place of the list.
 - A long question makes its popup as wide as the window before its text wraps (PRISM).
 - A binary file with a conflict: only a whole side can be taken, from its row.
@@ -269,16 +243,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## PRISM
 
-- Text: pictures show their alt text.
 - Code folding: it goes by the indent: a class whose `public:` is as far left as its name, or a namespace whose content is not
   further in, has nothing to fold. The "…" of a closed line is not read by a screen reader.
 - Zoom: only an SDL window has it, not a framebuffer target (`FrameOptions::ui_scale`, fixed at the start); never seen on a Mac or with WebGPU.
   A text that wraps gives way in its own row only, not through a column inside a row.
-- Accessibility: the rows of a table and the items of a tree are said by their table, and are no elements of their own.
 - WebGPU: gradients never checked in a browser.
-- Syntax: a folder of definitions cannot be unloaded.
-- Python: `on_key` of a text field or text area holds its callback where Python's garbage collector does not see it (`on_submit` and `on_caret` do
-  not): a window built and closed but never shown stays in memory, and "nanobind: leaked" shows when the test suite ends.
 
 ## Never checked on a real machine
 
