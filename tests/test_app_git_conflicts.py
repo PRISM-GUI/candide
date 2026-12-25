@@ -6,7 +6,8 @@ from candide.core import notebook as nb
 from candide.plugins.git_model import FileChange, GitStatus
 from git_help import choose, commit, git, made, notebook, rows, shown
 
-_MARKED = "
+_MARKED = "<<<<<<< "
+
 
 @pytest.fixture
 def repo(tmp_path):
@@ -161,7 +162,6 @@ def test_a_notebook_is_merged_cell_by_cell_and_opens_as_one(tmp_path):
         app.wait_until(lambda: window.og_ready.value, 10)
 
 
-<<<<<<< HEAD
 def _with_beside(text, kernel, tags):
     book = nb.read(text.encode())
     book.set_kernel(kernel, kernel, "python")
@@ -219,7 +219,8 @@ def test_an_agent_is_asked_about_one_cell_of_a_notebook(tmp_path, monkeypatch):
 
 def test_the_words_above_a_cell_s_conflict_follow_git(tmp_path, monkeypatch):
     """The notebook was open before git was read, and an agent is asked only while the file is in conflict."""
-    text = notebook("<<<<<<< a\n1\n=======\n2\n    made(tmp_path, a_ipynb=text)
+    text = notebook("<<<<<<< a\n1\n=======\n2\n>>>>>>> b")
+    made(tmp_path, a_ipynb=text)
     with shown(tmp_path) as (window, app):
         window.open_file("a.ipynb")
         app.wait_until(lambda: (tab := window._notebooks.read_tab("a.ipynb")) is not None and tab.views, 10)
@@ -230,4 +231,3 @@ def test_the_words_above_a_cell_s_conflict_follow_git(tmp_path, monkeypatch):
         conflicted = GitStatus("main", "", 0, 0, [FileChange("a.ipynb", "U", "U", "conflicted")])
         window._post(lambda: window._git.conflicts.now(None, conflicted))
         app.wait_until(lambda: "Ask an agent…" in view.code.phantom_lines[0][2], 10)
->>>>>>> f413bde (feat: an agent can be asked about the conflict in one cell of a notebook, from the words above it)

@@ -21,7 +21,8 @@ def _book(*cells, minor=5, **metadata):
 
 def _text_merge(base, first, second):
     """What git merge-file does, by hand: both changed it."""
-    return f"
+    return f"<<<<<<< a\n{first}=======\n{second}>>>>>>> b\n", True
+
 
 def _merge(base, first, second, text_merge=_text_merge):
     before = copy.deepcopy((base and base.data, first.data, second.data))
@@ -99,7 +100,6 @@ def test_a_notebook_both_sides_made():
     assert _sources(done) == ["a", "b"] and done.conflicts == 0
 
 
-<<<<<<< HEAD
 def test_what_both_sides_changed_beside_the_text_is_told():
     kernels = [{"kernelspec": {"name": name, "display_name": name}, "language_info": {"version": name}} for name in ("python3", "julia-1.9", "ir")]
     base, first, second = (
@@ -139,7 +139,8 @@ def test_a_cell_both_moved_is_there_once_where_the_first_put_it():
 def test_a_cell_moved_and_changed_on_both_sides_has_the_conflict_where_it_was_put():
     base = _book(*(_cell(each, id=each) for each in "abc"))
     done = _merge(base, _book(_cell("b", id="b"), _cell("c", id="c"), _cell("a1", id="a")), _book(_cell("a2", id="a"), _cell("b", id="b"), _cell("c", id="c")))
-    assert _sources(done) == ["b", "c", "<<<<<<< a\na1\n=======\na2\n
+    assert _sources(done) == ["b", "c", "<<<<<<< a\na1\n=======\na2\n>>>>>>> b"] and (done.conflicts, done.moved) == (1, 1)
+
 
 def test_a_cell_moved_here_and_deleted_there():
     base = _book(*(_cell(each, id=each) for each in "abc"))
@@ -154,4 +155,3 @@ def test_a_cell_without_a_name_is_moved_by_its_text():
     base = _book(_cell("import os"), _cell("b"), _cell("c"), minor=4)
     done = _merge(base, _book(_cell("b"), _cell("c"), _cell("import os"), minor=4), _book(_cell("import os", out="1"), _cell("b"), _cell("c2"), minor=4))
     assert (_sources(done), done.conflicts, done.moved) == (["b", "c2", "import os"], 0, 1)
->>>>>>> b57d3e0 (feat: a notebook's cell that was moved is known as moved: in a merge it keeps what the other side changed in it, and a diff or a review says where it was)

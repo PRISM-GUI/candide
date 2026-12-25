@@ -203,14 +203,14 @@ def test_a_cell_both_changed_keeps_the_conflict_and_is_not_solved_with_it(tmp_pa
     ongoing = _notebook_conflict(tmp_path, notebook("x = 1", "b", "é"), notebook("x = 2", "b2", "é"), notebook("x = 3\ny = 1", "b", ran=2))
     ok, said = ongoing.merge_cells("a.ipynb", ("yours (main)", "theirs (fix)"))
     assert ok and said == "a.ipynb: 1 cell that both sides changed has the two texts in it"
-    assert _cells(tmp_path) == ["    assert ongoing.solved("a.ipynb") == (False, "a.ipynb still has conflicts")
+    assert _cells(tmp_path) == ["<<<<<<< yours (main)\nx = 2\n=======\nx = 3\ny = 1\n>>>>>>> theirs (fix)", "b2"]
+    assert ongoing.solved("a.ipynb") == (False, "a.ipynb still has conflicts")
     book = nb.read((tmp_path / "a.ipynb").read_bytes())
     nb.set_source(book.cells[0], "x = 3")
     (tmp_path / "a.ipynb").write_bytes(nb.write(book))
     assert ongoing.solved("a.ipynb")[0]
 
 
-<<<<<<< HEAD
 def test_what_both_sides_changed_beside_the_cells_is_told(tmp_path):
     kernels = [json.dumps(json.loads(notebook("a")) | {"metadata": {"kernelspec": {"name": name, "display_name": name}}}) for name in ("python3", "own", "lab")]
     ok, said = _notebook_conflict(tmp_path, *kernels).merge_cells("a.ipynb", ("yours", "theirs"))

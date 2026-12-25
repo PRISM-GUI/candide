@@ -155,13 +155,13 @@ The Git panel stages, commits, pulls, pushes, switches and makes branches, with 
 change bars in the editor. With nothing staged, its button commits every change. The GitHub panel lists, checks out and opens pull requests, through `gh`.
 
 - *Part of a file.* In a file's diff, "Stage" and "Discard" stand above each change; a right click, or Ctrl+Alt+A and Ctrl+Alt+Z,
-  does it for the selected lines.
+  does it for the selected lines. A notebook goes cell by cell.
 - *The last commit.* The "…" menu of the Changes tab amends it (its message comes back in the box) or undoes it. When the server has it
   already, Candide asks first, and the next push asks before it replaces it there.
 - *Conflicts.* They are the first rows of the Changes tab. In the editor, each has "Take yours", "Take theirs", "Take both" and "Ask an
   agent…" above it, with the branches' names, the right way round in a rebase too; Alt+F5 goes to the next one. A line above
   the changes says what is under way (a merge, a rebase and how far it is), with Continue, Skip and Abort. A notebook has "Merge cell by
-  cell": what each side changed or ran again comes together, and only a cell that both changed asks which text to keep.
+  cell": what each side changed, moved or ran again comes together, and only a cell that both changed asks which text to keep, or an agent to solve that one.
 - *Taking it back.* After a branch is deleted, merged or reset, or commits are joined, moved or amended, "Take back" is the first item of
   the pane's "…" menu.
 - *Branches.* A click on the branch's name lists them; a right click on one merges it into yours, rebases yours onto it, renames it or
@@ -207,8 +207,8 @@ More: [Tests](tests-and-runs.md#tests).
 ## Diagrams
 
 A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
-sequence, state, entity, requirement and block diagrams, mindmaps, timelines, git graphs, gantts, journeys, quadrants, boards
-(`kanban`), packets, flows (`sankey`), and charts (`xychart`, and `pie` drawn as bars). A box linked to code opens it with a double click, and
+sequence, state, entity, requirement and block diagrams, architectures, C4 models, mindmaps, timelines, git graphs, gantts, journeys, quadrants, boards
+(`kanban`), packets, flows (`sankey`), radars, treemaps, and charts (`xychart`, and `pie` drawn as bars). A box linked to code opens it with a double click, and
 one whose link leads nowhere turns red. Agents draw them too. A right click saves the whole of a
 diagram, or of the symbol graph and the module map, as SVG or PNG.
 
