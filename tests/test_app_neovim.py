@@ -214,9 +214,7 @@ def test_a_renamed_file_keeps_its_keys(window, folder, keys):
 
         def rename():
             (folder / "a.txt").rename(folder / "c.txt")
-            window.document_renamed("a.txt", "c.txt")
-            window.open_files.replace_all(["c.txt"])
-            window.current_file.value = "c.txt"
+            window._moves.follow_tabs("a.txt", "c.txt")
 
         _on_logic_thread(window, app, rename)
         keys.press(window, app, "c.txt", "x")

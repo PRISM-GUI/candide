@@ -57,12 +57,12 @@ def test_activating_a_file_opens_it(tmp_path):
 
 
 def test_activating_a_binary_file_says_it_is_not_text(tmp_path):
-    (tmp_path / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x01")
+    (tmp_path / "logo.bin").write_bytes(b"\x89\xff\x00\x01")
     window = build_window(open_workspace(tmp_path))
     try:
-        window._activated(window.tree_source.id_of("logo.png"))
+        window._activated(window.tree_source.id_of("logo.bin"))
         assert window.current_path is None
-        assert window.status.value == "logo.png is not a text file"
+        assert window.status.value == "logo.bin is not a text file"
     finally:
         window.close()
 
@@ -1266,22 +1266,7 @@ def test_arrows_and_pages_move_the_selection_and_enter_opens_it(tmp_path):
         window.close()
 
 
-class _Recorder:
-    """Stands in for a prism document, recording the marks it is given."""
-
-    def __init__(self, document):
-        self._document = document
-        self.marks = []
-
-    def set_marks(self, marks):
-        self.marks.append(marks)
-        self._document.set_marks(marks)
-
-    def __getattr__(self, name):
-        return getattr(self._document, name)
-
-
-def test_diagnostics_become_marks_in_bytes(tmp_path):
+def test_diagnostics_become_marks_in_bytes(tmp_path, monkeypatch):
     import threading
 
     from candide.core.facts import Fact
@@ -1294,8 +1279,9 @@ def test_diagnostics_become_marks_in_bytes(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            recorder = _Recorder(window._documents["a.py"])
-            window._documents["a.py"] = recorder
+            shown, document = [], prism._prism_ext.BoundDocument
+            real = document.set_marks
+            monkeypatch.setattr(document, "set_marks", lambda self, marks: (shown.append(marks), real(self, marks)) and None)
             fact = Fact(
                 kind="diagnostic",
                 location=Location("a.py", Range(Position(0, 4), Position(0, 13))),
@@ -1311,7 +1297,7 @@ def test_diagnostics_become_marks_in_bytes(tmp_path):
             thread.join()
             # among others: a real language server may have its own word on this file
             mark = (0, 5, 14, "error", "undefined name")
-            app.wait_until(lambda: any(mark in marks for marks in list(recorder.marks)), 5)
+            app.wait_until(lambda: any(mark in marks for marks in list(shown)), 5)
     finally:
         window.close()
 
