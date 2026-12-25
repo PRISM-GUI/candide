@@ -3482,16 +3482,14 @@ def test_editor_menu_paste_inserts_the_clipboard_at_the_caret(tmp_path):
     try:
         with prism.headless(window, timeout=10) as app:
             _select_in_a_py(window, app, 4, 4)
+            document = window._documents["a.py"]
+            document.open_find("1")
+            app.wait_until(lambda: document.selection == ((0, 4), (0, 5)), 5)
+            app.press_keys(["Esc"])  # the find bar gives the focus to the editor
+            document.set_caret(0, 4)
             prism._set_clipboard_text("9")
-            # Nothing has focus headlessly, so Tab until the editor is the widget a paste reaches.
-            # The empty press waits for the paste the logic thread has queued.
-            for _ in range(60):
-                window._editor_menu_choice("Paste")
-                app.press_keys([])
-                if window._documents["a.py"].text == "x = 91\n":
-                    break
-                app.press_keys(["Tab"])
-            assert window._documents["a.py"].text == "x = 91\n"
+            window._editor_menu_choice("Paste")
+            app.wait_until(lambda: document.text == "x = 91\n", 5)
     finally:
         window.close()
 

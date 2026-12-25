@@ -655,8 +655,9 @@ class _Window(prism.Model):
             if self._closed:
                 return False
             self._calls.put((call, owed))
-        # Before the window runs they wait for it.
-        if self._logic_thread is None or not prism.post(self._run_next):
+        # The message takes its place after the values this thread has set. The call itself runs once they
+        # are applied: among them, others would see what it did before the window shows it.
+        if not prism.post(lambda: self.calls.send(0)):
             self.calls.send(0)
         return True
 
