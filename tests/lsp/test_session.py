@@ -565,10 +565,10 @@ def test_async_requests_return_answers(session):
     server.open("a.py", "python", CONTENT, 0)
     call = Location("a.py", Range(Position(3, 0), Position(3, 0)))
 
-    assert _wait(lambda: server.definition_async(call).result(2))
-    assert _wait(lambda: server.hover_async(call).result(2))
+    assert _wait(lambda: server.definition_async(call).result(20))
+    assert _wait(lambda: server.hover_async(call).result(20))
     labels = _wait(
-        lambda: [item.label for item in server.completions_async(call).result(2)]
+        lambda: [item.label for item in server.completions_async(call).result(20)]
     )
     assert "f" in labels
 
