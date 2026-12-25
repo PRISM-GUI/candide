@@ -19,6 +19,7 @@ from candide.core.programs import find
 from candide.core.python_env import read_project as read_python_project
 from candide.core.python_packages import packages_of
 from candide.core.setup import Check, FpgaTools, Page, install, package_manager
+from candide.core.soc import soc_text
 from candide.core.trust import Trust
 from candide.core.vcd import Waves, WavesError, read_vcd
 from candide.core.wave_files import CONVERTER, SUFFIXES, read_waves
@@ -32,7 +33,7 @@ from candide.plugins.fpga_boards import (
 )
 from candide.plugins.chip_layout import layout_text
 from candide.plugins.chip_reader import ChipReader
-from candide.plugins.hdl_blocks import blocks_text
+from candide.plugins.hdl_blocks import BlocksError, blocks_text
 from candide.plugins.hdl_design import HdlDesign, Reading, reading
 from candide.plugins.hdl_messages import Moment, Said, read_messages
 from candide.plugins.hdl_project import (
@@ -249,6 +250,7 @@ class FpgaPlugin(BuildPlugin):
             "where": (self.where, False),
             "blocks": (self.blocks, False),
             "read_design": (self.read_design, True),
+            "soc": (self.soc, False),
             "chip": (self.chip, False),
             "cancel": (self.cancel, False),
         }
@@ -417,6 +419,13 @@ class FpgaPlugin(BuildPlugin):
     def read_design(self) -> str:
         """Reads the design for fpga.blocks. One in Python (Amaranth, LiteX) is run for that; the other languages do not need it."""
         return blocks_text(self._design.design(run_code=True))
+
+    def soc(self) -> str:
+        """The system a LiteX design makes, as text: its processor, and the address of each memory, peripheral and register. A design
+        that changed must first be read with fpga.read_design."""
+        if (soc := self._design.design().soc) is None:
+            raise BlocksError("this design has no system of LiteX in it")
+        return soc_text(soc)
 
     def chip(self) -> str:
         """Where the last build put the design on the chip, as text: what each module takes, and the slowest path with the lines of

@@ -22,6 +22,11 @@ class Compared:
     others: dict[str, Signal]  # by the path of a signal shown, the same signal of the other waves
     starts: dict[str, array]  # by path, when it becomes other than the other one; a signal always the same is not there
     end: int  # of the other waves
+    ends: dict[str, array] = dataclasses.field(default_factory=dict)  # by path, when it is the same again
+
+    def apart(self, path: str) -> list[tuple[int, int]]:
+        """From when to when it is other than the other one."""
+        return list(zip(self.starts.get(path, ()), self.ends.get(path, ())))
 
     @property
     def differing(self) -> list[str]:
@@ -44,7 +49,7 @@ def compared(waves: Waves, other: Waves) -> Compared:
     by_path, by_place = _by_path(other), _by_place(other)
     power = other.exponent - waves.exponent
     others_end = _in_smaller_units(other.end, power)
-    others, starts, known, timed = {}, {}, {}, {}
+    others, starts, ends, known, timed = {}, {}, {}, {}, {}
     for signal in waves.signals:
         same = by_path.get(signal.path) or by_place.get(_place(signal))
         if same is None:
@@ -54,10 +59,10 @@ def compared(waves: Waves, other: Waves) -> Compared:
         others[signal.path] = same = dataclasses.replace(same, trace=timed[id(same.trace)])
         pair = id(signal.trace), id(same.trace)
         if pair not in known:
-            known[pair] = _starts(signal, same, min(waves.end, others_end))
-        if known[pair]:
-            starts[signal.path] = known[pair]
-    return Compared(others, starts, others_end)
+            known[pair] = _apart(signal, same, min(waves.end, others_end))
+        if known[pair][0]:
+            starts[signal.path], ends[signal.path] = known[pair]
+    return Compared(others, starts, others_end, ends)
 
 
 def summary(waves: Waves, beside: Compared) -> str:
@@ -99,11 +104,12 @@ def _in_smaller_units(time: int, power: int) -> int:
     return min(time * 10**power, _LATEST) if power >= 0 else time // 10**-power
 
 
-def _starts(one: Signal, two: Signal, end: int) -> array:
+def _apart(one: Signal, two: Signal, end: int) -> tuple[array, array]:
+    """When they begin to differ, and when each time they are the same again."""
     a, b, bits = one.trace, two.trace, _bits_of(one, two)
-    found, apart = array("q"), False
+    starts, ends, apart = array("q"), array("q"), False
     if a.times == b.times and a.values == b.values:
-        return found
+        return starts, ends
     at_a = at_b = -1
     for time in heapq.merge(a.times, b.times):
         if time > end:
@@ -113,9 +119,11 @@ def _starts(one: Signal, two: Signal, end: int) -> array:
         while at_b + 1 < len(b.times) and b.times[at_b + 1] <= time:
             at_b += 1
         was, apart = apart, not same_value(_value(a, at_a), _value(b, at_b), bits)
-        if apart and not was and not (found and found[-1] == time):
-            found.append(time)
-    return found
+        if apart != was:
+            (starts if apart else ends).append(time)
+    if apart:
+        ends.append(end)
+    return starts, ends
 
 
 def _bits_of(one: Signal, two: Signal) -> int:

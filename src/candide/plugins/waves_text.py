@@ -45,7 +45,7 @@ def _named(waves: Waves, paths: list[str]) -> list[Signal]:
 
 def _differences(waves: Waves, beside: Compared, title: str) -> str:
     then = [f"{path} at {time_text(beside.starts[path][0], waves.exponent)}" for path in beside.differing[1:_MOST_SAID]]
-    return f"Below each signal, that of {title}: {summary(waves, beside)}{', then ' if then else ''}{', '.join(then)}."
+    return f"Below a signal that differs, that of {title}, and ! where they are apart: {summary(waves, beside)}{', then ' if then else ''}{', '.join(then)}."
 
 
 def _left_out(waves: Waves, shown: list[Signal]) -> str:

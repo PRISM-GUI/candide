@@ -1,11 +1,15 @@
 """The block diagram: what is drawn of a module, going in and out of the modules, and to their code."""
 
+import dataclasses
 import json
 
 import pytest
 
 from candide.plugins.hdl_blocks import BlocksError, Box, Module, Port, Wire, read_design
-from candide.ui.blocks_tab import BlockDiagram, Drawing, drawing
+from candide.core.soc import Memory, Peripheral, Register, Soc
+from candide.ui.blocks_drawing import Drawing, drawing
+from candide.ui.blocks_tab import BlockDiagram
+from candide.ui.soc_drawing import soc_drawing
 from plugins.test_hdl_blocks import COUNTER, DIVIDER, PARAMETERS, TOP
 
 
@@ -216,3 +220,36 @@ def test_a_filter_ends_where_the_user_goes_elsewhere(shown):
     assert _names(shown) == ["number", "slow", "logic"] and "3 of 4 boxes" in shown.said[-1][1]
     shown.activated(_card(shown, "number"))
     assert shown.words == "" and "logic" in _names(shown)
+
+
+SYSTEM = Soc(
+    "vexriscv minimal", 27_000_000, (Memory("rom", 0, 65536, True), Memory("csr", 0xF0000000, 65536, False)),
+    (Peripheral("number", "Counter", 0xF0000000, (Register("value", 0xF0000000, 1, True), Register("enable", 0xF0000004, 1, False)), 2),
+     Peripheral("timer0", "Timer", 0xF0000800, (), None)),
+)
+
+
+def test_a_system_is_a_processor_and_what_its_addresses_reach(shown):
+    drawn, boxes = soc_drawing(SYSTEM, _design().modules[_design().top])
+    assert [(card.title, card.subtitle) for card in drawn.cards] == [
+        ("vexriscv minimal", "27 MHz"), ("rom", "64 KB"), ("registers", "of the peripherals"), ("number", "Counter"), ("timer0", "Timer"),
+    ]
+    assert drawn.links == ((0, 1, "0x00000000"), (0, 2, ""), (2, 3, "0xf0000000"), (2, 4, "0xf0000800"))
+    assert drawn.cards[3].lines == ("interrupt 2", "r  value", "rw enable")
+    assert boxes == {3: "number"}
+    assert [card.title for card in soc_drawing(SYSTEM, _design().modules[_design().top], "enable")[0].cards][-1] == "number"
+
+
+def test_a_design_with_a_system_shows_it_first_and_leads_to_its_modules(shown):
+    shown.reader.found = dataclasses.replace(_design(), soc=SYSTEM)
+    shown.show()
+    assert shown.said[-1][0] == "top: the system" and "timer0" in _names(shown)
+    shown.activated(_card(shown, "number"))
+    assert shown.said[-1][0] == "top \u203a number (counter)"
+    shown.back()
+    assert shown.said[-1][0] == "top: the system"
+    shown.show_system(False)
+    assert shown.said[-1][0] == "top" and "slow" in _names(shown)
+    shown.show_system(True)
+    shown.show_code("a.vhd", 13)  # code of the top module is not in the system
+    assert (shown.said[-1][0], shown.board.lit[-1]) == ("top", "slow")

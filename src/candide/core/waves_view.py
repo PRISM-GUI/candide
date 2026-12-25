@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 from dataclasses import dataclass
 
 from candide.core.vcd import Signal, Waves
 
-RADICES = ("hex", "dec", "signed", "bin")
+RADICES = ("hex", "dec", "signed", "bin", "oct", "ascii")
 _FIRST = 40  # signals shown before the user chooses
-_CLOSEST = 0.01  # units of time a column
 _UNITS = ((0, "s"), (-3, "ms"), (-6, "us"), (-9, "ns"), (-12, "ps"), (-15, "fs"))
 
 
@@ -18,6 +18,8 @@ _UNITS = ((0, "s"), (-3, "ms"), (-6, "us"), (-9, "ns"), (-12, "ps"), (-15, "fs")
 class Row:
     signal: Signal
     radix: str = "hex"
+    curve: bool = False  # a line as high as the value
+    color: str = ""  # "#rrggbb"; "": the theme's
 
 
 @dataclass(frozen=True)
@@ -28,7 +30,6 @@ class View:
     cursor: int | None = None
     marker: int | None = None  # the other end of a time measured
     selected: int = 0
-    top: int = 0  # the first row in sight
 
     def time_at(self, column: float) -> float:
         return self.start + column * self.scale
@@ -66,58 +67,8 @@ def with_rows(view: View, signals: list[Signal]) -> View:
     return dataclasses.replace(view, rows=rows, selected=first)
 
 
-def fitted(view: View, waves: Waves, columns: int) -> View:
-    return dataclasses.replace(view, start=0.0, scale=_whole(waves, columns))
-
-
-def zoomed(view: View, waves: Waves, columns: int, factor: float, column: float) -> View:
-    """`factor` above 1 looks closer; the time at `column` stays there."""
-    scale = min(max(view.scale / factor, _CLOSEST), _whole(waves, columns))
-    return moved(dataclasses.replace(view, start=view.time_at(column) - column * scale, scale=scale), waves, columns, 0)
-
-
-def moved(view: View, waves: Waves, columns: int, by: float) -> View:
-    last = max(0.0, waves.end - columns * view.scale / 2)
-    return dataclasses.replace(view, start=min(max(view.start + by * view.scale, 0.0), last))
-
-
-def scrolled(view: View, by: int, lines: int) -> View:
-    return dataclasses.replace(view, top=min(max(view.top + by, 0), max(0, len(view.rows) - lines)))
-
-
-def selected(view: View, row: int, lines: int) -> View:
-    row = min(max(row, 0), max(0, len(view.rows) - 1))
-    top = min(max(view.top, row - lines + 1), row)
-    return dataclasses.replace(view, selected=row, top=top)
-
-
-def pointed(view: View, waves: Waves, column: int, row: int | None) -> View:
-    """The cursor at a column, on the change the row has there if it has one."""
-    first, last = view.time_at(column), view.time_at(column + 1)
-    time = min(max(round(first), 0), waves.end)
-    if row is not None and 0 <= row < len(view.rows):
-        change = view.rows[row].signal.trace.next_change(math.ceil(first) - 1)
-        time = change if change is not None and change < last else time
-    return dataclasses.replace(view, cursor=time)
-
-
-def at_time(view: View, waves: Waves, columns: int, time: int) -> View:
-    """The cursor there, and in sight."""
-    view = dataclasses.replace(view, cursor=min(max(time, 0), waves.end))
-    if 0 <= view.column_of(view.cursor) < columns:
-        return view
-    return moved(dataclasses.replace(view, start=view.cursor - columns * view.scale / 2), waves, columns, 0)
-
-
-def at_change(view: View, waves: Waves, columns: int, forward: bool) -> View:
-    """The cursor on the selected row's next change, or the one before."""
-    if not view.rows:
-        return view
-    trace, here = view.rows[view.selected].signal.trace, view.cursor
-    if here is None:
-        here = -1 if forward else waves.end + 1
-    time = trace.next_change(here) if forward else trace.previous_change(here)
-    return view if time is None else at_time(view, waves, columns, time)
+def selected(view: View, row: int) -> View:
+    return dataclasses.replace(view, selected=min(max(row, 0), max(0, len(view.rows) - 1)))
 
 
 def next_radix(view: View, row: int) -> View:
@@ -125,8 +76,25 @@ def next_radix(view: View, row: int) -> View:
 
 
 def with_radix(view: View, row: int, radix: str) -> View:
+    return with_look(view, row, radix=radix)
+
+
+def values_of(signal: Signal, radix: str, most: int) -> dict[str, str]:
+    """What it is at any time, as it is written, in the order of the first times; and the value as the file has it."""
+    return {value_text(value, signal, radix): value for value in itertools.islice(dict.fromkeys(signal.trace.values), most)}
+
+
+def next_time_it_is(signal: Signal, value: str, after: int) -> int | None:
+    """After the last one, the first one again."""
+    trace = signal.trace
+    first = trace.index_at(after) + 1
+    order = itertools.chain(range(first, len(trace.values)), range(first))
+    return next((trace.times[index] for index in order if trace.values[index] == value), None)
+
+
+def with_look(view: View, row: int, **look) -> View:
     rows = list(view.rows)
-    rows[row] = dataclasses.replace(rows[row], radix=radix)
+    rows[row] = dataclasses.replace(rows[row], **look)
     return dataclasses.replace(view, rows=tuple(rows))
 
 
@@ -136,6 +104,12 @@ def shifted(view: View, by: int) -> View:
     to = min(max(view.selected + by, 0), len(rows) - 1)
     rows.insert(to, rows.pop(view.selected))
     return dataclasses.replace(view, rows=tuple(rows), selected=to)
+
+
+def reordered(view: View, order: list[int]) -> View:
+    """`order`: where each row was. The one selected stays so."""
+    at = order.index(view.selected) if view.selected in order else 0
+    return dataclasses.replace(view, rows=tuple(view.rows[row] for row in order), selected=at)
 
 
 def time_text(time: int, exponent: int) -> str:
@@ -162,9 +136,13 @@ def value_text(value: str | None, signal: Signal, radix: str) -> str:
         return value or ""
     if radix == "bin":
         return _extended(value, signal.width)
+    if radix == "oct":
+        return _digits(value, signal.width, 3)
+    if radix == "ascii" and not value.strip("01"):
+        return "".join(_letter(byte) for byte in int(value, 2).to_bytes(-(-signal.width // 8), "big"))
     known = not value.strip("01")
     if radix == "hex" or not known or signal.width > 1024:
-        return _hex(value, signal.width)
+        return _digits(value, signal.width, 4)
     number = int(value, 2)
     negative = radix == "signed" and len(value) == signal.width and value[0] == "1"
     return str(number - (1 << signal.width) if negative else number)
@@ -182,16 +160,17 @@ def _extended(value: str, width: int) -> str:
     return value.rjust(width, left)[-width:]
 
 
-def _hex(value: str, width: int) -> str:
-    bits = _extended(value, width).rjust(-(-width // 4) * 4, "0" if not value.strip("01") else value[0])
-    return "".join(_digit(bits[at : at + 4]) for at in range(0, len(bits), 4))
+def _digits(value: str, width: int, each: int) -> str:
+    """Of so many bits each: 4 for hexadecimal."""
+    bits = _extended(value, width).rjust(-(-width // each) * each, "0" if not value.strip("01") else value[0])
+    return "".join(_digit(bits[at : at + each]) for at in range(0, len(bits), each))
+
+
+def _letter(byte: int) -> str:
+    return chr(byte) if 32 <= byte < 127 else "."
 
 
 def _digit(bits: str) -> str:
     if not bits.strip("01"):
         return f"{int(bits, 2):X}"
     return bits[0] if len(set(bits)) == 1 else "x"
-
-
-def _whole(waves: Waves, columns: int) -> float:
-    return max(waves.end, 1) / max(columns - 1, 1)

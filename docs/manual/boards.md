@@ -14,18 +14,19 @@ stop = "1 ms"  # a simulation that does not end by itself is stopped there
 A test bench is a module of the `tests` files that has no port. "Run > Simulate" (F5) runs the one in the shown file, else the
 last one. "Build" (Ctrl+B) compiles them all without running them. A Verilog test bench needs no `$dumpfile`: Candide adds it.
 
-In the Waves tab: a click puts the cursor, and each signal's value at that time is beside its name; dragging moves, the wheel
-zooms where the pointer is; Left and Right go to the selected signal's change before and to the next one; M marks the cursor's
-place, to read the time from there; R, or a click on a value, changes how it is written (hex, dec, signed, bin); Delete takes a signal
-off. The tree on the left has every signal, with a filter; a tick shows it. Your choices stay when you simulate again
-and when you open the project again. The right-click menu of a signal has the same, and more: Go to Code, Show as Decimal, Move Up or Down, Remove.
+In the Waves tab: a click puts the cursor, and each signal's value at that time is beside its name; Shift and a click, or M at the cursor, puts a
+second one, and the time between the two is written. Dragging moves, the wheel zooms where the pointer is. Up and Down select a signal, Left and Right
+go to its change before and to the next one; R changes how its values are written (hexadecimal, decimal, signed, binary, octal, letters); Delete takes it
+off. Signals are below the name of their module; drag a name to put it elsewhere, a module's to move all it has. The tree on the left has every
+signal, with a filter; a tick shows it. The right-click menu has the same, and more: Go to Code, Draw as a Curve (a filter's output, a counter),
+Colour…, Go to a Value… (a list of all the values it takes), Zoom between the Cursors. Your choices stay when you simulate again and when you open the project again.
 "Show in Waves", in the code's right-click menu, shows the signal under the caret; C in the waves, or a double click in the tree, goes to its code,
 for the waves of a file too when the folder has the sources; when several modules have a signal of that name and it is not known which is meant, a list asks.
 A `.vcd` file made by another program opens there too, from Files, in any project, and is read again when it changes; so does an `.fst` file where
 `fst2vcd` is installed (GTKWave has it, and so have the FPGA tools of Set Up Tools).
 
-To see what a change did, simulate again and choose "Compare > …, the run before": each signal has the one of that run below it, grey, and red
-where it differs. The cursor goes to the first difference; D goes to the next one, Shift+D back; the right-click menu adds the signals that differ. Any
+To see what a change did, simulate again and choose "Compare > …, the run before": a signal that differs has the one of that run below it, grey, and is red
+where they are apart. The cursor goes to the first difference; D goes to the next one, Shift+D back; the right-click menu adds the signals that differ. Any
 two waves compare: another test bench's, or another file's. The button with their name lists all those there are: the simulations,
 the run before of each, each simulation of a Python file that has several, and the files you opened.
 
@@ -47,6 +48,10 @@ the blocks of the chip, and the wires. Double-click a module to go in, "Back" to
 "Code", to go to its line. Click a wire to read what it carries; "Waves" shows it in the last simulation. "Show in Block Diagram", in the
 code's right-click menu, opens the diagram at the module under the caret. Clocks and resets go everywhere, so they are written on the ports (`clk = fast`) and not drawn, but for a clock to what reads it as data. The diagram
 follows the files as you save them. A design may be in both VHDL and Verilog, one using the other: the diagram and the bitstream have both. Agents read the same as text with `fpga.blocks`.
+
+A design made with LiteX shows its system first: the processor, the memories, the peripherals with their class, interrupt and registers, and
+the address of each. Double-click a peripheral to go into its module. "System" off shows the top module instead, box by box. Agents, and whoever
+writes the program, read the whole map with `fpga.soc`.
 
 ### Where the design is on the chip
 

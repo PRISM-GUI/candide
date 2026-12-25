@@ -199,8 +199,8 @@ def test_the_waves_of_the_run_before_are_kept_and_compared(project):
     assert "b0110" in now.waves.read_text() and "b0101" in before.waves.read_text()
     text = core.commands.run("fpga.waves", against=before.title)
     assert "1 of 4 signals differ, first counter_tb.count at 5 ns." in text
-    count, below = text.splitlines()[-2:]
-    assert count.startswith("count") and "│6" in count and "│5" in below
+    count, below, marks = text.splitlines()[-3:]
+    assert count.startswith("count") and "│6" in count and "│5" in below and "!" in marks
     assert "all 4 signals are the same up to 80 ns" in core.commands.run("fpga.waves", against="build/sim/counter_tb/counter_tb.vcd")
     with pytest.raises(ValueError):
         core.commands.run("fpga.waves", against="../counter_tb.vcd")

@@ -3,7 +3,9 @@ Python writes what Amaranth and LiteX make. Here its modules and wires: nothing 
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
+import logging
 import pathlib
 import subprocess
 import threading
@@ -13,13 +15,16 @@ from dataclasses import dataclass
 from candide.core import fpga_tools
 from candide.core.ansi import strip_ansi
 from candide.core.runner import RunHandle, Runner
+from candide.core.soc import Soc, read_soc
 from candide.plugins.hdl_blocks import FOLDER, BlocksError, Design, read_design
 from candide.plugins.hdl_mixed import YOSYS, Mixed, entities_of, to_verilog
 from candide.plugins.hdl_project import MIXED, PYTHON, VERILOG, VHDL, Project, ReadText, file_of_top, files_of, in_language, language_of
 from candide.plugins.hdl_python import design_step
 
 _NETLIST = f"{FOLDER}/design.json"
+_SOC = f"{FOLDER}/soc/csr.json"  # where hdl_helper has LiteX put it
 _MOST_BYTES = 200_000_000
+_LOGGER = logging.getLogger(__name__)
 _MOST_SECONDS = 300
 
 
@@ -83,6 +88,15 @@ def steps(design: Reading, program: Callable[[str], str]) -> Iterable[tuple[str,
     return design.then([(program("yosys"), *YOSYS, "-p", script, *design.files)])
 
 
+def _soc_in(file: pathlib.Path) -> Soc | None:
+    """A diagram without it is still one."""
+    try:
+        return read_soc(file.read_text(encoding="utf-8")) if file.is_file() and file.stat().st_size <= _MOST_BYTES else None
+    except (OSError, ValueError) as error:
+        _LOGGER.warning("%s is not understood: %s", file, error)
+        return None
+
+
 class RunsCode(BlocksError):
     """To read the design is to run the project's Python, and nobody asked for it."""
 
@@ -130,15 +144,16 @@ class HdlDesign:
         if design.language == PYTHON and not run_code:
             raise RunsCode("the code changed, and to read it again is to run it: Read Again (fpga.read_design) does")
         (self._root / FOLDER).mkdir(parents=True, exist_ok=True)
-        netlist = self._root / _NETLIST
+        netlist, soc = self._root / _NETLIST, self._root / _SOC
         netlist.unlink(missing_ok=True)
+        soc.unlink(missing_ok=True)
         for step in steps(design, self._program):
             self._run(step)
         if not netlist.is_file():
             raise BlocksError("Yosys wrote no netlist")
         if netlist.stat().st_size > _MOST_BYTES:
             raise BlocksError("the design is too large to be shown")
-        return read_design(netlist.read_bytes(), design.language)
+        return dataclasses.replace(read_design(netlist.read_bytes(), design.language), soc=_soc_in(soc))
 
     def _run(self, step: tuple[str, ...]) -> None:
         lines: list[str] = []

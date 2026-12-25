@@ -1,5 +1,5 @@
-"""The Waves tab: the signals of the last simulation on the left, their waves on the right. The drawing is text
-(core/waves_draw.py) in a terminal nobody types in: it gives colours, exact blocks, the mouse and its size."""
+"""The Waves tab: the signals of the last simulation on the left, their waves on the right, in a PRISM plot that zooms, moves its
+cursors and picks its rows by itself (core/waves_plot.py: what it is given)."""
 
 from __future__ import annotations
 
@@ -15,24 +15,28 @@ from candide.core.location import Location, Position, Range
 from candide.core.vcd import Signal, Waves, WavesError
 from candide.core.wave_files import SUFFIXES
 from candide.core.waves_compare import Compared, summary
-from candide.core.waves_draw import HEADER, drawn, left_width, lines_of_a_row, name_width
 from candide.core.waves_kept import WavesKept
+from candide.core.waves_plot import Line, lines_of, rows_moved
 from candide.core.waves_view import (
-    RADICES, Row, View, at_change, at_time, first_signals, fitted, moved, next_radix, pointed, scrolled, selected, shifted, signals_named,
-    with_radix, with_rows, zoomed,
+    RADICES, Row, View, first_signals, next_radix, next_time_it_is, reordered, selected, shifted, signals_named, values_of, with_look, with_radix,
+    with_rows,
 )
-from candide.ui.waves_input import ASK_MOUSE, Heard, heard
 from candide.ui.waves_open import OpenWaves, read_beside
 
 WAVES_KEY = "waves:"  # its tab among the files; no file in the workspace is named so
 NOTHING = "Nothing was simulated yet: Simulate runs the test bench and shows its waves here."
-HOW = "Click: values at that time. Drag or wheel: move or zoom. Right click: more. Left, Right: from change to change. M: measure from here. C: go to the code. D: to the next difference, when compared."
+HOW = "Click: values at that time. Shift and a click: measure from there. Drag or wheel: move or zoom. Drag a name: another place. Right click: more. Left, Right: from change to change. C: go to the code. D: to the next difference, when compared."
 _LOGGER = logging.getLogger(__name__)
 _LAST_WRITE_SECONDS = 2.0
-_AS = {"hex": "Show as Hexadecimal", "dec": "Show as Decimal", "signed": "Show as Signed", "bin": "Show as Binary"}
+_AS = {
+    "hex": "Show as Hexadecimal", "dec": "Show as Decimal", "signed": "Show as Signed", "bin": "Show as Binary", "oct": "Show as Octal",
+    "ascii": "Show as Letters",
+}
+_COLORS = {"The usual one": "", "Green": "#4cb782", "Yellow": "#d9a441", "Orange": "#e0793c", "Pink": "#d66ba0", "Purple": "#9b7fe0", "Blue": "#4f8fe8"}
 _CLOSER = 1.5
+_NEAR = 0.005  # of the times in sight
 _MOST_NAMED = 20
-_QUIET = b"\x1b[?25l\x1b[?7l"  # no cursor of its own, no line that wraps
+_MOST_VALUES = 1000
 
 
 class SignalTree:
@@ -125,11 +129,9 @@ class WavesSide:
         self._were_read = (None, None)
         self._compared_with = ""
         self._reading = self._read_again = False
-        self._size = (0, 0)
-        self._terminal = None
-        self._pressed: Heard | None = None
-        self._dragged = False
-        self._menu_time: int | None = None  # under the pointer when the menu was asked for
+        self._lines: list[Line] = []  # of the plot
+        self._changes: dict[int, object] = {}  # by the id of a trace of `waves`: what the plot keeps of it
+        self._under_pointer: int | None = None  # a time
         self._kept = WavesKept(window.core.persist_dir)
         self._saver = LastWord(self._kept.write, lambda error: _LOGGER.warning("the chosen waves are not kept: %s", error))
         window.wv_source.toggle = self._toggle
@@ -139,7 +141,7 @@ class WavesSide:
         window.wv_against.observe(lambda _clicks: self._pick_against())
         for button, act in (
             (window.wv_run, self.simulate),
-            (window.wv_fit, lambda: self._show(fitted(self.view, self.waves, self._room))),
+            (window.wv_fit, self._whole),
             (window.wv_closer, lambda: self._zoom(_CLOSER)),
             (window.wv_further, lambda: self._zoom(1 / _CLOSER)),
             (window.wv_before, lambda: self._step(False)),
@@ -150,6 +152,10 @@ class WavesSide:
         window.wv_menu.on_choice(lambda _label: self._go_to_code(window.wv_signals.selected))
         window.wv_row_menu.on_open(self._offered)
         window.wv_row_menu.on_choice(self._chosen)
+        window.wv_plot.right_click_resets = False
+        window.wv_plot.observe_cursors(self._cursors_moved)
+        window.wv_plot.observe_picked_row(self._line_picked)
+        window.wv_plot.observe_row_moved(self._line_moved)
         self._stop = window.core.facts.observe_runs(lambda _run: window._post(self.refresh))
 
     def stop(self) -> None:
@@ -180,27 +186,14 @@ class WavesSide:
         vb.vstack(lambda: (vb.tree(w.wv_signals, detail=False, filter=True), vb.context_menu(w.wv_menu)))
 
     def _build_waves(self, vb) -> None:
-        vb.vstack(lambda: (vb.terminal(self._canvas()), vb.context_menu(self.w.wv_row_menu)))
-
-    def _canvas(self):
-        if self._terminal is None:
-            self._terminal = self.w.new_terminal(scrollback=0, app_keys=list(filter(None, self.w._keys.values())))
-            self._terminal.on_resize(self._resized)
-            self._terminal.on_input(self.hear)
-            self._terminal.feed(_QUIET + ASK_MOUSE)
-        return self._terminal
+        plot = lambda: (vb.canvas(self.w.wv_plot), vb.context_menu(self.w.wv_row_menu))  # noqa: E731
+        vb.shortcuts(self._keys(), lambda: vb.vstack(plot))
 
     def show(self, bench: str = "") -> None:
         """Opens the tab on the last simulation, or the last one of `bench`."""
-        if self._open_tab() and (run := self._last_run(bench)) is not None:
-            self._show_waves(run.title)
-
-    def _open_tab(self) -> bool:
-        if not prism.has_terminal:
-            self.w.status.value = "This build of PRISM has no terminal, which draws the waves"
-            return False
         self.w._open_tool_tab(WAVES_KEY)
-        return True
+        if (run := self._last_run(bench)) is not None:
+            self._show_waves(run.title)
 
     @property
     def _tab_is_open(self) -> bool:
@@ -209,12 +202,12 @@ class WavesSide:
     # What is shown, and beside what
 
     def takes(self, path: str) -> bool:
-        return path.lower().endswith(SUFFIXES) and prism.has_terminal
+        return path.lower().endswith(SUFFIXES)
 
     def open_file(self, path: str) -> None:
-        if self._open_tab():
-            self._open.open(path)
-            self._show_waves(path)
+        self.w._open_tool_tab(WAVES_KEY)
+        self._open.open(path)
+        self._show_waves(path)
 
     def files_changed(self, paths: set[str]) -> None:
         if self._open.changed(paths) & {self._shown, self._against} and self._tab_is_open:
@@ -341,20 +334,20 @@ class WavesSide:
             self._take(shown, waves)
         self._bench, self._number, self.beside = shown.bench, shown.number, beside
         self._were_read = _identity(shown), _identity(other)
-        self._go_to_first_difference("" if beside is None else other.title)
         self.w.wv_note.value = "  ".join(filter(None, [why_not, beside and summary(waves, beside), _said(shown), waves.note]))
         self._say_titles()
         self._rows_changed()
+        self._go_to_first_difference("" if beside is None else other.title)
 
     def _take(self, shown, waves: Waves) -> None:
         before = self.view
-        self.waves = waves
+        self.waves, self._changes = waves, {}
         self.view = _kept(before, waves) if self._bench == shown.bench else View()
         if not self.view.rows:
             self.view = View(self._kept.rows(shown.bench, waves) or tuple(map(Row, first_signals(waves))))
-            self.view = fitted(self.view, waves, self._room)
+            self.w.wv_plot.clear_graph()  # and its zoom
         if shown.failed_at is not None:
-            self.view = at_time(self.view, waves, self._room, shown.failed_at.in_units_of(waves.exponent))
+            self._go_to_time(shown.failed_at.in_units_of(waves.exponent))
         self.w.wv_source.show(waves)
         self.w.wv_signals.refresh()
         self.w.wv_signals.expand_all(self.w.wv_source.modules()[:20])
@@ -362,7 +355,7 @@ class WavesSide:
     def _go_to_first_difference(self, title: str) -> None:
         """When the user begins to compare, not after each run."""
         if title != self._compared_with and self.beside is not None and self.beside.starts:
-            self.view = at_time(self.view, self.waves, self._room, self.beside.starts[self.beside.differing[0]][0])
+            self._go_to_time(self.beside.starts[self.beside.differing[0]][0])
         self._compared_with = title
 
     # To the code and from it
@@ -375,7 +368,8 @@ class WavesSide:
         found = [signal for name in names for signal in signals_named(self.waves, name, inside)]
         if not found:
             self.w.status.value = f"No signal of the waves is named {' nor '.join(names)}" if names else "No name at the caret"
-        elif self._open_tab():
+        else:
+            self.w._open_tool_tab(WAVES_KEY)
             self.view = with_rows(self.view, found[:_MOST_NAMED])
             self._rows_chosen()
 
@@ -410,8 +404,8 @@ class WavesSide:
         if (found := self.beside.next_start(paths, here, forward)) is None:
             self.w.status.value = f"The signals shown do not begin to differ {'after' if forward else 'before'} the cursor"
             return
-        view = selected(self.view, paths.index(found[1]), self._lines)
-        self._show(at_time(view, self.waves, self._room, found[0]))
+        self._select(paths.index(found[1]))
+        self._go_to_time(found[0])
 
     def _add_differing(self) -> None:
         now = {signal.path: signal for signal in self.waves.signals}
@@ -437,125 +431,127 @@ class WavesSide:
     def _rows_changed(self) -> None:
         self.w.wv_source.tick({row.signal.path for row in self.view.rows})
         self.w.wv_signals.refresh()
-        self._show(selected(self.view, self.view.selected, self._lines))
+        self._show(selected(self.view, self.view.selected))
 
     def _radix_picked(self, radix: str | None) -> None:
         rows = self.view.rows
         if radix in RADICES and rows and rows[self.view.selected].radix != radix:
             self._show(with_radix(self.view, self.view.selected, radix))
 
-    # The picture
+    def _select(self, row: int) -> None:
+        self.view = selected(self.view, row)
+        self._say_selected()
 
-    @property
-    def _room(self) -> int:
-        """Columns of waves."""
-        return max(self._size[0] - left_width(self.view.rows), 1)
+    def _say_selected(self) -> None:
+        if self.view.rows:
+            self.w.wv_radix.value = self.view.rows[self.view.selected].radix
+            self.w.wv_plot.picked_row = next((at for at, line in enumerate(self._lines) if line.row == self.view.selected), None)
 
-    @property
-    def _lines(self) -> int:
-        """Rows in sight."""
-        return max((self._size[1] - HEADER) // lines_of_a_row(self.beside), 1)
-
-    def _row_at(self, line: int) -> int | None:
-        row = self.view.top + (line - HEADER) // lines_of_a_row(self.beside)
-        return row if line >= HEADER and row < len(self.view.rows) else None
-
-    def _resized(self, columns: int, lines: int) -> None:
-        whole = self.waves is not None and self.view == fitted(self.view, self.waves, self._room)
-        self._size = columns, lines
-        self._show(fitted(self.view, self.waves, self._room) if whole else self.view)
+    # The plot
 
     def _show(self, view: View) -> None:
-        chosen = [row.radix for row in view.rows] != [row.radix for row in self.view.rows]
+        chosen = [_look(row) for row in view.rows] != [_look(row) for row in self.view.rows]
         self.view = view
         if chosen:
             self._keep()
-        if view.rows:
-            self.w.wv_radix.value = view.rows[view.selected].radix
         self._draw()
 
     def _draw(self) -> None:
-        columns, lines = self._size
-        if self._terminal is None or columns == 0:
+        if self.waves is None:
+            self._lines = []
+            self.w.wv_plot.clear_graph()
             return
-        picture = [] if self.waves is None else drawn(self.waves, self.view, columns, lines, self.beside)
-        self._terminal.feed(b"\x1b[H" + "\r\n".join(f"{line}\x1b[K" for line in picture).encode() + b"\x1b[J")
+        self._lines = lines_of(self.view.rows, self.beside, self._against, self._changes_of)
+        self.w.wv_plot.set_waves([line.said for line in self._lines], end=self.waves.end, tick=10.0**self.waves.exponent)
+        self._say_selected()
 
-    def _zoom(self, factor: float, column: float | None = None) -> None:
-        if column is None:  # about the cursor when it is in sight
-            at = -1 if self.view.cursor is None else self.view.column_of(self.view.cursor)
-            column = at if 0 <= at < self._room else self._room / 2
-        self._show(zoomed(self.view, self.waves, self._room, factor, column))
+    def _changes_of(self, signal: Signal):
+        """Made once: a long simulation has millions of them."""
+        trace = signal.trace
+        if id(trace) not in self._changes:
+            bit = signal.kind == "bits" and signal.width == 1
+            self._changes[id(trace)] = trace, prism.WaveChanges(trace.times, "".join(trace.values) if bit else trace.values)
+        return self._changes[id(trace)][1]
+
+    def _cursors_moved(self, first: float | None, second: float | None) -> None:
+        cursor, marker = (None if time is None else round(time) for time in (first, second))
+        self.view = dataclasses.replace(self.view, cursor=cursor, marker=marker)
+
+    def _pointed(self) -> int | None:
+        """The time under the pointer, that of the selected signal's change when one is next to it."""
+        if self.waves is None or (there := self.w.wv_plot.pointer) is None:
+            return None
+        time = min(max(round(there[0]), 0), self.waves.end)
+        low, high = self.w.wv_plot.x_range
+        trace = self.view.rows[self.view.selected].signal.trace if self.view.rows else None
+        beside = [] if trace is None else [trace.previous_change(time + 1), trace.next_change(time)]
+        near = [change for change in beside if change is not None and abs(change - time) <= (high - low) * _NEAR]
+        return min(near, key=lambda change: abs(change - time), default=time)
+
+    def _line_picked(self, line: int | None) -> None:
+        if line is not None and line < len(self._lines) and (row := self._lines[line].row) is not None:
+            self.view = selected(self.view, row)
+            self.w.wv_radix.value = self.view.rows[row].radix
+
+    def _line_moved(self, line: int, to: int) -> None:
+        self.view = reordered(self.view, rows_moved(self._lines, line, to))
+        self._rows_chosen()
+
+    def _whole(self) -> None:
+        self.w.wv_plot.x_range = None
+
+    def _go_to_time(self, time: int) -> None:
+        """The cursor there, and in sight."""
+        time = min(max(time, 0), self.waves.end)
+        self._measure(time, self.view.marker)
+        low, high = self.w.wv_plot.x_range
+        if not low <= time <= high:
+            self.w.wv_plot.x_range = time - (high - low) / 2, time + (high - low) / 2
+
+    def _measure(self, cursor: int | None, marker: int | None) -> None:
+        self.view = dataclasses.replace(self.view, cursor=cursor, marker=marker)
+        self.w.wv_plot.cursors = cursor, marker
+
+    def _zoom(self, factor: float) -> None:
+        """About the cursor when it is in sight."""
+        low, high = self.w.wv_plot.x_range
+        cursor = self.view.cursor
+        about = cursor if cursor is not None and low <= cursor <= high else (low + high) / 2
+        self.w.wv_plot.x_range = about - (about - low) / factor, about + (high - about) / factor
 
     def _step(self, forward: bool) -> None:
-        self._show(at_change(self.view, self.waves, self._room, forward))
-
-    # The keys and the mouse
-
-    def hear(self, data: bytes) -> None:
-        if self.waves is None:
+        if not self.view.rows:
             return
-        for each in heard(data):
-            if each.what == "key":
-                self._key(each.key)
-            else:
-                self._mouse(each)
+        trace, here = self.view.rows[self.view.selected].signal.trace, self.view.cursor
+        if here is None:
+            here = -1 if forward else self.waves.end + 1
+        if (time := trace.next_change(here) if forward else trace.previous_change(here)) is not None:
+            self._go_to_time(time)
 
-    def _key(self, key: str) -> None:
-        view, waves, room = self.view, self.waves, self._room
-        act = {
-            "left": lambda: at_change(view, waves, room, False),
-            "right": lambda: at_change(view, waves, room, True),
-            "up": lambda: selected(view, view.selected - 1, self._lines),
-            "down": lambda: selected(view, view.selected + 1, self._lines),
-            "home": lambda: moved(view, waves, room, -float("inf")),
-            "end": lambda: moved(view, waves, room, float("inf")),
-            "page_up": lambda: moved(view, waves, room, -room / 2),
-            "page_down": lambda: moved(view, waves, room, room / 2),
-            "f": lambda: fitted(view, waves, room),
-            "r": lambda: next_radix(view, view.selected) if view.rows else view,
-            "m": lambda: dataclasses.replace(view, marker=None if view.marker == view.cursor else view.cursor),
-        }.get(key)
-        if act is not None:
-            self._show(act())
-        elif key in ("+", "="):
-            self._zoom(_CLOSER)
-        elif key == "-":
-            self._zoom(1 / _CLOSER)
-        elif key == "c" and view.rows:
-            self._open_code(view.rows[view.selected].signal)
-        elif key == "delete" and view.rows:
-            self._toggle(view.rows[view.selected].signal, False)
-        elif key in ("d", "D") and self.beside is not None:
-            self._to_difference(forward=key == "d")
+    def _keys(self) -> dict[str, Callable[[], None]]:
+        """While the plot has the focus; it has the arrows by itself."""
+        keys = {
+            "F": self._whole,
+            "+": lambda: self._zoom(_CLOSER),
+            "=": lambda: self._zoom(_CLOSER),
+            "-": lambda: self._zoom(1 / _CLOSER),
+            "M": self._measure_from_cursor,
+            "R": lambda: self.view.rows and self._show(next_radix(self.view, self.view.selected)),
+            "C": lambda: self.view.rows and self._open_code(self.view.rows[self.view.selected].signal),
+            "Delete": lambda: self.view.rows and self._toggle(self.view.rows[self.view.selected].signal, False),
+            "D": lambda: self.beside is not None and self._to_difference(),
+            "Shift+D": lambda: self.beside is not None and self._to_difference(forward=False),
+        }
+        return {key: lambda act=act: self.waves is not None and act() for key, act in keys.items()}
 
-    def _mouse(self, at: Heard) -> None:
-        column = at.column - left_width(self.view.rows)
-        if at.what.startswith("wheel"):
-            self._wheel(at.what == "wheel_up", column)
-        elif at.what == "menu":
-            self._right_click(at, column)
-        elif at.what == "press":
-            self._pressed, self._dragged = at, False
-        elif at.what == "drag" and self._pressed is not None:
-            by = self._pressed.column - at.column
-            if by and self._pressed.column >= left_width(self.view.rows):
-                self._dragged, self._pressed = True, at
-                self._show(moved(self.view, self.waves, self._room, by))
-        elif at.what == "release":
-            if self._pressed is not None and not self._dragged:
-                self._click(at, column)
-            self._pressed = None
+    def _measure_from_cursor(self) -> None:
+        self._measure(self.view.cursor, None if self.view.marker == self.view.cursor else self.view.cursor)
 
-    def _right_click(self, at: Heard, column: int) -> None:
-        """The row under the pointer is selected; PRISM then opens the menu, which asks `_offered`."""
-        row = self._row_at(at.line)
-        self._menu_time = pointed(self.view, self.waves, column, row).cursor if column >= 0 else None
-        if row is not None:
-            self._show(selected(self.view, row, self._lines))
+    # The right click: the plot picks the row under it first
 
     def _offered(self) -> list[str]:
-        """What the right click offers, a line between the groups."""
+        """What it offers, a line between the groups."""
+        self._under_pointer = self._pointed()
         return [label for group in self._groups() for label in ("-", *group)][1:]
 
     def _chosen(self, label: str) -> None:
@@ -568,48 +564,66 @@ class WavesSide:
         """Of the selected row, of the time under the pointer, of the whole."""
         if self.waves is None:
             return []
-        view, at = self.view, self._menu_time
+        view, at = self.view, self._under_pointer
         measures = {}
         if at is not None:
-            measures["Measure from Here"] = lambda: self._show(dataclasses.replace(view, marker=at))
+            measures["Measure from Here"] = lambda: self._measure(view.cursor, at)
         if view.marker is not None:
-            measures["Stop Measuring"] = lambda: self._show(dataclasses.replace(view, marker=None))
+            measures["Stop Measuring"] = lambda: self._measure(view.cursor, None)
+        if view.marker is not None and view.cursor is not None and view.marker != view.cursor:
+            measures["Zoom between the Cursors"] = self._zoom_to_cursors
         differences = {}
         if self.beside is not None and self.beside.starts:
             differences = {"Next Difference": self._to_difference, "Add What Differs": self._add_differing}
         if self.beside is not None:
             differences["Stop Comparing"] = lambda: self._compare("")
-        whole = {"Show the Whole Simulation": lambda: self._show(fitted(view, self.waves, self._room))}
-        return [group for group in (*self._row_groups(view), measures, differences, whole) if group]
+        return [group for group in (*self._row_groups(view), measures, differences, {"Show the Whole Simulation": self._whole}) if group]
+
+    def _zoom_to_cursors(self) -> None:
+        self.w.wv_plot.x_range = tuple(sorted((self.view.cursor, self.view.marker)))
 
     def _row_groups(self, view: View) -> list[dict[str, Callable[[], None]]]:
         if not view.rows:
             return []
         row = view.rows[view.selected]
         code = {"Go to Code": lambda: self._open_code(row.signal)}
-        others = [radix for radix in RADICES if radix != row.radix and row.signal.kind == "bits" and row.signal.width > 1]
-        ways = {_AS[radix]: lambda radix=radix: self._show(with_radix(view, view.selected, radix)) for radix in others}
+        if row.signal.trace.values:
+            code["Go to a Value\u2026"] = lambda: self._pick_value(row)
+        bus = row.signal.kind == "bits" and row.signal.width > 1
+        ways = {_AS[radix]: lambda radix=radix: self._show(with_radix(view, view.selected, radix)) for radix in RADICES if bus and radix != row.radix}
+        looks = {"Colour\u2026": self._pick_color}
+        if bus or row.signal.kind == "real":
+            curve = "Draw Its Values" if row.curve else "Draw as a Curve"
+            looks = {curve: lambda: self._show(with_look(view, view.selected, curve=not row.curve))} | looks
         places = {"Move Up": lambda: self._shift(-1), "Move Down": lambda: self._shift(1), "Remove": lambda: self._toggle(row.signal, False)}
-        return [code, ways, places]
+        return [code, ways, looks, places]
+
+    def _pick_value(self, row: Row) -> None:
+        values = values_of(row.signal, row.radix, _MOST_VALUES)
+        rows = [(text, functools.partial(self._go_to_value, row.signal, value)) for text, value in values.items()]
+        self.w._quick.choose(rows, f"The next time {row.signal.path} is\u2026")
+
+    def _go_to_value(self, signal: Signal, value: str) -> None:
+        after = -1 if self.view.cursor is None else self.view.cursor
+        if (time := next_time_it_is(signal, value, after)) is not None:
+            self._go_to_time(time)
+
+    def _pick_color(self) -> None:
+        path = self.view.rows[self.view.selected].signal.path
+        self.w._quick.choose([(name, functools.partial(self._color, path, color)) for name, color in _COLORS.items()], f"The colour of {path}")
+
+    def _color(self, path: str, color: str) -> None:
+        paths = [row.signal.path for row in self.view.rows]
+        if path in paths:
+            self._show(with_look(self.view, paths.index(path), color=color))
 
     def _shift(self, by: int) -> None:
         self.view = shifted(self.view, by)
         self._rows_chosen()
 
-    def _wheel(self, up: bool, column: int) -> None:
-        if column >= 0:
-            self._zoom(_CLOSER if up else 1 / _CLOSER, column)
-        else:
-            self._show(scrolled(self.view, -3 if up else 3, self._lines))
 
-    def _click(self, at: Heard, column: int) -> None:
-        row = self._row_at(at.line)
-        view = selected(self.view, row, self._lines) if row is not None else self.view
-        if column >= 0:
-            view = pointed(view, self.waves, column, row)
-        elif row is not None and at.column >= name_width(view.rows):
-            view = next_radix(view, row)
-        self._show(view)
+def _look(row: Row) -> tuple[str, bool, str]:
+    return row.radix, row.curve, row.color
 
 
 def _identity(each) -> tuple[str, int] | None:
@@ -626,7 +640,7 @@ def _label(each) -> str:
 
 
 def _kept(view: View, waves: Waves) -> View:
-    """The same rows, times and cursor on the waves of another run."""
+    """The same rows and cursors on the waves of another run."""
     now = {signal.path: signal for signal in waves.signals}
-    rows = tuple(Row(now[row.signal.path], row.radix) for row in view.rows if row.signal.path in now)
+    rows = tuple(dataclasses.replace(row, signal=now[row.signal.path]) for row in view.rows if row.signal.path in now)
     return dataclasses.replace(view, rows=rows, selected=min(view.selected, max(len(rows) - 1, 0)))

@@ -3,124 +3,14 @@ between them. The plugin reads the design (plugins/hdl_design.py); this shows on
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
 from collections.abc import Callable
-from dataclasses import dataclass
 
 from candide.core.location import Location, Position, Range
 from candide.plugins.hdl_blocks import Box, Design, Module, Wire, signal_name
+from candide.ui.blocks_drawing import COLOURS, SOC_FAMILIES, Drawing, drawing, paint
+from candide.ui.soc_drawing import soc_drawing
 
 BLOCKS_KEY = "blocks:"  # its tab among the files; no file in the workspace is named so
-FAMILIES = {"module": "modules", "logic": "logic written here", "outside": "blocks of the chip", "port": "ports of this module"}
-_COLOURS = {"logic": "#d6a04f", "module": "#4f8fd6", "port": "#4fd67f"}
-_MOST_BOXES = 200
-_MOST_LINES = 12
-_MOST_NAMES = 2
-
-
-@dataclass(frozen=True)
-class Card:
-    title: str
-    subtitle: str
-    family: str
-    lines: tuple[str, ...]
-    tooltip: str
-
-
-@dataclass(frozen=True)
-class Drawing:
-    shown: tuple[int, ...]  # which boxes of the module the cards are
-    cards: tuple[Card, ...]
-    links: tuple[tuple[int, int, str], ...]
-    wires: tuple[Wire, ...]  # what the links are
-    note: str
-
-
-def drawing(module: Module, words: str = "", around: str = "") -> Drawing:
-    """`words`: only the boxes with these in a name, and those beside them. `around`: a box that is among those drawn."""
-    found = _named(module, words) if words else {number for number, box in enumerate(module.boxes) if box.name == around}
-    shown = _beside(module, found) if words else _nearest(module, _MOST_BOXES, found or {0})
-    place = {box: number for number, box in enumerate(shown)}
-    wires = tuple(wire for wire in module.wires if wire.source in place and wire.target in place)
-    links = tuple((place[wire.source], place[wire.target], _shortened(wire.names)) for wire in wires)
-    notes = [
-        f"{len(shown)} of {len(module.boxes)} boxes" if len(shown) < len(module.boxes) else "",
-        f"nothing here is named {words}" if words and not found else "",
-        f"not drawn: {module.everywhere_text()}" if module.everywhere else "",
-    ]
-    return Drawing(shown, tuple(_card(module.boxes[box]) for box in shown), links, wires, "; ".join(filter(None, notes)))
-
-
-def _named(module: Module, words: str) -> set[int]:
-    """The boxes that have it in their name, their module's, a register's or a wire's."""
-    wanted = words.casefold()
-    of_wires = {box for wire in module.wires if any(wanted in name.casefold() for name in wire.names) for box in (wire.source, wire.target)}
-    names = lambda box: (box.name, box.title, *box.registers)
-    return of_wires | {number for number, box in enumerate(module.boxes) if any(wanted in name.casefold() for name in names(box))}
-
-
-def _beside(module: Module, found: set[int]) -> tuple[int, ...]:
-    """Those found, then what a wire joins to one of them."""
-    ends = [(wire.source, wire.target) for wire in module.wires]
-    beside = {other for one, two in ends for box, other in ((one, two), (two, one)) if box in found}
-    return tuple(sorted([*sorted(found), *sorted(beside - found)][:_MOST_BOXES]))
-
-
-def _nearest(module: Module, most: int, start: set[int]) -> tuple[int, ...]:
-    """The boxes, or the `most` first met from `start` along the wires: what is shown then hangs together."""
-    if len(module.boxes) <= most:
-        return tuple(range(len(module.boxes)))
-    beside = defaultdict(list)
-    for wire in module.wires:
-        beside[wire.source].append(wire.target)
-        beside[wire.target].append(wire.source)
-    met = dict.fromkeys(sorted(start)[:most])
-    ahead = deque(met)
-    while len(met) < most:
-        if not ahead:
-            ahead.append(next(box for box in range(len(module.boxes)) if box not in met))
-            met[ahead[0]] = None
-        for box in beside[ahead.popleft()]:
-            if box not in met and len(met) < most:
-                met[box] = None
-                ahead.append(box)
-    return tuple(sorted(met))
-
-
-def _card(box: Box) -> Card:
-    place = f"{box.path}:{box.line + 1}" if box.path else ""
-    if box.kind in ("input", "output"):
-        return Card(box.title, "", "port", (), "")
-    if box.kind == "logic":
-        return Card(box.name, "registers" if box.registers else "", "logic", _cut(box.registers), place)
-    ports = [f"{port.direction:<3} {port}" for way in ("in", "out", "inout") for port in box.ports if port.direction == way]
-    return Card(box.name, box.title, box.kind, _cut(ports), place)
-
-
-def _cut(lines) -> tuple[str, ...]:
-    more = len(lines) - _MOST_LINES
-    return (*lines[:_MOST_LINES], f"+{more} more") if more > 0 else tuple(lines)
-
-
-def _shortened(names: tuple[str, ...]) -> str:
-    more = len(names) - _MOST_NAMES
-    return ", ".join([*names[:_MOST_NAMES], *([f"+{more}"] if more > 0 else [])])
-
-
-def paint(diagram, drawn: Drawing) -> tuple[list[int], list[int]]:
-    """In place of what was there; the drawing's id of each card, and of each link."""
-    diagram.clear()
-    diagram.set_legend(families=list(FAMILIES.items()))
-    ids = [
-        diagram.add(
-            title=card.title, subtitle=card.subtitle, family=card.family, lines=list(card.lines), tooltip=card.tooltip,
-            shape="terminal" if card.family == "port" else "card",
-        )
-        for card in drawn.cards
-    ]
-    links = [diagram.connect(ids[source], ids[target], label=label) for source, target, label in drawn.links]
-    diagram.tidy()
-    return ids, links
 
 
 class BlockDiagram:
@@ -143,6 +33,7 @@ class BlockDiagram:
         self._inside: list[str] = []  # the boxes gone into, from the top module
         self._boxes: dict[int, Box] = {}
         self._wires: dict[int, Wire] = {}
+        self.system = True  # the processor and its addresses, for a design of LiteX's, and not the top module
         self.words = ""  # only what has them in a name is drawn
         self._around = ""  # a box that has to be drawn, of a module with too many
         self._wanted: tuple[str, int] | None = None  # code whose box is shown once the design is read
@@ -173,6 +64,7 @@ class BlockDiagram:
         if found is None:
             self._said(f"No box comes from line {line + 1} of {path}, nor from above it")
             return
+        self.system = self.system and bool(found[0])
         self._go(list(found[0]), around=found[1])
         for card, box in self._boxes.items():
             if box.name == found[1]:
@@ -201,6 +93,19 @@ class BlockDiagram:
     def back(self) -> None:
         if self._inside:
             self._go(self._inside[:-1], around=self._inside[-1])
+
+    def show_system(self, wanted: bool) -> None:
+        if wanted != self.system:
+            self.system = wanted
+            if self._design is not None:
+                self._go([])
+
+    @property
+    def has_system(self) -> bool:
+        return self._design is not None and self._design.soc is not None
+
+    def _shows_system(self) -> bool:
+        return self.system and self.has_system and not self._inside
 
     def filter(self, words: str) -> None:
         if words.strip() != self.words:
@@ -289,20 +194,35 @@ class BlockDiagram:
         if self._design is None:
             return ""
         (_, top), *inside = self._modules_shown()
+        if self._shows_system():
+            return f"{top.title}: the system"
         return " \u203a ".join([top.title, *(f"{name} ({module.title})" for name, module in inside)])
 
     def _draw(self, fit: bool) -> None:
         way = self._modules_shown()
         fit = fit or len(way) <= len(self._inside)
         self._inside = [name for name, _ in way[1:]]
-        module = way[-1][1]
+        drawn = self._draw_system(way[0][1]) if self._shows_system() else self._draw_module(way[-1][1])
+        if fit:
+            self.board.fit()
+        self._said(drawn.note)
+
+
+    def _draw_module(self, module: Module) -> Drawing:
         drawn = drawing(module, self.words, self._around)
         cards, links = paint(self.board, drawn)
         self._boxes = {card: module.boxes[box] for card, box in zip(cards, drawn.shown)}
         self._wires = dict(zip(links, drawn.wires))
-        if fit:
-            self.board.fit()
-        self._said(drawn.note)
+        return drawn
+
+    def _draw_system(self, top: Module) -> Drawing:
+        """A peripheral stands for its module: a double click goes in."""
+        drawn, names = soc_drawing(self._design.soc, top, self.words)
+        cards, _links = paint(self.board, drawn, SOC_FAMILIES)
+        boxes = {box.name: box for box in top.boxes}
+        self._boxes = {cards[number]: boxes[name] for number, name in names.items()}
+        self._wires = {}
+        return drawn
 
 
 class BlocksSide:
@@ -312,7 +232,7 @@ class BlocksSide:
         import prism
 
         self.w = window
-        for family, colour in _COLOURS.items():
+        for family, colour in COLOURS.items():
             prism.set_family_color(family, colour)
         self.diagram = BlockDiagram(
             window.bl_diagram,
@@ -327,6 +247,7 @@ class BlocksSide:
         window.bl_again.observe(lambda _clicks: self.diagram.show())
         window.bl_code.observe(lambda _clicks: self.diagram.code())
         window.bl_filter.observe(self.diagram.filter)
+        window.bl_system.observe(self.diagram.show_system)
         window.bl_waves.observe(lambda _clicks: self._show_in_waves())
 
     def show(self) -> None:
@@ -348,7 +269,9 @@ class BlocksSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: [vb.widget(each) for each in (w.bl_back, w.bl_code, w.bl_waves, w.bl_again, w.bl_path, w.bl_note, w.bl_filter)]),
+                vb.hstack(lambda: [vb.widget(each) for each in (w.bl_back, w.bl_code, w.bl_waves, w.bl_again)]
+                          + [vb.visible_if(w.bl_has_system, lambda: vb.widget(w.bl_system))]
+                          + [vb.widget(each) for each in (w.bl_path, w.bl_note, w.bl_filter)]),
                 vb.diagram(w.bl_diagram),
                 vb.context_menu(self._menu.menu),
             )
@@ -360,5 +283,6 @@ class BlocksSide:
 
     def _say(self, path: str, note: str) -> None:
         self.w.bl_path.value, self.w.bl_note.value = path, note
+        self.w.bl_has_system.value, self.w.bl_system.value = self.diagram.has_system, self.diagram.system
         if self.w.bl_filter.value.strip() != self.diagram.words:
             self.w.bl_filter.value = self.diagram.words

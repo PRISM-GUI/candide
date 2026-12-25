@@ -14,7 +14,6 @@ from candide.ui.waves_tab import WAVES_KEY
 from conftest import write_program
 from plugins.test_fpga import BENCH, GHDL, OTHER, WAVES, says_from_now_on
 
-pytestmark = pytest.mark.skipif(not prism.has_terminal, reason="the terminal draws the waves")
 FAILED = "test/counter_tb.vhd:2:5:@5ns:(assertion error): expected 6, got 5"
 
 
@@ -47,8 +46,8 @@ def window(project):
 def _simulated(window):
     number = window._waves._number
     window.app.press_keys(["F5"])
-    window.app.wait_until(lambda: window._waves._number > number and window._waves._terminal is not None, 20)
-    window.app.wait_until(lambda: "count" in window._waves._terminal.text, 20)
+    window.app.wait_until(lambda: window._waves._number > number, 20)
+    window.app.wait_until(lambda: "count" in prism._texts(window), 20)
     return window._waves
 
 
@@ -60,20 +59,54 @@ def test_simulate_shows_the_waves(window):
     waves = _simulated(window)
     assert window.current_file.value == WAVES_KEY
     assert _names(waves) == ["counter_tb.clk", "counter_tb.count", "counter_tb.dut.state"]
-    text = waves._terminal.text
-    assert "counting" in text and "0 ns" in text and "\u2587" in text
+    window.app.wait_until(lambda: {"clk", "counter_tb", "counter_tb.dut", "counting", "0 s"} <= set(prism._texts(window)), 5)
     assert window.wv_open.text == "counter_tb \u25be" and window.wv_note.value == ""
 
 
-def test_the_clicked_time_gives_the_values(window):
+def _line(waves, name):
+    return next(at for at, line in enumerate(waves._lines) if line.said["name"] == name)
+
+
+def test_the_cursor_goes_from_change_to_change_of_the_signal_picked(window):
     waves = _simulated(window)
-    left = waves._size[0] - waves._room
-    window._post(lambda: waves.hear(f"\x1b[<0;{left + 1};3M\x1b[<0;{left + 1};3m".encode()))
-    window.app.wait_until(lambda: waves.view.cursor == 0, 5)
-    assert waves.view.selected == 1
-    window._post(lambda: waves.hear(b"\x1b[C"))  # Right: the change of count
+    window.wv_plot.picked_row = _line(waves, "count")
+    window.wv_plot.cursors = 0
+    window.app.wait_until(lambda: (waves.view.selected, waves.view.cursor) == (1, 0), 5)
+    window.wv_after.value += 1
     window.app.wait_until(lambda: waves.view.cursor == 5_000_000, 5)
-    window.app.wait_until(lambda: "5 ns" in waves._terminal.text, 5)
+    window.app.wait_until(lambda: "5 ns" in prism._texts(window), 5)
+    window.wv_before.value += 1
+    window.app.wait_until(lambda: waves.view.cursor == 0, 5)
+
+
+def test_a_time_out_of_sight_comes_in_sight(window):
+    waves = _simulated(window)
+    window._post(lambda: setattr(window.wv_plot, "x_range", (0, 1_000_000)))
+    window._post(lambda: waves._go_to_time(5_000_000))
+    window.app.wait_until(lambda: window.wv_plot.x_range == (4_500_000, 5_500_000), 5)
+    window._post(lambda: waves._measure(5_000_000, 0))
+    window._post(lambda: waves._chosen("Zoom between the Cursors"))
+    window.app.wait_until(lambda: window.wv_plot.x_range == (0, 5_000_000), 5)
+    window.wv_fit.value += 1
+    window.app.wait_until(lambda: window.wv_plot.x_range == (0, waves.waves.end), 5)
+
+
+def test_a_name_dragged_is_kept_where_it_was_put(window):
+    waves = _simulated(window)
+    window._post(lambda: waves._line_moved(_line(waves, "count"), _line(waves, "clk")))
+    window.app.wait_until(lambda: _names(waves)[:2] == ["counter_tb.count", "counter_tb.clk"], 5)
+    assert [line.said["name"] for line in waves._lines][:3] == ["counter_tb", "count", "clk"]
+
+
+def test_a_signal_has_its_colour_and_is_drawn_as_a_curve(window):
+    waves = _simulated(window)
+    window._post(lambda: waves._select(1))
+    window._post(lambda: waves._chosen("Draw as a Curve"))
+    window._post(lambda: waves._color("counter_tb.count", "#d66ba0"))
+    window.app.wait_until(lambda: (waves.view.rows[1].curve, waves.view.rows[1].color) == (True, "#d66ba0"), 5)
+    assert "Draw Its Values" in waves._offered()
+    said = waves._lines[_line(waves, "count")].said
+    assert (said["curve"], said["color"]) == (True, "#d66ba0")
 
 
 def test_a_failed_test_bench_opens_at_the_failure(window, project):
@@ -93,11 +126,11 @@ def test_what_was_chosen_stays_for_the_next_run(window):
     window._post(lambda: waves._zoom(2))
     window._post(lambda: setattr(window.wv_radix, "value", "bin"))
     window.app.wait_until(lambda: waves.view.rows[0].radix == "bin", 5)
-    scale = waves.view.scale
+    shown = window.wv_plot.x_range
     _simulated(window)
     window.app.wait_until(lambda: waves.view.rows[0].signal.trace is waves.waves.signals[1].trace, 10)
     assert _names(waves) == ["counter_tb.count", "counter_tb.dut.state"]
-    assert (waves.view.scale, waves.view.rows[0].radix) == (scale, "bin")
+    assert (window.wv_plot.x_range, waves.view.rows[0].radix) == (shown, "bin")
     assert [tree.checked(tree._ids[("counter_tb", name)]) for name in ("clk", "count")] == [False, True]
 
 
@@ -116,28 +149,31 @@ def test_what_was_chosen_is_there_when_candide_opens_again(window, project):
     window.app.wait_until(lambda: _names(waves) == ["counter_tb.count", "counter_tb.dut.state"], 10)
 
 
+def test_the_next_time_a_signal_has_a_value(window):
+    waves = _simulated(window)
+    window._post(lambda: waves._select(2))
+    window._post(lambda: waves._chosen("Go to a Value\u2026"))
+    window.app.wait_until(lambda: window.quick_open.open, 5)
+    assert "counting" in window._quick._labels
+    window._post(lambda: window._quick.open_row(window._quick._labels.index("counting")))
+    window.app.wait_until(lambda: waves.view.cursor == waves.waves.signals[2].trace.times[waves.waves.signals[2].trace.values.index("counting")], 5)
+
+
 def test_a_right_click_offers_what_a_row_and_a_time_can_do(window):
     waves = _simulated(window)
-    left = waves._size[0] - waves._room
-
-    def right_click(line, column=left + 1):
-        waves.hear(f"\x1b[<2;{column};{line}M".encode())
-        return waves._offered()
-
-    seen = []
-    window._post(lambda: seen.append(right_click(3)))
-    window.app.wait_until(lambda: seen, 5)
-    assert seen[0] == [
-        "Go to Code", "-", "Show as Decimal", "Show as Signed", "Show as Binary", "-", "Move Up", "Move Down", "Remove", "-",
-        "Measure from Here", "-", "Show the Whole Simulation",
-    ]
-    assert waves.view.selected == 1 and waves.view.cursor is None
+    window._post(lambda: waves._select(1))
+    window.app.wait_until(lambda: waves.view.selected == 1, 5)
+    ways = ["Show as Decimal", "Show as Signed", "Show as Binary", "Show as Octal", "Show as Letters"]
+    looks, places = ["Draw as a Curve", "Colour\u2026"], ["Move Up", "Move Down", "Remove"]
+    whole = ["Show the Whole Simulation"]
+    assert waves._offered() == ["Go to Code", "Go to a Value\u2026", "-", *ways, "-", *looks, "-", *places, "-", *whole]
+    waves._pointed = lambda: 1_000_000
+    offered = waves._offered()
+    assert offered[-3:] == ["Measure from Here", "-", *whole]
     window._post(lambda: [waves._chosen(label) for label in ("Show as Binary", "Move Up", "Measure from Here")])
-    window.app.wait_until(lambda: waves.view.marker == 0, 5)
+    window.app.wait_until(lambda: waves.view.marker == 1_000_000, 5)
     assert _names(waves)[0] == "counter_tb.count" and (waves.view.rows[0].radix, waves.view.selected) == ("bin", 0)
-    window._post(lambda: seen.append(right_click(2, column=1)))
-    window.app.wait_until(lambda: len(seen) == 2, 5)
-    assert "Stop Measuring" in seen[1] and "Measure from Here" not in seen[1]
+    assert "Stop Measuring" in waves._offered()
     window._post(lambda: waves._chosen("Remove"))
     window.app.wait_until(lambda: _names(waves) == ["counter_tb.clk", "counter_tb.dut.state"], 5)
 
@@ -171,7 +207,7 @@ def test_closing_the_tab_and_opening_it_again_shows_the_same_waves(window):
     window.app.wait_until(lambda: WAVES_KEY not in window.open_files.to_list(), 5)
     window._post(waves.show)
     window.app.wait_until(lambda: window.current_file.value == WAVES_KEY, 5)
-    assert "count" in waves._terminal.text
+    assert "count" in prism._texts(window)
 
 
 def test_the_tools_are_downloaded_only_after_a_yes(window, monkeypatch):
@@ -211,7 +247,7 @@ def test_from_a_signal_in_the_code_to_its_waves_and_back(window, project):
     window.app.wait_until(lambda: window.current_file.value == WAVES_KEY, 10)
     assert waves.view.rows[waves.view.selected].signal.path == "counter_tb.dut.state"
     window._post(lambda: window._documents["counter.vhd"].set_caret(0, 0))
-    window._post(lambda: waves.hear(b"c"))
+    window._post(lambda: waves._keys()["C"]())
     window.app.wait_until(lambda: window.current_path == "counter.vhd", 10)
     window.app.wait_until(lambda: window._documents["counter.vhd"].caret[0] == 3, 10)
 
@@ -255,11 +291,11 @@ def test_the_run_before_is_shown_below_and_the_cursor_goes_to_the_first_differen
     window.app.wait_until(lambda: waves.beside is not None, 10)
     window.app.wait_until(lambda: "1 of 4 signals differ, first counter_tb.count at 5 ns" in window.wv_note.value, 10)
     assert waves.view.cursor == 5_000_000 and window.wv_against.text == "Beside: counter_tb, the run before \u25be"
-    window.app.wait_until(lambda: "\u25026" in waves._terminal.text and "\u25025" in waves._terminal.text, 10)
-    left = waves._size[0] - waves._room
-    window._post(lambda: waves.hear(f"\x1b[<0;{left + 1};5M\x1b[<0;{left + 1};5m".encode()))  # the line below count
-    window.app.wait_until(lambda: waves.view.selected == 1, 5)
-    window._post(lambda: waves.hear(b"d"))
+    window.app.wait_until(lambda: {"  in counter_tb, the run before", "6", "5"} <= set(prism._texts(window)), 10)
+    window.wv_plot.picked_row = _line(waves, "  in counter_tb, the run before")
+    window.wv_plot.cursors = 0
+    window.app.wait_until(lambda: (waves.view.selected, waves.view.cursor) == (1, 0), 5)
+    window._post(waves._keys()["D"])
     window.app.wait_until(lambda: waves.view.cursor == 5_000_000, 5)
     window._post(lambda: waves._chosen("Stop Comparing"))
     window.app.wait_until(lambda: waves.beside is None and window.wv_against.text == "Compare \u25be", 10)
@@ -325,8 +361,9 @@ def test_a_file_opens_in_a_project_without_a_simulator(tmp_path):
         with prism.headless(window, timeout=60) as app:
             window._post(lambda: window._see("made.vcd"))
             app.wait_until(lambda: window.wv_open.text == "made.vcd \u25be", 10)
-            app.wait_until(lambda: "count" in window._waves._terminal.text, 10)
-            window._post(lambda: window._waves.hear(b"\x1b[Bc"))  # Down, to count
+            app.wait_until(lambda: "count" in prism._texts(window), 10)
+            window._post(lambda: window._waves._select(1))
+            window._post(window._waves._keys()["C"])
             app.wait_until(lambda: window.quick_open.open, 10)
             assert window._quick._labels == ["one  a.v:2", "two  a.v:5"]
             window._post(lambda: window._quick.open_row(1))

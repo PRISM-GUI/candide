@@ -4,11 +4,12 @@ import os
 
 import pytest
 
+from candide.core.soc import Peripheral, Soc
 from candide.core.trust import Trust
 from candide.core.vcd import read_vcd
 from candide.plugins import fpga
-from candide.plugins.hdl_blocks import BlocksError
-from candide.plugins.hdl_design import RunsCode
+from candide.plugins.hdl_blocks import BlocksError, Design
+from candide.plugins.hdl_design import HdlDesign, RunsCode
 from candide.plugins.hdl_project import ProjectError
 from conftest import write_program
 from plugins.hdl_libraries import AMARANTH, MIGEN, make_environment
@@ -290,3 +291,12 @@ def test_a_design_reached_through_a_link_is_not_looked_at_when_nothing_names_it(
     (root / "blink.py").write_text(BLINK)
     found = fpga.FpgaPlugin(new_core(root))._read_project()
     assert found.top == "Top" and found.sources == ("blink.py",)
+
+
+def test_the_system_of_a_design_is_said_as_text(core, monkeypatch):
+    found = [Design("top", {}, Soc("vexriscv", 0, (), (Peripheral("uart", "UART", 0xF0001000, (), 0),))), Design("top", {})]
+    monkeypatch.setattr(HdlDesign, "design", lambda self, run_code=False: found.pop(0))
+    said = core.commands.run("fpga.soc")
+    assert "vexriscv" in said and "uart" in said and "0xf0001000" in said
+    with pytest.raises(BlocksError, match="no system"):
+        core.commands.run("fpga.soc")

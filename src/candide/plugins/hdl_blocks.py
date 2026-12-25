@@ -9,6 +9,7 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from candide.core.soc import Soc
 from candide.core.workspace import names_a_project_file
 from candide.plugins.hdl_project import MIXED, PYTHON, VERILOG, VHDL
 
@@ -73,6 +74,7 @@ class Module:
 class Design:
     top: str
     modules: dict[str, Module]
+    soc: Soc | None = None  # what LiteX says of the system it made
 
     def named(self, name: str) -> str:
         """The module of that name, or the one of the box of that name; "" is the top one."""
