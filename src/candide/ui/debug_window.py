@@ -50,9 +50,9 @@ class DebugSide:
     def __init__(self, window):
         self.w = window
         core, post = window.core, window._post
-        self._hint, self._console_hint = hints.Hint(hints.DEBUG), hints.Hint(hints.DEBUG_CONSOLE)
+        self._hint = hints.Hint(hints.DEBUG)
         self.console_log = window._consoles.log_for(
-            window.debug_console_lines, window._consoles.run_bases, window.debug_console_menu, self._console_hint
+            window.debug_console_lines, window._consoles.run_bases, window.debug_console_menu
         )
         self._history = History()
         self._marked = None  # the call stack tree node the user or the stop selected
@@ -106,8 +106,8 @@ class DebugSide:
     def build_console(self, vb):
         vb.vstack(
             lambda: (
-                self._console_hint.build(vb),
                 vb.log_view(self.w.debug_console_lines),
+                vb.when_empty(hints.DEBUG_CONSOLE),
                 vb.widget(self.w.debug_console_input, enabled=self.w.debug_paused),
                 vb.context_menu(self.w.debug_console_menu),
             )

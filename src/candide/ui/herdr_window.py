@@ -8,6 +8,8 @@ import pathlib
 import shlex
 from collections.abc import Callable
 
+from prism import icons
+
 from candide.core import herdr
 from candide.core.herdr import HERE, Follower, HerdrError, Machine, Snapshot, Terminal
 from candide.ui import panel_icons
@@ -24,12 +26,12 @@ MORE = [CONNECT, ADD_MACHINE, LOG_IN]
 NOT_CONNECTED = "Herdr is not running. \u201c+\u201d or \u201cConnect\u201d starts it."
 NOTHING = "No terminal yet. \u201c+\u201d starts an agent or a shell that goes on when Candide closes."
 _LOOKS = {
-    "blocked": ("\uf059", "warning", "needs you"),
-    "error": ("\uf057", "error", "error"),
-    "working": ("\uf110", "info", "working"),
-    "done": ("\uf058", "added", "done"),
+    "blocked": (icons.question, "warning", "needs you"),
+    "error": (icons.error, "error", "error"),
+    "working": (icons.loading, "info", "working"),
+    "done": (icons.pass_, "added", "done"),
 }
-_QUIET_LOOK = ("\uf10c", "muted", "")
+_QUIET_LOOK = (icons.circle_large, "muted", "")
 _TOLD = ("blocked", "done", "error")  # worth a line in the status bar
 
 

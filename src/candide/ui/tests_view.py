@@ -5,17 +5,19 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Callable, Iterable
 
+from prism import icons
+
 from candide.plugins.pytest_model import Test, Tests, counts, parts
 
-RUN = "\uf04b"
+RUN = icons.play
 # A result's icon and tone; a group shows its worst.
 _LOOKS = {
-    "FAIL": ("\uf057", "error"),
-    "ERROR": ("\uf057", "error"),
-    "": ("\uf10c", "muted"),
-    "OK": ("\uf058", "added"),
-    "EXPECTEDFAIL": ("\uf058", "added"),
-    "SKIP": ("\uf056", "muted"),
+    "FAIL": (icons.error, "error"),
+    "ERROR": (icons.error, "error"),
+    "": (icons.circle_large, "muted"),
+    "OK": (icons.pass_, "added"),
+    "EXPECTEDFAIL": (icons.pass_, "added"),
+    "SKIP": (icons.circle_slash, "muted"),
 }
 _WORST = tuple(_LOOKS)
 

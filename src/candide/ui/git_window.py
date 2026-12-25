@@ -342,6 +342,7 @@ class GitSide:
                 vb.widget(w.git_message),
                 vb.widget(w.git_commit),
                 vb.tree(w.git_rows, detail=False, filter=True),
+                vb.when_empty(w.git_none),
                 vb.context_menu(w.git_menu),
             )
         )
@@ -465,6 +466,7 @@ class GitSide:
         w.files.refresh()
         self.conflicts.now(seen.ongoing, status)
         self._rows = change_rows(status, seen.incoming, self.conflicts.sides, seen.asides, time.time())
+        w.git_none.value = "No changes"  # not before git was asked
         self.asides.now(sum(change.kind == "untracked" for change in status.files))
         w.git_rows_source.show(
             self._rows,

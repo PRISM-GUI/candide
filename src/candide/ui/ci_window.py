@@ -18,7 +18,6 @@ from candide.plugins.git import Git
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import MARKS, Job, Run
 from candide.ui.console_log import ConsoleLog
-from candide.ui.late_fields import late_field
 
 _PREFIX = "ci:"
 _SHOWN_LINES = 1500  # of a job's log, before its failure; a whole one is often thousands
@@ -97,7 +96,7 @@ class CiSide:
         root = self.w.core.workspace.root
         document = self.w.new_document("")
         document.set_link_click(lambda target: self.w._open_link(target, document.text))
-        make = lambda what, text: late_field(self.w, prism.button(text, primary=False), f"ci_{run.id}_{what}")
+        make = lambda what, text: self.w.new_field(prism.button(text, primary=False), f"ci_{run.id}_{what}")
         tab = _Tab(
             run,
             document,

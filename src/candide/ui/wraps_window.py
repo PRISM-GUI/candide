@@ -59,6 +59,7 @@ class WrapsSide:
                 vb.hstack(w.wraps_restore, w.wraps_redownload),
                 vb.hstack(w.wraps_query, w.wraps_add),
                 vb.tree(w.wraps_rows, detail=False, filter=True),
+                vb.when_empty(w.wraps_none),
                 vb.log_view(w.wraps_lines, rows=OUTPUT_ROWS),
             )
         )
@@ -90,6 +91,7 @@ class WrapsSide:
             [functools.partial(self._open, row.target[1]) if row.target and row.target[0] == "wrap" else _nothing
              for row in self._rows],
         )
+        self.w.wraps_none.value = "The project has no wrap: Add brings a library from WrapDB"
         self.w.wraps_rows.refresh()
 
     def _open(self, name: str) -> None:

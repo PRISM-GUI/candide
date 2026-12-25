@@ -21,3 +21,6 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Animated PNG pictures** play in Markdown pages and picture tabs, as GIFs do.
 - **Notebooks** show where each cell begins and ends: a frame, the number of its run in the margin, the code apart from its results. The chosen cell has a bar
   on its left and small buttons in its corner (run, move, add, delete). A double click edits a text; the "Edit" words beside each are gone.
+- **Tooltips** of what comes while Candide runs (the Compare box of the assembly tab, the buttons of a notebook) show: they never did.
+- **Quitting** while a page's diagram was being drawn could end in a crash report.
+- **Empty lists** say why: no change in the Git pane, no wrap, nothing downloaded by CMake, nothing in the outline; "Nothing matches" when a filter hides every row.

@@ -35,4 +35,4 @@ def test_keys_an_update_dropped_are_listed_to_restore():
 
 
 def test_no_wraps():
-    assert wrap_rows([], {}, {}, {}) == [Row("No wraps", None)]
+    assert wrap_rows([], {}, {}, {}) == []

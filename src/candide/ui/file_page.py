@@ -7,7 +7,6 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 import prism
 
-from candide.ui.late_fields import late_field
 
 TEXT_TOO = (".svg", ".csv", ".tsv", ".jsonl", ".ndjson")
 
@@ -18,7 +17,7 @@ class FilePage:
     def __init__(self, window, path: str, number: int, worker: ThreadPoolExecutor):
         self.w, self.path, self._worker = window, path, worker
         self._closed = False
-        self._make = lambda what, field: late_field(window, field, f"page_{number}_{what}")
+        self._make = lambda what, field: window.new_field(field, f"page_{number}_{what}")
         self.note = self._make("note", prism.label("Reading\u2026"))
         self.as_text = self._make("text", prism.link("Open as text"))
         self.as_text.observe(lambda _clicks: window._open(path))

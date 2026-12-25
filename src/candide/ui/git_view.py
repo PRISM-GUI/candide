@@ -7,6 +7,8 @@ import dataclasses
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from prism import icons
+
 from candide.core.ago import ago
 from candide.core.notebook import is_notebook
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
@@ -17,16 +19,16 @@ DIFF = "diff:"  # what a diff tab's name begins with
 DIFF_LANGUAGE = "patch"  # not "diff": KDE's definition of that name, once downloaded, draws the removed lines in green
 
 # The Changes tab's glyphs (Nerd Font codicons, present in the PRISM font).
-ADD = "\U0000EA60"
-REMOVE = "\U0000EB3B"
-DISCARD = "\U0000EAE2"
-FETCH = "\U0000EA77"
-PULL = "\U0000EB40"
-PUSH = "\U0000EB41"
-MORE = "\U0000EA7C"
-REVIEW = "\U0000EA70"
-SOLVED = "\U0000EAB2"
-TAKE_BACK = "\U0000EAE2"
+ADD = icons.add
+REMOVE = icons.remove
+DISCARD = icons.discard
+FETCH = icons.sync
+PULL = icons.repo_pull
+PUSH = icons.repo_push
+MORE = icons.ellipsis
+REVIEW = icons.eye
+SOLVED = icons.check
+TAKE_BACK = icons.discard
 TAKE_ASIDE, LOOK, DROP_ASIDE = "Take back", "Look", "Drop…"
 MARK_SOLVED, ASK_CONFLICT = "Mark as solved", "Ask an agent about it…"
 MERGE_CELLS = "Merge cell by cell"
@@ -46,10 +48,10 @@ _TONES = {"A": "added", "?": "added", "M": "modified", "R": "modified", "C": "ad
 
 # How a check or a CI run stands; "none", for one without any, has no icon.
 _CHECKS = {
-    "passing": ("\uf058", "added"),
-    "failing": ("\uf057", "error"),
-    "pending": ("\uf110", "info"),
-    "": ("\uf056", "muted"),  # skipped or cancelled
+    "passing": (icons.pass_, "added"),
+    "failing": (icons.error, "error"),
+    "pending": (icons.loading, "info"),
+    "": (icons.circle_slash, "muted"),  # skipped or cancelled
 }
 
 
@@ -179,7 +181,7 @@ def change_rows(
 ) -> list[Row]:
     conflicts = [c for c in status.files if c.kind == "conflicted"]
     others = [c for c in status.files if c.kind != "conflicted"]
-    rows = [
+    return [
         *_section("Conflicts", [_conflict_row(change, sides) for change in conflicts]),
         *_section("Staged", _file_rows(filter(_staged, others), True)),
         *_section("Changes", _file_rows(filter(_unstaged, others), False)),
@@ -192,4 +194,3 @@ def change_rows(
             ],
         ),
     ]
-    return rows or [Row("No changes", None)]

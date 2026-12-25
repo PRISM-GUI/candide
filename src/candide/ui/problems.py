@@ -7,12 +7,14 @@ import pathlib
 from collections import Counter
 from collections.abc import Callable
 
+from prism import icons
+
 from candide.core.facts import Fact
 from candide.core.told_once import told_once
 
 # Nerd Font glyphs, like the file icons.
-_ICONS = {"error": "\uf057", "warning": "\uf071"}
-_INFO = "\uf05a"
+_ICONS = {"error": icons.error, "warning": icons.warning}
+_INFO = icons.info
 _RANK = {"error": 0, "warning": 1}
 _PER_FILE = 2000  # a file with more shows its errors first, and says how many it has
 

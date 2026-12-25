@@ -1,7 +1,6 @@
 
 import pytest
 
-from candide.core import notebook as nb
 from candide.ui.notebook_page import as_text, margin, results_of, shortened, table_of, text_page
 
 

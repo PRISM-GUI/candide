@@ -35,11 +35,11 @@ class ConsoleSide:
         self._runner = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-console")
         self._run_cwd: pathlib.Path | None = None
         builds = build_system(window.core) is not None
-        self._hints = {"build": hints.Hint(hints.BUILD if builds else hints.OUTPUT), "run": hints.Hint(hints.RUN), "console": hints.Hint(hints.CONSOLE)}
-        self.build_log = self.log_for(window.build_lines, self._build_bases, window.build_output_menu, self._hints["build"])
+        self._hints = {"build": hints.BUILD if builds else hints.OUTPUT, "run": hints.RUN}
+        self.build_log = self.log_for(window.build_lines, self._build_bases, window.build_output_menu)
         self.wraps_log = self.log_for(window.wraps_lines, self._build_bases)
-        self.run_log = self.log_for(window.run_lines, self.run_bases, window.run_output_menu, self._hints["run"])
-        self.kernel_log = self.log_for(window.console_lines, self._kernel_bases, window.console_menu, self._hints["console"])
+        self.run_log = self.log_for(window.run_lines, self.run_bases, window.run_output_menu)
+        self.kernel_log = self.log_for(window.console_lines, self._kernel_bases, window.console_menu)
         window.console_input.on_submit(self.submit)
         window.console_input.on_key(self.key)
         panels = window.core.panels
@@ -52,11 +52,10 @@ class ConsoleSide:
     def kernel_started(self) -> bool:
         return self._kernel is not None
 
-    def log_for(self, document, bases, menu=None, hint: hints.Hint | None = None) -> ConsoleLog:
+    def log_for(self, document, bases, menu=None) -> ConsoleLog:
         """`document` as a log whose file names open; relative ones are looked for in `bases()`.
-        `menu` is its right-click menu, `hint` what stands there without a line."""
-        said = (lambda empty: self.w._post(lambda: hint.show(empty))) if hint is not None else (lambda _empty: None)
-        log = ConsoleLog(document, bases, self.w.core.workspace.root, said)
+        `menu` is its right-click menu."""
+        log = ConsoleLog(document, bases, self.w.core.workspace.root)
         document.set_link_click(lambda target: self.w._open_link(target, document.text))
         if menu is not None:
             menu.on_choice(functools.partial(self.menu_choice, document, log))
@@ -126,14 +125,14 @@ class ConsoleSide:
 
     def _output_panel(self, name: str, document, menu):
         return lambda vb: vb.vstack(
-            lambda: (self.w._failures.line(vb, name), self._hints[name].build(vb), vb.log_view(document), vb.context_menu(menu))
+            lambda: (self.w._failures.line(vb, name), vb.log_view(document), vb.when_empty(self._hints[name]), vb.context_menu(menu))
         )
 
     def _build_console(self, vb):
         vb.vstack(
             lambda: (
-                self._hints["console"].build(vb),
                 vb.log_view(self.w.console_lines),
+                vb.when_empty(hints.CONSOLE),
                 vb.widget(self.w.console_input),
                 vb.context_menu(self.w.console_menu),
             )

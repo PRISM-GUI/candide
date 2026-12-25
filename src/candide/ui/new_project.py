@@ -37,7 +37,6 @@ from candide.core.new_project import (
 from candide.core.templates import Template, TemplateStore, all_templates
 from candide.core.project_update import made_from, needs_trust
 from candide.core.trust import Trust
-from candide.ui.late_fields import late_field
 
 CANNOT_SHOW = "Candide cannot show this template's questions: it will use their defaults"
 OTHER_PLACEHOLDER = "Other: URL, gh:owner/repo, folder"
@@ -90,19 +89,19 @@ class Field:
     def __init__(self, side, q: Question, prefix: str):
         w = side.w
         name = f"np_{prefix}_{q.name}"
-        self.flag = late_field(w, prism.checkbox(True), f"{name}_shown")
-        self.error = late_field(w, prism.label("", wrap=True), f"{name}_error")
-        self.has_error = late_field(w, prism.checkbox(False), f"{name}_has_error")
+        self.flag = w.new_field(prism.checkbox(True), f"{name}_shown")
+        self.error = w.new_field(prism.label("", wrap=True), f"{name}_error")
+        self.has_error = w.new_field(prism.checkbox(False), f"{name}_has_error")
         if q.kind == "multi":
-            self.boxes = [late_field(w, prism.checkbox(False), f"{name}_{i}") for i, _ in enumerate(q.choices)]
+            self.boxes = [w.new_field(prism.checkbox(False), f"{name}_{i}") for i, _ in enumerate(q.choices)]
             self.handle = None
         elif q.kind == "bool":
-            self.handle = late_field(w, prism.checkbox(False), name)
+            self.handle = w.new_field(prism.checkbox(False), name)
         elif q.kind == "choice":
             labels = [label for label, _value in q.choices]
-            self.handle = late_field(w, prism.choice(labels, labels[0] if labels else None), name)
+            self.handle = w.new_field(prism.choice(labels, labels[0] if labels else None), name)
         else:
-            self.handle = late_field(w, prism.text_field("", password=q.kind == "secret"), name)
+            self.handle = w.new_field(prism.text_field("", password=q.kind == "secret"), name)
             self.handle.on_submit(lambda _text: side.create())
         for handle in [*getattr(self, "boxes", []), *([self.handle] if self.handle is not None else [])]:
             handle.observe(lambda _value: side.refresh())

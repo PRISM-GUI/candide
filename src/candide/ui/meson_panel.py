@@ -6,11 +6,13 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Callable, Sequence
 
+from prism import icons
+
 from candide.plugins.build_model import BuildModel, Option, Target, option_text
 from candide.plugins.cmake_dependencies import Dependency
 from candide.ui import panel_icons
 
-LIBRARY = "\U0000EB9C"
+LIBRARY = icons.library
 _COLUMNS = ("Option", "Value")  # a side panel has no room for more
 _VALUE = _COLUMNS.index("Value")
 # The project's own options first, then the ones people change most.

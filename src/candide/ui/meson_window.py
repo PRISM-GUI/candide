@@ -96,7 +96,7 @@ class MesonSide:
         vb.vstack(
             lambda: (
                 vb.tree(self.w.cmake_dependencies, detail=False, filter=True),
-                vb.visible_if(self.w.cmake_no_dependencies, lambda: vb.widget(self.w.cmake_dependencies_none)),
+                vb.when_empty(self.w.cmake_dependencies_none),
             )
         )
 
@@ -114,8 +114,8 @@ class MesonSide:
         self.w.cmake_dependencies_source.show_noted(
             dependency_rows(found), [functools.partial(self.w._go_to_line, each.path, each.line) for each in found]
         )
+        self.w.cmake_dependencies_none.value = "No CMake file of the project downloads anything (FetchContent, CPM)"
         self.w.cmake_dependencies.refresh()
-        self.w.cmake_no_dependencies.value = not found
 
     def refresh(self) -> None:
         model = self.w.core.commands.run(self.command("model")) if self.system else None

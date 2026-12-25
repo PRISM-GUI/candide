@@ -7,7 +7,6 @@ from typing import NamedTuple
 
 import prism
 
-from candide.ui.late_fields import late_field
 
 
 class Line(NamedTuple):
@@ -22,7 +21,7 @@ class Section:
     """A title and the lines to click below it; nothing while there is no line. A line's widget serves whatever is there."""
 
     def __init__(self, window, name: str, title: str):
-        self._make = lambda what, field: late_field(window, field, f"start_{name}_{what}")
+        self._make = lambda what, field: window.new_field(field, f"start_{name}_{what}")
         self.title = self._make("title", prism.label(title))
         self._there = self._make("there", prism.field(False))
         self._places = self._make("places", prism.list_field([]))

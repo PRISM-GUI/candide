@@ -47,7 +47,7 @@ def _open(window, path):
 
 
 def test_it_shows_the_file_in_front_and_follows_the_caret(window):
-    assert window.ol_empty.value
+    assert _rows(window) == []
     _open(window, "a.py")
     window.app.wait_until(lambda: _rows(window) == [("Shape", 0, True), ("area", 1, False), ("main", 0, False)], 20)
     window._post(lambda: window._documents["a.py"].set_caret(6, 0))
@@ -76,7 +76,7 @@ def test_a_server_that_had_nothing_to_say_is_asked_again_once_it_has_read_the_fi
     window.app.wait_until(lambda: window.ol_note.value.startswith("Nothing to show"), 20)
     window.told = symbols
     window.core.facts.replace("test", "a.py", [Fact("diagnostic", symbols[0].location, "test", 0, "odd", data={"severity": "warning"})])
-    window.app.wait_until(lambda: not window.ol_empty.value and len(_rows(window)) == 3, 20)
+    window.app.wait_until(lambda: len(_rows(window)) == 3, 20)
 
 
 def test_an_xml_file_shows_its_elements_while_it_is_written(window):

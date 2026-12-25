@@ -148,15 +148,12 @@ Asked by the user, 2026-12-25.
 
 Looked at on 2026-12-25. To do, the first ones first:
 
-- **Building time.** A file that only includes `app/widget_tree.hpp` takes 30 s to compile with GCC 16 and 1.5 GB; `ui/delegate.hpp`, which has every
-  widget, takes 4. stdexec, which each program gets through `app/model_app.hpp`, is only 1 or 2 s of it. Find what the rest is, and move it out of the headers.
-- **To PRISM, from Candide.** Names for the icons of its font, instead of a number wherever one is drawn (52 places and two tables here). Fields added to a
-  window while it runs (`ui/late_fields.py` goes round what is missing, 19 uses). The popup to choose something by typing (`ui/quick_open_window.py`: commands,
-  files, symbols), as a widget. What an empty list, table or tree says (`ui/hints.py`). Later, if another application asks: the diff with its
-  notes above the lines (`ui/review_view.py`), the line that offers one thing (`ui/offers.py`).
+- **To PRISM, from Candide.** Done: names for the icons of its font, fields made while a window runs, what an empty list says; a file that includes the main
+  header compiles in 13 s instead of 27. Left: the popup to choose something by typing (`ui/quick_open_window.py`: commands, files, symbols), as a widget.
+  Later, if another application asks: the diff with its notes above the lines (`ui/review_view.py`), the line that offers one thing (`ui/offers.py`).
+- **What a program pays for.** Done: an app builds PRISM's optional parts only when it links them, and never its Python module; the manual says what each
+  brings. Left: ycpp and the C libraries are still compiled for an app that uses none of them.
 - **Stays here.** The rest of `src/candide/ui` is about projects, tools and agents: read file by file for its first lines and what it imports.
-- **The same families everywhere.** The gallery has "Inputs" and "Display" where the manual has "Controls", with Button under "Display", and lacks the table, the
-  texts, the scroll area and others. In the headers a widget is in `ui/`, `delegates/` or `widgets/` with no rule.
 
 ## Build systems
 

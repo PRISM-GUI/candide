@@ -26,7 +26,6 @@ from candide.ui.ci_window import CiSide
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import check_look
 from candide.ui.meson_panel import Items
-from candide.ui.late_fields import late_field
 from candide.ui.pull_review_window import PullReviewSide
 from candide.ui.page_links import open_web
 from candide.ui.release_window import ReleaseSide
@@ -398,7 +397,7 @@ class GitHubSide:
     def _make_tab(self, key: str) -> _Tab:
         name = "gh_" + key.removeprefix(_PREFIX).replace(":", "_")
         is_pull = key.startswith(f"{_PREFIX}pr:")
-        make = lambda what, field: late_field(self.w, field, f"{name}_{what}")
+        make = lambda what, field: self.w.new_field(field, f"{name}_{what}")
         tab = _Tab(
             self.w.new_document("Reading…"),
             make("comment", prism.text_area("", rows=4, placeholder="Write a comment")),

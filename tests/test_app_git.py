@@ -88,6 +88,19 @@ def test_the_window_shows_the_branch_the_letters_and_the_changes(trusted):
         window.close()
 
 
+def test_with_nothing_changed_it_says_so_once_git_was_asked(trusted):
+    subprocess.run(["git", "-C", str(trusted), "stash", "--include-untracked", "-q"], check=True)
+    subprocess.run(["git", "-C", str(trusted), "stash", "drop", "-q"], check=True)
+    window = build_window(open_workspace(trusted))
+    try:
+        assert window.git_none.value == ""
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.git_none.value == "No changes", 5)
+            assert _labels(window) == []
+    finally:
+        window.close()
+
+
 def test_no_repository_no_changes_panel(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n")
     window = build_window(open_workspace(tmp_path))

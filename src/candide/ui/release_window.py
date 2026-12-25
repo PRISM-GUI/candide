@@ -11,7 +11,6 @@ import prism
 from candide.core.page_drawings import with_drawings
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import MARKS, Release, Run, visible
-from candide.ui.late_fields import late_field
 
 _PREFIX = "release:"
 
@@ -87,9 +86,7 @@ class ReleaseSide:
         return {name for name in names if not is_release_key(name)}
 
     def _make_tab(self, key: str) -> _Tab:
-        make = lambda what, text: late_field(
-            self.w, prism.button(text, primary=False), f"release_{len(self._made)}_{what}"
-        )
+        make = lambda what, text: self.w.new_field(prism.button(text, primary=False), f"release_{len(self._made)}_{what}")
         tab = _Tab(self.w.new_document("Reading…"), make("browser", "Open in browser"), make("refresh", "Refresh"))
         tab.document.set_link_click(lambda target: self.w.open_drawing(target, release_title(key)) or self._open_web(target))
         tab.browser.observe(lambda _clicks: self._open_web(tab.url))

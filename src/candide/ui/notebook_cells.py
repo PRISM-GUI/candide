@@ -18,7 +18,6 @@ from candide.core.wrapping import wraps
 from candide.ui import notebook_page
 from candide.ui.editor_keys import undone_apart
 from candide.ui.editor_lsp import byte_position, marks_of
-from candide.ui.late_fields import late_field
 
 _EMPTY_TEXT = "*An empty text*"
 ASK_HERE = "Ask an agent…"  # above a conflict
@@ -81,7 +80,7 @@ class CellView:
     """Made once and used again for another cell when its own is gone: a window keeps the documents it made."""
 
     def __init__(self, window, name: str, acts: Acts):
-        make = lambda what, made: late_field(window, made, f"notebook_{name}_{what}")
+        make = lambda what, made: window.new_field(made, f"notebook_{name}_{what}")
         self.name, self._window, self._acts = name, window, acts
         self.cell: dict = {}
         self.margin = make("margin", prism.field(""))
@@ -239,7 +238,7 @@ class CellView:
 
     def _answer_row(self, name: str) -> tuple:
         if name not in self._answer_rows:
-            make = lambda what, made: late_field(self._window, made, f"notebook_{self.name}_{name}_{what}")
+            make = lambda what, made: self._window.new_field(made, f"notebook_{self.name}_{name}_{what}")
             answer = make("field", prism.text_field("", placeholder="Your answer, then Enter", password=name == _ANSWERS[True]))
             answer.on_submit(lambda *_: self._acts.answer(self, answer.value))
             self._answer_rows[name] = make("prompt", prism.label("")), answer

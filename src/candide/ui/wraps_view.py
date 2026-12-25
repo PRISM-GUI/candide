@@ -41,4 +41,4 @@ def wrap_rows(
     stale: dict[str, list[str]],
 ) -> list[Row]:
     rows = [Row(_wrap_label(wrap, status, stale), ("wrap", wrap.name)) for wrap in wraps]
-    return rows + _lost_rows(lost) if rows else [Row("No wraps", None)]
+    return rows + _lost_rows(lost) if rows else []

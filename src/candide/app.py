@@ -13,6 +13,7 @@ import re
 import threading
 
 import prism
+from prism import icons
 
 from candide.core import navigation, server_choice, setup, tools
 from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS
@@ -2839,8 +2840,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         symbol_more = prism.tree_field(more_source)
         ol_source = outline_source
         ol_tree = prism.tree_field(outline_source)
-        ol_empty = prism.field(True)
-        ol_note = prism.label("", wrap=True)
+        ol_note = prism.label("")  # when nothing is listed
         symbol_diagram = prism.Diagram()
         symbol_list_shown = prism.field(False)
         # MenuBar fills them, and shows those with something in them.
@@ -2929,10 +2929,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         meson_targets = prism.tree_field(targets)
         cmake_dependencies_source = dependencies
         cmake_dependencies = prism.tree_field(dependencies)
-        cmake_no_dependencies = prism.field(False)
-        cmake_dependencies_none = prism.label("No CMake file of the project downloads anything (FetchContent, CPM)", wrap=True)
+        cmake_dependencies_none = prism.label("")
         wraps_rows_source = wraps
         wraps_rows = prism.tree_field(wraps)
+        wraps_none = prism.label("")
         wraps_status = prism.button("Status")
         wraps_update = prism.button("Update")
         wraps_update_all = prism.button("Update all")
@@ -3266,7 +3266,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_busy = prism.field(False)
         ag_next = prism.label("")  # the message that goes when the turn ends
         ag_next_show = prism.field(False)
-        ag_next_back = prism.button("\uf0e2", primary=False, tooltip="Take it back to the prompt, to change it or not send it")
+        ag_next_back = prism.button(icons.discard, primary=False, tooltip="Take it back to the prompt, to change it or not send it")
         ag_prompt = prism.text_area(
             "",
             rows=1,
@@ -3337,6 +3337,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_cancel_new = prism.button("Cancel", primary=False)
         git_rows_source = changes
         git_rows = prism.tree_field(changes)
+        git_none = prism.label("")
         trust_popup = prism.popup(modal=True, width=480)
         trust_text = prism.label("", wrap=True)
         trust_yes = prism.button("Trust")

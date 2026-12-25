@@ -1,29 +1,30 @@
-"""The tool panels' icons: Nerd Font codicons, which PRISM draws from its mono font
-(https://www.nerdfonts.com/cheat-sheet). Every glyph here is checked to be in that font."""
+"""The tool panels' icons, by their names in PRISM."""
 
-FILES = "\U0000EAF0"
-PROBLEMS = "\U0000EA6C"
-MESON = "\U0000EB6D"
-CHANGES = "\U0000EA68"
-GITHUB = "\U0000EA84"
-AGENTS = "\U0000EB08"
-TESTS = "\U0000EA79"
-SYMBOLS = "\U0000EBB9"
-OUTLINE = "\U0000EB86"
-DEBUG = "\U0000EB91"
-DEBUG_CONSOLE = "\U0000EB9B"
-CONSOLE = "\U0000EAC4"
-BUILD = "\U0000EB65"
-RUN = "\U0000EB2C"
-TERMINAL = "\U0000EA85"
-STOP = "\U0000EAD7"
-MONITOR = "\U0000EB31"
-PACKAGES = "\U0000EB29"
-BOARD = "\U0000EABE"
-HERDR = "\U0000EB50"
-START = "\U0000EB06"
+from prism import icons
+
+FILES = icons.files
+PROBLEMS = icons.warning
+MESON = icons.tools
+CHANGES = icons.source_control
+GITHUB = icons.github
+AGENTS = icons.hubot
+TESTS = icons.beaker
+SYMBOLS = icons.type_hierarchy
+OUTLINE = icons.list_tree
+DEBUG = icons.debug_alt
+DEBUG_CONSOLE = icons.debug_console
+CONSOLE = icons.code
+BUILD = icons.symbol_property
+RUN = icons.play
+TERMINAL = icons.terminal
+STOP = icons.debug_stop
+MONITOR = icons.pulse
+PACKAGES = icons.package
+BOARD = icons.circuit_board
+HERDR = icons.server
+START = icons.home
 # On the Start tab
-SEARCH = "\U0000EA6D"
-PALETTE = "\U0000EB2D"
-SETTINGS = "\U0000EB52"
-NEW_PROJECT = "\U0000EA80"
+SEARCH = icons.search
+PALETTE = icons.plug
+SETTINGS = icons.settings
+NEW_PROJECT = icons.new_folder

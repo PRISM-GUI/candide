@@ -17,7 +17,6 @@ from candide.core.edits import changed_span
 from candide.core.panels import beside, in_one_group
 from candide.plugins.assembly import Answer, Asked, NoAssembly, Stop, installed_compilers
 from candide.ui.context_menus import selected_lines
-from candide.ui.late_fields import late_field
 
 ASSEMBLY_KEY = "assembly:"  # its tab among the files; no file in the workspace is named so
 AS_PROJECT = "As the project"
@@ -32,7 +31,7 @@ class _Column:
 
     def __init__(self, window, number: int, level: str):
         def field(name, descriptor):
-            return late_field(window, descriptor, f"as_{name}_{number}")
+            return window.new_field(descriptor, f"as_{name}_{number}")
 
         self.level = field("level", prism.choice(LEVELS, default=level))
         self.compiler = field("compiler", prism.choice([PROJECT_COMPILER], default=PROJECT_COMPILER))
@@ -91,8 +90,8 @@ class AssemblySide:
     def __init__(self, window):
         self.w = window
         self._columns = [_Column(window, 0, AS_PROJECT), _Column(window, 1, "-O2")]
-        self._compare = late_field(window, prism.checkbox(False, "Compare", tooltip="Another result beside this one"), "as_compare")
-        self._alone = late_field(window, prism.checkbox(True), "as_alone")  # not comparing
+        self._compare = window.new_field(prism.checkbox(False, "Compare", tooltip="Another result beside this one"), "as_compare")
+        self._alone = window.new_field(prism.checkbox(True), "as_alone")  # not comparing
         self._sizes = [700.0, 700.0]  # pixels: a pane not shown yet keeps its own
         self._worker = concurrent.futures.ThreadPoolExecutor(4, thread_name_prefix="candide-assembly")
         self._path = ""  # the file shown; empty: none

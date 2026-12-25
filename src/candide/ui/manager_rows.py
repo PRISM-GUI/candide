@@ -4,19 +4,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from prism import icons
+
 from candide.manager.link import Picture
 from candide.manager.project_list import Project
 
 ALL = "All projects"
 _LOOKS = {  # icon, tone
-    "asks you": ("\uf059", "warning"),
-    "working": ("\uf110", "info"),
-    "starting": ("\uf110", "muted"),
-    "idle": ("\uf058", "added"),
-    "not answering": ("\uf057", "error"),
-    "not trusted": ("\uf057", "warning"),
+    "asks you": (icons.question, "warning"),
+    "working": (icons.loading, "info"),
+    "starting": (icons.loading, "muted"),
+    "idle": (icons.pass_, "added"),
+    "not answering": (icons.error, "error"),
+    "not trusted": (icons.error, "warning"),
 }
-_QUIET = ("\uf10c", "muted")
+_QUIET = (icons.circle_large, "muted")
 
 
 class ProjectRows:
@@ -64,7 +66,7 @@ class ProjectRows:
         return f"{waiting} question{'s' if waiting > 1 else ''}" if waiting else ""
 
     def icon(self, node: int) -> str:
-        return _LOOKS.get(self._at[node][1].how, _QUIET)[0] if node in self._at else "\uf086"
+        return _LOOKS.get(self._at[node][1].how, _QUIET)[0] if node in self._at else icons.comment_discussion
 
     def tone(self, node: int) -> str | None:
         return _LOOKS.get(self._at[node][1].how, _QUIET)[1] if node in self._at else None

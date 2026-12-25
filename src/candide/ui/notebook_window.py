@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import prism
+from prism import icons
 
 from candide.core import notebook as nb
 from candide.core import page_pictures
@@ -36,7 +37,6 @@ from candide.ui.cells_as_one import CellsAsOne
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text
 from candide.ui.editor_lsp import answer_of, line_of, location_at
 from candide.ui.github_window import open_web
-from candide.ui.late_fields import late_field
 from candide.ui.notebook_cells import Acts, Block, CellView, Look
 from candide.ui.notebook_kernels import kernel_command
 from candide.ui.rename import word_at
@@ -51,12 +51,12 @@ EDIT = "Edit"
 _TOOLS = (
     ("Run Cell", panel_icons.RUN, "Run this cell (Ctrl+Enter); Shift+Enter also goes to the next one"),
     ("Interrupt", panel_icons.STOP, "Stop what runs"),
-    (EDIT, "\U0000EA73", "Edit this text (or double-click it, or Enter)"),
-    ("Show Text", "\U0000EAB2", "Show it as it reads (Shift+Enter)"),
-    ("Move Cell Up", "\U0000EAA1", "Move this cell up"),
-    ("Move Cell Down", "\U0000EA9A", "Move this cell down"),
-    ("Insert Cell Below", "\U0000EA60", "A new cell below"),
-    ("Delete Cell", "\U0000EA81", "Delete this cell (Undo Delete Cell, in the right-click menu, brings it back)"),
+    (EDIT, icons.edit, "Edit this text (or double-click it, or Enter)"),
+    ("Show Text", icons.check, "Show it as it reads (Shift+Enter)"),
+    ("Move Cell Up", icons.arrow_up, "Move this cell up"),
+    ("Move Cell Down", icons.arrow_down, "Move this cell down"),
+    ("Insert Cell Below", icons.add, "A new cell below"),
+    ("Delete Cell", icons.trash, "Delete this cell (Undo Delete Cell, in the right-click menu, brings it back)"),
 )
 _TOOLS_OF = {"code": ("Run Cell",), "running": ("Interrupt",), "reading": (EDIT,), "editing": ("Show Text",)}
 _KIND_WORDS = {"code": "code", "markdown": "text", "raw": "raw text"}
@@ -244,7 +244,7 @@ class NotebookSide:
 
     def _make_tab(self, path: str) -> _Tab:
         self._made += 1
-        make = lambda what, made: late_field(self.w, made, f"notebook_{self._made}_{what}")
+        make = lambda what, made: self.w.new_field(made, f"notebook_{self._made}_{what}")
         tab = _Tab(
             path,
             make("cells", prism.list_field([])),

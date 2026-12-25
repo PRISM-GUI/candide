@@ -16,7 +16,7 @@ from candide.core.ansi import strip_ansi
 from candide.core.formulas import picture as formula_picture
 from candide.core.formulas import escaped, readable
 from candide.core.page_drawings import with_drawings
-from candide.core.notebook import outputs_of, source_of, text_of
+from candide.core.notebook import source_of, text_of
 
 PICTURE = "candide-picture:"  # begins the address of one that is in the notebook
 _PICTURES = ("image/png", "image/jpeg", "image/gif", "image/svg+xml")

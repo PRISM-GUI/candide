@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 from concurrent.futures import Future
 
+from prism import icons
+
 from candide.core.outline import HEADING, Entry, at_line, headings, outline
 from candide.core.xml_outline import elements, is_xml
 from candide.ui import panel_icons
@@ -16,9 +18,11 @@ _NO_FILE = "Open a file to see what it is made of"
 _NOTHING = "Nothing to show: no class, function or heading in it, or its language server does not say"
 _CLOSED_AT_FIRST = ("function", "method", "constructor")
 _ICONS = {
-    "class": "\U0000EB5B", "struct": "\U0000EA91", "interface": "\U0000EB61", "enum": "\U0000EA95", "module": "\U0000EA8B",
-    "namespace": "\U0000EA8B", "package": "\U0000EA8B", "function": "\U0000EA8C", "method": "\U0000EA8C", "constructor": "\U0000EA8C",
-    "field": "\U0000EB5F", "property": "\U0000EB65", "constant": "\U0000EB5D", "variable": "\U0000EA88", "enummember": "\U0000EB5E",
+    "class": icons.symbol_class, "struct": icons.symbol_structure, "interface": icons.symbol_interface,
+    "enum": icons.symbol_enum, "module": icons.symbol_namespace, "namespace": icons.symbol_namespace,
+    "package": icons.symbol_namespace, "function": icons.symbol_method, "method": icons.symbol_method,
+    "constructor": icons.symbol_method, "field": icons.symbol_field, "property": icons.symbol_property,
+    "constant": icons.symbol_constant, "variable": icons.symbol_variable, "enummember": icons.symbol_enum_member,
 }
 
 
@@ -80,7 +84,7 @@ class OutlineSource:
 
     def icon(self, node: int) -> str | None:
         entry = self.entry(node)
-        return None if entry is None or entry.symbol.kind == HEADING else _ICONS.get(entry.symbol.kind, "\U0000EB63")
+        return None if entry is None or entry.symbol.kind == HEADING else _ICONS.get(entry.symbol.kind, icons.symbol_misc)
 
 
 class OutlineSide:
@@ -98,8 +102,8 @@ class OutlineSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.visible_if(w.ol_empty, lambda: vb.widget(w.ol_note)),
                 vb.tree(w.ol_tree, detail=False, filter=True),
+                vb.when_empty(w.ol_note),
             )
         )
 
@@ -150,7 +154,6 @@ class OutlineSide:
         w = self.w
         is_new = not w.ol_source.entries
         w.ol_source.show(self._path or "", entries)
-        w.ol_empty.value = not entries
         w.ol_note.value = _NO_FILE if self._path is None else _NOTHING
         w.ol_tree.refresh()
         if is_new and entries:

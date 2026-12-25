@@ -50,7 +50,6 @@ def test_what_a_project_downloads_is_listed_and_opens_where_it_is_declared(tmp_p
             rows = window.cmake_dependencies_source
             app.wait_until(lambda: rows.root_count() == 1, 10)
             assert rows.label(0) == "Catch2 3" and rows.note(0) == "not downloaded \u00b7 example.org/c.zip"
-            assert window.cmake_no_dependencies.value is False
             window._post(lambda: rows.activate(0))
             app.wait_until(lambda: window._path == "deps.cmake", 10)
             document = window._documents["deps.cmake"]

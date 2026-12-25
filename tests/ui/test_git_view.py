@@ -81,7 +81,7 @@ def test_a_letter_has_a_colour_and_a_conflict_the_colour_of_an_error():
 
 
 def test_an_empty_section_is_left_out():
-    assert change_rows(_status(), []) == [Row("No changes", None)]
+    assert change_rows(_status(), []) == []
 
 
 def test_the_menu_of_an_unstaged_file():
@@ -133,7 +133,6 @@ def test_the_headings_offer_their_actions_in_the_menu():
     assert menu_items(Row("Staged (1)", None)) == ["Review changes", "Unstage all"]
     assert menu_items(Row("Incoming (1)", None)) == []
     assert menu_items(Row("Conflicts (1)", None)) == []
-    assert menu_items(Row("No changes", None)) == []
 
 
 def test_the_actions_of_an_unstaged_file_row():
@@ -155,7 +154,6 @@ def test_the_heading_rows_offer_their_actions():
 def test_other_rows_have_no_actions():
     assert row_actions(Row("Conflicts (1)", None)) == []
     assert row_actions(Row("Incoming (1)", None)) == []
-    assert row_actions(Row("No changes", None)) == []
     assert (
         row_actions(Row("  0123456 fix it — Ann", ("commit", "0123456789abcdef"))) == []
     )

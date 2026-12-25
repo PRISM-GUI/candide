@@ -12,7 +12,7 @@ from candide.core import copier_form
 from candide.core.copier_form import load_questions
 from candide.core.core import open_workspace
 from candide.core.new_project import Generated, NeedsTrust, NewProjectError
-from candide.core.templates import Template, TemplateStore, all_templates, own_templates, shipped_templates
+from candide.core.templates import Template, all_templates, own_templates, shipped_templates
 from candide.ui import new_project as module
 from candide.ui.new_project import trust_question
 

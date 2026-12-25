@@ -297,6 +297,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Zoom: only an SDL window has it, not a framebuffer target (`FrameOptions::ui_scale`, fixed at the start); never seen on a Mac or with WebGPU.
   A text that wraps gives way in its own row only, not through a column inside a row.
 - WebGPU: gradients never checked in a browser.
+- Fields made while a window runs (`Model.new_field` in Python) stay until the window closes, also once nothing shows them: each notebook cell or
+  CI run opened leaves a few. Let one go when nothing holds its handle and no widget shows it.
 - A file that is one line of 2 MB: with View > Wrap Long Lines each letter typed takes about 0.4 s, as the whole line is laid
   out again (0.1 s without wrapping). A line of more than 20,000 bytes has no colours.
 - Emoji have the colour of the text around: a green and a red circle differ by their hatching only. A few that join several (a family, a flag) show their parts.
