@@ -35,6 +35,8 @@ says = [{"directory": str(sketch), "arguments": ["/tools/avr-g++", "-mmcu=atmega
 print("Sketch uses 1612 bytes (5%) of program storage space. Maximum is 32256 bytes.")
 """
 
+PROFILES = "profiles:\n  uno:\n    fqbn: arduino:avr:uno\n    platforms:\n      - platform: arduino:avr (1.8.8)\ndefault_profile: uno\n"
+
 
 @pytest.fixture
 def tools(tmp_path, monkeypatch):
@@ -125,19 +127,31 @@ def test_clangd_starts_again_the_first_time_only(tmp_path, tools, opened):
     assert len(_asked(tools)) == 2
 
 
-@pytest.mark.parametrize("why", ["not trusted", "no board", "no such file", "may download"])
+@pytest.mark.parametrize("why", ["not trusted", "no board", "no such file"])
 def test_nothing_is_asked_when_it_may_not_or_need_not(tmp_path, tools, opened, why):
-    profiles = "profiles:\n  uno:\n    fqbn: arduino:avr:uno\n    platforms:\n      - platform: arduino:avr (1.8.8)\ndefault_profile: uno\n"
-    root = sketch(tmp_path, trusted=why != "not trusted", **{"no board": {"said": ""}, "may download": {"said": profiles}}.get(why, {}))
+    root = sketch(tmp_path, trusted=why != "not trusted", **({"said": ""} if why == "no board" else {}))
     if why == "no such file":
         for path in ("lamp.h", "lamp.cpp", "src/deep/deep.cpp"):
             (root / path).unlink()
     core = opened(root)
     time.sleep(0.3)
     assert not _asked(tools) and core.compile_commands is None and _arguments(core, None) == []
-    if why == "may download":  # a build has fetched what the profile names
-        core.commands.run("arduino.build")
-        assert _wait(lambda: core.compile_commands)
+
+
+@pytest.mark.parametrize("said", [PROFILES, PROFILES.replace("profiles", '"pro\\x66iles"'), "default_fqbn: arduino:avr:uno\nnew_in_arduino: 1\n"])
+def test_what_may_download_a_compiler_waits_for_a_build_of_the_same_file(tmp_path, tools, opened, said):
+    """arduino-cli fetches what a profile names, even when the board is given beside it."""
+    root = sketch(tmp_path, said=said)
+    core = opened(root)
+    time.sleep(0.3)
+    assert not _asked(tools) and core.compile_commands is None
+    core.commands.run("arduino.build")
+    assert _wait(lambda: core.compile_commands) and len(_asked(tools)) == 1
+    (root / "sketch.yaml").write_text(said.replace("1.8.8", "1.8.6") + "# another\n")
+    for told in list(core.workspace._observers):
+        told({"sketch.yaml"})
+    time.sleep(0.3)
+    assert len(_asked(tools)) == 1
 
 
 def test_what_is_not_the_projects_is_left_out(tmp_path):

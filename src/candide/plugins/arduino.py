@@ -22,7 +22,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins.arduino_code import SketchCode
 from candide.plugins.arduino_sketch import (
-    FILE, ArduinoError, Board, board_of, installed_boards, installed_platforms, main_file, said_board, speed_of, usage, usual_boards, with_board,
+    FILE, ArduinoError, Board, board_of, installed_boards, installed_platforms, main_file, may_download, said_board, speed_of, usage, usual_boards, with_board,
 )
 from candide.plugins.build_model import BuildModel
 from candide.plugins.build_plugin import BuildPlugin, result_of
@@ -62,7 +62,7 @@ class ArduinoPlugin(BuildPlugin):
     def __init__(self, core):
         self._root = core.workspace.root
         self._full = ""  # how full the chip is, as last built
-        self._built = False
+        self._built_for: str | None = None  # what sketch.yaml said when the last build that went well began
         super().__init__(core, _Build())
         core.commands.command("arduino.load", always_asks=True)(self.load)
         core.tool_checks.append(self._tool_checks)
@@ -209,7 +209,7 @@ class ArduinoPlugin(BuildPlugin):
 
     def _compile_sketch(self, sketch: pathlib.Path) -> RunResult:
         argv = [self._program(), "compile", "--no-color", "--warnings", "more", "--jobs", str(self._most_at_once), "--build-path", str(self._root / _FOLDER), str(sketch)]
-        started = time.monotonic()
+        said, started = self._read(sketch / FILE), time.monotonic()
         finished = self._jobs.run(_FOLDER, argv, self._root, cancellable=True, env=_IN_ENGLISH)
         found = self._found(finished, sketch)
         self._replace_facts(BUILD_SOURCE, found)
@@ -217,7 +217,7 @@ class ArduinoPlugin(BuildPlugin):
             ok = finished.exit_code == 0
             self._core.facts.record(BUILD_SOURCE, found, commit=self._core.commit(), ok=ok, seconds=time.monotonic() - started)
         if finished.exit_code == 0:
-            self._built = True
+            self._built_for = said
             self._code.look_again()
             self._full = usage(finished.lines)
             self._say_board()
@@ -261,12 +261,12 @@ class ArduinoPlugin(BuildPlugin):
             return ""
 
     def _may_say_commands(self) -> str:
-        """arduino-cli, to be asked how the files are compiled; "" when it is not to run. For a profile it downloads the
-        compiler first: only a build that was asked for does that."""
-        if not Trust().trusts(self._root) or ("profiles" in self._read(self._root / FILE) and not self._built):
-            return ""
+        """arduino-cli, to be asked how the files are compiled; "" when it is not to run. Only a build that was asked for
+        downloads a compiler."""
+        said = self._read(self._root / FILE)
         with contextlib.suppress(ArduinoError):
-            return (find(_CLI, outside=[self._root]) or "") if self._board() is not None else ""
+            if Trust().trusts(self._root) and said_board(said) is not None and (said == self._built_for or not may_download(said)):
+                return find(_CLI, outside=[self._root]) or ""
         return ""
 
     def _tool_checks(self) -> list[Check]:

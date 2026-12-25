@@ -18,6 +18,7 @@ _BOARDS = pathlib.Path(__file__).parent.parent / "boards" / "arduino" / "usual.t
 _SKETCH = re.compile(r"\w[\w.-]*\.ino", re.ASCII)  # https://docs.arduino.cc/arduino-cli/sketch-specification/
 _FQBN = re.compile(r"[\w.-]+:[\w.-]+:[\w.-]+(?::[\w.-]+=[\w.-]+(?:,[\w.-]+=[\w.-]+)*)?", re.ASCII)
 _DEFAULT = re.compile(r"^default_fqbn:.*$", re.MULTILINE)
+_ONLY_NAMES = {"default_fqbn", "default_port", "default_port_config", "default_programmer", "default_protocol"}
 _SPEED = re.compile(r"^[^/\n]*\bSerial\.begin\s*\(\s*(\d+)", re.MULTILINE)
 _NUMBER = re.compile(r"\d+")
 
@@ -68,6 +69,12 @@ def said_board(text: str) -> Board | None:
     else:
         fqbn = _word(said, "default_fqbn")
     return board_of(fqbn) if fqbn else None
+
+
+def may_download(text: str) -> bool:
+    """Whether arduino-cli could fetch a compiler for a sketch that says this, as it does for a profile, even when it only
+    looks and the board is given beside it."""
+    return not _read(text).keys() <= _ONLY_NAMES
 
 
 def with_board(text: str, fqbn: str) -> str:
