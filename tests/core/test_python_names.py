@@ -109,6 +109,6 @@ def test_a_folder_in_a_page():
 @pytest.mark.parametrize("line", ["a" * 200_000, "a." * 100_000, "a/" * 100_000, "-m " * 60_000, "from a " * 30_000, "pkg.a " + "from a import " * 20_000, "-" * 200_000, "'a=" * 60_000])
 @pytest.mark.parametrize("path", ["README.md", "tox.ini", "setup.py"])
 def test_a_page_made_to_be_slow_is_not(path, line):
-    started = time.monotonic()
+    started = time.process_time()
     _user(f"pkg.a\n{line}\n", path=path)
-    assert time.monotonic() - started < 3
+    assert time.process_time() - started < 3

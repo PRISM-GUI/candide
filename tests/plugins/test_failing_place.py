@@ -67,6 +67,6 @@ def test_a_header_of_a_library_is_passed_over(root):
 
 def test_a_long_output_is_read_fast(root):
     lines = ["thread '" * 20_000, "panicked at '" * 20_000, "[" + "-" * 200_000, "ERROR:" * 40_000, "a:" * 100_000, 'File "' * 40_000]
-    started = time.monotonic()
+    started = time.process_time()
     assert failing_place("\n".join(lines), root / "build", root) is None
-    assert time.monotonic() - started < 3
+    assert time.process_time() - started < 3

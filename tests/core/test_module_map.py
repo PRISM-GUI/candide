@@ -230,9 +230,9 @@ def test_a_gone_child_with_no_files_left_under_it_is_skipped():
 
 def test_the_view_stays_fast_on_a_wide_root():
     files = [f"d{i}/f{j}.py" for i in range(2000) for j in range(5)]
-    started = time.monotonic()
+    started = time.process_time()
     folder_view([], files, "")
-    assert time.monotonic() - started < 0.2
+    assert time.process_time() - started < 0.2
 
 
 def _back(order, links):

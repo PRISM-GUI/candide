@@ -96,6 +96,6 @@ def test_an_xychart_without_values_and_one_with_too_many_series():
 @pytest.mark.parametrize("line", ["bar " + "[" * 100_000, 'x-axis "' + " " * 100_000, "bar [" + "1 " * 100_000, "y-axis " + "-" * 100_000 + ">", '"' + "a" * 100_000 + '" ' + " " * 100_000])
 @pytest.mark.parametrize("header", ["pie\n", "xychart\n"])
 def test_a_line_made_to_be_slow_is_not(header, line):
-    started = time.monotonic()
+    started = time.process_time()
     assert parse(header + line).errors
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2

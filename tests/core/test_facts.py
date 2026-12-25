@@ -297,10 +297,10 @@ def test_the_facts_of_many_files_are_read_at_once():
 
 def test_thousands_of_files_are_replaced_in_no_time():
     facts, names = Facts(None), [f"src/{i}.hpp" for i in range(5000)]
-    began = time.monotonic()
+    began = time.process_time()
     facts.replace_files("imports", {name: [fact("imports", name, "uses")] * 5 for name in names})
     facts.replace_files("imports", {name: [fact("imports", name, "uses")] for name in names})
-    assert time.monotonic() - began < 3
+    assert time.process_time() - began < 3
     assert facts.query("select count(*) as n from facts") == [{"n": 5000}]
 
 

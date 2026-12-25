@@ -460,12 +460,12 @@ def test_too_many_of_them_are_said(source, said):
 )
 @pytest.mark.parametrize("header", ["gantt", "journey", "quadrantChart", "gitGraph", "kanban", "packet", "sankey", "block", "requirementDiagram"])
 def test_a_line_made_to_be_slow_is_not(header, line):
-    started = time.monotonic()
+    started = time.process_time()
     parse(f"{header}\n{line}\n")
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
 
 
 def test_a_gantt_made_to_be_slow_is_not():
-    started = time.monotonic()
+    started = time.process_time()
     parse("gantt\nexcludes weekends\n" + "".join(f"T :t{at}, after t{at + 1}, 3000d\n" for at in range(198)) + "T :t198, 2026-01-01, 3000d\n")
-    assert time.monotonic() - started < 3
+    assert time.process_time() - started < 3

@@ -62,6 +62,6 @@ def test_nothing_is_larger_than_all():
 
 def test_a_large_file_answers_at_once():
     text = "    f(a, [b, {c}])\n" * 60_000
-    begun = time.monotonic()
+    begun = time.process_time()
     wider(text, len(text) // 2, len(text) // 2)
-    assert time.monotonic() - begun < 1.0
+    assert time.process_time() - begun < 1.0

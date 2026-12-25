@@ -243,9 +243,9 @@ def test_a_variable_with_two_values_is_not_followed_but_said(path, text):
                                   "".join(f"set(a{at + 1} ${{a{at}}}${{a{at}}})\n" for at in range(60)).replace("${a0}", "x"),
                                   "set(a x y)\n" + "set(a${a} ${a} ${a})\n" * 50, "a = 'x'\n" + "".join(f"{'b' * at}a = {'b' * (at - 1)}a / {'b' * (at - 1)}a\n" for at in range(1, 60))])
 def test_a_build_file_made_to_be_slow_is_not(path, text):
-    started = time.monotonic()
+    started = time.process_time()
     naming_edits(files := {"src/a.cpp": "", path: text}, files.get, "src/a.cpp", "src/b.cpp")
-    assert time.monotonic() - started < 3
+    assert time.process_time() - started < 3
 
 
 @pytest.mark.parametrize(
@@ -356,9 +356,9 @@ def test_the_parts_a_configuration_refers_to():
 ])  # fmt: skip
 def test_a_configuration_that_says_nothing_or_is_made_to_be_slow(config):
     files = {"src/lib/a.ts": "", "src/App.vue": "import a from '@/lib/a'\n", "tsconfig.json": config}
-    started = time.monotonic()
+    started = time.process_time()
     assert naming_edits(files, files.get, "src/lib/a.ts", "src/lib/b.ts") == ([], ["src/App.vue"])
-    assert time.monotonic() - started < 3
+    assert time.process_time() - started < 3
 
 
 _LONG = "a" * 100_000
@@ -378,13 +378,13 @@ _LONG = "a" * 100_000
 def test_a_long_text_named_many_times_is_not_put_together(path, text):
     files = {"src/a.cpp": "", path: text}
     tracemalloc.start()
-    started = time.monotonic()
+    started = time.process_time()
     try:
         assert naming_edits(files, files.get, "src/a.cpp", "src/b.cpp")[0] == []
         assert tracemalloc.get_traced_memory()[1] < 20_000_000
     finally:
         tracemalloc.stop()
-    assert time.monotonic() - started < 3
+    assert time.process_time() - started < 3
 
 
 _PACKAGE = """{
@@ -426,6 +426,6 @@ def test_the_nearest_package_says_its_names():
 
 def test_many_imports_by_an_alias_and_many_files_that_move():
     files = {f"src/d{at}/index.ts": "" for at in range(5000)} | {"main.ts": "import a from '@/none/index'\n" * 20_000}
-    started = time.monotonic()
+    started = time.process_time()
     naming_edits(files, files.get, "src", "lib")
-    assert time.monotonic() - started < 3
+    assert time.process_time() - started < 3

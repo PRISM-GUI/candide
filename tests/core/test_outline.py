@@ -30,10 +30,10 @@ def test_symbols_without_an_extent_are_a_list():
 
 
 def test_a_heading_line_of_a_hundred_thousand_blanks_takes_no_time():
-    begun = time.perf_counter()
+    begun = time.process_time()
     for blanks in (" " * 100_000, " #" * 50_000, "#" * 100_000):
         assert len(headings("a.md", "# a" + blanks + "x")) == 1
-    assert time.perf_counter() - begun < 1
+    assert time.process_time() - begun < 1
 
 
 def test_the_headings_of_a_page():

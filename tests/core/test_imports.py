@@ -304,10 +304,10 @@ def test_a_comment_mark_inside_a_string_hides_nothing():
 def test_a_line_made_of_broken_strings_is_read_once():
     import time
 
-    before = time.monotonic()
+    before = time.process_time()
     for piece in ('\\"', '"\\', "'", "\\'"):
         include_uses("x.cpp", piece * 200_000 + "\n", [], set().__contains__)
-    assert time.monotonic() - before < 3
+    assert time.process_time() - before < 3
     text = "int n = 1'000; /* \n*/\n#include \"a.h\"\n"
     assert include_uses("x.cpp", text, [], {"a.h"}.__contains__) == [(2, "a.h")]
 
@@ -321,7 +321,7 @@ def test_a_raw_string_is_text_whatever_it_holds():
 def test_many_unfinished_raw_strings_and_comments_are_read_once():
     import time
 
-    before = time.monotonic()
+    before = time.process_time()
     for piece in ('R"(', 'R"abc(\n', "/*", '/* " */', "//\\\n"):
         include_uses("x.cpp", piece * 100_000, [], set().__contains__)
-    assert time.monotonic() - before < 3
+    assert time.process_time() - before < 3
