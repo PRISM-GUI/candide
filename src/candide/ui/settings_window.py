@@ -14,7 +14,7 @@ import prism
 from candide.core import fonts, server_choice
 from candide.core.keys import BadKey, check, layered, preset, usable
 from candide.core.languages import Language
-from candide.core.settings import Keymap, Settings, SettingsError, Theme, user_only
+from candide.core.settings import Keymap, Settings, SettingsError, Theme, Wrap, user_only
 from candide.ui import menus
 from candide.ui.late_fields import late_field
 from candide.ui.palette import runnable
@@ -22,6 +22,8 @@ from candide.ui.palette import runnable
 THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
           "classic_dark": "Classic dark", "classic_light": "Classic light"}
 KEYMAPS = {"candide": "Candide", "vscode": "VS Code", "jetbrains": "JetBrains"}
+WRAPS = {"prose": "In text and Markdown", "always": "In every file", "never": "Never"}
+assert set(WRAPS) == set(typing.get_args(Wrap))
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
 OWN_FONT = "Candide's own"
 ZOOMS = (50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)  # percent
@@ -165,6 +167,7 @@ class SettingsSide:
         window.st_keys_source.change = self._change_key
         window.st_theme.observe(lambda label: self._chosen("theme", THEMES, label))
         window.st_keymap.observe(lambda label: self._chosen("keymap", KEYMAPS, label))
+        window.st_wrap.observe(lambda label: self._chosen("wrap", WRAPS, label))
         window.st_zoom.observe(lambda label: label and self._set("zoom", int(label.rstrip("%"))))
         window.st_font.observe(self._font_chosen)
         for name in _NUMBERS:
@@ -195,6 +198,7 @@ class SettingsSide:
                     vb.form_row("Theme", w.st_theme),
                     vb.form_row("Zoom", w.st_zoom),
                     vb.form_row("Font of code", w.st_font),
+                    vb.form_row("Wrap long lines", w.st_wrap),
                     vb.form_row("Indent new files by", w.st_tab_size),
                     vb.form_row("Say when a program uses", w.st_memory_alert_percent),
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
@@ -220,6 +224,7 @@ class SettingsSide:
         settings = self._store.current
         self.w.st_theme.value = THEMES[settings.theme]
         self.w.st_keymap.value = KEYMAPS[settings.keymap]
+        self.w.st_wrap.value = WRAPS[settings.wrap]
         self._show_zoom(settings.zoom)
         self._show_fonts([])
         threading.Thread(target=self._look_for_fonts, name="candide-fonts", daemon=True).start()

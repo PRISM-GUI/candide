@@ -54,6 +54,7 @@ _POSTED = {
         lambda w: w._python and w._python.choose(),
         "Picks the Python environment of the project, among those there are.",
     ),
+    "window.wrap_lines": (lambda w: w._toggle_wrap(), "The shown file's long lines go on in the next row, or not."),
     "window.zoom_in": (lambda w: w._settings.zoom(1), "Everything in the window a step larger."),
     "window.zoom_out": (lambda w: w._settings.zoom(-1), "Everything in the window a step smaller."),
     "window.zoom_reset": (lambda w: w._settings.zoom(0), "Everything in the window at its usual size."),

@@ -30,6 +30,7 @@ from candide.core.project_changes import is_ours, touches_files
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, names_a_project_file
+from candide.core.wrapping import wraps
 from candide.ui import breakpoint_marks, menus, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.console_window import ConsoleSide
@@ -70,7 +71,7 @@ from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
-from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, ZOOMS, KeysTable, SettingsSide, apply_look, keys_of
+from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, keys_of
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
@@ -329,6 +330,7 @@ class _Window(prism.Model):
         self._path: str | None = None
         self._modified: set[str] = set()
         self._documents: dict[str, object] = {}
+        self._wrapped: dict[str, bool] = {}  # the files the user chose it for: whether long lines wrap
         self._names: dict[str, OpenName] = {}  # of the same files: what their documents' callbacks go by
         self._open_paths: set[str] = set()
         self.may_reopen = False  # whether whoever runs this window opens it again when `reopening`
@@ -1268,8 +1270,6 @@ class _Window(prism.Model):
             "Find Previous": lambda: self._find("find_step", -1),
             **{label: functools.partial(self._edit_lines, what) for label, what in _LINE_EDITS.items()},
             **{label: functools.partial(self._add_carets, where) for label, where in _MORE_CARETS.items()},
-
-
             "Undo File Changes": self._changes.undo,
             "Format Document": self._format_document,
             "Quick Fix\u2026": self._quick_fix,
@@ -1291,8 +1291,17 @@ class _Window(prism.Model):
         self._at_caret(lambda document, _line: document.add_carets(where))
 
     def _set_typing(self, path: str) -> None:
-        self._documents[path].set_close_pairs(self.core.settings.current.close_pairs)
+        settings = self.core.settings.current
+        self._documents[path].set_close_pairs(settings.close_pairs)
+        self._documents[path].set_wrap(self._wrapped.get(path, wraps(path, settings.wrap)))
         self._set_indent(path)
+
+    def _toggle_wrap(self) -> None:
+        """For the file shown, while Candide is open."""
+        path = self._path
+        if path in self._documents:
+            self._wrapped[path] = not self._documents[path].wrap
+            self._documents[path].set_wrap(self._wrapped[path])
 
     def _set_typing_everywhere(self) -> None:
         for path in self._indents.keys() & self._documents.keys():
@@ -1612,7 +1621,7 @@ class _Window(prism.Model):
         self, why: str = "This folder is trusted now: agents and GitHub start when it opens again.", name: str = "reopen"
     ) -> None:
         if self.may_reopen:
-            self._offers.make(Offer(name, why, "Open again", lambda: self._reopen_or_say(why, name)))
+            self._offers.make(Offer(name, why, "Open again", lambda: self._reopen_or_say(why, name), "Later", kept=False))
 
     def _reopen_or_say(self, why: str, name: str) -> None:
         if not self.reopen():
@@ -1920,6 +1929,8 @@ class _Window(prism.Model):
         name.path = new
         self._rendered.pop(old, None)
         self._indents.pop(old, None)
+        if old in self._wrapped:
+            self._wrapped[new] = self._wrapped.pop(old)
         if old in self._modified:
             self._modified.remove(old)
             self._modified.add(new)
@@ -2071,7 +2082,7 @@ class _Window(prism.Model):
     def welcome(self) -> None:
         """Candide's first start on this computer, straight into a project."""
         text = "First time here? Choose the look, and the keys of the editor you know."
-        self._offers.make(Offer("welcome", text, "Choose\u2026", self._settings.show))
+        self._offers.make(Offer("welcome", text, "Choose\u2026", self._settings.show, "No, thanks"))
 
     def _settings_changed(self, settings) -> None:
         self._post(functools.partial(self._apply_settings, settings))
@@ -2362,6 +2373,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_theme = prism.choice(list(THEMES.values()))
         st_zoom = prism.choice([f"{zoom}%" for zoom in ZOOMS])
         st_font = prism.choice([OWN_FONT])
+        st_wrap = prism.choice(list(WRAPS.values()))
         st_tab_size = prism.choice([])
         st_memory_alert_percent = prism.choice([])
         st_cpu_alert_minutes = prism.choice([])

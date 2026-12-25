@@ -130,6 +130,7 @@ VIEW_MENU = (
     Item("Module Map", "window.module_map"),
     Item("Trends", "window.trends"),
     SEPARATOR,
+    Item("Wrap Long Lines", "window.wrap_lines", "Alt+Z", needs="file"),
     Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),
     Item("Zoom Out", "window.zoom_out", "Ctrl+Alt+-"),
     Item("Usual Size", "window.zoom_reset", "Ctrl+Alt+0"),

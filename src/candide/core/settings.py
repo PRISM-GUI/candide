@@ -25,6 +25,7 @@ _SAVING = threading.Lock()  # a command's thread may choose a language server wh
 _HEADER = "# Candide's settings. The Settings window rewrites this file: comments are not kept.\n"
 
 Theme = Literal["dark", "light", "system", "classic_dark", "classic_light"]
+Wrap = Literal["prose", "always", "never"]
 Keymap = Literal["candide", "vscode", "jetbrains"]
 
 
@@ -36,6 +37,7 @@ class Settings(pydantic.BaseModel):
     font: str = ""  # of code, by its family's name; "": Candide's own. Read when Candide opens
     format_on_save: bool = False
     tab_size: int = pydantic.Field(4, ge=1, le=16)  # columns, for a file that is not indented yet
+    wrap: Wrap = "prose"  # the files whose long lines go on in the next row
     close_pairs: bool = True  # a bracket or a quote typed brings the one that closes it
     keymap: Keymap = "candide"
     web_pictures: bool = True  # of a Markdown page, in a trusted folder: whoever hosts them sees they are asked for

@@ -235,6 +235,7 @@ theme = "light"
 font = "Fira Code"        # of code, one this machine has; Candide's own without it
 keymap = "vscode"
 format_on_save = true
+wrap = "prose"            # long lines go on in the next row: in "prose" (text and Markdown), "always" or "never"
 servers = { python = "ty" }
 formatters = { python = "black", cpp = "nothing" }  # by default the first one found, or the language server
 close_pairs = false       # a bracket or a quote typed brings the one that closes it

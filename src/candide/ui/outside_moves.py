@@ -108,7 +108,7 @@ class OutsideMoves:
             self.w._offers.withdraw(key)
             return
         files = "1 file still names" if count == 1 else f"{count} files still name"
-        self.w._offers.make(Offer(key, f"{old} is now {new}: {files} it as before.", "Change", functools.partial(self._change, old, new)))
+        self.w._offers.make(Offer(key, f"{old} is now {new}: {files} it as before.", "Change", functools.partial(self._change, old, new), "Leave them"))
 
     def _change(self, old: str, new: str) -> None:
         self._waiting.pop(old, None)

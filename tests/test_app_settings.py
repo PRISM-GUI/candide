@@ -273,6 +273,7 @@ def test_the_first_start_offers_the_settings_in_one_line(make):
     window.welcome()
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: window.of_there.value and "First time here?" in window.of_text.value, 5)
+        assert window.of_no.text == "No, thanks"
         window.of_yes.value += 1
         app.wait_until(lambda: window.st_popup.open and not window.of_there.value, 5)
 
@@ -369,7 +370,11 @@ def test_the_font_of_code_is_chosen_among_the_machines_and_offers_to_open_again(
         assert window.st_font.value == "Candide's own" and not user_settings().joinpath("settings.toml").exists()
         window.st_font.value = "Hack"
         app.wait_until(lambda: user_settings().joinpath("settings.toml").exists() and _saved().get("font") == "Hack", 5)
-        app.wait_until(lambda: window.of_there.value and "font" in window.of_text.value, 5)
+        app.wait_until(lambda: window.of_there.value and "font" in window.of_text.value and window.of_no.text == "Later", 5)
+        window.of_no.value += 1
+        app.wait_until(lambda: not window.of_there.value, 5)
+        window.st_font.value = "Iosevka"  # refused once, offered at the next change all the same
+        app.wait_until(lambda: window.of_there.value, 5)
         window.st_font.value = "Candide's own"
         app.wait_until(lambda: _saved()["font"] == "", 5)
 
@@ -382,3 +387,21 @@ def test_a_font_this_machine_lost_stays_the_one_chosen(make, monkeypatch):
         window._menu_chosen("Settings…")
         app.wait_until(lambda: window.st_font.options == ["Candide's own", "Gone", "Hack"], 5)
         assert window.st_font.value == "Gone" and _saved() == {"font": "Gone"}
+
+
+def test_prose_wraps_code_does_not_and_the_user_decides_for_a_file(make, tmp_path):
+    (tmp_path / "a.md").write_text("words\n")
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        for name in ("a.py", "a.md"):
+            window.open_file(name)
+            app.wait_until(lambda: window.current_path == name, 5)
+        code, prose = window._documents["a.py"], window._documents["a.md"]
+        app.wait_until(lambda: (code.wrap, prose.wrap) == (False, True), 5)
+        window._post(lambda: window.core.commands.run("window.wrap_lines"))
+        app.wait_until(lambda: prose.wrap is False, 5)
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_popup.open, 5)
+        window.st_wrap.value = "In every file"
+        app.wait_until(lambda: code.wrap is True, 5)
+        assert prose.wrap is False and _saved() == {"wrap": "always"}

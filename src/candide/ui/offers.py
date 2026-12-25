@@ -14,6 +14,8 @@ class Offer(NamedTuple):
     text: str
     button: str
     act: Callable[[], None]
+    refusal: str = "Not for this project"
+    kept: bool = True  # the refusal: False for what may be offered again the next time it makes sense
 
 
 class Offers:
@@ -63,6 +65,7 @@ class Offers:
         if offer is not None:
             self.w.of_text.value = offer.text
             self.w.of_yes.text = offer.button
+            self.w.of_no.text = offer.refusal
         self.w.of_there.value = offer is not None
 
     def _taken(self) -> Offer | None:
@@ -76,6 +79,6 @@ class Offers:
             offer.act()
 
     def _refuse(self) -> None:
-        if (offer := self._taken()) is not None:
+        if (offer := self._taken()) is not None and offer.kept:
             refuse(self._root, offer.key)
             self._refused[offer.key] = offer
