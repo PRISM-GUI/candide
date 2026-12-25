@@ -2,7 +2,7 @@
 import pytest
 
 from candide.core import notebook as nb
-from candide.ui.notebook_page import label, results_of, shortened, table_of, text_page
+from candide.ui.notebook_page import as_text, label, results_of, shortened, table_of, text_page
 
 
 def _code(source, *outputs, count=None):
@@ -91,9 +91,12 @@ def test_cells_over_several_rows_or_columns_are_written_once():
 
 def test_formulas_read_as_words():
     assert text_page(_text("Let $x_i^2$ cost $5 or $6, `$y$`"), "").text == "Let xᵢ² cost $5 or $6, `$y$`"
-    assert _shown(text_latex="$\\displaystyle \\frac{a}{b}$", text_plain="<IPython.core.display.Math object>").text == "a\\/b"
+    assert _shown(text_latex="$\\displaystyle \\frac{a}{b}$", text_plain="<IPython.core.display.Math object>").text.startswith("![a\\/b](candide-formula:")
     ((kind, page),) = results_of([_data(text_latex="$x^2$", text_plain="x**2")])
-    assert (kind, page.text) == ("log", "x**2")
+    assert kind == "page" and page.text.startswith("![x²](candide-formula:")
+    assert as_text(_data(text_latex="$x^2$", text_plain="x**2")) == "x**2"
+    ((kind, _page),) = results_of([_data(text_latex="\\begin{tabular}{l}", text_plain="a table")])
+    assert kind == "log"
 
 
 def test_other_html_shows_the_plain_text():

@@ -74,7 +74,7 @@ def test_a_new_cell_has_its_name():
 def test_a_cell_that_becomes_code_shows_it():
     old = _text(("raw", "import os\nos.remove('a')"), ("code", "b"))
     file = _changed(old, old.replace('"raw"', '"code"', 1))
-    assert [row for row in _shown(file) if row[0] != "["] == ['- "cell_type": "raw"', '     "cell_type": "code",']
+    assert [row for row in _shown(file) if row[0] != "["] == ['-    "cell_type": "raw",', '     "cell_type": "code",']
 
 
 def test_what_is_no_result_shows_as_in_the_file():
@@ -111,6 +111,20 @@ def test_what_a_result_lost_is_not_taken_for_code():
     old = _text(("code", "a", "1", "2", "3"), ("code", "b"))
     file = _changed(old, _text(("code", "a", "1", "3"), ("code", "b")))
     assert _shown(file) == ["[2 cells, after 2 unchanged lines; results changed]"]
+
+
+def test_code_lost_from_a_file_that_is_no_notebook_shows_as_it_was():
+    old = OLD.replace('"c0"', "broken")
+    assert "-    \"id\": broken," in [row.replace("- ", "- ") for row in _shown(_changed(old, OLD))]
+
+
+def test_code_lost_where_there_are_results_now_shows():
+    """The old lines are told by the old file, not by what stands there now."""
+    old = _text(("code", "check()", "1"), ("code", "b"))
+    new = old.replace('"check()"', '"pass"').replace('     "1\\n"', '     "1\\n",\n     "2\\n"')
+    a, b = old.split("\n"), new.split("\n")
+    whole = PullFile("a.ipynb", "modified", new, (PullHunk(1, len(a), 1, len(b), tuple(a)),))
+    assert "- check()" in _shown(whole) and "  pass" in _shown(whole)
 
 
 def test_new_results_of_a_new_cell_are_said():

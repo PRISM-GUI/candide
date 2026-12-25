@@ -12,10 +12,8 @@ from dataclasses import dataclass, replace
 
 from candide.core.notebook import is_notebook
 from candide.core.notebook_places import Cell, all_cells
-from candide.plugins.changed_files import PullFile, PullHunk
+from candide.plugins.changed_files import PullFile
 
-_STRING = re.compile(r'\s*("(?:[^"\\]|\\.)*"),?\s*$')  # a line of the file that is one of a list
-_KEY = re.compile(r'(\s*)"(\w+)": (.*?),?\s*$')
 _NOTHING = re.compile(r'\s*(?:"(?:source|outputs)": \[|"(?:source|outputs)": \[\]|"metadata": \{\}|[\[\]{}]*),?\s*$')  # says nothing by itself
 _KIND = {"code": "", "markdown": " (text)", "raw": " (raw)"}
 _RESULTS = {"outputs", "execution_count", "id"}
@@ -46,9 +44,48 @@ class _Lines:
         after = self.all[lines[-1]][last - self._begins[lines[-1]] :]
         return lines if ahead.strip() == before and after.strip() in ("", ",") else None
 
-    def member(self, name: str, begin: int, end: int) -> range | None:
-        """Those of a member of an object and its value, when nothing else is on them."""
-        return self.alone(begin, end, f'"{name}":')
+
+class _Book:
+    """One version of the file, line by line. ValueError when a line of a cell does not have a line of its own."""
+
+    def __init__(self, text: str):
+        self.lines = _Lines(text)
+        self.shown = list(self.lines.all)  # as they read
+        self.cells: list[tuple[int, int, str]] = []
+        self.kinds: dict[int, range] = {}  # the line that says the kind of a cell alone, and the lines of that cell
+        self.results: list[range] = []
+        for number, cell in enumerate(all_cells(text), 1):
+            self._take(number, cell, text)
+        self.sources = {line for first, count, _ in self.cells for line in range(first, first + count)}
+        self.in_results = {line for rows in self.results for line in rows}
+
+    def _take(self, number: int, cell: Cell, text: str) -> None:
+        rows = [self.lines.alone(start - 1, end + 1) for start, end in cell.strings]
+        words = [_typed(text[start - 1 : end + 1]) for start, end in cell.strings]
+        if None in rows or None in words:
+            raise ValueError("lines that are not those of its cells")
+        for (row,), word in zip(rows, words):
+            self.shown[row] = word
+        if rows:
+            self.cells.append((rows[0][0], len(rows), f"Cell {number}{_KIND.get(cell.kind, f' ({cell.kind})')}"))
+        # its braces left out: a diff may take those of the cell beside it
+        whole = range(min(self.lines.at(begin) for _, begin, _ in cell.members), max(self.lines.at(end - 1) for *_, end in cell.members) + 1)
+        for name, begin, end in cell.members:
+            own = self.lines.alone(begin, end, f'"{name}":') if name in _RESULTS or name == "cell_type" else None
+            if own is not None and name == "cell_type":
+                self.kinds[own[0]] = whole
+            elif own is not None:
+                self.results.append(own)
+
+    def plain(self, changed: range) -> list[int]:
+        """Of the lines that changed, those that show beside the sources: no result, nothing that says nothing, nor the
+        kind of a cell that changed as a whole, which its name says."""
+        said = {line for line, own in self.kinds.items() if own[0] >= changed.start and own[-1] < changed.stop}
+        return [line for line in changed if line not in self.sources | self.in_results | said and not _NOTHING.match(self.lines.all[line])]
+
+    def results_in(self, changed: range) -> list[tuple[int, int]]:
+        """Without the numbers of runs, and the results that are none."""
+        return [(max(rows[0], changed.start), min(rows[-1] + 1, changed.stop)) for rows in self.results if len(rows) > 1 and _meet(rows, changed)]
 
 
 def reading_of(file: PullFile) -> Reading | None:
@@ -56,22 +93,55 @@ def reading_of(file: PullFile) -> Reading | None:
     if not is_notebook(file.path) or not file.text:
         return None
     try:
-        places = all_cells(file.text)
+        now = _Book(file.text)
     except (ValueError, RecursionError):
         return None
-    lines = _Lines(file.text)
-    shown, cells = list(lines.all), []
-    for number, cell in enumerate(places, 1):
-        rows = [lines.alone(start - 1, end + 1) for start, end in cell.strings]
-        words = [_typed(file.text[start - 1 : end + 1]) for start, end in cell.strings]
-        if None in rows or None in words:
-            return None
-        for (row,), word in zip(rows, words):
-            shown[row] = word
-        if rows:
-            cells.append((rows[0][0], len(rows), f"Cell {number}{_KIND.get(cell.kind, f' ({cell.kind})')}"))
-    hunks, also, results = _sorted_out(file.hunks, lines, places, cells)
-    return Reading(replace(file, text="\n".join(shown), hunks=tuple(hunks)), tuple(cells), frozenset(also), tuple(results))
+    try:
+        before = _Book(_text_before(file))
+    except (ValueError, RecursionError):
+        before = None  # its lines show as they were
+    kept, also, results = [], set(), []
+    for hunk in file.hunks:
+        new, old = _lines_of(hunk.new_start, hunk.new_count), _lines_of(hunk.old_start, hunk.old_count)
+        others = now.plain(new)
+        removed = _lost(before, old) if before is not None else hunk.removed
+        there = now.results_in(new) + ([(new.start, new.start + 1)] if before is not None and before.results_in(old) else [])
+        if removed or others or not now.sources.isdisjoint(new):
+            kept.append(replace(hunk, removed=tuple(removed)))
+            also.update(others)
+            results += there
+        else:
+            results.append((new.start, max(new.stop, new.start + 1)))
+    return Reading(replace(file, text="\n".join(now.shown), hunks=tuple(kept)), tuple(now.cells), frozenset(also), tuple(results))
+
+
+def _lines_of(start: int, count: int) -> range:
+    """Of one side of a change, from 0."""
+    first = start - 1 if count else start
+    return range(first, first + count)
+
+
+def _text_before(file: PullFile) -> str:
+    lines = (file.text or "").split("\n")
+    for hunk in sorted(file.hunks, key=lambda hunk: hunk.new_start, reverse=True):
+        new = _lines_of(hunk.new_start, hunk.new_count)
+        lines[new.start : new.stop] = hunk.removed
+    return "\n".join(lines)
+
+
+def _lost(before: _Book, old: range) -> list[str]:
+    """The lines that are gone, as they read, under a line for each cell that is gone as a whole."""
+    shown = set(before.plain(old)) | (before.sources & set(old))
+    names = {
+        first: f"# %%{name.partition(' ')[2].lstrip('0123456789')}"
+        for first, _, name in before.cells
+        if any(own[0] >= old.start and own[-1] < old.stop and first in own for own in before.kinds.values())
+    }
+    return [line for at in sorted(shown) for line in ([names[at]] if at in names else []) + [before.shown[at]]]
+
+
+def _meet(one: range, other: range) -> bool:
+    return one.start < other.stop and other.start < one.stop
 
 
 def folds_of_cells(reading: Reading, folds: Iterable[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
@@ -102,77 +172,3 @@ def _typed(string: str) -> str | None:
     words = json.loads(string)
     words = words[:-1] if words.endswith("\n") else words
     return None if "\n" in words or "\r" in words else words
-
-
-def _sorted_out(
-    hunks: Iterable[PullHunk], lines: _Lines, places: list[Cell], cells: list[tuple[int, int, str]]
-) -> tuple[list[PullHunk], set[int], list[tuple[int, int]]]:
-    """The changes to show, with the lines they lost as they were typed; the lines to show beside the sources; where
-    results changed that do not show."""
-    sources = {line for first, count, _ in cells for line in range(first, first + count)}
-    results = [rows for cell in places for name, begin, end in cell.members if name in _RESULTS and (rows := lines.member(name, begin, end)) is not None]
-    in_results = {line for rows in results for line in rows}
-    kept, also, hidden = [], set(), []
-    for hunk in hunks:
-        first = hunk.new_start - 1 if hunk.new_count else hunk.new_start
-        new = range(first, first + hunk.new_count)
-        others = {line for line in new if line not in sources | in_results and not _NOTHING.match(lines.all[line])} - _new_kinds(new, lines, places)
-        inside = next((rows for rows in results if rows[0] < first <= rows[-1]), None)
-        where = "source" if {first - 1, first} & sources else "outputs" if inside else ""
-        removed, skipped = _removed(hunk.removed, where, _indent(lines.all[inside[0]]) if inside else None)
-        if removed or others or not sources.isdisjoint(new):
-            kept.append(replace(hunk, removed=removed))
-            also |= others
-            hidden += [(max(rows[0], first), min(rows[-1] + 1, new.stop)) for rows in results if len(rows) > 1 and rows[0] < new.stop and first <= rows[-1]]
-            hidden += [(first, first + 1)] if skipped else []
-        else:
-            hidden.append((first, max(new.stop, first + 1)))
-    return kept, also, hidden
-
-
-def _new_kinds(new: range, lines: _Lines, places: list[Cell]) -> set[int]:
-    """The lines with the kind of a cell that is wholly new: its name says it."""
-    found: set[int] = set()
-    for cell in places:
-        if lines.at(cell.whole[0]) >= new.start and lines.at(cell.whole[1] - 1) < new.stop:
-            found.update(line for name, begin, end in cell.members if name == "cell_type" for line in lines.member(name, begin, end) or ())
-    return found
-
-
-def _removed(lines: Iterable[str], where: str, ends: str | None) -> tuple[tuple[str, ...], bool]:
-    """Those to show: of a source, as typed, under a line for each cell that is gone; of anything else but results, as they
-    were in the file. And whether results were among them. `where`: the list that the first is in, "source", "outputs" or
-    "", and what stands before the line that ends it, when that is known."""
-    shown, skipped = [], False
-    kind = ""  # of a cell whose source did not come yet
-    for line in lines:
-        key = _KEY.match(line)
-        if key is not None and key[2] in ("source", "outputs") and key[3] == "[":
-            where, ends = key[2], key[1]
-        elif where and (line.strip() in ("]", "],") if ends is None else line.rstrip(",") == f"{ends}]"):
-            where, ends = "", None
-        elif where == "source" and (string := _STRING.match(line)) is not None:
-            shown += [f"# %%{_KIND.get(kind, '')}"] if kind else []
-            shown.append(_typed_or(line, string[1]))
-            kind = ""
-        elif where == "outputs":
-            skipped = True
-        elif key is not None and key[2] == "cell_type":
-            kind = key[3].strip('"')
-        elif not _NOTHING.match(line) and not (key is not None and key[2] in _RESULTS):
-            shown.append(line)
-    if kind:
-        shown.append(f'"cell_type": "{kind}"')
-    return tuple(shown), skipped
-
-
-def _indent(line: str) -> str:
-    return line[: len(line) - len(line.lstrip())]
-
-
-def _typed_or(line: str, string: str) -> str:
-    try:
-        words = _typed(string)
-    except ValueError:
-        return line
-    return line if words is None else words

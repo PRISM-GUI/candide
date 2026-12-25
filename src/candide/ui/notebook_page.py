@@ -13,6 +13,7 @@ from html.parser import HTMLParser
 from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
+from candide.core.formulas import picture as formula_picture
 from candide.core.formulas import readable, with_formulas
 from candide.core.notebook import outputs_of, source_of, text_of
 
@@ -136,7 +137,7 @@ def _shown(output: dict, picture: Callable[[str, str], str]) -> str:
     if (table := table_of(text_of(data.get("text/html")))) is not None:
         return table
     if formula := _formula_in(data):
-        return "  \n".join(map(escaped, formula.split("\n")))
+        return formula_picture(formula, escaped)
     return with_formulas(text_of(data.get("text/markdown")), escaped) or f"*{escaped(nothing_shown(data))}*"
 
 
@@ -151,7 +152,8 @@ def as_text(output: dict) -> str:
         return ""
     if (found := _picture_in(data)) is not None:
         return f"[a picture: {found[0]}, {len(found[1]) * 3 // 4096 + 1} kB] {shortened(text_of(data.get('text/plain')))}".rstrip()
-    text = _formula_in(data) or text_of(data.get("text/plain")) or text_of(data.get("text/markdown"))
+    plain = text_of(data.get("text/plain"))
+    text = (readable(_formula_in(data)) if not plain or plain.startswith("<") else plain) or text_of(data.get("text/markdown"))
     return shortened(text) if text else nothing_shown(data)
 
 
@@ -174,9 +176,9 @@ def _picture_in(data: dict) -> tuple[str, str] | None:
 
 
 def _formula_in(data: dict) -> str:
-    """Of a result that is one and has no other words than its object's name; sympy's have words of their own."""
-    latex, plain = text_of(data.get("text/latex")).strip(), text_of(data.get("text/plain")).strip()
-    return readable(latex.strip("$")) if latex and (not plain or plain.startswith("<")) else ""
+    """The LaTeX of a result that is one: Math's, sympy's; a table is written in it too."""
+    latex = text_of(data.get("text/latex")).strip()
+    return "" if "{tabular" in latex or "{longtable" in latex else latex.strip("$")
 
 
 def table_of(html: str) -> str | None:

@@ -147,6 +147,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   in its place. Shift+Enter runs a cell and goes to the next one, Ctrl+Enter only runs it, the arrows go from cell to
   cell, Enter edits a text, Ctrl+F finds in all of them; the rest is in the Notebook menu and on a right click. Cells run in the project's own Python, which needs `ipykernel`: Candide offers to install it.
   F12, Shift+F12 and F2 (definition, uses, rename) work in a cell, for all cells and the project's files; a name renamed in a file is renamed in the notebooks that use it.
+  Formulas (`$$ ... $$`) are drawn, there and in Markdown pages, where a `math` block is one too; sympy's results as well.
   "Notebook > Kernel" lists the other Jupyter kernels of the machine (R, Julia...). When a cell asks something (`input()`), a line under it takes the answer.
   Nothing runs, and nothing is loaded from the web, when a notebook opens. A saved file only changes where you changed it.
   Agents can read cells, and change and run them once you agree (`notebook.*`).

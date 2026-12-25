@@ -1,0 +1,40 @@
+import io
+
+import pytest
+
+from candide.core.formula_pictures import address_of, draw_formula
+from candide.core.page_pictures import size_of
+
+Image = pytest.importorskip("PIL.Image")
+
+
+def _colours(data):
+    picture = Image.open(io.BytesIO(data)).convert("RGBA")
+    return {pixel[:3] for pixel in picture.getdata() if pixel[3] == 255}
+
+
+@pytest.mark.parametrize("latex", [
+    r"\frac{\partial \mathbf{B}}{\partial t} = \nabla \times (\mathbf{v}\times\mathbf{B})",
+    r"\begin{equation} E = mc^2 \tag{3} \label{e} \end{equation}",
+    r"\begin{eqnarray} a &=& b \\ c &=& d \nonumber \end{eqnarray}",
+    r"\begin{align} a &= b \\ c &= d \end{align}",
+    r"R = \begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix}",
+    r"\bm{x} + \overline{v}",
+])  # fmt: skip
+@pytest.mark.parametrize("light", [True, False])
+def test_a_formula_is_drawn_in_the_windows_ink(latex, light):
+    data, scale = draw_formula(address_of(latex), light)
+    width, height = size_of(data)
+    assert 20 < width / scale < 400 and 10 < height / scale < 100
+    assert _colours(data) == {(0x24, 0x29, 0x2F) if light else (0xD6, 0xDA, 0xEA)}
+
+
+@pytest.mark.parametrize("latex", [r"\frac{a", r"\hspace{99999em} x", "x" * 5000, "{" * 2000])
+def test_what_cannot_be_drawn_is_said_and_never_a_large_picture(latex):
+    with pytest.raises(ValueError):
+        draw_formula(address_of(latex), True)
+
+
+def test_an_address_that_holds_no_formula():
+    with pytest.raises(ValueError):
+        draw_formula("candide-formula:%%", True)

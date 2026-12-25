@@ -16,7 +16,7 @@ WEB = "https://example.org/b.png"
 def asked(monkeypatch):
     addresses = []
 
-    def load(address, page, root, _allowed):
+    def load(address, page, root, *_):
         addresses.append((address, page.relative_to(root).as_posix()))
         raise ValueError("none")
 
@@ -74,7 +74,7 @@ def test_a_picture_that_cannot_be_read_leaves_its_words(tmp_path, monkeypatch):
 def test_a_picture_written_on_the_disk_shows_and_one_deleted_shows_its_words(tmp_path, monkeypatch):
     loaded = []
 
-    def load(address, page, root, _allowed):
+    def load(address, page, root, *_):
         file = page_pictures.file_of(address, page, root)
         loaded.append(file.read_text() if file.exists() else None)
         raise FileNotFoundError(2, "No such file or directory")
@@ -119,7 +119,7 @@ def _problems(window):
 
 
 def test_every_picture_that_does_not_show_is_a_problem_until_it_does(tmp_path, monkeypatch):
-    def load(address, page, root, _allowed):
+    def load(address, page, root, *_):
         if page_pictures.is_web(address) or not page_pictures.file_of(address, page, root).exists():
             raise ValueError("none")
         raise ValueError("found") if address == "bad.png" else FileNotFoundError(2, "gone")
@@ -138,5 +138,23 @@ def test_every_picture_that_does_not_show_is_a_problem_until_it_does(tmp_path, m
             app.wait_until(lambda: _problems(window) == [web], 10)
             window._documents["docs/page.md"].set_text("nothing")
             app.wait_until(lambda: _problems(window) == [], 10)
+    finally:
+        window.close()
+
+
+def test_a_formula_is_drawn_and_drawn_again_when_the_window_becomes_light(tmp_path, monkeypatch):
+    (tmp_path / "a.md").write_text("where\n$$\n\\frac{a}{b}\n$$\nand $x_1$\n")
+    window = build_window(open_workspace(tmp_path), tmp_path / "a.md")
+    try:
+        with prism.headless(window, timeout=30) as app:
+            drawn, given = page_pictures.load, []
+            monkeypatch.setattr(page_pictures, "load", lambda *args: given.append(args[-1]) or drawn(*args))
+            page = window.rendered("a.md")
+            window._post(lambda: (page.set_text("", markdown=True), window._page_pictures.closed("a.md"), window._render("a.md")))
+            app.wait_until(lambda: len(given) == 1, 10)
+            assert page.images()[0].startswith("candide-formula:") and not window.light
+            window._post(lambda: window._set_light(True))
+            app.wait_until(lambda: given == [False, True], 10)
+            assert not window.core.facts.all("diagnostic")
     finally:
         window.close()

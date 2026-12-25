@@ -1,10 +1,14 @@
-"""LaTeX formulas as plain text a person can read: $x_i^2 \\le \\frac{a}{b}$ is xᵢ² ≤ a/b. simplify: no layout, so a matrix or
-a tall fraction is on one line, and a command not known here shows by its name; a real one needs PRISM to draw formulas."""
+"""LaTeX formulas in a Markdown text. One with lines of its own is a picture (formula_pictures.py draws it), its words those
+that show until it is drawn, or when it cannot be. One among words is plain text a person can read: $x_i^2 \\le \\frac{a}{b}$
+is xᵢ² ≤ a/b. simplify: no layout there, and a command not known here shows by its name; a picture in a line of text needs PRISM
+to put it at the letters' height."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable
+
+from candide.core.formula_pictures import FORMULA, address_of
 
 _NAMES = {
     "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ϵ", "varepsilon": "ε", "zeta": "ζ", "eta": "η", "theta": "θ",
@@ -29,6 +33,8 @@ _BLACKBOARD = dict(zip("CHNPQRZE", "ℂℍℕℙℚℝℤ𝔼"))
 _RAISED = dict(zip("0123456789+-−=()abcdefghijklmnoprstuvwxyzT∗′†", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᵀ*′†"))
 _LOWERED = dict(zip("0123456789+-−=()aehijklmnoprstuvxβγρφχ", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓᵦᵧᵨᵩᵪ"))
 _TOKEN = re.compile(r"\\[A-Za-z]+\*?|\\.|\s+|.", re.DOTALL)
+_MATHS = re.compile(r"(?:`{3,}|~{3,})[ \t]*math[ \t]*\n(.*?)\n?[ \t]*(?:`{3,}|~{3,})?", re.DOTALL)
+_BEFORE = re.compile(rf"(?<=\S)(\n[ \t]*!\[[^\n]*\]\({FORMULA})")  # it begins a line of its own, whatever is above
 _DEEPEST = 40
 _LONGEST = 5000
 
@@ -36,22 +42,33 @@ _FORMULA = re.compile(
     r"(?P<code>^(?P<fence>`{3,}|~{3,}).*?(?:^(?P=fence)|\Z)|(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)|\\\$)"
     r"|\$\$(?P<shown>.+?)\$\$"
     r"|(?P<named>\\begin\{(?P<kind>equation|align|gather|eqnarray)\*?\}.+?\\end\{(?P=kind)\*?\})"
-    r"|\$(?P<inside>(?=\S)[^$`\n]*?[^\s$`\\]|[^$`\n]*[\\^_][^$`\n]*)\$(?!\d)",
+    r"|(?<![\w$])\$(?P<inside>(?=\S)[^$`\n]*?[^\s$`\\])\$(?!\w)|(?<![A-Za-z$])\$(?P<sure>[^$`\n]*[\\^][^$`\n]*)\$(?!\d)",
     re.DOTALL | re.MULTILINE,
 )
 
 
 def with_formulas(markdown: str, escaped: Callable[[str], str]) -> str:
-    """A Markdown text whose formulas are readable words; code is left alone. `escaped`: words as Markdown writes them."""
+    """Code is left alone, but for GitHub's blocks of ```math. `escaped`: words as Markdown writes them. The lines of the text
+    are as many as before: a page follows its editor by them."""
 
     def said(found: re.Match) -> str:
-        if found["code"]:
+        maths = _MATHS.fullmatch(found["code"] or "")
+        if found["code"] and not maths:
             return found[0]
-        whole = found["shown"] or found["named"]
-        words = readable(whole or found["inside"])
-        return "\n\n" + "  \n".join(escaped(line) for line in words.split("\n") if line.strip()) + "\n\n" if whole else escaped(words)
+        whole = maths[1] if maths else found["shown"] or found["named"]
+        if whole is None:
+            return escaped(readable(found["inside"] or found["sure"]))
+        return picture(whole, escaped) + "  " + "\n" * found[0].count("\n")
 
-    return _FORMULA.sub(said, markdown) if "$" in markdown or "\\begin" in markdown else markdown
+    if not any(sign in markdown for sign in ("$", "\\begin", "math")):
+        return markdown
+    return _BEFORE.sub(r"  \1", _FORMULA.sub(said, markdown))
+
+
+def picture(latex: str, escaped: Callable[[str], str]) -> str:
+    """A formula of its own, in Markdown."""
+    words = "; ".join(line for line in readable(latex).split("\n") if line.strip())
+    return f"![{escaped(words)}]({address_of(latex.strip())})" if latex.strip() else ""
 
 
 def readable(latex: str) -> str:

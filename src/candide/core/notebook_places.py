@@ -24,7 +24,6 @@ class Cell(NamedTuple):
 
     kind: str
     strings: list[tuple[int, int]]  # of its source, between their quotes
-    whole: tuple[int, int]
     members: list[tuple[str, int, int]]  # the name and the value of each
 
 
@@ -46,7 +45,7 @@ def all_cells(text: str) -> list[Cell]:
             if any(text[at] != '"' for at in strings):
                 raise ValueError("a source that is no text")
             within = [(each + 1, scanstring(text, each + 1)[1] - 1) for each in strings]
-            found.append(Cell(str(_value(text, parts["cell_type"])[0]), within, (at, _value(text, at)[1]), members))
+            found.append(Cell(str(_value(text, parts["cell_type"])[0]), within, members))
     return found
 
 

@@ -22,6 +22,7 @@ from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.facts import Fact
 from candide.core.notebook import is_notebook
 from candide.core.location import Location, byte_to_utf16, utf16_to_byte
+from candide.core.formula_pictures import FORMULA
 from candide.core.notebook_code import Code, code_name, code_of, edits_in_cells, ipython_lines, notebook_of, problems_in_cells
 from candide.core.kernelspecs import Kernelspec
 from candide.core.notebook_kernel import Kernel
@@ -478,6 +479,13 @@ class NotebookSide:
         for address, picture in new.items():
             self._painter.submit(self._give_picture, tab.path, block.doc, address, picture)
 
+    def draw_formulas_again(self) -> None:
+        """The window became light, or dark."""
+        for path, tab in self._tabs.items():
+            for doc, address in [(block.doc, address) for view in tab.views.values() for block in view.blocks.values() for address in block.pictures]:
+                if address.startswith(FORMULA):
+                    self._painter.submit(self._give_picture, path, doc, address, None)
+
     def _give_pictures(self, path: str, doc, pictures: dict[str, notebook_page.Picture]) -> None:
         for address, picture in pictures.items():
             self._give_picture(path, doc, address, picture)
@@ -485,7 +493,7 @@ class NotebookSide:
     def _give_picture(self, path: str, doc, address: str, picture: notebook_page.Picture | None) -> None:
         try:
             if picture is None:
-                image = page_pictures.load(address, self._root / path, self._root)
+                image = page_pictures.load(address, self._root / path, self._root, light=self.w.light)
             else:
                 image = page_pictures.image_of(picture.content())
             if not self._stopped:

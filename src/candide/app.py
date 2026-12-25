@@ -15,6 +15,7 @@ import threading
 import prism
 
 from candide.core import navigation, server_choice, setup, tools
+from candide.core.formulas import with_formulas
 from candide.core.build_system import COMPILED, NO_TARGETS, TITLES
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
@@ -34,6 +35,7 @@ from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
 from candide.ui import breakpoint_marks, menus, panel_icons
+from candide.ui.notebook_page import escaped
 from candide.ui.at_caret import AtCaret
 from candide.ui.bookmarks_window import BookmarksSide
 from candide.ui.clipboard import copy_text
@@ -476,6 +478,7 @@ class _Window(prism.Model):
         self._indents: dict[str, Indent] = {}
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
+        self.light = is_light(core.settings.current)  # what pictures are drawn for
         self._page_pictures = PagePictures(self)
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
@@ -1358,7 +1361,7 @@ class _Window(prism.Model):
 
     def _render(self, path: str) -> None:
         if path in self._rendered:
-            self._rendered[path].set_text(self._documents[path].text, markdown=True)
+            self._rendered[path].set_text(with_formulas(self._documents[path].text, escaped), markdown=True)
             self._page_pictures.show(path, self._rendered[path])
 
     def _build_folder_changed(self) -> None:
@@ -2381,8 +2384,15 @@ class _Window(prism.Model):
 
     def _theme_changed(self, name: str) -> None:
         """The system's own look may change while it is followed."""
+        self._set_light(name == "light")
+
+    def _set_light(self, light: bool) -> None:
         if self._diagram_tabs is not None:
-            self._diagram_tabs.set_light(name == "light")
+            self._diagram_tabs.set_light(light)
+        if light != self.light:
+            self.light = light
+            self._page_pictures.draw_formulas_again()
+            self._notebooks.draw_formulas_again()
 
     def _settings_changed(self, settings) -> None:
         self._post(functools.partial(self._apply_settings, settings))
@@ -2390,8 +2400,7 @@ class _Window(prism.Model):
     def _apply_settings(self, settings) -> None:
         apply_look(settings)
         self._code_font.show(settings.font)
-        if self._diagram_tabs is not None:
-            self._diagram_tabs.set_light(is_light(settings))
+        self._set_light(is_light(settings))
         self._set_typing_everywhere()
         self._neovim.apply(settings)
         keys, _problems = keys_of(settings)

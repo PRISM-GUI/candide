@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection
 
 from candide.core import page_pictures
 from candide.core.facts import Fact
+from candide.core.formula_pictures import FORMULA
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
 
@@ -26,6 +27,7 @@ _AGAIN = 60.0  # seconds before a web address that failed is asked for again
 class PagePictures:
     def __init__(self, window):
         self.w = window
+        self._pages: dict[str, object] = {}  # their documents, by the same key
         self._asked: dict[str, set[str]] = {}  # by page: the addresses loaded, or given up
         self._failed: dict[str, dict[str, float]] = {}  # by page: the web addresses to ask again, and from when
         self._missing: dict[str, dict[str, str]] = {}  # by page: the addresses that show their words, and why
@@ -42,7 +44,15 @@ class PagePictures:
             timer.cancel()
         self._loaders.shutdown(wait=False, cancel_futures=True)
 
+    def draw_formulas_again(self) -> None:
+        """The window became light, or dark."""
+        for path, page in self._pages.items():
+            for address in self._asked.get(path, ()):
+                if address.startswith(FORMULA):
+                    self._loaders.submit(self._give, path, page, address)
+
     def closed(self, path: str) -> None:
+        self._pages.pop(path, None)
         self._asked.pop(path, None)
         self._failed.pop(path, None)
         if self._missing.pop(path, None):
@@ -85,6 +95,7 @@ class PagePictures:
             del failed[address]
             asked.discard(address)
         named = page.images()
+        self._pages[path] = page
         for address in named[:_MOST]:
             if address not in asked and wanted(address):
                 asked.add(address)
@@ -98,19 +109,20 @@ class PagePictures:
         root = self.w.core.workspace.root
         for path, asked in self._asked.items():
             for address in asked:
-                if not page_pictures.is_web(address) and _named(address, path, root) in paths:
+                if not page_pictures.is_web(address) and not address.startswith(FORMULA) and _named(address, path, root) in paths:
                     self._loaders.submit(self._give, path, self.w.rendered(path), address)
 
     def _give(self, path: str, page, address: str, allowed: Callable[[str], bool] = lambda _: True) -> None:
         root = self.w.core.workspace.root
         why = ""
         try:
-            image = page_pictures.load(address, root / path, root, allowed)
+            image = page_pictures.load(address, root / path, root, allowed, self.w.light)
             if not self._stopped:
                 page.set_image(address, image.data, image.scale)
         except (OSError, ValueError) as error:  # its words show
             _LOGGER.info("no picture for %s in %s: %s", address, path, error)
-            why = str(getattr(error, "strerror", None) or getattr(error, "reason", None) or error)
+            if not address.startswith(FORMULA):  # the words of one read well
+                why = str(getattr(error, "strerror", None) or getattr(error, "reason", None) or error)
             if not self._stopped:
                 page.set_image(address, None)
         self.w._post(lambda: self._answered(path, address, why))

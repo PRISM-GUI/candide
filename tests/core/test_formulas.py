@@ -1,5 +1,6 @@
 import pytest
 
+from candide.core.formula_pictures import address_of
 from candide.core.formulas import readable, with_formulas
 
 
@@ -21,7 +22,11 @@ def test_a_formula_as_words(latex, words):
     ("a $x_1$, `$y$` and $ z^2 $", "a x₁, `$y$` and z²"),
     ("```\n$a^2$\n```\n~~~\n$b$\n~~~", "```\n$a^2$\n```\n~~~\n$b$\n~~~"),
     (r"\$5 and $a_b c_d$", r"\$5 and a[_]b c[_]d"),
-    ("so\n$$a \\\\ b$$", "so\n\n\na  \nb\n\n"),
+    ("in $HOME/$PATH_X", "in $HOME/$PATH_X"),
+    ("3$\\sigma$ or $v$", "3σ or v"),
+    ("so\n$$a \\\\ b$$", f"so  \n![a; b]({address_of('a ' + chr(92) * 2 + ' b')})  "),
+    ("$$\nx\n$$\nand", f"![x]({address_of('x')})  \n\n\nand"),
+    ("- a\n\n```math\n\\frac{a}{b}\n```\n", f"- a\n\n![a/b]({address_of(chr(92) + 'frac{a}{b}')})  \n\n\n"),
 ])
 def test_formulas_in_a_text(text, said):
     assert with_formulas(text, lambda words: words.replace("_", "[_]")) == said
