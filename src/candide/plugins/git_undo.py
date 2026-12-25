@@ -11,6 +11,7 @@ from candide.plugins.git_answers import plain
 from candide.plugins.git_commits import GitCommits
 
 KEEP = "keep"  # files follow, unless one with changes is in the way
+PULLED = "a pull"
 _FORMAT = "%(refname)%00%(objectname)%00%(upstream:remotename)%00%(upstream:remoteref)"
 
 
@@ -85,6 +86,8 @@ def _put_back(git: Git, ref: str, was: Place, now: Place) -> None:
 
 
 def _said_of_server(git: Git, done: Done, here: str) -> str:
+    if done.words == PULLED:
+        return ". The next pull brings it again"
     left = done.after[here].sha if here in done.after else ""
     return ". The server has what was taken back: the next push has to replace it there" if left and GitCommits(git).pushed(left) else ""
 

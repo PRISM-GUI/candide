@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import functools
 
+from candide.plugins.git import Git
 from candide.plugins.git_branches import MERGE, REBASE, GitBranches, Replaced, WentApart
 from candide.plugins.git_log import Branch, GitLog
-from candide.plugins.git_undo import KEEP
+from candide.plugins.git_undo import KEEP, PULLED, GitUndo
 from candide.ui.branch_names import NamesSide
 from candide.ui.clipboard import copy_text
 
@@ -42,7 +43,7 @@ class BranchesSide:
 
     def pull(self, how: str = "", always: bool = False) -> None:
         self._say("git…")
-        self._side.read(lambda git: _pulled(GitBranches(git), how, always), self._pull_answered)
+        self._side.read(lambda git: _pulled(git, self._side._undo, how, always), self._pull_answered)
 
     def push(self) -> None:
         self._side.read(lambda git: GitBranches(git).replaced(), self._push)
@@ -130,7 +131,8 @@ class BranchesSide:
         self.w.status.value = text
 
 
-def _pulled(branches: GitBranches, how: str, always: bool) -> tuple[bool, str]:  # worker thread
+def _pulled(git: Git, undo: GitUndo, how: str, always: bool) -> tuple[bool, str]:  # worker thread
+    branches = GitBranches(git)
     if always:
         branches.always(how)
-    return branches.pull(how)
+    return undo.doing(git, PULLED, KEEP, branches.pull, how)

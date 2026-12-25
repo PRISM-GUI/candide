@@ -206,7 +206,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   the kernel or a cell's tags, yours stay and nothing says so; an agent can be asked about the file, not about one cell.
 - Staging one hunk is not offered for a notebook, a submodule or a binary file.
 - A commit is moved one step at a time, and not across a merge; nor are commits joined across one.
-- "Take back" knows the last thing done from this window only: not a pull, a rename, a branch deleted on the server, nor a rebase or merge that
+- "Take back" knows the last thing done from this window only: not a rename, a branch deleted on the server, nor a rebase or merge that
   stopped at conflicts and went on.
 - In a folder that is a part of its repository, Abort, a hard reset and Drop also touch the files outside of it: the local history does not
   have those, and the question says so.

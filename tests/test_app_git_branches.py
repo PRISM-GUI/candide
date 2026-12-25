@@ -126,6 +126,10 @@ def test_a_pull_offers_merge_or_rebase_and_remembers(repo):
         ]
         window._post(lambda: window._quick.open_row(3))
         app.wait_until(lambda: _log(repo) == ["on main", "from the other", "first"], 10)
+        app.wait_until(lambda: window.git_more.items[0] == "Take back: a pull", 10)
+        window._post(lambda: window._git._more_choice("Take back: a pull"))
+        app.wait_until(lambda: window.status.value == "Taken back: a pull. The next pull brings it again", 10)
+        assert _log(repo) == ["on main", "first"] and not (repo / "o.txt").exists()
     assert git(repo, "config", "--local", "pull.rebase") == "true\n"
 
 
