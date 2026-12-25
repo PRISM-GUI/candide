@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
-from candide.core.notebook import is_notebook
+from candide.core.notebook import Notebook, is_notebook
 from candide.core.notebook_places import Cell, all_cells
 from candide.plugins.changed_files import PullFile, PullHunk
 
@@ -25,6 +25,7 @@ class Reading:
     only: dict[int, str]  # the changes, by index, that show nothing: whose results or number they are
     cells: tuple[tuple[int, int, str], ...]  # of each: the first line of its source, from 0, how many, and what it is
     also: frozenset[int]  # lines beside the sources that show
+    language: str  # of its cells with code
     results: tuple[tuple[int, int], ...]  # where results changed that do not show: the lines, from the first to before the last
 
 
@@ -128,7 +129,8 @@ def reading_of(file: PullFile) -> Reading | None:
     shown = sorted(now.sources | also)
     hunks = tuple(_from_what_shows(new, hunk, shown, len(now.shown) - 1) for new, hunk in changes)
     also.update(_anchor(hunk) for index, hunk in enumerate(hunks) if index not in only)  # its last line stands for the end
-    return Reading(replace(file, text="\n".join(now.shown), hunks=hunks), only, tuple(now.cells), frozenset(also), tuple(results))
+    language = Notebook(json.loads(file.text)).language
+    return Reading(replace(file, text="\n".join(now.shown), hunks=hunks), only, tuple(now.cells), frozenset(also), language, tuple(results))
 
 
 def without_results(reading: Reading) -> PullFile:

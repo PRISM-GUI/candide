@@ -56,6 +56,11 @@ def test_a_changed_line_reads_as_it_was_typed_and_the_file_keeps_its_lines():
     assert diff_of(file).file.text.split("\n")[hunk.new_start - 1] == 'b = "è"'
 
 
+def test_the_cells_have_the_colours_of_their_language():
+    in_r = OLD.replace('"name": "python"', '"name": "R"')
+    assert (reading_of(_changed(OLD, OLD)).language, diff_of(_changed(OLD, in_r)).language) == ("python", "r")
+
+
 def test_results_that_changed_are_said_and_not_shown():
     file = _changed(OLD, _text(("markdown", "# Title"), ("code", "import a\nb = \"é\"\nb"), ("code", "c", "1", "3")))
     assert _shown(file) == ["[3 cells, after 5 unchanged lines; results changed]"]

@@ -123,8 +123,12 @@ def test_a_notebook_is_shown_by_its_cells_with_every_change_to_decide():
         return f"{before}{result}{after}" + text[len(before + number + after) :]
 
     old, new = book("b = 2", "1"), book("b = 3", "2")
-    changed = notebook_changed(old, new)
-    agents = FileChanges("a.ipynb", "modified", tuple(hunk(h.old_start, h.old_count, h.new_start, h.new_count, h.removed) for h in changed.hunks), frozenset())
+    changed, now = notebook_changed(old, new), new.split("\n")
+    hunks = [
+        hunk(h.old_start, h.old_count, h.new_start, h.new_count, h.removed, now[h.new_start - 1 :][: h.new_count])
+        for h in changed.hunks
+    ]
+    agents = FileChanges("a.ipynb", "modified", tuple(hunks), frozenset())
     view = shown(agents, new)
     lines = view.text.split("\n")
     rows = phantoms(view)
@@ -132,6 +136,7 @@ def test_a_notebook_is_shown_by_its_cells_with_every_change_to_decide():
         ("b = 3", ["Keep", "Drop"]), ("b = 3", ["b = 2"]), ("c", ["results of cell 3", "Keep", "Drop"]),
     ]  # fmt: skip
     assert [len(decided) for decided in view.decisions()] == [1, 2]  # its number goes with its results
+    assert shown(agents, new.replace("b = 3", "b = 4")).folds == []  # not the text of these changes: nothing is hidden
     hidden = {line for first, count, _ in view.folds for line in range(first, first + count)}
     assert not hidden & {block for block, *_ in rows}
     assert [change_block(view.changes, block, len(lines), True) for block in (0, rows[0][0], rows[2][0])] == [rows[0][0], rows[2][0], None]

@@ -79,8 +79,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   may be given their text, and a formula can hide words from who reads it (`\phantom`).
 - A name renamed in a cell (F2) stays in the lines only IPython reads (`%time f()`), and the status bar says so. The problems of a notebook are
   known while it is open only.
-- In a review all the cells of a notebook have Python's colours, whatever their language; a notebook that was deleted shows its JSON. Beside
-  Keep and Drop a notebook's lines are not typed in, those of any other file are.
+- In a review a notebook that was deleted shows its JSON, and its text cells have the colours of its code. Beside Keep and Drop a notebook's
+  lines are not typed in, those of any other file are.
 - With hundreds of cells PRISM lays out all of them at each change, also those out of sight (300 cells: about 9 ms a frame).
 - The tests need a Python with ipykernel (`CANDIDE_KERNEL_PYTHON`) to try a real kernel; the CI has none. Only tried on Linux.
 

@@ -215,8 +215,8 @@ class ReviewSide:
         elif unsaved:
             self.w.status.value = f"save or close {', '.join(unsaved)} first"
         elif self._wt is not None:
-            root, wt = self._root, self._wt
-            self._submit(lambda: review.keep_all(root, wt), then=self._kept_all)
+            root, wt, seen = self._root, self._wt, self._snapshot.files
+            self._submit(lambda: review.keep_all(root, wt, seen), then=self._kept_all)
 
     def save(self, key: str) -> bool:
         """Ctrl+S on a review tab writes the agent's file; False for any other tab."""
@@ -334,7 +334,7 @@ class ReviewSide:
             return
         root, wt, then = self._root, self._wt, then or self._acted
         together = self._snapshot.views[path].together(index) if index is not None else ()
-        what = [file.hunks[each] for each in together] or [path]
+        what = [file.hunks[each] for each in together] or [file]
         self._submit(lambda: act(root, wt, *what), then=then)
 
     def _saved(self, key: str, text: str, result: tuple[tuple[bool, str], Snapshot]) -> None:
@@ -443,7 +443,7 @@ class ReviewSide:
 
     def _new_document(self, key: str, path: str) -> None:
         document = self.w.new_document(self._snapshot.texts[path])
-        document.set_language(self._highlight(f"{path}.py" if is_notebook(path) else path))
+        document.set_language(self._snapshot.views[path].language or self._highlight(path))
         document.observe(lambda *_: self._edited(key))
         document.set_phantom_click(lambda tag, word: self.header_clicked(key, tag, word))
         self.documents[key] = document

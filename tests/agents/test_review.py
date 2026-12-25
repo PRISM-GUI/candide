@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from candide.agents.review import (
+    AGENT_CHANGED,
     CONFLICT,
     NOT_ALONE,
     STALE_SAVE,
@@ -52,7 +53,11 @@ def repo(tmp_path):
 
 def _edit(path, name, old, new):
     file = path / name
-    file.write_text(file.read_text().replace(old, new))
+    file.write_bytes(file.read_bytes().replace(old.encode(), new.encode()))
+
+
+def _seen(repo, wt, path):
+    return next(file for file in changes(repo, wt) if file.path == path)
 
 
 @pytest.fixture
@@ -199,7 +204,7 @@ def test_no_newline_at_end_round_trips(repo):
 def test_keep_all_skips_conflicts(repo, agent):
     (repo / "a.txt").write_text(LINES.replace("line 2\n", "mine\n"))
 
-    kept, conflicts = _summary(keep_all(repo, agent))
+    kept, conflicts = _summary(keep_all(repo, agent, changes(repo, agent)))
 
     assert (kept, conflicts) == (1, ["a.txt"])
     expected = LINES.replace("line 2\n", "mine\n").replace("line 9\n", "")
@@ -241,7 +246,7 @@ def test_binary_file_is_one_hunkless_change(repo):
     [file] = changes(repo, wt)
     assert (file.path, file.kind, file.hunks) == ("b.bin", "binary", ())
 
-    assert _summary(keep_all(repo, wt)) == (1, [])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (1, [])
     assert (repo / "b.bin").read_bytes() == b"\x00\x01\x02"
     assert changes(repo, wt) == []
 
@@ -309,7 +314,7 @@ def test_keep_refuses_a_line_the_user_edited_even_when_it_repeats(repo):
 
     assert file.conflicts == frozenset({0})
     assert keep(repo, wt, file.hunks[0]) == (False, CONFLICT)
-    assert _summary(keep_all(repo, wt)) == (0, ["c.py"])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (0, ["c.py"])
     assert (repo / "c.py").read_bytes() == mine
 
 
@@ -335,7 +340,7 @@ def test_keeping_one_blank_line_deletion_keeps_the_other_blank_lines(repo):
 
     assert keep(repo, wt, file.hunks[0]) == (True, "")
     assert changes(repo, wt) == []
-    assert _summary(keep_all(repo, wt)) == (0, [])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (0, [])
     assert (repo / "blank.txt").read_bytes() == b"a\n\nb\nc\n\nd\n"
 
 
@@ -360,8 +365,8 @@ def test_agent_symlink_in_place_of_a_binary_is_never_copied(repo, tmp_path):
     file = _by_path(repo, wt)["b.bin"]
 
     assert file.kind == "unsupported" and "symlink" in file.reason
-    assert keep_file(repo, wt, "b.bin")[0] is False
-    assert _summary(keep_all(repo, wt)) == (0, ["b.bin"])
+    assert keep_file(repo, wt, _seen(repo, wt, "b.bin"))[0] is False
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (0, ["b.bin"])
     assert (repo / "b.bin").read_bytes() == b"\x00\x01"
 
 
@@ -374,7 +379,7 @@ def test_agent_fifo_is_unsupported_and_does_not_block(repo):
     file = _by_path(repo, wt)["a.txt"]
 
     assert file.kind == "unsupported"
-    assert _summary(keep_all(repo, wt)) == (0, ["a.txt"])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (0, ["a.txt"])
     assert (repo / "a.txt").read_text() == LINES
 
 
@@ -387,7 +392,7 @@ def test_untracked_symlink_is_unsupported_and_never_planted(repo, tmp_path):
 
     assert (file.kind, file.hunks) == ("unsupported", ())
     assert "symlink" in file.reason
-    assert _summary(keep_all(repo, wt)) == (0, ["link"])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (0, ["link"])
     assert not os.path.lexists(repo / "link")
 
 
@@ -400,7 +405,7 @@ def test_mode_change_is_listed_as_unsupported(repo):
     file = _by_path(repo, wt)["a.txt"]
 
     assert file.kind == "unsupported" and "mode" in file.reason
-    assert _summary(keep_all(repo, wt)) == (0, ["a.txt"])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (0, ["a.txt"])
     assert os.stat(repo / "a.txt").st_mode & 0o111 == 0
 
 
@@ -411,7 +416,7 @@ def test_a_quoted_file_name_is_kept_once(repo):
     wt = create(repo, "claude")
     _edit(wt.path, name, "line 3\n", "line 3\nagent\n")
 
-    assert _summary(keep_all(repo, wt)) == (1, [])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (1, [])
 
     assert (repo / name).read_text() == LINES.replace("line 3\n", "line 3\nagent\n")
     assert changes(repo, wt) == []
@@ -438,7 +443,7 @@ def test_agent_folder_symlink_is_not_followed(repo, tmp_path):
     files = _by_path(repo, wt)
 
     assert files["sub/f.txt"].kind == "unsupported"
-    kept, refused = _summary(keep_all(repo, wt))
+    kept, refused = _summary(keep_all(repo, wt, changes(repo, wt)))
     assert kept == 0 and "sub/f.txt" in refused
     assert (repo / "sub" / "f.txt").read_bytes() == b"mine\n"
 
@@ -452,8 +457,8 @@ def test_binary_keep_refuses_when_the_user_changed_it(repo):
     file = _by_path(repo, wt)["b.bin"]
 
     assert (file.kind, file.conflicts) == ("binary", frozenset({0}))
-    assert keep_file(repo, wt, "b.bin") == (False, CONFLICT)
-    assert _summary(keep_all(repo, wt)) == (0, ["b.bin"])
+    assert keep_file(repo, wt, _seen(repo, wt, "b.bin")) == (False, CONFLICT)
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (0, ["b.bin"])
     assert (repo / "b.bin").read_bytes() == b"\x00mine"
 
 
@@ -463,8 +468,8 @@ def test_drop_file_restores_the_base_and_removes_a_new_one(repo):
     (wt.path / "b.bin").write_bytes(b"\x00agent")
     (wt.path / "n.bin").write_bytes(b"\x00new")
 
-    assert drop_file(repo, wt, "b.bin") == (True, "")
-    assert drop_file(repo, wt, "n.bin") == (True, "")
+    assert drop_file(repo, wt, _seen(repo, wt, "b.bin")) == (True, "")
+    assert drop_file(repo, wt, _seen(repo, wt, "n.bin")) == (True, "")
 
     assert (wt.path / "b.bin").read_bytes() == b"\x00base"
     assert not (wt.path / "n.bin").exists()
@@ -478,7 +483,7 @@ def test_crlf_file_keeps_its_line_endings(repo):
     [file] = changes(repo, wt)
 
     assert [(h.removed, h.added) for h in file.hunks] == [(("b",), ("B",)), ((), ("d",))]
-    assert _summary(keep_all(repo, wt)) == (2, [])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (2, [])
     assert (repo / "w.txt").read_bytes() == b"a\r\nB\r\nc\r\nd\r\n"
     assert changes(repo, wt) == []
 
@@ -523,7 +528,7 @@ def test_too_large_file_is_unsupported(repo):
     file = _by_path(repo, wt)["a.txt"]
 
     assert file.kind == "unsupported" and "too large" in file.reason
-    assert _summary(keep_all(repo, wt)) == (0, ["a.txt"])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (0, ["a.txt"])
     assert (repo / "a.txt").read_text() == LINES
 
 
@@ -537,7 +542,7 @@ def test_a_kept_brace_deletion_is_not_applied_twice_after_a_user_edit(repo):
     (repo / "run.txt").write_bytes(mine)
 
     assert changes(repo, wt) == []
-    assert _summary(keep_all(repo, wt)) == (0, [])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (0, [])
     assert (repo / "run.txt").read_bytes() == mine
 
 
@@ -585,7 +590,7 @@ def test_a_kept_new_file_never_takes_the_agents_raw_mode(repo):
     os.chmod(wt.path / "tool.py", 0o777)
     os.chmod(wt.path / "notes.txt", 0o666)
 
-    assert _summary(keep_all(repo, wt)) == (2, [])
+    assert _summary(keep_all(repo, wt, changes(repo, wt))) == (2, [])
 
     assert os.stat(repo / "tool.py").st_mode & 0o777 == 0o755 & ~_umask()
     assert os.stat(repo / "notes.txt").st_mode & 0o777 == 0o644 & ~_umask()
@@ -637,7 +642,7 @@ def test_keep_all_says_why_each_file_was_left(repo, agent):
     _edit(repo, "a.txt", "line 2\n", "mine\n")
     (agent.path / "link").symlink_to("a.txt")
 
-    result = keep_all(repo, agent)
+    result = keep_all(repo, agent, changes(repo, agent))
 
     assert result.count == 1
     assert result.left == [("a.txt", "conflict"), ("link", "unsupported")]
@@ -690,11 +695,11 @@ def test_line_endings_git_converts_are_nobodys_change(tmp_path, folder, user_end
 
 
 def test_a_whole_file_is_kept_or_dropped_at_once(repo, agent):
-    assert keep_file(repo, agent, "a.txt") == (True, "")
+    assert keep_file(repo, agent, _seen(repo, agent, "a.txt")) == (True, "")
     assert (repo / "a.txt").read_text() == LINES.replace("line 2", "two").replace("line 9\n", "")
     _edit(agent.path, "a.txt", "line 4\n", "four\n")
     _edit(agent.path, "a.txt", "line 6\n", "six\n")
-    assert drop_file(repo, agent, "a.txt") == (True, "")
+    assert drop_file(repo, agent, _seen(repo, agent, "a.txt")) == (True, "")
     assert (agent.path / "a.txt").read_text() == (repo / "a.txt").read_text()
     assert changes(repo, agent) == []
 
@@ -715,3 +720,25 @@ def test_a_notebook_is_never_left_unreadable(repo):
     assert (repo / "n.ipynb").read_text() == book and (wt.path / "n.ipynb").read_text() == new
     assert keep(repo, wt, *file.hunks) == (True, "")
     assert (repo / "n.ipynb").read_text() == new
+
+
+def test_what_the_agent_wrote_since_is_neither_kept_nor_dropped(repo, agent):
+    (agent.path / "b.bin").write_bytes(b"\0 1")
+    seen = changes(repo, agent)
+    _edit(agent.path, "a.txt", "line 5\n", "never seen\n")
+    (agent.path / "b.bin").write_bytes(b"\0 2")
+    (agent.path / "new.txt").write_text("never seen\n")
+    for file in seen:
+        assert keep_file(repo, agent, file) == drop_file(repo, agent, file) == (False, AGENT_CHANGED)
+    kept = keep_all(repo, agent, seen)
+    assert (kept.count, kept.written) == (0, []) and {why for _, why in kept.left} == {"changed since"}
+    assert (repo / "a.txt").read_text() == LINES and not (repo / "b.bin").exists() and not (repo / "new.txt").exists()
+
+
+def test_a_carriage_return_alone_ends_no_line(repo):
+    """The tab's lines end at line feeds: a change counted otherwise would show at another place."""
+    wt = create(repo, "claude")
+    _edit(wt.path, "a.txt", "line 2\n", "\r\r\rline 2\n")
+    _edit(wt.path, "a.txt", "line 9\n", "nine\n")
+    [file] = changes(repo, wt)
+    assert [(hunk.new_start, hunk.new_count) for hunk in file.hunks] == [(2, 1), (9, 1)]

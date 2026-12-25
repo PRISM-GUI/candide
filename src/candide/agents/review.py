@@ -7,9 +7,12 @@ keeping writes the user's file, dropping writes the agent's. The worktree is wri
 agent, so only regular files are read or written there, never through a link."""
 
 import errno
+import hashlib
+import io
 import json
 import os
 import stat
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePosixPath
@@ -58,6 +61,7 @@ class FileChanges:
     hunks: tuple[Hunk, ...]
     conflicts: frozenset[int]
     reason: str = ""
+    digest: str = ""  # of what the agent has: only that is kept or dropped
 
 
 @dataclass(frozen=True)
@@ -121,20 +125,22 @@ def drop(root: Path, wt: AgentWorktree, *hunks: Hunk) -> tuple[bool, str]:
     return remote.change(root, wt, lambda: _on_hunks(root, wt, hunks, _drop))
 
 
-def keep_file(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
+def keep_file(root: Path, wt: AgentWorktree, file: FileChanges) -> tuple[bool, str]:
     """Every change of a file, but those the user changed too."""
-    return _on_file(root, wt, path, _keep_all_of)
+    return _on_file(root, wt, file.path, _if_seen(file, _keep_all_of))
 
 
-def drop_file(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
-    return remote.change(root, wt, lambda: _on_file(root, wt, path, _drop_all_of))
+def drop_file(root: Path, wt: AgentWorktree, file: FileChanges) -> tuple[bool, str]:
+    return remote.change(root, wt, lambda: _on_file(root, wt, file.path, _if_seen(file, _drop_all_of)))
 
 
-def keep_all(root: Path, wt: AgentWorktree) -> KeptAll:
+def keep_all(root: Path, wt: AgentWorktree, seen: Iterable[FileChanges]) -> KeptAll:
+    """Those of the files `seen`, as they were seen."""
+    digests = {file.path: file.digest for file in seen}
     session = _session(root, wt)
     if session is None:
         return KeptAll(0, [], [])
-    results = [(sides.path, *_keep_file(session, sides)) for sides in _all_sides(session)]
+    results = [(sides.path, *_keep_file(session, sides, digests.get(sides.path))) for sides in _all_sides(session)]
     return KeptAll(
         sum(count for _, count, _, _ in results),
         sorted((path, why) for path, _, why, _ in results if why),
@@ -241,7 +247,7 @@ def _with_lf(data: bytes | None) -> bytes | None:
 
 def _ending(data: bytes | None) -> bytes:
     """A file's own line ending, by its first line; a missing one gets git's."""
-    return b"\n" if data and not data.splitlines(keepends=True)[0].endswith(b"\r\n") else b"\r\n"
+    return b"\n" if data and not _lines(data)[0].endswith(b"\r\n") else b"\r\n"
 
 
 def _on_disk(data: bytes | None, ending: bytes) -> bytes | None:
@@ -326,8 +332,8 @@ def _file_changes(sides: _Sides) -> FileChanges | None:
         return None
     conflicts = frozenset(i for i, (_, state) in enumerate(shown) if state == "conflict")
     if sides.kind == "binary":
-        return FileChanges(sides.path, "binary", (), conflicts, CONFLICT if conflicts else "")
-    return FileChanges(sides.path, sides.kind, tuple(h for h, _ in shown), conflicts)
+        return FileChanges(sides.path, "binary", (), conflicts, CONFLICT if conflicts else "", _digest(sides.agent))
+    return FileChanges(sides.path, sides.kind, tuple(h for h, _ in shown), conflicts, digest=_digest(sides.agent))
 
 
 def _states(sides: _Sides) -> list[tuple[Hunk, str]]:
@@ -395,7 +401,17 @@ def _display(lines: Lines) -> tuple[str, ...]:
 
 
 def _lines(data: bytes | None) -> Lines:
-    return tuple((data or b"").splitlines(keepends=True))
+    """Those the review tab shows: a carriage return alone ends none."""
+    return tuple(io.BytesIO(data or b""))
+
+
+def _digest(data: bytes | None) -> str:
+    return "" if data is None else hashlib.sha256(data).hexdigest()
+
+
+def _if_seen(file: FileChanges, act):
+    """`act`, unless the agent wrote the file again since `file` was shown."""
+    return lambda session, sides, states: act(session, sides, states) if _digest(sides.agent) == file.digest else (False, AGENT_CHANGED)
 
 
 def _on_hunks(root: Path, wt: AgentWorktree, hunks: tuple[Hunk, ...], act) -> tuple[bool, str]:
@@ -450,11 +466,13 @@ def _write_dropped(session: _Session, sides: _Sides, hunks: list[Hunk]) -> tuple
     return _replace(session.worktree, relative, _on_disk(data, sides.agent_ending), permissions)
 
 
-def _keep_file(session: _Session, sides: _Sides) -> tuple[int, str, bool]:
+def _keep_file(session: _Session, sides: _Sides, seen: str | None) -> tuple[int, str, bool]:
     """(hunks kept, why the file is left or "", whether the user's file was written)."""
     if sides.kind == "unsupported":
         return 0, "unsupported", False
     states = _states(sides)
+    if any(state != "kept" for _, state in states) and _digest(sides.agent) != seen:
+        return 0, "changed since", False
     pending = [hunk for hunk, state in states if state == "pending"]
     conflicted = any(state == "conflict" for _, state in states)
     if pending and not _write_kept(session, sides, pending)[0]:

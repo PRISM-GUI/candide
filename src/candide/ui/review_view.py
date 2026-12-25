@@ -20,6 +20,7 @@ class Shown:
     changes: FileChanges  # as many as there are, in the same order
     folds: list[tuple[int, int, str]] = field(default_factory=list)
     names: Mapping[int, str] = field(default_factory=dict)  # of the changes that show nothing
+    language: str = ""  # of its cells; "" for a file that tells it by its name
 
     def together(self, index: int) -> tuple[int, ...]:
         """The changes decided with this one: a cell that ran again has another number, and other results."""
@@ -34,7 +35,7 @@ class Shown:
 
 def shown(changes: FileChanges, text: str) -> Shown:
     hunks = tuple(PullHunk(h.old_start, h.old_count, h.new_start, h.new_count, h.removed) for h in changes.hunks)
-    reading = reading_of(PullFile(changes.path, changes.kind, text, hunks))
+    reading = reading_of(PullFile(changes.path, changes.kind, text, hunks)) if _are_of(changes, text) else None
     if reading is None:
         return Shown(text, changes)
     placed = tuple(
@@ -43,7 +44,13 @@ def shown(changes: FileChanges, text: str) -> Shown:
     )
     folds = folds_of_cells(reading, far_lines(reading.file, []))
     names = {index: f"results of {whose}" for index, whose in reading.only.items()}
-    return Shown(reading.file.text, replace(changes, hunks=placed), folds, names)
+    return Shown(reading.file.text, replace(changes, hunks=placed), folds, names, reading.language)
+
+
+def _are_of(changes: FileChanges, text: str) -> bool:
+    """Whether the changes are where they say: the text was read after them."""
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    return all(tuple(lines[_anchor(hunk) :][: hunk.new_count]) == hunk.added for hunk in changes.hunks)
 
 
 def phantoms(view: Shown) -> list[Phantom]:

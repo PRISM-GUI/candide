@@ -522,7 +522,7 @@ class PullReviewSide:
         if file.text is None:
             self._show_versions(file)
         document.set_text(diff.file.text or "")
-        document.set_language(self._highlight(f"{path}.py" if diff.file is not file else path))
+        document.set_language(diff.language or self._highlight(path))
         document.set_phantom_lines(diff.phantoms, words=diff.removed_words)
         document.set_line_changes(diff.bars, tint=True)
         document.set_changed_words(diff.added_words)
