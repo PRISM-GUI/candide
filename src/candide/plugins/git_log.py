@@ -131,6 +131,9 @@ class GitLog:
         how = ["--date-order", "--decorate=full", f"--format={_FORMAT}", f"--skip={int(skip)}", f"-n{int(count)}"]
         return parse_commits(self._walk(how, scope))
 
+    def commit(self, sha: str) -> LoggedCommit:
+        return parse_commits(self._show(sha, ["-s", "-z", "--decorate=full", f"--format={_FORMAT}"]))[0]
+
     def made(self, scope: Scope = Scope()) -> list[Made]:
         """When each commit of `scope` was made and by whom, whatever its `until`."""
         raw = self._walk(["--format=%ct %aN"], dataclasses.replace(scope, until=0))

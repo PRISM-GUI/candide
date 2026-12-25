@@ -220,6 +220,28 @@ class LogSide:
             self._read_again()
             self._read_times()
 
+    @property
+    def now(self) -> str:
+        """Another text once a branch, a tag or HEAD has moved."""
+        return self._heads or ""
+
+    def show_commit(self, sha: str) -> None:
+        """The tab on that commit, among every branch's."""
+        if self._log is not None:
+            self.show("")
+            self._git._submit(self._log.commit, sha, then=self._show_found)
+
+    def _show_found(self, future) -> None:
+        try:
+            commit = future.result()
+        except (RuntimeError, OSError) as error:
+            self.w.status.value = f"git: {error}"
+            return
+        self._show_until(0, "")
+        self.w.log_query.value = commit.sha[:12]  # the search reads the older commits until it is there
+        self._choose_commit(commit)
+        self._show_rows()
+
     def show(self, path: str, lines: tuple[int, int] | None = None, text: str = "") -> None:
         """The tab on one file's commits, or on those of some of its lines as they are in `text`; on every branch's with
         an empty path."""
@@ -383,7 +405,10 @@ class LogSide:
         commits = self.w.log_table.commits
         if not rows or rows[0] >= len(commits) or commits[rows[0]] == self._chosen:
             return
-        self._chosen = commits[rows[0]]
+        self._choose_commit(commits[rows[0]])
+
+    def _choose_commit(self, commit: LoggedCommit) -> None:
+        self._chosen = commit
         self._link = None
         if isinstance(self._chosen, KeptVersion):
             self._show_kept(self._chosen)

@@ -224,6 +224,7 @@ REVIEW_MENU = (
     Item("Review Branch", "review.branch", needs="git"),
     Item("Stage or Unstage Lines", "window.stage_lines", "Ctrl+Alt+A", needs="file_diff"),
     Item("Discard Lines", "window.discard_lines", "Ctrl+Alt+Z", needs="file_diff"),
+    Item("Commit of This Line", "window.line_commit", needs="git"),
     Item("Keep Change", "review.keep", "Ctrl+Alt+K", needs="review"),
     Item("Drop Change", "review.drop", "Ctrl+Alt+R", needs="review"),
     Item("Next Change", "review.next", "Alt+F5", needs="diff"),

@@ -233,6 +233,14 @@ class Git:
             return []  # no upstream, or no commits yet
         return parse_log(out)
 
+    def elsewhere(self, *what: str) -> list[str]:
+        """The files that `git diff what` names outside of this folder, when it is only a part of the repository: the
+        local history does not have them."""
+        if not (prefix := self._prefix()):
+            return []
+        _, out, _ = self._run(["git", "diff", "--no-relative", "--no-renames", "--name-only", "-z", *what])
+        return [path for path in out.split("\0") if path and not path.startswith(prefix)]
+
     def _prefix(self) -> str:
         """Where the workspace sits in the repository: "" at its top, else "sub/"."""
         code, out, _ = self._run(["git", "rev-parse", "--show-prefix"])
@@ -296,6 +304,17 @@ class Git:
         except subprocess.TimeoutExpired:
             return -1, b"", b"timed out"
         return result.returncode, result.stdout, result.stderr
+
+    def start(self, argv: list[str]) -> subprocess.Popen:
+        """One that may be ended before it is done; it reads what it is given, and says no error."""
+        return subprocess.Popen(
+            [argv[0], *_SAFE, *argv[1:]],
+            cwd=self.root,
+            env=_environment(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
 
     def _subprocess(self, argv: list[str], timeout: float, **more):
         return subprocess.run(

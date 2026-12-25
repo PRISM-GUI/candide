@@ -147,6 +147,10 @@ _POSTED = {
         lambda w: w._of_git(lambda git: git.log.new_branch()),
         "Asks for the name of a new git branch, made from where the project is and checked out.",
     ),
+    "window.line_commit": (
+        lambda w: w._of_git(lambda git: git.blame.open_commit()),
+        "Opens the commit that last changed the caret's line, in the Git panel's History tab.",
+    ),
     "window.stage_lines": (
         lambda w: w._git.part_of_diff("Stage", "Unstage"),
         "In the shown diff of a changed file, stages the selected lines or the change at the caret; unstages them in a staged one.",

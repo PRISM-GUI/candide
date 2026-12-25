@@ -614,6 +614,7 @@ class _Window(prism.Model):
                         vb.widget(self.server),
                         vb.spacer(),
                         vb.visible_if(self.has_unsaved, lambda: vb.widget(self.unsaved)),
+                        vb.visible_if(self.bl_there, lambda: vb.widget(self.bl_line)),
                         vb.visible_if(self.nv_there, lambda: vb.widget(self.nv_mode)),
                         vb.widget(self.problem_count),
                         vb.widget(self.caret_place),
@@ -2554,6 +2555,7 @@ class _Window(prism.Model):
     def _show_caret(self, path: str | None) -> None:
         self._neovim.caret_moved(path)
         self._outline.caret_moved(path)
+        self._git.caret_moved(path if path == self._path else None)
         document = self._documents.get(path) if path == self._path else None
         if document is None:
             self.caret_place.value = ""
@@ -2931,7 +2933,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         log_newest = prism.button("Newest", primary=False)
         log_branch_popup = prism.popup(modal=True, width=400)
         log_branch_title = prism.label("")
-        log_branch_name = prism.text_field("", placeholder="Branch name")
+        log_branch_name = prism.text_field("", placeholder="Name")
         git_kind = prism.tabs()
         git_branch = prism.label("")
         git_branches = prism.button("", primary=False, tooltip="Switch to another branch, or make one")
@@ -3088,6 +3090,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         trust_no = prism.button("Not now", primary=False)
         git_menu = prism.context_menu([])
         df_menu = prism.context_menu([])
+        bl_there = prism.field(False)
+        bl_line = prism.button("", primary=False, tooltip="Who wrote the caret's line (git blame): opens the commit in the History tab")
         sa_popup = prism.popup(modal=True, width=420)
         sa_text = prism.label("Set your changes aside for later: the files go back to the last commit", tooltip="git stash")
         sa_name = prism.text_field("", placeholder="A name to know them by")

@@ -26,6 +26,7 @@ from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
 from candide.ui.asides_side import SET_ASIDE, AsidesSide
+from candide.ui.blame_side import BlameSide
 from candide.ui.branches_side import BranchesSide
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_box import CommitBox
@@ -206,6 +207,7 @@ class GitSide:
         window.core.panels.add(PANEL, "Git", self.build_panel, area="right", icon=panel_icons.CHANGES)
         self.branches = BranchesSide(window, self)
         self.asides = AsidesSide(window, self)
+        self.blame = BlameSide(window, self)
         window.git_fetch.observe(lambda _clicks: self._act_named("fetch"))
         window.git_more.on_choice(self._more_choice)
         window.git_commit.observe(lambda _clicks: self.box.commit())
@@ -293,6 +295,7 @@ class GitSide:
         if self._bars_timer is not None:
             self._bars_timer.cancel()
         if self.repository:
+            self.blame.stop()
             self._worker.shutdown(wait=True, cancel_futures=True)
 
     def build_panel(self, vb) -> None:
@@ -369,6 +372,8 @@ class GitSide:
     def edited(self, path: str) -> None:
         if self.repository:
             self.conflicts.edited(path)
+            if path == self.w._path:
+                self.blame.caret_moved(path)
         if path not in self._heads:
             return
         if self._bars_timer is not None:
@@ -378,6 +383,10 @@ class GitSide:
         )
         self._bars_timer.daemon = True
         self._bars_timer.start()
+
+    def caret_moved(self, path: str | None) -> None:
+        if self.repository:
+            self.blame.caret_moved(path)
 
     def _submit(self, call, *args, then) -> None:
         future = self._worker.submit(call, *args)
@@ -440,6 +449,7 @@ class GitSide:
         w.git_rows.refresh()
         self._heads.update(seen.heads)
         self.log.heads(seen.refs, self.git)
+        self.blame.caret_moved(w._path)  # a commit may have taken the line
         self.parts.read_again(seen.diffs)
         for path in seen.heads:
             self._show_bars(path)
