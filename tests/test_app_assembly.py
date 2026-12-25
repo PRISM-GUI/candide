@@ -9,6 +9,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core.code_model import _answered
 from candide.core.core import open_workspace
 from candide.core.panels import in_one_group
 from candide.core.trust import Trust
@@ -37,7 +38,7 @@ def window(tmp_path):
     (tmp_path / "compile_commands.json").write_text(json.dumps([entry]))
     Trust().trust(tmp_path)
     core = open_workspace(tmp_path)
-    core.code_model.document_symbols_async = lambda _path: 1 / 0  # as without a language server
+    core.code_model.document_symbols_async = lambda _path: _answered([])  # as without a language server
     window = build_window(core)
     yield window
     window.close()
