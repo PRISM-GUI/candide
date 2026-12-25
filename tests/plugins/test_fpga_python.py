@@ -128,6 +128,49 @@ def test_migen_is_simulated_too(project, core):
     assert (read_vcd(run.waves).end, read_vcd(run.waves).exponent) == (5, -9)
 
 
+TWO = """
+import os
+
+os.environ["PYTEST_CURRENT_TEST"] = "a.py::test_again[3/4] (call)"
+
+def again(wait):
+    yield wait
+    assert wait != 7, "wrong"
+
+
+for wait in (3, 7, 9):
+    each = Simulator(Blink())
+    each.add_testbench(lambda wait=wait: again(wait))
+    try:
+        each.run()
+    except AssertionError:
+        failed = True
+"""
+
+
+def test_each_simulation_of_a_file_has_its_waves(project, core):
+    _write(project, **{"test/blink_sim.py": SIM.replace("LIT", "True") + TWO.replace("wait != 7", "True")})
+    _result, run = _of(core)
+    found = core.commands.run("fpga.simulations")
+    assert [each.title for each in found] == ["blink_sim", "blink_sim: 1", *(f"blink_sim: {number} test_again[3_4]" for number in (2, 3, 4))]
+    assert [read_vcd(each.waves).end for each in found] == [9, 15_000, 3, 7, 9]
+    assert run.note == "The last of 4 simulations"
+
+
+def test_the_first_simulation_that_fails_is_the_one_shown(project, core):
+    _write(project, **{"test/blink_sim.py": SIM.replace("LIT", "True") + TWO + "assert not failed\n"})
+    _result, run = _of(core)
+    assert read_vcd(run.waves).end == 7 and run.note == "The first that failed of 4 simulations"
+    assert [read_vcd(each.waves).end for each in core.commands.run("fpga.simulations")[1:]] == [15_000, 3, 7, 9]
+
+
+def test_migens_simulations_have_theirs_too(project, core):
+    _write(project, **{"test/migen_sim.py": MIGEN_SIM.replace("LIT", "True") + "run_simulation(None, iter([4]))\n"})
+    _changed(core, "test/migen_sim.py")
+    _result, run = _of(core, "migen_sim")
+    assert [read_vcd(each.waves).end for each in core.commands.run("fpga.simulations")] == [4, 10, 4]
+
+
 def test_a_simulation_that_never_ends_is_stopped_when_the_project_says_so(project, core):
     _write(project, **{"fpga.toml": TOML + 'stop = "1 ns"\n', "test/blink_sim.py": SIM.replace("yield 5_000", "while True: yield 5_000").replace("LIT", "1")})
     _changed(core, "fpga.toml")

@@ -245,7 +245,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - From the waves to the code: the code is read as text, up to the first line that names the signal in the module; in Python the first file that makes
   a signal of that name is taken, whatever the module. "Show in Waves" in the code shows every signal of that name (from a wire of the block
   diagram, those of its module only).
-- Waves of a file: "Go to the code" from one works in an FPGA project only, and the tab shows one file, or one simulation, at a time.
+- Waves of a file: "Go to the code" from one works in an FPGA project only.
+- Waves compared: only the last run and the one before are kept, so after two tries the run before both is gone (copy its file from `build/sim` to keep
+  it). Two simulations are compared time by time: one that is late by a clock differs everywhere after. Of a Python file the first 50 simulations are kept.
 - Block diagram: in a design of both VHDL and Verilog the modules of the other language have no inside; past 200
   boxes only those nearest the module's ports are drawn, and it is said (a filter shows the others); a clock also used as data is not drawn either.
 - FPGA boards: nothing was loaded into a real board yet, nor written to a flash. The size of a ULX3S's chip is asked in New Project, and checked
@@ -254,7 +256,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Amaranth and LiteX: Candide's own steps make the bitstream (Amaranth's for Gowin asks for a `nextpnr-gowin` that is no longer in the tools), so what a
   platform adds to its tools' command lines (LiteX's `yosys_opts`, Amaranth's `synth_opts`) is not taken; its pins and clocks are. The place of a
   module in the diagram is known for Amaranth; LiteX writes none. A project whose `pyproject.toml` does not name them needs a `fpga.toml`. A
-  test bench counts one test, also when its file has several simulations: the waves are those of the first that fails, else of the last.
+  test bench counts one test, also when its file has several simulations: the waves shown first are those of the first that fails, else of the last.
 - LiteX: its processor was built for the three boards with xPack's RISC-V GCC only; those of the distributions were not tried.
 - Board panel: no serial monitor on Windows (Python has none of its own there); whether the board is plugged in is known on Linux only, by the USB numbers
   of its own socket: two kinds of boards with the same chip (a Tang Nano 20K shows as any FT2232) look the same. The monitor was tried on a

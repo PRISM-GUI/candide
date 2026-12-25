@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import logging
-import pathlib
 from collections.abc import Callable
 
 import prism
@@ -13,36 +13,26 @@ import prism
 from candide.core.last_word import LastWord
 from candide.core.location import Location, Position, Range
 from candide.core.vcd import Signal, Waves, WavesError
-from candide.core.wave_files import SUFFIXES, read_waves
-from candide.core.waves_draw import HEADER, drawn, left_width, name_width
+from candide.core.wave_files import SUFFIXES
+from candide.core.waves_compare import Compared, summary
+from candide.core.waves_draw import HEADER, drawn, left_width, lines_of_a_row, name_width
 from candide.core.waves_kept import WavesKept
 from candide.core.waves_view import (
     RADICES, Row, View, at_change, at_time, first_signals, fitted, moved, next_radix, pointed, scrolled, selected, shifted, signals_named,
     with_radix, with_rows, zoomed,
 )
 from candide.ui.waves_input import ASK_MOUSE, Heard, heard
+from candide.ui.waves_open import OpenWaves, read_beside
 
 WAVES_KEY = "waves:"  # its tab among the files; no file in the workspace is named so
 NOTHING = "Nothing was simulated yet: Simulate runs the test bench and shows its waves here."
-HOW = "Click: values at that time. Drag or wheel: move or zoom. Right click: more. Left, Right: from change to change. M: measure from here. C: go to the code."
+HOW = "Click: values at that time. Drag or wheel: move or zoom. Right click: more. Left, Right: from change to change. M: measure from here. C: go to the code. D: to the next difference, when compared."
 _LOGGER = logging.getLogger(__name__)
 _LAST_WRITE_SECONDS = 2.0
 _AS = {"hex": "Show as Hexadecimal", "dec": "Show as Decimal", "signed": "Show as Signed", "bin": "Show as Binary"}
 _CLOSER = 1.5
 _MOST_NAMED = 20
 _QUIET = b"\x1b[?25l\x1b[?7l"  # no cursor of its own, no line that wraps
-
-
-@dataclasses.dataclass(frozen=True)
-class _File:
-    """Waves another program made; read by the names of a simulation of Candide's (plugins/fpga.py: Simulated)."""
-
-    bench: str
-    waves: pathlib.Path
-    number: int  # below 0
-    ok: bool = True
-    failed_at: None = None
-    note: str = ""
 
 
 class SignalTree:
@@ -124,11 +114,13 @@ class WavesSide:
         self.w = window
         self.view = View()
         self.waves: Waves | None = None
-        self._bench = ""
-        self._number = 0  # the simulation shown, or the file
-        self._file = ""  # shown in place of a simulation
-        self._files_read = 0
-        self._reading_file = self._file_changed = False
+        self.beside: Compared | None = None
+        self._open = OpenWaves(window.core.workspace.root, self._simulations)
+        self._shown = self._against = ""  # titles of what is open; "" for nothing beside
+        self._bench, self._number = "", 0  # of the waves that were read
+        self._were_read = (None, None)
+        self._compared_with = ""
+        self._reading = self._read_again = False
         self._size = (0, 0)
         self._terminal = None
         self._pressed: Heard | None = None
@@ -139,6 +131,8 @@ class WavesSide:
         window.wv_source.toggle = self._toggle
         window.wv_radix.observe(self._radix_picked)
         window.wv_note.value = NOTHING
+        window.wv_open.observe(lambda _clicks: self._pick_shown())
+        window.wv_against.observe(lambda _clicks: self._pick_against())
         for button, act in (
             (window.wv_run, self.simulate),
             (window.wv_fit, lambda: self._show(fitted(self.view, self.waves, self._room))),
@@ -165,14 +159,11 @@ class WavesSide:
 
     def build(self, vb) -> None:
         w = self.w
+        tools = [w.wv_run] if self.there else []
+        tools += [w.wv_open, w.wv_against, w.wv_further, w.wv_closer, w.wv_fit, w.wv_before, w.wv_after, w.wv_radix, w.wv_note]
         vb.vstack(
             lambda: (
-                vb.hstack(
-                    lambda: (
-                        *(vb.widget(each) for each in (*([w.wv_run] if self.there else []), w.wv_further, w.wv_closer, w.wv_fit, w.wv_before, w.wv_after, w.wv_radix)),
-                        vb.widget(w.wv_note),
-                    )
-                ),
+                vb.hstack(lambda: [vb.widget(each) for each in tools]),
                 vb.split(
                     [lambda: self._build_signals(vb), lambda: self._build_waves(vb)],
                     sizes=[200, 800],
@@ -197,8 +188,8 @@ class WavesSide:
 
     def show(self, bench: str = "") -> None:
         """Opens the tab on the last simulation, or the last one of `bench`."""
-        if self._open_tab():
-            self._read(bench)
+        if self._open_tab() and (run := self._last_run(bench)) is not None:
+            self._show_waves(run.title)
 
     def _open_tab(self) -> bool:
         if not prism.has_terminal:
@@ -207,33 +198,61 @@ class WavesSide:
         self.w._open_tool_tab(WAVES_KEY)
         return True
 
-    # A file made elsewhere
+    @property
+    def _tab_is_open(self) -> bool:
+        return WAVES_KEY in self.w.open_files.to_list()
+
+    # What is shown, and beside what
 
     def takes(self, path: str) -> bool:
         return path.lower().endswith(SUFFIXES) and prism.has_terminal
 
     def open_file(self, path: str) -> None:
         if self._open_tab():
-            self._file = path
-            self._read_file()
+            self._open.open(path)
+            self._show_waves(path)
 
     def files_changed(self, paths: set[str]) -> None:
-        if self._file in paths and WAVES_KEY in self.w.open_files.to_list():
-            self._read_file()
+        if self._open.changed(paths) & {self._shown, self._against} and self._tab_is_open:
+            self._read()
 
-    def _read_file(self) -> None:
-        """One read at a time, and once more for what changed during it: a simulator writes its file bit by bit."""
-        if self._reading_file:
-            self._file_changed = True
-            return
-        self._reading_file, self._file_changed = True, False
-        self._files_read += 1
-        self._read_run(_File(self._file, self.w.core.workspace.root / self._file, -self._files_read), then=self._file_read)
+    def _show_waves(self, title: str) -> None:
+        self._shown = title
+        if self._against == title:
+            self._against = ""
+        self._read()
 
-    def _file_read(self) -> None:
-        self._reading_file = False
-        if self._file_changed and self._file:
-            self._read_file()
+    def _compare(self, title: str) -> None:
+        self._against = title
+        self._read()
+
+    def _close(self, path: str) -> None:
+        self._open.close(path)
+        if path == self._against:
+            self._compare("")
+        elif path == self._shown:
+            self._show_waves(next(iter(self._open.all()), ""))
+
+    def _pick_shown(self) -> None:
+        there = self._open.all()
+        self.w._quick.choose(
+            [(_label(each), functools.partial(self._show_waves, title)) for title, each in there.items()],
+            "Which waves to show; a right click compares with them, or closes a file" if there else NOTHING,
+            menus={_label(each): self._row_menu(title) for title, each in there.items()},
+        )
+
+    def _pick_against(self) -> None:
+        others = {title: each for title, each in self._open.all().items() if title != self._shown}
+        stop = [("Nothing: stop comparing", functools.partial(self._compare, ""))] if self._against else []
+        self.w._quick.choose(
+            stop + [(_label(each), functools.partial(self._compare, title)) for title, each in others.items()],
+            "Compare with which waves?" if others else "Nothing to compare with yet: simulate again, or open a .vcd file",
+        )
+
+    def _row_menu(self, title: str) -> list[tuple[str, Callable[[], None]]]:
+        beside = [(f"Compare with {title}", functools.partial(self._compare, title))] if title != self._shown else []
+        close = [(f"Close {title}", functools.partial(self._close, title))] if self._open.is_file(title) else []
+        return beside + close
 
     # A simulation
 
@@ -244,12 +263,16 @@ class WavesSide:
         future.add_done_callback(lambda done: self.w._post(lambda: self._simulated(before, done)))
 
     def refresh(self) -> None:
-        if not self._file and WAVES_KEY in self.w.open_files.to_list():
-            self._read(self._bench)
+        """After a run: the last waves of the same test bench."""
+        if self._shown and self._tab_is_open and tuple(map(_identity, self._wanted())) != self._were_read:
+            self._read()
 
     def _bench_shown(self) -> str:
         tests = self.w._meson.model().tests
         return next((test.name for test in tests if test.path == self.w.current_path), "")
+
+    def _simulations(self) -> list:
+        return self.w.core.commands.run("fpga.simulations") if self.there else []
 
     def _last_run(self, bench: str = ""):
         return self.w.core.commands.run("fpga.simulated", bench=bench) if self.there else None
@@ -263,40 +286,80 @@ class WavesSide:
         elif done.result().errors:
             self.w._reveal_panel("problems")
 
-    def _read(self, bench: str) -> None:
-        run = self._last_run(bench)
-        if run is not None and run.number != self._number:
-            self._file = ""
-            self._read_run(run)
+    # Reading
 
-    def _read_run(self, run, then=lambda: None) -> None:
-        self._number = run.number
-        future = self.w._runner.submit(read_waves, run.waves, self.w.core.workspace.root)
-        future.add_done_callback(lambda done: self.w._post(lambda: (self._loaded(run, done), then())))
+    def _wanted(self) -> tuple:
+        """What to show, and what to show beside it: None for nothing."""
+        there = self._open.all()
+        return there.get(self._shown), there.get(self._against)
 
-    def _loaded(self, run, done) -> None:
-        if run.number != self._number or self.w._closed:
+    def _read(self) -> None:
+        """One read at a time, and once more for what was asked or changed during it: a simulator writes its file bit by bit."""
+        if self._reading:
+            self._read_again = True
             return
+        shown, other = self._wanted()
+        if shown is None:
+            self._not_read(NOTHING)
+            return
+        self._reading, self._read_again = True, False
+        known = self.waves if _identity(shown) == self._were_read[0] else None
+        future = self.w._runner.submit(read_beside, shown, other, known, self.w.core.workspace.root)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._arrived(shown, other, done)))
+
+    def _arrived(self, shown, other, done) -> None:
+        self._reading = False
+        if self.w._closed:
+            return
+        if shown.title == self._shown:
+            self._loaded(shown, other, done)
+        if self._read_again:
+            self._read()
+
+    def _not_read(self, why: str) -> None:
+        self.waves = self.beside = None
+        self._were_read = (None, None)
+        self.w.wv_note.value = why
+        self._say_titles()
+        self._draw()
+
+    def _say_titles(self) -> None:
+        self.w.wv_open.text = f"{self._shown or 'No waves'} \u25be"
+        self.w.wv_against.text = f"Beside: {self._against} \u25be" if self._against else "Compare \u25be"
+
+    def _loaded(self, shown, other, done) -> None:
         try:
-            waves = done.result()
+            waves, beside, why_not = done.result()
         except WavesError as error:
-            self.waves = None
-            self.w.wv_note.value = f"{run.bench}: {error}"
-            self._draw()
+            self._not_read(f"{shown.title}: {error}")
             return
-        self.waves, before, same = waves, self.view, self._bench == run.bench
-        self._bench = run.bench
-        self.view = _kept(before, waves) if same and before.rows else View(self._kept.rows(run.bench, waves) or tuple(map(Row, first_signals(waves))))
-        if not same or not before.rows:
+        if waves is not self.waves:
+            self._take(shown, waves)
+        self._bench, self._number, self.beside = shown.bench, shown.number, beside
+        self._were_read = _identity(shown), _identity(other)
+        self._go_to_first_difference("" if beside is None else other.title)
+        self.w.wv_note.value = "  ".join(filter(None, [why_not, beside and summary(waves, beside), _said(shown), waves.note]))
+        self._say_titles()
+        self._rows_changed()
+
+    def _take(self, shown, waves: Waves) -> None:
+        before = self.view
+        self.waves = waves
+        self.view = _kept(before, waves) if self._bench == shown.bench else View()
+        if not self.view.rows:
+            self.view = View(self._kept.rows(shown.bench, waves) or tuple(map(Row, first_signals(waves))))
             self.view = fitted(self.view, waves, self._room)
-        if run.failed_at is not None:
-            self.view = at_time(self.view, waves, self._room, run.failed_at.in_units_of(waves.exponent))
+        if shown.failed_at is not None:
+            self.view = at_time(self.view, waves, self._room, shown.failed_at.in_units_of(waves.exponent))
         self.w.wv_source.show(waves)
         self.w.wv_signals.refresh()
         self.w.wv_signals.expand_all(self.w.wv_source.modules()[:20])
-        said = run.bench + ("" if run.ok else ": failed" + (", the cursor is there" if run.failed_at is not None else ""))
-        self.w.wv_note.value = "  ".join(filter(None, [said, run.note, waves.note]))
-        self._rows_changed()
+
+    def _go_to_first_difference(self, title: str) -> None:
+        """When the user begins to compare, not after each run."""
+        if title != self._compared_with and self.beside is not None and self.beside.starts:
+            self.view = at_time(self.view, self.waves, self._room, self.beside.starts[self.beside.differing[0]][0])
+        self._compared_with = title
 
     # To the code and from it
 
@@ -328,6 +391,23 @@ class WavesSide:
             return
         at = Position(place.line, 0)
         self.w._jump_to(self.w._here(), Location(place.path, Range(at, at)), "")
+
+    # Beside other waves
+
+    def _to_difference(self, forward: bool = True) -> None:
+        """The cursor where a signal shown becomes other, from where it is, and that signal selected."""
+        paths = [row.signal.path for row in self.view.rows]
+        here = self.view.cursor if self.view.cursor is not None else -1 if forward else self.waves.end + 1
+        if (found := self.beside.next_start(paths, here, forward)) is None:
+            self.w.status.value = f"The signals shown do not begin to differ {'after' if forward else 'before'} the cursor"
+            return
+        view = selected(self.view, paths.index(found[1]), self._lines)
+        self._show(at_time(view, self.waves, self._room, found[0]))
+
+    def _add_differing(self) -> None:
+        now = {signal.path: signal for signal in self.waves.signals}
+        self.view = with_rows(self.view, [now[path] for path in self.beside.differing[:_MOST_NAMED]])
+        self._rows_chosen()
 
     # The rows
 
@@ -364,7 +444,12 @@ class WavesSide:
 
     @property
     def _lines(self) -> int:
-        return max(self._size[1] - HEADER, 1)
+        """Rows in sight."""
+        return max((self._size[1] - HEADER) // lines_of_a_row(self.beside), 1)
+
+    def _row_at(self, line: int) -> int | None:
+        row = self.view.top + (line - HEADER) // lines_of_a_row(self.beside)
+        return row if line >= HEADER and row < len(self.view.rows) else None
 
     def _resized(self, columns: int, lines: int) -> None:
         whole = self.waves is not None and self.view == fitted(self.view, self.waves, self._room)
@@ -384,7 +469,7 @@ class WavesSide:
         columns, lines = self._size
         if self._terminal is None or columns == 0:
             return
-        picture = [] if self.waves is None else drawn(self.waves, self.view, columns, lines)
+        picture = [] if self.waves is None else drawn(self.waves, self.view, columns, lines, self.beside)
         self._terminal.feed(b"\x1b[H" + "\r\n".join(f"{line}\x1b[K" for line in picture).encode() + b"\x1b[J")
 
     def _zoom(self, factor: float, column: float | None = None) -> None:
@@ -432,6 +517,8 @@ class WavesSide:
             self._open_code(view.rows[view.selected].signal)
         elif key == "delete" and view.rows:
             self._toggle(view.rows[view.selected].signal, False)
+        elif key in ("d", "D") and self.beside is not None:
+            self._to_difference(forward=key == "d")
 
     def _mouse(self, at: Heard) -> None:
         column = at.column - left_width(self.view.rows)
@@ -453,10 +540,9 @@ class WavesSide:
 
     def _right_click(self, at: Heard, column: int) -> None:
         """The row under the pointer is selected; PRISM then opens the menu, which asks `_offered`."""
-        row = self.view.top + at.line - HEADER
-        on_row = at.line >= HEADER and row < len(self.view.rows)
-        self._menu_time = pointed(self.view, self.waves, column, row if on_row else None).cursor if column >= 0 else None
-        if on_row:
+        row = self._row_at(at.line)
+        self._menu_time = pointed(self.view, self.waves, column, row).cursor if column >= 0 else None
+        if row is not None:
             self._show(selected(self.view, row, self._lines))
 
     def _offered(self) -> list[str]:
@@ -479,8 +565,13 @@ class WavesSide:
             measures["Measure from Here"] = lambda: self._show(dataclasses.replace(view, marker=at))
         if view.marker is not None:
             measures["Stop Measuring"] = lambda: self._show(dataclasses.replace(view, marker=None))
+        differences = {}
+        if self.beside is not None and self.beside.starts:
+            differences = {"Next Difference": self._to_difference, "Add What Differs": self._add_differing}
+        if self.beside is not None:
+            differences["Stop Comparing"] = lambda: self._compare("")
         whole = {"Show the Whole Simulation": lambda: self._show(fitted(view, self.waves, self._room))}
-        return [group for group in (*self._row_groups(view), measures, whole) if group]
+        return [group for group in (*self._row_groups(view), measures, differences, whole) if group]
 
     def _row_groups(self, view: View) -> list[dict[str, Callable[[], None]]]:
         if not view.rows:
@@ -503,14 +594,26 @@ class WavesSide:
             self._show(scrolled(self.view, -3 if up else 3, self._lines))
 
     def _click(self, at: Heard, column: int) -> None:
-        row = self.view.top + at.line - HEADER
-        on_row = at.line >= HEADER and row < len(self.view.rows)
-        view = selected(self.view, row, self._lines) if on_row else self.view
+        row = self._row_at(at.line)
+        view = selected(self.view, row, self._lines) if row is not None else self.view
         if column >= 0:
-            view = pointed(view, self.waves, column, row if on_row else None)
-        elif on_row and at.column >= name_width(view.rows):
+            view = pointed(view, self.waves, column, row)
+        elif row is not None and at.column >= name_width(view.rows):
             view = next_radix(view, row)
         self._show(view)
+
+
+def _identity(each) -> tuple[str, int] | None:
+    return None if each is None else (each.title, each.number)
+
+
+def _said(shown) -> str:
+    failed = "" if shown.ok else "failed" + (", the cursor is there" if shown.failed_at is not None else "")
+    return "  ".join(filter(None, [failed, shown.note]))
+
+
+def _label(each) -> str:
+    return each.title if each.ok else f"{each.title}  (failed)"
 
 
 def _kept(view: View, waves: Waves) -> View:

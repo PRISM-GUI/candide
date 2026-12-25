@@ -2,7 +2,8 @@
 only the standard library is taken for granted here.
 
 simulate BENCH WAVES [--stop FEMTOSECONDS]
-    Runs the program BENCH as `python BENCH` does; its simulation writes its waves to WAVES.
+    Runs the program BENCH as `python BENCH` does; its simulation writes its waves to WAVES. Of several, WAVES has the first that
+    fails, else the last, and each has its own file in the folder `each` beside it, with its number and its test's name.
 design SOURCE TOP FOLDER NAME [--platform MODULE:NAME] [--diagram]
     Writes FOLDER/NAME.ys, with which Yosys reads the design, and FOLDER/NAME.pins, the board's pins, when a platform gives them.
     For a diagram, LiteX's modules stay apart, and a processor gets no program.
@@ -14,6 +15,7 @@ import sys
 sys.path.pop(0)  # this file's own folder
 
 import argparse
+import atexit
 import contextlib
 import importlib
 import os
@@ -27,6 +29,7 @@ import warnings
 HERE = os.getcwd()
 PINS = (".cst", ".lpf", ".ccf", ".pcf")
 NANOSECOND = 10**6  # in femtoseconds
+MOST_KEPT = 50  # simulations of one test bench with a file of their own
 
 
 def main():
@@ -113,23 +116,61 @@ class _Stopped(BaseException):
 
 
 class _Waves:
-    """Where the simulations of a test bench write: the first that fails stays, else the last."""
+    """Where the simulations of a test bench write, each in its own file; `path` is that of the first that fails, else of the last."""
 
     def __init__(self, path, stop):
         self.path, self.stop = path, stop
-        self.ran = False
+        self.count = 0
         self.failures = []  # each with its time
+        self._to_copy = ""  # where a file cannot have two names
+        atexit.register(self._copy)
+
+    @property
+    def ran(self):
+        return self.count > 0
 
     @property
     def wanted(self):
         return not self.failures
 
+    def next_file(self):
+        self.count += 1
+        folder = os.path.join(os.path.dirname(self.path), "each")
+        os.makedirs(folder, exist_ok=True)
+        file = os.path.join(folder, " ".join(filter(None, [str(self.count), _test_running()])) if self.count <= MOST_KEPT else "later") + ".vcd"
+        _remove(file)
+        return file
+
+    def show(self, file):
+        """It is being written, or is."""
+        _remove(self.path)
+        self._to_copy = ""
+        try:
+            os.link(file, self.path)
+        except OSError:
+            self._to_copy = file
+
     def failed(self, error, at):
         if not isinstance(error, _Stopped) and all(error is not known for known, _ in self.failures):
             self.failures.append((error, at))
 
+    def _copy(self):
+        if self._to_copy:
+            shutil.copyfile(self._to_copy, self.path)
+
+
+def _test_running():
+    """As pytest says it, "test/a.py::test_add[3] (call)"."""
+    return re.sub(r"[^\w\[\]-]", "_", os.environ.get("PYTEST_CURRENT_TEST", "").rpartition("::")[2].rpartition(" (")[0])[:60]
+
+
+def _remove(path):
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(path)
+
 
 def _simulate(bench, path, stop):
+    os.environ.pop("PYTEST_CURRENT_TEST", None)  # of what started Candide
     waves = _Waves(path, stop)
     _watch_amaranth(waves)
     for module in ("migen.sim.core", "litex.gen.sim.core"):
@@ -188,11 +229,13 @@ def _watch_amaranth(waves):
         writing.close()
 
     def watched(simulator):
-        waves.ran = True
-        if simulator not in written and waves.wanted and _now(simulator) == 0:
+        if simulator not in written and _now(simulator) == 0:
             close()
-            writing.enter_context(simulator.write_vcd(waves.path))
+            file = waves.next_file()
+            writing.enter_context(simulator.write_vcd(file))
             written.append(simulator)
+            if waves.wanted:
+                waves.show(file)
         if waves.stop and _now(simulator) >= waves.stop:
             close()
             raise _Stopped
@@ -208,8 +251,6 @@ def _watch_amaranth(waves):
         reset(simulator)
 
     Simulator.advance, Simulator.reset = watched, started_again
-    import atexit
-
     atexit.register(close)
 
 
@@ -228,9 +269,8 @@ def _watch_migen(waves, module):
     begin, run, close = Simulator.__init__, Simulator.run, Simulator.close
 
     def begun(self, fragment_or_module, generators, clocks={"sys": 10}, vcd_name=None, *more, **others):
-        waves.ran = True
-        self.candide_writes, self.candide_theirs = waves.wanted, vcd_name
-        begin(self, fragment_or_module, generators, clocks, waves.path if waves.wanted else vcd_name, *more, **others)
+        self.candide_file, self.candide_shown, self.candide_theirs = waves.next_file(), waves.wanted, vcd_name
+        begin(self, fragment_or_module, generators, clocks, self.candide_file, *more, **others)
 
     def ran(self):
         delay = self.vcd.delay
@@ -249,10 +289,11 @@ def _watch_migen(waves, module):
 
     def closed(self):
         close(self)
-        if self.candide_writes:
-            _add_timescale(waves.path)
-            if self.candide_theirs is not None:
-                shutil.copyfile(waves.path, self.candide_theirs)
+        _add_timescale(self.candide_file)
+        if self.candide_shown:
+            waves.show(self.candide_file)
+        if self.candide_theirs is not None:
+            shutil.copyfile(self.candide_file, self.candide_theirs)
 
     Simulator.__init__, Simulator.run, Simulator.close = begun, ran, closed
 

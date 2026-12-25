@@ -562,7 +562,13 @@ and when you open the project again. The right-click menu of a signal has the sa
 "Show in Waves", in the code's right-click menu, shows the signal under the caret; C in the waves, or a double click in the tree, goes to its code.
 A `.vcd` file made by another program opens there too, from Files, in any project, and is read again when it changes; so does an `.fst` file where
 `fst2vcd` is installed (GTKWave has it, and so have the FPGA tools of Set Up Tools).
-Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`.
+
+To see what a change did, simulate again and choose "Compare > …, the run before": each signal has the one of that run below it, grey, and red
+where it differs. The cursor goes to the first difference; D goes to the next one, Shift+D back; the right-click menu adds the signals that differ. Any
+two waves compare: another test bench's, or another file's. The button with their name lists all those there are: the simulations,
+the run before of each, each simulation of a Python file that has several, and the files you opened.
+
+Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`; `against="counter_tb, the run before"` tells them what differs and when.
 A `.vcd` or `.fst` file another program wrote opens as waves too, in any project, and agents read it with `fpga.waves(file=...)`. For an FST
 file Candide needs GTKWave's `fst2vcd`, which Set Up Tools offers with the FPGA tools.
 

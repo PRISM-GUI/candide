@@ -170,6 +170,13 @@ def value_text(value: str | None, signal: Signal, radix: str) -> str:
     return str(number - (1 << signal.width) if negative else number)
 
 
+def same_value(one: str | None, two: str | None, bits: int) -> bool:
+    """A simulator may leave out the zeros on the left, another one writes them. `bits`: 0 for a text or a real number."""
+    if one == two or one is None or two is None or not bits:
+        return one == two
+    return _extended(one, bits) == _extended(two, bits)
+
+
 def _extended(value: str, width: int) -> str:
     left = value[0] if value[:1] not in ("0", "1", "") else "0"
     return value.rjust(width, left)[-width:]

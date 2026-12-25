@@ -19,6 +19,8 @@ _PICOSECONDS = {"fs": 0, "ps": 1, "ns": 10**3, "us": 10**6, "ms": 10**9, "s": 10
 class Simulation:
     folder: str  # what it makes goes there
     waves: str
+    earlier: str  # where the waves of the run before go
+    each: str  # the folder with those of each simulation, for a test bench in Python that has several
     library: str  # where the compiled files are listed: one of an older run would name files that are gone
     writes: tuple[tuple[str, str], ...]  # files made before it, and their text
     steps: tuple[tuple[str, ...], ...]
@@ -37,7 +39,7 @@ def simulation(root: pathlib.Path, bench: Bench, files: list[str], stop: str, pr
     else:
         made = _by_ghdl if bench.language == VHDL else _by_icarus
         writes, steps = made(bench, ours, stop or STOP, program, folder, waves)
-    return Simulation(folder, waves, f"{folder}/work-obj08.cf", writes, steps)
+    return Simulation(folder, waves, f"{folder}/{bench.name}.before.vcd", f"{folder}/each", f"{folder}/work-obj08.cf", writes, steps)
 
 
 def _by_ghdl(bench: Bench, files: list[str], stop: str, program, folder: str, waves: str):

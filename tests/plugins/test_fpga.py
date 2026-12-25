@@ -183,6 +183,45 @@ def test_an_agent_reads_the_waves_as_text(project):
             core.commands.run("fpga.waves", **wrong)
 
 
+def says_from_now_on(project, waves):
+    """The simulator writes these waves from now on."""
+    write_program(project.parent / "bin", "ghdl", GHDL.replace(repr(WAVES), repr(waves)))
+
+
+def test_the_waves_of_the_run_before_are_kept_and_compared(project):
+    core = _core(project)
+    core.commands.run("fpga.simulate")
+    assert [run.title for run in core.commands.run("fpga.simulations")] == ["counter_tb"]
+    says_from_now_on(project, WAVES.replace("b0101 $", "b0110 $"))
+    core.commands.run("fpga.simulate")
+    now, before = core.commands.run("fpga.simulations")
+    assert (now.title, before.title) == ("counter_tb", "counter_tb, the run before")
+    assert "b0110" in now.waves.read_text() and "b0101" in before.waves.read_text()
+    text = core.commands.run("fpga.waves", against=before.title)
+    assert "1 of 4 signals differ, first counter_tb.count at 5 ns." in text
+    count, below = text.splitlines()[-2:]
+    assert count.startswith("count") and "│6" in count and "│5" in below
+    assert "all 4 signals are the same up to 80 ns" in core.commands.run("fpga.waves", against="build/sim/counter_tb/counter_tb.vcd")
+    with pytest.raises(ValueError):
+        core.commands.run("fpga.waves", against="../counter_tb.vcd")
+
+
+def test_a_run_without_waves_leaves_those_there_were(project):
+    core = _core(project)
+    core.commands.run("fpga.simulate")
+    core.commands.run("fpga.simulate")
+    (project / "said_m").write_text('src/counter.vhd:3:4:error: no declaration for "x"')
+    core.commands.run("fpga.simulate")
+    assert [run.waves.is_file() for run in core.commands.run("fpga.simulations")] == [True, True]
+
+
+def test_the_run_before_may_be_of_the_last_time_candide_was_open(project):
+    _core(project).commands.run("fpga.simulate")
+    core = _core(project)
+    core.commands.run("fpga.simulate")
+    assert core.commands.run("fpga.simulations")[1].title == "counter_tb, the run before"
+
+
 def test_an_agent_reads_the_waves_of_a_file(project):
     (project / "made.vcd").write_text(WAVES.replace("counter_tb", "elsewhere"))
     core = _core(project)

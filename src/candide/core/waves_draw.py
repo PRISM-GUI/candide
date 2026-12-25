@@ -6,6 +6,7 @@ import itertools
 
 from candide.core.ansi import strip_ansi
 from candide.core.vcd import Signal, Waves
+from candide.core.waves_compare import Compared, differs
 from candide.core.waves_view import Row, View, time_text, value_text
 
 HEADER = 1  # lines above the first row
@@ -36,22 +37,29 @@ def left_width(rows: tuple[Row, ...]) -> int:
     return name_width(rows) + VALUE
 
 
-def drawn(waves: Waves, view: View, columns: int, lines: int) -> list[str]:
-    """`columns` and `lines` of the whole picture, names and times too."""
+def lines_of_a_row(beside: Compared | None) -> int:
+    return 1 if beside is None else 2
+
+
+def drawn(waves: Waves, view: View, columns: int, lines: int, beside: Compared | None = None) -> list[str]:
+    """`columns` and `lines` of the whole picture, names and times too. `beside`: other waves, each signal's below it."""
     left = left_width(view.rows)
     room = max(columns - left, 1)
     names = names_of(view.rows)
     picture = [_time_line(waves, view, left) + _marked(_ruler(waves, view, room), view)]
-    for number in range(view.top, min(len(view.rows), view.top + lines - HEADER)):
+    for number in range(view.top, min(len(view.rows), view.top + (lines - HEADER) // lines_of_a_row(beside))):
         row = view.rows[number]
         picture.append(
-            _label(names[number], row, view, number == view.selected) + _marked(_wave(waves, row, view, room), view)
+            _label(names[number], row, view, number == view.selected) + _marked(_wave(waves.end, row, view, room), view)
         )
+        if beside is not None:
+            picture.append(_marked(_below(waves, row, view, room, beside), view, left))
     return [_ansi(cells) for cells in picture]
 
 
-def as_text(waves: Waves, view: View, columns: int) -> str:
-    return "\n".join(strip_ansi(line).rstrip() for line in drawn(waves, view, columns, len(view.rows) + HEADER))
+def as_text(waves: Waves, view: View, columns: int, beside: Compared | None = None) -> str:
+    lines = len(view.rows) * lines_of_a_row(beside) + HEADER
+    return "\n".join(strip_ansi(line).rstrip() for line in drawn(waves, view, columns, lines, beside))
 
 
 def _fitted(text: str, width: int) -> str:
@@ -95,8 +103,26 @@ def _round_step(least: float) -> int:
     return next(step for step in (power, 2 * power, 5 * power, 10 * power) if step >= least or step == 10 * power)
 
 
-def _wave(waves: Waves, row: Row, view: View, columns: int) -> list[Cell]:
-    seen = _seen(row.signal, view, min(columns, view.column_of(waves.end) + 1))
+def _below(waves: Waves, row: Row, view: View, columns: int, beside: Compared) -> list[Cell]:
+    """The same signal of the other waves: grey, and red where it is not as the one above."""
+    left = _cells(" " * name_width(view.rows), _PLAIN)
+    if (other := beside.others.get(row.signal.path)) is None:
+        return left + _cells(" " * (VALUE + columns), _PLAIN)
+    value = None if view.cursor is None else other.trace.at(view.cursor)
+    wave = _wave(beside.end, Row(other, row.radix), view, columns)
+    styles = [_BAD if _differ(row.signal, other, view, column, beside, min(waves.end, beside.end)) else _DIM for column in range(columns)]
+    return left + _cells(_fitted(value_text(value, other, row.radix), VALUE), _DIM) + [(letter, style) for (letter, _), style in zip(wave, styles)]
+
+
+def _differ(signal: Signal, other: Signal, view: View, column: int, beside: Compared, end: int) -> bool:
+    last = _last_time(view, column)
+    if signal.path not in beside.starts or view.time_at(column) > end:
+        return False
+    return differs(signal, other, min(last, end)) or beside.starts_in(signal.path, view.time_at(column), last + 1)
+
+
+def _wave(end: int, row: Row, view: View, columns: int) -> list[Cell]:
+    seen = _seen(row.signal, view, min(columns, view.column_of(end) + 1))
     one_bit = row.signal.kind == "bits" and row.signal.width == 1
     cells = [_level(row.signal, *each) for each in seen] if one_bit else _bus(row, seen)
     return cells + [(" ", _PLAIN)] * (columns - len(cells))
@@ -145,10 +171,11 @@ def _held(row: Row, index: int, changed: int, width: int) -> list[Cell]:
     return _cells(text.ljust(width), _BAD if unknown else _BUS)
 
 
-def _marked(cells: list[Cell], view: View) -> list[Cell]:
+def _marked(cells: list[Cell], view: View, left: int = 0) -> list[Cell]:
+    """`left`: how many of them are before the waves."""
     for time, style in ((view.marker, _MARKER), (view.cursor, _CURSOR)):
-        column = -1 if time is None else view.column_of(time)
-        if 0 <= column < len(cells):
+        column = -1 if time is None else left + view.column_of(time)
+        if left <= column < len(cells):
             letter, own = cells[column]
             cells[column] = letter, f"{own};{style}" if own else style
     return cells

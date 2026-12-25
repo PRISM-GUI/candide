@@ -4,7 +4,9 @@ Meson or CMake build. A test bench is a test, and leaves its waves."""
 from __future__ import annotations
 
 import functools
+import os
 import pathlib
+import shutil
 import sys
 import time
 from collections.abc import Iterable
@@ -73,7 +75,7 @@ class FpgaError(ValueError):
 
 @dataclass(frozen=True)
 class Simulated:
-    """A test bench's last run."""
+    """A test bench's last run, the one before, or one simulation of the last."""
 
     bench: str
     waves: pathlib.Path
@@ -81,6 +83,7 @@ class Simulated:
     failed_at: Moment | None
     note: str
     number: int  # of the run: another one has other waves
+    title: str
 
 
 def _add_waves_of_files(core) -> None:
@@ -119,6 +122,7 @@ class FpgaPlugin(BuildPlugin):
         self._root = core.workspace.root
         self._results: dict[str, TestResult] = {}
         self._simulated: dict[str, Simulated] = {}
+        self._earlier: dict[str, Simulated] = {}
         self._runs = 0
         self._found: Project | None = None  # what a project without the file has
         super().__init__(core, FpgaBuild())
@@ -212,6 +216,7 @@ class FpgaPlugin(BuildPlugin):
             "test_one": (self.test_one, True),
             "simulate": (self.simulate, True),
             "simulated": (self.simulated, False),
+            "simulations": (self.simulations, False),
             "waves": (self.waves, False),
             "where": (self.where, False),
             "blocks": (self.blocks, False),
@@ -332,17 +337,32 @@ class FpgaPlugin(BuildPlugin):
         runs = [run for run in self._simulated.values() if bench in ("", run.bench)]
         return max(runs, key=lambda run: run.number, default=None)
 
-    def waves(self, bench: str = "", signals: list[str] | None = None, first: str = "", last: str = "", file: str = "") -> str:
+    def simulations(self) -> list[Simulated]:
+        """The waves there are to show: of each test bench the last run and the run before, and each simulation of one that has several."""
+        found = []
+        for bench, run in self._simulated.items():
+            found += [run, *([self._earlier[bench]] if bench in self._earlier else []), *_each_of(run)]
+        return found
+
+    def waves(
+        self, bench: str = "", signals: list[str] | None = None, first: str = "", last: str = "", file: str = "", against: str = ""
+    ) -> str:
         """The waves of the last simulation, or of `file`, a VCD or FST file of the project, drawn as text: a line for each
         signal, the values of a bus where they start.
         `signals`: names or parts of names; `first` and `last`: times, as "120 ns". The values on the left are those when
-        the test bench failed."""
+        the test bench failed. `against`: a title of fpga.simulations, as "counter_tb, the run before", or a file: says what
+        differs and when, and draws those signals with the other ones below."""
+        other = (against, self._waves_titled(against)) if against else None
         if file:
-            return waves_text(_waves_of(self._root, file), signals or [], first, last, None, "")
+            return waves_text(_waves_of(self._root, file), signals or [], first, last, None, "", other)
         run = self.simulated(bench)
         if run is None:
             raise FpgaError("nothing was simulated yet: run fpga.simulate")
-        return waves_text(self._read_waves(run), signals or [], first, last, run.failed_at, run.note)
+        return waves_text(read_vcd(run.waves), signals or [], first, last, run.failed_at, run.note, other)
+
+    def _waves_titled(self, title: str) -> Waves:
+        found = next((run for run in self.simulations() if run.title == title), None)
+        return read_vcd(found.waves) if found else _waves_of(self._root, title)
 
     def where(self, signal: str) -> Place | None:
         """Where a signal of the waves is in the code: its path, as "counter_tb.dut.count"."""
@@ -359,9 +379,6 @@ class FpgaPlugin(BuildPlugin):
     def read_design(self) -> str:
         """Reads the design for fpga.blocks. One in Python (Amaranth, LiteX) is run for that; the other languages do not need it."""
         return blocks_text(self._design.design(run_code=True))
-
-    def _read_waves(self, run: Simulated) -> Waves:
-        return read_vcd(run.waves)
 
     def _usual(self) -> str:
         last, known = self.simulated(), self.tests()
@@ -415,13 +432,28 @@ class FpgaPlugin(BuildPlugin):
         plan = simulation(self._root, bench, files, project.stop, self._program)
         self._prepare(plan, whole)
         finished = self._run_steps(plan.steps if whole else plan.steps[:-1])
-        if whole and not finished.cancelled and (self._root / plan.waves).is_file():
-            self._runs += 1
-            said = self._read(finished.lines)
-            ok = finished.exit_code == 0 and not said.count("error")
-            stopped = f"Stopped after {project.stop or STOP} (stop in {FILE})" if any(mark in line for line in finished.lines for mark in _STOPPED) else ""
-            self._simulated[bench.name] = Simulated(bench.name, self._root / plan.waves, ok, said.failed_at, stopped, self._runs)
+        if whole:
+            self._keep_waves(bench, project, plan, finished)
         return finished
+
+    def _keep_waves(self, bench: Bench, project: Project, plan: Simulation, finished: Finished) -> None:
+        """A run that has none, as one that does not compile, leaves those there were."""
+        waves, aside, earlier = (self._root / path for path in (plan.waves, _aside(plan), plan.earlier))
+        if finished.cancelled or not waves.is_file():
+            if aside.is_file():
+                os.replace(aside, waves)
+            return
+        if aside.is_file():
+            os.replace(aside, earlier)
+            before = self._simulated.get(bench.name) or Simulated(bench.name, earlier, True, None, "", 0, "")
+            self._earlier[bench.name] = replace(before, waves=earlier, title=f"{bench.name}, the run before")
+        self._runs += 1
+        said = self._read(finished.lines)
+        ok = finished.exit_code == 0 and not said.count("error")
+        stopped = f"Stopped after {project.stop or STOP} (stop in {FILE})" if any(mark in line for line in finished.lines for mark in _STOPPED) else ""
+        run = Simulated(bench.name, waves, ok, said.failed_at, "", self._runs, bench.name)
+        several = f"The {'last' if ok else 'first that failed'} of {len(_each_of(run))} simulations" if _each_of(run) else ""
+        self._simulated[bench.name] = replace(run, note="; ".join(filter(None, [stopped, several])))
 
     def _run_steps(self, steps: Iterable[tuple[str, ...]]) -> Finished:
         """One after the other; the first that fails is the last."""
@@ -451,7 +483,9 @@ class FpgaPlugin(BuildPlugin):
         (self._root / FOLDER / "CACHEDIR.TAG").write_text(_CACHE_TAG, encoding="utf-8")
         (self._root / plan.library).unlink(missing_ok=True)
         if whole:
-            (self._root / plan.waves).unlink(missing_ok=True)
+            shutil.rmtree(self._root / plan.each, ignore_errors=True)
+            if (self._root / plan.waves).is_file():
+                os.replace(self._root / plan.waves, self._root / _aside(plan))
         for path, text in plan.writes:
             (self._root / path).write_text(text, encoding="utf-8")
 
@@ -487,6 +521,17 @@ def _check(name: str, title: str, why: str, root: pathlib.Path, needed: bool = T
 
 def _has(python: pathlib.Path, library: str) -> bool:
     return any(next(folder.glob(f"{library}-*.dist-info"), None) for folder in packages_of(python.parent.parent))
+
+
+def _aside(plan: Simulation) -> str:
+    """Where the last waves wait for the new ones."""
+    return f"{plan.waves}.last"
+
+
+def _each_of(run: Simulated) -> list[Simulated]:
+    """Of a test bench with several simulations, by their numbers."""
+    files = sorted((run.waves.parent / "each").glob("*.vcd"), key=lambda file: (not file.stem[:1].isdigit(), len(file.stem.split()[0]), file.stem))
+    return [replace(run, waves=file, ok=True, failed_at=None, note="", title=f"{run.bench}: {file.stem}") for file in files] if len(files) > 1 else []
 
 
 def _joined(runs: list[Finished]) -> Finished:

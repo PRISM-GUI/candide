@@ -2908,6 +2908,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wv_menu = prism.context_menu(["Go to Code"])
         wv_row_menu = prism.context_menu([])
         wv_run = prism.button("Simulate", primary=False, tooltip="Run the test bench again")
+        wv_open = prism.button("No waves \u25be", primary=False, tooltip="Other waves: the simulations, and the files that were opened")
+        wv_against = prism.button("Compare \u25be", primary=False, tooltip="Other waves below these, as those of the run before: what differs is red")
         wv_further = prism.button("\u2212", primary=False, tooltip="Zoom out")
         wv_closer = prism.button("+", primary=False, tooltip="Zoom in")
         wv_fit = prism.button("Fit", primary=False, tooltip="The whole simulation")

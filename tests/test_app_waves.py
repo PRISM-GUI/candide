@@ -12,7 +12,7 @@ from candide.core.waves_kept import WavesKept
 from candide.core.waves_view import View
 from candide.ui.waves_tab import WAVES_KEY
 from conftest import write_program
-from plugins.test_fpga import BENCH, GHDL, OTHER, WAVES
+from plugins.test_fpga import BENCH, GHDL, OTHER, WAVES, says_from_now_on
 
 pytestmark = pytest.mark.skipif(not prism.has_terminal, reason="the terminal draws the waves")
 FAILED = "test/counter_tb.vhd:2:5:@5ns:(assertion error): expected 6, got 5"
@@ -62,7 +62,7 @@ def test_simulate_shows_the_waves(window):
     assert _names(waves) == ["counter_tb.clk", "counter_tb.count", "counter_tb.dut.state"]
     text = waves._terminal.text
     assert "counting" in text and "0 ns" in text and "\u2587" in text
-    assert window.wv_note.value == "counter_tb"
+    assert window.wv_open.text == "counter_tb \u25be" and window.wv_note.value == ""
 
 
 def test_the_clicked_time_gives_the_values(window):
@@ -112,7 +112,7 @@ def test_what_was_chosen_is_there_when_candide_opens_again(window, project):
         return WavesKept(project / ".candide").rows("counter_tb", waves.waves)
 
     window.app.wait_until(lambda: [(row.signal.path, row.radix) for row in kept()] == chosen, 5)
-    window._post(lambda: (setattr(waves, "view", View()), waves._read_run(waves._last_run())))
+    window._post(lambda: (setattr(waves, "view", View()), waves._not_read(""), waves._read()))
     window.app.wait_until(lambda: _names(waves) == ["counter_tb.count", "counter_tb.dut.state"], 10)
 
 
@@ -226,13 +226,87 @@ def test_the_waves_of_a_file_are_shown_until_a_simulation(window, project):
     (project / "made.vcd").write_text(WAVES.replace("counter_tb", "elsewhere"))
     waves = window._waves
     window._post(lambda: window._see("made.vcd"))
-    window.app.wait_until(lambda: window.wv_note.value == "made.vcd", 10)
+    window.app.wait_until(lambda: window.wv_open.text == "made.vcd \u25be", 10)
     assert window.current_file.value == WAVES_KEY and _names(waves)[0] == "elsewhere.clk"
     (project / "made.vcd").write_text(WAVES.replace("counter_tb", "again"))
     window.app.wait_until(lambda: waves.waves is not None and waves.waves.signals[0].path == "again.clk", 20)
     window.app.press_keys(["F5"])
-    window.app.wait_until(lambda: window.wv_note.value == "counter_tb", 20)
-    assert waves._file == ""
+    window.app.wait_until(lambda: window.wv_open.text == "counter_tb \u25be", 20)
+    assert list(waves._open.all()) == ["counter_tb", "made.vcd"]
+
+
+def _pick(window, label, ask):
+    window._post(ask)
+    window.app.wait_until(lambda: window.quick_open.open and label in window._quick._labels, 10)
+    window._post(lambda: window._quick.open_row(window._quick._labels.index(label)))
+
+
+def _run_twice(window, project):
+    """The second run counts to 6, not to 5."""
+    waves = _simulated(window)
+    says_from_now_on(project, WAVES.replace("b0101 $", "b0110 $"))
+    _simulated(window)
+    return waves
+
+
+def test_the_run_before_is_shown_below_and_the_cursor_goes_to_the_first_difference(window, project):
+    waves = _run_twice(window, project)
+    _pick(window, "counter_tb, the run before", waves._pick_against)
+    window.app.wait_until(lambda: waves.beside is not None, 10)
+    window.app.wait_until(lambda: "1 of 4 signals differ, first counter_tb.count at 5 ns" in window.wv_note.value, 10)
+    assert waves.view.cursor == 5_000_000 and window.wv_against.text == "Beside: counter_tb, the run before \u25be"
+    window.app.wait_until(lambda: "\u25026" in waves._terminal.text and "\u25025" in waves._terminal.text, 10)
+    left = waves._size[0] - waves._room
+    window._post(lambda: waves.hear(f"\x1b[<0;{left + 1};5M\x1b[<0;{left + 1};5m".encode()))  # the line below count
+    window.app.wait_until(lambda: waves.view.selected == 1, 5)
+    window._post(lambda: waves.hear(b"d"))
+    window.app.wait_until(lambda: waves.view.cursor == 5_000_000, 5)
+    window._post(lambda: waves._chosen("Stop Comparing"))
+    window.app.wait_until(lambda: waves.beside is None and window.wv_against.text == "Compare \u25be", 10)
+
+
+def test_a_new_run_is_compared_with_what_was_the_last_one(window, project):
+    waves = _run_twice(window, project)
+    _pick(window, "counter_tb, the run before", waves._pick_against)
+    window.app.wait_until(lambda: waves.beside is not None and waves.beside.starts, 10)
+    _simulated(window)
+    window.app.wait_until(lambda: "all 4 signals are the same" in window.wv_note.value, 10)
+
+
+def test_the_signals_that_differ_are_added(window, project):
+    waves = _run_twice(window, project)
+    window._post(lambda: waves._toggle(waves.view.rows[1].signal, False))
+    _pick(window, "counter_tb, the run before", waves._pick_against)
+    window.app.wait_until(lambda: waves.beside is not None, 10)
+    assert "counter_tb.count" not in _names(waves)
+    window._post(lambda: waves._chosen("Add What Differs"))
+    window.app.wait_until(lambda: _names(waves)[-1] == "counter_tb.count", 5)
+
+
+def test_a_file_beside_another_and_closed(window, project):
+    waves = window._waves
+    for name, value in (("one.vcd", "b0101 $"), ("two.vcd", "b0111 $")):
+        (project / name).write_text(WAVES.replace("b0101 $", value))
+        window._post(lambda name=name: window._see(name))
+        window.app.wait_until(lambda: window.wv_open.text == f"{name} \u25be", 10)
+    _pick(window, "one.vcd", waves._pick_against)
+    window.app.wait_until(lambda: waves.beside is not None, 10)
+    (project / "one.vcd").write_text(WAVES.replace("b0101 $", "b0111 $"))
+    window.app.wait_until(lambda: waves.beside is not None and not waves.beside.starts, 20)
+    assert [label for label, _act in waves._row_menu("one.vcd")] == ["Compare with one.vcd", "Close one.vcd"]
+    window._post(lambda: waves._close("one.vcd"))
+    window.app.wait_until(lambda: waves.beside is None, 10)
+    window._post(lambda: waves._close("two.vcd"))
+    window.app.wait_until(lambda: waves.waves is None and window.wv_open.text == "No waves \u25be", 10)
+
+
+def test_other_waves_are_picked_from_a_list(window, project):
+    waves = _run_twice(window, project)
+    _pick(window, "counter_tb, the run before", waves._pick_shown)
+    window.app.wait_until(lambda: waves.view.rows[1].signal.trace.values[1] == "0101", 10)
+    assert waves._number == 1
+    _simulated(window)
+    assert window.wv_open.text == "counter_tb \u25be"
 
 
 def test_a_file_that_is_not_waves_says_so(window, project):
@@ -249,7 +323,7 @@ def test_a_file_opens_in_a_project_without_a_simulator(tmp_path):
     try:
         with prism.headless(window, timeout=60) as app:
             window._post(lambda: window._see("made.vcd"))
-            app.wait_until(lambda: window.wv_note.value == "made.vcd", 10)
+            app.wait_until(lambda: window.wv_open.text == "made.vcd \u25be", 10)
             window._post(window._waves.show)
             window._post(lambda: window._waves.hear(b"c"))
             app.wait_until(lambda: "count" in window._waves._terminal.text, 10)
