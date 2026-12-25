@@ -57,6 +57,9 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
   close a circle, faint ones repeat what others say, and a click on a box shows its own links;
   click a folder to go inside it. As a matrix, it stays readable when thirty folders all know each other.
+- **Assembly.** Right-click in a C or C++ file > Show Assembly: what the compiler makes of the function, or of the selected lines, beside
+  the code and kept up to date while you type. A line chosen on one side lights up the other. Choose the optimisation level, another compiler
+  or more flags there; Compare puts a second result beside the first and marks what differs. Nothing is written in the build folder.
 - **Building and running.** Meson and CMake projects configure, build and test from the Build menu,
   with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
   panel, which also sets up the first build folder; CMake's presets are in the Build menu.

@@ -88,6 +88,7 @@ from candide.ui.kept_versions import KeptVersions
 from candide.ui.tabs import TabsSide
 from candide.ui.tidy_code import TidyCode
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
+from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
 from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.window_commands import register_window_commands
@@ -201,6 +202,8 @@ def _tab_title(key: str, library: set[str]) -> str:
         return "Trends"
     if key == MODULES_KEY:
         return "Module map"
+    if key == ASSEMBLY_KEY:
+        return "Assembly"
     if is_diagram_key(key):
         return diagram_title(key)
     if is_review_key(key):
@@ -385,6 +388,7 @@ class _Window(prism.Model):
         self._notebooks = NotebookSide(self, markdown=highlight_of(core, "a.md"))
         self._trends = TrendsSide(self)
         self._modules = ModuleMapSide(self)
+        self._assembly = AssemblySide(self)
         self._symbols: SymbolGraphPanel | None = None
         self._setup_symbol_graph()
         self._diagram_tabs: DiagramTabs | None = None
@@ -777,6 +781,7 @@ class _Window(prism.Model):
             "Forward": self._go_forward,
             "Show in symbol graph": self._show_in_symbol_graph,
             "Module map": self._show_module_map_here,
+            "Show Assembly": self._assembly.show,
             "Show diagram": self._show_diagram_here,
             "History of this file": lambda: self._show_history(self._path),
             "History of these lines": self._show_lines_history,
@@ -1020,6 +1025,7 @@ class _Window(prism.Model):
             self._notebooks.close()
             self._trends.stop()
             self._modules.map.close()
+            self._assembly.close()
             if self._tests is not None:
                 self._tests.close()
             self._git.stop()
@@ -1562,7 +1568,11 @@ class _Window(prism.Model):
                 self.open_files.erase(index)
 
     def _editor_menu_items(self) -> list[str]:
-        return editor_items(markdown=self._path is not None and _is_markdown(self._path), agents=self.core.agents is not None)
+        language = self.core.languages.for_path(self._path) if self._path else None
+        return editor_items(
+            markdown=self._path is not None and _is_markdown(self._path), agents=self.core.agents is not None,
+            cpp=language is not None and language.name == "cpp",
+        )
 
     def _editor_menu_choice(self, label: str) -> None:
         self._go_chosen(label)
@@ -1744,6 +1754,9 @@ class _Window(prism.Model):
         if path == MODULES_KEY:
             self._modules.build(vb)
             return
+        if path == ASSEMBLY_KEY:
+            self._assembly.build(vb)
+            return
         if is_diagram_key(path):
             self._diagram_tabs.build(vb, path)
             return
@@ -1881,7 +1894,7 @@ class _Window(prism.Model):
             self.open_files.set(names.index(key), key)
 
     def _tab_tooltip(self, key: str) -> str:
-        if key in (TRENDS_KEY, MODULES_KEY) or any(
+        if key in (TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY) or any(
             is_one(key) for is_one in (is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
         ):
             return key
@@ -2070,7 +2083,9 @@ class _Window(prism.Model):
         if MODULES_KEY not in names:
             self._modules.map.leave()
         names = self._notebooks.tabs_closed(names)
-        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY}
+        if ASSEMBLY_KEY not in names:
+            self._assembly.leave()
+        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY}
         for key in self._library - names:
             self._library.discard(key)
             del self._documents[key], self._names[key]

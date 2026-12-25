@@ -155,6 +155,22 @@ def _at_side(layout: dict, name: str, area: str) -> dict:
     return prism.dock_split(layout, group, sizes=sizes)
 
 
+def beside(layout: dict, name: str, other: str) -> dict:
+    """`layout` with panel `other`, which shares the group of `name`, in a group of its own at its right."""
+    import prism
+
+    panels = layout.get("panels", [])
+    if name in panels and other in panels:
+        rest = [panel for panel in panels if panel != other]
+        return prism.dock_split(prism.dock_group(*rest, active=rest.index(name)), prism.dock_group(other), sizes=[1.0, 1.0])
+    return {**layout, "parts": [beside(part, name, other) for part in layout.get("parts", [])]}
+
+
+def in_one_group(layout: dict, name: str, other: str) -> bool:
+    panels = layout.get("panels", [])
+    return {name, other} <= set(panels) or any(in_one_group(part, name, other) for part in layout.get("parts", []))
+
+
 def shown(layout: dict, name: str) -> dict:
     """`layout` (a dock layout as nested dicts) with panel `name`'s tab shown in its group."""
     if name in layout.get("panels", []):

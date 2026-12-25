@@ -16,7 +16,7 @@ def tab_items(name: str, documents: list[str], kept: bool = False) -> list[str]:
         return []
     if name.startswith(REVIEW):
         return [*_CLOSE, "Discard edits"]
-    if name.startswith((DIFF, "diagram:")):
+    if name.startswith((DIFF, "diagram:", "assembly:")):
         return [TAKE_BACK, "-", *_CLOSE] if kept else _CLOSE
     return [
         *_CLOSE,
@@ -36,7 +36,7 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
     return items
 
 
-def editor_items(markdown: bool = False, agents: bool = False) -> list[str]:
+def editor_items(markdown: bool = False, agents: bool = False, cpp: bool = False) -> list[str]:
     return [
         "Go to Definition",
         "Find References",
@@ -45,6 +45,7 @@ def editor_items(markdown: bool = False, agents: bool = False) -> list[str]:
         "History of this file",
         "History of these lines",
         *(["Show diagram"] if markdown else []),
+        *(["Show Assembly"] if cpp else []),
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",

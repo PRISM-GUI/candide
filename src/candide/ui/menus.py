@@ -78,6 +78,7 @@ GO_MENU = (
     Item("Go to Declaration", "window.go_to_declaration", needs="file"),
     Item("Find References", "window.find_references", "Shift+F12", needs="file"),
     Item("Switch Header/Source", "window.switch_header_source", "Alt+O", needs="cpp"),
+    Item("Show Assembly", "window.show_assembly", needs="cpp"),
     Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="file"),
     Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
     Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),

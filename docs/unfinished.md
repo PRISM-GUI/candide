@@ -111,6 +111,17 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A Python module named in a string is changed in Python's files, `pyproject.toml` and `setup.cfg`, not elsewhere (CI files, pages, `setup.py`'s
   "name = pkg.a:f" strings); one word alone (`import_module("a")`) and strings put together of parts are neither changed nor said.
 
+## Assembly
+
+- A right click does not move the caret (PRISM's editor ignores the right button), so Show Assembly takes the function at the caret,
+  not the one under the pointer.
+- The lines lit are in the green of changed words: PRISM has no colour of its own for them (`Document.set_uses` is for the name at
+  the caret). They are scrolled into sight only with a PRISM that has `Document.scroll_to_line`.
+- Microsoft's compiler is not read. With link-time optimisation, what is shown is the code before the linker changes it.
+- A header is compiled in a file that includes it, with the header as saved: it follows saving, not typing.
+- For agents, a compiler that is neither on the PATH nor out of the user's reach, or a compiler plugin, is refused.
+- Never run on macOS or Windows; for a Mac, only stored output of clang was read.
+
 ## Builds and tests
 
 - CMake: line coverage needs a compile_commands.json

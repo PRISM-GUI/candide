@@ -68,6 +68,10 @@ _POSTED = {
     "window.new_terminal": (lambda w: w._terminals.new(), "Opens a new shell in the Terminal panel."),
     "window.reset_layout": (lambda w: w._reset_layout(), "Folds every tool panel away on its side of the window."),
     "window.module_map": (lambda w: w._show_module_map(), "Shows which folders and files of the project use which."),
+    "window.show_assembly": (
+        lambda w: w._assembly.show(),
+        "Shows, beside the C or C++ file, the assembly of its selected lines or of the function at the caret.",
+    ),
     "window.trends": (lambda w: w._show_trends(), "Shows the charts of the kept builds, tests and snapshots."),
     "window.run_target": (
         lambda w: w._show_run_targets(),
