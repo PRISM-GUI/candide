@@ -50,10 +50,11 @@ class AuthorsMargin:
         self._shown.clear()
 
     def look(self, path: str | None) -> None:
-        """A file is shown, or something was committed. An edit moves what is there, so nothing is asked then."""
+        """A file is shown, or something was committed. An edit moves what is there, so nothing is asked then. Nor in a
+        folder that is not trusted: git would run the programs its configuration names."""
         document = self.w._documents.get(path) if path else None
         commit = self._side.log.now
-        if not self._on or document is None or path in self.w._library or self._shown.get(path) == commit:
+        if not self._on or self._side.git is None or document is None or path in self.w._library or self._shown.get(path) == commit:
             return
         text = document.text
         if len(text) > MOST_BYTES:

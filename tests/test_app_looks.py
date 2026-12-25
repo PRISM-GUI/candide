@@ -10,6 +10,8 @@ from candide.app import build_window
 from candide.core.code_model import Coloured, Completion, Hint
 from candide.core.core import open_workspace
 from candide.core.location import Position
+from candide.core.trust import Trust
+from candide.plugins.git_blame import GitBlame
 from git_help import commit, git, made, shown
 
 TEXT = "class Road:\n    pass\n\n\ny = Road()\n"
@@ -104,6 +106,30 @@ def test_who_wrote_each_line_and_a_click_on_one(tmp_path):
         app.wait_until(lambda: document.margin_texts and document.margin_texts[0][3].startswith("count from zero"), 20)
         window._post(lambda: window.core.commands.run("window.authors"))
         app.wait_until(lambda: document.margin_texts == [], 10)
+
+
+def test_no_git_runs_for_the_authors_in_a_repository_that_is_not_trusted(tmp_path, monkeypatch):
+    """The choice is kept from another project; this one's configuration may name programs."""
+    root = made(tmp_path, a_txt="one\n")
+    monkeypatch.setattr(Trust, "trusts", lambda *_args: False)
+    asked = []
+    monkeypatch.setattr(GitBlame, "whole", lambda _self, path, _text: asked.append(path) or _answer(None))
+    core = open_workspace(root)
+    core.settings.set("line_authors", True)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window.open_file("a.txt")
+            app.wait_until(lambda: "a.txt" in window._documents, 10)
+            done = []
+            window._post(lambda: (window._git.shown("a.txt"), done.append(True)))
+            app.wait_until(lambda: done, 10)
+            assert asked == []
+            monkeypatch.setattr(Trust, "trusts", lambda *_args: True)
+            window._post(window._git._trusted)
+            app.wait_until(lambda: asked, 10)
+    finally:
+        window.close()
 
 
 def test_a_file_shown_later_has_its_authors_too(tmp_path):
