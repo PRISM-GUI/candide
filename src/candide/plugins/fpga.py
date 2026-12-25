@@ -17,8 +17,10 @@ from candide.core.workspace import BuildFolder
 from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, TestResult
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
+from candide.plugins.hdl_blocks import blocks_text
+from candide.plugins.hdl_design import HdlDesign
 from candide.plugins.hdl_messages import Moment, Said, read_messages
-from candide.plugins.hdl_project import FILE, Bench, Project, ProjectError, VERILOG, VHDL, benches, files_of, read_project
+from candide.plugins.hdl_project import FILE, Bench, Project, ProjectError, benches, files_of, is_source, read_project
 from candide.plugins.hdl_simulation import FOLDER, Simulation, programs, simulation
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.waves_text import waves_text
@@ -76,18 +78,22 @@ class FpgaPlugin(BuildPlugin):
         super().__init__(core, FpgaBuild())
         self._unwatch = core.workspace.observe(self._files_changed)
         core.tool_checks.append(self._tool_checks)
+        self._design = core.hdl_design = HdlDesign(self._root, core.runner, self._trusted_project, self._program)
 
     def stop(self) -> None:
         self._unwatch()
+        self._design.stop()
         super().stop()
 
     def _tool_checks(self) -> list[Check]:
         """The simulators of the languages its test bench are written in."""
         used = {bench.is_vhdl for bench in self._benches()}
-        return [_check(name, title, why, self._root) for vhdl, name, title, why in _SIMULATORS if vhdl in used]
+        simulators = [_check(name, title, why, self._root) for vhdl, name, title, why in _SIMULATORS if vhdl in used]
+        return [*simulators, _check("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
 
     def _files_changed(self, paths: set[str]) -> None:
-        if any(path == FILE or pathlib.PurePath(path).suffix.lower() in VHDL | VERILOG for path in paths):
+        if any(path == FILE or is_source(path) for path in paths):
+            self._design.changed()
             self._tell()
 
     def _tell(self) -> None:
@@ -105,6 +111,7 @@ class FpgaPlugin(BuildPlugin):
             "simulate": (self.simulate, True),
             "simulated": (self.simulated, False),
             "waves": (self.waves, False),
+            "blocks": (self.blocks, False),
             "cancel": (self.cancel, False),
         }
 
@@ -153,6 +160,11 @@ class FpgaPlugin(BuildPlugin):
             raise FpgaError("nothing was simulated yet: run fpga.simulate")
         return waves_text(self._read_waves(run), signals or [], first, last, run.failed_at, run.note)
 
+    def blocks(self, module: str = "") -> str:
+        """A module of the design (without a name: the top one) as text: the modules inside it with their ports, the logic
+        written between them, the wires from one to the other, and where the code says so."""
+        return blocks_text(self._design.design(), module)
+
     def _read_waves(self, run: Simulated) -> Waves:
         return read_vcd(run.waves)
 
@@ -171,10 +183,13 @@ class FpgaPlugin(BuildPlugin):
             self._core.set_status(str(error))
             return []
 
-    def _project(self) -> tuple[Project, list[Bench]]:
+    def _trusted_project(self) -> Project:
         if not Trust().trusts(self._root):
             raise FpgaError("trust this folder first: its test benches are programs")
-        project = read_project(self._root)
+        return read_project(self._root)
+
+    def _project(self) -> tuple[Project, list[Bench]]:
+        project = self._trusted_project()
         return project, benches(self._root, project, self._core.runner.read_text)
 
     def _test(self, names: list[str]) -> RunResult:
@@ -247,12 +262,12 @@ class FpgaPlugin(BuildPlugin):
         return replace(result, exit_code=result.exit_code or int(errors > 0))
 
 
-def _check(name: str, title: str, why: str, root: pathlib.Path) -> Check:
+def _check(name: str, title: str, why: str, root: pathlib.Path, needed: bool = True) -> Check:
     if name == "ghdl" and sys.platform == "win32":  # the suite has none for Windows
         fix = Page(_GHDL_PAGE)
     else:
         fix = FpgaTools() if fpga_tools.has_release() else Page(fpga_tools.PAGE)
-    return Check(title, why, fpga_tools.program(name, root) or "", needed=True, fix=fix)
+    return Check(title, why, fpga_tools.program(name, root) or "", needed=needed, fix=fix)
 
 
 def _joined(runs: list[Finished]) -> Finished:

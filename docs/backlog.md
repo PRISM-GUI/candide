@@ -155,5 +155,7 @@ would be awesome". It needs no board, so it is the first step.
 And: "diagram view of the code for FPGA would make a lot of sense": the modules as boxes with the wires between them, the second step.
 
 Draft of the design, with the boards and the steps: `docs/superpowers/specs/2026-12-25-boards-design.md`.
-Built 2026-12-25: step 1, VHDL and Verilog (`plugins/fpga.py`, `core/vcd.py`, `ui/waves_tab.py`). Left of it: from a signal in the code to its
+Built 2026-12-25: step 1, VHDL and Verilog (`plugins/fpga.py`, `core/vcd.py`, `ui/waves_tab.py`), and step 2, the block diagram
+(`plugins/hdl_design.py`, `plugins/hdl_blocks.py`, `ui/blocks_tab.py`). Left of step 2: a module's inside as a schematic, state machines, a wire
+chosen shown in the Waves tab, from the code to its box. Left of step 1: from a signal in the code to its
 waves and back; a test bench in Verilog for a module in VHDL, or the other way; Amaranth and Migen; FST; opening a VCD file made elsewhere.

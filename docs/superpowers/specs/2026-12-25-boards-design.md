@@ -101,17 +101,21 @@ from Verilog on, and a language is only what comes before it:
 The text of a design hides what it is: blocks with wires between them. Three views of it, each a tab like the module map's:
 
 - Blocks, first: one module, the modules inside it as boxes with their ports, and the wires between them with their widths. Double-click goes
-  in, Back comes out, as in the module map. Clock and reset go everywhere: they are listed on the box, not drawn, unless asked.
+  in, Back comes out, as in the module map. Clock and reset go everywhere: they are written on the box's ports, with the clock's
+  name when the port has another (`clk = fast`), and not drawn. What is written between the modules is a box too, one for each part that
+  hangs together, with the names of its registers.
 - Inside a module: registers, choices, sums and memories, as a schematic, after `prep` and before any mapping to a chip's cells. For
   small modules: past a size that stays readable, the blocks and a filter are shown, and it is said.
 - State machines: states and what leads from one to the other, when Yosys recognises one.
 
-How: Yosys reads the design, `prep -top <module>` without flattening, `write_json`. That is one reader for the four languages, since all
-become Verilog. PRISM's Diagram draws it; whether it shows named ports on the sides of a box well enough, or the node board does, is
-to be tried first.
+How: Yosys reads the design, `hierarchy -top <module>; proc`, `write_json`. That is one reader for the four languages, since all
+become Verilog. Not `prep`, as first written here: it refuses a design with a block of the chip it does not know, such as a PLL. The
+schematic will need more passes, on one module.
+PRISM's Diagram draws it. It has no ports on the sides of a box, but boxes that list their ports, and wires with their names,
+read well. The node board has such ports and no Python binding.
 
-- From a box or a wire to its line in the code, and back: Yosys keeps the place in Verilog. For VHDL, Amaranth and LiteX that place is in the Verilog
-  made from them, so the way back is by the names of modules and signals. What cannot be led back says so.
+- From a box or a wire to its line in the code, and back: Yosys keeps the place in Verilog, and in VHDL too: GHDL writes it in the Verilog it makes.
+  For Amaranth and LiteX that place may be in the Verilog made from them (to be seen): the way back is then by the names of modules and signals. What cannot be led back says so.
 - With a simulation open: a wire chosen shows in the Waves tab, and the wires carry their value at the cursor's time. Later.
 - Agents get the same view as text (`fpga.blocks`), as they do for the module map.
 

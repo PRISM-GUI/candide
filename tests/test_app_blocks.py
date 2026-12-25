@@ -1,0 +1,60 @@
+"""The window on an FPGA project: its block diagram. The tools that read the design are fake ones."""
+
+import json
+import os
+
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.core import open_workspace
+from candide.core.trust import Trust
+from candide.ui.blocks_tab import BLOCKS_KEY
+from conftest import write_program
+from plugins.test_hdl_blocks import COUNTER, DIVIDER, PARAMETERS, TOP
+
+YOSYS = "import pathlib\npathlib.Path('build/blocks/design.json').write_text(pathlib.Path('../netlist.json').read_text())\n"
+
+
+@pytest.fixture
+def window(tmp_path, monkeypatch):
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    write_program(bin, "ghdl", "")
+    write_program(bin, "yosys", YOSYS)
+    monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
+    (tmp_path / "netlist.json").write_text(json.dumps({"modules": {"counter_Brtl": COUNTER, PARAMETERS: DIVIDER, "top": TOP}}))
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "a.vhd").write_text("entity top is\nend entity;\n" + "-- a line\n" * 20)
+    (root / "fpga.toml").write_text('top = "top"\nsources = ["*.vhd"]\n')
+    Trust().trust(root)
+    window = build_window(open_workspace(root))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window.app = app
+            yield window
+    finally:
+        window.close()
+
+
+def test_the_diagram_goes_in_and_out_and_leads_to_the_code(window):
+    window._post(window._blocks.show)
+    window.app.wait_until(lambda: len(window.bl_diagram.cards()) == 4, 20)
+    assert (window.current_file.value, window.bl_path.value) == (BLOCKS_KEY, "top")
+    assert window.bl_note.value == "not drawn: clk, reset"
+    number = window.bl_diagram.cards()[1]
+    window._post(lambda: window._blocks.diagram.activated(number))
+    window.app.wait_until(lambda: window.bl_path.value == "top \u203a number (counter)", 20)
+    window._post(window._blocks.diagram.back)
+    window.app.wait_until(lambda: window.bl_path.value == "top", 20)
+    logic = window.bl_diagram.cards()[3]
+    window._post(lambda: window._blocks.diagram.activated(logic))
+    window.app.wait_until(lambda: window.current_file.value == "a.vhd", 20)
+
+
+def test_a_closed_tab_reads_no_more(window):
+    window._post(window._blocks.show)
+    window.app.wait_until(lambda: len(window.bl_diagram.cards()) == 4, 20)
+    window._post(lambda: window.open_files.erase(window.open_files.to_list().index(BLOCKS_KEY)))
+    window.app.wait_until(lambda: window._blocks.diagram._unsubscribe is None, 20)

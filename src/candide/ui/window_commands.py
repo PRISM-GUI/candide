@@ -76,6 +76,7 @@ _POSTED = {
     ),
     "window.trends": (lambda w: w._show_trends(), "Shows the charts of the kept builds, tests and snapshots."),
     "window.waves": (lambda w: w._waves.show(), "Shows the waves of the last simulation."),
+    "window.blocks": (lambda w: w._blocks.show(), "Shows the FPGA design as a diagram: its modules and the wires between them."),
     "window.simulate": (lambda w: w._waves.simulate(), "Runs the shown file's test bench, else the last one, and shows its waves."),
     "window.run_target": (
         lambda w: w._show_run_targets(),

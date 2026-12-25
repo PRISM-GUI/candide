@@ -162,6 +162,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   chart is shown, and keeps what it has).
 - Waves: a change inside a column is not placed finer than the column; no right-click menu on the waves; what was chosen is lost when Candide
   closes. A VCD file is read up to 200 MB or 3 million changes, and it is said.
+- Block diagram: a click on a wire does nothing; in a design of both VHDL and Verilog the modules of the other language have no inside; past 200
+  boxes only those nearest the module's ports are drawn, and it is said, without a filter; a clock also used as data is not drawn either.
 - FPGA tools: the download was tried on Linux only; there is no GHDL in it for Windows. Old copies are replaced when asked, never by themselves.
 
 ## PRISM

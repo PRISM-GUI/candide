@@ -81,7 +81,7 @@ def files_of(root: pathlib.Path, patterns: tuple[str, ...]) -> list[str]:
     for pattern in patterns:
         for path in sorted(root.glob(pattern)):
             name = path.relative_to(root).as_posix()
-            if path.suffix.lower() in VHDL | VERILOG and not name.startswith(f"{BUILD}/") and _is_in(path, whole):
+            if is_source(name) and _is_in(path, whole):
                 found[_argument(name)] = None
             if len(found) > MOST_FILES:
                 raise ProjectError(f"{FILE}: {pattern!r} is more than {MOST_FILES} files")
@@ -97,12 +97,23 @@ def _argument(path: str) -> str:
     return path if path[0].isalnum() or path[0] == "_" else f"./{path}"
 
 
+def is_source(path: str) -> bool:
+    return pathlib.PurePath(path).suffix.lower() in VHDL | VERILOG and not path.startswith(f"{BUILD}/")
+
+
 def is_vhdl(path: str) -> bool:
     return pathlib.PurePath(path).suffix.lower() in VHDL
 
 
 def benches(root: pathlib.Path, project: Project, read_text: ReadText) -> list[Bench]:
     return [bench for path in files_of(root, project.tests) for bench in _benches_in(path, read_text(root / path) or "")]
+
+
+def declares(path: str, text: str, name: str) -> bool:
+    """Whether the file has the module of that name; in VHDL its letters' case does not matter."""
+    if is_vhdl(path):
+        return any(match[1].lower() == name.lower() for match in _ENTITY.finditer(_blanked(_VHDL_COMMENT, text)))
+    return any(match[1] == name for match in _MODULE.finditer(_blanked(_VERILOG_COMMENT, text)))
 
 
 def _benches_in(path: str, text: str) -> list[Bench]:

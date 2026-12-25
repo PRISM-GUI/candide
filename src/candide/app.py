@@ -91,6 +91,7 @@ from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
 from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
+from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
 from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tools import WindowTools
@@ -207,6 +208,8 @@ def _tab_title(key: str, library: set[str]) -> str:
         return "Assembly"
     if key == WAVES_KEY:
         return "Waves"
+    if key == BLOCKS_KEY:
+        return "Block Diagram"
     if is_diagram_key(key):
         return diagram_title(key)
     if is_review_key(key):
@@ -402,6 +405,7 @@ class _Window(prism.Model):
         if system in ("meson", "cmake"):
             core.panels.add(system, TITLES[system], self._meson.build_panel, area="right", icon=panel_icons.MESON)
         self._waves = WavesSide(self)
+        self._blocks = BlocksSide(self)
         by_pytest = core.tests is not None and has_tests(core.workspace.files())
         if system or by_pytest:
             self._tests = TestsSide(self, copy_text, system, by_pytest)
@@ -1029,6 +1033,7 @@ class _Window(prism.Model):
             self._notebooks.close()
             self._trends.stop()
             self._waves.stop()
+            self._blocks.diagram.leave()
             self._modules.map.close()
             self._assembly.close()
             if self._tests is not None:
@@ -1768,6 +1773,9 @@ class _Window(prism.Model):
         if path == WAVES_KEY:
             self._waves.build(vb)
             return
+        if path == BLOCKS_KEY:
+            self._blocks.build(vb)
+            return
         if is_diagram_key(path):
             self._diagram_tabs.build(vb, path)
             return
@@ -1905,7 +1913,7 @@ class _Window(prism.Model):
             self.open_files.set(names.index(key), key)
 
     def _tab_tooltip(self, key: str) -> str:
-        if key in (TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY) or any(
+        if key in (TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY) or any(
             is_one(key) for is_one in (is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
         ):
             return key
@@ -2093,10 +2101,12 @@ class _Window(prism.Model):
             names = self._pulls.tabs_closed(names)
         if MODULES_KEY not in names:
             self._modules.map.leave()
+        if BLOCKS_KEY not in names:
+            self._blocks.diagram.leave()
         names = self._notebooks.tabs_closed(names)
         if ASSEMBLY_KEY not in names:
             self._assembly.leave()
-        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY}
+        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY}
         for key in self._library - names:
             self._library.discard(key)
             del self._documents[key], self._names[key]
@@ -2581,6 +2591,11 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wv_after = prism.button("\u25b6", primary=False, tooltip="The selected signal's next change")
         wv_radix = prism.choice(["hex", "dec", "signed", "bin"], default="hex", tooltip="How the selected signal's values are written")
         wv_note = prism.label("", tooltip=WAVES_HOW)
+        bl_back = prism.button("Back", primary=False)
+        bl_code = prism.button("Code", primary=False, tooltip="The chosen box in the code")
+        bl_path = prism.label("", tooltip="Double-click a module to go in")
+        bl_note = prism.label("")
+        bl_diagram = prism.Diagram()
         tr_chart = prism.choice([], placeholder="Chart")
         tr_back = prism.button("Back", primary=False)
         tr_title = prism.label("")

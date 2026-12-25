@@ -202,10 +202,11 @@ def test_the_simulator_a_project_needs_is_among_its_tools(project, monkeypatch, 
 
     core = _core(project)
     (looks,) = core.tool_checks
-    assert [(check.title, check.missing, check.needed) for check in looks()] == [("GHDL", False, True)]
+    assert [(check.title, check.missing, check.needed) for check in looks()][:1] == [("GHDL", False, True)]
     monkeypatch.setenv("PATH", str(tmp_path / "none"))
     monkeypatch.setattr(fpga.fpga_tools, "has_release", lambda: True)
     monkeypatch.setattr(fpga.sys, "platform", "linux")
     (project / "test/other.v").write_text("module other_tb;\nendmodule\n")
     (project / "fpga.toml").write_text('top = "counter"\ntests = ["test/*"]\n')
-    assert [(check.title, check.missing, check.fix) for check in looks()] == [("GHDL", True, FpgaTools()), ("Icarus Verilog", True, FpgaTools())]
+    assert [(check.title, check.missing, check.fix) for check in looks()] == [("GHDL", True, FpgaTools()), ("Icarus Verilog", True, FpgaTools()), ("Yosys", True, FpgaTools())]
+    assert not looks()[-1].needed

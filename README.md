@@ -84,6 +84,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **FPGA modules.** "New Project… > FPGA module" makes a small module and its test bench, in VHDL or Verilog. F5 simulates it
   (GHDL or Icarus Verilog, which Set Up Tools can download) and opens its waves: values where they start, zoom, a cursor with each
   signal's value, the time between two places. A test bench is also a test: one that fails opens its waves at the time it failed.
+  The design is also a diagram: its modules as boxes, the wires between them with their names and widths.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest, and test benches) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
@@ -366,6 +367,11 @@ zooms where the pointer is; Left and Right go to the selected signal's change be
 place, to read the time from there; R, or a click on a value, changes how it is written (hex, dec, signed, bin); Delete takes a signal
 off. The tree on the left has every signal, with a filter; a tick shows it. Your choices stay when you simulate again.
 Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`.
+
+"View > Block Diagram" draws the top module, read by GHDL and Yosys: the modules in it with their ports, the logic written between them,
+the blocks of the chip, and the wires. Double-click a module to go in, "Back" to come out; double-click logic, or choose a box and
+"Code", to go to its line. Clocks and resets go everywhere, so they are written on the ports (`clk = fast`) and not drawn. The diagram
+follows the files as you save them. Agents read the same as text with `fpga.blocks`.
 
 ## New Project
 

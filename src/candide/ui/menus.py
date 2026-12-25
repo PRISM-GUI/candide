@@ -144,6 +144,7 @@ VIEW_MENU = (
     Item("Module Map", "window.module_map"),
     Item("Trends", "window.trends"),
     Item("Waves", "window.waves", needs="simulates"),
+    Item("Block Diagram", "window.blocks", needs="simulates"),
     SEPARATOR,
     Item("Wrap Long Lines", "window.wrap_lines", "Alt+Z", needs="file"),
     Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),

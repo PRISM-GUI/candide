@@ -88,6 +88,7 @@ class MenuBar:
             "Module Map": self.w._show_module_map,
             "Trends": self.w._show_trends,
             "Waves": self.w._waves.show,
+            "Block Diagram": self.w._blocks.show,
             "Reset Layout": self.w._reset_layout,
         }
         if label in actions:
