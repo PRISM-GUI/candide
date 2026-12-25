@@ -14,7 +14,8 @@ FORMULA = "candide-formula:"  # begins the address of one
 _LONGEST = 10_000  # letters
 _MOST_WORK = 4000  # about a millisecond each
 _NO_LEVEL = {"math", "mrow", "mstyle", "mtr", "mtd"}  # they cost no more than what they hold
-_OWN_COMMANDS = re.compile(r"\\(?:newcommand|def)\b")  # one made of others, made of others, never ends
+# Those that define commands, whatever comes after: one made of others, made of others, never ends.
+_DEFINES = re.compile(r"\\(?:(?:re)?new(?!line|page)|provide|def|gdef|edef|xdef|let|Declare)")
 _SIZE = 19  # of its letters, more than those of the text around: indices stay readable
 _SCALE = 2  # pixels per unit: sharp on a dense screen
 _WIDEST, _HIGHEST = 2000, 1500
@@ -38,7 +39,8 @@ def draw_formula(address: str, light: bool) -> tuple[bytes, float]:
         raise ValueError("it holds no formula") from error
     if len(latex) > _LONGEST:
         raise ValueError("it is too long")
-    if _OWN_COMMANDS.search(latex):
+    latex = _as_known(latex)
+    if _DEFINES.search(latex):
         raise ValueError("it defines commands")
     import resvg_py  # these only now: most windows show no formula
     import ziamath
@@ -47,7 +49,7 @@ def draw_formula(address: str, light: bool) -> tuple[bytes, float]:
     ink = _LIGHT_INK if light else _DARK_INK
     try:
         with _drawing:
-            formula = ElementTree.fromstring(tex2mml(_as_known(latex)))
+            formula = ElementTree.fromstring(tex2mml(latex))
             if _work(formula) > _MOST_WORK:
                 raise ValueError("it takes too long")
             formula.set("mathcolor", ink)
@@ -78,4 +80,4 @@ def _as_known(latex: str) -> str:
     """In the words ziamath has: no number beside an equation, since those of a page are not counted."""
     if _ARRAY.search(latex):
         latex = _ARRAY.sub(r"\\\1{align*}", re.sub(r"&([^&\\]*)&", r"&\1", latex))
-    return _NO_NUMBER.sub(lambda found: found[0].replace("}", "*}"), _LEFT_OUT.sub("", latex)).strip()
+    return _NO_NUMBER.sub(lambda found: found[0].replace("}", "*}"), _LEFT_OUT.sub(" ", latex)).strip()
