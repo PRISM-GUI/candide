@@ -12,6 +12,7 @@ from candide.ui import go_to_place
 from candide.ui.editor_lsp import answer_of
 from candide.ui.menus import is_in_menus
 from candide.ui.palette import command_query, label, matching as matching_actions, runnable
+from candide.ui.project_files import ProjectFiles
 from candide.ui.quick_open import displayable, moved, rank
 from candide.ui.search import Wanted, find, hit_label, pattern_of, text_query
 from candide.ui.symbols import file_query, matching, symbol_label, workspace_query
@@ -36,16 +37,16 @@ class QuickOpenSide:
         self.choices: list[tuple[str, object]] | None = None
         self._title = ""  # what is asked, over the rows
         self._menus: dict[str, list[tuple[str, object]]] = {}  # what a right click on some of them offers
-        self._clicked: int | None = None
-        self._moving = False
         self._search: concurrent.futures.Future | None = None
         self._searcher = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="candide-search"
         )
+        self.files = ProjectFiles(window, self._searcher)
+        self._lists_files = False
         window.quick_query.observe(lambda _text: self._refresh())
         window.quick_query.on_submit(lambda _text: self.accept())
         window.quick_query.on_key(self._key)
-        window.quick_results.observe_selected(self._selected)
+        window.quick_results.observe_click(self.open_row)
         window.quick_menu.on_open(self._right_clicked)
 
     def close(self) -> None:
@@ -63,6 +64,7 @@ class QuickOpenSide:
 
     def show(self, query: str = "") -> None:
         self._open(query, None, "")
+        self.files.look(self._refresh_untouched)
 
     def choose(self, rows: list[tuple[str, object]], title: str = "", menus: dict[str, list[tuple[str, object]]] | None = None) -> None:
         """Picks among `rows`, each a label and what choosing it calls. `title`: what is asked. `menus`: what a right
@@ -86,19 +88,9 @@ class QuickOpenSide:
         self.w.quick_open.open = False
         self._actions[index]()
 
-    def _selected(self, index) -> None:
-        if not self._moving:
-            self._clicked = index
-            self.w._post(self._open_clicked)  # after `_right_clicked`, when it was a right click
-
-    def _open_clicked(self) -> None:
-        index, self._clicked = self._clicked, None
-        self.open_row(index)
-
     def _right_clicked(self) -> list[str]:
         """No item, so no menu: PRISM draws none over a modal popup. What it would have takes the rows' place."""
-        row, self._clicked = self.w.quick_results.selected, None
-        self._select(None)  # the next click on the row is heard again
+        row = self.w.quick_results.selected
         rows = self._menus.get(self._labels[row]) if row is not None and row < len(self._labels) else None
         if rows:
             self.w._post(lambda: self.choose(rows))
@@ -107,19 +99,12 @@ class QuickOpenSide:
     def _key(self, key: str) -> bool:
         row = moved(self.w.quick_results.selected, key, len(self._actions))
         if row is not None:
-            self._select(row)
-        return True
-
-    def _select(self, row: int | None) -> None:
-        # The list reports this selection at once; only a click should open a file.
-        self._moving = True
-        try:
             self.w.quick_results.selected = row
-        finally:
-            self._moving = False
+        return True
 
     def _refresh(self) -> None:
         query = self.w.quick_query.value
+        self._lists_files = False
         if self.choices is not None:
             actions = dict(self.choices)
             labels = rank(list(actions), query, recent=list(actions))  # in the order given, until something is typed
@@ -136,13 +121,20 @@ class QuickOpenSide:
             rows = go_to_place.rows(self.w, query, place)
             self._show_rows([label for label, _go in rows], [go for _label, go in rows])
         else:
-            paths = rank(self.w.core.workspace.files(), query, self.w._recent)
+            self._lists_files = True
+            paths = self.files.ranked(query, self.w._recent)
             self._show_rows(paths, [functools.partial(self.w._see, path) for path in paths])
+
+    def _refresh_untouched(self) -> None:
+        """What git ignores is known: the rows change unless the arrows chose one."""
+        if self._lists_files and self.w.quick_open.open and self.w.quick_results.selected in (None, 0):
+            self._refresh()
 
     def _show_rows(self, labels: list[str], actions: list, none: str = _NOTHING) -> None:
         self._actions, self._labels = actions, labels
         self.w.quick_hint.value = (self._title or (_KEYS if self.w.quick_query.value else _WAYS)) if labels else none
         self.w.quick_results.replace_all([displayable(text) for text in labels])
+        self.w.quick_results.selected = 0 if labels else None  # what Enter takes
 
     def _show_commands(self, search: str) -> None:
         """The menus' items first, in their words, then what no menu has."""

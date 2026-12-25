@@ -68,7 +68,7 @@ def test_command_and_file_matches():
     commands = (Command("review", "Reviews\nthe changes"), Command("compact", "x" * 200))
     assert command_matches(commands, "/rev") == [Match("/review  Reviews the changes", "/review")]
     assert len(command_matches(commands, "/comp")[0].label) < 90
-    assert [match.text for match in file_matches(["a.py", "src/main.py"], "@main", [])] == ["@src/main.py"]
+    assert [match.text for match in file_matches(["src/main.py"])] == ["@src/main.py"]
 
 
 def test_mentioned_files_are_whole_names():

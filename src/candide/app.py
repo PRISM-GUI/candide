@@ -534,6 +534,7 @@ class _Window(prism.Model):
             self._github.start()
         self._start_syntax()
         self._settings_changed(core.settings.current)  # PRISM starts dark, with a page's margins
+        prism.on_theme_change(self._theme_changed)
         for fact in core.facts.all(coverage_model.KIND):
             self.tree_source.set_coverage(fact.location.path, coverage_model.counts([fact]))
         self.files.expand(self.tree_source.root_at(0))
@@ -2367,6 +2368,11 @@ class _Window(prism.Model):
         text = "First time here? Choose the look, and the keys of the editor you know."
         self._offers.make(Offer("welcome", text, "Choose\u2026", self._settings.show, "No, thanks"))
 
+    def _theme_changed(self, name: str) -> None:
+        """The system's own look may change while it is followed."""
+        if self._diagram_tabs is not None:
+            self._diagram_tabs.set_light(name == "light")
+
     def _settings_changed(self, settings) -> None:
         self._post(functools.partial(self._apply_settings, settings))
 
@@ -2513,6 +2519,7 @@ class _Window(prism.Model):
 
     def _say_unsaved(self) -> None:
         count = len(self._modified)
+        self.layout.marked = sorted(self._modified)
         self.has_unsaved.value = count > 0
         if count:
             self.unsaved.text = f"{count} file{'s' if count > 1 else ''} not saved"
@@ -2884,7 +2891,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         breakpoint_text = prism.text_field("", placeholder="Empty clears")
         rename_title = prism.label("")
         rename_name = prism.text_field("", placeholder="New name")
-        quick_open = prism.popup(modal=True, width=640)
+        quick_open = prism.popup(modal=True, width=640, height=420, near_top=True)  # it stays in place while one types
         quick_query = prism.text_field("", placeholder="Type to find")
         quick_hint = prism.label("", wrap=True)
         quick_results = prism.list_field([])

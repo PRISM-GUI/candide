@@ -1,12 +1,14 @@
 """Going to a line, by its number or by a place pasted from a program's output."""
 
 import concurrent.futures
+import subprocess
 
 import prism
 import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 from test_app_agents import _on_logic_thread
 
 pytestmark = pytest.mark.timeout(60)
@@ -126,5 +128,25 @@ def test_symbols_of_the_project_come_once_the_server_that_starts_is_ready(tmp_pa
             server.settling = False
             _on_logic_thread(window, app, lambda: window._quick.show("#widg"))
             app.wait_until(lambda: "Enter takes the first" in window.quick_hint.value, 5)
+    finally:
+        window.close()
+
+
+def test_what_git_ignores_comes_last_and_only_once_something_is_typed(tmp_path):
+    (tmp_path / "made").mkdir()
+    for name in (".gitignore", "main.py", "made/main.py", "made/other.txt"):
+        (tmp_path / name).write_text("made/\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            app.wait_until(lambda: window._git.git is not None, 10)
+            _on_logic_thread(window, app, window._quick.show)
+            app.wait_until(lambda: window.quick_results.to_list() == ["main.py", ".gitignore"], 10)
+            _on_logic_thread(window, app, lambda: setattr(window.quick_query, "value", "main"))
+            app.wait_until(lambda: window.quick_results.to_list() == ["main.py", "made/main.py"], 5)
+            _on_logic_thread(window, app, lambda: (window._open("made/other.txt"), window._quick.show()))
+            app.wait_until(lambda: window.quick_results.to_list() == ["made/other.txt", "main.py", ".gitignore"], 5)
     finally:
         window.close()

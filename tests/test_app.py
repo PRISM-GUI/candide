@@ -1210,7 +1210,7 @@ def test_picking_a_result_selects_the_tab_of_an_open_file(tmp_path):
             app.wait_until(
                 lambda: window.quick_results.to_list() == ["b.py", "a.py"], 5
             )
-            window.quick_results.selected = 1
+            window._post(lambda: window._quick.open_row(1))
             app.wait_until(lambda: window.current_path == "a.py", 5)
         assert window.open_files.to_list() == ["a.py", "b.py"]
     finally:
@@ -1253,7 +1253,8 @@ def test_arrows_and_pages_move_the_selection_and_enter_opens_it(tmp_path):
     try:
         with prism.headless(window, timeout=10) as app:
             _quick_open_by_keys(app, window)
-            app.press_keys(["Down", "Down"])
+            assert window.quick_results.selected == 0  # what Enter takes
+            app.press_keys(["Down"])
             assert window.quick_results.selected == 1
             app.press_keys(["PageDown"])
             assert window.quick_results.selected == 11

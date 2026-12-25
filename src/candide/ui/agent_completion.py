@@ -45,8 +45,8 @@ def _command_match(command: Command) -> Match:
     return Match(f"/{command.name}  {_short(command.description)}", f"/{command.name}")
 
 
-def file_matches(files: list[str], word: str, recent: list[str]) -> list[Match]:
-    return [Match(path, f"@{path}") for path in rank(files, word[1:], recent, limit=_LIMIT)]
+def file_matches(paths: list[str]) -> list[Match]:
+    return [Match(path, f"@{path}") for path in paths]
 
 
 def symbol_matches(symbols: list[Symbol]) -> list[Match]:
@@ -93,12 +93,11 @@ class PromptCompletion:
         self.w = window
         self._commands, self._issues = commands, issues
         self._matches: list[Match] = []
-        self._moving = False
         self._caret = ("", 0)  # the text it was last told for, and where it is in it
         window.ag_prompt.on_caret(lambda text, caret: setattr(self, "_caret", (text, caret)))
         window.ag_prompt.observe(self._typed)
         window.ag_prompt.on_key(self._key)
-        window.ag_matches.observe_selected(self._clicked)
+        window.ag_matches.observe_click(self._fill)
 
     def accept(self) -> bool:
         """Enter: completes with the selected match; False when there is none to complete with."""
@@ -130,8 +129,10 @@ class PromptCompletion:
             matches = command_matches(self._commands(), word)
             self._show([] if any(match.text == word for match in matches) else matches, first=True)
         elif word.startswith("@"):
-            files = self.w.core.workspace.files()
-            self._show([] if word[1:] in files else file_matches(files, word, self.w._recent), first=True)
+            if word == "@":
+                self.w._quick.files.look(lambda: None)
+            is_whole = word[1:] in self.w.core.workspace.files()
+            self._show([] if is_whole else file_matches(self.w._quick.files.ranked(word[1:], self.w._recent, _LIMIT)), first=True)
         elif word.startswith("#") and word[1:].isdecimal():
             self._show(issue_matches(self._issues(), word[1:]))  # none selected, as for symbols
         elif word.startswith("#") and len(word) > 1:
@@ -159,24 +160,13 @@ class PromptCompletion:
         self.w.ag_matches_show.value = bool(matches)
         self.w.ag_matches.replace_all([match.label for match in matches])
         if matches and first:
-            self._select(0)
-
-    def _select(self, row: int) -> None:
-        self._moving = True  # the list reports this at once; only a click completes
-        try:
-            self.w.ag_matches.selected = row
-        finally:
-            self._moving = False
+            self.w.ag_matches.selected = 0
 
     def _key(self, key: str) -> bool:
         row = moved(self.w.ag_matches.selected, key, len(self._matches))
         if row is not None:
-            self._select(row)
+            self.w.ag_matches.selected = row
         return row is not None
-
-    def _clicked(self, index: int | None) -> None:
-        if not self._moving and index is not None:
-            self._fill(index)
 
     def _fill(self, index: int) -> bool:
         if index >= len(self._matches):
