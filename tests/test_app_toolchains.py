@@ -50,8 +50,11 @@ def test_a_go_project(opened):
         assert _targets(window) == [("hello", "executable")] and window.meson_folder.value == "The project's programs"
         window._post(lambda: window._build_chosen("Check the Code"))
         app.wait_until(lambda: window.status.value.startswith("Check the Code: done"), 90)
+        assert window.tests_counted.value and not window.tests_by_pytest.value
+        window.tests_coverage.value = True
         window._post(window._tests.run)
         app.wait_until(lambda: window.tests_summary.value == "2 failed, 2 passed, 1 skipped", 90)
+        app.wait_until(lambda: [fact.location.path for fact in window.core.facts.of("geo/geo.go", "coverage")], 10)
         assert _panel_items(window, GO_TEST + "TestArea")[:4] == ["Run", "Debug", "Profile", "Open"]
         failed = window._tests._known()[GO_TEST + "TestCases::two"]
         assert failed.message.startswith("no two") and window._tests._command_of(failed.id) == "go test -run '^TestCases$/^two$' ./geo"
@@ -78,7 +81,7 @@ def test_a_node_project(opened):
         began = []
         window._tests._start = lambda command, **arguments: began.append((command, arguments))
         window._tests.run_at_caret()
-        assert began == [("node.test", {"names": [NODE_TEST + "sum::adds"]})]
+        assert began == [("node.test", {"names": [NODE_TEST + "sum::adds"], "coverage": False})]
 
 
 def test_the_packages_are_offered_in_one_line(opened):

@@ -7,6 +7,7 @@ import dataclasses
 import os
 import pathlib
 import tempfile
+import time
 from collections import Counter
 from collections.abc import Callable
 
@@ -15,6 +16,7 @@ from candide.core.workspace import BuildFolder
 from candide.plugins import go_tests
 from candide.plugins.build_model import BuildModel, Target, Test
 from candide.plugins.compiler_output import shown
+from candide.plugins.coverage_model import Counted, from_go
 from candide.plugins.go_messages import GoMessages
 from candide.plugins.go_project import FIELDS, Package, packages_of, used_modules
 from candide.plugins.go_tests import Written
@@ -26,6 +28,7 @@ _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml")
 _SUFFIX = ".exe" if os.name == "nt" else ""
 _FOR_DEBUGGER = "-gcflags=all=-N -l"  # without it the debugger does not find most variables
 _FOLDER = "go"
+_LINES = "-coverprofile="
 
 
 class GoBuild:
@@ -139,26 +142,42 @@ class GoPlugin(ToolchainPlugin):
         return self._go_run(["vet", *self._everything], GoMessages(self._root, "warning"), source=CHECK_SOURCE)
 
     def _said(self, argv: list[str]) -> str:
-        return " ".join(["go", *(word for word in argv[1:] if not word.startswith("-o="))])
+        return " ".join(["go", *(word for word in argv[1:] if not word.startswith(("-o=", _LINES)))])
 
     # Testing
 
-    def test(self, names: list[str] | None = None) -> RunResult:
-        """Run the tests with go, or only those of `names` (a test, a file or a folder of `go.tests`); their results become facts."""
-        return self._test(names or [])
+    def test(self, names: list[str] | None = None, coverage: bool = False) -> RunResult:
+        """Run the tests with go, or only those of `names` (a test, a file or a folder of `go.tests`); their results become facts.
+        `coverage`: also which lines they ran, as facts of kind "coverage"."""
+        with tempfile.TemporaryDirectory(prefix="candide-coverage-") as folder:
+            return self._test(names or [], pathlib.Path(folder) / "lines" if coverage else None)
 
-    def _test(self, names: list[str]) -> RunResult:
+    def _test(self, names: list[str], report: pathlib.Path | None = None) -> RunResult:
+        """`report`: where go says which lines ran, when it is wanted."""
         chosen = [self._source_of(name) for name in self._known(names)]
         packages = list(dict.fromkeys(test.package for test in chosen))
         asked = [f"-run={go_tests.pattern_of(test.name for test in chosen)}", *packages] if names else self._everything
-        messages = GoMessages(self._root)
-        result = self._go_run(["test", "-json", *asked], messages)
+        counting = [f"{_LINES}{report}", f"-coverpkg={','.join(self._everything)}"] if report else []  # a test counts for every package
+        messages, started = GoMessages(self._root), time.time()
+        result = self._go_run(["test", "-json", *counting, *asked], messages)
         if result.cancelled:
             return result
         written = [self._sources[test.name] for test in self._written]
         found = list(go_tests.results_of(messages.tests, written, {package.name: package.folder for package in self.packages}, self._root))
         self._sources |= {test.id: test for _result, test in found}
-        return self._keep_results(tuple(told for told, _test in found), [result], not names)
+        lines = self._lines_of(report, started) if report and found else Counted()
+        return self._keep_results(tuple(told for told, _test in found), [result], not names, lines)
+
+    def _lines_of(self, report: pathlib.Path, started: float) -> Counted:
+        folders = {package.name: package.folder for package in self.packages}
+
+        def file_of(name: str) -> pathlib.Path | None:
+            package, _, file = name.rpartition("/")
+            return folders[package] / file if package in folders else None
+
+        text_of = lambda name: self._core.runner.read_text(file) if (file := file_of(name)) else None  # noqa: E731
+        lines = from_go(self._core.runner.read_text(report) or "", text_of)
+        return self._count({shown(file, self._root): of for name, of in lines.items() if (file := file_of(name))}, started)
 
     def _source_of(self, name: str) -> Written:
         if (found := self._sources.get(name)) is None:

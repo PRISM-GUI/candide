@@ -113,7 +113,7 @@ class TestsSide:
                 vb.hstack(
                     lambda: (
                         vb.widget(w.tests_failed_only),
-                        vb.visible_if(w.tests_by_pytest, lambda: vb.widget(w.tests_coverage)),
+                        vb.visible_if(w.tests_counted, lambda: vb.widget(w.tests_coverage)),
                     )
                 ),
                 vb.widget(w.tests_summary),
@@ -199,6 +199,7 @@ class TestsSide:
         for runner in runners:
             self._note_passed(runner)
         w.tests_by_pytest.value = _PYTEST in runners
+        w.tests_counted.value = _PYTEST in runners or self._system in TOOLCHAINS
         w.tests_source.show(tests, w.tests_failed_only.value, flat=runners == (_BUILD,) and self._system not in TOOLCHAINS)
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
@@ -213,10 +214,11 @@ class TestsSide:
             chosen = None if ids is None else [id for id in ids if self._by_build(id) == (runner == _BUILD)]
             if chosen == []:
                 continue
+            coverage = {"coverage": self.w.tests_coverage.value} if runner == _PYTEST or self._system in TOOLCHAINS else {}
             if runner == _BUILD:
-                self._start(f"{self._system}.test", names=chosen)
+                self._start(f"{self._system}.test", names=chosen, **coverage)
             else:
-                self._start("tests.run", ids=chosen, coverage=self.w.tests_coverage.value)
+                self._start("tests.run", ids=chosen, **coverage)
 
     def run_failed(self) -> None:
         if self._runners() == (_PYTEST,):

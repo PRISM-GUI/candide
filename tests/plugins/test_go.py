@@ -167,3 +167,15 @@ def test_the_modules_that_go_work_puts_together(opened, tmp_path):
     core = opened(write(tmp_path, files))
     assert [target.source for target in _looked_at(core).targets] == ["one/cmd/hello/main.go"]
     assert core.commands.run("go.test", names=[f"one/{T}TestArea"]).exit_code == 0
+
+
+@needs_go
+def test_the_lines_its_tests_run(opened, tmp_path):
+    more = {"geo/geo.go": GO["geo/geo.go"] + "\nfunc Sign(n int) int {\n\tif n < 0 {\n\t\treturn -1\n\t}\n\treturn 1\n}\n"}
+    core = opened(write(tmp_path, {**GO, **more}))
+    _looked_at(core)
+    assert core.commands.run("go.test").coverage == ""
+    tested = core.commands.run("go.test", names=[T + "TestArea"], coverage=True)
+    assert tested.coverage == "25 % of the lines run" and "cover" not in tested.command.replace("-coverpkg", "")
+    found = {fact.location.path: (fact.data["covered"], fact.data["missed"]) for fact in core.facts.all("coverage")}
+    assert found == {"geo/geo.go": ([3], [7, 8, 10])}

@@ -6,9 +6,12 @@ import dataclasses
 import json
 import os
 import pathlib
+import tempfile
+import time
 import tomllib
 
-from candide.core import programs
+from candide.core import programs, rust_coverage
+from candide.core.rust_coverage import Counter
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins.build_model import BuildModel, Option, ReadText, Target, Test, TestResult
@@ -18,6 +21,8 @@ from candide.plugins.cargo_project import (
 )
 from candide.plugins.cargo_tests import OWN_HARNESS, doc_filter, doc_place, results_of, tests_of
 from candide.plugins.compiler_output import resolve, shown
+from candide.plugins.coverage_model import Counted, from_lcov
+from candide.plugins.gcov_coverage import CHANNEL as COVERAGE_CHANNEL
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.toolchain import CHECK_SOURCE, ToolchainPlugin, ToolError, is_in
 
@@ -27,6 +32,15 @@ _PROFILE = "profile"
 _ENV = {"CARGO_TERM_COLOR": "always", "CARGO_TERM_PROGRESS_WHEN": "never"}
 _LOOKING_ENV = {"RUSTUP_AUTO_INSTALL": "0"}  # to look at a project downloads no toolchain
 _SUFFIX = ".exe" if os.name == "nt" else ""
+_LACKS = {
+    rust_coverage.PROGRAM: "no coverage: cargo-llvm-cov is not installed (File > Set Up Tools)",
+    rust_coverage.TOOLS: "no coverage: Rust's llvm-tools are not installed (File > Set Up Tools)",
+}
+
+
+def _counted_by(counter: Counter, argv_of):
+    """`cargo test` with the same words, by what counts the lines: it builds in a folder of its own."""
+    return lambda folder: [counter.program, "llvm-cov", "test", "--no-report", *argv_of(folder)[2:]]
 
 
 def activate(core):
@@ -286,9 +300,10 @@ class CargoPlugin(ToolchainPlugin):
 
     # Testing
 
-    def test(self, names: list[str] | None = None) -> RunResult:
-        """Run the tests with cargo, or only those of `names` (a test, a module or a file of `cargo.tests`); their results become facts."""
-        return self._test(names or [])
+    def test(self, names: list[str] | None = None, coverage: bool = False) -> RunResult:
+        """Run the tests with cargo, or only those of `names` (a test, a module or a file of `cargo.tests`); their results become
+        facts. `coverage`: also which lines they ran, as facts of kind "coverage" (it needs cargo-llvm-cov, and builds apart)."""
+        return self._test(names or [], coverage)
 
     def build_test(self, name: str) -> RunResult:
         """Build the program that runs a test, without running it."""
@@ -299,7 +314,7 @@ class CargoPlugin(ToolchainPlugin):
             raise ToolError(f"no test named {name!r}")
         return self._built(lambda folder: [self._cargo(), "test", "--no-run", *self._asked(folder, crate), FORMAT], False)
 
-    def _test(self, names: list[str]) -> RunResult:
+    def _test(self, names: list[str], coverage: bool = False) -> RunResult:
         chosen = self._known(names)
         docs = [name for name in chosen if doc_place(name)]
         crates = {name: self._crate_of(name) for name in chosen if not doc_place(name)}
@@ -307,18 +322,40 @@ class CargoPlugin(ToolchainPlugin):
             raise ToolError(f"no test named {unknown[0]!r}")
         own = list(dict.fromkeys(crate for crate in crates.values() if not crate.harness))
         ours = [name for name, crate in crates.items() if crate.harness]
-        runs = [self._every_test()] if not names else [
-            *([self._these(ours)] if ours else []), *map(self._of_own_harness, own), *([self._docs(docs)] if docs else [])
-        ]
+        runs = [self._every_test()] if not names else [*([self._these(ours)] if ours else []), *map(self._of_own_harness, own)]
+        counter, started = self._counter() if coverage else Counter(), time.time()
+        if counting := coverage and not counter.lacks:
+            self._ask_counter(counter, "clean", "--profraw-only")
+            runs = [_counted_by(counter, argv_of) for argv_of in runs]
+        if docs or (counting and not names and any(crate.kind == "lib" for crate in self._build.project.crates)):
+            runs.append(self._docs(docs))  # cargo-llvm-cov leaves them out
         done = []
         for argv_of in runs:
-            done.append(self._cargo_run(argv_of))
+            done.append(self._cargo_run(argv_of, env=counter.env))
             if done[-1][0].cancelled:
                 return done[-1][0]
         lines = [line for _result, finished in done if finished is not None for line in finished.lines]
         with_their_own = {self._id(crate): crate.name for crate in self._build.project.crates if not crate.harness}
         results = tuple(results_of(lines, self._crate_run_by, self._printed, with_their_own))
-        return self._keep_results(results, [result for result, _finished in done], not names)
+        lines = self._lines_of(counter, started) if counting and results else Counted(said=_LACKS.get(counter.lacks, ""))
+        return self._keep_results(results, [result for result, _finished in done], not names, lines)
+
+    def _counter(self) -> Counter:
+        self._check_trusted()  # the toolchain is the one the project names
+        _code, said = self._answered([programs.find("rustc", outside=[self._root]) or "rustc", "--print", "sysroot"], _LOOKING_ENV)
+        found = rust_coverage.counter(said[-1] if said else "", [self._root])
+        return dataclasses.replace(found, env={**found.env, "CARGO": self._cargo(), "CARGO_LLVM_COV_SETUP": "no"})  # it installs nothing
+
+    def _ask_counter(self, counter: Counter, *words: str) -> None:
+        if (folder := self._core.workspace.active_build) is not None:
+            argv = [counter.program, "llvm-cov", *words, *self._manifest()]
+            self._jobs.run(folder.name, argv, self._root, cancellable=True, channel=COVERAGE_CHANNEL, env={**self.env, **counter.env})
+
+    def _lines_of(self, counter: Counter, started: float) -> Counted:
+        with tempfile.TemporaryDirectory(prefix="candide-coverage-") as place:
+            report = pathlib.Path(place) / "lcov.info"
+            self._ask_counter(counter, "report", "--lcov", f"--output-path={report}", *profile_flags(self._core.workspace.active_build.name))
+            return self._count(from_lcov(self._core.runner.read_text(report) or ""), started)
 
     def _of_own_harness(self, crate: Crate):
         return lambda folder: [self._cargo(), "test", *self._asked(folder, crate), FORMAT]

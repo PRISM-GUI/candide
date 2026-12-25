@@ -162,10 +162,10 @@ from lines group by run, taken, commit_id order by run
 """
 
 [[chart]]
-name = "Test coverage, C and C++"
+name = "Test coverage, the build's tests"
 kind = "line"
 y = ["percent"]
-empty = "No whole test run with coverage yet: set b_coverage to true in the Meson panel, then Build > Test."
+empty = "No whole test run with coverage yet: for C and C++, set b_coverage to true in the Meson panel, then Build > Test; for Rust, Go and JavaScript, Tests panel > Coverage, then Run all."
 sql = """
 with lines as (select run, taken, commit_id, cast(json_extract(data, '$.covered') as double) as covered,
                       cast(json_extract(data, '$.missed') as double) as missed

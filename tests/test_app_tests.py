@@ -138,7 +138,7 @@ def test_in_a_meson_project_the_panel_lists_and_runs_mesons_tests_not_pytest(mes
     with prism.headless(window, timeout=60) as app:
         app.wait_until(lambda: window.tests_summary.value == "2 not run", 10)
         assert [source.label(source.root_at(index)) for index in range(source.root_count())] == ["bad", "good"]
-        assert not window.tests_by_pytest.value
+        assert not window.tests_by_pytest.value and not window.tests_counted.value  # a build option says it there
         window.layout.auto_open = "tests"
         window._post(lambda: window._run_chosen("Run All Tests"))
         app.wait_until(lambda: window.tests_summary.value == "1 failed, 1 passed" and _done(window), 30)

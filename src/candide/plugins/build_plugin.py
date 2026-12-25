@@ -231,20 +231,21 @@ class BuildPlugin:
 
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
             made = self._read_model(folder)
-            lines, problem = self._lines_run(folder, started) if counts_lines else ([], "")
-            failed = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, lines)])
-            percent = coverage_model.total(lines)
-            told = problem if percent is None else f"{percent:.0f} % of the lines run"
-            return result_of(finished, failed_tests=failed, coverage=told)
+            counted = coverage_model.counted(*self._lines_run(folder, started)) if counts_lines else coverage_model.Counted()
+            failed = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, counted.facts)])
+            return result_of(finished, failed_tests=failed, coverage=counted.said)
 
         return self._on_active(argv_of, True, facts)
 
     def _lines_run(self, folder: pathlib.Path, started: float) -> tuple[list[Fact], str]:
         gcov = gcov_coverage.gcov_of(*self._compiler(folder))
         lines, problem = gcov_coverage.read_lines(self._core, self._jobs, folder, gcov, started)
+        self._show_lines(lines)
+        return lines, problem
+
+    def _show_lines(self, lines: list[Fact]) -> None:
         if lines:
             self._core.facts.replace_source(gcov_coverage.SOURCE, {fact.location.path: [fact] for fact in lines})
-        return lines, problem
 
     def _keep_tests(self, model: BuildModel, finished: Finished, complete: bool, more: list[Fact] | None = None) -> tuple[str, ...]:
         """The results as facts, now and in the history (with `more`); the names of the failed ones."""

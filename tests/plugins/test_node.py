@@ -176,3 +176,50 @@ def test_the_scripts_are_run_by_the_manager_of_the_lock_file(opened, tmp_path, m
     _looked_at(core)
     assert core.commands.run("node.build").command == "pnpm run build"
     assert "pnpm got run build" in "\n".join(core.output.last("build")[1])
+
+
+def _lines(core):
+    return {fact.location.path: (fact.data["covered"], fact.data["missed"]) for fact in core.facts.all("coverage")}
+
+
+def test_the_lines_that_nodes_tests_run(opened, tmp_path):
+    files = {
+        "package.json": NODE["package.json"], "sign.mjs": "export function sign(n) {\n  if (n < 0) {\n    return -1;\n  }\n\n  // else\n  return 1;\n}\n",
+        "test/sign.test.mjs": "import { test } from 'node:test';\nimport { sign } from '../sign.mjs';\ntest('less', () => { sign(-1); });\ntest('more', () => { sign(1); });\n",
+    }
+    core = opened(write(tmp_path, files))
+    _looked_at(core)
+    tested = core.commands.run("node.test", names=["test/sign.test.mjs::less"], coverage=True)
+    assert tested.coverage.endswith("% of the lines run") and _lines(core)["sign.mjs"] == ([0, 1, 2], [6])
+    whole = core.commands.run("node.test", coverage=True)
+    assert whole.exit_code == 0 and set(results(core, "node")) == {"test/sign.test.mjs::less", "test/sign.test.mjs::more"} and _lines(core)["sign.mjs"][1] == []
+
+
+COUNTS = """
+import fs from 'node:fs';
+const args = process.argv.slice(2), said = (name) => args.find((each) => each.startsWith(name))?.slice(name.length);
+fs.writeFileSync('args.json', JSON.stringify(args));
+const folder = said('--coverage.reportsDirectory=') ?? said('--coverageDirectory=');
+if (folder) { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(folder + '/lcov.info', 'SF:a.ts\\nDA:1,1\\nDA:2,0\\nend_of_record\\nSF:/etc/passwd\\nDA:1,1\\n'); }
+fs.writeFileSync(said('--outputFile.json=') ?? said('--outputFile='), JSON.stringify({ testResults: [{ name: process.cwd() + '/a.test.ts', status: 'passed', assertionResults: [{ ancestorTitles: [], title: 'one', status: 'passed', duration: 1, failureMessages: [] }] }] }));
+"""
+
+
+@posix
+@pytest.mark.parametrize("name", ["vitest", "jest"])
+def test_the_lines_that_vitest_and_jest_tell_of(opened, tmp_path, name):
+    files = {"package.json": json.dumps({"scripts": {"test": name}}), "a.test.ts": "it('one', () => {});\n", "a.ts": "one();\ntwo();\n"}
+    fake_framework(write(tmp_path, files), name, COUNTS)
+    core = opened(tmp_path)
+    _looked_at(core)
+    if name == "vitest":
+        assert "npm install -D @vitest/coverage-v8" in core.commands.run("node.test", coverage=True).coverage and results(core, "node")["a.test.ts::one"].result == "OK"
+        (tmp_path / "node_modules/@vitest/coverage-v8").mkdir(parents=True)
+    assert core.commands.run("node.test", coverage=True).coverage == "50 % of the lines run"
+    assert _lines(core) == {"a.ts": ([0], [1])}
+
+
+def test_a_script_nobody_knows_has_no_coverage(opened, tmp_path):
+    core = opened(write(tmp_path, {"package.json": json.dumps({"scripts": {"test": "node hello.mjs"}}), "hello.mjs": ""}))
+    _looked_at(core)
+    assert "only vitest, jest and node" in core.commands.run("node.test", coverage=True).coverage

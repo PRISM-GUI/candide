@@ -15,7 +15,7 @@ from candide.core.facts import Fact
 from candide.plugins.coverage_model import coverage_facts, texts_unchanged_since
 from candide.plugins.meson_jobs import Jobs
 
-SOURCE = "meson.coverage"  # of CMake's too: what Trends reads
+SOURCE = "meson.coverage"  # of every build system: what Trends reads
 CHANNEL = "coverage"  # in no panel: the tests' output stays in sight
 _READER = pathlib.Path(__file__).with_name("gcov_reader.py")
 _CLANG = ("xcrun", "llvm-cov", "gcov") if sys.platform == "darwin" else ("llvm-cov", "gcov")

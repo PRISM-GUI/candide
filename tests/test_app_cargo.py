@@ -104,7 +104,7 @@ def test_a_python_package_written_in_rust_shows_the_tests_of_both(opened):
         began = []
         window._tests._start = lambda command, **arguments: began.append((command, arguments))
         window._tests.run_failed()
-        assert began == [("cargo.test", {"names": [UNIT + "fails"]}), ("tests.run", {"ids": ["tests/test_demo.py::test_bad"], "coverage": False})]
+        assert began == [("cargo.test", {"names": [UNIT + "fails"], "coverage": False}), ("tests.run", {"ids": ["tests/test_demo.py::test_bad"], "coverage": False})]
 
 
 @needs_cargo

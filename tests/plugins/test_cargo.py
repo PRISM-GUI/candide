@@ -310,3 +310,26 @@ def test_rust_analyzer_is_told_the_features(opened, tmp_path):
     core.commands.run("cargo.configure", name="default", value="false")
     _until(lambda: restarted)
     assert restarted[-1] == {"cargo": {"features": ["slow"], "noDefaultFeatures": True}}
+
+
+@needs_cargo
+def test_without_what_counts_the_lines_the_tests_run_all_the_same(opened, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.core.rust_coverage.find", lambda *_args, **_how: None)
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    tested = core.commands.run("cargo.test", names=["src/lib.rs::tests::adds"], coverage=True)
+    assert tested.exit_code == 0 and "cargo-llvm-cov is not installed" in tested.coverage and "llvm-cov" not in tested.command
+
+
+@needs_cargo
+@pytest.mark.skipif(shutil.which("cargo-llvm-cov") is None, reason="needs cargo-llvm-cov")
+def test_the_lines_its_tests_run(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    one = core.commands.run("cargo.test", names=["src/lib.rs::tests::adds"], coverage=True)
+    [lines] = [fact.data for fact in core.facts.all("coverage") if fact.location.path == "src/lib.rs"]
+    assert one.coverage.endswith("% of the lines run") and lines["missed"] and not (tmp_path / "target/debug").exists()
+    whole = core.commands.run("cargo.test", coverage=True)
+    assert EXAMPLE in core.commands.run("cargo.tests") and whole.failed_tests == ("src/lib.rs::tests::fails",)
+    [after] = [fact.data for fact in core.facts.all("coverage") if fact.location.path == "src/lib.rs"]
+    assert len(after["missed"]) < len(lines["missed"])

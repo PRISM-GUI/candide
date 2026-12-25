@@ -3340,12 +3340,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tests_find = prism.button("Find", primary=False, tooltip="Look for new tests, without running any")
         tests_stop = prism.button("Stop", primary=False)
         tests_coverage = prism.checkbox(
-            False, "Coverage", tooltip="Also show in the editors which lines the tests ran (needs pytest-cov)"
+            False, "Coverage", tooltip="Also show in the editors which lines the tests ran"
         )
         tests_failed_only = prism.checkbox(False, "Failed only")
         tests_summary = prism.label("")
         tests_idle = prism.field(True)
         tests_by_pytest = prism.field(True)  # else Meson runs them
+        tests_counted = prism.field(True)  # the lines they run can be, when asked: Meson and CMake have a build option
         tests_busy = prism.field(False)
         se_source = hits_tree
         se_rows = prism.tree_field(hits_tree)

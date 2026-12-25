@@ -12,7 +12,7 @@ import sys
 from collections.abc import Collection
 from dataclasses import dataclass, replace
 
-from candide.core import debug_adapters, server_choice
+from candide.core import debug_adapters, rust_coverage, server_choice
 from candide.core.agents import AgentMissing, AgentSpec, load_agents, logged_in, resolve_command
 from candide.core.languages import Language, Server
 from candide.core.programs import find
@@ -114,6 +114,8 @@ _PACKAGES = {
     "arduino-cli": {"pacman": "arduino-cli", "brew": "arduino-cli", "winget": "ArduinoSA.CLI"},
     "eim": {"brew": "espressif/eim/eim"},  # installs ESP-IDF; elsewhere it asks for one more place to install from
     "cargo": {"dnf": "cargo", "apt": "cargo", "pacman": "rust", "brew": "rust", "winget": "Rustlang.Rustup"},
+    "cargo-llvm-cov": {"pacman": "cargo-llvm-cov", "brew": "cargo-llvm-cov"},
+    "llvm": {"dnf": "llvm", "apt": "llvm", "pacman": "llvm", "brew": "llvm"},
     "rust-analyzer": {"dnf": "rust-analyzer", "pacman": "rust-analyzer", "brew": "rust-analyzer"},
     "gfortran": {"dnf": "gcc-gfortran", "apt": "gfortran", "pacman": "gcc-fortran", "brew": "gcc"},
     "go": {"dnf": "golang", "apt": "golang-go", "pacman": "go", "brew": "go", "winget": "GoLang.Go"},
@@ -138,6 +140,8 @@ _PAGES = {
     "arduino-cli": "https://arduino.github.io/arduino-cli/latest/installation/",
     "eim": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/",
     "cargo": "https://rustup.rs",
+    "cargo-llvm-cov": "https://github.com/taiki-e/cargo-llvm-cov",
+    "llvm": "https://releases.llvm.org",
     "rust-analyzer": "https://rust-analyzer.github.io/book/installation.html",
     "gfortran": "https://fortran-lang.org/learn/os_setup/install_gfortran/",
     "go": "https://go.dev/dl/",
@@ -159,6 +163,8 @@ def package_manager() -> str | None:
 
 
 def install(program: str, manager: str | None) -> Fix:
+    if program == "cargo-llvm-cov" and not _PACKAGES[program].get(manager or ""):
+        return Typed("cargo install cargo-llvm-cov --locked")
     if sys.platform == "darwin" and program in ("c++", "gdb"):
         return Typed(_XCODE)
     package = _PACKAGES[program].get(manager or "")
@@ -192,6 +198,7 @@ def checks(
         asked.append(program("cmake", "CMake", "Builds this project", found=shutil.which("cmake"), needed=True))
     if build == "cargo":
         asked.append(program("cargo", "Cargo", "Builds this project", found=find("cargo"), needed=True))
+        asked.append(_rust_coverage(manager))
     if build == "go":
         asked.append(program("go", "Go", "Builds this project", found=find("go"), needed=True))
     if any(language.name == "fortran" for language in languages):
@@ -252,6 +259,19 @@ def _debugger_check(language: Language, manager: str | None) -> Check:
     return Check(f"{language.display_name} debugger", "Debugs files and tests", _debugger(language) or "", fix=fix)
 
 
+def _rust_coverage(manager: str | None) -> Check:
+    title, why = "Rust coverage", "Which lines the tests ran"
+    sysroot = _output(["rustc", "--print", "sysroot"], at_home=True)
+    match rust_coverage.counter(sysroot):
+        case rust_coverage.Counter(lacks=rust_coverage.PROGRAM):
+            return Check(title, why, fix=install("cargo-llvm-cov", manager), problem="cargo-llvm-cov is not installed")
+        case rust_coverage.Counter(lacks=rust_coverage.TOOLS):
+            fix = Typed("rustup component add llvm-tools") if rust_coverage.by_rustup(sysroot) else install("llvm", manager)
+            return Check(title, why, fix=fix, problem="LLVM's tools are not installed")
+        case found:
+            return Check(title, why, found.program)
+
+
 def _server(language: Language, needed: bool) -> Check:
     server = server_choice.chosen(language)
     fix = server_fix(language.name, server)
@@ -308,14 +328,15 @@ def _runs(argv: list[str]) -> bool:
     return done is not None and done.returncode == 0
 
 
-def _output(argv: list[str]) -> str:
-    done = _run(argv)
+def _output(argv: list[str], at_home: bool = False) -> str:
+    """`at_home`: not in the folder Candide was started from, whose files could say what runs."""
+    done = _run(argv, pathlib.Path.home() if at_home else None)
     return done.stdout.decode("utf-8", "replace").strip() if done is not None and done.returncode == 0 else ""
 
 
-def _run(argv: list[str]) -> subprocess.CompletedProcess | None:
+def _run(argv: list[str], folder: pathlib.Path | None = None) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=_SECONDS)
+        return subprocess.run(argv, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=_SECONDS)
     except (OSError, subprocess.TimeoutExpired):
         return None
 

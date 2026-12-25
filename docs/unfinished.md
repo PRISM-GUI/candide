@@ -161,18 +161,20 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   macOS or Windows.
 - Rust: a breakpoint was never seen to stop (the build machine forbids it): what is started, and with what, is tested. rust-gdb, gdb and
   lldb-dap are tried in this order; how each shows a `Vec` or an `enum` was not looked at.
-- Cargo: no time per test (stable cargo does not say it), no coverage, no compile time per file in Trends. A benchmark is run, its times are
+- Cargo: no time per test (stable cargo does not say it), no compile time per file in Trends. A benchmark is run, its times are
   not read; a file of tests with a harness of its own is one row, whatever it holds.
 - Cargo: the tests are found by reading the sources: one that a macro makes shows after the first run, and one under a `#[cfg]` that is off
   shows and never runs. Two packages with a program of the same name show it twice under one name.
 - A Python package written in Rust: `maturin develop` is offered when the module is missing, not when it is older than the sources.
+- Coverage: that of Rust leaves out the examples of the documentation. For JavaScript, a file no test loads is not counted, and `node --test`
+  is started with the options of the `test` script, not by it: what the script does before does not run. Windows and macOS were not tried.
 - Fortran: a file alone is compiled with the modules of its own folder, not of others. In a project of both C++ and Fortran
   the debugger is chosen as for Fortran.
-- Go: delve was never run: that Candide listens and an adapter calls it back is tested with another one. No coverage, benchmarks are not listed.
+- Go: delve was never run: that Candide listens and an adapter calls it back is tested with another one. Benchmarks are not listed.
   Only the go.mod or go.work of the project's own folder counts. A test whose name is made by a program shows after a run.
 - JavaScript and TypeScript: the debugger was tried with node, vitest 5 and jest 30, on Linux: not on macOS, not with pnpm, yarn or
   bun, nor in a browser. On Windows it is refused: js-debug would listen where the computer's other users can reach it and run programs as
-  you; it needs a named pipe that only the user can open, which node does not make. Candide does not say when a newer js-debug than the one it knows is out. No coverage. Only the package.json of the project's own folder counts: the packages of a workspace
+  you; it needs a named pipe that only the user can open, which node does not make. Candide does not say when a newer js-debug than the one it knows is out. Only the package.json of the project's own folder counts: the packages of a workspace
   have no tests of their own here. Beside another build system at the root, or in a folder below it, a package.json is not looked at. mocha,
   ava, tap and the others are one test, "test". A chosen test runs without what the `test` script starts before it (`pretest`, `tsc && ...`), and
   test files that only a configuration of vitest or jest names show after a run. pnpm, yarn and bun were never run for real.

@@ -17,6 +17,8 @@ from candide.core.trust import Trust
 from candide.plugins.build_model import FAILED, Test, TestResult
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
+from candide.plugins.coverage_model import Counted, Lines, counted, coverage_facts, for_history, texts_unchanged_since
+from candide.plugins.gcov_coverage import SOURCE as COVERAGE_SOURCE
 from candide.plugins.meson_jobs import Finished, RunResult
 
 _LOGGER = logging.getLogger(__name__)
@@ -164,7 +166,13 @@ class ToolchainPlugin(BuildPlugin):
                 met[result.name] = Test(result.name, (), path, line)
         self._met = met
 
-    def _keep_results(self, results: tuple[TestResult, ...], said: list[RunResult], complete: bool) -> RunResult:
+    def _count(self, lines: Lines, started: float) -> Counted:
+        """The lines that a run begun at `started` told of, now what the editors show."""
+        facts = coverage_facts(lines, self._root, texts_unchanged_since(self._root, started), COVERAGE_SOURCE)
+        self._show_lines(facts)
+        return counted(facts)
+
+    def _keep_results(self, results: tuple[TestResult, ...], said: list[RunResult], complete: bool, lines: Counted = Counted()) -> RunResult:
         """`said`: how each run ended. `complete`: every test was asked for."""
         folder = self._core.workspace.active_build
         errors, warnings = (sum(getattr(result, name) for result in said) for name in ("errors", "warnings"))
@@ -173,9 +181,9 @@ class ToolchainPlugin(BuildPlugin):
         if results and folder is not None:
             self._note_met(results, complete and not errors)
             self._results[folder.name] = results
-            failed = self._keep_tests(self._read_model(folder.path), Finished(code, False, seconds, ()), complete and not errors)
+            failed = self._keep_tests(self._read_model(folder.path), Finished(code, False, seconds, ()), complete and not errors, [*map(for_history, lines.facts)])
         self._core.post(self._tell)
-        return RunResult(" && ".join(result.command for result in said), code, False, seconds, errors, warnings, failed)
+        return RunResult(" && ".join(result.command for result in said), code, False, seconds, errors, warnings, failed, lines.said)
 
     # Running the tool
 

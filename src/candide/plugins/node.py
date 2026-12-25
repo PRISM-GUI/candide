@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
 import tempfile
+import time
 from collections.abc import Callable
 
 from candide.core import npm, programs
@@ -15,6 +17,7 @@ from candide.core.workspace import BuildFolder
 from candide.plugins import node_tests
 from candide.plugins.build_model import SCRIPT, BuildModel, Target, Test
 from candide.plugins.compiler_output import diagnostics
+from candide.plugins.coverage_model import Counted, from_lcov, only_code
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.node_project import FILE, LOCKS, NodeProject, lacks_packages, project_of, words_run
 from candide.plugins.node_tests import JEST, NODE, OF_SCRIPT, VITEST, Framework, Written
@@ -23,6 +26,9 @@ from candide.plugins.toolchain import ToolchainPlugin, ToolError
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml", "go.mod", "go.work")
 _REPORTER = pathlib.Path(__file__).with_name("node_reporter.mjs")
 _REPORT = "report"  # the file a run of the tests leaves
+_COUNTS, _LCOV = "lines", "lcov.info"  # the folder where it says which lines ran, and the file there
+_COUNTERS = ("@vitest/coverage-v8", "@vitest/coverage-istanbul")  # vitest has none of its own
+_NOT_COUNTED = "no coverage: only vitest, jest and node --test tell which lines ran"
 # In one process, where a test may wait at a breakpoint for as long as it takes.
 _IN_DEBUGGER = {VITEST: ["--no-file-parallelism", "--testTimeout=0", "--hookTimeout=0"], JEST: ["--runInBand", f"--testTimeout={2**31 - 1}"]}
 
@@ -151,46 +157,69 @@ class NodePlugin(ToolchainPlugin):
 
     # Testing
 
-    def test(self, names: list[str] | None = None) -> RunResult:
+    def test(self, names: list[str] | None = None, coverage: bool = False) -> RunResult:
         """Run the project's `test` script, or only the tests of `names` (a test, a group or a file of `node.tests`) with vitest,
-        jest or node; their results become facts."""
-        return self._test(names or [])
+        jest or node; their results become facts. `coverage`: also which lines they ran, as facts of kind "coverage"."""
+        return self._test(names or [], coverage)
 
-    def _test(self, names: list[str]) -> RunResult:
+    def _test(self, names: list[str], coverage: bool = False) -> RunResult:
         self._check_trusted()
         framework, words = self._framework()
         if framework is None:
-            return self._test_script()
-        report = pathlib.Path(self._made.name) / _REPORT
+            return self._test_script(Counted(said=_NOT_COUNTED) if coverage else Counted())
+        report, counts = (pathlib.Path(self._made.name) / name for name in (_REPORT, _COUNTS))
         report.unlink(missing_ok=True)
-        chosen = self._known(names)
-        argv, env = self._these(framework, words, chosen, report) if names else self._every(framework, report)
+        shutil.rmtree(counts, ignore_errors=True)
+        counts.mkdir()
+        lacks = self._counter_missing(framework) if coverage else ""
+        counting = _counting(framework, counts) if coverage and not lacks else []
+        chosen, started = self._known(names), time.time()
+        if names or (counting and framework is NODE):  # node takes these flags from its own command only
+            argv, env = self._these(framework, words, chosen or [test.name for test in self._all_tests()], report, counting)
+        else:
+            argv, env = self._every(framework, report, counting)
         result, ended = self._plain_run(argv, env)
         if ended is None:
             return result
         ran = [each for each in self._reported(framework, report) if each[0].result != "SKIP" or not names or each[0].name in chosen]
         self._sources |= {test.id: test for _result, test in ran}
-        return self._keep_results(tuple(result for result, _test in ran), [result], not names)
+        lines = self._lines_of(framework, counts, started) if counting and ran else Counted(said=lacks)
+        return self._keep_results(tuple(result for result, _test in ran), [result], not names, lines)
 
-    def _test_script(self) -> RunResult:
+    def _lines_of(self, framework: Framework, counts: pathlib.Path, started: float) -> Counted:
+        read = self._core.runner.read_text
+        lines = from_lcov(read(counts / _LCOV) or "")
+        return self._count(only_code(lines, lambda path: read(self._root / path)) if framework is NODE else lines, started)
+
+    def _counter_missing(self, framework: Framework) -> str:
+        """Why the lines cannot be counted, "" when they can."""
+        if framework is not VITEST or any((self._root / "node_modules" / name).is_dir() for name in _COUNTERS):
+            return ""
+        return f"no coverage: vitest needs {_COUNTERS[0]} ({self.project.manager} install -D {_COUNTERS[0]})"
+
+    def _test_script(self, lines: Counted) -> RunResult:
         if not self.project.command_of("test"):
             raise ToolError(f"{FILE} has no script named test")
         argv, env = self._manager()
         result, ended = self._plain_run([*argv, "run", "test"], env)
         if ended is None:
             return result
-        return self._keep_results((node_tests.of_script(result.exit_code == 0, ended.lines, result.seconds),), [result], True)
+        return self._keep_results((node_tests.of_script(result.exit_code == 0, ended.lines, result.seconds),), [result], True, lines)
 
-    def _every(self, framework: Framework, report: pathlib.Path) -> tuple[list[str], dict[str, str]]:
+    def _every(self, framework: Framework, report: pathlib.Path, counting: list[str]) -> tuple[list[str], dict[str, str]]:
         """The script itself, for what it sets and starts first."""
         argv, env = self._manager()
-        flags = _reporting(framework, report)
+        flags = [*_reporting(framework, report), *counting]
         between = ["--"] if self.project.manager == "npm" and flags else []
         return [*argv, "run", "test", *between, *flags], env | _telling(framework, report)
 
-    def _these(self, framework: Framework, words: list[str], chosen: list[str], report: pathlib.Path) -> tuple[list[str], dict[str, str]]:
+    def _these(
+        self, framework: Framework, words: list[str], chosen: list[str], report: pathlib.Path, counting: list[str]
+    ) -> tuple[list[str], dict[str, str]]:
         """With what the script asks of the framework; none of what it runs before."""
-        return [*self._choosing(framework, words, chosen), *_reporting(framework, report)], _telling(framework, report)
+        node, *rest = self._choosing(framework, words, chosen)
+        before, after = (counting, []) if framework is NODE else ([], counting)
+        return [node, *before, *rest, *_reporting(framework, report), *after], _telling(framework, report)
 
     def _choosing(self, framework: Framework, words: list[str], chosen: list[str]) -> list[str]:
         there = {test.name: test.path for test in self._all_tests()}
@@ -248,6 +277,15 @@ def _reporting(framework: Framework, report: pathlib.Path) -> list[str]:
         VITEST: ["--reporter=default", "--reporter=json", f"--outputFile.json={report}", "--includeTaskLocation"],
         JEST: ["--json", f"--outputFile={report}", "--testLocationInResults", "--watchAll=false"],
     }.get(framework, [])
+
+
+def _counting(framework: Framework, folder: pathlib.Path) -> list[str]:
+    """The flags that have it write in `folder` which lines ran."""
+    return {
+        VITEST: ["--coverage.enabled", "--coverage.reportOnFailure", "--coverage.reporter=lcovonly", f"--coverage.reportsDirectory={folder}"],
+        JEST: ["--coverage", "--coverageReporters=lcovonly", f"--coverageDirectory={folder}"],
+        NODE: ["--experimental-test-coverage", "--test-reporter=lcov", f"--test-reporter-destination={folder / _LCOV}"],
+    }[framework]
 
 
 def _telling(framework: Framework, report: pathlib.Path) -> dict[str, str]:

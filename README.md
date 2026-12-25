@@ -78,7 +78,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Building and running.** Meson, CMake, Cargo, Go and Node projects build and test from the Build menu,
   with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
   panel. The first build asks how to set the build folder up, then goes on by itself; CMake's presets are in the Build menu.
-  The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran.
+  The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran; for Rust, Go and
+  JavaScript, "Coverage" in the Tests panel does.
   Run a file or a target from the Run menu. The menus only show what fits the project.
   Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
@@ -442,6 +443,10 @@ line numbers turn green for the lines run and red, with a stripe, for those no t
 the last run: run one test and you see what it alone covers. A line you edit loses its colour, and
 a file changed since shows none. The Trends tab has the total over time and the files with
 the most lines no test ran.
+
+The same box counts the lines of Go, of Rust and of JavaScript. Go needs nothing more. Rust needs cargo-llvm-cov, which "File > Set Up Tools"
+offers; it builds in a folder of its own, so the first run is long. For JavaScript, vitest needs `@vitest/coverage-v8` in the project; jest
+and `node --test` need nothing. When something is missing the tests run all the same, and the status bar says what.
 
 For C and C++, set the Meson option `b_coverage` to true (Meson panel, Options): "Build > Test" then
 colours the lines the same way. It reads the counters with the compiler's own gcov (llvm-cov for

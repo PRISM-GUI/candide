@@ -1,12 +1,14 @@
-"""Which lines the tests ran, as coverage.py or gcov counted them: facts, and what an editor shows."""
+"""Which lines the tests ran, as coverage.py, gcov, go, or what writes lcov counted them: facts, and what an editor shows."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import pathlib
-from collections.abc import Callable, Iterable
+import re
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
+from typing import NamedTuple
 
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
@@ -16,6 +18,16 @@ from candide.plugins.compiler_output import shown
 KIND = "coverage"
 Lines = dict[str, tuple[list[int], list[int]]]  # by file: the lines run and missed, from 1
 _AT = Range(Position(0, 0), Position(0, 0))
+_LCOV_LINE = re.compile(r"([1-9]\d{0,8}),(-?\d+)")
+_GO_BLOCK = re.compile(r"^(?P<file>.+):(?P<line>\d+)\.(?P<column>\d+),(?P<last>\d+)\.(?P<end>\d+) \d+ (?P<times>\d+)$")
+_NOT_CODE = re.compile(r"\s*(//|/\*|\*|\W*$)")  # a comment, or braces alone
+
+
+class Counted(NamedTuple):
+    """What one run of the tests told of the lines."""
+
+    facts: list[Fact] = []
+    said: str = ""  # "67 % of the lines run", or why it is not known
 
 
 def digest(text: str) -> str:
@@ -29,6 +41,58 @@ def from_coverage_py(report: str) -> Lines:
         return {name: (file["executed_lines"], file["missing_lines"]) for name, file in files.items()}
     except (ValueError, KeyError, TypeError, AttributeError):
         return {}
+
+
+def _by_count(times: Mapping[str, Mapping[int, int]]) -> Lines:
+    return {
+        name: (sorted(line for line, count in lines.items() if count > 0), sorted(line for line, count in lines.items() if count <= 0))
+        for name, lines in times.items()
+    }
+
+
+def from_lcov(report: str) -> Lines:
+    """vitest, jest, node and cargo-llvm-cov write it."""
+    found: dict[str, dict[int, int]] = {}
+    of: dict[int, int] = {}
+    for line in report.splitlines():
+        kind, _, said = line.partition(":")
+        if kind == "SF":
+            of = found.setdefault(said, {})
+        elif kind == "DA" and (match := _LCOV_LINE.match(said)):
+            of[int(match[1])] = max(of.get(int(match[1]), 0), int(match[2]))
+    return _by_count(found)
+
+
+def from_go(report: str, text_of: Callable[[str], str | None]) -> Lines:
+    """go counts blocks, from a column of a line to one of another: a line runs when a block with code on it does. `text_of`
+    takes a file as go names it, by its package."""
+    found: dict[str, dict[int, int]] = {}
+    texts: dict[str, list[bytes]] = {}
+    for match in filter(None, map(_GO_BLOCK.match, report.splitlines())):
+        name, first, last = match["file"], int(match["line"]), int(match["last"])
+        if name not in texts:
+            texts[name] = [line.encode() for line in (text_of(name) or "").split("\n")]
+        lines, of = texts[name], found.setdefault(name, {})
+        for number in range(max(first, 1), min(last, len(lines)) + 1):
+            of_block = lines[number - 1][int(match["column"]) - 1 if number == first else 0 : int(match["end"]) - 1 if number == last else None]
+            if is_code(of_block.decode(errors="replace")):
+                of[number] = max(of.get(number, 0), int(match["times"]))
+    return _by_count(found)
+
+
+def is_code(text: str) -> bool:
+    # simplify: a line in the middle of a comment that begins as code does counts as code; a parser would tell.
+    return not _NOT_CODE.match(text)
+
+
+def only_code(lines: Lines, text_of: Callable[[str], str | None]) -> Lines:
+    """For one that counts every line of a file, node: without the blank ones."""
+
+    def kept(name: str, numbers: list[int]) -> list[int]:
+        text = (text_of(name) or "").split("\n")
+        return [number for number in numbers if number <= len(text) and is_code(text[number - 1])]
+
+    return {name: (kept(name, covered), kept(name, missed)) for name, (covered, missed) in lines.items()}
 
 
 def texts_unchanged_since(root: pathlib.Path, started: float) -> Callable[[str], str | None]:
@@ -71,6 +135,11 @@ def total(facts: Iterable[Fact]) -> float | None:
     counts = [(len(fact.data["covered"]), len(fact.data["missed"])) for fact in facts]
     lines = sum(map(sum, counts))
     return 100 * sum(covered for covered, _missed in counts) / lines if lines else None
+
+
+def counted(facts: list[Fact], problem: str = "no coverage: no line of the project was counted") -> Counted:
+    percent = total(facts)
+    return Counted(facts, problem if percent is None else f"{percent:.0f} % of the lines run")
 
 
 def counts(facts: list[Fact]) -> tuple[int, int] | None:
