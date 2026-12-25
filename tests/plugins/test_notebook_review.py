@@ -1,4 +1,5 @@
 import difflib
+import json
 
 import pytest
 
@@ -56,7 +57,7 @@ def test_a_changed_line_reads_as_it_was_typed_and_the_file_keeps_its_lines():
 
 def test_results_that_changed_are_said_and_not_shown():
     file = _changed(OLD, _text(("markdown", "# Title"), ("code", "import a\nb = \"é\"\nb"), ("code", "c", "1", "3")))
-    assert _shown(file) == ["[3 cells, after 5 unchanged lines; results or details changed]"]
+    assert _shown(file) == ["[3 cells, after 5 unchanged lines; results changed]"]
     assert diff_of(file).file.hunks == ()
 
 
@@ -68,6 +69,39 @@ def test_a_cell_that_is_gone_shows_its_lines_and_not_its_results():
 def test_a_new_cell_has_its_name():
     file = _changed(OLD, _text(("markdown", "# Title"), ("code", "import a\nb = \"é\"\nb"), ("code", "c", "1", "2"), ("raw", "x\n\ny")))
     assert _shown(file)[-5:-1] == ["[Cell 4 (raw)]", "  x", "  ", "  y"]
+
+
+def test_a_cell_that_becomes_code_shows_it():
+    old = _text(("raw", "import os\nos.remove('a')"), ("code", "b"))
+    file = _changed(old, old.replace('"raw"', '"code"', 1))
+    assert [row for row in _shown(file) if row[0] != "["] == ['- "cell_type": "raw"', '     "cell_type": "code",']
+
+
+def test_what_is_no_result_shows_as_in_the_file():
+    old = _text(("code", "a", "1"), ("code", "b"))
+    file = _changed(old, old.replace('"nbformat": 4', '"nbformat": 5').replace('"metadata": {},\n   "outputs": []', '"metadata": {"tags": ["skip"]},\n   "outputs": []'))
+    shown = "\n".join(_shown(file))
+    assert '"tags": ["skip"]' in shown and '- "nbformat": 4' in shown.replace("-  ", "- ") and '"nbformat": 5' in shown
+
+
+@pytest.mark.parametrize("hidden", [
+    ('    "b"', '    "b" , "\\n", "evil()"'),  # two lines of a source on one
+    ('   "id": "c1"', '   "id": "c1", "source": ["evil()"], "x": "c1"'),
+    ('   "outputs": []', '   "outputs": [], "source": ["evil()"]'),
+    ('   "execution_count": null', '   "source": ["evil()"], "execution_count": null'),
+])  # fmt: skip
+def test_code_put_beside_what_is_hidden_shows(hidden):
+    old = _text(("code", "a", "1"), ("code", "b"))
+    before, _, after = old.rpartition(hidden[0])
+    file = _changed(old, before + hidden[1] + after)
+    assert file.text != old and "evil()" in "\n".join(_shown(file))
+
+
+def test_of_two_lists_of_cells_the_last_counts():
+    old = _text(("code", "a"))
+    more = json.dumps([nb.new_cell(nb.empty(), "code", "evil()")], indent=1)
+    file = _changed(old, old.replace(' "metadata"', f' "cells": {more},\n "metadata"', 1) if ' "metadata"' in old else "")
+    assert "evil()" in "\n".join(_shown(file))
 
 
 @pytest.mark.parametrize("text", ["{}", "[", '{"cells": [{"cell_type": "code", "source": ["a", "b"]}]}', '{"cells": [{"cell_type": "code", "source": "a\\nb"}]}'])

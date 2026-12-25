@@ -8,6 +8,7 @@ import pathlib
 import re
 from collections.abc import Iterator
 from json.decoder import scanstring
+from typing import NamedTuple
 
 from candide.core.files import read_regular
 from candide.core.location import Position, Range
@@ -18,25 +19,34 @@ _PIECE = re.compile(r"\\u[0-9a-fA-F]{4}|\\.|[^\\]", re.DOTALL)  # of a string in
 _MOST_KEPT = 8
 
 
+class Cell(NamedTuple):
+    """Where its parts are in the text of the file, each from its first character to after the last one."""
+
+    kind: str
+    strings: list[tuple[int, int]]  # of its source, between their quotes
+    whole: tuple[int, int]
+    members: list[tuple[str, int, int]]  # the name and the value of each
+
+
 def code_cells(text: str) -> list[list[tuple[int, int]]]:
-    """Of each cell with code, where its source is, as `all_cells` says it."""
-    return [strings for kind, strings in all_cells(text) if kind == "code"]
+    """Of each cell with code, where the strings of its source are."""
+    return [cell.strings for cell in all_cells(text) if cell.kind == "code"]
 
 
-def all_cells(text: str) -> list[tuple[str, list[tuple[int, int]]]]:
-    """Of each cell its kind, and where the strings of its source are in the file: from after the quote to the next one.
-    ValueError for what is no notebook."""
-    cells = next((at for key, at in _members(text, _start(text, 0)) if key == "cells"), None)
+def all_cells(text: str) -> list[Cell]:
+    """Those with a source. ValueError for what is no notebook."""
+    cells = dict(_members(text, _start(text, 0))).get("cells")  # of two, the last one counts, as for whoever reads JSON
     found = []
-    for cell in _elements(text, cells) if cells is not None else ():
-        parts = dict(_members(text, cell))
+    for at in _elements(text, cells) if cells is not None else ():
+        members = [(key, value, _value(text, value)[1]) for key, value in _members(text, at)]
+        parts = {key: value for key, value, _ in members}
         if "source" in parts and "cell_type" in parts:
             source = parts["source"]
             strings = [source] if text[source] == '"' else list(_elements(text, source))
             if any(text[at] != '"' for at in strings):
                 raise ValueError("a source that is no text")
-            kind = str(_value(text, parts["cell_type"])[0])
-            found.append((kind, [(at + 1, scanstring(text, at + 1)[1] - 1) for at in strings]))
+            within = [(each + 1, scanstring(text, each + 1)[1] - 1) for each in strings]
+            found.append(Cell(str(_value(text, parts["cell_type"])[0]), within, (at, _value(text, at)[1]), members))
     return found
 
 

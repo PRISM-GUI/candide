@@ -185,8 +185,8 @@ class ChangeReview:
     def diff_text(self, path: str, part: int) -> str:
         file = self._file(path)
         if (reading := reading_of(file)) is not None:
-            beside = ["(results, or what Jupyter keeps with them, changed too)"] if reading.beside else []
-            return _told([_AS_CELLS, *_diff_rows(reading.file), *beside], part)
+            results = ["(results changed too)"] if reading.results else []
+            return _told([_AS_CELLS, *_diff_rows(reading.file), *results], part)
         return _told([f"{shown(path)}: {why_no_text(file)}"] if file.text is None else _diff_rows(file), part)
 
     def part_text(self, path: str, first: int, last: int, part: int) -> str:
