@@ -21,6 +21,8 @@ _OF_ONE_BIT = {"$not", "$and", "$or", "$xor"}
 
 Bits = tuple  # of numbers, for wires, and of "0", "1", "x"
 Drivers = dict[int, tuple[dict, int]]
+_LONGEST_MACHINE = 2000  # lines
+_CONSTANTS = re.compile(r"\b(?:localparam|parameter|enum)\b")
 
 
 @dataclass(frozen=True)
@@ -283,23 +285,47 @@ def _reset_value(register: dict) -> str:
 
 def state_names(code: str, signal: str) -> dict[int, str]:
     """What the code calls the values of a signal: the names of its VHDL type, in their order, as GHDL numbers them, or those of the
-    Verilog constants it is compared with and set to."""
-    if match := re.search(rf"\b(?:signal|variable)\b[^;:]*\b{re.escape(signal)}\b[^;:]*:\s*(\w+)", code, re.IGNORECASE):
-        listed = re.search(rf"\btype\s+{match[1]}\s+is\s*\(([^)]*)\)", re.sub(r"--[^\n]*", "", code), re.IGNORECASE)
-        return dict(enumerate(name.strip() for name in listed[1].split(","))) if listed else {}
-    named = re.escape(signal)
-    used = set(re.findall(rf"\b{named}\s*(?:<=|==|!=|=)\s*(?:#\d+\s*)?([A-Za-z_]\w*)", code))
-    for cases in re.findall(rf"\bcase[xz]?\s*\(\s*{named}\s*\)(.*?)\bendcase\b", code, re.DOTALL):
-        used |= set(re.findall(r"([A-Za-z_]\w*)\s*(?=:|,)", cases))
-    values = {name: _verilog_number(value) for name, value in re.findall(r"\b([A-Za-z_]\w*)\s*=\s*([\w']+)\s*[,;)]", _constants_of(code))}
+    Verilog constants it is compared with and set to. The code may be anybody's: each part of it is looked at once."""
+    statements = re.sub(r"(?:--|//)[^\n]*", "", code).split(";")
+    if kind := next(filter(None, (_type_said(statement, signal.lower()) for statement in statements)), ""):
+        return next(filter(None, (_values_listed(statement, kind) for statement in statements)), {})
+    used = _names_used("".join(f"{statement};" for statement in statements), re.escape(signal))
+    constants = [statement[match.start():] + ";" for statement in statements if (match := _CONSTANTS.search(statement))]
+    values = {name: _verilog_number(value) for name, value in re.findall(r"\b([A-Za-z_]\w*)\s*=\s*([\w']+)\s*[,;)]", "\n".join(constants))}
     return {values[name]: name for name in sorted(used & set(values), reverse=True) if values[name] is not None}
+
+
+def _type_said(statement: str, signal: str) -> str:
+    """In VHDL: "signal state, other : kind"."""
+    parts = statement.split(":")
+    for before, after in zip(parts, parts[1:]):
+        declared = re.split(r"\b(?:signal|variable)\b", before.lower())
+        if len(declared) > 1 and signal in map(str.strip, declared[-1].split(",")) and (kind := re.match(r"\s*(\w+)", after)):
+            return kind[1]
+    return ""
+
+
+def _values_listed(statement: str, kind: str) -> dict[int, str]:
+    """In VHDL: "type kind is (idle, run)"."""
+    found = re.search(rf"\btype\s+{kind}\s+is\s*\(", statement, re.IGNORECASE)
+    listed, closed, _ = statement[found.end():].partition(")") if found else ("", "", "")
+    return dict(enumerate(map(str.strip, listed.split(",")))) if closed else {}
+
+
+def _names_used(code: str, signal: str) -> set[str]:
+    """What the signal is compared with or set to, and the labels of its cases."""
+    used = set(re.findall(rf"\b{signal}\s*(?:<=|==|!=|=)\s*(?:#\d+\s*)?([A-Za-z_]\w*)", code))
+    for piece in re.split(r"\bendcase\b", code)[:-1]:
+        for cases in re.split(rf"\bcase[xz]?\s*\(\s*{signal}\s*\)", piece)[1:]:
+            used |= set(re.findall(r"\b([A-Za-z_]\w*)\s*(?=:|,)", cases))
+    return used
 
 
 def amaranth_state_names(code: str, count: int) -> dict[int, str]:
     """Those of the one machine in the code of a module with that many states: the netlist does not say which it is. Amaranth numbers its
     states in the order they are first named."""
     lines = code.splitlines()
-    found = {_states_named(lines[at:]) for at, line in enumerate(lines) if re.search(r"\.FSM\(", line)}
+    found = {_states_named(lines[at:at + _LONGEST_MACHINE]) for at, line in enumerate(lines) if re.search(r"\.FSM\(", line)}
     fitting = [names for names in found if len(names) == count]
     return dict(enumerate(fitting[0])) if len(fitting) == 1 else {}
 
@@ -307,12 +333,8 @@ def amaranth_state_names(code: str, count: int) -> dict[int, str]:
 def _states_named(lines: list[str]) -> tuple[str, ...]:
     """In the block that the first line opens."""
     margin = lambda line: len(line) - len(line.lstrip())
-    inside = itertools.takewhile(lambda line: not line.strip() or margin(line) > margin(lines[0]), lines[1:])
+    inside = itertools.takewhile(lambda line: not line.strip() or margin(line) > margin(lines[0]), lines[1:_LONGEST_MACHINE])
     return tuple(dict.fromkeys(re.findall(r"(?:\.State\(|\.next\s*=\s*)\s*[\"']([^\"']+)[\"']", "\n".join(inside))))
-
-
-def _constants_of(code: str) -> str:
-    return "\n".join(re.findall(r"\b(?:localparam|parameter|enum)\b[^;]*;", re.sub(r"//[^\n]*", "", code)))
 
 
 def _verilog_number(text: str) -> int | None:

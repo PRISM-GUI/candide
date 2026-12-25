@@ -377,7 +377,10 @@ def test_a_file_opens_in_a_project_without_a_simulator(tmp_path):
         window.close()
 
 
-def test_the_states_of_a_verilog_machine_are_shown_by_name(tmp_path):
+@pytest.mark.parametrize("is_project", [True, False])
+def test_the_states_of_a_verilog_machine_are_shown_by_name(tmp_path, is_project):
+    if is_project:
+        (tmp_path / "fpga.toml").write_text('top = "sender"\nsources = ["sender.v"]\n')
     (tmp_path / "sender.v").write_text(
         "module sender(input clk);\n  localparam IDLE = 2'd0, DATA = 2'd2;\n  reg [1:0] state;\n"
         "  always @(posedge clk) case (state)\n    IDLE: state <= DATA;\n    DATA: state <= IDLE;\n  endcase\nendmodule\n"

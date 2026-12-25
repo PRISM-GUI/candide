@@ -1,5 +1,9 @@
 """State machines found in the cells Yosys has: what leads from one state to the other, whatever the language."""
 
+import time
+
+import pytest
+
 from candide.plugins.hdl_states import Change, State, amaranth_state_names, drivers_of, machine_of, state_names
 
 STATE, NEXT = [10, 11], [20, 21]
@@ -108,3 +112,17 @@ def test_a_case_whose_tests_are_compared_at_once_with_a_pattern():
     ]
     machine = machine_of(_register(), drivers_of(cells), _named, started="00")
     assert machine.changes == (Change(0, 1, "go"), Change(1, 2, ""), Change(2, 0, ""))
+
+
+@pytest.mark.parametrize("piece", ["signal ", "type t is (", "case (state) ", "localparam ", "x" * 50, "state <= ", "signal state,", "a = 'h1 "])
+def test_a_text_made_to_be_slow_is_read_at_once(piece):
+    code = "signal state : t " + piece * (400_000 // len(piece))
+    started = time.monotonic()
+    state_names(code, "state")
+    assert time.monotonic() - started < 2
+
+
+def test_names_are_found_however_they_are_declared():
+    assert state_names("p : process is\n  variable other, State : kind;\nbegin; type kind is (IDLE, -- a; b\n RUN);", "state") == {0: "IDLE", 1: "RUN"}
+    nested = "parameter A = 0, B = 1;\ncase (state) A: case (other) C: x = 1; endcase endcase\ncase (state) B: y = 1; endcase"
+    assert state_names(nested, "state") == {0: "A", 1: "B"}

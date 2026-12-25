@@ -446,10 +446,13 @@ class WavesSide:
             future.add_done_callback(lambda done: self.w._post(lambda: waves is self.waves and self._names_found(done)))
 
     def _names_found(self, done) -> None:
-        if done.cancelled() or done.exception() is not None or not done.result():
+        if done.cancelled():
             return
-        self._names |= done.result()
-        self._show(self.view)
+        if (error := done.exception()) is not None:
+            _LOGGER.warning("the names of the values are not known: %r", error)
+        elif names := done.result():
+            self._names |= names
+            self._show(self.view)
 
     def _with_names(self, view: View) -> View:
         rows = [row if row.names or not (names := self._names.get(row.signal.path)) else dataclasses.replace(row, names=names_that_fit(row.signal, names)) for row in view.rows]

@@ -259,6 +259,7 @@ class FpgaPlugin(BuildPlugin):
             "simulations": (self.simulations, False),
             "waves": (self.waves, False),
             "where": (self.where, False),
+            "value_names": (self.value_names, False),
             "blocks": (self.blocks, False),
             "read_design": (self.read_design, True),
             "soc": (self.soc, False),
@@ -418,8 +419,16 @@ class FpgaPlugin(BuildPlugin):
     def where(self, signal: str) -> list[Place]:
         """Where a signal of the waves is in the code: its path, as "counter_tb.dut.count". Several places when more than one
         module has a signal of that name and which is meant is not known."""
+        return places_of(signal, _hardware(self._core, self._own_sources()))
+
+    def value_names(self, signals: list[str]) -> dict[str, dict[int, str]]:
+        """What the code calls the values of signals of the waves, as the states of a machine: by their paths, as
+        "counter_tb.dut.state"; those without names are left out."""
+        return value_names(signals, _hardware(self._core, self._own_sources()))
+
+    def _own_sources(self) -> list[str]:
         project = self._read_project()
-        return places_of(signal, _hardware(self._core, files_of(self._root, (*project.sources, *project.tests))))
+        return files_of(self._root, (*project.sources, *project.tests))
 
     def blocks(self, module: str = "") -> str:
         """A module of the design (without a name: the top one) as text: the modules inside it with their ports, the logic
