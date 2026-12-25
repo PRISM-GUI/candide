@@ -509,7 +509,7 @@ class _Window(prism.Model):
         self._meson.refresh()
         self.tree_events.observe(lambda _value: self._apply_workspace_change())
         self.status_events.observe(self._apply_status)
-        self.calls.observe(lambda _value: self._run_posted())
+        self.calls.observe(lambda _value: self._run_next())
         self.current_file.observe(self._current_changed)
         self.open_files.observe_remove(self._tab_removed)
         self._changes = ProjectChanges(self)
@@ -655,21 +655,23 @@ class _Window(prism.Model):
             if self._closed:
                 return False
             self._calls.put((call, owed))
-        self.calls.send(0)
+        # Before the window runs they wait for it.
+        if self._logic_thread is None or not prism.post(self._run_next):
+            self.calls.send(0)
         return True
 
     def _post_for_core(self, call) -> None:
         if not self._post(call, owed=True):
             self.core.post(call)
 
-    def _run_posted(self) -> None:
+    def _run_next(self) -> None:
+        """One call for each post, not all there are: a later one may come after a value that is still on its way."""
         self._logic_thread = threading.get_ident()
-        for _ in range(self._calls.qsize()):  # what these post comes after the user's clicks
-            try:
-                call, _owed = self._calls.get_nowait()
-            except queue.Empty:
-                return
-            call()
+        try:
+            call, _owed = self._calls.get_nowait()
+        except queue.Empty:
+            return
+        call()
 
     def _leave_core(self) -> None:
         """What the window lent the core goes; what was posted and is owed runs now."""
