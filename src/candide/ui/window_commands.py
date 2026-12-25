@@ -26,6 +26,7 @@ _MUTATING = frozenset(
         "window.simulate",
         "window.debug_file",
         "window.debug_target",
+        "window.debug_running",
         "window.blocks",  # it runs a design in Python
         "window.show_assembly",  # it runs the compiler the project names
         "window.terminal",  # it may start a shell
@@ -143,6 +144,10 @@ _POSTED = {
     "window.debug_target": (
         lambda w: w._debug.show_targets(),
         "Builds an executable target of the build folder and debugs it: picks one.",
+    ),
+    "window.debug_running": (
+        lambda w: w._debug.show_running(),
+        "Debugs a program that runs already: picks one. It goes on running afterwards.",
     ),
     "window.update_syntax": (
         lambda w: w._update_syntax(),

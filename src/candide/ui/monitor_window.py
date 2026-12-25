@@ -13,6 +13,7 @@ from candide.ui import panel_icons
 PANEL = "monitor"
 _COLUMNS = ("Program", "CPU", "Memory", "Peak", "Disk", "Processes", " ")
 _STOP = "Stop it and what it started"
+_DEBUG = "Debug it"
 _DAYS = "Its peaks over the days"
 
 
@@ -155,12 +156,14 @@ class MonitorSide:
         program = self._program()
         if program is None:
             return None
-        return [_DAYS, *([_STOP] if program.ended is None and program.name != "Candide" else [])]
+        return [_DAYS, *([_DEBUG, _STOP] if program.ended is None and program.name != "Candide" else [])]
 
     def _choose(self, label: str) -> None:
         program = self._program()
         if label == _DAYS and program is not None:
             self.w._trends.show_detail("Memory peak per program", program.name)
+        elif label == _DEBUG and program is not None:
+            self.w._debug.debug_pid(program.pid)
         elif label == _STOP and program is not None:
             self.w.status.value = f"Stopping {program.name}…"
             threading.Thread(target=self._stop_it, args=(program,), daemon=True).start()  # waits for its end

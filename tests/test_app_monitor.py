@@ -4,6 +4,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core import processes
 from candide.core.core import open_workspace
 from candide.core.usage import Alert, Peak, Program
 from candide.plugins.monitor import _peak_fact
@@ -41,6 +42,22 @@ def test_the_panel_lists_the_programs_and_draws_the_chosen_one(window, monkeypat
         listed.pop(2)
         window._post(lambda: window._monitor._read([]))
         app.wait_until(lambda: window.mo_title.value == "Candide and its programs")
+
+
+def test_a_program_that_runs_is_debugged_from_its_row(window, monkeypatch):
+    asked = []
+    monkeypatch.setattr(window.core.monitor, "programs", lambda: [_program(7, "sensor")])
+    monkeypatch.setattr(window._debug, "start", lambda language, command, args: asked.append((language.name, command, args)))
+    monkeypatch.setattr(processes, "running", lambda _root: [processes.Running(7, ["./sensor", "-v"], 0.0)])
+    with prism.headless(window, timeout=10) as app:
+        window._post(lambda: window._monitor._read([]))
+        app.wait_until(lambda: window.mo_source.row_count() == 1)
+        window.mo_rows.selection = [0]
+        app.wait_until(lambda: "Debug it" in (window._monitor._menu() or []))
+        window._post(lambda: window._monitor._choose("Debug it"))
+        app.wait_until(lambda: asked == [("cpp", "debug.running", {"pid": 7})])
+        window.core.commands.run("window.debug_running")
+        app.wait_until(lambda: [label for label, _action in window._quick.choices or []] == ["sensor -v  (7)"])
 
 
 def test_an_alert_shows_and_is_told(window, monkeypatch):

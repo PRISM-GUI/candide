@@ -3,12 +3,11 @@ values and exception in the editors."""
 
 from __future__ import annotations
 
-
-from candide.core import debug_adapters
+from candide.core import debug_adapters, processes
 from candide.core.build_system import NO_TARGETS
 from candide.core.debugger import Frame, ThreadInfo
 from candide.plugins.build_model import SCRIPT
-from candide.plugins.debug import NoDebugger
+from candide.plugins.debug import NoDebugger, language_of_running
 from candide.plugins.run import language_of_build
 from candide.ui import hints, panel_icons
 from candide.ui.console import History
@@ -23,6 +22,7 @@ _BREAKPOINT_ITEMS = {
     "Hit Count\u2026": "hit_condition",
     "Add Log Point\u2026": "log_message",
 }
+_MOST_COMMAND = 100
 _BREAKPOINT_PROMPTS = {"condition": "Condition", "hit_condition": "Hit count", "log_message": "Log message"}
 
 
@@ -176,6 +176,32 @@ class DebugSide:
             "Build and debug which program?",
             NO_TARGETS,
         )
+
+    def show_running(self) -> None:
+        """Reading what runs takes a moment: not on the window's thread."""
+        asked = self.w._installer.submit(processes.running, self.w.core.workspace.root)
+        asked.add_done_callback(lambda done: self.w._post(lambda: self._running_read(done)))
+
+    def _running_read(self, done) -> None:
+        if done.exception() is not None:
+            self.w.status.value = f"No list of programs: {done.exception()}"
+            return
+        there = {f"{each.text[:_MOST_COMMAND]}  ({each.pid})": each for each in done.result()}
+        self.w._choose(list(there), lambda label: self.debug_running(there[label]), "Debug which program? It goes on running afterwards", "No program runs")
+
+    def debug_running(self, program: processes.Running) -> None:
+        self.start(language_of_running(self.w.core, program), "debug.running", {"pid": program.pid})
+
+    def debug_pid(self, pid: int) -> None:
+        asked = self.w._installer.submit(processes.find, pid, self.w.core.workspace.root)
+
+        def found(done) -> None:
+            if done.exception() is None and done.result() is not None:
+                self.debug_running(done.result())
+            else:
+                self.w.status.value = "That program had ended"
+
+        asked.add_done_callback(lambda done: self.w._post(lambda: found(done)))
 
     def start(self, language, command: str, args: dict) -> None:
         """Runs a debug command; with no debugger installed for the language, offers to install

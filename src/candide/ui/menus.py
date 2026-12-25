@@ -210,6 +210,7 @@ NOTEBOOK_MENU = tuple(
 DEBUG_MENU = (
     Item("Debug File", "window.debug_file", "Shift+F9", needs="file"),
     Item("Debug Target\u2026", "window.debug_target", needs="programs"),
+    Item("Debug a Running Program\u2026", "window.debug_running"),
     Item("Debug Test at Cursor", "window.debug_test_at_cursor", needs="tests"),
     Item("Debug on the Board", "mcu.debug", needs="board_debug"),
     SEPARATOR,
@@ -278,6 +279,7 @@ _ITEM_OF = {
     "run.target": "window.run_target",
     "debug.file": "window.debug_file",
     "debug.target": "window.debug_target",
+    "debug.running": "window.debug_running",
 }
 _NOT_IN_MENUS = {
     "debug.test": "Debugging the test",

@@ -1,6 +1,8 @@
 import dataclasses
 import json
+import os
 import pathlib
+import subprocess
 import sys
 import threading
 import time
@@ -9,14 +11,14 @@ import pytest
 from conftest import process_alive as _alive
 from tests_helpers_toolchain import write
 
-from candide.core import setup
+from candide.core import processes, setup
 from candide.core.ansi import COLOUR_ENV
 from candide.core.core import open_workspace
 from candide.core.languages import Debugger
 from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.build_model import BuildModel, Target, Test
-from candide.plugins.debug import NoDebugger
+from candide.plugins.debug import DebugPlugin, NoDebugger, language_of_running
 
 FAKE = str(pathlib.Path(__file__).parent.parent / "dap" / "fake_adapter.py")
 _opened = []
@@ -915,3 +917,59 @@ def test_a_file_and_a_target_are_debugged_with_the_options_kept_for_them(tmp_pat
     assert launch == {
         "program": str(build / "hello"), "cwd": str(core.workspace.root), "args": ["--n", "a b"], "env": {**COLOUR_ENV, "MODE": "x"},
     }
+
+
+@pytest.fixture
+def program(tmp_path, monkeypatch):
+    monkeypatch.setattr(processes, "refusal", lambda: "")
+    started = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=tmp_path)
+    yield started
+    started.kill()
+    started.wait()
+
+
+def _joining(root):
+    core = _core(root)
+    languages = core.languages._languages
+    for index, each in enumerate(languages):
+        if each.name == "python":
+            languages[index] = dataclasses.replace(each, debuggers=[dataclasses.replace(each.debuggers[0], attach={"processId": "{pid}", "justMyCode": True})])
+    return core
+
+
+def test_a_program_that_runs_is_joined_and_left_running(tmp_path, log, program, monkeypatch):
+    core = _joining(tmp_path)
+    ended = []
+    monkeypatch.setattr(DebugPlugin, "_stop_run", lambda _plugin: ended.append(True))  # the Run panel may run that program
+
+    assert core.commands.run("debug.running", pid=program.pid) is None
+    _paused(core)
+
+    asked = [each for each in log() if each["command"] in ("attach", "launch")]
+    assert [(each["command"], each["arguments"]) for each in asked] == [("attach", {"processId": program.pid, "justMyCode": True})]
+    core.commands.run("debug.stop")
+    left = next(each["arguments"] for each in log() if each["command"] == "disconnect")
+    assert left == {"terminateDebuggee": False} and program.poll() is None and not ended
+
+
+def test_what_cannot_be_joined_is_said(tmp_path, monkeypatch, program):
+    core = _joining(tmp_path)
+    assert "No program of yours" in core.commands.run("debug.running", pid=os.getpid())
+    monkeypatch.setattr(processes, "refusal", lambda: "not here")
+    assert core.commands.run("debug.running", pid=program.pid) == "not here"
+
+
+def test_an_agent_joins_only_what_was_started_from_here_and_asks_each_time(tmp_path, log, program, as_agent):
+    core = _joining(tmp_path)
+    (info,) = [info for info in core.commands.list() if info.name == "debug.running"]
+    assert info.mutating and info.always_asks is True
+    assert "only the user can debug it" in as_agent(core, "debug.running", pid=os.getppid())
+    assert as_agent(core, "debug.running", pid=program.pid) is None
+
+
+def test_a_program_is_joined_with_the_debugger_of_what_it_is(tmp_path):
+    core = _core(tmp_path)
+    assert language_of_running(core, processes.Running(1, ["/usr/bin/python3"], 0.0)).name == "python"
+    assert language_of_running(core, processes.Running(1, ["./sensor"], 0.0)).name == "cpp"
+    joined = {(each.name, tuple(each.attach)) for language in core.languages.all() for each in language.debuggers if each.name in ("gdb", "lldb-dap", "rust-gdb")}
+    assert joined == {("gdb", ("pid",)), ("lldb-dap", ("pid",)), ("rust-gdb", ("pid",))}

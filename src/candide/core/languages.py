@@ -58,6 +58,7 @@ class Debugger:
     install: str | None = None  # a bare pip project name (also its module) that installs the adapter
     # Else an archive of one folder, named as the adapter: `url`, `size`, `sha256`, and `program`, its file in that folder.
     download: dict = field(default_factory=dict)
+    attach: dict = field(default_factory=dict)  # how it joins a program that runs: a value "{pid}" is its number; empty: it cannot
     in_terminal: dict | None = None  # what the launch says more to have the program in a terminal; None: it cannot
     needs: str = ""  # another program, which `command` only starts
 

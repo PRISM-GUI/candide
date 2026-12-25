@@ -7,7 +7,7 @@ import pathlib
 import time
 from collections.abc import Callable
 
-from candide.core import debug_adapters
+from candide.core import debug_adapters, processes
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.commands import CALLER
 from candide.core.core import Core
@@ -33,6 +33,7 @@ _MOST_SCOPES = 2  # locals and arguments; globals and registers are long
 _MOST_VARIABLES = 100
 _MOST_VALUE = 500
 _MOST_WAIT = 60.0
+_MOST_TITLE = 80
 
 
 class NoDebugger(str):
@@ -42,6 +43,13 @@ class NoDebugger(str):
 
 def not_installed(language: str) -> NoDebugger:
     return NoDebugger(f"No debugger for {language} is installed")
+
+
+def language_of_running(core: Core, program: processes.Running) -> Language:
+    """Whose debugger joins it. A program does not say what it was written in: the project's build does."""
+    if not program.is_python and (built := language_of_build(core)) is not None and any(each.attach for each in built.debuggers):
+        return built
+    return core.languages.get("python" if program.is_python else "cpp")
 
 
 class DebugPlugin:
@@ -78,6 +86,7 @@ class DebugPlugin:
             ("debug.toggle_inline_values", self.toggle_inline_values, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
+        core.commands.command("debug.running", always_asks=True)(self.running)
         core.attach_debugger = self.attach
         core.breakpoints.observe(self._breakpoints_changed)
         core.exception_filters.observe(self._filters_changed)
@@ -183,6 +192,24 @@ class DebugPlugin:
         launch = debug_adapters.fill(adapter.launch, {"exe": test.command[0], "build": str(folder), "root": str(self._core.workspace.root)})
         said = {"args": list(test.command[1:]), "env": dict(test.environment)}
         return self._begin(adapter, {**launch, **{key: value for key, value in said.items() if value}}, folder, f"Debugging {name}")
+
+    def running(self, pid: int) -> str | None:
+        """Debug a program that runs already, by the number of its process (monitor.programs has them). It goes on running when
+        debugging stops. An agent can only join what was started from here."""
+        self._again = lambda: self.running(pid)
+        if CALLER.get() is not None and not processes.is_started_here(pid):
+            return f"{pid} was not started from this window: only the user can debug it"
+        if (program := processes.find(pid, self._core.workspace.root)) is None:
+            return f"No program of yours to debug has the number {pid}"
+        if why := processes.refusal():
+            return why
+        language = language_of_running(self._core, program)
+        joining = [each for each in language.debuggers if each.attach]
+        if (adapter := next((each for each in joining if debug_adapters.resolve(each) is not None), None)) is None:
+            return not_installed(language.display_name)
+        said = {key: pid if value == "{pid}" else value for key, value in adapter.attach.items()}
+        title = f"Debugging {program.text[:_MOST_TITLE]} ({pid})"
+        return self._begin(adapter, {"request": "attach", **said}, self._core.workspace.root, title, ends_run=False)
 
     def attach(self, adapter: Debugger, launch: dict, title: str, again: str, env: dict[str, str] | None = None) -> Callable[[], None]:
         """Debug a program that is on a board. `again`: the command that starts over. Returns what ends this session, and no other."""
@@ -452,12 +479,15 @@ class DebugPlugin:
         return None
 
     def _begin(
-        self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "", env: dict[str, str] | None = None, on_board: bool = False
+        self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "", env: dict[str, str] | None = None, on_board: bool = False,
+        ends_run: bool = True,
     ) -> None:
+        """`ends_run`: what the Run panel runs is stopped first; it may be the very program to debug."""
         argv = debug_adapters.resolve(adapter)
         if self._session is not None:
             self._session.stop()
-        self._stop_run()
+        if ends_run:
+            self._stop_run()
         run = self._core.output.start(title, channel=RUN_CHANNEL, cwd=pathlib.Path(cwd))
         session = DebugSession(
             argv,

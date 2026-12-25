@@ -84,6 +84,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
   Python, gdb or lldb-dap for C, C++, Rust and Fortran, and js-debug for JavaScript and TypeScript.
+  "Debug a Running Program…" joins one that hangs, say: it shows where it is, and goes on when you leave it.
 - **Profiles.** "Run > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where
   the time went: a flame graph, and the functions with their own and total time. An agent can be asked how to make
   it faster. A `.folded` file, as py-spy writes, opens the same way.
