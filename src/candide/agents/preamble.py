@@ -1,5 +1,6 @@
 from typing import Literal
 
+from candide.core.build_system import COMPILED
 from candide.core.commands import CommandInfo
 
 OPENING = (
@@ -32,6 +33,7 @@ HINTS = {
         "Configure, build and test with these, not by running cmake or ctest yourself: the results show in the "
         "user's Build panel."
     ),
+    "cargo": "Build and test with these, not by running cargo yourself: the results show in the user's Build panel.",
     "fpga": "Simulate with fpga.simulate, not by running a simulator yourself, then read fpga.waves; fpga.blocks says how the design is wired.",
     "mcu": "The project runs on a microcontroller board: build it with the tools above. mcu.load writes it to the board: only when the user asks.",
     "diagram": (
@@ -57,8 +59,8 @@ HINTS = {
     "notebook": "Read, change and run a .ipynb with these, not through its JSON: the user sees it live.",
     "graph": "To find callers, callees or a module's dependencies, ask these before searching text.",
     "tests": (
-        "Run pytest with tests.run, not yourself: the user sees the results too. In a Meson or CMake "
-        "project the tests are the build's: run them with meson.test or cmake.test."
+        "Run pytest with tests.run, not yourself: the user sees the results too. In a Meson, CMake or "
+        "Cargo project the build's tests are run with meson.test, cmake.test or cargo.test."
     ),
     "agents": (
         "To split a large job, start workers with agents.start, then agents.wait, agents.read and agents.changes. "
@@ -86,7 +88,7 @@ HINTS = {
 
 # Where a worktree session differs: the user's Build panel shows the folder's builds only.
 _IN_THE_ANSWER = ("the results show in the user's Build panel", "the results come back in the tool's answer")
-WORKTREE_HINTS = {name: HINTS[name].replace(*_IN_THE_ANSWER) for name in ("meson", "cmake")}
+WORKTREE_HINTS = {name: HINTS[name].replace(*_IN_THE_ANSWER) for name in COMPILED}
 
 
 def preamble(

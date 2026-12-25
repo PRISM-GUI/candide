@@ -58,7 +58,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   expressions, in the folders or file patterns you name. It replaces too, in one go; lines you leave
   out stay as they are. Files git ignores are skipped unless you give a path to them (`./build`).
 - **Languages.** Python through basedpyright (or ty, pyright, pylsp: "Choose Language Server…"),
-  C and C++ through clangd with the active build folder's `compile_commands.json`. Hover, go to
+  C and C++ through clangd with the active build folder's `compile_commands.json`, Rust, Fortran and more: see
+  [Languages](#languages). Hover, go to
   definition and declaration, references, symbols, rename, problems as you type, and the quick fixes and refactorings each server knows (Ctrl+.). One that creates, renames or deletes files is shown first, and Edit > Undo File Changes takes it back.
 - Rename or move a file from the Files panel: its tab (with what can be undone), its breakpoints, its open diff and what names it follow: Python's
   imports, the code below them and modules named in strings, CI files and Markdown pages, `#include` lines, JavaScript's and TypeScript's imports,
@@ -72,15 +73,15 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Assembly.** Right-click in a C or C++ file > Show Assembly: what the compiler makes of the function, or of the selected lines, beside
   the code and kept up to date while you type. A line chosen on one side lights up the other. Choose the optimisation level, another compiler
   or more flags there; Compare puts a second result beside the first and marks what differs. Nothing is written in the build folder.
-- **Building and running.** Meson and CMake projects configure, build and test from the Build menu,
+- **Building and running.** Meson, CMake and Cargo projects build and test from the Build menu,
   with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
   panel, which also sets up the first build folder; CMake's presets are in the Build menu.
   The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran.
   Run a file or a target from the Run menu. The menus only show what fits the project.
   Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
-  Python and gdb or lldb-dap for C and C++.
-- **Profiles.** "Run > Profile File" runs the shown Python file, "Profile Target…" a C or C++ program (Linux, with `perf`), and shows where
+  Python and gdb or lldb-dap for C, C++, Rust and Fortran.
+- **Profiles.** "Run > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where
   the time went: a flame graph, and the functions with their own and total time. An agent can be asked how to make
   it faster. A `.folded` file, as py-spy writes, opens the same way.
 - **History.** The Git panel's second tab: the project's commits as a graph of its branches, at once on 100,000 commits, with a search over all of them.
@@ -124,7 +125,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Nucleos, the Black Pill) or an ESP32 (DevKits of the ESP32, S3, C3 and C6, the ESP32-S31-Korvo-1). Ctrl+B builds it and says how full
   the chip is, "Build > Load into the Board" writes it to the board, and the Board panel shows what it writes on its serial port. A firmware of
   your own is recognised too.
-- **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest, and test benches) with their last results:
+- **Tests.** The Tests panel lists the project's tests (Meson, CMake, Cargo or pytest, and test benches) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
   sequence, state and entity diagrams, mindmaps, timelines, git graphs, gantts, journeys, quadrants, boards
@@ -151,6 +152,49 @@ A missing language server is installed on request, into Candide's own tools envi
 `%LOCALAPPDATA%\candide\tools` on Windows). Nothing goes into your system or your project.
 "Update Language Servers" upgrades them. A server found on the PATH is used when the tools
 environment does not have it.
+
+## Languages
+
+| Language | Language server | Formatter | Builds and runs |
+| --- | --- | --- | --- |
+| Python | basedpyright, ty, pyright, pylsp | ruff, black | files, pytest, debugpy |
+| C, C++ | clangd | clangd, clang-format | Meson, CMake; gdb, lldb-dap |
+| Rust | rust-analyzer | rustfmt | Cargo, a file alone; gdb, lldb-dap |
+| Fortran | fortls | fprettify | Meson, CMake, a file alone with gfortran; gdb |
+| JavaScript, TypeScript | typescript-language-server | prettier | "Run File" with node (24 runs `.ts` too) |
+| Go | gopls | gopls | no |
+| Bash | bash-language-server | shfmt | no |
+| LaTeX | texlab | latexindent | no |
+| YAML, JSON | yaml-language-server, vscode-json-language-server | the server, prettier | |
+| TOML | tombi | tombi | |
+| CMake's files | neocmakelsp | gersemi | |
+| Meson's files | none that is still maintained | `meson format` | |
+
+"Choose Language Server…" says what the shown file can use. Candide installs those that come from PyPI or npm, once you agree, in its
+own tools environment; for the others (rust-analyzer, gopls, texlab, neocmakelsp) it gives the command to type or the page to go to. The
+settings, build and data files of the last rows are formatted on save only when you chose a formatter for them. rust-analyzer, gopls, the TypeScript
+server and prettier run what the project brings, and the YAML and TOML servers fetch the schema a file names: they start only in a folder you
+trust. A language is a small file in
+[src/candide/languages](src/candide/languages).
+
+### Rust
+
+A folder with a `Cargo.toml` is a Cargo project, unless it has a `meson.build` or a `CMakeLists.txt` too: those then build it. The crate that a
+`pyproject.toml` gives to maturin (`manifest-path`) counts as well. The Cargo panel chooses the profile (debug, release and those of the
+project) and the features; "Build Target…", "Run Target…" and "Debug Target…" know the programs and the examples. "Run File" on `src/main.rs`
+or on an example runs that program.
+
+The Tests panel lists the tests as they are written in the sources, before anything is built, and those of the documentation once they ran. A
+Python package written in Rust shows its Rust tests and its pytest ones together. Candide does not run `maturin develop`: build the module
+yourself before its Python tests.
+
+Cargo runs programs that a project brings (build scripts, macros). In a folder you do not trust nothing of it runs, not even to list what the
+project builds.
+
+### Fortran
+
+Meson and CMake projects in Fortran build, run, test and debug as those in C++ do, and gfortran's messages are in Problems. In a folder without
+a build system, "Run File" and "Debug File" compile the shown file alone with gfortran, and leave nothing in the folder.
 
 ## Agents
 
@@ -346,7 +390,7 @@ neovim = true             # your own Neovim edits the text
 
 ## Tests
 
-A project with pytest files has a Tests panel. "Run all" runs them with the project's own Python
+A project with pytest files has a Tests panel; so has one of Meson, CMake or Cargo, with the tests of its build. "Run all" runs them with the project's own Python
 (its virtualenv, else the one Candide runs on, which needs pytest); results show while they come.
 "Find" lists the tests without running them. The arrow on a row runs a file, a class or one test;
 a double-click goes to the line that failed; a right-click debugs it. "Run > Run Test at Cursor"
@@ -367,7 +411,7 @@ Once the tests are listed, a saved test file is looked at again by itself, in a 
 
 ## Trends
 
-Candide keeps the result of each Meson or CMake build and of each Meson, CMake or pytest test run in `.candide/facts.duckdb`. The command
+Candide keeps the result of each Meson, CMake or Cargo build and of each Meson, CMake, Cargo or pytest test run in `.candide/facts.duckdb`. The command
 `facts.snapshot` keeps the current problems too. "View > Trends" shows a chart; double-click a row
 to follow one test or one file over time.
 
@@ -419,9 +463,9 @@ clock's: a function that waits (a download, a sleep, another thread) counts too.
 "Run Again" measures again.
 
 "Profile Cell", in the Notebook menu, runs the chosen cell in its kernel, with what the others left there, and shows the same for it. "Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
-test of Meson or CMake it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
+test of Meson, CMake or Cargo it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
 
-"Run > Profile Target…" builds a C or C++ program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is
+"Run > Profile Target…" builds a C, C++, Fortran or Rust program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is
 the processor's: waiting does not count. A build with debug symbols (`buildtype=debugoptimized`, `RelWithDebInfo`) gives the best names.
 Some systems do not let programs be measured; Candide then says the command an administrator can run, and never runs it.
 

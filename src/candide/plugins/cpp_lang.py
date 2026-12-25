@@ -12,7 +12,7 @@ from candide.plugins.lsp_language import LspLanguage, Spec
 
 
 def _arguments(core: Core, folder: BuildFolder | None) -> list[str]:
-    if folder is None:
+    if folder is None or folder.compile_commands is None:  # Cargo writes none
         return []
     compilers = [] if core.firmware is None else core.firmware.compilers(folder.path)
     # clangd asks these where their headers are: it does not know those of another processor.

@@ -1,4 +1,4 @@
-"""The Meson or CMake panel (options, targets, Meson's wraps, CMake's dependencies) and the popup that sets up a build folder."""
+"""The Meson, CMake or Cargo panel (options, targets, Meson's wraps, CMake's dependencies) and the popup that sets up a build folder."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ import logging
 
 import prism
 
-from candide.core.build_system import NO_BUILD, build_command, build_system
-from candide.ui.meson_panel import RUN_ITEM, dependency_rows, folder_summary, target_menu, target_rows
+from candide.core.build_system import NO_BUILD, SET_UP, build_command, build_system
+from candide.core.trust import Trust
+from candide.ui.meson_panel import RUN_ITEM, dependency_rows, folder_summary, profile_said, target_menu, target_rows
 
 _LOGGER = logging.getLogger(__name__)
 BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
@@ -43,6 +44,7 @@ class MesonSide:
         window.setup_add_cross.observe(lambda _clicks: self._add_machine_files(window.setup_cross))
         window.setup_template.observe(lambda _clicks: self._new_machine_file())
         window.meson_setup.observe(lambda _clicks: self.show_setup())
+        window.meson_trust.observe(lambda _clicks: window._git.ask_trust())
         window.setup_go.observe(lambda _clicks: self._submit_setup())
         for field in (window.setup_name, window.setup_options):
             field.on_submit(lambda _text: self._submit_setup())
@@ -53,6 +55,7 @@ class MesonSide:
             lambda: (
                 vb.widget(self.w.meson_folder),
                 vb.visible_if(self.w.meson_missing, lambda: vb.hstack(lambda: (vb.widget(self.w.meson_setup), vb.spacer()))),
+                vb.visible_if(self.w.meson_untrusted, lambda: vb.hstack(lambda: (vb.widget(self.w.meson_trust), vb.spacer()))),
                 vb.tabs(
                     self.w.meson_tabs,
                     [
@@ -111,7 +114,8 @@ class MesonSide:
     def refresh(self) -> None:
         model = self.w.core.commands.run(self.command("model")) if self.system else None
         unread = self.system == "cmake" and model is not None and not model.options
-        self.w.meson_folder.value = folder_summary(model) + (_UNREAD if unread else "")
+        self.w.meson_folder.value = self._summary(model) + (_UNREAD if unread else "")
+        self.w.meson_untrusted.value = self.wants_trust
         self.w.meson_missing.value = model is None and self.system is not None
         self.w.meson_options_source.show(model.options if model else ())
         self._shown_targets = model.targets if model else ()
@@ -134,6 +138,16 @@ class MesonSide:
             self._read_dependencies()
         if self.w._tests is not None:
             self.w._tests.build_changed(model)
+
+    def _summary(self, model) -> str:
+        if self.system != "cargo" or model is None:
+            return folder_summary(model)
+        return "Cargo runs programs that the project brings." if self.wants_trust else f"Builds {profile_said(model.folder.name)}"
+
+    @property
+    def wants_trust(self) -> bool:
+        """Cargo's: it runs nothing in a folder the user does not trust."""
+        return self.system == "cargo" and not Trust().trusts(self.w.core.workspace.root)
 
     def _option_selected(self, rows: list[int]) -> None:
         about = self.w.meson_options_source.about(rows[0]) if rows else ""
@@ -159,7 +173,7 @@ class MesonSide:
 
     @property
     def system(self) -> str | None:
-        """"meson", "cmake", or None."""
+        """"meson", "cmake", "cargo", "fpga", or None."""
         return build_system(self.w.core)
 
     def command(self, action: str) -> str:
@@ -208,7 +222,10 @@ class MesonSide:
 
     def has_folder(self) -> bool:
         """False, with the form that makes one, when there is nowhere to build yet."""
-        if self.system not in ("meson", "cmake") or self.model() is not None:
+        if self.wants_trust:
+            self.w._git.ask_trust()
+            return False
+        if self.system not in SET_UP or self.model() is not None:
             return True
         self.show_setup()
         self.w.status.value = "Nothing is built yet: first choose how"

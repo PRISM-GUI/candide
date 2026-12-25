@@ -95,6 +95,14 @@ class _Batcher:
             self.flush()  # a slow step's last lines show without waiting for the next
 
 
+def _reading(read: Callable[[str], list[str]] | None, add: Callable[[str], None]) -> Callable[[str], None]:
+    def add_read(line: str) -> None:
+        for shown in read(line):
+            add(shown)
+
+    return add if read is None else add_read
+
+
 def _summary(finished: Finished) -> str:
     if finished.cancelled:
         return f"cancelled after {finished.seconds:.1f} s"
@@ -151,46 +159,48 @@ class Jobs:
         cancellable: bool,
         env: dict[str, str] | None = None,
         channel: str | None = None,
+        title: str = "",
+        read: Callable[[str], list[str]] | None = None,
     ) -> Finished:
+        """`title`: the command as it is shown. `read`: what to show of each line it prints."""
         slot = _Slot(cancellable)  # before the lock: a newer command can cancel this one while it waits
         for handle in self._enter(folder, slot):
             handle.cancel(self._grace)
         try:
-            with self._turn(folder, slot, argv):
+            with self._turn(folder, slot, title := title or " ".join(argv)):
                 if slot.cancel_requested:
                     return Finished(-1, True, 0.0, ())  # replaced while it waited: never starts
-                return self._run_here(slot, argv, cwd, env, channel or self._channel)
+                return self._run_here(slot, argv, cwd, env, channel or self._channel, title, read)
         finally:
             self._leave(folder, slot)
 
     @contextmanager
-    def _turn(self, folder: str, slot: _Slot, argv: list[str]):
+    def _turn(self, folder: str, slot: _Slot, title: str):
         lock = self._lock_of(folder)
         if not lock.acquire(blocking=False):
-            self._say_next(folder, slot, argv)
+            self._say_next(folder, slot, title)
             lock.acquire()
         try:
             yield
         finally:
             lock.release()
 
-    def _say_next(self, folder: str, slot: _Slot, argv: list[str]) -> None:
+    def _say_next(self, folder: str, slot: _Slot, title: str) -> None:
         """Under the command that is waited for, unless it is being stopped for this one."""
         with self._guard:
             before = [other.output_run for other in self._running.get(folder, ()) if other is not slot and not other.cancel_requested]
         for run in before:
             if run is not None:
-                self._output.write(run, [f"Next, once this is done: {' '.join(argv)}"])
+                self._output.write(run, [f"Next, once this is done: {title}"])
 
     def _run_here(
-        self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str
+        self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str, title: str, read
     ) -> Finished:
-        title, needed = " ".join(argv), self._environment()
         run = slot.output_run = self._output.start(title, channel, cwd)
         batcher = _Batcher(self._output, run)
         start = time.monotonic()
         try:
-            handle = self._runner.run(argv, cwd, batcher.add, env={**COLOUR_ENV, **needed, **(env or {})})
+            handle = self._runner.run(argv, cwd, _reading(read, batcher.add), env={**COLOUR_ENV, **self._environment(), **(env or {})})
         except OSError as error:  # not installed, not executable: said in the output
             batcher.add(f"cannot run {argv[0]}: {error.strerror or error}")
             batcher.close()

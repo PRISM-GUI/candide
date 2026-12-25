@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from candide.core import perf, profiles, setup, trace_events
-from candide.core.build_system import build_system
+from candide.core.build_system import COMPILED, build_system
 from candide.core.core import Core
 from candide.core.files import read_regular
 from candide.core.profiles import Profile
@@ -23,10 +23,9 @@ from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.workspace import project_python
 from candide.plugins.assembly import NoAssembly
-from candide.plugins.build_model import targets_of
 from candide.plugins.meson_jobs import Finished
 from candide.plugins.pytest_tests import refuse_option, reporter_env
-from candide.plugins.run import Program, RunPlugin, exit_line, kind_of, python_env, test_of
+from candide.plugins.run import Program, RunPlugin, exit_line, kind_of, python_env
 
 SAMPLER = pathlib.Path(__file__).parent.parent / "sampler.py"
 NOTHING = "Nothing was profiled yet: run.profile_file and run.profile_target do it"
@@ -97,17 +96,14 @@ class Profiler:
         return self._run.repeatable(lambda: self._record(target, self._run.as_wanted(of_target(target), started)))
 
     def build_test(self, name: str) -> str:
-        """Build what a test of Meson or CMake runs, run it as they do and note where its time goes, with Linux's perf;
+        """Build what a test of Meson, CMake or Cargo runs, run it as they do and note where its time goes, with Linux's perf;
         run.hottest then says it, and the user's Profile tab shows it."""
         if (missing := self._no_perf()) is not None:
             return missing
-        found = test_of(self._core, name)
+        found = self._run.built_test(name)
         if isinstance(found, str):
             return found
         model, test = found
-        for target in targets_of(model, test):
-            if isinstance(built := self._run.built(target), str):
-                return built
         started = Program(list(test.command), model.folder / test.folder, dict(test.environment))
         return self._run.repeatable(lambda: self._record(name, started))
 
@@ -211,9 +207,9 @@ class Profiler:
         return self._read(out, title, finished, about, perf.refused(list(finished.lines)))
 
     def _tool_checks(self) -> list[setup.Check]:
-        if sys.platform != "linux" or build_system(self._core) not in ("meson", "cmake"):
+        if sys.platform != "linux" or build_system(self._core) not in COMPILED:
             return []
-        why = "Shows where the time of a C or C++ program goes"
+        why = "Shows where a program's time goes"
         return [setup.Check("perf", why, self._perf() or "", fix=setup.install("perf", setup.package_manager()))]
 
     # What they leave

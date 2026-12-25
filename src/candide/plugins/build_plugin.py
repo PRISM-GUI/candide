@@ -174,15 +174,21 @@ class BuildPlugin:
     def _note(self, folder: pathlib.Path, finished: Finished) -> str:
         return self._core.firmware.note(folder) if self._core.firmware is not None and finished.exit_code == 0 else ""
 
-    def _on_active(self, argv_of, cancellable: bool, then=None) -> RunResult:
+    def _on_active(self, argv_of, cancellable: bool, then=None, **how) -> RunResult:
+        """`how`: more for the job that runs it."""
         folder = self._core.workspace.active_build
         if folder is None:
             return RunResult("", -1, False, 0.0)
         argv = argv_of(folder.path)
-        finished = self._jobs.run(folder.name, argv, self._core.workspace.root, cancellable=cancellable)
+        said = self._said(argv)
+        finished = self._jobs.run(folder.name, argv, self._core.workspace.root, cancellable=cancellable, title=said, **how)
         if finished.cancelled or then is None:
-            return result_of(finished, command=" ".join(argv))
-        return dataclasses.replace(then(folder.path, finished), command=" ".join(argv))
+            return result_of(finished, command=said)
+        return dataclasses.replace(then(folder.path, finished), command=said)
+
+    def _said(self, argv: list[str]) -> str:
+        """The command as it is shown."""
+        return " ".join(argv)
 
     def _replace_build_facts(self, found: list[Fact]) -> None:
         by_path: dict[str, list[Fact]] = {}
@@ -254,7 +260,7 @@ class BuildPlugin:
         root, declared = self._core.workspace.root, {test.name: (test.path, test.line) for test in model.tests if test.path}
         by_path: dict[str, list[Fact]] = {}
         for result in model.results:
-            failed_at = failing_place(result.output, model.folder, root) if result.result in FAILED else None
+            failed_at = failing_place(result.output, model.paths_from, root) if result.result in FAILED else None
             path, line = failed_at or declared.get(result.name) or (self.file, 0)
             at = Range(Position(line, 0), Position(line, 0))
             fact = Fact("test", Location(path, at), TEST_SOURCE, None, result.result, result.duration,

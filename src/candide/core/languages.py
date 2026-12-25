@@ -67,6 +67,9 @@ class Language:
     debuggers: list[Debugger] = field(default_factory=list)  # the first one found is used
     # The command that runs a file, "{python}", "{node}" and "{path}" filled in; empty: none to run.
     run: list[str] = field(default_factory=list)
+    # What makes a program of one file alone, where no build system does: "{path}", "{exe}" (the program) and "{made}" (a
+    # folder for what else the compiler leaves) filled in; empty: such a file does not run.
+    compile: list[str] = field(default_factory=list)
     # Beside the code (settings, build files): nobody is told that its server is missing, and no search starts it.
     aside: bool = False
     ids: dict[str, str] = field(default_factory=dict)  # what the protocol calls the files of a pattern, when not `name`

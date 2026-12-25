@@ -15,7 +15,7 @@ import threading
 import prism
 
 from candide.core import navigation, server_choice, setup, tools
-from candide.core.build_system import NO_TARGETS, TITLES
+from candide.core.build_system import COMPILED, NO_TARGETS, TITLES
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -79,7 +79,7 @@ from candide.ui.file_pages import FilePages, is_page_key, page_path
 from candide.ui.files_window import FilesSide
 from candide.ui.folded_code import FoldedCode
 from candide.ui.log_window import ChangedFiles, LogTable
-from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
+from candide.ui.git_window import ChangeRows, GitSide, tab_title
 from candide.ui.neovim_window import NeovimSide
 from candide.ui.board_window import BoardSide
 from candide.ui.monitor_window import MonitorSide, ProgramTable
@@ -428,7 +428,7 @@ class _Window(prism.Model):
         self._tests: TestsSide | None = None
         self._meson = MesonSide(self)
         system = self._meson.system
-        if system in ("meson", "cmake"):
+        if system in COMPILED:
             core.panels.add(system, TITLES[system], self._meson.build_panel, area="right", icon=panel_icons.MESON)
         self._waves = WavesSide(self)
         self._blocks = BlocksSide(self)
@@ -494,7 +494,7 @@ class _Window(prism.Model):
         self._unsubscribers.append(core.observe_status(self._server_status))
         self._unsubscribers.append(core.output.observe(self._consoles.output_arrived, past=self._consoles.show_past))
         self._unsubscribers.append(
-            core.workspace.observe_build(lambda _folder: self._build_folder_changed())
+            core.workspace.observe_model(self._build_folder_changed)
         )
         self.wraps_rows.observe_activate(self.wraps_rows_source.activate)
         self._meson.refresh()
@@ -1403,6 +1403,12 @@ class _Window(prism.Model):
                 lambda name: self._run_command(self._meson.command("select"), name=name),
                 "Which build folder is used from now on?",
             )
+        elif label == "Build Profile\u2026":
+            self._choose(
+                self._meson.call("folders") or [],
+                lambda name: self._run_command("cargo.select", name=name),
+                "Which profile is built and tested from now on?",
+            )
 
     def _run_chosen(self, label: str) -> None:
         if label == "Run File":
@@ -1839,7 +1845,7 @@ class _Window(prism.Model):
 
     def offer_reopen(self) -> None:
         if self.may_reopen:
-            why = "This folder is trusted now: agents and GitHub start when it opens again."
+            why = "This folder is trusted now: what was off starts when it opens again."
             self._offers.make(Offer("reopen", why, "Open again", self._reopen_or_say, "Later", kept=False))
 
     def _reopen_or_say(self) -> None:
@@ -2619,7 +2625,7 @@ _BUILD_COMMANDS = {
 }
 
 
-_NEED_FOLDER = {*_BUILD_COMMANDS, "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026"}
+_NEED_FOLDER = {*_BUILD_COMMANDS, "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026"}
 
 
 def build_window(core: Core, initial=None) -> prism.Model:
@@ -2762,6 +2768,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         meson_targets_menu = prism.context_menu([])
         meson_folder = prism.label("", wrap=True)
         meson_missing = prism.field(False)
+        meson_untrusted = prism.field(False)
+        meson_trust = prism.button("Trust This Folder\u2026")
         meson_setup = prism.button("Set Up a Build Folder\u2026")
         meson_tabs = prism.tabs()
         meson_options_source = options
@@ -3146,7 +3154,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         git_rows_source = changes
         git_rows = prism.tree_field(changes)
         trust_popup = prism.popup(modal=True, width=480)
-        trust_text = prism.label(TRUST_QUESTION, wrap=True)
+        trust_text = prism.label("", wrap=True)
         trust_yes = prism.button("Trust")
         trust_no = prism.button("Not now", primary=False)
         git_menu = prism.context_menu([])

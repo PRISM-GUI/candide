@@ -1,0 +1,72 @@
+import json
+import pathlib
+
+from candide.core.location import Position, Range
+from candide.plugins.cargo_messages import Messages
+
+ROOT = pathlib.Path("/work/demo")
+
+
+def _span(file="src/lib.rs", line=5, start=9, end=15, text="    let x = 1;", **more):
+    return {"file_name": file, "line_start": line, "line_end": line, "column_start": start, "column_end": end, "is_primary": True,
+            "text": [{"text": text}], "label": None, "expansion": None, "suggested_replacement": None, **more}
+
+
+def _message(message="unused variable: `x`", level="warning", spans=(), children=(), code="unused_variables"):
+    return json.dumps({"reason": "compiler-message", "message": {
+        "message": message, "level": level, "spans": list(spans), "children": list(children),
+        "code": {"code": code} if code else None, "rendered": f"\x1b[33m{level}\x1b[0m: {message}\n --> here\n\n"}})
+
+
+def _read(*lines, failed=False):
+    messages = Messages(ROOT, ROOT)
+    shown = [each for line in lines for each in messages.read(line)]
+    return messages, shown, messages.problems(failed, shown)
+
+
+def test_a_problem_shows_as_rustc_prints_it_and_is_kept_once():
+    help = {"message": "try this", "spans": [_span(suggested_replacement="_x")]}
+    line = _message(spans=[_span()], children=[{"message": "on by default", "spans": []}, help])
+    _messages, shown, [fact] = _read(line, line)  # the library, and again for its tests
+    assert shown[0] == "\x1b[33mwarning\x1b[0m: unused variable: `x`"
+    assert (fact.location.path, fact.location.range) == ("src/lib.rs", Range(Position(4, 8), Position(4, 14)))
+    assert fact.message == "unused variable: `x` [unused_variables]"
+    assert fact.data == {"severity": "warning", "column": 8, "notes": ["on by default", "src/lib.rs:5:9: try this: `_x`"]}
+
+
+def test_rustc_counts_letters_and_the_editor_not():
+    _messages, _shown, [fact] = _read(_message(spans=[_span(start=6, end=7, text='"\U0001F680é" + x')]))
+    assert fact.location.range.start == Position(4, 6)
+
+
+def test_a_macro_of_somebody_else_is_shown_where_the_project_calls_it():
+    ours = _span(line=9)
+    theirs = _span("/home/me/.cargo/registry/src/x/lib.rs", 100, expansion={"span": ours})
+    _messages, _shown, [fact] = _read(_message("bad", "error", [theirs], code=None))
+    assert (fact.location.path, fact.location.range.start.line) == ("src/lib.rs", 8)
+
+
+def test_the_last_words_of_rustc_are_no_problem():
+    assert _read(_message("aborting due to 1 previous error", "error", code=None), _message("1 warning emitted", code=None))[2] == []
+    assert _read(_message("For more information about this error", "failure-note", code=None))[2] == []
+
+
+def test_what_cargo_itself_says_counts_when_it_failed():
+    text = ["error: failed to parse manifest", " --> Cargo.toml:5:3"]
+    assert _read(*text)[2] == []
+    [fact] = _read(*text, failed=True)[2]
+    assert (fact.location.path, fact.location.range.start, fact.message) == ("Cargo.toml", Position(4, 2), "failed to parse manifest")
+    [fact] = _read("error: failed to run custom build command for `x v1`", failed=True)[2]
+    assert (fact.location.path, fact.location.range.start.line) == ("Cargo.toml", 0)
+    assert _read("error: test failed, to rerun pass `--lib`", "error: 1 target failed:", failed=True)[2] == []
+
+
+def test_a_test_that_prints_the_same_is_only_text():
+    for line in ('{"reason": 1', '{"reason":"compiler-message","message":3}', '{"reason":"compiler-message"}'):
+        assert _read(line)[1] == [line]
+
+
+def test_what_was_made_is_known():
+    made = json.dumps({"reason": "compiler-artifact", "fresh": False, "executable": "/t/debug/demo", "target": {}})
+    messages, shown, _found = _read(made, json.dumps({"reason": "build-finished", "success": True}))
+    assert shown == [] and messages.compiled and list(messages.programs) == [pathlib.Path("/t/debug/demo")]

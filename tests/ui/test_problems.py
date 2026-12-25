@@ -16,6 +16,12 @@ def _rows(tree):
     return rows
 
 
+def test_what_the_build_and_the_language_server_both_say_shows_once():
+    tree = ProblemsTree()
+    tree.set_all([_fact("a.rs", 1, "unused `x` [unused_variables]"), _fact("a.rs", 1, "unused `x`\non by default"), _fact("a.rs", 2, "unused `x`")])
+    assert _rows(tree) == ["a.rs (2)", "  2:5  unused `x` [unused_variables]", "  3:5  unused `x`"]
+
+
 def test_every_file_the_open_one_first_then_errors_before_warnings():
     tree = ProblemsTree()
     tree.set_all([_fact("b.py", 9, "two\nlines"), _fact("b.py", 1, "one"), _fact("src/a.py", 0, "hm", "warning"), _fact("z.py", 0, "z", "warning")])

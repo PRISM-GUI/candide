@@ -67,6 +67,11 @@ def test_a_mark_spanning_lines_ends_with_its_first_line():
     assert marks_of(text, facts) == [(0, 4, 6, "warning", "odd")]
 
 
+def test_the_worst_of_one_place_is_the_last():
+    facts = [_diagnostic(_range(0, 0, 0, 1), severity, severity) for severity in ("error", "hint", "warning")]
+    assert [mark[3] for mark in marks_of("x\n", facts)] == ["info", "warning", "error"]
+
+
 def test_a_fact_without_data_is_info():
     fact = Fact(
         kind="diagnostic",

@@ -7,6 +7,7 @@ import sys
 import functools
 from collections.abc import Mapping
 
+from candide.core.build_system import COMPILED, SET_UP
 from candide.core.new_project import ANSWERS
 from candide.ui import menus
 
@@ -67,9 +68,11 @@ class MenuBar:
         pull = w._pulls is not None and w._pulls.active
         now = {
             "builds": w._meson.system is not None,
-            "build_folders": w._meson.system in ("meson", "cmake"),
-            "perf": sys.platform == "linux" and w._meson.system in ("meson", "cmake"),
-            "runs": w.current_path is not None or w._meson.system in ("meson", "cmake"),
+            "build_folders": w._meson.system in SET_UP,
+            "targets": w._meson.system in COMPILED,
+            "profiles": w._meson.system == "cargo",
+            "perf": sys.platform == "linux" and w._meson.system in COMPILED,
+            "runs": w.current_path is not None or w._meson.system in COMPILED,
             "simulates": w._waves.there,
             "board": board is not None and bool(board.load),
             "flash": board is not None and bool(board.flash),

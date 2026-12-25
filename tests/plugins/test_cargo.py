@@ -1,0 +1,246 @@
+"""Rust projects, with the real cargo."""
+
+import pathlib
+import time
+
+import pytest
+
+from candide.core import debug_adapters
+from candide.core.build_system import build_system
+from candide.core.core import open_workspace
+from candide.plugins.cargo import CargoError
+from candide.plugins.debug import DebugPlugin
+from tests_helpers_cargo import FILES, LIB, MANIFEST, looked_at, make_project, needs_cargo
+
+WRITTEN = ["src/lib.rs::geo::tests::in_geo", "src/lib.rs::tests::adds", "src/lib.rs::tests::fails", "src/lib.rs::tests::later", "tests/whole.rs::adds"]
+EXAMPLE = "src/lib.rs::doc::add (line 3)"
+
+
+@pytest.fixture
+def opened():
+    cores = []
+
+    def open_it(root):
+        cores.append(open_workspace(root))
+        return cores[-1]
+
+    yield open_it
+    for core in cores:
+        core.close()
+
+
+def _until(asked, seconds=20):
+    end = time.monotonic() + seconds
+    while not asked():
+        assert time.monotonic() < end
+        time.sleep(0.02)
+
+
+def _facts(core, kind):
+    return core.facts.query(f"select path, start_line, start_char, end_char, message from facts where kind = '{kind}' order by path, start_line")
+
+
+@pytest.mark.parametrize("other", ["meson.build", "CMakeLists.txt", "fpga.toml"])
+def test_another_build_system_at_the_root_wins(opened, tmp_path, other):
+    make_project(tmp_path, trusted=False, **{other: ""})
+    assert build_system(opened(tmp_path)) != "cargo"
+
+
+def test_nothing_runs_in_a_folder_that_is_not_trusted(opened, tmp_path, monkeypatch):
+    from candide.core.runner import LocalRunner
+
+    ran = []
+    monkeypatch.setattr(LocalRunner, "run", lambda self, argv, *_args, **_how: ran.append(argv))
+    core = opened(make_project(tmp_path, trusted=False))
+    time.sleep(0.2)
+    (tmp_path / "src/lib.rs").write_text("")
+    for command, arguments in {
+        "build": {}, "build_target": {"target": "demo"}, "test": {}, "test_one": {"name": WRITTEN[0]}, "wipe_rebuild": {}, "build_test": {"name": WRITTEN[0]},
+    }.items():
+        with pytest.raises(CargoError):
+            core.commands.run(f"cargo.{command}", **arguments)
+    assert ran == [] and core.commands.run("cargo.model").targets == ()
+
+
+def test_everything_that_builds_asks(opened, tmp_path):
+    commands = {info.name: info.mutating for info in opened(make_project(tmp_path, trusted=False)).commands.list() if info.name.startswith("cargo.")}
+    assert {name.removeprefix("cargo.") for name, asks in commands.items() if not asks} == {"folders", "model", "tests", "cancel"}
+    assert "cargo.setup" not in commands and "cargo.reconfigure" not in commands
+
+
+@needs_cargo
+def test_the_project_is_known_before_it_is_built(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    model = looked_at(core)
+    assert {target.name: (target.type, target.source) for target in model.targets} == {
+        "demo (library)": ("library", ""), "demo": ("executable", "src/main.rs"), "hello (example)": ("executable", "examples/hello.rs")}
+    assert core.commands.run("cargo.tests") == WRITTEN and core.commands.run("cargo.folders") == ["debug", "release"]
+    assert [(test.path, test.line) for test in model.tests[:2]] == [("src/geo.rs", 3), ("src/lib.rs", 14)]
+    assert {option.name: option.value for option in model.options} == {"profile": "debug", "default": True, "fast": True, "slow": False}
+    assert not (tmp_path / "target").exists()
+
+
+@needs_cargo
+def test_it_builds_and_its_problems_are_known(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    built = core.commands.run("cargo.build")
+    assert (built.exit_code, built.errors, built.warnings) == (0, 0, 1) and built.command == "cargo build"
+    [problem] = _facts(core, "diagnostic")
+    assert (problem["path"], problem["start_line"], problem["start_char"], problem["end_char"]) == ("src/main.rs", 1, 8, 14)
+    assert problem["message"] == "unused variable: `unused` [unused_variables]"
+    assert core.commands.run("run.target", target="demo") == "exited with code 0"
+    assert "3 = 3, slow: false" in "\n".join(core.output.last("run")[1])
+    assert core.commands.run("run.file", path="examples/hello.rs") == "exited with code 0"
+    (tmp_path / "src/main.rs").write_text('fn main() { let a: String = 1; }')
+    failed = core.commands.run("cargo.build_target", target="demo")
+    assert failed.errors == 1 and "expected `String`" in _facts(core, "diagnostic")[0]["message"]
+    printed = "\n".join(core.output.last("build")[1])
+    assert "mismatched types" in printed and '"reason"' not in printed
+
+
+@needs_cargo
+def test_it_is_tested(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    tested = core.commands.run("cargo.test")
+    assert tested.failed_tests == (WRITTEN[2],) and tested.exit_code != 0 and tested.errors == 0
+    model = core.commands.run("cargo.model")
+    results = {result.name: result for result in model.results}
+    assert {name: result.result for name, result in results.items()} == dict(zip([*WRITTEN, EXAMPLE], ["OK", "OK", "FAIL", "SKIP", "OK", "OK"]))
+    assert results[WRITTEN[2]].output.startswith("said it")
+    places = {test.name: (test.path, test.line) for test in model.tests}
+    assert places[EXAMPLE] == ("src/lib.rs", 2)
+    failed = next(fact for fact in _facts(core, "test") if fact["start_line"] == 21)
+    assert failed["path"] == "src/lib.rs"  # where it failed, not where it is written
+
+    only = core.commands.run("cargo.test", names=["src/lib.rs::tests"])
+    assert only.failed_tests == (WRITTEN[2],) and "--exact" in only.command
+    assert {result.name: result.result for result in core.commands.run("cargo.model").results} == dict(zip(WRITTEN[1:4], ["OK", "FAIL", "OK"]))
+    assert core.commands.run("cargo.test_one", name=EXAMPLE).exit_code == 0
+    assert [result.name for result in core.commands.run("cargo.model").results] == [EXAMPLE]
+    both = core.commands.run("cargo.test", names=[WRITTEN[4], EXAMPLE])
+    assert both.exit_code == 0 and len(core.commands.run("cargo.model").results) == 2
+
+
+@needs_cargo
+def test_a_mistake_in_the_sources_keeps_the_last_results(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    core.commands.run("cargo.test_one", name=WRITTEN[1])
+    (tmp_path / "src/lib.rs").write_text(LIB + "fn wrong() -> i32 { \"\" }\n")
+    tested = core.commands.run("cargo.test")
+    assert tested.errors == 1 and tested.failed_tests == ()
+    assert [result.name for result in core.commands.run("cargo.model").results] == [WRITTEN[1]]
+
+
+@needs_cargo
+def test_the_profile_and_the_features_are_chosen_and_kept(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    run = core.commands.run
+    assert run("cargo.configure", name="profile", value="release").exit_code == 0
+    run("cargo.configure", name="slow", value="true")
+    with pytest.raises(CargoError, match="on by default"):
+        run("cargo.configure", name="fast", value="false")
+    with pytest.raises(CargoError, match="no feature"):
+        run("cargo.configure", name="nope", value="true")
+    assert run("run.target", target="demo") == "exited with code 0"
+    assert "slow: true" in "\n".join(core.output.last("run")[1])
+    assert (tmp_path / "target/release").is_dir() and not (tmp_path / "target/debug").exists()
+    core.close()
+    core = opened(tmp_path)
+    looked_at(core)
+    options = {option.name: option.value for option in core.commands.run("cargo.model").options}
+    assert options == {"profile": "release", "default": True, "fast": True, "slow": True}
+    core.commands.run("cargo.configure", name="default", value="false")
+    assert {option.name: option.value for option in core.commands.run("cargo.model").options}["fast"] is False
+    assert core.commands.run("cargo.wipe_rebuild").exit_code == 0
+    assert "--no-default-features --features demo/slow" in core.output.last("build")[0].title
+
+
+@needs_cargo
+def test_several_packages(opened, tmp_path):
+    util = '[package]\nname = "util"\nversion = "0.1.0"\nedition = "2021"\n[features]\nmore = []\n'
+    make_project(tmp_path, **{
+        "Cargo.toml": MANIFEST + '[workspace]\nmembers = ["crates/util"]\n', "crates/util/Cargo.toml": util,
+        "crates/util/src/lib.rs": "#[test]\nfn one() {\n    panic!(\"no\");\n}\n",
+    })
+    core = opened(tmp_path)
+    looked_at(core)
+    assert "crates/util/src/lib.rs::one" in core.commands.run("cargo.tests")
+    assert {"demo/slow", "util/more"} <= {option.name for option in core.commands.run("cargo.model").options}
+    core.commands.run("cargo.configure", name="util/more", value="true")
+    assert set(core.commands.run("cargo.test").failed_tests) == {WRITTEN[2], "crates/util/src/lib.rs::one"}
+    assert [fact["start_line"] for fact in _facts(core, "test") if fact["path"] == "crates/util/src/lib.rs"] == [2]
+    assert core.commands.run("cargo.build_target", target="util (library)").exit_code == 0
+    assert core.commands.run("cargo.test", names=[WRITTEN[1], "crates/util/src/lib.rs::one"]).failed_tests == ("crates/util/src/lib.rs::one",)
+
+
+@needs_cargo
+def test_what_changes_in_the_sources_is_seen(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    core.workspace.watch()
+    restarts = []
+    core.workspace.observe_build(restarts.append)
+    (tmp_path / "tests/more.rs").write_text("#[test]\nfn new() {}\n")
+    _until(lambda: "tests/more.rs::new" in core.commands.run("cargo.tests"))
+    assert restarts == []  # the language servers follow the build folder
+
+
+@needs_cargo
+def test_a_manifest_that_is_wrong_is_a_problem_of_the_build(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    (tmp_path / "Cargo.toml").write_text("[package\n")
+    assert core.commands.run("cargo.build").errors == 1
+    assert _facts(core, "diagnostic")[0]["path"] == "Cargo.toml"
+
+
+@needs_cargo
+def test_the_crate_that_maturin_builds(opened, tmp_path):
+    make_project(tmp_path, trusted=False, **{"pyproject.toml": '[tool.maturin]\nmanifest-path = "rust/Cargo.toml"\n'})
+    (tmp_path / "rust").mkdir()
+    for name in {name.split("/")[0] for name in FILES}:
+        (tmp_path / name).rename(tmp_path / "rust" / name)
+    from candide.core.trust import Trust
+
+    Trust().trust(tmp_path)
+    core = opened(tmp_path)
+    looked_at(core)
+    assert core.commands.run("cargo.tests")[0] == f"rust/{WRITTEN[0]}"
+    assert core.commands.run("cargo.test").failed_tests == (f"rust/{WRITTEN[2]}",)
+    assert _facts(core, "test")[-1]["path"] == "rust/tests/whole.rs"
+
+
+@needs_cargo
+def test_a_test_knows_its_program_once_built(opened, tmp_path):
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    assert core.commands.run("cargo.model").tests[1].command == ()
+    assert core.commands.run("cargo.build_test", name=WRITTEN[1]).exit_code == 0
+    test = next(test for test in core.commands.run("cargo.model").tests if test.name == WRITTEN[1])
+    assert pathlib.Path(test.command[0]).is_file() and test.command[1:3] == ("--exact", "tests::adds")
+    with pytest.raises(CargoError, match="documentation"):
+        core.commands.run("cargo.build_test", name=EXAMPLE)
+
+
+
+
+@needs_cargo
+def test_programs_and_tests_are_debugged_once_built(opened, tmp_path, monkeypatch):
+    began = []
+    monkeypatch.setattr(debug_adapters, "resolve", lambda _adapter: ["rust-gdb"])
+    monkeypatch.setattr(DebugPlugin, "_begin", lambda self, adapter, launch, cwd, title, tab="": began.append((adapter.name, launch, str(cwd))))
+    core = opened(make_project(tmp_path))
+    looked_at(core)
+    program, folder = str(tmp_path / "target/debug/demo"), str(tmp_path)
+    for command, arguments in (("debug.target", {"target": "demo"}), ("debug.file", {"path": "src/main.rs"})):
+        assert core.commands.run(command, **arguments) is None
+        name, launch, cwd = began.pop()
+        assert (name, launch["program"], cwd) == ("rust-gdb", program, folder) and pathlib.Path(program).is_file()
+    assert core.commands.run("debug.build_test", name=WRITTEN[1]) is None
+    _name, launch, cwd = began.pop()
+    assert pathlib.Path(launch["program"]).name.startswith("demo-") and launch["args"][:2] == ["--exact", "tests::adds"] and cwd == folder
+    assert "debugged through a target" in core.commands.run("debug.file", path="src/geo.rs")

@@ -4,6 +4,7 @@ Positions are (line, UTF-16 column), as the language server and the facts give t
 """
 
 from candide.core.facts import Fact
+from candide.core.told_once import told_once
 
 _SEVERITY_WORDS = {
     "error": "Error",
@@ -26,7 +27,7 @@ def diagnostic_rows(facts: list[Fact]) -> list[dict]:
             "severity": (fact.data or {}).get("severity") or "",
             "source": fact.source,
         }
-        for fact in facts
+        for fact in told_once(facts)
     ]
 
 

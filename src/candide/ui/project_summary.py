@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 from candide.core.build_system import TITLES
 from candide.ui import panel_icons
+from candide.ui.meson_panel import profile_said
 
 
 class Found(NamedTuple):
@@ -43,13 +44,15 @@ class ProjectSummary:
             return None
         if system == "fpga":
             return Found(TITLES[system], "simulate its test benches", panel_icons.BUILD, w._waves.simulate)
+        if w._meson.wants_trust:
+            return Found(TITLES[system], "trust this folder to build it", panel_icons.MESON, w._git.ask_trust)
         folder, firmware = w.core.workspace.active_build, w.core.firmware
         title = w.core.board.now.title if w.core.board.now else TITLES[system]
         if folder is None and firmware is not None and firmware.sets_itself_up():
             return Found(title, "build it, then Build > Load into the Board", panel_icons.MESON, lambda: w._build_chosen("Build"))
         if folder is None:
             return Found(title, "no build folder: set one up", panel_icons.MESON, lambda: w._build_chosen("New Build Folder\u2026"))
-        return Found(title, f"builds in {folder.name}", panel_icons.MESON, lambda: w._reveal_panel(system))
+        return Found(title, f"builds {profile_said(folder.name)}" if system == "cargo" else f"builds in {folder.name}", panel_icons.MESON, lambda: w._reveal_panel(system))
 
     def _python(self) -> Found | None:
         side = self.w._python

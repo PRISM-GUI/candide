@@ -3,6 +3,7 @@ or an executable target once its build succeeds. Run Again repeats the last one;
 
 import os
 import pathlib
+import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 
@@ -15,13 +16,17 @@ from candide.core.run_options import RunOptions, of_target
 from candide.core.runner import RunHandle
 from candide.core.workspace import project_python
 from candide.plugins.meson_jobs import Finished, Jobs
-from candide.plugins.build_model import BuildModel, Test
+from candide.plugins.build_model import BuildModel, Test, targets_of
+from candide.plugins.compiler_output import diagnostics
+from candide.plugins.project_setup import languages_of
 
 RUN_CHANNEL = "run"
 # One program at a time: a new run cancels the one before it, whatever it was.
 _KEY = "run"
 # Stop terminates the program, and kills it when it has not gone after this many seconds.
 _GRACE_SECONDS = 2.0
+_COMPILED = "run.file"  # whose problems: a file compiled alone
+_SUFFIX = ".exe" if os.name == "nt" else ""
 
 
 def exit_line(finished: Finished) -> str:
@@ -34,6 +39,30 @@ def executable_path(model: BuildModel, name: str) -> pathlib.Path | None:
         if target.name == name and target.type == "executable" and target.filenames:
             return model.folder / target.filenames[0]
     return None
+
+
+def folder_of(model: BuildModel, name: str) -> pathlib.Path:
+    """Where the target `name` runs."""
+    said = next((target.folder for target in model.targets if target.name == name), "")
+    return pathlib.Path(said) if said else model.folder
+
+
+def target_made_of(core: Core, path: str) -> str | None:
+    """The program that the build makes of this file: Cargo's src/main.rs, or an example."""
+    model = core.commands.run(build_command(core, "model")) if build_system(core) else None
+    return next((target.name for target in model.targets if target.source == path), None) if model else None
+
+
+def language_of_build(core: Core) -> Language | None:
+    """What the project's programs are debugged as. One with Fortran in it, as Fortran: gdb first, for lldb does not read it."""
+    if build_system(core) == "cargo":
+        return core.languages.get("rust")
+    return core.languages.get("fortran" if languages_of(core)["fortran"] else "cpp")
+
+
+def builds_its_tests(core: Core) -> bool:
+    """Whether the build system has a command for the program of a test, which is no target: Cargo's."""
+    return any(info.name == build_command(core, "build_test") for info in core.commands.list())
 
 
 def test_of(core: Core, name: str) -> tuple[BuildModel, Test] | str:
@@ -93,6 +122,7 @@ class RunPlugin:
             summarize=exit_line,
             grace=_GRACE_SECONDS,
         )
+        self._made = tempfile.TemporaryDirectory(prefix="candide-", ignore_cleanup_errors=True)  # what `compiled` makes
         self._last: Callable[[], str] | None = None
         self._aside: RunHandle | None = None
         self._building = False  # a target's build is running, and so Stop has it to cancel
@@ -110,6 +140,9 @@ class RunPlugin:
     def file(self, path: str, arguments: str | None = None) -> str:
         """Run a file with its language's run command, from the project's root. `arguments`, as typed in a shell, go to it
         this time only; without them, those the user keeps for it (run.options)."""
+        language = self._core.languages.for_path(path)
+        if language is not None and not language.run and (target := target_made_of(self._core, path)):
+            return self.target(target, arguments)
         return self._go(lambda: self.program_of_file(path, arguments))
 
     def target(self, target: str, arguments: str | None = None) -> str:
@@ -137,6 +170,9 @@ class RunPlugin:
     def program_of_file(self, path: str, arguments: str | None = None) -> Program | str:
         """What runs a file; or why nothing does."""
         language = self._core.languages.for_path(path)
+        if language is not None and language.compile:
+            program = self.compiled(path, language)
+            return program if isinstance(program, str) else self.as_wanted(path, Program([str(program)], self._core.workspace.root, {}), arguments)
         if language is None or not language.run:
             return f"No way to run {kind_of(path, language)} files"
         root = self._core.workspace.root
@@ -146,6 +182,20 @@ class RunPlugin:
             return self.as_wanted(path, Program([uv, "run", "--script", path], root, {}), arguments)
         argv = [part.format(python=project_python(root), node=_node(root), path=path) for part in language.run]
         return self.as_wanted(path, Program(argv, root, python_env(self._core)), arguments)
+
+    def compiled(self, path: str, language: Language) -> pathlib.Path | str:
+        """The program a compiler makes of one file alone; or why there is none."""
+        if build_system(self._core) is not None:
+            return f"The build does not make a program of {path} alone: run a target"
+        root = self._core.workspace.root
+        if (compiler := programs.find(language.compile[0], outside=[root])) is None:
+            return f"{language.compile[0]} is not installed: File > Set Up Tools says how to get it"
+        exe = pathlib.Path(self._made.name) / (pathlib.PurePath(path).stem + _SUFFIX)
+        exe.unlink(missing_ok=True)
+        arguments = [part.format(path=root / path, exe=exe, made=self._made.name) for part in language.compile[1:]]
+        ended = self._jobs.run(_KEY, [compiler, *arguments], root, cancellable=True, title=f"{language.compile[0]} {path}")
+        self._core.facts.replace(_COMPILED, path, [replace(fact, source=_COMPILED) for fact in diagnostics(ended.lines, root, root) if fact.location.path == path])
+        return exe if ended.exit_code == 0 and not ended.cancelled else f"Not started: {language.compile[0]} {exit_line(ended)}"
 
     def program_of(self, target: str, built: Built, arguments: str | None = None) -> Program:
         return self.as_wanted(of_target(target), Program([str(built.executable)], built.folder, {}), arguments)
@@ -170,18 +220,33 @@ class RunPlugin:
         executable = executable_path(model, target)
         if executable is None:
             return f"{target} is not an executable target"
+        if (failure := self._build("build_target", target=target)) is not None:
+            return failure
+        made = self._core.commands.run(build_command(self._core, "model")) or model  # the build may say where it put it
+        return Built(executable_path(made, target) or executable, folder_of(made, target))
+
+    def built_test(self, name: str) -> tuple[BuildModel, Test] | str:
+        """The test `name` once what it runs is built; or why there is none."""
+        if builds_its_tests(self._core) and (failure := self._build("build_test", name=name)) is not None:
+            return failure
+        found = test_of(self._core, name)
+        for target in [] if isinstance(found, str) else targets_of(*found):
+            if isinstance(built := self.built(target), str):
+                return built
+        return found
+
+    def _build(self, action: str, **what: str) -> str | None:
+        """None once it is built; otherwise why it is not."""
         self._jobs.cancel_all()
         self._stopped = False
         self._building = True
         try:
-            build = self._core.commands.run(build_command(self._core, "build_target"), target=target)
+            build = self._core.commands.run(build_command(self._core, action), **what)
         finally:
             self._building = False
         if self._stopped:
             return "stopped"
-        if build.exit_code != 0 or build.cancelled:
-            return f"Not started: {build}"
-        return Built(executable, model.folder)
+        return f"Not started: {build}" if build.exit_code != 0 or build.cancelled else None
 
     def again(self) -> str:
         """Run the last program again."""

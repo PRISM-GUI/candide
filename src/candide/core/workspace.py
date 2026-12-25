@@ -172,6 +172,7 @@ class Workspace:
         self.active_build: BuildFolder | None = None
         self._observers: list[Callable[[set[str]], None]] = []
         self._build_observers: list[Callable[[BuildFolder | None], None]] = []
+        self._model_observers: list[Callable[[], None]] = []
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._listed: _Listing | None = None  # while watching: the last walk, until a change
@@ -218,6 +219,16 @@ class Workspace:
         self.active_build = folder
         for callback in list(self._build_observers):
             callback(folder)
+        self.tell_model()
+
+    def tell_model(self) -> None:
+        """What the active build folder has changed (targets, tests, results), or it is another one."""
+        for callback in list(self._model_observers):
+            callback()
+
+    def observe_model(self, callback: Callable[[], None]) -> Callable[[], None]:
+        self._model_observers.append(callback)
+        return lambda: self._model_observers.remove(callback) if callback in self._model_observers else None
 
     def observe_build(
         self, callback: Callable[[BuildFolder | None], None]

@@ -9,7 +9,7 @@ from concurrent.futures import Future
 
 import prism
 
-from candide.core.build_system import NO_TARGETS
+from candide.core.build_system import COMPILED, NO_TARGETS
 from candide.core.run_options import OptionsError, RunOptions, of_target
 from candide.plugins.run import Program
 
@@ -121,8 +121,8 @@ class RunSide:
         """For the shown file, else for the first program there is."""
         w, path = self.w, self.w._path
         language = w.core.languages.for_path(path) if path is not None and path not in w._library else None
-        files = [path] if language is not None and language.run else []
-        targets = w._executables() if w._meson.system in ("meson", "cmake") else []
+        files = [path] if language is not None and (language.run or (language.compile and w._meson.system is None)) else []
+        targets = w._executables() if w._meson.system in COMPILED else []
         self._programs = {_label(program): program for program in [*files, *map(of_target, targets)]}
         if not self._programs:
             w.status.value = _NOTHING

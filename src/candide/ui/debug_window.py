@@ -8,6 +8,7 @@ from candide.core import debug_adapters
 from candide.core.build_system import NO_TARGETS
 from candide.core.debugger import Frame, ThreadInfo
 from candide.plugins.debug import NoDebugger
+from candide.plugins.run import language_of_build
 from candide.ui import panel_icons
 from candide.ui.console import History
 from candide.ui.debug_panel import open_thread
@@ -171,7 +172,7 @@ class DebugSide:
         self.w._choose(
             names,
             lambda name: self.start(
-                self.w.core.languages.get("cpp"), "debug.target", {"target": name}
+                language_of_build(self.w.core), "debug.target", {"target": name}
             ),
             "Build and debug which program?",
             NO_TARGETS,

@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Callable
 
 from candide.core.facts import Fact
+from candide.core.told_once import told_once
 
 # Nerd Font glyphs, like the file icons.
 _ICONS = {"error": "\uf057", "warning": "\uf071"}
@@ -124,6 +125,7 @@ class ProblemsTree:
         def place(fact: Fact) -> tuple[int, int, int]:
             return cell_of(fact) or 0, fact.location.range.start.line, fact.location.range.start.character
 
+        facts = told_once(facts)
         self._totals[path] = len(facts)
         if len(facts) > _PER_FILE:
             facts = sorted(facts, key=lambda fact: (severity(fact) != "error", place(fact)))[:_PER_FILE]

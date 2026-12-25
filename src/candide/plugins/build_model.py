@@ -21,6 +21,8 @@ class Target:
     type: str
     id: str
     filenames: tuple[str, ...]
+    source: str = ""  # the file of the project it is made from, where there is one that says it all
+    folder: str = ""  # where it runs; "" for the build folder
 
 
 PROGRAMS_AND_LIBRARIES = {"executable", "static library", "shared library", "shared module", "object library"}  # of Meson and CMake
@@ -68,6 +70,11 @@ class BuildModel:
     cross_files: tuple[str, ...] = ()
     results: tuple[TestResult, ...] = ()
     options: tuple[Option, ...] = ()
+    printed_from: pathlib.Path | None = None  # where the paths its programs print start; None: `folder`
+
+    @property
+    def paths_from(self) -> pathlib.Path:
+        return self.printed_from or self.folder
 
 
 def targets_of(model: BuildModel, test: Test) -> list[str]:

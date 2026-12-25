@@ -143,7 +143,7 @@ def target_menu(targets: Sequence[Target], row: int | None) -> list[str] | None:
 
 def target_rows(model: BuildModel) -> list[tuple[str, str, str]]:
     """Each target's name, its type in muted text, and an icon that tells what can run."""
-    return [(target.name, target.type, panel_icons.RUN if target.type == "executable" else LIBRARY) for target in model.targets]
+    return [(target.name, "" if f"({target.type})" in target.name else target.type, panel_icons.RUN if target.type == "executable" else LIBRARY) for target in model.targets]
 
 
 def dependency_rows(found: Sequence[Dependency]) -> list[tuple[str, str, str]]:
@@ -166,6 +166,11 @@ def folder_summary(model: BuildModel | None) -> str:
         if files:
             parts.append(f"{kind}: " + ", ".join(pathlib.PurePath(path).name for path in files))
     return "  ·  ".join(parts)
+
+
+def profile_said(name: str) -> str:
+    """One of Cargo's, in a sentence."""
+    return f"the {name} profile"
 
 
 class Sections:

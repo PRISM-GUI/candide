@@ -1,16 +1,20 @@
 """The Tests panel: the project's tests with their last results, run from here or from the Run menu.
-Meson or CMake runs them in a project of theirs, unless its build folder declares none; else pytest does. The runs go through the window's build worker, one at a time; results are posted back."""
+Meson or CMake runs them in a project of theirs, unless its build folder declares none; else pytest does. Cargo's show with
+pytest's: a Python package written in Rust has both. The runs go through the window's build worker, one at a time; results are posted back."""
 
 from __future__ import annotations
 
 import shlex
 
-from candide.plugins.build_model import BuildModel
 from candide.core.ansi import strip_ansi
+from candide.core.build_system import COMPILED
+from candide.plugins.build_model import BuildModel
+from candide.plugins.cargo_tests import command_of, doc_place
 from candide.plugins.compiler_output import shown
 from candide.plugins.hdl_project import FILE as FPGA_FILE
-from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of
+from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of, under
 from candide.plugins.pytest_tests import CHANNEL
+from candide.plugins.run import language_of_build
 from candide.ui import panel_icons
 from candide.ui.meson_tests import as_tests
 from candide.ui.tests_view import summary
@@ -20,9 +24,11 @@ MENU = ["Run", "Debug", "Profile", "Open", "-", "Copy name", "Copy error"]
 BUILD_MENU = ["Run", "-", "Copy name", "Copy error"]
 ASK = "Ask an agent\u2026"
 _COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}", "fpga": "fpga.simulate {id}"}
+_BUILD, _PYTEST = "build", "pytest"  # who has tests
 NO_TESTS = "This project has no test Candide can run"
 _NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
 _NO_BUILD_TEST = "The build folder has no test."
+_NO_CARGO_TEST = "No test: a function with #[test]."
 _NO_BENCH = "No test bench: a module without a port, or a simulation in Python, in the files of tests in fpga.toml."
 _NO_PLACE = "The build does not tell which lines a test is: run it from the Tests panel"
 
@@ -38,7 +44,7 @@ class TestsSide:
         self._pytest = by_pytest
         self._model: BuildModel | None = None
         self._build_tests: Tests = {}
-        self._seen: tuple[object, Tests] = (None, {})  # whose tests, and their results then
+        self._seen: dict[str, tuple[object, Tests]] = {}  # by who has them: of which folder, and their results then
         self._copy = copy
         self._running = 0
         self._looking = False  # pytest is asked for the tests, none runs
@@ -106,17 +112,29 @@ class TestsSide:
         self._model = model
         self.refresh()
 
-    def _by_build(self) -> bool:
+    def _runners(self) -> tuple[str, ...]:
+        """Who has tests to show."""
         declares_none = self._model is not None and not self._model.tests
         only_found = self._system == "fpga" and not (self.w.core.workspace.root / FPGA_FILE).is_file()  # among a Python project's own tests
-        return self._system is not None and not ((declares_none or only_found) and self._pytest)
+        if self._system is None or ((declares_none or only_found) and self._pytest):
+            return (_PYTEST,)
+        return (_BUILD, _PYTEST) if self._system == "cargo" and self._pytest else (_BUILD,)
+
+    def _tests_of(self, runner: str) -> Tests:
+        return self._build_tests if runner == _BUILD else self.w.core.tests.known()
 
     def _known(self) -> Tests:
-        return self._build_tests if self._by_build() else self.w.core.tests.known()
+        return {id: test for runner in self._runners() for id, test in self._tests_of(runner).items()}
+
+    def _by_build(self, id: str) -> bool:
+        """Whether the build runs the test, the file or the group `id`."""
+        runners = self._runners()
+        return runners == (_BUILD,) or (_BUILD in runners and any(under(test, id) for test in self._build_tests))
 
     def _summary(self, tests: Tests) -> str:
-        if self._by_build() and not tests:
-            return _NO_BENCH if self._system == "fpga" else _NO_BUILD_FOLDER if self._model is None else _NO_BUILD_TEST
+        if _BUILD in self._runners() and not tests:
+            nothing = {"fpga": _NO_BENCH, "cargo": _NO_CARGO_TEST}.get(self._system, _NO_BUILD_TEST)
+            return _NO_BUILD_FOLDER if self._model is None and self._system != "fpga" else nothing
         return summary(tests.values(), "" if not self._is_running() else "Looking for tests" if self._looking else "Running")
 
     def _menu(self) -> list[str]:
@@ -124,9 +142,10 @@ class TestsSide:
             return []
         test = self._selected_test()
         ask = ["-", ASK] if test is not None and test.bad and self.w._failures.can_ask else []
-        if not self._by_build():
+        if not self._by_build(self.w.tests_source.key_of(self.w.tests_rows.selected)):
             return MENU + ask
-        tools = ["Debug", "Profile"] if test is not None and self._system in ("meson", "cmake") else []
+        has_program = self._system in COMPILED and test is not None and not doc_place(test.id)
+        tools = ["Debug", "Profile"] if has_program else []
         place = ["Open"] if test is not None and test.path else []
         return ["Run", *tools, *place, *BUILD_MENU[1:], *ask]
 
@@ -138,30 +157,32 @@ class TestsSide:
 
     def _ask_about(self, test: Test) -> None:
         output = test.message
-        if not self._by_build():
+        if not self._by_build(test.id):
             last = self.w.core.output.last(CHANNEL)
             printed = [] if last is None else map(strip_ansi, last[1])
             output = section_of(printed, test.id) or test.message
         self.w._failures.ask_about(test.id, self._command_of(test.id), output)
 
     def _command_of(self, id: str) -> str:
-        if not self._by_build():
+        if not self._by_build(id):
             return f"python -m pytest {shlex.quote(id)}"
+        if self._system == "cargo":
+            return command_of(id)
         folder = shlex.quote(shown(self._model.folder, self.w.core.workspace.root))
         return _COMMANDS[self._system].format(folder=folder, id=shlex.quote(id))
 
-    def _note_passed(self, tests: Tests) -> None:
-        by_build = self._by_build()
-        whose = self._model.folder if by_build and self._model is not None else by_build
-        before, self._seen = self._seen, (whose, tests)
-        if before[0] == whose and (passed := passed_since(before[1], tests)):
-            self.w._failures.tests_passed("build" if by_build else CHANNEL, [self._command_of(id) for id in passed])
+    def _note_passed(self, runner: str) -> None:
+        tests, whose = self._tests_of(runner), self._model.folder if runner == _BUILD and self._model is not None else runner
+        before, self._seen[runner] = self._seen.get(runner), (whose, tests)
+        if before is not None and before[0] == whose and (passed := passed_since(before[1], tests)):
+            self.w._failures.tests_passed("build" if runner == _BUILD else CHANNEL, [self._command_of(id) for id in passed])
 
     def refresh(self) -> None:
-        w, tests = self.w, self._known()
-        self._note_passed(tests)
-        w.tests_by_pytest.value = not self._by_build()
-        w.tests_source.show(tests, w.tests_failed_only.value, flat=self._by_build())
+        w, runners, tests = self.w, self._runners(), self._known()
+        for runner in runners:
+            self._note_passed(runner)
+        w.tests_by_pytest.value = _PYTEST in runners
+        w.tests_source.show(tests, w.tests_failed_only.value, flat=runners == (_BUILD,) and self._system != "cargo")
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
         if failed - self._unfolded:
@@ -170,15 +191,20 @@ class TestsSide:
         w.tests_summary.value = self._summary(tests)
 
     def run(self, ids: list[str] | None = None) -> None:
-        if self._by_build():
-            self._start(f"{self._system}.test", names=ids)
-        else:
-            self._start("tests.run", ids=ids, coverage=self.w.tests_coverage.value)
+        """`ids`: tests, files or groups of them; all of them without."""
+        for runner in self._runners():
+            chosen = None if ids is None else [id for id in ids if self._by_build(id) == (runner == _BUILD)]
+            if chosen == []:
+                continue
+            if runner == _BUILD:
+                self._start(f"{self._system}.test", names=chosen)
+            else:
+                self._start("tests.run", ids=chosen, coverage=self.w.tests_coverage.value)
 
     def run_failed(self) -> None:
-        if not self._by_build():
+        if self._runners() == (_PYTEST,):
             self._start("tests.run_failed")
-        elif failed := [test.id for test in self._build_tests.values() if test.bad]:
+        elif failed := [test.id for test in self._known().values() if test.bad]:
             self.run(failed)
         else:
             self.w.status.value = "No failed test to run again"
@@ -192,12 +218,12 @@ class TestsSide:
             self._debug(id)
 
     def stop(self) -> None:
-        stop = f"{self._system}.cancel" if self._by_build() else "tests.stop"
-        self.w._run_command(stop)  # on the command worker: the build worker is running them
+        for runner in self._runners():  # on the command worker: the build worker is running them
+            self.w._run_command(f"{self._system}.cancel" if runner == _BUILD else "tests.stop")
 
     def _debug(self, id: str) -> None:
-        if self._by_build():
-            self.w._debug.start(self.w.core.languages.get("cpp"), "debug.build_test", {"name": id})
+        if self._by_build(id):
+            self.w._debug.start(language_of_build(self.w.core), "debug.build_test", {"name": id})
             return
         self.w._debug.start(self.w.core.languages.get("python"), "debug.test", {"id": id})
 
@@ -228,13 +254,15 @@ class TestsSide:
         self.refresh()
 
     def _at_caret(self) -> str | None:
-        if self._by_build():
+        runners = self._runners()
+        if _BUILD in runners and self._system != "cargo":
             self.w.status.value = _NO_PLACE
             return None
         here = self.w._caret_line()
-        id = None if here is None else at_line(self.w.core.tests.known().values(), *here)
+        id = None if here is None else at_line(self._known().values(), *here)
         if id is None:
-            self.w.status.value = "No known test at the caret: \u201cFind\u201d in the Tests panel looks for new ones"
+            more = ": \u201cFind\u201d in the Tests panel looks for new ones" if _PYTEST in runners else ""
+            self.w.status.value = f"No known test at the caret{more}"
         return id
 
     def _chosen(self, label: str) -> None:
@@ -246,7 +274,7 @@ class TestsSide:
         elif label == "Debug":
             self._debug(source.key_of(node))
         elif label == "Profile":
-            profile = self.w._profile.profile_build_test if self._by_build() else self.w._profile.profile_test
+            profile = self.w._profile.profile_build_test if self._by_build(source.key_of(node)) else self.w._profile.profile_test
             profile(source.key_of(node))
         elif label == "Open" and (test := source.test_of(node)) is not None:
             self.w._go_to_line(test.path, 0 if source.is_file(node) else test.line)
@@ -258,8 +286,8 @@ class TestsSide:
             self._copy(source.message_of(node))
 
     def _open(self, test: Test) -> None:
-        """Where it failed, else where it is written; a build's test that did not say runs."""
-        if self._by_build() and test.failed_at is None:
+        """Where it failed, else where it is written; a test of Meson, CMake or a simulator that did not say runs."""
+        if test.failed_at is None and self._system != "cargo" and self._by_build(test.id):
             self.run([test.id])
             return
         self.w._go_to_line(*(test.failed_at or (test.path, test.line)))

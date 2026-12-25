@@ -20,6 +20,7 @@ from candide.core.location import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_WORST_LAST = ("info", "warning", "error")
 _KINDS = {"error": "error", "warning": "warning"}
 
 
@@ -71,7 +72,8 @@ def _mark(text: str, fact: Fact) -> tuple[int, int, int, str, str]:
 
 
 def marks_of(text: str, facts: list[Fact]) -> list[tuple[int, int, int, str, str]]:
-    return [_mark(text, fact) for fact in facts]
+    """The worst last: where two are at one place, the editor shows that one."""
+    return sorted((_mark(text, fact) for fact in facts), key=lambda mark: _WORST_LAST.index(mark[3]))
 
 
 def completion_items(completions: list[Completion]) -> list[tuple[str, str, str]]:

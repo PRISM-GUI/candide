@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from typing import NamedTuple
 
+from candide.core.build_system import build_system
 from candide.core.file_moves import moved
 from candide.core.notebook import is_notebook
 from candide.core.trust import Trust
@@ -51,12 +52,14 @@ _FETCH_SECONDS = 300.0
 _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
 PANEL = "git"
 _HISTORY_TAB = 1
-TRUST_QUESTION = (
-    "Trust this folder? Git runs programs that a repository's own settings name. "
-    "Trust it only if you know where it came from."
-)
 _MORE = ["Review changes", "Review branch", "Stage all", "Unstage all"]
 _OFF = "Git is off: activate to trust this folder"
+
+
+def trust_question(builds: str | None) -> str:
+    """`builds`: the build system, which may run what the project brings as soon as it looks at it."""
+    cargo = "\nCargo runs programs that a project brings to build itself.\n" if builds == "cargo" else " "
+    return f"Trust this folder? Git runs programs that a repository's own settings name.{cargo}Trust it only if you know where it came from."
 
 
 def git_of(root) -> Git | None:
@@ -196,6 +199,9 @@ class GitSide:
         self._bars_timer: threading.Timer | None = None
         self._stopped = threading.Event()
         window.git_rows_source.choose = self._choose
+        window.trust_text.value = trust_question(build_system(window.core))
+        window.trust_yes.observe(lambda _clicks: self._trusted())
+        window.trust_no.observe(lambda _clicks: setattr(window.trust_popup, "open", False))
         if not self.repository:
             return
         self._ongoing = GitOngoing(Git(root))
@@ -218,10 +224,6 @@ class GitSide:
         window.pr_create.observe(lambda _clicks: self._create_pull_request())
         window.pr_cancel.observe(
             lambda _clicks: setattr(window.pr_popup, "open", False)
-        )
-        window.trust_yes.observe(lambda _clicks: self._trusted())
-        window.trust_no.observe(
-            lambda _clicks: setattr(window.trust_popup, "open", False)
         )
         self._menu_row: Row | None = None
         window.git_menu.on_open(self._menu_items)
@@ -283,8 +285,8 @@ class GitSide:
     def _trusted(self) -> None:
         self.w.trust_popup.open = False
         Trust().trust(self.root)
-        self.git = git_of(self.root)
-        if self.git is None:
+        self.git = git_of(self.root) if self.repository else None
+        if self.repository and self.git is None:
             self.w.status.value = "git is not installed"
             return
         if not self.w.reopen():

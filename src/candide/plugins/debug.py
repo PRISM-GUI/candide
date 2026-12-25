@@ -19,7 +19,9 @@ from candide.core.workspace import project_python
 from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
 from candide.plugins.build_model import targets_of
-from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env, test_of
+from candide.plugins.run import (
+    RUN_CHANNEL, builds_its_tests, executable_path, folder_of, kind_of, language_of_build, python_env, target_made_of, test_of,
+)
 
 _EVALUATE_TIMEOUT = 30.0
 # What one debug.state answer holds at most: an agent asks debug.evaluate for the rest.
@@ -94,7 +96,13 @@ class DebugPlugin:
         try:
             launch = debug_adapters.fill(adapter.launch, context)
         except KeyError:
-            return f"{language.display_name} files are debugged through a target"
+            if target := target_made_of(self._core, path):
+                return self.target(target)
+            if not language.compile or build_system(self._core) is not None:
+                return f"{language.display_name} files are debugged through a target"
+            if isinstance(program := self._core.programs.compiled(path, language), str):
+                return program
+            launch = debug_adapters.fill(adapter.launch, {"exe": str(program), "build": str(root), "root": str(root)})
         launch, cwd = self._as_wanted(path, launch, root, {} if of_its_own else python_env(self._core))
         title = f"Debugging {path}" + (f" with {launch['python']}" if "python" in launch else "")
         return self._begin(adapter, launch, cwd, title, self._terminal_for(path, adapter, pathlib.PurePath(path).name))
@@ -128,33 +136,37 @@ class DebugPlugin:
         executable = executable_path(model, target)
         if executable is None:
             return f"{target} is not an executable target"
-        language = self._core.languages.get("cpp")
+        language = language_of_build(self._core)
         adapter = debug_adapters.first_available(language) if language else None
         if adapter is None:
-            return not_installed("C++")
-        if (failure := self._built(target)) is not None:
+            return not_installed(language.display_name if language else "C++")
+        if (failure := self._built("build_target", target=target)) is not None:
             return failure
-        context = {"exe": str(executable), "build": str(model.folder), "root": str(self._core.workspace.root)}
-        launch, cwd = self._as_wanted(of_target(target), debug_adapters.fill(adapter.launch, context), model.folder, {})
+        folder = folder_of(model, target)
+        context = {"exe": str(executable), "build": str(folder), "root": str(self._core.workspace.root)}
+        launch, cwd = self._as_wanted(of_target(target), debug_adapters.fill(adapter.launch, context), folder, {})
         return self._begin(adapter, launch, cwd, f"Debugging {target}", self._terminal_for(of_target(target), adapter, target))
 
     def build_test(self, name: str) -> str | None:
-        """Build the program a test of Meson or CMake runs, then debug it as the test: with its arguments, folder and
+        """Build the program a test of Meson, CMake or Cargo runs, then debug it as the test: with its arguments, folder and
         environment."""
         self._again = lambda: self.build_test(name)
+        own = builds_its_tests(self._core)
+        if own and (failure := self._built("build_test", name=name)) is not None:
+            return failure
         found = test_of(self._core, name)
         if isinstance(found, str):
             return found
         model, test = found
         targets = targets_of(model, test)
-        if not any(executable_path(model, target) == pathlib.Path(test.command[0]) for target in targets):
+        if not own and not any(executable_path(model, target) == pathlib.Path(test.command[0]) for target in targets):
             return f"{name} is started by {pathlib.PurePath(test.command[0]).name}, not by a program of this project: it cannot be debugged from here"
-        language = self._core.languages.get("cpp")
+        language = language_of_build(self._core)
         adapter = debug_adapters.first_available(language) if language else None
         if adapter is None:
-            return not_installed("C++")
+            return not_installed(language.display_name if language else "C++")
         for target in targets:
-            if (failure := self._built(target)) is not None:
+            if (failure := self._built("build_target", target=target)) is not None:
                 return failure
         folder = model.folder / test.folder
         launch = debug_adapters.fill(adapter.launch, {"exe": test.command[0], "build": str(folder), "root": str(self._core.workspace.root)})
@@ -383,12 +395,12 @@ class DebugPlugin:
         session = self._live()
         return None if session is not None and move(session, self._core.debugger.thread_id) else "Not paused"
 
-    def _built(self, target: str) -> str | None:
-        """None once the target is built; otherwise why it is not."""
+    def _built(self, action: str, **what: str) -> str | None:
+        """None once it is built; otherwise why it is not."""
         self._stopped = False
         self._building = True
         try:
-            build = self._core.commands.run(build_command(self._core, "build_target"), target=target)
+            build = self._core.commands.run(build_command(self._core, action), **what)
         finally:
             self._building = False
         if self._stopped:
