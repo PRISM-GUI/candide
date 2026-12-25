@@ -85,8 +85,10 @@ def kept(user: Lines, agent_edits: list[Edit], user_edits: list[Edit]) -> Lines:
     return reduce(lambda text, edit: _splice(text, edit, user_edits), last_first, user)
 
 
-def dropped(base: Lines, agent: Lines, edit: Edit) -> Lines:
-    return agent[: edit.j1] + base[edit.i1 : edit.i2] + agent[edit.j2 :]
+def dropped(base: Lines, agent: Lines, agent_edits: list[Edit]) -> Lines:
+    """`agent` without its `agent_edits`, the last taken out first, as in `kept`."""
+    last_first = sorted(agent_edits, key=lambda edit: edit.j1, reverse=True)
+    return reduce(lambda text, edit: text[: edit.j1] + base[edit.i1 : edit.i2] + text[edit.j2 :], last_first, agent)
 
 
 def _same(edit: Edit, user: Edit) -> bool:

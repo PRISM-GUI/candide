@@ -35,7 +35,8 @@ def _shown(file):
     rows = []
     for at, line in enumerate(diff.file.text.split("\n")):
         hidden = next((fold for fold in folds if fold[0] <= at < fold[0] + fold[1]), None)
-        rows += [f"- {gone}" for block, _, removed, _ in diff.phantoms if block == at for gone in removed]
+        if hidden is None or hidden[0] == at:  # those of a line further in what is hidden do not show
+            rows += [f"- {gone}" for block, _, removed, _ in diff.phantoms if block == at for gone in removed]
         if hidden is None:
             rows.append(f"  {line}")
         elif hidden[0] == at:
@@ -68,7 +69,7 @@ def test_a_cell_that_is_gone_shows_its_lines_and_not_its_results():
 
 def test_a_new_cell_has_its_name():
     file = _changed(OLD, _text(("markdown", "# Title"), ("code", "import a\nb = \"é\"\nb"), ("code", "c", "1", "2"), ("raw", "x\n\ny")))
-    assert _shown(file)[-5:-1] == ["[Cell 4 (raw)]", "  x", "  ", "  y"]
+    assert _shown(file)[-5:-1] == ["[Cell 4 (raw), after 5 unchanged lines]", "  x", "  ", "  y"]
 
 
 def test_a_cell_that_becomes_code_shows_it():
@@ -129,7 +130,7 @@ def test_code_lost_where_there_are_results_now_shows():
 
 def test_new_results_of_a_new_cell_are_said():
     file = _changed(OLD, OLD.replace("\n ],\n \"metadata", ",\n" + _text(("code", "x", "mine")).split("[\n", 1)[1].rsplit("\n ],", 1)[0].replace("c0", "c9") + "\n ],\n \"metadata"))
-    assert "[Cell 4; results changed]" in _shown(file)
+    assert "[Cell 4, after 5 unchanged lines; results changed]" in _shown(file)
 
 
 def test_the_kind_of_a_new_cell_hides_nothing_on_its_line():

@@ -7,6 +7,7 @@ keeping writes the user's file, dropping writes the agent's. The worktree is wri
 agent, so only regular files are read or written there, never through a link."""
 
 import errno
+import json
 import os
 import stat
 from dataclasses import dataclass
@@ -18,9 +19,11 @@ from candide.agents import remote, three_way
 from candide.agents.three_way import Edit, Lines
 from candide.agents.worktree import AgentWorktree, working_path
 from candide.core.files import read_regular, write_bytes_atomic
+from candide.core.notebook import is_notebook
 from candide.plugins.git import Git
 
 CONFLICT = "you changed these lines too"
+NOT_ALONE = "the notebook could not be read with this change alone: in the list of files, K keeps them all and D drops them all"
 AGENT_CHANGED = "the agent changed this file since; refresh"
 STALE_SAVE = "the agent changed this file since; copy your edits, then choose Discard edits in the tab's menu"
 MAX_BYTES = 5 * 1024 * 1024
@@ -109,20 +112,22 @@ def changes(root: Path, wt: AgentWorktree) -> list[FileChanges]:
     return [file for file in files if file is not None]
 
 
-def keep(root: Path, wt: AgentWorktree, hunk: Hunk) -> tuple[bool, str]:
-    return _on_hunk(root, wt, hunk.path, hunk, _keep)
+def keep(root: Path, wt: AgentWorktree, *hunks: Hunk) -> tuple[bool, str]:
+    """All of them, of one file, or none."""
+    return _on_hunks(root, wt, hunks, _keep)
 
 
-def drop(root: Path, wt: AgentWorktree, hunk: Hunk) -> tuple[bool, str]:
-    return remote.change(root, wt, lambda: _on_hunk(root, wt, hunk.path, hunk, _drop))
+def drop(root: Path, wt: AgentWorktree, *hunks: Hunk) -> tuple[bool, str]:
+    return remote.change(root, wt, lambda: _on_hunks(root, wt, hunks, _drop))
 
 
-def keep_binary(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
-    return _on_hunk(root, wt, path, None, _keep)
+def keep_file(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
+    """Every change of a file, but those the user changed too."""
+    return _on_file(root, wt, path, _keep_all_of)
 
 
-def drop_binary(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
-    return remote.change(root, wt, lambda: _on_hunk(root, wt, path, None, _drop))
+def drop_file(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
+    return remote.change(root, wt, lambda: _on_file(root, wt, path, _drop_all_of))
 
 
 def keep_all(root: Path, wt: AgentWorktree) -> KeptAll:
@@ -393,34 +398,53 @@ def _lines(data: bytes | None) -> Lines:
     return tuple((data or b"").splitlines(keepends=True))
 
 
-def _on_hunk(root: Path, wt: AgentWorktree, path: str, hunk: Hunk | None, act) -> tuple[bool, str]:
-    """Reads the file again and finds `hunk` in it (None: the whole-file hunk of a binary),
-    so a decision never rests on what the files were when the list was made."""
+def _on_hunks(root: Path, wt: AgentWorktree, hunks: tuple[Hunk, ...], act) -> tuple[bool, str]:
+    def decide(session: _Session, sides: _Sides, states: list[tuple[Hunk, str]]) -> tuple[bool, str]:
+        there = dict(states)
+        return act(session, sides, {hunk: there[hunk] for hunk in hunks}) if there.keys() >= set(hunks) else (False, AGENT_CHANGED)
+
+    return _on_file(root, wt, hunks[0].path, decide)
+
+
+def _on_file(root: Path, wt: AgentWorktree, path: str, act) -> tuple[bool, str]:
+    """Reads the file again, so a decision never rests on what the files were when the list was made."""
     session = _session(root, wt)
     if session is None:
         return False, "the agent's session has no common commit with yours"
     sides = _sides_of(session, path)
     if sides is None:
         return False, AGENT_CHANGED
-    if sides.kind == "unsupported":
-        return False, sides.reason
-    states = _states(sides)
-    wanted = hunk if hunk is not None else next((h for h, _ in states), None)
-    state = dict(states).get(wanted)
-    return (False, AGENT_CHANGED) if state is None else act(session, sides, wanted, state)
+    return (False, sides.reason) if sides.kind == "unsupported" else act(session, sides, _states(sides))
 
 
-def _keep(session: _Session, sides: _Sides, hunk: Hunk, state: str) -> tuple[bool, str]:
-    if state == "conflict":
+def _keep(session: _Session, sides: _Sides, states: dict[Hunk, str]) -> tuple[bool, str]:
+    if "conflict" in states.values():
         return False, CONFLICT
-    return (True, "") if state == "kept" else _write_kept(session, sides, [hunk])
+    pending = [hunk for hunk, state in states.items() if state == "pending"]
+    return _write_kept(session, sides, pending) if pending else (True, "")
 
 
-def _drop(session: _Session, sides: _Sides, hunk: Hunk, _state: str) -> tuple[bool, str]:
+def _drop(session: _Session, sides: _Sides, states: dict[Hunk, str]) -> tuple[bool, str]:
+    return _write_dropped(session, sides, list(states))
+
+
+def _keep_all_of(session: _Session, sides: _Sides, states: list[tuple[Hunk, str]]) -> tuple[bool, str]:
+    if pending := [hunk for hunk, state in states if state == "pending"]:
+        return _write_kept(session, sides, pending)
+    return (False, CONFLICT) if any(state == "conflict" for _, state in states) else (True, "")
+
+
+def _drop_all_of(session: _Session, sides: _Sides, states: list[tuple[Hunk, str]]) -> tuple[bool, str]:
+    return _write_dropped(session, sides, [hunk for hunk, state in states if state != "kept"])
+
+
+def _write_dropped(session: _Session, sides: _Sides, hunks: list[Hunk]) -> tuple[bool, str]:
     if sides.kind in _WHOLE:
         data = sides.base
     else:
-        data = b"".join(three_way.dropped(_lines(sides.base), _lines(sides.agent), _edit(hunk)))
+        data = b"".join(three_way.dropped(_lines(sides.base), _lines(sides.agent), [_edit(hunk) for hunk in hunks]))
+    if _breaks(sides.path, sides.agent, data):
+        return False, NOT_ALONE
     relative = _in_worktree(session, sides.path)
     permissions = _permissions(session.worktree / relative) or sides.base_permissions
     return _replace(session.worktree, relative, _on_disk(data, sides.agent_ending), permissions)
@@ -444,9 +468,24 @@ def _write_kept(session: _Session, sides: _Sides, hunks: list[Hunk]) -> tuple[bo
     else:
         edits = [_edit(hunk) for hunk in hunks]
         data = b"".join(three_way.kept(_lines(sides.user), edits, sides.user_edits))
+    if _breaks(sides.path, sides.user, data):
+        return False, NOT_ALONE
     target = session.root / sides.path
     permissions = _permissions(target) or _fresh_permissions(session.where / sides.path)
     return _replace(session.root, Path(sides.path), _on_disk(data, sides.user_ending), permissions)
+
+
+def _breaks(path: str, before: bytes | None, after: bytes | None) -> bool:
+    """Whether a notebook that could be read no longer can: its lines are JSON, and some go together."""
+    return is_notebook(path) and before is not None and after is not None and _is_json(before) and not _is_json(after)
+
+
+def _is_json(data: bytes) -> bool:
+    try:
+        json.loads(data)
+    except (ValueError, RecursionError):
+        return False
+    return True
 
 
 def _permissions(path: Path) -> int | None:

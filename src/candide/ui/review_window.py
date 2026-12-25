@@ -13,8 +13,9 @@ from candide.agents import remote, review
 from candide.agents.review import FileChanges
 from candide.agents.worktree import AgentWorktree, working_path
 from candide.core.files import read_regular
+from candide.core.notebook import is_notebook
 from candide.core.ssh import SshError
-from candide.ui.review_view import change_block, hunk_at, line_changes, list_rows, phantoms
+from candide.ui.review_view import Shown, change_block, hunk_at, line_changes, phantoms, shown
 
 PREFIX = "review:"
 ALL_REVIEWED = "All reviewed"
@@ -30,6 +31,7 @@ class Snapshot:
 
     files: tuple[FileChanges, ...]
     texts: dict[str, str | None]
+    views: dict[str, Shown]  # of each that is text
     stale: str = ""  # why it may not be what the agent has now
 
 
@@ -58,7 +60,8 @@ def read_snapshot(root: pathlib.Path, wt: AgentWorktree) -> Snapshot:
     except SshError as error:
         stale = f"{error}. This is what was brought here before"
     files = tuple(sorted(review.changes(root, wt), key=lambda file: file.path))
-    return Snapshot(files, {f.path: _agent_text(where, f) for f in files if f.kind in _TABBED}, stale)
+    texts = {f.path: _agent_text(where, f) for f in files if f.kind in _TABBED}
+    return Snapshot(files, texts, {f.path: shown(f, text) for f in files if (text := texts.get(f.path)) is not None}, stale)
 
 
 def next_path(before: list[str], gone: str, openable: list[str]) -> str | None:
@@ -105,7 +108,7 @@ class ReviewSide:
         self._session: int | str | None = None  # a session's id, or a leftover's name
         self._wt: AgentWorktree | None = None
         self._root = window.core.workspace.root  # of the project it works for: a worker's may be another one
-        self._snapshot = Snapshot((), {})
+        self._snapshot = Snapshot((), {}, {})
         window.rv_rows.observe_activate(window.rv_rows_source.activate)
         window.rv_keep_all.observe(lambda _clicks: self.keep_all())
         window.rv_discard.observe(lambda _clicks: self._ask_discard())
@@ -171,7 +174,7 @@ class ReviewSide:
         if lost:
             self.w.status.value = f"review ended; unsaved edits dropped in {', '.join(lost)}"
         self._session, self._wt = None, None
-        self._snapshot = Snapshot((), {})
+        self._snapshot = Snapshot((), {}, {})
         self.w.rv_active.value = False
 
     def header_clicked(self, key: str, tag: int, word: str) -> None:
@@ -184,15 +187,26 @@ class ReviewSide:
         if path in self._modified():
             self.w.status.value = f"save or close {path} first"
             return
-        self._decide(
-            path, index, review.keep, review.keep_binary, lambda result: self._kept(path, result)
-        )
+        self._decide(path, index, review.keep, lambda result: self._kept(path, result))
+
+    def keep_file(self, path: str) -> None:
+        """Every change of one file."""
+        if path in self._modified():
+            self.w.status.value = f"save or close {path} first"
+            return
+        self._decide(path, None, review.keep_file, lambda result: self._kept(path, result))
 
     def drop(self, path: str, index: int) -> None:
         if self._working():
             self.w.status.value = WORKING
             return
-        self._decide(path, index, review.drop, review.drop_binary)
+        self._decide(path, index, review.drop)
+
+    def drop_file(self, path: str) -> None:
+        if self._working():
+            self.w.status.value = WORKING
+            return
+        self._decide(path, None, review.drop_file)
 
     def keep_all(self) -> None:
         unsaved = sorted({file.path for file in self._snapshot.files} & self._modified())
@@ -209,7 +223,7 @@ class ReviewSide:
         if key not in self.documents:
             return False
         if key in self._read_only:
-            self.w.status.value = "a deleted file has nothing to save"
+            self.w.status.value = "a notebook is not changed here" if is_notebook(path_of(key)) else "a deleted file has nothing to save"
             return True
         if self._working():
             self.w.status.value = WORKING
@@ -276,7 +290,7 @@ class ReviewSide:
     def _caret_on_first_change(self, path: str, forward: bool) -> None:
         """On the first change of `path` coming from above (`forward`), else on its last one."""
         document = self.documents[review_key(self._session, path)]
-        file = next(f for f in self._snapshot.files if f.path == path)
+        file = self._snapshot.views[path].changes
         count = _block_count(document)
         block = change_block(file, -1 if forward else count, count, forward)
         if block is not None:
@@ -299,7 +313,7 @@ class ReviewSide:
         if file is None or key not in self.documents:
             self.w.status.value = "open a review tab first"
             return None
-        return self.documents[key], file
+        return self.documents[key], self._snapshot.views[file.path].changes
 
     def _pending_edits(self) -> list[str]:
         """The listed files whose review has unsaved edits. A kept buffer whose file left the
@@ -310,19 +324,18 @@ class ReviewSide:
     def _working(self) -> bool:
         return isinstance(self._session, int) and self.w._agents.is_busy(self._session)
 
-    def _decide(self, path: str, index: int, on_hunk, on_binary, then=None) -> None:
+    def _decide(self, path: str, index: int | None, act, then=None) -> None:
+        """`index`: of the change; None for the whole file."""
         file = next((f for f in self._snapshot.files if f.path == path), None)
         if self._session is not None and review_key(self._session, path) in self._unsaved:
             self.w.status.value = f"save the review of {path} first"
             return
-        if file is None or (file.kind != "binary" and not 0 <= index < len(file.hunks)):
+        if file is None or (index is not None and not 0 <= index < len(file.hunks)):
             return
         root, wt, then = self._root, self._wt, then or self._acted
-        if file.kind == "binary":
-            self._submit(lambda: on_binary(root, wt, path), then=then)
-        else:
-            hunk = file.hunks[index]
-            self._submit(lambda: on_hunk(root, wt, hunk), then=then)
+        together = self._snapshot.views[path].together(index) if index is not None else ()
+        what = [file.hunks[each] for each in together] or [path]
+        self._submit(lambda: act(root, wt, *what), then=then)
 
     def _saved(self, key: str, text: str, result: tuple[tuple[bool, str], Snapshot]) -> None:
         """Saved: no longer unsaved, unless the user typed meanwhile; refused: still unsaved."""
@@ -387,16 +400,16 @@ class ReviewSide:
     def _show_rows(self) -> None:
         w = self.w
         files = self._snapshot.files
-        rows = [self._row(file, count) for file, (_, count) in zip(files, list_rows(list(files)))]
-        w.rv_rows_source.show_rows(rows, [self._opener(file.path) for file in files])
+        w.rv_rows_source.show_rows([self._row(file) for file in files], [self._opener(file.path) for file in files])
         w.rv_rows.refresh()
         w.rv_done.value = not files
 
-    def _row(self, file: FileChanges, count: int) -> tuple[str, list[tuple[str, Callable[[], None]]]]:
-        label = row_label(file, count, self._snapshot.texts.get(file.path))
-        if file.kind != "binary":
+    def _row(self, file: FileChanges) -> tuple[str, list[tuple[str, Callable[[], None]]]]:
+        view = self._snapshot.views.get(file.path)
+        label = row_label(file, len(view.decisions()) if view else len(file.hunks), self._snapshot.texts.get(file.path))
+        if file.kind == "unsupported":
             return label, []
-        return label, [("K", lambda: self.keep(file.path, 0)), ("D", lambda: self.drop(file.path, 0))]
+        return label, [("K", lambda: self.keep_file(file.path)), ("D", lambda: self.drop_file(file.path))]
 
     def _opener(self, path: str) -> Callable[[], None]:
         return lambda: self._open(path) if path in self._openable() else None
@@ -417,9 +430,11 @@ class ReviewSide:
     def _open(self, path: str) -> None:
         w = self.w
         key = review_key(self._session, path)
-        if key not in self.documents:
+        if new := key not in self.documents:
             self._new_document(key, path)
         self._fill(key)
+        if new and is_notebook(path):  # its first line is hidden, and a caret opens what hides it
+            self._caret_on_first_change(path, forward=True)
         self._shown.add(key)
         if key in w.open_files.to_list():
             w.current_file.value = key
@@ -428,11 +443,11 @@ class ReviewSide:
 
     def _new_document(self, key: str, path: str) -> None:
         document = self.w.new_document(self._snapshot.texts[path])
-        document.set_language(self._highlight(path))
+        document.set_language(self._highlight(f"{path}.py" if is_notebook(path) else path))
         document.observe(lambda *_: self._edited(key))
         document.set_phantom_click(lambda tag, word: self.header_clicked(key, tag, word))
         self.documents[key] = document
-        if self._kind(path) == "deleted":
+        if self._kind(path) == "deleted" or is_notebook(path):  # it shows cells, not the lines of the file
             self._read_only.add(key)
 
     def _fill(self, key: str) -> None:
@@ -443,12 +458,14 @@ class ReviewSide:
             return
         path = path_of(key)
         document, text = self.documents[key], self._snapshot.texts[path]
-        file = next(f for f in self._snapshot.files if f.path == path)
+        view = self._snapshot.views[path]
         self._loaded[key] = text
-        if document.text != text:
-            self._reload(key, text)
-        document.set_phantom_lines(phantoms(file, text.count("\n") + 1))
-        document.set_line_changes(line_changes(file), tint=True)
+        if document.text != view.text:
+            self._reload(key, view.text)
+        document.set_phantom_lines(phantoms(view))
+        document.set_line_changes(line_changes(view.changes), tint=True)
+        if is_notebook(path):
+            document.set_folds(view.folds)
 
     def _kind(self, path: str) -> str:
         return next(f.kind for f in self._snapshot.files if f.path == path)

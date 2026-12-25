@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 
 from candide.core.notebook import is_notebook
 from candide.core.notebook_places import Cell, all_cells
-from candide.plugins.changed_files import PullFile
+from candide.plugins.changed_files import PullFile, PullHunk
 
 _NOTHING = re.compile(r'\s*(?:"(?:source|outputs)": \[|"(?:source|outputs)": \[\]|"metadata": \{\}|[\[\]{}]*),?\s*$')  # says nothing by itself
 _KIND = {"code": "", "markdown": " (text)", "raw": " (raw)"}
@@ -21,7 +21,8 @@ _RESULTS = {"outputs", "execution_count", "id"}
 
 @dataclass(frozen=True)
 class Reading:
-    file: PullFile  # its text, and the lines it lost, as they read; without the changes of results alone
+    file: PullFile  # its text, and the lines it lost, as they read; each change begins at a line that shows
+    only: dict[int, str]  # the changes, by index, that show nothing: whose results or number they are
     cells: tuple[tuple[int, int, str], ...]  # of each: the first line of its source, from 0, how many, and what it is
     also: frozenset[int]  # lines beside the sources that show
     results: tuple[tuple[int, int], ...]  # where results changed that do not show: the lines, from the first to before the last
@@ -54,6 +55,7 @@ class _Book:
         self.cells: list[tuple[int, int, str]] = []
         self.kinds: dict[int, range] = {}  # the line that says the kind of a cell alone, and the lines of that cell
         self.results: list[range] = []
+        self.whole: list[tuple[range, int]] = []  # the lines of a cell, and its number
         for number, cell in enumerate(all_cells(text), 1):
             self._take(number, cell, text)
         self.sources = {line for first, count, _ in self.cells for line in range(first, first + count)}
@@ -70,6 +72,7 @@ class _Book:
             self.cells.append((rows[0][0], len(rows), f"Cell {number}{_KIND.get(cell.kind, f' ({cell.kind})')}"))
         # its braces left out: a diff may take those of the cell beside it
         whole = range(min(self.lines.at(begin) for _, begin, _ in cell.members), max(self.lines.at(end - 1) for *_, end in cell.members) + 1)
+        self.whole.append((whole, number))
         for name, begin, end in cell.members:
             own = self.lines.alone(begin, end, f'"{name}":') if name in _RESULTS or name == "cell_type" else None
             if own is not None and name == "cell_type":
@@ -82,6 +85,14 @@ class _Book:
         kind of a cell that changed as a whole, which its name says."""
         said = {line for line, own in self.kinds.items() if own[0] >= changed.start and own[-1] < changed.stop}
         return [line for line in changed if line not in self.sources | self.in_results | said and not _NOTHING.match(self.lines.all[line])]
+
+    def whose(self, changed: range) -> str:
+        """The cells some lines are in."""
+        around = range(changed.start, max(changed.stop, changed.start + 1))
+        numbers = [number for whole, number in self.whole if _meet(whole, around)]
+        if not numbers:
+            return "the notebook"
+        return f"cell {numbers[0]}" if len(numbers) == 1 else f"cells {numbers[0]} to {numbers[-1]}"
 
     def results_in(self, changed: range) -> list[tuple[int, int]]:
         """Without the numbers of runs, and the results that are none."""
@@ -100,19 +111,41 @@ def reading_of(file: PullFile) -> Reading | None:
         before = _Book(_text_before(file))
     except (ValueError, RecursionError):
         before = None  # its lines show as they were
-    kept, also, results = [], set(), []
-    for hunk in file.hunks:
+    changes, only, also, results = [], {}, set(), []
+    for index, hunk in enumerate(file.hunks):
         new, old = _lines_of(hunk.new_start, hunk.new_count), _lines_of(hunk.old_start, hunk.old_count)
         others = now.plain(new)
         removed = _lost(before, old) if before is not None else hunk.removed
         there = now.results_in(new) + ([(new.start, new.start + 1)] if before is not None and before.results_in(old) else [])
         if removed or others or not now.sources.isdisjoint(new):
-            kept.append(replace(hunk, removed=tuple(removed)))
+            changes.append((new, replace(hunk, removed=tuple(removed))))
             also.update(others)
             results += there
         else:
+            only[index] = now.whose(new)
+            changes.append((new, replace(hunk, removed=())))
             results.append((new.start, max(new.stop, new.start + 1)))
-    return Reading(replace(file, text="\n".join(now.shown), hunks=tuple(kept)), tuple(now.cells), frozenset(also), tuple(results))
+    shown = sorted(now.sources | also)
+    hunks = tuple(_from_what_shows(new, hunk, shown, len(now.shown) - 1) for new, hunk in changes)
+    also.update(_anchor(hunk) for index, hunk in enumerate(hunks) if index not in only)  # its last line stands for the end
+    return Reading(replace(file, text="\n".join(now.shown), hunks=hunks), only, tuple(now.cells), frozenset(also), tuple(results))
+
+
+def without_results(reading: Reading) -> PullFile:
+    """Without the changes that show nothing."""
+    return replace(reading.file, hunks=tuple(hunk for index, hunk in enumerate(reading.file.hunks) if index not in reading.only))
+
+
+def _from_what_shows(new: range, hunk: PullHunk, shown: list[int], last: int) -> PullHunk:
+    """From its first line that shows, or before the next one: a change is not told in the middle of what is hidden."""
+    at = bisect.bisect_left(shown, new.start)
+    first = shown[at] if at < len(shown) else last
+    count = max(new.stop - first, 0)
+    return replace(hunk, new_start=first + (count > 0), new_count=count)
+
+
+def _anchor(hunk: PullHunk) -> int:
+    return hunk.new_start - 1 if hunk.new_count else hunk.new_start
 
 
 def _lines_of(start: int, count: int) -> range:

@@ -71,8 +71,9 @@ def test_dropped_puts_the_base_lines_back_in_the_agent_text():
     agent_text = _lines("a", "x", "b", "c", "d", "f")
     insertion, deletion = edits(BASE, agent_text)
 
-    assert dropped(BASE, agent_text, deletion) == _lines("a", "x", "b", "c", "d", "e", "f")
-    assert dropped(BASE, agent_text, insertion) == _lines("a", "b", "c", "d", "f")
+    assert dropped(BASE, agent_text, [deletion]) == _lines("a", "x", "b", "c", "d", "e", "f")
+    assert dropped(BASE, agent_text, [insertion]) == _lines("a", "b", "c", "d", "f")
+    assert dropped(BASE, agent_text, [insertion, deletion]) == BASE
 
 
 def test_an_edit_is_plain_data():

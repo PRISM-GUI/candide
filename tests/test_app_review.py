@@ -1,10 +1,12 @@
 """Reviewing an agent's worktree session file by file, in a headless window."""
 
 import os
+import subprocess
 
 import prism
 import pytest
 
+from plugins.test_notebook_review import _text as notebook_text
 from test_app_agents import _click, _on_logic_thread, _start_session, window  # noqa: F401
 
 from candide.ui import menus
@@ -602,3 +604,25 @@ def test_the_keep_key_keeps_the_change_at_the_caret(window):
         _caret(window, app, document, 1)
         app.press_keys(["Ctrl+Alt+K"])
         app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)
+
+
+def test_a_notebook_is_reviewed_by_its_cells(window):
+    root = window.core.workspace.root
+    book = notebook_text(("code", "a = 1"), ("code", "b", "1"))
+    (root / "n.ipynb").write_text(book, newline="\n")
+    for words in (["add", "n.ipynb"], ["commit", "-qm", "a notebook"]):
+        subprocess.run(["git", "-C", root, *words], check=True)
+    new = notebook_text(("code", "a = 2"), ("code", "b", "3"))
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app, "worktree")
+        (running.worktree.path / "n.ipynb").write_text(new, newline="\n")
+        document = _review(window, app, running, "n.ipynb")
+        app.wait_until(lambda: document.phantom_lines, 10)
+        assert [words for _, _, words, _ in document.phantom_lines] == [["Keep", "Drop"], ["a = 1"], ["results of cell 2", "Keep", "Drop"]]
+        assert "a = 2" in document.text.split("\n") and document.folds
+        assert window._review.read_only(_key(running, "n.ipynb")) and not window._review.is_unsaved(_key(running, "n.ipynb"))
+        _header(window, app, running, "n.ipynb", 1, "Drop")
+        app.wait_until(lambda: len(document.phantom_lines) == 2, 15)
+        _header(window, app, running, "n.ipynb", 0, "Keep")
+        app.wait_until(lambda: window.rv_done.value, 15)
+        assert (root / "n.ipynb").read_text() == notebook_text(("code", "a = 2"), ("code", "b", "1"))

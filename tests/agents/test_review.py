@@ -6,14 +6,15 @@ import pytest
 
 from candide.agents.review import (
     CONFLICT,
+    NOT_ALONE,
     STALE_SAVE,
     changes,
     drop,
-    drop_binary,
+    drop_file,
     is_plain_relative,
     keep,
     keep_all,
-    keep_binary,
+    keep_file,
     write_agent_file,
 )
 from candide.agents.worktree import create, merge
@@ -359,7 +360,7 @@ def test_agent_symlink_in_place_of_a_binary_is_never_copied(repo, tmp_path):
     file = _by_path(repo, wt)["b.bin"]
 
     assert file.kind == "unsupported" and "symlink" in file.reason
-    assert keep_binary(repo, wt, "b.bin")[0] is False
+    assert keep_file(repo, wt, "b.bin")[0] is False
     assert _summary(keep_all(repo, wt)) == (0, ["b.bin"])
     assert (repo / "b.bin").read_bytes() == b"\x00\x01"
 
@@ -451,19 +452,19 @@ def test_binary_keep_refuses_when_the_user_changed_it(repo):
     file = _by_path(repo, wt)["b.bin"]
 
     assert (file.kind, file.conflicts) == ("binary", frozenset({0}))
-    assert keep_binary(repo, wt, "b.bin") == (False, CONFLICT)
+    assert keep_file(repo, wt, "b.bin") == (False, CONFLICT)
     assert _summary(keep_all(repo, wt)) == (0, ["b.bin"])
     assert (repo / "b.bin").read_bytes() == b"\x00mine"
 
 
-def test_drop_binary_restores_the_base_and_removes_a_new_one(repo):
+def test_drop_file_restores_the_base_and_removes_a_new_one(repo):
     _commit(repo, "b.bin", b"\x00base")
     wt = create(repo, "claude")
     (wt.path / "b.bin").write_bytes(b"\x00agent")
     (wt.path / "n.bin").write_bytes(b"\x00new")
 
-    assert drop_binary(repo, wt, "b.bin") == (True, "")
-    assert drop_binary(repo, wt, "n.bin") == (True, "")
+    assert drop_file(repo, wt, "b.bin") == (True, "")
+    assert drop_file(repo, wt, "n.bin") == (True, "")
 
     assert (wt.path / "b.bin").read_bytes() == b"\x00base"
     assert not (wt.path / "n.bin").exists()
@@ -686,3 +687,31 @@ def test_line_endings_git_converts_are_nobodys_change(tmp_path, folder, user_end
     assert drop(root, wt, file.hunks[0]) == (True, "")
     assert agents.read_bytes() == edited.replace(b"\n", agent_ending)
     assert changes(root, wt) == []
+
+
+def test_a_whole_file_is_kept_or_dropped_at_once(repo, agent):
+    assert keep_file(repo, agent, "a.txt") == (True, "")
+    assert (repo / "a.txt").read_text() == LINES.replace("line 2", "two").replace("line 9\n", "")
+    _edit(agent.path, "a.txt", "line 4\n", "four\n")
+    _edit(agent.path, "a.txt", "line 6\n", "six\n")
+    assert drop_file(repo, agent, "a.txt") == (True, "")
+    assert (agent.path / "a.txt").read_text() == (repo / "a.txt").read_text()
+    assert changes(repo, agent) == []
+
+
+def test_a_notebook_is_never_left_unreadable(repo):
+    """Its lines are JSON: two changes may be nothing without each other."""
+    book = '{"cells": [\n1,\n2,\n3,\n4\n], "nbformat": 4}\n'
+    (repo / "n.ipynb").write_text(book)
+    _git(repo, "add", "n.ipynb")
+    _git(repo, "commit", "-m", "a notebook")
+    wt = create(repo, "claude")
+    new = book.replace("[\n1", "[[\n1").replace("4\n]", "4\n]]")
+    (wt.path / "n.ipynb").write_text(new)
+    [file] = changes(repo, wt)
+    assert len(file.hunks) == 2
+    assert keep(repo, wt, file.hunks[0]) == (False, NOT_ALONE)
+    assert drop(repo, wt, file.hunks[1]) == (False, NOT_ALONE)
+    assert (repo / "n.ipynb").read_text() == book and (wt.path / "n.ipynb").read_text() == new
+    assert keep(repo, wt, *file.hunks) == (True, "")
+    assert (repo / "n.ipynb").read_text() == new

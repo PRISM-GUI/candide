@@ -249,6 +249,9 @@ on the change at the caret: Keep Change (Ctrl+Alt+K), Drop Change (Ctrl+Alt+R), 
 All Changes (Ctrl+Alt+Shift+K), which leaves the changes that conflict with yours. You can edit a
 review tab and save it into the worktree. While the agent is working, Drop and saving are refused;
 the list refreshes when its turn ends.
+In the list, K keeps every change of a file and D drops them. A notebook shows its cells, not its
+JSON: new results of a cell are one change, named, and a change that would leave the notebook
+unreadable without the others is refused.
 
 **Model, effort, mode and usage.** The menus under the prompt come from the agent itself: its models,
 its effort levels, what it may do without asking, and under ⋯ whatever else it offers. The line below
