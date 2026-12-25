@@ -434,7 +434,7 @@ class LogSide:
             "Copy hash": lambda: copy_text(commit.sha),
             "Ask an agent about it…": lambda: self.w._agents.start_for(commit_task(commit), place="folder"),
             "Open on GitHub": lambda: webbrowser.open(self._link) if self._link else None,
-            "Check out this commit": lambda: self._git._act(self._log.detach, commit.sha),
+            "Check out this commit": lambda: self._git.branches.go(commit.sha[:7], "detach", commit.sha),
             "New branch here…": lambda: self._ask_branch(commit),
         }
         if label in actions:
@@ -443,7 +443,8 @@ class LogSide:
             older, newer = sorted((self._marked, commit), key=lambda each: each.time)
             self._compare(older.sha, newer.sha)
         elif label.startswith("Check out "):
-            self._git._act(self._log.switch, label.removeprefix("Check out "))
+            name = label.removeprefix("Check out ")
+            self._git.branches.go(name, "switch", name)
 
     def _mark(self, commit: LoggedCommit) -> None:
         self._marked = commit
@@ -471,4 +472,4 @@ class LogSide:
     def _new_branch(self, name: str) -> None:
         self.w.log_branch_popup.open = False
         if name.strip():
-            self._git._act(self._log.branch, name.strip(), self._branch_at)
+            self._git.branches.go(name.strip(), "branch", name.strip(), self._branch_at)

@@ -4,10 +4,13 @@ panel's rows. Pure: a GitStatus in, text out."""
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from candide.plugins.git_ongoing import why
+from candide.core.ago import ago
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
+from candide.plugins.git_ongoing import why
+from candide.plugins.git_stash import Aside
 
 DIFF = "diff:"  # what a diff tab's name begins with
 
@@ -21,6 +24,8 @@ PUSH = "\U0000EB41"
 MORE = "\U0000EA7C"
 REVIEW = "\U0000EA70"
 SOLVED = "\U0000EAB2"
+TAKE_BACK = "\U0000EAE2"
+TAKE_ASIDE, LOOK, DROP_ASIDE = "Take back", "Look", "Drop…"
 MARK_SOLVED, ASK_CONFLICT = "Mark as solved", "Ask an agent about it…"
 
 
@@ -28,7 +33,7 @@ MARK_SOLVED, ASK_CONFLICT = "Mark as solved", "Ask an agent about it…"
 class Row:
     label: str
     # ("file", path, staged) opens the file's diff; ("commit", sha) the commit's; ("conflict", path, whose the first side
-    # is, whose the second) the file; None: a heading or a message.
+    # is, whose the second) the file; ("aside", sha, name) the diff of what was set aside; None: a heading or a message.
     target: tuple | None
     note: str = ""  # dimmed after the label
     letter: str = ""  # git's status letter, in its colour before the label
@@ -61,6 +66,10 @@ def after_discarding(lost: list[str]) -> str:
         return "What it was stays in its history."
     others = "" if len(lost) == 1 else f" and {len(lost) - 1} more"
     return f"This cannot be undone: {lost[0]}{others} is not kept in the local history."
+
+
+def after_dropping(lost: list[str]) -> str:
+    return after_discarding(lost) if lost else "Its files stay in their histories."
 
 
 def branch_summary(status: GitStatus) -> str:
@@ -123,7 +132,7 @@ def row_actions(row: Row) -> list[tuple[str, str]]:
         if row.target[2]:
             return [("Unstage", REMOVE)]
         return [("Discard changes", DISCARD), ("Stage", ADD)]
-    return [(MARK_SOLVED, SOLVED)] if kind == "conflict" else []
+    return {"conflict": [(MARK_SOLVED, SOLVED)], "aside": [(TAKE_ASIDE, TAKE_BACK)]}.get(kind, [])
 
 
 def menu_items(row: Row) -> list[str]:
@@ -146,6 +155,8 @@ def menu_items(row: Row) -> list[str]:
         _kind, _path, first, second = row.target
         takes = [f"Take {first}", f"Take {second}"]
         return ["Open file", *takes, ASK_CONFLICT, MARK_SOLVED, "-", "Copy path", "Show in Files"]
+    if kind == "aside":
+        return [LOOK, TAKE_ASIDE, "-", DROP_ASIDE]
     return ["Open diff", "Copy hash"]
 
 
@@ -153,6 +164,8 @@ def change_rows(
     status: GitStatus,
     incoming: list[Commit],
     sides: tuple[str, str] = ("yours", "theirs"),
+    asides: Sequence[Aside] = (),
+    now: float = 0,
 ) -> list[Row]:
     conflicts = [c for c in status.files if c.kind == "conflicted"]
     others = [c for c in status.files if c.kind != "conflicted"]
@@ -160,6 +173,7 @@ def change_rows(
         *_section("Conflicts", [_conflict_row(change, sides) for change in conflicts]),
         *_section("Staged", _file_rows(filter(_staged, others), True)),
         *_section("Changes", _file_rows(filter(_unstaged, others), False)),
+        *_section("Set aside", [Row(f"  {aside.name}", ("aside", aside.sha, aside.name), ago(aside.time, now)) for aside in asides]),
         *_section(
             "Incoming",
             [

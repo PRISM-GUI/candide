@@ -567,6 +567,7 @@ class _Window(prism.Model):
                 vb.popup(self.setup_popup, self._meson.build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
                 vb.popup(self.log_branch_popup, self._git.build_branch),
+                vb.popup(self.sa_popup, self._git.build_aside),
                 vb.popup(self.breakpoint_popup, self._debug.build_breakpoint),
                 vb.popup(self.trust_popup, self._git.build_trust),
                 vb.popup(self.discard_popup, self._git.build_discard),
@@ -3087,6 +3088,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
         trust_no = prism.button("Not now", primary=False)
         git_menu = prism.context_menu([])
         df_menu = prism.context_menu([])
+        sa_popup = prism.popup(modal=True, width=420)
+        sa_text = prism.label("Set your changes aside for later: the files go back to the last commit", tooltip="git stash")
+        sa_name = prism.text_field("", placeholder="A name to know them by")
+        sa_new_there = prism.field(False)
+        sa_new = prism.checkbox(True, "The new files too", tooltip="git stash --include-untracked")
+        sa_yes = prism.button("Set aside", tooltip="git stash push")
+        sa_no = prism.button("Cancel", primary=False)
         og_there = prism.field(False)
         og_text = prism.label("", wrap=True)
         og_ready = prism.field(False)

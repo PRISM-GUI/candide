@@ -69,8 +69,14 @@ class BranchesSide:
         ]
 
     def check_out(self, branch: Branch) -> None:
-        how = ("track", branch) if branch.remote else ("switch", branch.name)
-        self._side._act_named(*how, of=GitLog)
+        self.go(branch.name, *(("track", branch) if branch.remote else ("switch", branch.name)))
+
+    def go(self, where: str, how: str, *args) -> None:
+        """A checkout: the method `how` of the log. Refused for the changes in its way, it is offered with them."""
+        asides = self._side.asides
+        asides.forget_offer()
+        again = lambda: getattr(GitLog(self._side.git), how)(*args)
+        self._side._act_named(how, *args, of=GitLog, refused=functools.partial(asides.refused, where, again))
 
     def _ask_rebase(self, current: str, onto: Branch) -> None:
         def counted(future) -> None:
@@ -92,7 +98,7 @@ class BranchesSide:
             self._say(f"{error}: merge or rebase?")
             self.w._quick.choose([(text, functools.partial(self.pull, how, always)) for text, how, always in pull_choices(error)])
         else:
-            self._side._acted(future, None)
+            self._side._acted(future)
 
     def _push(self, future) -> None:
         there: Replaced | None = future.result()

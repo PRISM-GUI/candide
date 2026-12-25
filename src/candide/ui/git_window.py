@@ -10,6 +10,7 @@ import functools
 import pathlib
 import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from typing import NamedTuple
 
@@ -20,9 +21,11 @@ from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_log import GitLog
 from candide.plugins.git_model import Commit, GitStatus, line_changes
 from candide.plugins.git_ongoing import GitOngoing, Ongoing
+from candide.plugins.git_stash import Aside, GitStash
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
+from candide.ui.asides_side import SET_ASIDE, AsidesSide
 from candide.ui.branches_side import BranchesSide
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_box import CommitBox
@@ -116,6 +119,7 @@ class _Seen(NamedTuple):
     refs: str
     diffs: dict[str, bytes]
     ongoing: Ongoing | None
+    asides: list[Aside]
 
 
 class ChangeRows(Items):
@@ -201,6 +205,7 @@ class GitSide:
         self.conflicts = ConflictsSide(window, self)
         window.core.panels.add(PANEL, "Git", self.build_panel, area="right", icon=panel_icons.CHANGES)
         self.branches = BranchesSide(window, self)
+        self.asides = AsidesSide(window, self)
         window.git_fetch.observe(lambda _clicks: self._act_named("fetch"))
         window.git_more.on_choice(self._more_choice)
         window.git_commit.observe(lambda _clicks: self.box.commit())
@@ -331,6 +336,10 @@ class GitSide:
     def build_branch(self, vb) -> None:
         vb.vstack(lambda: (vb.widget(self.w.log_branch_title), vb.widget(self.w.log_branch_name)))
 
+    def build_aside(self, vb) -> None:
+        if self.repository:
+            self.asides.build(vb)
+
     def build_discard(self, vb) -> None:
         w = self.w
         vb.vstack(
@@ -394,6 +403,7 @@ class GitSide:
             GitLog(self.git).heads(),
             {key: self.git.raw_diff(path, staged) for key, (path, staged) in diffs.items()},
             self._ongoing.now(status.branch, status.upstream),
+            GitStash(self.git).list(),
         )
 
     def _apply(self, future) -> None:
@@ -415,7 +425,8 @@ class GitSide:
         w.tree_source.set_letters(self._letters)
         w.files.refresh()
         self.conflicts.now(seen.ongoing, status)
-        self._rows = change_rows(status, seen.incoming, self.conflicts.sides)
+        self._rows = change_rows(status, seen.incoming, self.conflicts.sides, seen.asides, time.time())
+        self.asides.now(sum(change.kind == "untracked" for change in status.files))
         w.git_rows_source.show(
             self._rows,
             [
@@ -435,12 +446,12 @@ class GitSide:
         if w._pulls is not None:
             w._pulls.changed()
 
-    def _act_named(self, name: str, *args, then=None, of=None) -> None:
-        """The method `name` of git, or of what `of` makes with it."""
+    def _act_named(self, name: str, *args, then=None, of=None, refused=None) -> None:
+        """The method `name` of git, or of what `of` makes with it. `refused(output)` when it could not."""
         if self.git is None:
             self.w.status.value = "Trust this folder first"
             return
-        self._act(getattr(of(self.git) if of else self.git, name), *args, then=then)
+        self._act(getattr(of(self.git) if of else self.git, name), *args, then=then, refused=refused)
 
     def read(self, call: Callable[[Git], object], then) -> None:
         """`then(future)` with what `call(git)` found."""
@@ -449,11 +460,11 @@ class GitSide:
         else:
             self._submit(call, self.git, then=then)
 
-    def _act(self, action, *args, then=None) -> None:
+    def _act(self, action, *args, then=None, refused=None) -> None:
         self.w.status.value = "git…"
-        self._submit(action, *args, then=functools.partial(self._acted, then=then))
+        self._submit(action, *args, then=functools.partial(self._acted, then=then, refused=refused))
 
-    def _acted(self, future, then) -> None:
+    def _acted(self, future, then=None, refused=None) -> None:
         try:
             ok, output = future.result()
         except OSError as error:
@@ -461,6 +472,8 @@ class GitSide:
         self.w.status.value = last_line(output) or ("Done" if ok else "git failed")
         if ok and then is not None:
             then()
+        if not ok and refused is not None:
+            refused(output)
         self.refresh()
 
     def _selected_row(self) -> Row | None:
@@ -495,6 +508,9 @@ class GitSide:
         if row.target[0] == "conflict":
             self.conflicts.choose(label, *row.target[1:])
             return
+        if row.target[0] == "aside":
+            self.asides.choose(label, *row.target[1:])
+            return
         action = _CHOOSE.get(row.target[0], {}).get(label)
         if action is None:
             return
@@ -504,11 +520,13 @@ class GitSide:
         self._choose(self._menu_row, label)
 
     def show_more(self) -> None:
-        self.w.git_more.items = [*_MORE, "-", *self.box.items()]
+        self.w.git_more.items = [*_MORE, "-", *self.box.items(), SET_ASIDE]
 
     def _more_choice(self, label: str) -> None:
         if label in self.box.items():
             self.box.choose(label)
+        elif label == SET_ASIDE:
+            self.asides.ask()
         else:
             self._choose(None, label)
 
@@ -612,6 +630,8 @@ class GitSide:
     def _open_row(self, target: tuple) -> None:
         if target[0] == "conflict":
             self.conflicts.open(target[1])
+        elif target[0] == "aside":
+            self.asides.look(target[1])
         else:
             self._open_diff(target)
 
