@@ -3646,6 +3646,7 @@ def test_the_run_menu_lists_its_entries():
     assert [item.text for item in menus.RUN_MENU if item != menus.SEPARATOR] == [
         "Run File",
         "Run Target…",
+        "Run Options…",
         "Profile File",
         "Profile Target…",
         "Simulate",
