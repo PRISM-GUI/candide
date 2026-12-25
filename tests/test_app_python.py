@@ -259,3 +259,10 @@ def test_packages_an_environment_lacks_are_named_and_installed_in_one_click(wind
         assert window.py_state.text == "Python 3.14.0 (packages missing)"
         window.of_yes.value += 1
         app.wait_until(lambda: asked and window.status.value == "done")
+
+
+def test_another_folder_is_asked_for_in_the_systems_window(window, monkeypatch):
+    asked = []
+    monkeypatch.setattr(prism, "choose_files", lambda _done, **how: asked.append(how["kind"]))
+    window._python._browse()
+    assert asked == ["folder"]
