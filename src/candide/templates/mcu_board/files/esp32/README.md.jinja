@@ -1,0 +1,24 @@
+{% set title = {
+  'esp32_devkitc': 'ESP32-DevKitC', 'esp32s3_devkitc': 'ESP32-S3-DevKitC-1', 'esp32c3_devkitm': 'ESP32-C3-DevKitM-1',
+  'esp32c6_devkitc': 'ESP32-C6-DevKitC-1', 'esp32s31_korvo': 'ESP32-S31-Korvo-1',
+}[board] %}
+# {{ project_name }}
+
+A LED that blinks once a second on the {{ title }}, which also says it on its serial port, at 115200 bauds.
+{% if board == 'esp32_devkitc' %}
+The board has no LED for your programs: wire one, with its resistor, from pin IO5 to GND.
+{% endif %}
+
+`main/main.{{ language }}` blinks it, `main/led.c` knows the LED, `sdkconfig.defaults` names the chip. It is an ESP-IDF project (5.3 or newer).
+
+In Candide, Ctrl+B builds, and says how full the chip is. "Build > Load into the Board" writes the program to the chip's flash and starts it.
+{% if board in ['esp32s31_korvo', 'esp32s3_devkitc', 'esp32c6_devkitc'] %}
+Of the board's two USB ports, take the one named UART.
+{% endif %}
+
+In a terminal where ESP-IDF is active:
+
+```sh
+idf.py build
+idf.py flash monitor
+```

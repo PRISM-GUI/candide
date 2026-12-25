@@ -1,0 +1,37 @@
+{% set title, led, port, pin, lit = {
+  'stm32f746g_disco': ('STM32F746G-DISCO', 'its green LED LD1', 'I', 1, 1),
+  'stm32h7b3i_dk': ('STM32H7B3I-DK', 'its blue LED LD2', 'G', 2, 0),
+  'nucleo_f446re': ('Nucleo-F446RE', 'its green LED LD2', 'A', 5, 1),
+  'nucleo_f411re': ('Nucleo-F411RE', 'its green LED LD2', 'A', 5, 1),
+  'nucleo_g474re': ('Nucleo-G474RE', 'its green LED LD2', 'A', 5, 1),
+  'nucleo_h743zi': ('Nucleo-H743ZI', 'its green LED LD1', 'B', 0, 1),
+  'blackpill_f411': ('Black Pill', 'its blue LED', 'C', 13, 0),
+}[board] %}
+{% set number = 'ABCDEFGHI'.index(port) %}
+{% if board in ['stm32h7b3i_dk', 'nucleo_h743zi'] %}
+{% set ports, clock, clock_name, hertz = 0x58020000, '0x580244E0', 'RCC_AHB4ENR', 64000000 %}
+{% elif board == 'nucleo_g474re' %}
+{% set ports, clock, clock_name, hertz = 0x48000000, '0x4002104C', 'RCC_AHB2ENR', 16000000 %}
+{% else %}
+{% set ports, clock, clock_name, hertz = 0x40020000, '0x40023830', 'RCC_AHB1ENR', 16000000 %}
+{% endif %}
+// {{ title }}: {{ led }} is on pin P{{ port }}{{ pin }}, and lit by a {{ lit }}. The names are those of the chip's reference manual.
+#pragma once
+
+#include <stdint.h>
+
+#define REGISTER(address) (*(volatile uint32_t *)(address))
+
+#define PORTS_CLOCK REGISTER({{ clock }}u)  // {{ clock_name }}: a bit for each port, A first
+#define LED_MODER REGISTER({{ '0x%08X' % (ports + 0x400 * number) }}u)  // GPIO{{ port }}_MODER: two bits for each pin, 01 for an output
+#define LED_BSRR REGISTER({{ '0x%08X' % (ports + 0x400 * number + 0x18) }}u)  // GPIO{{ port }}_BSRR: a bit of the lower half sets its pin, of the upper half clears it
+
+#define LED_PORT_NUMBER {{ number }}
+#define LED_PIN {{ pin }}
+#define LED_LIT_BY {{ lit }}
+
+#define PROCESSOR_HZ {{ hertz }}u  // the chip's own oscillator, on which it starts
+
+#define SYSTICK_CSR REGISTER(0xE000E010u)
+#define SYSTICK_RVR REGISTER(0xE000E014u)
+#define SYSTICK_CVR REGISTER(0xE000E018u)

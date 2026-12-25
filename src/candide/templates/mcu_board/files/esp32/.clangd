@@ -1,0 +1,4 @@
+# As ESP-IDF's tools/clangd-config.yaml: clangd does not know all of GCC's options.
+CompileFlags:
+  BuiltinHeaders: QueryDriver
+  Remove: [-m*, -f*]

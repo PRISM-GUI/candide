@@ -1,0 +1,54 @@
+#include "led.h"
+
+{% if board == 'esp32_devkitc' %}
+#include "driver/gpio.h"
+#include "esp_err.h"
+
+#define LED_PIN GPIO_NUM_5  // the board has no LED of its own: wire one there, with its resistor
+
+void led_start(void) {
+    ESP_ERROR_CHECK(gpio_reset_pin(LED_PIN));
+    ESP_ERROR_CHECK(gpio_set_direction(LED_PIN, GPIO_MODE_OUTPUT));
+}
+
+void led_light(bool lit) { ESP_ERROR_CHECK(gpio_set_level(LED_PIN, lit)); }
+{% else %}
+{% set pin = {'esp32s3_devkitc': led_pin, 'esp32s31_korvo': '37'}.get(board, '8') %}
+#include <stdint.h>
+
+#include "driver/rmt_tx.h"
+#include "esp_err.h"
+
+#define LED_PIN GPIO_NUM_{{ pin }}
+#define TICKS_HZ 10000000  // 0.1 us each
+
+// The LED is a WS2812: three bytes of colour, each bit a short or a long pulse, which the RMT unit of the chip sends.
+static rmt_channel_handle_t channel;
+static rmt_encoder_handle_t encoder;
+
+void led_start(void) {
+    const rmt_tx_channel_config_t to_pin = {
+        .gpio_num = LED_PIN,
+        .clk_src = RMT_CLK_SRC_DEFAULT,
+        .resolution_hz = TICKS_HZ,
+        .mem_block_symbols = 64,
+        .trans_queue_depth = 4,
+    };
+    const rmt_bytes_encoder_config_t pulses = {
+        .bit0 = {.level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9},
+        .bit1 = {.level0 = 1, .duration0 = 9, .level1 = 0, .duration1 = 3},
+        .flags.msb_first = 1,
+    };
+    ESP_ERROR_CHECK(rmt_new_tx_channel(&to_pin, &channel));
+    ESP_ERROR_CHECK(rmt_new_bytes_encoder(&pulses, &encoder));
+    ESP_ERROR_CHECK(rmt_enable(channel));
+}
+
+void led_light(bool lit) {
+    const uint8_t level = lit ? 16 : 0;  // of 255, which is too bright to look at
+    const uint8_t colour[3] = {level, level, level};
+    const rmt_transmit_config_t once = {.loop_count = 0};
+    ESP_ERROR_CHECK(rmt_transmit(channel, encoder, colour, sizeof(colour), &once));
+    ESP_ERROR_CHECK(rmt_tx_wait_all_done(channel, -1));
+}
+{% endif %}

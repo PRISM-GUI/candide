@@ -5,6 +5,7 @@ import dataclasses
 import json
 import logging
 import pathlib
+import threading
 import time
 from collections.abc import Callable
 
@@ -23,6 +24,7 @@ from candide.plugins.ninja_log import Step, made, read_steps
 _LOGGER = logging.getLogger(__name__)
 TEST_SOURCE = "meson.test"  # of CMake's too, as BUILD_SOURCE: what Trends reads
 _MAX_SAVED_BYTES = 100_000
+_LANDING_SECONDS = 10.0
 _TOP = Range(Position(0, 0), Position(0, 0))
 
 
@@ -35,7 +37,7 @@ class BuildPlugin:
     def __init__(self, core, system: BuildSystem):
         self._core = core
         self._build = system
-        self._jobs = Jobs(core.runner, core.output)
+        self._jobs = Jobs(core.runner, core.output, environment=self._environment)
         core.workspace.build_systems.append(system)
         saved = self._saved()
         self._restore(saved)
@@ -107,8 +109,10 @@ class BuildPlugin:
         return name
 
     def build(self) -> RunResult:
-        """Build the active folder; its errors and warnings become facts."""
-        return self._compile([])
+        """Build the active folder; its errors and warnings become facts. A microcontroller's project that has none yet
+        gets one."""
+        made = self._first_folder()
+        return self._compile([]) if made is None or made.exit_code == 0 else made
 
     def build_target(self, target: str) -> RunResult:
         """Build one target of the active folder."""
@@ -133,9 +137,28 @@ class BuildPlugin:
             self._replace_build_facts(found)
             self._record_build(folder, finished, found, before, whole)
             severities = [fact.data["severity"] for fact in found]
-            return result_of(finished, errors=severities.count("error"), warnings=severities.count("warning"))
+            counts = {"errors": severities.count("error"), "warnings": severities.count("warning")}
+            return result_of(finished, **counts, note=self._note(folder, finished))
 
         return self._on_active(argv_of, True, facts)
+
+    def _environment(self) -> dict[str, str]:
+        return {} if self._core.firmware is None else self._core.firmware.environment()
+
+    def _first_folder(self) -> RunResult | None:
+        """What setting it up gave; None when there is nothing to set up."""
+        if self._core.workspace.active_build is not None or self._core.firmware is None:
+            return None
+        asked = self._core.firmware.first_setup()
+        if asked is None:
+            return None
+        made, landed = self.setup(**asked), threading.Event()
+        self._core.post(landed.set)  # after the one that makes the folder active
+        landed.wait(_LANDING_SECONDS)
+        return made
+
+    def _note(self, folder: pathlib.Path, finished: Finished) -> str:
+        return self._core.firmware.note(folder) if self._core.firmware is not None and finished.exit_code == 0 else ""
 
     def _on_active(self, argv_of, cancellable: bool, then=None) -> RunResult:
         folder = self._core.workspace.active_build

@@ -1,0 +1,24 @@
+{% set title = {
+  'stm32f746g_disco': 'STM32F746G-DISCO', 'stm32h7b3i_dk': 'STM32H7B3I-DK', 'nucleo_f446re': 'Nucleo-F446RE', 'nucleo_f411re': 'Nucleo-F411RE',
+  'nucleo_g474re': 'Nucleo-G474RE', 'nucleo_h743zi': 'Nucleo-H743ZI', 'blackpill_f411': 'Black Pill',
+}[board] %}
+# {{ project_name }}
+
+A LED that blinks once a second on the {{ title }}.
+
+`src/main.{{ language }}` blinks it and `src/board.h` says where it is. `src/startup.c` runs before `main`, `memory.ld` places the program in the chip,
+and `cross.ini` names the compiler and the processor. Nothing else is needed: no library of ST's.
+
+In Candide, Ctrl+B builds, and says how full the chip is. "Build > Load into the Board" writes the program to the chip's flash and starts it.
+{% if board == 'blackpill_f411' %}
+
+The Black Pill has no programmer: it is loaded by its own USB port. Hold BOOT0, press and release NRST, let BOOT0 go, then load; press
+NRST once if the LED does not blink. With a programmer such as an ST-LINK on its four pins, see "Boards" in Candide's README.
+{% endif %}
+
+In a terminal:
+
+```sh
+meson setup build --cross-file cross.ini --buildtype=debugoptimized
+meson compile -C build
+```

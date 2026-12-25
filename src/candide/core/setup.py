@@ -98,6 +98,14 @@ _PACKAGES = {
     "c++": {"dnf": "gcc-c++", "apt": "g++", "pacman": "gcc", "winget": _BUILD_TOOLS},
     "gdb": {"dnf": "gdb", "apt": "gdb", "pacman": "gdb"},
     "perf": {"dnf": "perf", "pacman": "perf"},  # Debian and Ubuntu do not name it alike
+    "arm-none-eabi-gcc": {
+        "dnf": "arm-none-eabi-gcc-cs arm-none-eabi-gcc-cs-c++ arm-none-eabi-newlib",
+        "apt": "gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib",
+        "pacman": "arm-none-eabi-gcc arm-none-eabi-newlib", "brew": "--cask gcc-arm-embedded", "winget": "Arm.GnuArmEmbeddedToolchain",
+    },
+    "openocd": {"dnf": "openocd", "apt": "openocd", "pacman": "openocd", "brew": "open-ocd", "winget": "xpack-dev-tools.openocd-xpack"},
+    "dfu-util": {"dnf": "dfu-util", "apt": "dfu-util", "pacman": "dfu-util", "brew": "dfu-util"},
+    "eim": {"brew": "espressif/eim/eim"},  # installs ESP-IDF; elsewhere it asks for one more place to install from
     "nvim": {"dnf": "neovim", "apt": "neovim", "pacman": "neovim", "brew": "neovim", "winget": "Neovim.Neovim"},
     "riscv-gcc": {"dnf": "gcc-riscv64-linux-gnu", "apt": "gcc-riscv64-unknown-elf", "pacman": "riscv64-elf-gcc", "brew": "riscv64-elf-gcc"},
 }
@@ -109,6 +117,10 @@ _PAGES = {
     "c++": "https://gcc.gnu.org/install/binaries.html",
     "gdb": "https://lldb.llvm.org/use/lldbdap.html",
     "perf": "https://perfwiki.github.io/main/",
+    "arm-none-eabi-gcc": "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads",
+    "openocd": "https://openocd.org/pages/getting-openocd.html",
+    "dfu-util": "https://dfu-util.sourceforge.net",
+    "eim": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/",
     "nvim": "https://neovim.io/doc/install/",
     "riscv-gcc": "https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/docs/install/",
 }

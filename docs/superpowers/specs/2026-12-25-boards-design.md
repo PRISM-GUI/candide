@@ -23,8 +23,8 @@ In bold, the user's three, one of each family: they come first, since they can b
 | Lattice ECP5 | **ULX3S** (12F to 85F), then OrangeCrab, Colorlight i5 | yosys, nextpnr-ecp5, ecppack | openFPGALoader |
 | Cologne Chip GateMate | **Olimex GateMateA1-EVB**, then Cologne Chip's own board | yosys, nextpnr-himbaechel, gmpack | openFPGALoader |
 | Lattice iCE40 | iCEBreaker, iCEstick, UPduino, iCESugar | yosys, nextpnr-ice40, icepack | openFPGALoader; UPduino and iCESugar are not in its list of boards: to look at |
-| ESP32 | ESP32-S31-Korvo-1 (PRISM's), then the common ESP32, S3, C3 and C6 development boards | ESP-IDF (`idf.py`) | esptool |
-| STM32 | STM32F746G-DISCO and STM32H7B3I-DK (PRISM's), then common Nucleo boards and the Black Pill | Meson or CMake, arm-none-eabi-gcc | st-flash or OpenOCD |
+| ESP32 | ESP32-S31-Korvo-1 (PRISM's), then the common ESP32, S3, C3 and C6 development boards | ESP-IDF, by its CMake | esptool, by ESP-IDF |
+| STM32 | STM32F746G-DISCO and STM32H7B3I-DK (PRISM's), then common Nucleo boards and the Black Pill | Meson, arm-none-eabi-gcc | OpenOCD; dfu-util for the Black Pill |
 
 The user asked for "common" boards; which ones is this draft's choice, but for PRISM's three and the user's three.
 
@@ -46,12 +46,39 @@ Built with the tools of oss-cad-suite of 2026-12-24, on 2026-12-25: the blinking
 command lines above and `--freq` and `--report` more. nextpnr takes GateMate's pins as `--vopt ccf=<pins>` and writes to `--vopt out=<file>`.
 Nothing was loaded: no board here.
 
+## The microcontrollers, as built
+
+Meson for STM32: Candide brings Meson and Ninja, so the compiler is all there is to install; the user's own firmware is a Meson project too.
+ESP-IDF is CMake, and its documents say plain `cmake` and `ninja` work: `idf.py` only calls them. So both are ordinary Meson and CMake
+projects, with their panel, Problems and options, and `plugins/mcu.py` adds what is special: the board, the environment of the commands
+(`core.firmware`), the first build folder, how full the chip is, and loading.
+
+What loads an STM32, read on 2026-12-25: OpenOCD is worked on every day (last release 0.12.0, January 2023), every system packages it with its USB
+rules, and Zephyr loads these same boards with it. st-flash had a release in October 2026 and systems ship older ones; the user's firmware notes
+that 1.8 may not unlock the H7B3 where OpenOCD does. probe-rs is the liveliest and few systems package it. The Black Pill has no
+programmer: its chip's own USB loader takes `dfu-util`. The loader is a word of the board's file: the user's own file may choose another.
+
+OpenOCD reads its command as a program (Tcl): only a path of plain characters goes in. A program is checked before: for an ARM, and all of
+it inside the chip's flash.
+
+Where the numbers come from is in each board's file (`read_in`). For the STM32: the LED and the memories in Zephyr's board files, the addresses of the
+registers in ST's CMSIS headers, OpenOCD's script in its sources. Two that disagreed were settled by ST's own board code: the LEDs of the STM32H7B3I-DK
+light with a 0, where Zephyr says 1; and OpenOCD's script for that board uses another address for the clock of the ports than ST's header, which we follow. The two H7
+must be told how they are fed before their memory is written: the LDO on the Nucleo-H743ZI, the SMPS alone on the STM32H7B3I-DK (ST's
+`ExitRun0Mode`). For the ESP32: Espressif's guide of each board. The ESP32-DevKitC has no LED of its own; the pin of the ESP32-S3-DevKitC-1's changed from 48
+to 38 with its version 1.1, so New Project asks.
+
+Tried with the real tools: the seven STM32 programs in C++ and C with Fedora's compiler (15.2.0) and ARM's (15.2.1), without a warning. Run in
+emulators, where the pin goes up and down twice a second: QEMU (F446 and F411, on a board of another F4), Renode (F746, H743, F411; the H7B3 on the H743 with
+its memory made larger). The G474 was only compiled. The five ESP32 programs with ESP-IDF 6.3-dev, and the C3's also with 6.0 as
+Espressif's installer (eim 0.23.4) puts it. OpenOCD, dfu-util and esptool were started without a board, and say so. No board was ever loaded.
+
 ## How it is made
 
 - A board is data: one TOML file each in `boards/`, as languages and agents are. It says the name, the family, the chips it is sold with, its
   clock and its USB numbers. The pins are a file of the project, as nextpnr reads it, which the template writes. The user's own go beside `settings.toml`. A project's file names a board, never a command.
-- A family is code: a small plugin that turns a board and the sources into build, load and check steps. `fpga.py` first, `esp32.py` and
-  `stm32.py` later. They run through the core's runner, so the consoles, Problems, Trends and "Ask an agent" work as for Meson.
+- A family is code: a small plugin that turns a board and the sources into build, load and check steps. `fpga.py` first, then
+  `mcu.py` for ESP32 and STM32. They run through the core's runner, so the consoles, Problems, Trends and "Ask an agent" work as for Meson.
 - One Board panel for all: the board and whether it is plugged in, Build, Load, the serial monitor, and how full the chip is (cells, memory, highest clock).
 - Load writes the FPGA's memory, lost at power off. "Write to flash" is a separate choice, and asks. For an agent both ask, always, also in a session
   that approves by itself (`always_asks` of a command).
@@ -139,7 +166,7 @@ read well. The node board has such ports and no Python binding.
 6. The panel: use of the chip, serial monitor. Built with Python's own `termios`, so not on Windows. A plugin says its board with
    `core.board.show(Board(…))` (`core/board.py`: title, USB numbers, its build, load and flash commands, the last build's note, the speed of its serial port): the
    panel and the Build menu need no more. It lends the port to its loader with `core.serial.lent()`.
-7. PRISM's three microcontroller boards, then the common ESP32 and STM32 ones.
+7. PRISM's three microcontroller boards, then the common ESP32 and STM32 ones. Built 2026-12-25; done when the user's LEDs blink.
 8. The other FPGA boards of the table: data. Without the boards here, only the build can be tested.
 
 A build can be tested without a board. Loading, the serial port and the LED need the user's hands.

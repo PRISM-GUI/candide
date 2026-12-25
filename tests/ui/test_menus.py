@@ -26,6 +26,13 @@ def test_an_fpga_project_simulates_and_has_no_build_folder():
     assert menus.said("fpga.simulate") == "Simulate"
 
 
+def test_only_an_fpga_has_a_flash_of_its_own_to_write():
+    assert "Load into the Board" in _texts(menus.BUILD_MENU, "builds", "board")
+    assert "Write to Flash\u2026" not in _texts(menus.BUILD_MENU, "builds", "board")
+    assert "Write to Flash\u2026" in _texts(menus.BUILD_MENU, "builds", "board", "flash")
+    assert menus.said("mcu.load") == menus.said("fpga.load") == "Load into the Board"
+
+
 def test_only_linux_profiles_a_target():
     assert "Profile Target\u2026" in _texts(menus.RUN_MENU, "build_folders", "perf")
     assert "Profile Target\u2026" not in _texts(menus.RUN_MENU, "build_folders")

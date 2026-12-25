@@ -120,6 +120,10 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   The design is also a diagram: its modules as boxes, the wires between them with their names and widths.
   "FPGA board" makes a blinking LED for a Tang Nano 20K, a ULX3S or an Olimex GateMateA1-EVB: Ctrl+B makes the bitstream with Yosys and
   nextpnr, "Build > Load into the Board" runs it, and the Board panel shows how full the chip is and what the board writes on its serial port. With LiteX, it can be a small processor with a serial port.
+- **Microcontrollers.** "New Project… > Microcontroller board" makes a blinking LED, in C++ or C, for an STM32 (two Discovery kits, four
+  Nucleos, the Black Pill) or an ESP32 (DevKits of the ESP32, S3, C3 and C6, the ESP32-S31-Korvo-1). Ctrl+B builds it and says how full
+  the chip is, "Build > Load into the Board" writes it to the board, and the Board panel shows what it writes on its serial port. A firmware of
+  your own is recognised too.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest, and test benches) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
@@ -494,12 +498,41 @@ loaded, and opened again when it comes back. Agents read what came with `board.s
 A board is a file of plain data. For one of your own, copy
 [one of Candide's](src/candide/boards) into `boards/` beside your `settings.toml`; `family` is `gowin`, `ecp5` or `gatemate`.
 
+## Microcontrollers
+
+"New Project… > Microcontroller board" asks for the board and the language. Ctrl+B sets the build folder up the first time, builds,
+and says how much of the flash and the RAM is used; errors go to Problems. "Build > Load into the Board" builds, then writes the program to
+the board's flash, where it takes the place of the one before, and starts it. An agent's request to load always waits for your yes.
+"File > Set Up Tools…" says what is missing and how to get it.
+
+- **STM32**: Meson and `arm-none-eabi-gcc`, with a start-up file, a memory layout and a `board.h` short enough to read; nothing of ST's is
+  downloaded. OpenOCD loads the boards that have an ST-LINK. The Black Pill has none: `dfu-util` loads it by its own USB port, once BOOT0
+  is held while NRST is pressed.
+- **ESP32**: [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/), which you install once. Candide finds it by
+  `IDF_PATH`, by Espressif's installer, or in `~/esp`, and builds in its environment: no terminal to prepare. With several boards plugged
+  in, open the serial port of the one to load in the Board panel.
+
+`board.toml` makes a Meson or CMake project one for a board:
+
+```toml
+board = "nucleo_f446re"  # one of Candide's, or yours
+cross = "cross.ini"  # the cross file the first build folder is set up with, if any
+program = "blink"  # which one to load, when the project makes several
+```
+
+Without it, an ESP-IDF project is recognised by its `CMakeLists.txt` and its `sdkconfig`, and a firmware for several boards by its
+`boards/<name>` folders and a Meson option `board`, where the names are Candide's.
+
+A board is a file of plain data. For one of your own, copy
+[one of Candide's](src/candide/boards/mcu) into `boards/mcu/` beside your `settings.toml`. For a Black Pill with an ST-LINK on its four pins, copy
+`blackpill_f411.toml` there and write in it `usb = "0483:3748"`, `loader = "openocd"` and `scripts = ["interface/stlink.cfg", "target/stm32f4x.cfg"]`.
+
 ## New Project
 
 "File > New Project…" and the "New Project…" button on the Start panel make a project from a template.
 Candide uses Copier for this.
 
-The list holds a C++ or C project built with Meson, a Python package, an FPGA module, and two PRISM templates: a C++ app and a Python app.
+The list holds a C++ or C project built with Meson, a Python package, an FPGA module, a blinking LED for an FPGA or a microcontroller board, and two PRISM templates: a C++ app and a Python app.
 It also lists the online templates you used before. Another template goes in the field below:
 a git URL, `gh:owner/repo`, `gl:owner/repo` or a local folder.
 

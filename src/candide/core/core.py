@@ -80,6 +80,7 @@ class Core:
         self.board = ProjectBoard()  # the board this project is made for, said by the plugin that builds for it
         self.serial = SerialMonitor()
         self.board.observe(self._board_came)
+        self.firmware = None  # what a microcontroller's project asks of its build (plugins/mcu.py), once its plugin is loaded
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
         self.programs = None  # what runs a file or a target, once its plugin is loaded
         self.profiler = None  # what runs a program and says where its time went, the same way

@@ -1,0 +1,24 @@
+{% set cpu, fpu = {
+  'stm32f746g_disco': ('cortex-m7', 'fpv5-sp-d16'), 'stm32h7b3i_dk': ('cortex-m7', 'fpv5-d16'), 'nucleo_h743zi': ('cortex-m7', 'fpv5-d16'),
+}.get(board, ('cortex-m4', 'fpv4-sp-d16')) %}
+# The compiler for the board's processor. It must be on the PATH.
+[binaries]
+c = 'arm-none-eabi-gcc'
+cpp = 'arm-none-eabi-g++'
+ar = 'arm-none-eabi-ar'
+strip = 'arm-none-eabi-strip'
+
+[constants]
+processor = ['-mcpu={{ cpu }}', '-mthumb', '-mfloat-abi=hard', '-mfpu={{ fpu }}']
+
+[built-in options]
+c_args = processor + ['-ffunction-sections', '-fdata-sections']
+cpp_args = processor + ['-ffunction-sections', '-fdata-sections', '-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics']
+c_link_args = processor + ['--specs=nano.specs', '--specs=nosys.specs', '-Wl,--gc-sections']
+cpp_link_args = processor + ['--specs=nano.specs', '--specs=nosys.specs', '-Wl,--gc-sections']
+
+[host_machine]
+system = 'none'
+cpu_family = 'arm'
+cpu = '{{ cpu }}'
+endian = 'little'

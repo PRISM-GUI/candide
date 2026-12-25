@@ -1,0 +1,4 @@
+title = "ESP32-DevKitC"
+family = "esp32"
+chip = "esp32"
+read_in = ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/index.html"]

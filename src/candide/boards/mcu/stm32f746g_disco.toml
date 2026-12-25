@@ -1,0 +1,14 @@
+title = "STM32F746G-DISCO"
+family = "stm32"
+chip = "STM32F746NG"
+usb = "0483:374b"
+loader = "openocd"
+scripts = ["board/stm32f746g-disco.cfg"]
+flash = { start = 0x08000000, size = 1048576 }
+ram = { start = 0x20010000, size = 262144 }
+read_in = [
+  "https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/st/stm32f746g_disco/stm32f746g_disco.dts",
+  "https://github.com/STMicroelectronics/cmsis-device-f7/blob/master/Include/stm32f746xx.h",
+  "https://github.com/STMicroelectronics/stm32f746g-disco-bsp",
+  "https://github.com/openocd-org/openocd/blob/v0.12.0/tcl/board/stm32f746g-disco.cfg",
+]

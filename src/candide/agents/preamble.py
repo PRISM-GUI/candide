@@ -29,6 +29,7 @@ HINTS = {
         "user's Build panel."
     ),
     "fpga": "Simulate with fpga.simulate, not by running a simulator yourself, then read fpga.waves; fpga.blocks says how the design is wired.",
+    "mcu": "The project runs on a microcontroller board: build it with the tools above. mcu.load writes it to the board: only when the user asks.",
     "diagram": (
         "To show a design, draw it with diagram.show, look at it with diagram.picture and redraw what reads badly. "
         "The same name draws the same tab again: give each of yours a name of its own. "

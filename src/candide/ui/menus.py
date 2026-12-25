@@ -255,8 +255,8 @@ def items() -> list[Item]:
     return [item for menu in BAR.values() for item in menu if item != SEPARATOR and item.id]
 
 
-_BUILDERS = ("meson.", "cmake.", "fpga.")
-_SAID_AS = {"simulate": "window.simulate", "test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target"}
+_BUILDERS = ("meson.", "cmake.", "fpga.", "mcu.")
+_SAID_AS = {"load": "fpga.load", "simulate": "window.simulate", "test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target"}
 
 
 _ITEM_OF = {

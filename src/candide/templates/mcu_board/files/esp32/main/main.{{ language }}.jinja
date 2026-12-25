@@ -1,0 +1,20 @@
+// Lights the board's LED for half a second, leaves it dark for the next half, and says so on the serial port.
+#include <stdio.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "led.h"
+
+{% if language == 'cpp' %}
+extern "C" void app_main() {
+{% else %}
+void app_main(void) {
+{% endif %}
+    led_start();
+    for (bool lit = true;; lit = !lit) {
+        led_light(lit);
+        printf("LED %s\n", lit ? "on" : "off");
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}

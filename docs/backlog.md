@@ -158,3 +158,6 @@ chosen shown in the Waves tab, from the code to its box. Steps 3 and 4 are built
 template), their three bitstreams made with the real tools: whether the LEDs blink is for the user to say. Left of step 1:
 a test bench in Verilog for a module in VHDL, or the other way.
 Step 5 is built (`hdl_helper/`, `plugins/hdl_python.py`, Amaranth and LiteX in the two templates), and step 6, the Board panel (`core/board.py`, `core/serial_port.py`, `ui/board_window.py`).
+Step 7 is built (`boards/mcu/`, `plugins/mcu.py`, `plugins/esp_idf.py`, the "Microcontroller board" template): twelve STM32 and ESP32 boards, all compiled
+with the real tools; whether the LEDs blink is for the user to say. Left of it: debugging on the board (OpenOCD has a server for gdb), the chip
+asked before an STM32 is written, Arduino, the Raspberry Pi Pico.

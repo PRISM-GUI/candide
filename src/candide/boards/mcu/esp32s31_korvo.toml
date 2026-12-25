@@ -1,0 +1,4 @@
+title = "ESP32-S31-Korvo-1"
+family = "esp32"
+chip = "esp32s31"
+read_in = ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/index.html"]

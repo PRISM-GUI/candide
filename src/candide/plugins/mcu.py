@@ -1,0 +1,380 @@
+"""Microcontroller projects: which board one is for, what its build needs, how full its chip is, and loading it. Meson or CMake
+builds them, by the plugin every project of theirs has, which asks this one what is special here (`core.firmware`)."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from dataclasses import replace
+
+from candide.core.board import Board as ProjectsBoard
+from candide.core.build_system import build_command
+from candide.core.programs import find
+from candide.core.setup import Check, Page, Typed, install, package_manager
+from candide.core.trust import Trust
+from candide.plugins import esp_idf
+from candide.plugins.cmake import program as cmake_program
+from candide.plugins.firmware import FirmwareError, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage
+from candide.plugins.fpga_boards import BoardError, usb_rights
+from candide.plugins.mcu_boards import (
+    ESP32, FILE, LOADERS, Board, Project, esp_chip, idf_target, is_idf, load_argv, names, read_board, read_project,
+)
+from candide.plugins.meson_jobs import Finished, Jobs, RunResult
+from candide.plugins.build_plugin import result_of
+from candide.plugins.run import executable_path
+
+_ARM_COMPILER = "arm-none-eabi-gcc"
+_FIRST_FOLDER = "build"
+_SECONDS = 30
+_SAID_BY = {FILE, "CMakeLists.txt", "sdkconfig", "sdkconfig.defaults"}  # the files a board is read from
+_CMAKE_COMPILER = re.compile(r"^CMAKE_C(?:XX)?_COMPILER:\w+=(.+)$", re.MULTILINE)
+_NO_IDF = "ESP-IDF is not installed: File > Set Up Tools says how to get it"
+
+
+def activate(core):
+    plugin = McuPlugin(core)
+    if not plugin.is_one():
+        return None
+    return plugin.start()
+
+
+class McuPlugin:
+    def __init__(self, core):
+        self._core, self._root = core, core.workspace.root
+        self._jobs = Jobs(core.runner, core.output)
+        self._idf_lock = threading.Lock()
+        self._idf: tuple[esp_idf.Install, dict[str, str]] | None = None  # the last one found, and its environment
+        self._full: dict[pathlib.Path, str] = {}  # how full the chip is, by build folder, as last built
+
+    def is_one(self) -> bool:
+        if not any((self._root / file).is_file() for file in ("meson.build", "CMakeLists.txt")):
+            return False
+        return (self._root / FILE).is_file() or self._is_idf() or bool(self._own_boards())
+
+    def start(self) -> Callable[[], None]:
+        core = self._core
+        core.firmware = self
+        core.commands.command("mcu.load", always_asks=True)(self.load)
+        core.tool_checks.append(self._tool_checks)
+        unwatch = (core.workspace.observe(self._files_changed), core.workspace.observe_build(lambda _folder: self._look()))
+        self._look()
+
+        def stop() -> None:
+            for each in unwatch:
+                each()
+
+        return stop
+
+    # Which board
+
+    def _look(self) -> None:
+        folder = self._core.workspace.active_build
+        self._core.board.show(
+            ProjectsBoard(
+                self._title(), self._usb(), build=self._build_command(), load="mcu.load",
+                note=self._full.get(folder.path, "") if folder else "",
+            )
+        )
+
+    def _build_command(self) -> str:
+        return "meson.build" if (self._root / "meson.build").is_file() else "cmake.build"
+
+    def _usb(self) -> tuple[str, ...]:
+        """Nothing for a board that shows on USB only while it waits for a program, nor for an ESP32: their USB chips vary."""
+        try:
+            board = self._board()
+        except BoardError:
+            return ()
+        return (board.usb,) if board is not None and board.usb and not LOADERS[board.loader].first else ()
+
+    def _files_changed(self, paths: set[str]) -> None:
+        if paths & _SAID_BY:
+            workspace = self._core.workspace
+            self._core.post(lambda: workspace.set_active_build(workspace.active_build))
+
+    def _title(self) -> str:
+        try:
+            board = self._board()
+            titles = [board.title] if board is not None else [read_board(name).title for name in self._own_boards()]
+        except BoardError:
+            titles = []  # said when it is loaded
+        return " or ".join(titles) or "Microcontroller"
+
+    def _board(self) -> Board | None:
+        """The one board.toml names; else what ESP-IDF, the build folder's options or the project's folders say."""
+        if (project := self._project()) is not None:
+            return read_board(project.board)
+        if self._is_idf():
+            return esp_chip(self._idf_target())
+        own = self._own_boards()
+        chosen = [name for name in own if name == self._board_option()] or own
+        return read_board(chosen[0]) if len(chosen) == 1 else None
+
+    def _project(self) -> Project | None:
+        text = self._read(self._root / FILE)
+        return None if text is None else read_project(text)
+
+    def _read(self, path: pathlib.Path) -> str | None:
+        return self._core.runner.read_text(path)
+
+    def _is_idf(self) -> bool:
+        return is_idf(self._read(self._root / "CMakeLists.txt") or "")
+
+    def _idf_target(self) -> str:
+        folder = self._core.workspace.active_build
+        places = [*([folder.path / "sdkconfig"] if folder else []), self._root / "sdkconfig", self._root / "sdkconfig.defaults"]
+        return idf_target(*(self._read(place) or "" for place in places))
+
+    def _own_boards(self) -> list[str]:
+        """The known boards a project has a folder for, as many that run on several do: boards/<name>."""
+        return [name for name in names() if (self._root / "boards" / name).is_dir()]
+
+    def _board_option(self) -> str:
+        """What the active build folder was set up for, where the project has an option `board` (Meson)."""
+        folder = self._core.workspace.active_build
+        text = self._read(folder.path / "meson-info" / "intro-buildoptions.json") if folder else None
+        try:
+            return next((str(option["value"]) for option in json.loads(text or "[]") if option["name"] == "board"), "")
+        except (ValueError, KeyError, TypeError):
+            return ""
+
+    # What the build asks
+
+    def sets_itself_up(self) -> bool:
+        """Whether its first build folder needs nothing from the user."""
+        try:
+            return self._is_idf() or bool(self._cross_file())
+        except BoardError:
+            return False
+
+    def first_setup(self) -> dict | None:
+        """How the first build folder is set up; None: the user chooses."""
+        cross = self._cross_file()
+        if not cross and not self._is_idf():
+            return None
+        self._check_trusted()
+        kind = {"buildtype": "plain"} if self._is_idf() else {"buildtype": "debugoptimized", "cross_files": [cross]}
+        return {"name": _FIRST_FOLDER, **kind}
+
+    def _cross_file(self) -> str:
+        project = self._project()
+        return "" if project is None else project.cross
+
+    def environment(self) -> dict[str, str]:
+        """What the build's commands need. Not on the window's thread."""
+        if not self._is_idf():
+            return {}
+        with self._idf_lock:
+            found = esp_idf.find()
+            if found is None:
+                raise BoardError(_NO_IDF)
+            if self._idf is None or self._idf[0] != found:
+                self._idf = (found, esp_idf.environment(found, os.environ.get("PATH", os.defpath)))
+            return self._idf[1]
+
+    def compilers(self, folder: pathlib.Path) -> list[str]:
+        """Those a build folder uses, for the language server to run: only what building has run already, in a trusted folder."""
+        if not Trust().trusts(self._root):
+            return []
+        said = [
+            *_CMAKE_COMPILER.findall(self._read(folder / "CMakeCache.txt") or ""),
+            *_meson_compilers(self._read(folder / "meson-info" / "intro-compilers.json")),
+            *_idf_compilers(self._read(folder / "project_description.json")),
+        ]
+        found = (find(name) for name in said)
+        return sorted({path for path in found if path and "," not in path})
+
+    def note(self, folder: pathlib.Path) -> str:
+        """How full the chip is with what was just built; the Board panel says it too."""
+        self._full[folder] = self._how_full(folder)
+        self._look()
+        return self._full[folder]
+
+    def _how_full(self, folder: pathlib.Path) -> str:
+        try:
+            board = self._board()
+            if board is None:
+                return ""
+            return self._esp_note(folder) if board.family == ESP32 else usage(self._program(board)[1], board.flash, board.ram)
+        except (BoardError, FirmwareError):
+            return ""
+
+    def _esp_note(self, folder: pathlib.Path) -> str:
+        try:
+            said = json.loads(self._read(folder / "project_description.json") or "")
+            size = (folder / said["app_bin"]).stat().st_size
+            table = (folder / "partition_table" / "partition-table.bin").read_bytes()
+        except (OSError, ValueError, KeyError, TypeError):
+            return ""
+        report = self._ask(["-m", "esp_idf_size", "--format", "json2", str((folder / said["app_elf"]).with_suffix(".map"))])
+        return esp_usage(size, esp_partition(table), esp_ram(report))
+
+    def _ask(self, arguments: list[str]) -> str:
+        """What ESP-IDF's Python answers, "" when it does not."""
+        environment, lines = self.environment(), []
+        try:
+            handle = self._core.runner.run([esp_idf.python(environment), *arguments], self._root, lines.append, env=environment)
+            return "\n".join(lines) if handle.wait(_SECONDS) == 0 else ""
+        except OSError:
+            return ""
+        except subprocess.TimeoutExpired:
+            handle.cancel()
+            return ""
+
+    # Loading
+
+    def load(self) -> RunResult:
+        """Build the program and write it to the flash of the board, which starts it: it takes the place of the one before."""
+        self._check_trusted()
+        self._check_loader(self._board())
+        built = self._core.commands.run(build_command(self._core, "build"))
+        if built.cancelled or built.exit_code != 0:
+            return built
+        board, folder = self._board(), self._core.workspace.active_build
+        if board is None:
+            raise BoardError(f'which board is this for? Write board = "..." in {FILE}: {", ".join(names())}')
+        argv = self._load_argv(board, folder.path)
+        environment = {**self.environment(), **self._port(board)}
+        with self._core.serial.lent():
+            loaded = self._jobs.run(folder.name, argv, self._root, cancellable=False, env=environment)
+        if loaded.exit_code != 0:
+            self._show_help(board, loaded)
+        return replace(result_of(loaded, command=" ".join(argv)), note=built.note if loaded.exit_code == 0 else "")
+
+    def _port(self, board: Board) -> dict[str, str]:
+        """The one open in the Board panel is the board to load; without one, Espressif's tool looks for it."""
+        device = self._core.serial.device
+        return {"ESPPORT": device} if board.family == ESP32 and device else {}
+
+    def _check_trusted(self) -> None:
+        if not Trust().trusts(self._root):
+            raise BoardError("trust this folder first: building it runs its files")
+
+    def _check_loader(self, board: Board | None) -> None:
+        if board is not None and board.loader:
+            self._loader(board)
+
+    def _loader(self, board: Board) -> str:
+        if (found := find(board.loader, outside=[self._root])) is None:
+            raise BoardError(f"{LOADERS[board.loader].title} is not installed: File > Set Up Tools says how to get it")
+        return found
+
+    def _load_argv(self, board: Board, folder: pathlib.Path) -> list[str]:
+        if board.family == ESP32:
+            return [cmake_program("cmake"), "--build", str(folder), "--target", "flash"]
+        path, found = self._program(board)
+        check_goes_in(found, board.flash)
+        if not LOADERS[board.loader].reads_elf:
+            path = path.with_suffix(".bin")
+            path.write_bytes(flash_image(found, board.flash))
+        return load_argv(board, self._loader(board), path.relative_to(self._root).as_posix())
+
+    def _program(self, board: Board) -> tuple[pathlib.Path, list[Segment]]:
+        """The one to load, of those the active build folder has for the chip."""
+        project, found = self._project(), self._programs()
+        if not found:
+            raise BoardError(f"the active build folder has no program for the {board.title}: is it set up with its cross file?")
+        wanted = [project.program] if project and project.program else [board.name, self._root.name, *([*found] if len(found) == 1 else [])]
+        chosen = next((name for name in wanted if name in found), None)
+        if chosen is None:
+            raise BoardError(f'which program goes in the {board.title}? Write program = "..." in {FILE}: {", ".join(found)}')
+        return found[chosen]
+
+    def _programs(self) -> dict[str, tuple[pathlib.Path, list[Segment]]]:
+        model = self._core.commands.run(build_command(self._core, "model"))
+        found = {}
+        for target in model.targets if model else ():
+            path = executable_path(model, target.name)
+            try:
+                if path is not None:
+                    found[target.name.removesuffix(".elf")] = (path, segments(path.read_bytes()))
+            except (OSError, FirmwareError):
+                continue  # not built, or for this computer
+        return found
+
+    def _show_help(self, board: Board, loaded: Finished) -> None:
+        """Under what the loader said: the console keeps the last run only."""
+        if lines := _help(board, loaded.lines):
+            run = self._core.output.start(f"{board.title}: not loaded", "build", self._root)
+            self._core.output.write(run, [*loaded.lines, "", f"Is the {board.title} plugged in?", *lines])
+            self._core.output.finish(run, "", "muted")
+
+    # What is to install
+
+    def _tool_checks(self) -> list[Check]:
+        try:
+            board = self._board()
+        except BoardError:
+            return []  # said when it is loaded
+        if board is not None and board.family == ESP32:
+            return self._idf_checks(board)
+        return [*self._arm_compiler(), *([self._loader_check(board)] if board is not None else [])]
+
+    def _arm_compiler(self) -> list[Check]:
+        if _ARM_COMPILER not in (self._read(self._root / self._cross_file()) or ""):
+            return []  # it says itself where its compiler is
+        return [self._program_check(_ARM_COMPILER, "ARM compiler", f"Builds for the {self._title()}")]
+
+    def _loader_check(self, board: Board) -> Check:
+        return self._program_check(board.loader, LOADERS[board.loader].title, f"Loads the {board.title}")
+
+    def _program_check(self, name: str, title: str, why: str) -> Check:
+        return Check(title, why, find(name, outside=[self._root]) or "", needed=True, fix=install(name, package_manager()))
+
+    def _idf_checks(self, board: Board) -> list[Check]:
+        why, found = f"Builds for the {board.title} and loads it", esp_idf.find()
+        if found is None:
+            fix = Typed("eim install") if shutil.which("eim") else install("eim", package_manager())
+            return [Check("ESP-IDF", why, needed=True, fix=fix)]
+        with self._idf_lock:
+            self._idf = None  # a compiler may have been added to it
+        try:
+            compiler = esp_idf.compiler(board.chip, self.environment()["PATH"])
+        except esp_idf.IdfError as error:
+            return [Check("ESP-IDF", why, needed=True, problem=str(error), fix=Page(esp_idf.PAGE))]
+        whole = Check("ESP-IDF", why, str(found.path), needed=True)
+        if compiler is not None:
+            return [whole]
+        chip = esp_chip(board.chip).title
+        fix = Page(esp_idf.PAGE) if found.script else Typed(esp_idf.add_chip(found, board.chip))
+        return [whole, Check(f"{chip} compiler", f"Builds for the {board.title}", needed=True, fix=fix)]
+
+
+def _meson_compilers(text: str | None) -> list[str]:
+    try:
+        return [str(compiler["exelist"][0]) for compiler in json.loads(text or "{}")["host"].values()]
+    except (ValueError, KeyError, TypeError, IndexError):
+        return []
+
+
+def _idf_compilers(text: str | None) -> list[str]:
+    """ESP-IDF names the one for C; the one for C++ is beside it."""
+    try:
+        compiler = pathlib.Path(json.loads(text or "{}")["c_compiler"])
+    except (ValueError, KeyError, TypeError):
+        return []
+    return [str(compiler), str(compiler.with_name(compiler.name.replace("-gcc", "-g++")))]
+
+
+def _help(board: Board, said: tuple[str, ...], system: str = sys.platform) -> list[str]:
+    """For the user to read and do: Candide never does."""
+    if board.family == ESP32:
+        return _serial_rights() if system == "linux" and any("ermission denied" in line for line in said) else []
+    first = LOADERS[board.loader].first
+    return [*([f"To load it, {first}."] if first else []), *(usb_rights(board) if system == "linux" else [])]
+
+
+def _serial_rights() -> list[str]:
+    group = "uucp" if package_manager() == "pacman" else "dialout"
+    return [
+        "On Linux an administrator must allow you to use serial ports once. In a terminal:",
+        f"  sudo usermod -a -G {group} $USER",
+        "Then log out and in again.",
+    ]

@@ -130,12 +130,14 @@ class Jobs:
         channel: str = "build",
         summarize: Callable[[Finished], str] = _summary,
         grace: float = 3.0,
+        environment: Callable[[], dict[str, str]] = dict,
     ):
         self._runner = runner
         self._output = output
         self._channel = channel  # the output's panel for these commands
         self._summarize = summarize  # the line a command's end leaves in the output
         self._grace = grace  # seconds a cancelled command has to stop before it is killed
+        self._environment = environment  # what every command needs; asked by the thread that runs it
         self._guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
         self._running: dict[str, list[_Slot]] = {}  # the folder's commands, waiting or running
@@ -183,12 +185,12 @@ class Jobs:
     def _run_here(
         self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str
     ) -> Finished:
-        title = " ".join(argv)
+        title, needed = " ".join(argv), self._environment()
         run = slot.output_run = self._output.start(title, channel, cwd)
         batcher = _Batcher(self._output, run)
         start = time.monotonic()
         try:
-            handle = self._runner.run(argv, cwd, batcher.add, env={**COLOUR_ENV, **(env or {})})
+            handle = self._runner.run(argv, cwd, batcher.add, env={**COLOUR_ENV, **needed, **(env or {})})
         except OSError as error:  # not installed, not executable: said in the output
             batcher.add(f"cannot run {argv[0]}: {error.strerror or error}")
             batcher.close()

@@ -1,0 +1,68 @@
+// What runs before main: the first words of the flash say where the stack is and which function answers what.
+#include <stdint.h>
+
+#include "board.h"
+
+typedef void (*Handler)(void);
+
+extern void stack_top(void);  // an address, as those below: memory.ld says where
+extern uint32_t data_start, data_end, data_load, bss_start, bss_end;
+extern Handler init_start[], init_end[];
+
+extern const Handler vectors[];
+int main(void);
+
+#define VECTORS REGISTER(0xE000ED08u)  // VTOR
+#define COPROCESSORS REGISTER(0xE000ED88u)  // CPACR
+{% if board in ['stm32h7b3i_dk', 'nucleo_h743zi'] %}
+#define SUPPLY REGISTER(0x5802480Cu)  // PWR_CR3
+#define SUPPLY_STATUS REGISTER(0x58024804u)  // PWR_CSR1
+#define SUPPLY_LDO (1u << 1)
+#define SUPPLY_READY (1u << 13)
+{% endif %}
+
+__attribute__((used)) void start(void) {
+    VECTORS = (uint32_t)vectors;  // also when the chip's own loader started this
+    COPROCESSORS |= 0xFu << 20;  // the floating point unit
+    __asm__ volatile("dsb\n isb");
+    for (uint32_t *from = &data_load, *to = &data_start; to < &data_end;) *to++ = *from++;
+    for (uint32_t *to = &bss_start; to < &bss_end;) *to++ = 0;
+    for (Handler *init = init_start; init < init_end; ++init) (*init)();
+    main();
+    for (;;) {}
+}
+
+void Reset_Handler(void) {
+{% if board == 'stm32h7b3i_dk' %}
+    // The memory must not be written before this. The board feeds the chip from its SMPS alone: with another choice the
+    // chip may no longer answer, not even to be loaded again.
+    SUPPLY &= ~SUPPLY_LDO;
+    while (!(SUPPLY_STATUS & SUPPLY_READY)) {}
+{% elif board == 'nucleo_h743zi' %}
+    // The memory must not be written before this. The board feeds the chip through its LDO.
+    SUPPLY |= SUPPLY_LDO;
+    while (!(SUPPLY_STATUS & SUPPLY_READY)) {}
+{% endif %}
+    __asm__ volatile("b start");  // a call would write to the stack first
+}
+
+void Unexpected_Handler(void) {
+    for (;;) {}
+}
+
+#define MAY_BE_WRITTEN __attribute__((weak, alias("Unexpected_Handler")))
+void NMI_Handler(void) MAY_BE_WRITTEN;
+void HardFault_Handler(void) MAY_BE_WRITTEN;
+void MemManage_Handler(void) MAY_BE_WRITTEN;
+void BusFault_Handler(void) MAY_BE_WRITTEN;
+void UsageFault_Handler(void) MAY_BE_WRITTEN;
+void SVC_Handler(void) MAY_BE_WRITTEN;
+void DebugMon_Handler(void) MAY_BE_WRITTEN;
+void PendSV_Handler(void) MAY_BE_WRITTEN;
+void SysTick_Handler(void) MAY_BE_WRITTEN;
+
+// The processor's own. The chip's interrupts follow, in the order of its reference manual: add those you enable.
+__attribute__((section(".vectors"), used)) const Handler vectors[] = {
+    stack_top, Reset_Handler, NMI_Handler, HardFault_Handler, MemManage_Handler, BusFault_Handler, UsageFault_Handler,
+    0, 0, 0, 0, SVC_Handler, DebugMon_Handler, 0, PendSV_Handler, SysTick_Handler,
+};

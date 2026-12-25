@@ -1,0 +1,53 @@
+_subdirectory: "files/{{ 'esp32' if board.startswith('esp32') else 'stm32' }}"
+_envops:
+  trim_blocks: true
+  lstrip_blocks: true
+
+project_name:
+  type: str
+  help: Your project's name
+  default: Blinking LED
+  validator: >-
+    {% if not project_name.strip() %}A project name is required.{% endif %}
+
+project_slug:
+  type: str
+  help: The name of its program
+  default: >-
+    {%- set base = project_name | trim | lower | replace(' ', '_') | replace('-', '_') -%}
+    {%- if base and base[0].isdigit() -%}p_{{ base }}{%- else -%}{{ base }}{%- endif -%}
+  validator: >-
+    {% if not project_slug or project_slug[0].isdigit() or not (project_slug | replace('_', 'x')).isalnum() or not project_slug.isascii() or project_slug in ['test', 'main', 'all', 'install', 'clean', 'flash', 'monitor', 'size', 'app', 'bootloader'] %}Use ASCII letters, digits and underscores, do not start with a digit, and not a name the build keeps for itself.{% endif %}
+
+board:
+  type: str
+  help: The board
+  choices:
+    STM32F746G-DISCO: stm32f746g_disco
+    STM32H7B3I-DK: stm32h7b3i_dk
+    Nucleo-F446RE: nucleo_f446re
+    Nucleo-F411RE: nucleo_f411re
+    Nucleo-G474RE: nucleo_g474re
+    Nucleo-H743ZI: nucleo_h743zi
+    Black Pill (STM32F411): blackpill_f411
+    ESP32-DevKitC: esp32_devkitc
+    ESP32-S3-DevKitC-1: esp32s3_devkitc
+    ESP32-C3-DevKitM-1: esp32c3_devkitm
+    ESP32-C6-DevKitC-1: esp32c6_devkitc
+    ESP32-S31-Korvo-1: esp32s31_korvo
+  default: nucleo_f446re
+
+led_pin:
+  type: str
+  help: The pin of its RGB LED, 38 on a board marked v1.1 and 48 on the older ones
+  choices: ["38", "48"]
+  default: "38"
+  when: "{{ board == 'esp32s3_devkitc' }}"
+
+language:
+  type: str
+  help: The language
+  choices:
+    C++: cpp
+    C: c
+  default: cpp

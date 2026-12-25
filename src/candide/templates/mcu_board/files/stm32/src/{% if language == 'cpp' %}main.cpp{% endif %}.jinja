@@ -1,0 +1,38 @@
+// Lights the board's LED for half a second, and leaves it dark for the next half.
+#include "board.h"
+
+namespace {
+
+volatile uint32_t milliseconds = 0;
+
+void start_the_clock() {
+    SYSTICK_RVR = PROCESSOR_HZ / 1000 - 1;
+    SYSTICK_CVR = 0;
+    SYSTICK_CSR = 7;  // counts the processor's clock, and interrupts at 0
+}
+
+void wait(uint32_t duration) {
+    const uint32_t start = milliseconds;
+    while (milliseconds - start < duration) {}
+}
+
+void start_the_led() {
+    PORTS_CLOCK = PORTS_CLOCK | 1u << LED_PORT_NUMBER;
+    (void)PORTS_CLOCK;  // the port answers once this is read back
+    LED_MODER = (LED_MODER & ~(3u << 2 * LED_PIN)) | 1u << 2 * LED_PIN;
+}
+
+void light(bool lit) { LED_BSRR = 1u << (lit == LED_LIT_BY ? LED_PIN : LED_PIN + 16); }
+
+}
+
+extern "C" void SysTick_Handler() { milliseconds = milliseconds + 1; }
+
+int main() {
+    start_the_clock();
+    start_the_led();
+    for (bool lit = true;; lit = !lit) {
+        light(lit);
+        wait(500);
+    }
+}

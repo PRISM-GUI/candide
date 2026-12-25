@@ -13,7 +13,7 @@ from candide.core.copier_form import default_of, error_of, load_questions
 from candide.core.new_project import generate
 from candide.core.templates import own_templates
 
-MESON, PYTHON, FPGA, FPGA_BOARD = own_templates()
+MESON, PYTHON, FPGA, FPGA_BOARD, MCU_BOARD = own_templates()
 HOSTILE = 'a "quoted" \\ {{ 7 * 7 }} """ line'
 
 
@@ -168,3 +168,56 @@ def test_a_design_in_python_is_one_candide_simulates_and_builds(tmp_path, templa
     assert not any("{%" in path.read_text() or "\n\n\n\n" in path.read_text() for path in there)
     for file in folder.rglob("*.py"):
         ast.parse(file.read_text(encoding="utf-8"))
+
+
+def _numbers(text, name):
+    import re
+
+    return int(re.search(rf"^#define {name}\b.*?(0x[0-9A-F]+|\d+)", text, re.MULTILINE).group(1), 0)
+
+
+@pytest.mark.parametrize("language", ["cpp", "c"])
+@pytest.mark.parametrize("board", ["stm32f746g_disco", "stm32h7b3i_dk", "nucleo_f446re", "nucleo_f411re", "nucleo_g474re", "nucleo_h743zi", "blackpill_f411"])
+def test_a_blinking_led_is_ready_for_its_stm32(tmp_path, board, language):
+    from candide.plugins.mcu_boards import read_board, read_project
+
+    folder = made(tmp_path, MCU_BOARD, board=board, language=language)
+    assert files(folder) - {".copier-answers.yml"} == {
+        "README.md", ".gitignore", "board.toml", "cross.ini", "meson.build", "memory.ld", "src/board.h", "src/startup.c", f"src/main.{language}",
+    }
+    project, known = read_project((folder / "board.toml").read_text()), read_board(board)
+    assert (project.board, project.cross) == (board, "cross.ini")
+    layout = (folder / "memory.ld").read_text()
+    assert f"LENGTH = {known.flash.size // 1024}K" in layout and f"ORIGIN = {known.ram.start:#010x}, LENGTH = {known.ram.size // 1024}K" in layout
+    registers = (folder / "src/board.h").read_text()
+    assert _numbers(registers, "LED_BSRR") == _numbers(registers, "LED_MODER") + 0x18
+    assert ("SUPPLY" in (folder / "src/startup.c").read_text()) == ("h7" in board)
+    assert not any("{%" in path.read_text() or "{{" in path.read_text() for path in folder.rglob("*") if path.is_file() and ".git/" not in path.as_posix())
+
+
+@pytest.mark.parametrize("language", ["cpp", "c"])
+@pytest.mark.parametrize(
+    ("board", "pin"), [("esp32_devkitc", 5), ("esp32s3_devkitc", 48), ("esp32c3_devkitm", 8), ("esp32c6_devkitc", 8), ("esp32s31_korvo", 37)]
+)
+def test_a_blinking_led_is_ready_for_its_esp32(tmp_path, board, pin, language):
+    from candide.plugins.mcu_boards import idf_target, is_idf, read_board, read_project
+
+    folder = made(tmp_path, MCU_BOARD, board=board, language=language, led_pin="48")
+    assert files(folder) - {".copier-answers.yml"} == {
+        "README.md", ".gitignore", ".clangd", "board.toml", "CMakeLists.txt", "sdkconfig.defaults", "main/CMakeLists.txt", "main/led.c", "main/led.h", f"main/main.{language}",
+    }
+    assert read_project((folder / "board.toml").read_text()).board == board and is_idf((folder / "CMakeLists.txt").read_text())
+    assert idf_target((folder / "sdkconfig.defaults").read_text()) == read_board(board).chip
+    assert f"GPIO_NUM_{pin}" in (folder / "main/led.c").read_text()
+
+
+def test_the_form_offers_every_microcontroller_board():
+    import pathlib
+
+    from candide.plugins.mcu_boards import names
+
+    questions = {q.name: q for q in load_questions(pathlib.Path(MCU_BOARD.source) / "copier.yml", {})}
+    assert sorted(value for _, value in questions["board"].choices) == names()
+    slug = questions["project_slug"]
+    assert default_of(slug, {"project_name": "3D Things"}) == "p_3d_things"
+    assert all(error_of(slug, {"project_slug": wrong}) for wrong in ("a-b", "3a", "", "flash", "test", "\u00e9t\u00e9")) and not error_of(slug, {"project_slug": "blink_2"})

@@ -1,0 +1,13 @@
+title = "Nucleo-F446RE"
+family = "stm32"
+chip = "STM32F446RE"
+usb = "0483:374b"
+loader = "openocd"
+scripts = ["board/st_nucleo_f4.cfg"]
+flash = { start = 0x08000000, size = 524288 }
+ram = { start = 0x20000000, size = 131072 }
+read_in = [
+  "https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/st/nucleo_f446re/nucleo_f446re.dts",
+  "https://github.com/STMicroelectronics/cmsis-device-f4/blob/master/Include/stm32f446xx.h",
+  "https://github.com/openocd-org/openocd/blob/v0.12.0/tcl/board/st_nucleo_f4.cfg",
+]
