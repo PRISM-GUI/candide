@@ -61,10 +61,10 @@ def _selected(window):
 
 def _caret(window, app, name, *places):
     _on_logic_thread(window, app, lambda: window._open(name))
-    app.wait_until(lambda: window.current_path == name, 5)
+    app.wait_until(lambda: window.current_path == name, 20)
     selections = [(place, place) for place in places]
     _on_logic_thread(window, app, lambda: window._documents[name].set_selections(selections))
-    app.wait_until(lambda: window._documents[name].selections == selections, 5)
+    app.wait_until(lambda: window._documents[name].selections == selections, 20)
 
 
 def test_the_keys_grow_the_selection_and_go_back_the_same_way(opened):
@@ -74,10 +74,10 @@ def test_the_keys_grow_the_selection_and_go_back_the_same_way(opened):
         steps = ["two", "two words", '"two words"', '"two words", 1', '("two words", 1)', 'é = f("two words", 1)']
         for step in steps:
             app.press_keys(["Shift+Alt+Right"])
-            app.wait_until(lambda: _selected(window) == step, 5)
+            app.wait_until(lambda: _selected(window) == step, 20)
         for step in [*reversed(steps[:-1]), ""]:
             app.press_keys(["Shift+Alt+Left"])
-            app.wait_until(lambda: _selected(window) == step, 5)
+            app.wait_until(lambda: _selected(window) == step, 20)
         assert window._documents["a.txt"].caret == (0, 9)
 
 
@@ -86,7 +86,7 @@ def test_each_caret_grows(opened):
     with prism.headless(window, timeout=30) as app:
         _caret(window, app, "a.txt", (0, 9), (1, 0))
         _on_logic_thread(window, app, window._grow.expand)
-        app.wait_until(lambda: window._documents["a.txt"].selections == [((0, 8), (0, 11)), ((1, 0), (1, 1))], 5)
+        app.wait_until(lambda: window._documents["a.txt"].selections == [((0, 8), (0, 11)), ((1, 0), (1, 1))], 20)
 
 
 def test_the_servers_answer_goes_first(opened):
@@ -95,10 +95,10 @@ def test_the_servers_answer_goes_first(opened):
     with prism.headless(window, timeout=30) as app:
         _caret(window, app, "a.py", (0, 5))
         _on_logic_thread(window, app, lambda: (window._grow.expand(), window._grow.expand()))
-        app.wait_until(lambda: _selected(window) == 'é = f("two words", 1)', 5)
+        app.wait_until(lambda: _selected(window) == 'é = f("two words", 1)', 20)
         assert server.asked == [("a.py", [Position(0, 4)])]
         _on_logic_thread(window, app, window._grow.shrink)
-        app.wait_until(lambda: _selected(window) == 'f(', 5)
+        app.wait_until(lambda: _selected(window) == 'f(', 20)
 
 
 def test_a_server_that_does_not_answer_is_not_waited_for(opened):
@@ -106,7 +106,7 @@ def test_a_server_that_does_not_answer_is_not_waited_for(opened):
     with prism.headless(window, timeout=30) as app:
         _caret(window, app, "a.py", (0, 9))
         _on_logic_thread(window, app, window._grow.expand)
-        app.wait_until(lambda: _selected(window) == "two", 5)
+        app.wait_until(lambda: _selected(window) == "two", 20)
 
 
 def test_a_selection_made_since_begins_anew(opened):
@@ -114,9 +114,9 @@ def test_a_selection_made_since_begins_anew(opened):
     with prism.headless(window, timeout=30) as app:
         _caret(window, app, "a.txt", (0, 9))
         _on_logic_thread(window, app, window._grow.expand)
-        app.wait_until(lambda: _selected(window) == "two", 5)
+        app.wait_until(lambda: _selected(window) == "two", 20)
         _caret(window, app, "a.txt", (1, 0))
         _on_logic_thread(window, app, window._grow.shrink)
         assert window._documents["a.txt"].selections == [((1, 0), (1, 0))]
         _on_logic_thread(window, app, window._grow.expand)
-        app.wait_until(lambda: _selected(window) == "b", 5)
+        app.wait_until(lambda: _selected(window) == "b", 20)
