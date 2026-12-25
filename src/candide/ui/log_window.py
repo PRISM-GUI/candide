@@ -12,7 +12,7 @@ import webbrowser
 from candide.agents.issue_prompt import Task
 from candide.core.commit_lanes import CommitLanes, LaneRow
 from candide.core.commit_times import Timeline, churn_text, named_time, timeline
-from candide.plugins.git_log import Branch, ChangedPath, GitLog, LoggedCommit, Scope
+from candide.plugins.git_log import ChangedPath, GitLog, LoggedCommit, Scope
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import letter_tone
 from candide.ui.kept_rows import TAKE_BACK, KeptVersion, as_row, day, said
@@ -85,11 +85,6 @@ class ChangedFiles(Items):
     def note(self, node) -> str:
         old = self._files[node].old_path
         return f"was {old}" if old else ""
-
-
-def branch_label(branch: Branch) -> str:
-    where = "  (on the server only)" if branch.remote else ""
-    return f"{branch.name}{where}  {branch.subject}"
 
 
 def menu_items(commit: LoggedCommit, on_github: bool, marked: LoggedCommit | None = None) -> list[str]:
@@ -472,26 +467,6 @@ class LogSide:
         self.w.log_branch_name.value = ""
         self.w.log_branch_popup.open = True
         self.w.log_branch_name.focus()
-
-    def pick_branch(self) -> None:
-        """The branches in the quick list: choosing one checks it out."""
-        if self._log is None:
-            self.w.status.value = "Git is not read yet"
-            return
-        self._git._submit(self._log.branches, then=self._offer_branches)
-
-    def _offer_branches(self, future) -> None:
-        try:
-            branches = future.result()
-        except (RuntimeError, OSError) as error:
-            self.w.status.value = f"git: {error}"
-            return
-        others = [
-            (branch_label(branch), functools.partial(self._git._act, self._log.track if branch.remote else self._log.switch, branch.name))
-            for branch in branches
-            if not branch.current
-        ]
-        self.w._quick.choose([("New branch…", self.new_branch), *others])
 
     def _new_branch(self, name: str) -> None:
         self.w.log_branch_popup.open = False

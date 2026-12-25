@@ -140,11 +140,11 @@ _POSTED = {
         "Downloads the newest KDE syntax definitions and colors with them.",
     ),
     "window.switch_branch": (
-        lambda w: w._branches("pick_branch"),
+        lambda w: w._of_git(lambda git: git.branches.pick()),
         "Lists the project's git branches, the server's too: picks one to check out, or makes one.",
     ),
     "window.new_branch": (
-        lambda w: w._branches("new_branch"),
+        lambda w: w._of_git(lambda git: git.log.new_branch()),
         "Asks for the name of a new git branch, made from where the project is and checked out.",
     ),
     "window.stage_lines": (

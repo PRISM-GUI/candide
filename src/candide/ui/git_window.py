@@ -23,6 +23,7 @@ from candide.plugins.git_ongoing import GitOngoing, Ongoing
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
+from candide.ui.branches_side import BranchesSide
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_box import CommitBox
 from candide.ui.conflicts_side import ConflictsSide
@@ -199,13 +200,8 @@ class GitSide:
         self.box = CommitBox(window, self)
         self.conflicts = ConflictsSide(window, self)
         window.core.panels.add(PANEL, "Git", self.build_panel, area="right", icon=panel_icons.CHANGES)
-        for button, name in (
-            (window.git_fetch, "fetch"),
-            (window.git_pull, "pull"),
-            (window.git_push, "push"),
-        ):
-            button.observe(lambda _clicks, name=name: self._act_named(name))
-        window.git_branches.observe(lambda _clicks: self.log.pick_branch())
+        self.branches = BranchesSide(window, self)
+        window.git_fetch.observe(lambda _clicks: self._act_named("fetch"))
         window.git_more.on_choice(self._more_choice)
         window.git_commit.observe(lambda _clicks: self.box.commit())
         self.show_more()

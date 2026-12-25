@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from candide.core.conflicts import FIRST, markers_left
 from candide.plugins.git import HOOK_SECONDS, Git
+from candide.plugins.git_answers import plain
 from candide.plugins.git_model import FileChange
 
 MERGE, REBASE, PICK, REVERT, PATCHES, ASIDE = "merge", "rebase", "cherry-pick", "revert", "am", "stash"
@@ -139,12 +140,3 @@ class GitOngoing:
         rows = (line.split("\0") for line in out.splitlines())
         names = [name.removeprefix("refs/heads/").removeprefix("refs/remotes/") for name, target in rows if not target]
         return liked if liked in names else next(iter(names), sha[:7])
-
-
-def plain(output: str) -> str:
-    """Git's answer in the pane's words, where git's own would not help."""
-    if "CONFLICT" in output:
-        return "There are conflicts: they are in the Changes tab"
-    if "is now empty" in output or "nothing to commit" in output:
-        return "Nothing is left of this commit: Skip goes on without it"
-    return output

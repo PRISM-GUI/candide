@@ -1001,7 +1001,7 @@ def test_a_branch_is_made_then_left_from_the_branch_list(trusted):
             app.wait_until(lambda: window.log_branch_popup.open)
             window._post(lambda: window._git.log._new_branch("idea"))
             app.wait_until(lambda: window.git_branch.value == "idea")
-            window._post(window._git.log.pick_branch)
+            window._post(window._git.branches.pick)
             app.wait_until(lambda: window.quick_open.open)
             assert window.quick_results.to_list()[1].startswith("main")
             window._post(lambda: window._quick.open_row(1))

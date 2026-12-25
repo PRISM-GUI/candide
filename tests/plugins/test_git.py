@@ -9,6 +9,7 @@ import pytest
 from candide.core.code_model import Unavailable
 from candide.core.commands import Commands
 from candide.core.trust import Trust
+from candide.plugins.git_branches import GitBranches
 from candide.plugins.git import Git, activate
 from candide.plugins.git_log import ChangedPath, GitLog
 
@@ -117,7 +118,7 @@ def test_incoming_after_fetch_and_pull(clones):
     assert ok, out
     assert [commit.subject for commit in a.incoming()] == ["a change from b"]
 
-    ok, out = a.pull()
+    ok, out = GitBranches(a).pull()
     assert ok, out
     assert a.incoming() == []
     assert (clones["a"] / "f.txt").read_text() == "one\ntwo\nthree\n"
@@ -290,10 +291,10 @@ def test_a_conflicting_pull_fails_and_lists_the_conflicted_file(clones):
     ok, out = a.fetch()
     assert ok, out
 
-    ok, out = a.pull()
+    ok, out = GitBranches(a).pull()
 
     assert not ok
-    assert "conflict" in out.lower()
+    assert "conflicts" in out
     assert _by_path(a.status())["f.txt"].kind == "conflicted"
 
 

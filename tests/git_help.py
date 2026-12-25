@@ -19,6 +19,14 @@ def git(root, *args, check=True):
     return done.stdout
 
 
+def without_settings(monkeypatch, folder):
+    """The settings of whoever runs the tests say nothing of how to pull."""
+    empty = folder / "gitconfig"
+    empty.write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(empty))
+
+
 def made(root, **files):
     """A trusted repository at `root` with `files` (`a_py="x = 1"`: a.py) committed."""
     root.mkdir(exist_ok=True)

@@ -10,6 +10,7 @@ from candide.core.files import is_own_file
 from candide.core.line_match import lines_before
 from candide.core.notebook import is_notebook
 from candide.plugins.git import _NO_PROGRAMS, Git
+from candide.plugins.git_answers import plain
 from candide.plugins.git_model import log_records, seconds
 from candide.plugins.notebook_diff import notebook_diff
 
@@ -69,16 +70,6 @@ def parse_branches(raw: str) -> list[Branch]:
             continue
         branches.append(Branch(short, head == "*", remote, subject))
     return branches
-
-
-def refusal(output: str) -> str:
-    """Why git kept the branch, on one line: its own last line is only "Aborting"."""
-    lines = output.splitlines()
-    if not any("would be overwritten" in line for line in lines):
-        return output
-    files = [line.strip() for line in lines if line.startswith("\t")]
-    more = f" and {len(files) - 3} more" if len(files) > 3 else ""
-    return f"Commit or discard your changes first: {', '.join(files[:3])}{more}"
 
 
 def parse_refs(raw: str) -> tuple[Ref, ...]:
@@ -213,7 +204,7 @@ class GitLog:
 
     def _switch(self, *what: str) -> tuple[bool, str]:
         ok, output = self._git._action(["git", "switch", *what])
-        return ok, output if ok else refusal(output)
+        return ok, output if ok else plain(output)
 
     def branch(self, name: str, sha: str) -> tuple[bool, str]:
         """Makes the branch `name` at `sha` and checks it out."""

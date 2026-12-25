@@ -144,7 +144,7 @@ def test_a_switch_that_would_lose_changes_names_the_files(repo):
     git(repo, "commit", "-am", "c changed")
     git(repo, "switch", "main")
     (repo / "c.py").write_text("mine\n")
-    assert GitLog(Git(repo)).switch("other") == (False, "Commit or discard your changes first: c.py")
+    assert GitLog(Git(repo)).switch("other") == (False, "Commit your changes, discard them or set them aside first: c.py")
     assert (repo / "c.py").read_text() == "mine\n"
 
 

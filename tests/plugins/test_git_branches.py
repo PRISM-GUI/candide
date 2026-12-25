@@ -1,0 +1,165 @@
+"""Branches brought together, on real repositories and a server that is a folder."""
+
+import pytest
+
+from candide.plugins.git import Git
+from candide.plugins.git_answers import CONFLICTS, IN_THE_WAY, plain
+from candide.plugins.git_branches import MERGE, REBASE, GitBranches, WentApart
+from candide.plugins.git_tools import GitTools
+from git_help import commit, configured, git, made, without_settings, write
+
+
+@pytest.fixture(autouse=True)
+def no_settings(monkeypatch, tmp_path):
+    without_settings(monkeypatch, tmp_path)
+
+
+@pytest.fixture
+def two(tmp_path):
+    """Two clones of a server, each with main at the same commit."""
+    a = made(tmp_path / "a", a_txt="one\n")
+    git(tmp_path, "init", "--bare", "-b", "main", "server.git")
+    git(a, "remote", "add", "origin", "../server.git")
+    git(a, "push", "-u", "origin", "main")
+    git(tmp_path, "clone", "server.git", "b")
+    configured(tmp_path / "b")
+    return a, tmp_path / "b"
+
+
+@pytest.fixture
+def apart(two):
+    """`a` and the server have a commit each that the other has not."""
+    a, b = two
+    commit(b, "from b", b_txt="b\n")
+    git(b, "push")
+    commit(a, "from a", c_txt="c\n")
+    return a
+
+
+def _log(root):
+    return git(root, "log", "--format=%s").split("\n")[:-1]
+
+
+def test_a_pull_that_needs_no_choice(two):
+    a, b = two
+    commit(b, "from b", b_txt="b\n")
+    git(b, "push")
+    assert GitBranches(Git(a)).pull()[0]
+    assert _log(a) == ["from b", "first"]
+
+
+def test_a_pull_asks_when_the_branches_went_apart(apart):
+    with pytest.raises(WentApart, match="^main and origin/main went apart: 1 commit only here, 1 commit only there$"):
+        GitBranches(Git(apart)).pull()
+    assert _log(apart) == ["from a", "first"]
+
+
+def test_a_pull_joins_as_told(apart):
+    before = git(apart, "rev-parse", "HEAD").strip()
+    assert GitBranches(Git(apart)).pull(MERGE)[0]
+    assert _log(apart)[0].startswith("Merge branch 'main'")
+    git(apart, "reset", "--hard", before)
+    assert GitBranches(Git(apart)).pull(REBASE)[0]
+    assert _log(apart) == ["from a", "from b", "first"]
+
+
+def test_what_was_chosen_for_always_is_kept_by_the_project(apart):
+    GitBranches(Git(apart)).always(REBASE)
+    assert git(apart, "config", "--local", "pull.rebase").strip() == "true"
+    assert GitBranches(Git(apart)).pull()[0]
+    assert _log(apart) == ["from a", "from b", "first"]
+
+
+def test_an_agent_is_told_to_ask(apart):
+    class Core:
+        class commands:
+            command = staticmethod(lambda name, mutating=False: lambda function: function)
+
+    tools = GitTools(Core, Git(apart))
+    ok, said = tools.pull()
+    assert not ok and 'call git.pull with how="merge" or how="rebase"' in said
+    with pytest.raises(ValueError):
+        tools.pull("--force")
+    assert tools.pull("merge")[0]
+
+
+def test_a_pull_without_a_server(tmp_path):
+    root = made(tmp_path / "alone", a_txt="a\n")
+    assert GitBranches(Git(root)).pull() == (False, "This branch is not on a server yet: push it first")
+
+
+def test_merge_and_rebase_of_branches(two):
+    a, _b = two
+    git(a, "switch", "-c", "fix")
+    commit(a, "fix", f_txt="f\n")
+    git(a, "switch", "main")
+    commit(a, "more", m_txt="m\n")
+    branches = GitBranches(Git(a))
+    assert branches.merge("fix")[0]
+    assert _log(a)[0] == "Merge branch 'fix'"
+    git(a, "reset", "--hard", "HEAD~1")
+    git(a, "switch", "fix")
+    assert branches.pushed_since("main") == 0
+    assert branches.rebase("main")[0]
+    assert _log(a) == ["fix", "more", "first"]
+    with pytest.raises(ValueError):
+        branches.merge("--abort")
+
+
+def test_a_rebase_counts_what_the_server_has(two):
+    a, _b = two
+    git(a, "switch", "-c", "fix")
+    commit(a, "one", f_txt="1\n")
+    git(a, "push", "-u", "origin", "fix")
+    commit(a, "two", f_txt="2\n")
+    git(a, "switch", "main")
+    commit(a, "more", m_txt="m\n")
+    git(a, "switch", "fix")
+    assert GitBranches(Git(a)).pushed_since("main") == 1
+
+
+def test_a_merge_with_changes_in_the_way_or_with_conflicts(two):
+    a, _b = two
+    git(a, "switch", "-c", "fix")
+    commit(a, "fix", a_txt="fix\n")
+    git(a, "switch", "main")
+    write(a, a_txt="mine\n")
+    branches = GitBranches(Git(a))
+    assert branches.merge("fix") == (False, f"{IN_THE_WAY}: a.txt")
+    assert branches.rebase("fix") == (False, IN_THE_WAY)
+    commit(a, "mine")
+    assert branches.merge("fix") == (False, CONFLICTS)
+    assert branches.merge("fix")[1].startswith("Something is under way")
+
+
+def test_a_push_replaces_only_what_was_here(two):
+    a, b = two
+    commit(a, "typo", a_txt="two\n")
+    git(a, "push")
+    git(a, "commit", "--amend", "-m", "no typo")
+    branches = GitBranches(Git(a))
+    there = branches.replaced()
+    assert (there.upstream, there.commits) == ("origin/main", 1)
+    assert branches.replace(there)[0]
+    assert git(a, "log", "-1", "--format=%s", "origin/main") == "no typo\n"
+    assert branches.replaced() is None
+
+    git(a, "commit", "--amend", "-m", "again")
+    there = branches.replaced()
+    git(b, "fetch")
+    git(b, "reset", "--hard", "origin/main")
+    commit(b, "from b", b_txt="b\n")
+    git(b, "push")
+    git(a, "fetch")  # as the window does by itself: the lease is on what the user was asked about
+    assert branches.replace(there) == (False, "The server has commits that are not here: pull first")
+    assert git(b, "ls-remote", "origin", "main").split()[0] == git(b, "rev-parse", "HEAD").strip()
+
+
+def test_what_others_pushed_is_not_replaced(apart):
+    git(apart, "fetch")
+    assert GitBranches(Git(apart)).replaced() is None
+    assert Git(apart).push() == (False, "The server has commits that are not here: pull first")
+
+
+def test_an_answer_with_nothing_better_to_say():
+    assert plain("fatal: no such thing\n") == "fatal: no such thing\n"

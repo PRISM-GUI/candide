@@ -1,0 +1,143 @@
+"""The branch list's right click, and a pull or a push when the branch and the server's went apart."""
+
+import prism
+import pytest
+
+from candide.ui.quick_open_window import QuickOpenSide
+from git_help import commit, configured, git, made, shown, without_settings
+
+
+@pytest.fixture(autouse=True)
+def no_settings(monkeypatch, tmp_path):
+    without_settings(monkeypatch, tmp_path)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """main and fix, each with a commit of its own; main is on a server."""
+    root = made(tmp_path / "work", a_txt="one\n")
+    git(tmp_path, "init", "--bare", "-b", "main", "server.git")
+    git(root, "remote", "add", "origin", "../server.git")
+    git(root, "push", "-u", "origin", "main")
+    git(root, "switch", "-c", "fix")
+    commit(root, "the fix", f_txt="f\n")
+    git(root, "switch", "main")
+    commit(root, "on main", m_txt="m\n")
+    return root
+
+
+def _log(root):
+    return git(root, "log", "--format=%s").split("\n")[:-1]
+
+
+def _menu_of(window, app, branch, item):
+    """A right click on the branch's row, then `item`."""
+    window._post(window._git.branches.pick)
+    app.wait_until(lambda: window.quick_open.open and window._quick._menus, 10)
+
+    def act():
+        quick = window._quick
+        window.quick_results.selected = next(i for i, label in enumerate(quick._labels) if label.startswith(branch))
+        items = quick._menu_items()
+        assert item in items, items
+        quick._menu_choice(item)
+
+    window._post(act)
+
+
+def test_a_branch_is_merged_from_the_list(repo):
+    with shown(repo) as (window, app):
+        _menu_of(window, app, "fix", "Merge into main")
+        app.wait_until(lambda: _log(repo)[0] == "Merge branch 'fix'", 10)
+        assert not window.quick_open.open
+        assert git(repo, "branch", "--show-current") == "main\n"
+
+
+def test_a_rebase_of_what_the_server_has_is_asked_about(repo):
+    git(repo, "push")
+    with shown(repo) as (window, app):
+        _menu_of(window, app, "fix", "Rebase main onto it")
+        app.wait_until(lambda: window.discard_popup.open, 10)
+        assert window.discard_text.value.startswith("A commit of main the server has already.")
+        window.discard_yes.value += 1
+        app.wait_until(lambda: _log(repo) == ["on main", "the fix", "first"], 10)
+
+
+def test_a_right_click_does_not_choose_the_row():
+    chosen, posted = [], []
+
+    class Window(prism.Model):
+        quick_open = prism.popup()
+        quick_query = prism.text_field("")
+        quick_results = prism.list_field([])
+        quick_menu = prism.context_menu([])
+
+        def _post(self, call):
+            posted.append(call)
+
+        def view(self, vb):
+            quick.build(vb)
+
+    window = Window()
+    quick = QuickOpenSide(window)
+    quick.choose(
+        [("main", lambda: chosen.append("main")), ("fix", lambda: chosen.append("fix"))],
+        {"fix": [("Merge", lambda: chosen.append("merged"))]},
+    )
+    try:
+        prism._click(window, "fix", right=True)
+        for call in posted:
+            call()
+        assert chosen == [] and [text for text, _act in quick._menu] == ["Merge"]
+        quick._menu_choice("Merge")
+        assert chosen == ["merged"]
+        posted.clear()
+        prism._click(window, "fix")
+        for call in posted:
+            call()
+        assert chosen == ["merged", "fix"]
+    finally:
+        quick.close()
+
+
+def _apart(repo):
+    other = repo.parent / "other"
+    git(repo.parent, "clone", "server.git", "other")
+    configured(other)
+    commit(other, "from the other", o_txt="o\n")
+    git(other, "push")
+
+
+def test_a_pull_offers_merge_or_rebase_and_remembers(repo):
+    _apart(repo)
+    with shown(repo) as (window, app):
+        window.git_pull.value += 1
+        app.wait_until(lambda: window.quick_open.open, 10)
+        assert "went apart" in window.status.value
+        assert [label for label, _act in window._quick.choices] == [
+            "Merge: one more commit joins both",
+            "Rebase: your commit comes after those of origin/main",
+            "Merge, and always in this project",
+            "Rebase, and always in this project",
+        ]
+        window._post(lambda: window._quick.open_row(3))
+        app.wait_until(lambda: _log(repo) == ["on main", "from the other", "first"], 10)
+    assert git(repo, "config", "--local", "pull.rebase") == "true\n"
+
+
+def test_a_push_after_an_amend_asks_to_replace(repo):
+    git(repo, "push")
+    git(repo, "commit", "--amend", "-m", "on main, better")
+    with shown(repo) as (window, app):
+        window.git_push.value += 1
+        app.wait_until(lambda: window.discard_popup.open, 10)
+        assert "origin/main still has a commit that you amended" in window.discard_text.value
+        window.discard_yes.value += 1
+        app.wait_until(lambda: git(repo, "log", "-1", "--format=%s", "origin/main") == "on main, better\n", 10)
+
+
+def test_a_push_that_the_server_refuses_says_what_to_do(repo):
+    _apart(repo)
+    with shown(repo) as (window, app):
+        window.git_push.value += 1
+        app.wait_until(lambda: window.status.value == "The server has commits that are not here: pull first", 10)

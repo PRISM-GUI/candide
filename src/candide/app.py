@@ -1206,9 +1206,9 @@ class _Window(prism.Model):
         else:
             self.status.value = "Not in a git repository you trust"
 
-    def _branches(self, what: str) -> None:
+    def _of_git(self, act) -> None:
         if self._git.git is not None:
-            getattr(self._git.log, what)()
+            act(self._git)
         else:
             self.status.value = "Not in a git repository you trust"
 
@@ -2843,6 +2843,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         quick_query = prism.text_field("", placeholder="Type to find")
         quick_hint = prism.label("", wrap=True)
         quick_results = prism.list_field([])
+        quick_menu = prism.context_menu([])
         status = prism.label("")
         server = prism.label("")
         fl_build = prism.field(False)

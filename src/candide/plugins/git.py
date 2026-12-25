@@ -12,6 +12,7 @@ from candide.core.code_model import Unavailable
 from candide.core.files import read_regular
 from candide.core.notebook import MOST_BYTES, is_notebook
 from candide.core.trust import Trust, user_settings
+from candide.plugins.git_answers import plain
 from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
 from candide.plugins.git_patch import parse, partial, shown
 from candide.plugins.notebook_diff import notebook_diff
@@ -179,15 +180,10 @@ class Git:
     def fetch(self) -> tuple[bool, str]:
         return self._action(["git", "fetch"], _NETWORK_SECONDS)
 
-    def pull(self) -> tuple[bool, str]:
-        return self._action(["git", "pull"], _NETWORK_SECONDS)
-
     def push(self, remote: str | None = None) -> tuple[bool, str]:
-        if self.status().upstream:
-            return self._action(["git", "push"], _NETWORK_SECONDS)
-        return self._action(
-            ["git", "push", "-u", remote or "origin", "HEAD"], _NETWORK_SECONDS
-        )
+        where = [] if self.status().upstream else ["-u", remote or "origin", "HEAD"]
+        ok, output = self._action(["git", "push", *where], HOOK_SECONDS)
+        return ok, output if ok else plain(output)
 
     def stage(self, path: str) -> tuple[bool, str]:
         return self._action(["git", "add", "--", path])
@@ -310,7 +306,6 @@ class GitPlugin:
         for name, function, mutating in (
             ("git.status", self.status, False),
             ("git.fetch", self.fetch, True),
-            ("git.pull", self.pull, True),
             ("git.push", self.push, True),
             ("git.stage", self.stage, True),
             ("git.unstage", self.unstage, True),
@@ -331,10 +326,6 @@ class GitPlugin:
     def fetch(self) -> tuple[bool, str]:
         """Download the upstream's new commits."""
         return self._git.fetch()
-
-    def pull(self) -> tuple[bool, str]:
-        """Merge the upstream into the branch."""
-        return self._git.pull()
 
     def push(self, remote: str | None = None) -> tuple[bool, str]:
         """Push the branch; without an upstream, set it on `remote` (default origin)."""
@@ -389,9 +380,11 @@ def activate(core):
     from candide.plugins.change_review import ChangeReview, add_commands  # they run git through this module
     from candide.plugins.git_facts import GitFacts
     from candide.plugins.git_log import GitLog, GitLogCommands
+    from candide.plugins.git_tools import GitTools
     from candide.plugins.github_tools import add_tools
 
     add_tools(core)
+    GitTools(core, git)
     GitLogCommands(core, GitLog(git))
     GitFacts(core, git)
     core.change_review = ChangeReview(user_settings() / "review_talks", functools.partial(_review_of, core), functools.partial(_reviews_in_use, core))
