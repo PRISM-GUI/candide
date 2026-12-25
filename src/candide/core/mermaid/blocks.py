@@ -41,8 +41,11 @@ class _Reading:
     count: int = 0
 
     def add(self, cell: Cell) -> None:
-        if cell.id in self.names:
-            return
+        """Once: a later mention of a block does not move it."""
+        if cell.id not in self.names:
+            self.keep(cell)
+
+    def keep(self, cell: Cell) -> None:
         if self.count == MOST_BLOCKS:
             raise ValueError(f"a block diagram has at most {MOST_BLOCKS} blocks")
         self.count += 1
@@ -92,13 +95,16 @@ def _open(reading: _Reading, m: re.Match, line: int) -> None:
     if len(reading.open) > MOST_DEPTH:
         raise ValueError(f"a block is at most {MOST_DEPTH} deep in others")
     reading.open.append(_Group(line, m["id"] or "", short_label(shape_label(m["shape"])) if m["shape"] else "", int(m["span"] or 1)))
+    if m["id"] in reading.names:
+        raise ValueError(f"there is a block {short_label(m['id'])!r} already")
+    reading.names |= {m["id"]} - {None}
 
 
 def _close(reading: _Reading) -> None:
     if len(reading.open) == 1:
         raise ValueError('"end" without a matching "block"')
     group = reading.open.pop()
-    reading.add(group.cell())
+    reading.keep(group.cell())
 
 
 def _read_blocks(reading: _Reading, stmt: str) -> None:

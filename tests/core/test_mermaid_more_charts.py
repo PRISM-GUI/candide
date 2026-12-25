@@ -302,6 +302,12 @@ def test_the_blocks_of_a_block_diagram_lie_in_its_columns():
     assert x[0] == x[2] < x[1] and y[0] == y[1] < y[2] and width[0] == width[1] < width[2] / 2
 
 
+def test_an_arrow_may_go_to_the_group_it_is_in():
+    source = "block\nblock:g\na --> g\nend\n"
+    assert [cell.id for cell in chart(source).root.cells] == ["g"] and drawn(source) is not None
+    assert messages("block\na --> g\nblock:g\nb\nend\nb --> g\n") == [(3, "there is a block 'g' already")]
+
+
 @pytest.mark.parametrize(("line", "said"), [
     ("end", '"end" without a matching "block"'), ("columns 99", "a block has 1 to 24 columns"), ("a -->", "cannot read this line: 'a -->'"),
     ("a<[\"b\"]>(north)", "a block's arrow goes right, left, up, down, x, y"), ("a [b", "cannot read this line: 'a [b'"), ("block:x", 'this block is never closed with "end"'),
