@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import prism
 
-from candide.core import server_choice
+from candide.core import server_choice, shells
 from candide.core.keys import BadKey, check, layered, preset, usable
 from candide.core.languages import Language
 from candide.core.settings import Keymap, Settings, SettingsError, Theme, Wrap
@@ -25,6 +25,7 @@ WRAPS = {"prose": "In text and Markdown", "always": "In every file", "never": "N
 assert set(WRAPS) == set(typing.get_args(Wrap))
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
 OWN_FONT = "Candide's own"
+OWN_SHELL = "The system's own"
 ZOOMS = (50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)  # percent
 # A number's choices: what each value is called.
 _NUMBERS = {
@@ -192,7 +193,8 @@ class SettingsSide:
         window.st_keymap.observe(lambda label: self._chosen("keymap", KEYMAPS, label))
         window.st_wrap.observe(lambda label: self._chosen("wrap", WRAPS, label))
         window.st_zoom.observe(lambda label: label and self._set("zoom", int(label.rstrip("%"))))
-        window.st_font.observe(self._font_chosen)
+        window.st_font.observe(lambda label: self._listed_chosen("font", OWN_FONT, label))
+        window.st_shell.observe(lambda label: self._listed_chosen("shell", OWN_SHELL, label))
         for name in _NUMBERS:
             getattr(window, f"st_{name}").observe(functools.partial(self._number_chosen, name))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
@@ -226,6 +228,7 @@ class SettingsSide:
                     vb.form_row("Font of code", w.st_font),
                     vb.form_row("Wrap long lines", w.st_wrap),
                     vb.form_row("Indent new files by", w.st_tab_size),
+                    prism.has_terminal and vb.form_row("Shell of terminals", w.st_shell),
                     vb.form_row("Say when a program uses", w.st_memory_alert_percent),
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
                 )),
@@ -254,8 +257,9 @@ class SettingsSide:
         self.w.st_keymap.value = KEYMAPS[settings.keymap]
         self.w.st_wrap.value = WRAPS[settings.wrap]
         self._show_zoom(settings.zoom)
-        self._show_fonts([])
-        threading.Thread(target=self._look_for_fonts, name="candide-fonts", daemon=True).start()
+        self._show_listed("font", OWN_FONT, [])
+        self._show_listed("shell", OWN_SHELL, [])
+        threading.Thread(target=self._look_for_choices, name="candide-choices", daemon=True).start()
         for name in _NUMBERS:
             self._show_number(name, getattr(settings, name))
         self._languages.show_for(self.w.current_path)
@@ -272,22 +276,22 @@ class SettingsSide:
         self._refresh_keys()
         self.w.st_popup.open = True
 
-    def _look_for_fonts(self) -> None:
-        """On a thread: a machine may have thousands of them."""
+    def _look_for_choices(self) -> None:
+        """On a thread: a machine may have thousands of fonts."""
+        there = shells.installed(self.w.core.workspace.root)
+        self.w._post(lambda: self._show_listed("shell", OWN_SHELL, there))
         families = list(prism.mono_fonts())
-        self.w._post(lambda: self._show_fonts(families))
+        self.w._post(lambda: self._show_listed("font", OWN_FONT, families))
 
-    def _show_fonts(self, families: list[str]) -> None:
+    def _show_listed(self, name: str, own: str, found: list[str]) -> None:
         """The one chosen is listed even when this machine does not have it."""
-        chosen = self._store.current.font
-        self.w.st_font.options = [OWN_FONT, *sorted({*families, *([chosen] if chosen else [])}, key=str.casefold)]
-        self.w.st_font.value = chosen or OWN_FONT
+        chosen, field = getattr(self._store.current, name), getattr(self.w, f"st_{name}")
+        field.options = [own, *sorted({*found, *([chosen] if chosen else [])}, key=str.casefold)]
+        field.value = chosen or own
 
-    def _font_chosen(self, label: str | None) -> None:
-        font = "" if label == OWN_FONT else label
-        if font is None or font == self._store.current.font:
-            return
-        self._set("font", font)
+    def _listed_chosen(self, name: str, own: str, label: str | None) -> None:
+        if label is not None:
+            self._set(name, "" if label == own else label)
 
     def _show_number(self, name: str, value: int) -> None:
         """One written in the file by hand is a choice too."""

@@ -142,7 +142,9 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   (`kanban`), packets, flows (`sankey`), and charts (`xychart`, and `pie` drawn as bars). A box linked to code opens it with a double click, and
   one whose link leads nowhere turns red. Agents draw them too. A right click saves the whole of a
   diagram, or of the symbol graph and the module map, as SVG or PNG.
-- **Terminals.** Real ones (Ghostty's engine), from View > Terminal or the Terminal's tab, in the project's folder. Not on Windows yet.
+- **Terminals.** Real ones (Ghostty's engine), from View > Terminal or the Terminal's tab, in the project's folder, with
+  your shell or the one you pick in the settings. On Windows (10 1809 or newer) that is PowerShell 7 when it is there, else Windows
+  PowerShell, else cmd. New there, and not tried on a real Windows yet.
 - **Trends.** Every build and test run is kept with its date and commit. "Build > Trends" plots
   them: warnings, compile time per file, time per test, tests that got slower or fail now and then. It also has the files
   that change most and have problems, and the project's TODO, FIXME and HACK notes.
@@ -403,7 +405,7 @@ end
 
 ## Settings and keys
 
-"File > Settings…" (Ctrl+,) sets the theme, the font of code, the language server and the formatter of each language, format on save and the
+"File > Settings…" (Ctrl+,) sets the theme, the font of code, the shell of the terminals, the language server and the formatter of each language, format on save and the
 keys. It says what is not installed, and installs what you pick (ruff, black, clang-format) into Candide's tools environment. Keys start from Candide's
 own, VS Code's or JetBrains'; the table lists every action, and you type a new key in its Key cell.
 A key given to one action is taken from the other that had it. Commands without a menu can have a key

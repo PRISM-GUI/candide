@@ -6,12 +6,12 @@ from __future__ import annotations
 import functools
 import os
 import pathlib
-import sys
 import time
 from collections.abc import Collection, Mapping
 
 import prism
 
+from candide.core import shells
 from candide.core.panels import is_shown
 from candide.core.trust import Trust
 from candide.core.python_choice import folder_of, is_conda, is_environment
@@ -29,11 +29,6 @@ _RESET = b"\x1bc"  # the escape code that empties a terminal and undoes every mo
 # A shell gone this soon could not start: its tab stays, to show what it said.
 _STARTED_SECONDS = 2.0
 _PASTE_START, _PASTE_END, _PASTE_WIDTH = 8, 4, 200  # what the question shows of a long paste
-
-
-def shell_command() -> list[str]:
-    shell = os.environ.get("SHELL") or "/bin/sh"
-    return [shell, "-l"] if sys.platform == "darwin" else [shell]  # as each system's own terminals do
 
 
 def free_name(base: str, taken: Collection[str]) -> str:
@@ -154,7 +149,10 @@ class TerminalSide:
             self._show()
 
     def new(self) -> None:
-        self._open(pathlib.PurePath(shell_command()[0]).name, [])
+        self._open(shells.name_of(self._own_shell()[0]), [])
+
+    def _own_shell(self) -> list[str]:
+        return shells.command(self.w.core.settings.current.shell, self.w.core.workspace.root)
 
     def type(self, command: str):
         """Puts `command` on the line of a new shell; the user reads it, and runs it. Returns the terminal, if any."""
@@ -305,7 +303,7 @@ class TerminalSide:
         trusted = Trust().trusts(root)
         environment = {**python_env(core), **project_environment(project_python(root), os.environ)} if trusted else {}
         folder, variables = shell.place or (str(root), {})
-        command = shell.program or shell_command()
+        command = shell.program or self._own_shell()
         shell.term.stop()
         shell.term.feed(_RESET)
         shell.started = time.monotonic()

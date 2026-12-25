@@ -200,7 +200,13 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Terminal and consoles
 
-- Windows has no terminal (ConPTY not written).
+- Windows: never run on a real Windows. PRISM's part ran with Wine, which has no new sizes; Candide's panel there only has tests that the
+  CI must run. To see there: PowerShell 7 from the Store, the text after the panel changes its size, Ctrl+C, and closing Candide with a
+  program that runs.
+- Windows: a shell with a window it opened (an editor) counts as busy, and closing asks; that window is ended too when the shell takes
+  more than a second to end.
+- Windows: in cmd, a program of the project's folder needs `.\` before its name, as in PowerShell (Candide sets
+  `NoDefaultCurrentDirectoryInExePath`).
 - No pictures.
 
 ## Git panel

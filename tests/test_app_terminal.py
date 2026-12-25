@@ -6,18 +6,18 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core import shells
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
-from candide.ui import terminal_window
 
 pytestmark = pytest.mark.skipif(
-    sys.platform == "win32" or not prism.has_terminal, reason="no terminal in this build of PRISM"
+    sys.platform == "win32" or not prism.has_terminal, reason="needs sh, and a build of PRISM with terminals"
 )
 
 
 @pytest.fixture
 def window(tmp_path, monkeypatch):
-    monkeypatch.setattr(terminal_window, "shell_command", lambda: ["/bin/sh"])
+    monkeypatch.setattr(shells, "command", lambda *_chosen: ["/bin/sh"])
     monkeypatch.setenv("PS1", "$ ")
     monkeypatch.delenv("ENV", raising=False)
     # A shell that tells pastes from typing runs none of their lines, and nothing is asked.

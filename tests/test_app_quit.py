@@ -7,14 +7,14 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core import shells
 from candide.core.core import open_workspace
-from candide.ui import terminal_window
 from candide.ui.quit_window import question
 
 
 @pytest.fixture
 def window(tmp_path, monkeypatch):
-    monkeypatch.setattr(terminal_window, "shell_command", lambda: ["/bin/sh"])
+    monkeypatch.setattr(shells, "command", lambda *_chosen: ["/bin/sh"])
     monkeypatch.setenv("PS1", "$ ")
     (tmp_path / "a.py").write_text("one = 1\n", encoding="utf-8")
     opened = build_window(open_workspace(tmp_path))

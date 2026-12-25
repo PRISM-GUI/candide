@@ -90,7 +90,7 @@ from candide.ui.notebook_tools import NotebookTools
 from candide.ui.notebook_window import NotebookSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
 from candide.ui.server_looks import ServerLooks
-from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, is_light, keys_of
+from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, OWN_SHELL, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, is_light, keys_of
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
@@ -2810,6 +2810,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_theme = prism.choice(list(THEMES.values()))
         st_zoom = prism.choice([f"{zoom}%" for zoom in ZOOMS])
         st_font = prism.choice([OWN_FONT])
+        st_shell = prism.choice([OWN_SHELL])
         st_wrap = prism.choice(list(WRAPS.values()))
         st_tab_size = prism.choice([])
         st_memory_alert_percent = prism.choice([])

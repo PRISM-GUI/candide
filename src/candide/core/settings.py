@@ -43,6 +43,7 @@ class Settings(pydantic.BaseModel):
     code_hints: bool = False  # types and names of arguments, from the language server, within the lines
     review_talk_below: bool = False  # a review's conversation is under the changes, not beside them
     keymap: Keymap = "candide"
+    shell: str = ""  # of the terminals, by its name or its path; "": the system's own
     neovim: bool = False  # the user's own Neovim edits the text
     web_pictures: bool = True  # of a Markdown page, in a trusted folder: whoever hosts them sees they are asked for
     # Desktop notifications, while another program is in front.

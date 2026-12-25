@@ -1,5 +1,4 @@
 import importlib.util
-import sys
 
 import prism
 import pytest
@@ -77,7 +76,7 @@ def test_the_options_follow_a_file_that_is_renamed(window):
     window.app.wait_until(lambda: window.core.run_options.programs() == ["b.py"], 20)
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not prism.has_terminal, reason="no terminal in this build of PRISM")
+@pytest.mark.skipif(not prism.has_terminal, reason="no terminal in this build of PRISM")
 def test_a_program_that_asks_runs_in_the_terminal_and_again_in_the_same_tab(window):
     window.core.run_options.keep("asks.py", RunOptions(terminal=True))
     window._post(lambda: window._open("asks.py"))
@@ -97,7 +96,7 @@ def test_a_program_that_asks_runs_in_the_terminal_and_again_in_the_same_tab(wind
     window._post(lambda: side.terminal("asks.py").stop())
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not prism.has_terminal, reason="no terminal in this build of PRISM")
+@pytest.mark.skipif(not prism.has_terminal, reason="no terminal in this build of PRISM")
 @pytest.mark.skipif(importlib.util.find_spec("debugpy") is None, reason="debugpy is not installed")
 def test_a_debugged_program_that_asks_is_answered_in_the_terminal(window):
     core, side = window.core, window._terminals

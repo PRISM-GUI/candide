@@ -5,7 +5,7 @@ import prism
 import pytest
 
 from candide.app import build_window
-from candide.core import server_choice, tools
+from candide.core import server_choice, shells, tools
 from candide.core.core import open_workspace
 from candide.core.location import Position, Range
 from candide.core.code_model import TextEdit
@@ -401,6 +401,26 @@ def test_the_font_of_code_is_chosen_among_the_machines_and_shows_at_once(make, m
             window.st_font.value = name
             app.wait_until(lambda: shown and shown[-1] == file, 5)
         assert _saved()["font"] == "" and shown == ["hack.ttf", "iosevka.ttf", ""]
+
+
+@pytest.mark.skipif(not prism.has_terminal, reason="no terminal in this build of PRISM")
+def test_the_shell_of_terminals_is_chosen_among_the_machines(make, monkeypatch):
+    monkeypatch.setattr(shells, "installed", lambda _project: ["bash", "fish"])
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_shell.options == ["The system's own", "bash", "fish"], 5)
+        assert window.st_shell.value == "The system's own"
+        window.st_shell.value = "fish"
+        app.wait_until(lambda: window.core.settings.current.shell == "fish", 5)
+        window.st_shell.value = "The system's own"
+        app.wait_until(lambda: _saved()["shell"] == "", 5)
+
+
+def test_a_project_cannot_choose_the_shell(make, tmp_path):
+    (tmp_path / ".candide").mkdir()
+    (tmp_path / ".candide" / "settings.toml").write_text('shell = "evil"\n')
+    assert make().core.settings.current.shell == ""
 
 
 def test_a_font_this_machine_lost_stays_the_one_chosen(make, monkeypatch):
