@@ -39,8 +39,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - C and C++ on macOS and Windows; a program that already runs.
 - A program that starts others (`multiprocessing`, `subprocess`): only the first process of a Python file is measured.
 - A test, or one cell of a notebook, cannot be profiled.
-- A recording (`prism-trace`, clang's) shows how much time each step took, not when: a timeline of it is missing. PRISM's raw dumps go
-  through `prism-trace` first.
+- PRISM's raw dumps go through `prism-trace` first. A Python or perf profile has no timeline: only a recording knows when each step ran.
 - "Profile Compile Time" needs clang, and code that clang compiles: a file with GCC's reflection cannot be timed.
 - The Python profile was tested on Linux with Candide's own Python only, not on 3.8, macOS or Windows.
 

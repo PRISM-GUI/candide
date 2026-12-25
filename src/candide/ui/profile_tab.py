@@ -92,7 +92,9 @@ class ProfileSide:
         self._profiler = window.core.profiler
         window.pf_can_ask.value = False
         window.pf_title.value = _EMPTY
-        window.pf_plot.observe_click(lambda hit: self.choose(hit.name))
+        window.pf_plot.observe_click(lambda hit: self.choose(getattr(hit, "name", "") or getattr(hit, "label", "")))
+        window.pf_when.observe(lambda _clicks: self._plot(by_time=True))
+        window.pf_how_long.observe(lambda _clicks: self._plot(by_time=False))
         window.pf_open.observe(lambda _clicks: self.open_label(self._chosen))
         window.pf_rows.observe_activate(self._row_opened)
         window.pf_ask.observe(lambda _clicks: self.ask())
@@ -105,7 +107,14 @@ class ProfileSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: (vb.widget(w.pf_title), vb.visible_if(w.pf_can_ask, lambda: vb.widget(w.pf_ask)))),
+                vb.hstack(
+                    lambda: (
+                        vb.widget(w.pf_title),
+                        vb.visible_if(w.pf_has_when, lambda: vb.widget(w.pf_when)),
+                        vb.visible_if(w.pf_by_time, lambda: vb.widget(w.pf_how_long)),
+                        vb.visible_if(w.pf_can_ask, lambda: vb.widget(w.pf_ask)),
+                    )
+                ),
                 vb.visible_if(w.pf_there, lambda: vb.canvas(w.pf_plot)),
                 vb.visible_if(w.pf_has_chosen, lambda: vb.hstack(lambda: (vb.widget(w.pf_chosen), vb.widget(w.pf_open)))),
                 vb.visible_if(w.pf_there, lambda: vb.table(w.pf_rows, filter=True, stretch=0)),
@@ -175,12 +184,23 @@ class ProfileSide:
         w.pf_there.value = True
         w.pf_has_chosen.value = False
         w.pf_can_ask.value = w.core.agents is not None
-        w.pf_plot.set_flame_graph(list(profile.stacks), unit=profile.unit)
+        self._plot(by_time=False)
         w.pf_rows_source.show(profile, w.core.workspace.root)
         w.pf_rows.sort = None
         w.pf_rows.refresh()
         if asked:
             self.show()
+
+    def _plot(self, by_time: bool) -> None:
+        w, profile = self.w, self._profile
+        if profile is None:
+            return
+        w.pf_by_time.value, w.pf_has_when.value = by_time, bool(profile.timeline) and not by_time
+        if by_time:
+            w.pf_plot.set_timeline(list(profile.timeline), unit="s")
+        else:
+            w.pf_plot.set_flame_graph(list(profile.stacks), unit=profile.unit)
+        w.pf_plot.reset_view()
 
     def ask(self) -> None:
         if self._profile is not None and self.w.core.agents is not None:

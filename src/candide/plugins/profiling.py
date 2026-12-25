@@ -93,10 +93,10 @@ class Profiler:
             return "No way to compile C++ here"
         try:
             made, command = assembler.times(path, self._run.aside)
-            text = assembler.demangled(trace_events.folded(made))
+            recording = trace_events.read(made).renamed(assembler.demangled)
         except (NoAssembly, ValueError, OSError) as error:
             return f"unavailable: {error}"
-        profile = profiles.read(text, f"Compiling {path}", unit="s", per_unit=1e6, threads=True, note=command)
+        profile = _recorded(recording, f"Compiling {path}", command)
         if not profile.stacks:
             return "It was too short to profile"
         self._show(profile, asked=False)
@@ -111,7 +111,7 @@ class Profiler:
             raise ProfileError(f"{path} is not in the project")
         data = read_regular(whole, profiles.MOST_BYTES, allow_symlink=False)
         try:
-            profile = _recording(data, path) if whole.suffix.lower() == ".json" else profiles.read(data.decode("utf-8", "replace"), path)
+            profile = _recorded(trace_events.read(data), path, _CLOCK) if whole.suffix.lower() == ".json" else profiles.read(data.decode("utf-8", "replace"), path)
         except ValueError as error:
             raise ProfileError(f"{path} is no profile: {error}") from None
         if not profile.stacks:
@@ -206,8 +206,9 @@ class Profiler:
         return folder
 
 
-def _recording(data: bytes, title: str) -> Profile:
-    return profiles.read(trace_events.folded(data), title, unit="s", per_unit=1e6, threads=True, note=_CLOCK)
+def _recorded(recording: trace_events.Recording, title: str, note: str) -> Profile:
+    profile = profiles.read(recording.folded, title, unit="s", per_unit=1e6, threads=True, note=note)
+    return profiles.with_steps(profile, recording.steps)
 
 
 def _forget_old(folder: pathlib.Path) -> None:

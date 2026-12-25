@@ -9,6 +9,8 @@ import re
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from itertools import groupby
+from typing import NamedTuple
 
 SUFFIXES = (".folded", ".collapsed")
 MOST_BYTES = 32 * 1024 * 1024
@@ -35,6 +37,15 @@ class Row:
     share: float  # of the whole, from 0 to 1
 
 
+class Step(NamedTuple):
+    """One time something ran, for a profile that knows when."""
+
+    thread: str
+    start: float  # seconds from the first one
+    end: float
+    frame: str
+
+
 @dataclass(frozen=True)
 class Profile:
     title: str
@@ -44,6 +55,20 @@ class Profile:
     rows: tuple[Row, ...]  # the most own time first
     total: float
     note: str = ""  # what the times are, and what is missing
+    timeline: tuple[tuple[str, list[tuple[float, float, str]]], ...] = ()  # for set_timeline; empty when only sums are known
+
+
+def with_steps(profile: Profile, steps: Iterable[Step]) -> Profile:
+    """`steps` by thread; each is named as in the rest of the profile."""
+    labels = {(function.name, function.path): label for label, function in profile.functions.items()}
+    known: dict[str, Function] = {}
+
+    def label(frame: str) -> str:
+        function = _function(frame, known)
+        return labels.get((function.name, function.path)) or _short(function)
+
+    tracks = groupby(steps, key=lambda step: step.thread)
+    return replace(profile, timeline=tuple((thread, [(step.start, step.end, label(step.frame)) for step in some]) for thread, some in tracks))
 
 
 def read(

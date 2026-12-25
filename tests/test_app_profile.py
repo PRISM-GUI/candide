@@ -124,5 +124,10 @@ def test_a_recording_opens_as_a_profile_and_another_json_as_text(window, tmp_pat
     (root / "p.json").write_text('{"name": 1}')
     _on_ui(window, lambda: window._see("t.json"))
     window.app.wait_until(lambda: window.current_file.value == PROFILE_KEY and "t.json" in window.pf_title.value, 20)
+    assert window.pf_has_when.value and not window.pf_by_time.value
+    window.pf_when.value += 1
+    window.app.wait_until(lambda: window.pf_by_time.value and not window.pf_has_when.value, 20)
+    window.pf_how_long.value += 1
+    window.app.wait_until(lambda: window.pf_has_when.value and not window.pf_by_time.value, 20)
     _on_ui(window, lambda: window._see("p.json"))
     window.app.wait_until(lambda: window.current_file.value == "p.json", 20)

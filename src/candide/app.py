@@ -2665,6 +2665,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pf_open = prism.link("Open its code")
         pf_has_chosen = prism.field(False)
         pf_plot = prism.plot_field()
+        pf_has_when, pf_by_time = prism.field(False), prism.field(False)
+        pf_when = prism.link("When each step ran")
+        pf_how_long = prism.link("Where the time went")
         pf_rows_source = timed
         pf_rows = prism.table_field(timed)
         tr_chart = prism.choice([], placeholder="Chart")
