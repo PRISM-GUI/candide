@@ -1,14 +1,13 @@
 import logging
 import os
 import pathlib
+import queue
 import sys
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol
-
-import watchfiles
 
 from candide.core.python_choice import chosen, python_in
 
@@ -113,44 +112,19 @@ _MARKS = ("meson-info", "CMakeCache.txt", "pyvenv.cfg", "CACHEDIR.TAG")
 _CMAKE_SOURCES = "CMakeLists.txt"  # beside its cache: sources built in place, which stay in the project
 
 
-class _Kept:
-    """The watcher's filter: a build writes thousands of files, each folder is looked at once."""
-
-    _SECONDS = 2.0  # a folder may become a build folder
-
-    def __init__(self, root: pathlib.Path):
-        self._root = root
-        self._known: dict[str, bool] = {}
-        self._since = time.monotonic()
-
-    def __call__(self, _change: object, path: str) -> bool:
-        if time.monotonic() - self._since > self._SECONDS:
-            self._known, self._since = {}, time.monotonic()
-        folder, name = os.path.split(path)
-        if name in _MARKS:  # the folder's files leave the project now: news to the folder above
-            folder = os.path.dirname(folder)
-        if folder not in self._known:
-            self._known[folder] = self._keeps(pathlib.Path(folder).resolve())
-        return self._known[folder] and name not in _SKIPPED and (name in _MARKS or not _marked(path))
-
-    def _keeps(self, folder: pathlib.Path) -> bool:
-        if folder == self._root:
-            return True
-        if not folder.is_relative_to(self._root):
-            return False
-        key = str(folder)
-        if key not in self._known:
-            self._known[key] = folder.name not in _SKIPPED and not _marked(key) and self._keeps(folder.parent)
-        return self._known[key]
-
-
-def _marked(folder: str) -> bool:
-    return os.path.isdir(folder) and _is_skipped(lambda name: os.path.exists(os.path.join(folder, name)))
+def _nobody_looks_into(folder: str) -> bool:
+    """Asked by the watcher for each folder, and again when something comes in one: it may become a build folder."""
+    return os.path.basename(folder) in _SKIPPED or _is_skipped(lambda name: os.path.exists(os.path.join(folder, name)))
 
 
 def _is_skipped(has: Callable[[str], bool]) -> bool:
     """Whether a folder that `has` these names is one nobody looks into."""
     return any(has(mark) for mark in _MARKS if mark != "CMakeCache.txt" or not has(_CMAKE_SOURCES))
+
+
+Change = tuple[str, str]  # an absolute path, and "created", "modified", "removed" or "rescan" (its changes were lost)
+_QUIET_SECONDS = 0.05
+_MOST_SECONDS = 1.6  # changes that never stop are told at least this often
 
 
 class _Listing(NamedTuple):
@@ -159,18 +133,37 @@ class _Listing(NamedTuple):
 
 
 def _walk(root: pathlib.Path) -> _Listing:
-    files, kept = [], []
-    top = str(root)
-    for directory, folders, names in os.walk(top):
-        if directory != top and _is_skipped({*names, *folders}.__contains__):
-            folders.clear()
+    """os.walk asks the disk about each folder once more: with thousands, that is most of the time a project takes to open."""
+    files, kept, left = [], [], [""]
+    while left:
+        above = left.pop()
+        try:
+            names, folders, links = _inside(f"{root}/{above}")
+        except OSError:
             continue
-        folders[:] = [name for name in folders if name not in _SKIPPED]
-        base = pathlib.PurePath(directory[len(top) :].lstrip(os.sep)).as_posix() if directory != top else ""
-        if base:
-            kept.append(base)
-        files.extend(f"{base}/{name}" if base else name for name in names)
+        if above and _is_skipped({*names, *folders, *links}.__contains__):
+            continue
+        if above:
+            kept.append(above.removesuffix("/"))
+        files.extend(above + name for name in names)
+        left.extend(f"{above}{name}/" for name in folders if name not in _SKIPPED)
     return _Listing(sorted(files), sorted(kept))
+
+
+def _inside(folder: str) -> tuple[list[str], list[str], list[str]]:
+    """The files of a folder, the folders in it, and the links to folders, which nobody follows."""
+    names, folders, links = [], [], []
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            (names if not _is_folder(entry) else links if entry.is_symlink() else folders).append(entry.name)
+    return names, folders, links
+
+
+def _is_folder(entry: os.DirEntry) -> bool:
+    try:
+        return entry.is_dir()
+    except OSError:  # a link that goes round
+        return False
 
 
 class Workspace:
@@ -182,8 +175,11 @@ class Workspace:
         self._build_observers: list[Callable[[BuildFolder | None], None]] = []
         self._model_observers: list[Callable[[], None]] = []
         self._stop = threading.Event()
+        self._told: queue.SimpleQueue[list[Change]] = queue.SimpleQueue()
+        self._told_at = 0.0
         self._thread: threading.Thread | None = None
         self._listed: _Listing | None = None  # while watching: the last walk, until a change
+        self._walking = threading.Lock()  # one walks, the others wait for what it finds
 
     def files(self) -> list[str]:
         return list(self._listing().files)
@@ -197,18 +193,20 @@ class Workspace:
             return _walk(self.root)  # nothing would say it is stale
         listed = self._listed
         if listed is None:
-            listed = self._listed = _walk(self.root)
+            with self._walking:
+                listed = self._listed = self._listed or _walk(self.root)
         return listed
 
     def watch(self) -> None:
         if self._thread is not None:
             return
-        self._stop.clear()
+        self._stop, self._told, self._told_at = threading.Event(), queue.SimpleQueue(), time.time()
         self._thread = threading.Thread(target=self._watch, daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
+        self._told.put([])  # to wake it
         if self._thread is not None:
             self._thread.join(timeout=5)
             self._thread = None
@@ -249,34 +247,65 @@ class Workspace:
 
         return unsubscribe
 
-    def _changed_before_watching(self) -> set[str]:
-        """What came or went between the first list and the moment the watching began."""
-        listed = self._listed
-        if listed is None:
-            return set()
-        now = _walk(self.root)
-        return (set(listed.files) ^ set(now.files)) | (set(listed.folders) ^ set(now.folders))
-
     def _watch(self) -> None:
-        changes = watchfiles.watch(
-            self.root,
-            watch_filter=_Kept(self.root),
-            stop_event=self._stop,
-            rust_timeout=1000,
-            yield_on_timeout=True,
-        )
-        missed = self._changed_before_watching
-        for batch in changes:
-            paths = {
-                pathlib.Path(path).relative_to(self.root).as_posix()
-                for _, path in batch
-            } | missed()
-            missed = set
-            if not paths:
-                continue
-            self._listed = _walk(self.root)  # here: those told, the window first, must not walk the project
-            for callback in list(self._observers):
-                try:
-                    callback(paths)
-                except Exception:
-                    _LOGGER.exception("workspace observer failed")
+        import prism  # not at the top: a program that only lists files has no use for it
+
+        try:
+            watcher = prism.watch(self.root, self._told.put, skip=_nobody_looks_into)
+        except OSError:
+            _LOGGER.exception("%s is not watched", self.root)
+            return
+        try:
+            self._tell([])  # what came or went between the first list and now
+            while (changes := _gathered(self._told, self._stop)) is not None:
+                self._tell(changes)
+        finally:
+            watcher.stop()
+
+    def _tell(self, changes: list[Change]) -> None:
+        named = {self._relative(path): kind for path, kind in changes if os.path.basename(path) not in _SKIPPED}
+        with self._walking:
+            before = self._listed
+            if before is None and not named:
+                return
+            now = self._listed = _walk(self.root)  # here: those told, the window first, must not walk the project
+        paths = {path for path, kind in named.items() if kind != "rescan"}
+        if before is not None:  # a folder that goes is told alone, without what it held
+            paths |= (set(before.files) ^ set(now.files)) | (set(before.folders) ^ set(now.folders))
+        for folder in (path for path, kind in named.items() if kind == "rescan"):
+            paths |= self._written_since([path for path in now.files if not folder or path.startswith(f"{folder}/")])
+        self._told_at = time.time()
+        if not paths:
+            return
+        for callback in list(self._observers):
+            try:
+                callback(paths)
+            except Exception:
+                _LOGGER.exception("workspace observer failed")
+
+    def _relative(self, path: str) -> str:
+        return path[len(str(self.root)) :].strip(os.sep).replace(os.sep, "/")
+
+    def _written_since(self, files: list[str]) -> set[str]:
+        """Those written since the last changes were told: for a folder whose changes the system lost."""
+        moment = self._told_at - 2 * _MOST_SECONDS
+        return {path for path in files if _written_at(self.root / path) >= moment}
+
+
+def _written_at(path: pathlib.Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _gathered(told: queue.SimpleQueue, stop: threading.Event) -> list[Change] | None:
+    """Waits for changes, then until no more come: a checkout tells of thousands. None once stopped."""
+    changes = told.get()
+    until = time.monotonic() + _MOST_SECONDS
+    while not stop.is_set() and time.monotonic() < until:
+        try:
+            changes = changes + told.get(timeout=_QUIET_SECONDS)
+        except queue.Empty:
+            break
+    return None if stop.is_set() else changes

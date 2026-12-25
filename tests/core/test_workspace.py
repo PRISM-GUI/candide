@@ -1,3 +1,4 @@
+import os
 import pathlib
 import sys
 import threading
@@ -322,19 +323,75 @@ def test_a_cmake_build_folder_is_skipped_whatever_its_name(tmp_path: pathlib.Pat
     assert Workspace(tmp_path).files() == ["CMakeLists.txt"]
 
 
-def test_many_files_written_to_a_build_folder_cost_the_watcher_little(tmp_path, monkeypatch):
-    from candide.core import workspace as module
+@pytest.fixture
+def told(tmp_path):
+    """Starts to watch, once the test has made its files; what is told since."""
+    workspace, paths = Workspace(tmp_path), []
+    workspace.observe(paths.append)
 
+    def start(after: str = "ready.txt") -> list[set[str]]:
+        """Once a change is seen, so that all that come next are."""
+        workspace.files()
+        workspace.watch()
+        workspace.files()
+        _until(lambda: (tmp_path / after).write_text(str(time.time())) and any(after in each for each in paths))
+        time.sleep(0.3)
+        paths.clear()
+        return paths
+
+    start.workspace = workspace
+    yield start
+    workspace.stop()
+
+
+def _until(done, seconds: float = 8) -> None:
+    deadline = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+def test_what_a_build_writes_is_not_told(tmp_path, told):
     build = tmp_path / "build" / "src" / "deep"
     build.mkdir(parents=True)
     (tmp_path / "build" / "CMakeCache.txt").write_text("")
-    looked = []
-    is_file = pathlib.Path.is_file
-    monkeypatch.setattr(pathlib.Path, "is_file", lambda self: looked.append(self) or is_file(self))
-    keeps = module._Kept(tmp_path.resolve())
-    assert not any(keeps(None, str(build / f"{i}.o")) for i in range(1000))
-    assert keeps(None, str(tmp_path / "a.py")) and not keeps(None, str(tmp_path.parent / "b.py"))
-    assert len(looked) < 50
+    paths = told()
+    for number in range(300):
+        (build / f"{number}.o").write_text("")
+    (tmp_path / "a.py").write_text("")
+    _until(lambda: paths)
+    assert paths == [{"a.py"}]
+
+
+def test_the_files_of_a_folder_that_goes_are_told_one_by_one(tmp_path, told):
+    (tmp_path / "src" / "deep").mkdir(parents=True)
+    (tmp_path / "src" / "deep" / "a.py").write_text("")
+    paths = told()
+    (tmp_path / "src").rename(tmp_path / "lib")
+    _until(lambda: "lib/deep/a.py" in set().union(*paths))
+    assert {"src", "src/deep", "src/deep/a.py", "lib", "lib/deep"} <= set().union(*paths)
+
+
+def test_many_files_that_come_together_are_told_together(tmp_path, told):
+    paths = told()
+    for number in range(500):
+        (tmp_path / f"{number}.py").write_text("")
+    _until(lambda: len(set().union(*paths)) == 500)
+    assert len(paths) < 6
+
+
+def test_changes_the_system_lost_are_found_by_their_time(tmp_path, told):
+    (tmp_path / "src").mkdir()
+    for name in ("src/old.py", "src/new.py", "beside.py"):
+        (tmp_path / name).write_text("")
+    paths = told()
+    old = time.time() - 60
+    os.utime(tmp_path / "src/old.py", (old, old))
+    time.sleep(0.3)
+    paths.clear()
+    told.workspace._told.put([(str(tmp_path.resolve() / "src"), "rescan")])
+    _until(lambda: paths)
+    assert paths == [{"src/new.py"}]
 
 
 @pytest.mark.timeout(10)
@@ -360,39 +417,38 @@ def test_the_files_are_ready_when_a_change_is_told(tmp_path, monkeypatch):
         workspace.stop()
 
 
-def test_sources_built_in_place_stay_in_the_project(tmp_path: pathlib.Path):
-    from candide.core import workspace as module
-
+def test_sources_built_in_place_stay_in_the_project(tmp_path: pathlib.Path, told):
     (tmp_path / "x").mkdir()
     for name in ("CMakeLists.txt", "CMakeCache.txt", "a.cpp"):
         (tmp_path / "x" / name).write_text("")
     assert "x/a.cpp" in Workspace(tmp_path).files()
-    assert module._Kept(tmp_path.resolve())(None, str(tmp_path / "x" / "a.cpp"))
+    paths = told()
+    (tmp_path / "x" / "a.cpp").write_text("int a;")
+    _until(lambda: paths)
+    assert paths == [{"x/a.cpp"}]
 
 
-def test_a_folder_that_becomes_a_build_folder_is_told(tmp_path: pathlib.Path):
+def test_a_folder_that_becomes_a_build_folder_is_told(tmp_path: pathlib.Path, told):
     """Else the files listed before stay in the project for ever."""
-    from candide.core import workspace as module
-
-    (tmp_path / "build" / "deep").mkdir(parents=True)
-    keeps = module._Kept(tmp_path.resolve())
-    for name in ("build/CMakeCache.txt", "build/deep/CMakeCache.txt", "build/a.o"):
-        (tmp_path / name).write_text("")
-    assert keeps(None, str(tmp_path / "build" / "CMakeCache.txt"))
-    assert not keeps(None, str(tmp_path / "build" / "a.o"))
-    assert not keeps(None, str(tmp_path / "build" / "deep" / "CMakeCache.txt"))
+    (tmp_path / "build").mkdir()
+    (tmp_path / "build" / "a.o").write_text("")
+    paths = told()
+    assert "build/a.o" in told.workspace.files()
+    (tmp_path / "build" / "CMakeCache.txt").write_text("")
+    _until(lambda: "build/a.o" in set().union(*paths))
+    assert "build/a.o" not in told.workspace.files()
 
 
 def test_a_file_made_while_the_watching_starts_is_seen(tmp_path, monkeypatch):
-    import watchfiles
+    import prism
 
-    real = watchfiles.watch
+    real = prism.watch
 
-    def late(root, **how):
+    def late(*args, **how):
         (tmp_path / "late.py").write_text("x\n")
-        yield from real(root, **how)
+        return real(*args, **how)
 
-    monkeypatch.setattr(watchfiles, "watch", late)
+    monkeypatch.setattr(prism, "watch", late)
     workspace = Workspace(tmp_path)
     changed = threading.Event()
     workspace.observe(lambda paths: changed.set() if "late.py" in paths else None)
@@ -403,3 +459,32 @@ def test_a_file_made_while_the_watching_starts_is_seen(tmp_path, monkeypatch):
         assert workspace.files() == ["late.py"]
     finally:
         workspace.stop()
+
+
+def test_those_who_ask_together_wait_for_one_walk(tmp_path, monkeypatch):
+    from candide.core import workspace as module
+
+    (tmp_path / "a.py").write_text("")
+    walks, walk = [], module._walk
+    monkeypatch.setattr(module, "_walk", lambda root: (walks.append(1), time.sleep(0.2), walk(root))[2])
+    workspace = Workspace(tmp_path)
+    workspace._thread = threading.current_thread()  # as while watching
+    found = []
+    askers = [threading.Thread(target=lambda: found.append(workspace.files())) for _ in range(5)]
+    for each in askers:
+        each.start()
+    for each in askers:
+        each.join()
+    assert found == [["a.py"]] * 5 and len(walks) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a right there")
+def test_a_link_to_a_folder_is_neither_listed_nor_followed(tmp_path: pathlib.Path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "a.py").write_text("")
+    (tmp_path / "linked").symlink_to(tmp_path / "real")
+    (tmp_path / "up").symlink_to(tmp_path)
+    (tmp_path / "round").symlink_to(tmp_path / "round")
+    (tmp_path / "one.py").symlink_to(tmp_path / "real" / "a.py")
+    workspace = Workspace(tmp_path)
+    assert workspace.files() == ["one.py", "real/a.py", "round"] and workspace.folders() == ["real"]
