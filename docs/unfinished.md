@@ -189,7 +189,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Block diagram: a click on a wire does nothing; in a design of both VHDL and Verilog the modules of the other language have no inside; past 200
   boxes only those nearest the module's ports are drawn, and it is said, without a filter; a clock also used as data is not drawn either.
 - FPGA boards: nothing was loaded into a real board yet, nor written to a flash. The size of a ULX3S's chip is asked in New Project, and checked
-  against the board before loading, by a name openFPGALoader is expected to say. Yosys and nextpnr name lines of the Verilog
+  against the board before loading, by a name openFPGALoader is expected to say; its flash is not written when the board does not say it. Yosys and nextpnr name lines of the Verilog
   GHDL makes, not of the VHDL. A design in both languages is built from those of the top module's language only.
 - FPGA tools: the download was tried on Linux only; there is no GHDL in it for Windows. Old copies are replaced when asked, never by themselves.
 

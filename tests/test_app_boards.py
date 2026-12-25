@@ -28,6 +28,7 @@ def test_a_board_adds_its_two_items(window, project):  # noqa: F811
 
 
 def test_load_runs_at_once_and_the_flash_waits_for_a_yes(window, project):  # noqa: F811
+    (project / "said_openFPGALoader_detect").write_text("model  LFE5U-12")
     window._post(lambda: window._build_chosen("Load into the Board"))
     window.app.wait_until(lambda: window.status.value.startswith("Load into the Board: done"), 20)
     asked = len(_asked(project))

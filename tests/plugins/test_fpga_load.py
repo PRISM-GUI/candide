@@ -2,6 +2,8 @@
 
 import os
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -12,13 +14,15 @@ from conftest import write_program
 from plugins.test_fpga import new_core
 
 TOOL = """
-import pathlib, sys
+import pathlib, sys, time
 name = pathlib.Path(sys.argv[0]).stem
 with open("asked", "a") as asked:
     print(name, *sys.argv[1:], file=asked)
 said = pathlib.Path("said_" + name + ("_detect" if "--detect" in sys.argv else ""))
 if said.exists():
-    print(said.read_text())
+    print(said.read_text(), flush=True)
+    if "waits" in said.read_text():
+        time.sleep(60)
     sys.exit(1 if "rror" in said.read_text() or "nable" in said.read_text() else 0)
 if "--report" in sys.argv:
     pathlib.Path(sys.argv[sys.argv.index("--report") + 1]).write_text(
@@ -77,7 +81,19 @@ def test_load_builds_first_and_writes_the_memory(project, core):
     assert lines[-2:] == ["openFPGALoader -b ulx3s --detect", "openFPGALoader -b ulx3s build/board/ulx3s/blink.bit"]
 
 
+def _wait_for(condition):
+    deadline = time.monotonic() + 20
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def _detects(project, said):
+    (project / "said_openFPGALoader_detect").write_text(said)
+
+
 def test_the_flash_is_another_command(project, core):
+    _detects(project, "model  LFE5U-12")
     core.commands.run("fpga.write_flash")
     assert (project / "asked").read_text().splitlines()[-1] == "openFPGALoader -b ulx3s -f build/board/ulx3s/blink.bit"
 
@@ -92,10 +108,38 @@ def test_a_design_that_does_not_build_is_not_loaded(project, core):
 
 
 def test_another_chip_than_the_projects_is_said_before_anything_is_written(project, core):
-    (project / "said_openFPGALoader_detect").write_text("model  LFE5U-85")
+    _detects(project, "model  LFE5U-85")
     with pytest.raises(BoardError, match='this ULX3S has the 85F: write chip = "85F" in fpga.toml'):
         core.commands.run("fpga.load")
     assert _asked(project).count("openFPGALoader") == 1
+
+
+@pytest.mark.parametrize("command", ["fpga.load", "fpga.write_flash"])
+def test_stop_while_the_board_is_asked_for_its_chip_writes_nothing(project, core, command):
+    _detects(project, "waits")
+    with ThreadPoolExecutor(1) as pool:
+        running = pool.submit(core.commands.run, command)
+        _wait_for(lambda: "openFPGALoader" in _asked(project))
+        core.commands.run("fpga.cancel")
+        result = running.result(20)
+    assert result.cancelled and str(result) == "cancelled"
+    assert _asked(project).count("openFPGALoader") == 1
+
+
+@pytest.mark.parametrize(
+    ("said", "why"),
+    [
+        ("unable to open ftdi device: -3 (device not found)", "the ULX3S does not say which chip it has: unable to open ftdi device"),
+        ("model  XC7A35", "the ULX3S does not say which chip it has"),
+    ],
+)
+def test_the_flash_is_not_written_when_the_chip_is_not_known(project, core, said, why):
+    """It cannot be taken back; the memory of the chip forgets, so loading goes on."""
+    _detects(project, said)
+    with pytest.raises(BoardError, match=why):
+        core.commands.run("fpga.write_flash")
+    assert _asked(project).count("openFPGALoader") == 1
+    assert core.commands.run("fpga.load").exit_code == 0
 
 
 def test_a_board_that_does_not_answer_shows_what_its_usb_needs(project, core, monkeypatch):

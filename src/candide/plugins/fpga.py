@@ -177,20 +177,32 @@ class FpgaPlugin(BuildPlugin):
         built = self._built(project, [self._make(plan)], started, plan)
         if built.cancelled or built.exit_code != 0:
             return built
-        self._same_chip(project, board)
+        detected = self._detect(board)
+        if detected is not None and detected.cancelled:
+            return result_of(detected, command=" ".join(loader))
+        if detected is not None:
+            self._same_chip(project, board, detected, flash)
         loaded = self._jobs.run(FOLDER, list(loader), self._root, cancellable=not flash, env=fpga_tools.environment())
         if loaded.exit_code != 0 and not loaded.cancelled and sys.platform == "linux":
             self._show_usb_rights(board)
         return replace(result_of(loaded, command=" ".join(loader)), note=built.note if loaded.exit_code == 0 else "")
 
-    def _same_chip(self, project: Project, board: Board) -> None:
-        """Before anything is written: a board that does not say which it has is given what the project says."""
+    def _detect(self, board: Board) -> Finished | None:
+        """What the board says of its chip; None when it is sold with only one."""
         if len(board.chips) == 1:
-            return
-        lines = self._jobs.run(FOLDER, list(detect_step(board, self._program)), self._root, cancellable=True, env=fpga_tools.environment()).lines
-        there, wanted = chip_found(board, lines), project.chip or next(iter(board.chips))
+            return None
+        return self._jobs.run(
+            FOLDER, list(detect_step(board, self._program)), self._root, cancellable=True, env=fpga_tools.environment()
+        )
+
+    def _same_chip(self, project: Project, board: Board, detected: Finished, flash: bool) -> None:
+        """Before anything is written. The memory of a chip that is not known may be loaded, it forgets; its flash is left alone."""
+        there, wanted = chip_found(board, detected.lines), project.chip or next(iter(board.chips))
         if there not in ("", wanted):
             raise BoardError(f'this {board.title} has the {there}: write chip = "{there}" in {FILE}')
+        if flash and (detected.exit_code != 0 or not there):
+            said = next((f": {line.strip()}" for line in detected.lines if line.strip()), "")
+            raise BoardError(f"nothing was written, the {board.title} does not say which chip it has{said}")
 
     def _show_usb_rights(self, board: Board) -> None:
         run = self._core.output.start(f"If the {board.title} is plugged in", "build", self._root)
