@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from candide.core import fpga_tools
 from candide.core.board import Board as ProjectsBoard
-from candide.core.files import is_own_file
+from candide.core.files import is_own_file, read_regular
 from candide.core.programs import find
 from candide.core.python_env import read_project as read_python_project
 from candide.core.python_packages import packages_of
@@ -44,6 +44,7 @@ from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.waves_text import waves_text
 
 _CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Made by Candide: it can be deleted.\n"
+_MOST_SOURCE_BYTES = 4_000_000
 _TRIED = "build/design"  # where a design without a board is written, to see that it can be
 _STOPPED = ("simulation stopped by --stop-time", "Stopped after ")
 
@@ -105,8 +106,18 @@ def _add_waves_of_files(core) -> None:
 
 def _places(core, signal: str, files: Iterable[str]) -> list[Place]:
     """Of the files in Python, those that describe hardware."""
-    texts = {path: core.runner.read_text(core.workspace.root / path) or "" for path in files if is_source(path)}
+    texts = {path: _own_source(core.workspace.root, path) for path in files if is_source(path)}
     return places_of(signal, {path: text for path, text in texts.items() if language_of(path) != PYTHON or describes_hardware(text)})
+
+
+def _own_source(root: pathlib.Path, path: str) -> str:
+    """"" for one reached through a link, which could lead out of the project, and for one too large to be written by hand."""
+    if not is_own_file(root, path):
+        return ""
+    try:
+        return read_regular(root / path, _MOST_SOURCE_BYTES, allow_symlink=False).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def _converter_checks(core) -> list[Check]:

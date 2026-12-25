@@ -262,6 +262,25 @@ def test_the_code_of_a_signal_is_found_in_any_project_that_has_it(tmp_path):
     assert (place.path, place.line, place.module) == ("counter.v", 2, "dut")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="links need a right of their own there")
+@pytest.mark.parametrize("is_fpga", [False, True])
+def test_a_link_or_a_huge_file_is_not_read_for_the_code_of_a_signal(tmp_path, monkeypatch, is_fpga):
+    root, outside = tmp_path / "project", tmp_path / "secret.v"
+    root.mkdir()
+    (root / ("fpga.toml" if is_fpga else "meson.build")).write_text('top = "dut"\nsources = ["*.v"]\n' if is_fpga else "project('a')\n")
+    module = "module dut;\n  reg count;\nendmodule\n"
+    outside.write_text(module)
+    (root / "linked.v").symlink_to(outside)
+    core = new_core(root)
+    fpga.activate(core)
+    assert core.commands.run("fpga.where", signal="dut.count") == []
+    (root / "own.v").write_bytes(b"// \xe9\n" + module.encode())
+    core.workspace._listed = None
+    assert [place.path for place in core.commands.run("fpga.where", signal="dut.count")] == ["own.v"]
+    monkeypatch.setattr(fpga, "_MOST_SOURCE_BYTES", 10)
+    assert core.commands.run("fpga.where", signal="dut.count") == []
+
+
 def test_reading_is_free_and_running_asks(project):
     asks = {info.name: info.mutating for info in _core(project).commands.list() if info.name.startswith("fpga.")}
     assert {name for name, mutating in asks.items() if mutating} == {
