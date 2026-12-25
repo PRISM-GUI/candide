@@ -103,7 +103,7 @@ class FunctionSizes:
         return {path.rstrip("/") for path in git.ignored()} if git is not None else set()
 
     def _language(self, path: str) -> str | None:
-        language = self._core.languages.for_path(path)
+        language = self._core.languages.code_for_path(path)
         if language is None or language.name in self._without_server:
             return None
         return language.name if self._core.code_model.provider_of(language.name) else None

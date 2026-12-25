@@ -1,0 +1,13 @@
+name = "latex"
+display = "LaTeX"
+patterns = ["*.tex", "*.sty", "*.cls", "*.bib"]
+ids = { "*.bib" = "bibtex" }
+
+[[servers]]
+name = "texlab"
+command = ["texlab"]
+get = "https://github.com/latex-lsp/texlab/releases"
+trusted_only = true  # it runs latexmk to read the project's latexmkrc, which is a program
+
+[[formatters]]
+name = "language server"  # which runs latexindent

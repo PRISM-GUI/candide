@@ -141,3 +141,23 @@ def test_on_windows_a_program_is_not_looked_for_in_the_folder_candide_was_starte
     environment = {"PATH": "C:\\Windows"}
     setup.complete_path(environment, windows=True)
     assert environment == {"PATH": "C:\\Windows", "NoDefaultCurrentDirectoryInExePath": "1"}
+
+
+def test_a_server_candide_does_not_install_says_how_to_get_it(machine):
+    rust = Server("rust-analyzer", ["rust-analyzer"], get="rustup component add rust-analyzer")
+    assert setup.server_fix("rust", rust) == setup.Typed("sudo dnf install rust-analyzer")
+    machine.add("rustup")
+    assert setup.server_fix("rust", rust) == setup.Typed("rustup component add rust-analyzer")
+    assert setup.server_fix("latex", Server("texlab", ["texlab"], get="https://x.org")) == setup.Page("https://x.org")
+    assert setup.server_fix("a", Server("a", ["a"], npm=["a"])) == setup.ServerInstall("a", "a")
+
+
+def test_a_language_with_a_few_files_only_is_offered_not_asked_for(machine):
+    fortran = Language("fortran", ["*.f90"], display="Fortran", servers=[Server("fortls", ["fortls"], install="fortls")])
+    found = _found([CPP, fortran], "meson", few={"fortran"})
+    assert found["C++ language server"].needed and not found["Fortran language server"].needed
+    assert found["Fortran compiler"].fix == setup.Typed("sudo dnf install gcc-gfortran")
+
+
+def test_a_cargo_project_needs_cargo(machine):
+    assert _found(build="cargo")["Cargo"].needed and "Cargo" not in _found(build="meson")

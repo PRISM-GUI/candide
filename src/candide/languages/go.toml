@@ -1,0 +1,10 @@
+name = "go"
+display = "Go"
+patterns = ["*.go"]
+run = ["go", "run", "{path}"]
+
+[[servers]]
+name = "gopls"
+command = ["gopls"]
+get = "go install golang.org/x/tools/gopls@latest"
+trusted_only = true  # it runs go, which may fetch the toolchain and the modules the project names

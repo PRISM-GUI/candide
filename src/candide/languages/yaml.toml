@@ -1,0 +1,19 @@
+name = "yaml"
+display = "YAML"
+patterns = ["*.yaml", "*.yml", ".clang-format", ".clang-tidy", ".clangd"]
+aside = true
+
+[[servers]]
+name = "yaml-language-server"
+command = ["yaml-language-server", "--stdio"]
+npm = ["yaml-language-server"]
+trusted_only = true  # it fetches the schema a file names
+
+[[formatters]]
+name = "language server"
+
+[[formatters]]
+name = "prettier"
+command = ["prettier", "--stdin-filepath", "{path}"]
+npm = ["prettier"]
+trusted_only = true  # its settings may be a program

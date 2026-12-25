@@ -16,7 +16,6 @@ from candide.core.keys import BadKey, check, layered, preset, usable
 from candide.core.languages import Language
 from candide.core.settings import Keymap, Settings, SettingsError, Theme, Wrap
 from candide.ui import menus
-from candide.ui.late_fields import late_field
 from candide.ui.palette import runnable
 
 THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
@@ -100,40 +99,63 @@ class KeysTable:
 
 
 class LanguagesPage:
-    """What serves and what formats each language. Held by the window, `w`."""
+    """What serves and what formats a language, one at a time: the open file's first. Held by the window, `w`."""
 
     def __init__(self, window, note: Callable[[str], None]):
         self.w = window
         self._note = note
-        self._languages = [language for language in window.core.languages.all() if language.servers]
-        self._servers = {each.name: self._choice(f"st_server_{each.name}", each, self._server_chosen) for each in self._languages}
-        self._formatters = {each.name: self._choice(f"st_formatter_{each.name}", each, self._formatter_chosen) for each in self._languages}
+        self._languages = {language.display_name: language for language in window.core.languages.all() if language.servers or language.formatters}
         self._names: dict[str, str] = {}  # what a choice says -> the program's name
+        self._filling = False  # the page itself changes a field: no choice of the user's
+        self._server = self._choice("st_server", self._server_chosen)
+        self._formatter = self._choice("st_formatter", self._formatter_chosen)
+        window.st_language.options = sorted(self._languages, key=str.casefold)
+        window.st_language.observe(lambda name: name and self.show())
 
-    def _choice(self, name: str, language: Language, chosen):
-        field = late_field(self.w, prism.choice([]), name)
-        field.observe(lambda label: label and chosen(language, self._names[label]))
+    def _choice(self, name: str, chosen):
+        field = getattr(self.w, name)
+
+        def changed(label: str | None) -> None:
+            if label and not self._filling:
+                chosen(self._shown(), self._names[label])
+
+        field.observe(changed)
         return field
+
+    def _shown(self) -> Language:
+        return self._languages[self.w.st_language.value]
 
     def build(self, vb) -> None:
         w = self.w
         vb.vstack(lambda: (vb.form(lambda: self._rows(vb)), vb.widget(w.st_format), vb.widget(w.st_organize_imports)))
 
     def _rows(self, vb) -> None:
-        for language in self._languages:
-            vb.form_row(f"{language.display_name}: language server", self._servers[language.name])
-            vb.form_row(f"{language.display_name}: formatted by", self._formatters[language.name])
+        vb.form_row("Language", self.w.st_language)
+        vb.form_row("Language server", self._server)
+        vb.form_row("Formatted by", self._formatter)
+
+    def show_for(self, path: str | None) -> None:
+        """The language of the file at `path`, else the one shown last."""
+        language = self.w.core.languages.for_path(path) if path else None
+        shown = language.display_name if language is not None else self.w.st_language.value
+        self.w.st_language.value = shown if shown in self._languages else next(iter(self.w.st_language.options))
+        self.show()
 
     def show(self) -> None:
-        for language in self._languages:
-            self._offer(self._servers[language.name], language.servers, server_choice.chosen(language))
-            self._offer(self._formatters[language.name], server_choice.formatters(language), server_choice.formatter(language))
+        language = self._shown()
+        self._offer("st_server", language.servers, server_choice.chosen(language) if language.servers else None)
+        self._offer("st_formatter", server_choice.formatters(language), server_choice.formatter(language))
 
-    def _offer(self, field, programs: list, current) -> None:
+    def _offer(self, name: str, programs: list, current) -> None:
+        field = getattr(self.w, name)
         labels = {program.name: server_choice.describe(program, current=False) for program in programs}
         self._names |= {label: name for name, label in labels.items()}
-        field.options = list(labels.values())
-        field.value = labels[current.name]
+        self._filling = True
+        try:
+            field.options = list(labels.values())  # says the value again when the new ones have it too
+            field.value = labels[current.name] if current is not None else None
+        finally:
+            self._filling = False
 
     def _server_chosen(self, language: Language, name: str) -> None:
         if name != server_choice.chosen(language).name:
@@ -233,7 +255,7 @@ class SettingsSide:
         threading.Thread(target=self._look_for_fonts, name="candide-fonts", daemon=True).start()
         for name in _NUMBERS:
             self._show_number(name, getattr(settings, name))
-        self._languages.show()
+        self._languages.show_for(self.w.current_path)
         self.w.st_format.value = settings.format_on_save
         self.w.st_organize_imports.value = settings.organize_imports_on_save
         self.w.st_close_pairs.value = settings.close_pairs

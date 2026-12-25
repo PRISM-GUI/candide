@@ -53,7 +53,7 @@ def _marker() -> pathlib.Path:
 
 def _create_venv(run: Run) -> None:
     # --clear: a venv left behind by an interrupted creation has no marker, so it is made again
-    _checked(run, _venv_command())
+    checked(run, _venv_command())
     _marker().touch()  # last: only a venv that came out whole is ready
 
 
@@ -79,11 +79,11 @@ def upgrade(requirements: list[str], run: Run = subprocess.run) -> list[str]:
 
 
 def _pip(run: Run, *arguments: str) -> None:
-    _checked(run, [str(executable("python")), "-I", "-m", "pip", *arguments])
+    checked(run, [str(executable("python")), "-I", "-m", "pip", *arguments])
 
 
 def _versions(run: Run) -> dict[str, str]:
-    result = _checked(run, [str(executable("python")), "-I", "-m", "pip", "list", "--format=json"])
+    result = checked(run, [str(executable("python")), "-I", "-m", "pip", "list", "--format=json"])
     return {_normal(item["name"]): item["version"] for item in json.loads(result.stdout)}
 
 
@@ -91,7 +91,7 @@ def _normal(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def _checked(run: Run, argv: list[str]) -> subprocess.CompletedProcess:
+def checked(run: Run, argv: list[str]) -> subprocess.CompletedProcess:
     result = run(argv, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise InstallError(_last_line(result))

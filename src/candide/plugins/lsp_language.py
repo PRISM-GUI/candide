@@ -14,7 +14,7 @@ from functools import partial
 
 from lsprotocol.types import FileChangeType
 
-from candide.core import server_choice, tools
+from candide.core import npm, server_choice, tools
 from candide.core.code_model import (
     Call,
     Change,
@@ -32,6 +32,7 @@ from candide.core.documents import Document
 from candide.core.facts import Fact
 from candide.core.languages import Formatter, Language, Server
 from candide.core.location import Location, Position, Range, byte_to_utf16
+from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.lsp.session import Diagnostic, LspSession
 
@@ -52,6 +53,7 @@ class Spec:
     language: str
     settings: Callable[[Core, BuildFolder | None, Server], dict] = _no_settings
     arguments: Callable[[BuildFolder | None], list[str]] = _no_arguments
+    follows_build: bool = True  # started again when another build folder is chosen
 
     @property
     def source(self) -> str:
@@ -78,13 +80,7 @@ def install_server(
     into Candide's tools environment, then uses it."""
     bundle = _bundle(core, language)
     server = server_choice.named(bundle, name or server_choice.chosen(bundle).name)
-    if server.install is None:
-        raise ValueError(f"{server.name} has no install recipe")
-    core.post(partial(core.set_status, f"Installing {server.name}\u2026"))
-    try:
-        tools.install(server.install, run)
-    except tools.InstallError as error:
-        raise tools.InstallError(f"Could not install {server.name}: {error}") from error
+    _install(core, server, run)
     _use(core, bundle, server.name)
     return f"{language}: {server.name}"
 
@@ -94,26 +90,27 @@ def choose_formatter(core: Core, language: str, name: str, run: tools.Run = subp
     bundle = _bundle(core, language)
     chosen = server_choice.named_formatter(bundle, name)
     if not server_choice.installed(chosen):
-        _install_formatter(core, chosen, run)
+        _install(core, chosen, run)
     core.settings.set_entry("formatters", bundle.name, name)
     return f"{bundle.display_name} files are formatted by {name}"
 
 
-def _install_formatter(core: Core, formatter: Formatter, run: tools.Run) -> None:
-    if formatter.install is None:
-        raise ValueError(f"{formatter.name} is not installed")
-    core.post(partial(core.set_status, f"Installing {formatter.name}\u2026"))
+def _install(core: Core, program: Server | Formatter, run: tools.Run) -> None:
+    if not program.installable:
+        raise ValueError(f"Candide cannot install {program.name}" + (f": {program.get}" if program.get else ""))
+    core.post(partial(core.set_status, f"Installing {program.name}\u2026"))
     try:
-        tools.install(formatter.install, run)
+        npm.install(program.npm, run) if program.npm else tools.install(program.install, run)
     except tools.InstallError as error:
-        raise tools.InstallError(f"Could not install {formatter.name}: {error}") from error
+        raise tools.InstallError(f"Could not install {program.name}: {error}") from error
 
 
 def update_servers(core: Core, run: tools.Run = subprocess.run) -> str:
     """Update Language Servers: upgrades the servers and formatters installed in Candide's tools environment and
     restarts the running ones that changed."""
-    requirements = _installed_requirements(core)
+    requirements, packages = _installed_requirements(core), _installed_packages(core)
     changed = tools.upgrade(requirements, run) if requirements else []
+    changed += npm.upgrade(packages, run) if packages else []
     _restart_changed(core, changed)
     return ", ".join(changed) or "up to date"
 
@@ -131,23 +128,31 @@ def _use(core: Core, bundle: Language, name: str) -> None:
     core.post(partial(_switch, core, provider, bundle.display_name, name))
 
 
+def _programs(core: Core) -> list[Server | Formatter]:
+    return [program for language in core.languages.all() for program in [*language.servers, *language.formatters]]
+
+
 def _installed_requirements(core: Core) -> list[str]:
-    installed = [
-        program.install
-        for language in core.languages.all()
-        for program in [*language.servers, *language.formatters]
-        if program.install and tools.executable(program.command[0]).exists()
-    ]
+    installed = [each.install for each in _programs(core) if each.install and tools.executable(each.command[0]).exists()]
+    return list(dict.fromkeys(installed))
+
+
+def _installed_packages(core: Core) -> list[str]:
+    installed = [package for each in _programs(core) if each.npm and npm.program(each.command[0], each.npm) for package in each.npm]
     return list(dict.fromkeys(installed))
 
 
 def _restart_changed(core: Core, changed: list[str]) -> None:
     for language in core.languages.all():
-        if server_choice.chosen(language).install not in changed:
+        if not language.servers or not _comes_from(server_choice.chosen(language), changed):
             continue
         provider = core.code_model.provider_of(language.name)
         if isinstance(provider, LspLanguage):
             core.post(provider.restart)
+
+
+def _comes_from(server: Server, changed: list[str]) -> bool:
+    return not {server.install, *server.npm}.isdisjoint(changed)
 
 
 def _switch(core: Core, provider, display: str, name: str) -> None:
@@ -184,7 +189,7 @@ class LspLanguage:
         self._used = 0.0  # when it was last asked
         self.resting = False  # it was stopped because nobody asked it: the next question starts it
         self._idle: threading.Timer | None = None
-        self._missing_reported = False
+        self._why_not = ""  # said once: why there is no server
         self._open: dict[str, Document] = {}
         self._waking = threading.Lock()
         self._woken = False
@@ -440,6 +445,8 @@ class LspLanguage:
     def _format_with(self, formatter: Formatter, command: Callable[[Formatter], list[str]], path: str) -> list[TextEdit]:
         if not server_choice.installed(formatter):
             raise RuntimeError(f"{formatter.name} is not installed")
+        if not self._may_run(formatter):
+            raise RuntimeError(f"{formatter.name} runs what the project brings: trust the folder first")
         relative = self._relative(path)
         document = self._core.documents.get(path)
         if document is not None:
@@ -474,7 +481,7 @@ class LspLanguage:
             self._open[document.path] = document
             before = self._running
             if (session := self._ensure_session()) is not None and session is before:  # a new one has the open files
-                session.open(document.path, document.language, document.text, document.version)
+                session.open(document.path, self._id_of(document), document.text, document.version)
         elif event == "change":
             self._open[document.path] = document
             if (session := self._session) is not None:
@@ -484,6 +491,11 @@ class LspLanguage:
             if (session := self._running) is not None:
                 session.close(document.path)
 
+    def start_missing(self) -> None:
+        """Its server may be there now."""
+        if self._running is None and not self.resting and self._open:
+            self._ensure_session()
+
     def restart(self) -> None:
         """Stops the running session, if any, and starts the chosen server for the open documents."""
         with self._using:
@@ -492,7 +504,7 @@ class LspLanguage:
             self.resting = self.resting or old is not None
         if old is not None:
             old.stop()
-        self._missing_reported = False
+        self._why_not = ""
         self._core.facts.clear(self._spec.source)
         if self._open:
             self._ensure_session()
@@ -502,15 +514,26 @@ class LspLanguage:
         return server_choice.chosen(bundle) if bundle is not None and bundle.servers else None
 
     def _command(self, server: Server) -> list[str] | None:
-        command = server_choice.command(server)
         if not server_choice.installed(server):
-            if not self._missing_reported:
-                self._missing_reported = True
-                self._core.set_status(
-                    f"{server.name} not found \u2014 run Install Language Server"
-                )
+            self._say_why_not(f"{server.name} not found \u2014 run Install Language Server")
             return None
-        return [*command, *self._spec.arguments(self._core.workspace.active_build)]
+        if not self._may_run(server):
+            self._say_why_not(f"{server.name} runs what the project brings: it starts once you trust the folder")
+            return None
+        return [*server_choice.command(server), *self._spec.arguments(self._core.workspace.active_build)]
+
+    def _may_run(self, program: Server | Formatter) -> bool:
+        return not program.trusted_only or Trust().trusts(self._core.workspace.root)
+
+    def _say_why_not(self, reason: str) -> None:
+        bundle = self._core.languages.get(self._spec.language)
+        if self._why_not != reason and not (bundle is not None and bundle.aside):
+            self._why_not = reason
+            self._core.set_status(reason)
+
+    def _id_of(self, document: Document) -> str:
+        bundle = self._core.languages.get(self._spec.language)
+        return bundle.id_of(document.path) if bundle is not None else document.language
 
     def _ensure_session(self) -> LspSession | None:
         """The session; when there is none, a new one with the open documents."""
@@ -518,7 +541,7 @@ class LspLanguage:
             self._used = time.monotonic()
             if self._running is None and (session := self._start_session()) is not None:
                 for document in list(self._open.values()):
-                    session.open(document.path, document.language, document.text, document.version)
+                    session.open(document.path, self._id_of(document), document.text, document.version)
                 self._running, self.resting = session, False
             return self._running
 
@@ -553,9 +576,12 @@ class LspLanguage:
         }
         self._seen = (self._seen | there) - (paths - there)
         session.files_changed(kinds)
+        for path in there & self._open.keys():
+            session.saved(path)
 
     def _build_changed(self, folder) -> None:
-        self.restart()
+        if self._spec.follows_build:
+            self.restart()
 
     def _publish_diagnostics(
         self, path: str, version: int | None, items: list[Diagnostic]

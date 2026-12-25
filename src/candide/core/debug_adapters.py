@@ -8,7 +8,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 
-from candide.core import tools
+from candide.core import rustup, tools
 from candide.core.languages import Debugger, Language
 
 _PYTHON = "{python}"
@@ -33,7 +33,9 @@ def resolve(debugger: Debugger) -> list[str] | None:
         python = _python_with_module(debugger.install or "")
         return None if python is None else [python, *arguments]
     found = shutil.which(program)
-    return None if found is None else [found, *arguments]
+    if found is None or (debugger.needs and shutil.which(debugger.needs) is None):
+        return None
+    return [rustup.real(found) if rustup.is_proxy(found) else found, *arguments]
 
 
 def first_available(language: Language) -> Debugger | None:

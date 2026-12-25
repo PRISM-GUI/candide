@@ -9,11 +9,12 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 
 from candide.core import debug_adapters, server_choice
 from candide.core.agents import AgentMissing, AgentSpec, load_agents, logged_in, resolve_command
-from candide.core.languages import Language
+from candide.core.languages import Language, Server
 from candide.core.programs import find
 from candide.core.python_env import uv_program
 
@@ -106,6 +107,10 @@ _PACKAGES = {
     "openocd": {"dnf": "openocd", "apt": "openocd", "pacman": "openocd", "brew": "open-ocd", "winget": "xpack-dev-tools.openocd-xpack"},
     "dfu-util": {"dnf": "dfu-util", "apt": "dfu-util", "pacman": "dfu-util", "brew": "dfu-util"},
     "eim": {"brew": "espressif/eim/eim"},  # installs ESP-IDF; elsewhere it asks for one more place to install from
+    "cargo": {"dnf": "cargo", "apt": "cargo", "pacman": "rust", "brew": "rust", "winget": "Rustlang.Rustup"},
+    "rust-analyzer": {"dnf": "rust-analyzer", "pacman": "rust-analyzer", "brew": "rust-analyzer"},
+    "gfortran": {"dnf": "gcc-gfortran", "apt": "gfortran", "pacman": "gcc-fortran", "brew": "gcc"},
+    "gopls": {"dnf": "gopls", "pacman": "gopls", "brew": "gopls"},
     "nvim": {"dnf": "neovim", "apt": "neovim", "pacman": "neovim", "brew": "neovim", "winget": "Neovim.Neovim"},
     "riscv-gcc": {"dnf": "gcc-riscv64-linux-gnu", "apt": "gcc-riscv64-unknown-elf", "pacman": "riscv64-elf-gcc", "brew": "riscv64-elf-gcc"},
 }
@@ -121,6 +126,10 @@ _PAGES = {
     "openocd": "https://openocd.org/pages/getting-openocd.html",
     "dfu-util": "https://dfu-util.sourceforge.net",
     "eim": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/",
+    "cargo": "https://rustup.rs",
+    "rust-analyzer": "https://rust-analyzer.github.io/book/installation.html",
+    "gfortran": "https://fortran-lang.org/learn/os_setup/install_gfortran/",
+    "gopls": "https://go.dev/gopls/",
     "nvim": "https://neovim.io/doc/install/",
     "riscv-gcc": "https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/docs/install/",
 }
@@ -143,10 +152,21 @@ def install(program: str, manager: str | None) -> Fix:
     return Typed(_INSTALLS[manager].format(package)) if manager and package else Page(_PAGES[program])
 
 
+def server_fix(language: str, server: Server) -> Fix | None:
+    """How the user gets it: Candide installs it, or a command to run, or its page."""
+    if server.installable:
+        return ServerInstall(language, server.name)
+    if not server.get or server.get.startswith("https://"):
+        return Page(server.get) if server.get else None
+    if shutil.which(server.get.split()[0]) or server.name not in _PACKAGES:
+        return Typed(server.get)
+    return install(server.name, package_manager())
+
+
 def checks(
-    languages: list[Language], *, build: str | None, python: bool, on_github: bool, project: pathlib.Path | None = None, trusted: bool = False
+    languages: list[Language], *, few: Collection[str] = (), build: str | None, python: bool, on_github: bool, project: pathlib.Path | None = None, trusted: bool = False
 ) -> list[Check]:
-    """For a project that has files of these languages; the missing first, those it needs before the others.
+    """For a project that has files of these languages, only `few` of some; the missing first, those it needs before the others.
     Runs programs: not on the window's thread."""
     manager = package_manager()
     cpp = next((language for language in languages if language.name == "cpp"), None)
@@ -157,12 +177,16 @@ def checks(
     asked = [program("git", "Git", "Changes, history, agents in a copy of the project", found=shutil.which("git"))]
     if build == "cmake":
         asked.append(program("cmake", "CMake", "Builds this project", found=shutil.which("cmake"), needed=True))
+    if build == "cargo":
+        asked.append(program("cargo", "Cargo", "Builds this project", found=find("cargo"), needed=True))
+    if any(language.name == "fortran" for language in languages):
+        asked.append(program("gfortran", "Fortran compiler", "Builds Fortran", found=_fortran_compiler(), needed=build is not None))
     if cpp is not None:
         asked.append(program("c++", "C++ compiler", "Builds C and C++", found=_compiler(), needed=build is not None))
     if cpp is not None:
         asked.append(program("gdb", "C++ debugger", "Debugs programs and tests", found=_debugger(cpp)))
-    asked += [_server(language) for language in languages if language.servers]
-    asked += [_debugger_check(language) for language in languages if language is not cpp and language.debuggers]
+    asked += [_server(language, needed=language.name not in few) for language in languages if language.servers]
+    asked += [_debugger_check(language, manager) for language in languages if language is not cpp and language.debuggers]
     if python:
         asked.append(program("uv", "uv", "Makes Python environments, fast, with any version of Python", found=uv_program()))
     if on_github:
@@ -203,17 +227,21 @@ def _debugger(cpp: Language) -> str | None:
     return debugger.name if debugger else None
 
 
-def _debugger_check(language: Language) -> Check:
+def _fortran_compiler() -> str | None:
+    return next(filter(None, map(shutil.which, ("gfortran", "ifx", "flang", "flang-new"))), None)
+
+
+def _debugger_check(language: Language, manager: str | None) -> Check:
     ours = next((debugger for debugger in language.debuggers if debugger.install), None)
-    fix = DebuggerInstall(language.name, ours.name) if ours else None
+    fix = DebuggerInstall(language.name, ours.name) if ours else install("gdb", manager)
     return Check(f"{language.display_name} debugger", "Debugs files and tests", _debugger(language) or "", fix=fix)
 
 
-def _server(language: Language) -> Check:
+def _server(language: Language, needed: bool) -> Check:
     server = server_choice.chosen(language)
-    fix = ServerInstall(language.name, server.name) if server.install else None
+    fix = server_fix(language.name, server)
     found = server.name if server_choice.installed(server) else ""
-    return Check(f"{language.display_name} language server", f"{server.name}: completion, definitions, errors as you type", found, True, fix=fix)
+    return Check(f"{language.display_name} language server", f"{server.name}: completion, definitions, errors as you type", found, needed, fix=fix)
 
 
 def _github(manager: str | None) -> Check:
@@ -277,7 +305,7 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess | None:
         return None
 
 
-_USUAL_FOLDERS = ("/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.cargo/bin")
+_USUAL_FOLDERS = ("/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.cargo/bin", "~/go/bin")
 
 
 def complete_path(environment: dict[str, str] = os.environ, windows: bool = os.name == "nt") -> None:  # type: ignore[assignment]

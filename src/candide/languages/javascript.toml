@@ -1,0 +1,20 @@
+name = "javascript"
+display = "JavaScript and TypeScript"
+patterns = ["*.js", "*.mjs", "*.cjs", "*.jsx", "*.ts", "*.mts", "*.cts", "*.tsx"]
+ids = { "*.tsx" = "typescriptreact", "*.jsx" = "javascriptreact", "*.ts" = "typescript", "*.[mc]ts" = "typescript" }
+run = ["{node}", "{path}"]
+
+[[servers]]
+name = "typescript-language-server"
+command = ["typescript-language-server", "--stdio"]
+npm = ["typescript-language-server", "typescript@6"]  # it does not start with typescript 7
+trusted_only = true  # it runs the TypeScript of the project's node_modules
+
+[[formatters]]
+name = "prettier"
+command = ["prettier", "--stdin-filepath", "{path}"]
+npm = ["prettier"]
+trusted_only = true  # its settings may be a program
+
+[[formatters]]
+name = "language server"

@@ -1,0 +1,16 @@
+name = "shell"
+display = "Bash"
+patterns = ["*.sh", "*.bash", ".bashrc", ".bash_profile", ".profile"]
+ids = { "*" = "shellscript" }
+run = ["bash", "{path}"]
+aside = true
+
+[[servers]]
+name = "bash-language-server"  # its problems are what shellcheck finds, when that is installed
+command = ["bash-language-server", "start"]
+npm = ["bash-language-server"]
+
+[[formatters]]
+name = "shfmt"
+command = ["shfmt", "-filename", "{path}", "-"]
+install = "shfmt-py"

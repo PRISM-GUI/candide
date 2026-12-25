@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from candide.core import setup
 from candide.core.trust import Trust
+from candide.plugins.lsp_language import LspLanguage
 from candide.plugins.project_setup import project_checks
 from candide.ui.command_watch import CommandWatch
 from candide.ui.github_window import open_web
@@ -94,6 +95,8 @@ class SetupSide:
         came = {check.title for check in self._shown if check.missing} & {check.title for check in checks if not check.missing}
         if "GitHub" in came and self.w._github is not None:
             self.w._github.refresh()
+        if came:
+            self._start_servers()
         self._shown = checks
         self.w.su_rows.replace_all([row(check) for check in checks])
         self.needed = needed = [check for check in missing if check.needed]
@@ -108,10 +111,18 @@ class SetupSide:
             self.w.su_rows.selected = None  # to be clicked again
             self._fix(self._shown[index])
 
+    def _start_servers(self) -> None:
+        for provider in self.w.core.code_model.providers():
+            if isinstance(provider, LspLanguage):
+                provider.start_missing()
+
     def _fix(self, check: setup.Check) -> None:
-        fix, w = check.fix if check.missing else check.then, self.w
-        if fix is None:
-            return
+        fix = check.fix if check.missing else check.then
+        if fix is not None:
+            self.do(fix)
+
+    def do(self, fix: setup.Fix) -> None:
+        w = self.w
         w.su_popup.open = False
         if isinstance(fix, setup.Typed):
             self._look_after(w._terminals.type(fix.command))

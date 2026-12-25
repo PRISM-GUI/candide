@@ -6,6 +6,7 @@ import pathlib
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 
+from candide.core import npm, programs
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.core import Core
 from candide.core.languages import Language
@@ -60,6 +61,11 @@ def kind_of(path: str, language: Language | None) -> str:
     if language is not None:
         return language.display_name
     return pathlib.PurePath(path).suffix or "these"
+
+
+def _node(root: pathlib.Path) -> str:
+    """The user's; else the one Candide brings."""
+    return programs.find("node", outside=[root]) or npm.node()
 
 
 @dataclass(frozen=True)
@@ -138,7 +144,7 @@ class RunPlugin:
             if (uv := uv_program()) is None:
                 return f"{path} names the packages it needs, and uv is what installs them: see File > Set Up Tools"
             return self.as_wanted(path, Program([uv, "run", "--script", path], root, {}), arguments)
-        argv = [part.format(python=project_python(root), path=path) for part in language.run]
+        argv = [part.format(python=project_python(root), node=_node(root), path=path) for part in language.run]
         return self.as_wanted(path, Program(argv, root, python_env(self._core)), arguments)
 
     def program_of(self, target: str, built: Built, arguments: str | None = None) -> Program:

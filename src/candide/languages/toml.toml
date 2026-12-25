@@ -1,0 +1,13 @@
+name = "toml"
+display = "TOML"
+patterns = ["*.toml"]
+aside = true
+
+[[servers]]
+name = "tombi"
+command = ["tombi", "lsp"]
+install = "tombi"
+trusted_only = true  # it fetches the schema a file names
+
+[[formatters]]
+name = "language server"

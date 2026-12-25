@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import pathlib
+from collections import Counter
 
 from candide.core import project_update, setup
 from candide.core.build_system import build_system
@@ -12,18 +14,33 @@ from candide.core.new_project import NeedsTrust, NewProjectError
 from candide.core.python_env import read_project
 from candide.core.templates import TemplateStore
 from candide.core.trust import Trust
+from candide.core.workspace import is_vendored
 from candide.plugins.github import GitHub
 
 _LOGGER = logging.getLogger(__name__)
 
 
+_A_PART = 0.1  # of the project's sources: with fewer files, it does well without the language's server
+
+
+def languages_of(core: Core) -> Counter[str]:
+    """How many files the project has of each language it is written in."""
+    paths = (path for path in core.workspace.files() if not is_vendored(path))
+    kinds = Counter(pathlib.PurePath(path).suffix or path for path in paths)
+    found: Counter[str] = Counter()
+    for suffix, files in kinds.items():
+        if language := core.languages.code_for_path(f"a{suffix}"):
+            found[language.name] += files
+    return found
+
+
 def project_checks(core: Core) -> list[setup.Check]:
     """Runs programs: not on a window's thread."""
     root, trusted = core.workspace.root, Trust().trusts(core.workspace.root)
-    suffixes = {path.rpartition(".")[2] for path in core.workspace.files()}
-    there = {language.name: language for suffix in suffixes if (language := core.languages.for_path(f"a.{suffix}"))}
+    written_in = languages_of(core)
     found = setup.checks(
-        [there[name] for name in sorted(there)],
+        [core.languages.get(name) for name in sorted(written_in)],
+        few={name for name, files in written_in.items() if files < _A_PART * written_in.total()},
         build=build_system(core),
         python=read_project(root) is not None,
         on_github=trusted and GitHub(root).on_github(),

@@ -1,0 +1,20 @@
+name = "json"
+display = "JSON"
+patterns = ["*.json", "*.jsonc"]
+ids = { "*.jsonc" = "jsonc", "tsconfig*.json" = "jsonc" }
+aside = true
+
+[[servers]]
+name = "vscode-json-language-server"
+command = ["vscode-json-language-server", "--stdio"]
+npm = ["vscode-langservers-extracted"]
+settings = { provideFormatter = true }
+
+[[formatters]]
+name = "language server"
+
+[[formatters]]
+name = "prettier"
+command = ["prettier", "--stdin-filepath", "{path}"]
+npm = ["prettier"]
+trusted_only = true  # its settings may be a program

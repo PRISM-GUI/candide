@@ -1,0 +1,31 @@
+name = "rust"
+display = "Rust"
+patterns = ["*.rs"]
+
+[[servers]]
+name = "rust-analyzer"
+command = ["rust-analyzer"]
+get = "rustup component add rust-analyzer"
+trusted_only = true  # it runs cargo, so the build scripts and macros of the project and of what it uses
+# Its own target folder, for its checks not to hold back a build of the user's.
+settings = { cargo = { targetDir = true } }
+
+[[formatters]]
+name = "language server"  # which runs rustfmt
+
+[[debuggers]]
+name = "rust-gdb"
+command = ["rust-gdb", "--interpreter=dap"]  # gdb with rustc's printers of its types
+needs = "gdb"
+launch = { request = "launch", program = "{exe}", cwd = "{build}" }
+
+[[debuggers]]
+name = "lldb-dap"
+command = ["lldb-dap"]
+launch = { request = "launch", program = "{exe}", cwd = "{build}", disableASLR = false }
+in_terminal = { console = "integratedTerminal", runInTerminal = true }
+
+[[debuggers]]
+name = "gdb"
+command = ["gdb", "--interpreter=dap"]
+launch = { request = "launch", program = "{exe}", cwd = "{build}" }

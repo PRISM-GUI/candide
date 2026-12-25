@@ -12,6 +12,13 @@ class Server:
     command: list[str]
     settings: dict = field(default_factory=dict)
     install: str | None = None  # a bare pip project name that installs the server's program
+    npm: list[str] = field(default_factory=list)  # the packages npm installs for it, when pip has none
+    get: str = ""  # for one Candide does not install: the command the user runs in a terminal, or its page
+    trusted_only: bool = False  # it runs programs the project names, or asks the network what its files say
+
+    @property
+    def installable(self) -> bool:
+        return bool(self.install or self.npm)
 
 
 @dataclass(frozen=True)
@@ -26,6 +33,13 @@ class Formatter:
     imports: list[str] = field(default_factory=list)
     lines: list[str] = field(default_factory=list)
     install: str | None = None  # a bare pip project name that installs the program
+    npm: list[str] = field(default_factory=list)  # as a Server's
+    get: str = ""  # as a Server's
+    trusted_only: bool = False  # as a Server's
+
+    @property
+    def installable(self) -> bool:
+        return bool(self.install or self.npm)
 
 
 @dataclass(frozen=True)
@@ -39,23 +53,32 @@ class Debugger:
     launch: dict
     install: str | None = None  # a bare pip project name (also its module) that installs the adapter
     in_terminal: dict | None = None  # what the launch says more to have the program in a terminal; None: it cannot
+    needs: str = ""  # another program, which `command` only starts
 
 
 @dataclass(frozen=True)
 class Language:
     name: str
     patterns: list[str]
-    highlight: str
+    highlight: str = ""  # empty: what the file's name says
     display: str = ""
     servers: list[Server] = field(default_factory=list)  # the first one is the default
     formatters: list[Formatter] = field(default_factory=list)  # the first one found is the default
     debuggers: list[Debugger] = field(default_factory=list)  # the first one found is used
-    # The command that runs a file, "{python}" and "{path}" filled in; empty: none to run.
+    # The command that runs a file, "{python}", "{node}" and "{path}" filled in; empty: none to run.
     run: list[str] = field(default_factory=list)
+    # Beside the code (settings, build files): nobody is told that its server is missing, and no search starts it.
+    aside: bool = False
+    ids: dict[str, str] = field(default_factory=dict)  # what the protocol calls the files of a pattern, when not `name`
 
     @property
     def display_name(self) -> str:
         return self.display or self.name.capitalize()
+
+    def id_of(self, path: str) -> str:
+        """What the language server protocol calls this file's language."""
+        name = pathlib.PurePath(path).name
+        return next((id for pattern, id in self.ids.items() if fnmatch.fnmatch(name, pattern)), self.name)
 
 
 def _load(path: pathlib.Path) -> Language:
@@ -84,6 +107,11 @@ class Languages:
             ),
             None,
         )
+
+    def code_for_path(self, path: str) -> Language | None:
+        """The same, none for what is only beside the code."""
+        language = self.for_path(path)
+        return None if language is None or language.aside else language
 
     def all(self) -> list[Language]:
         return list(self._languages)

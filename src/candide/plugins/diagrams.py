@@ -187,7 +187,7 @@ class CoreLsp:
         document of it is open: the answer to a lookup with nothing open would be an empty one."""
         first: dict[str, str] = {}
         for path in self._core.workspace.files():
-            language = self._core.languages.for_path(path)
+            language = self._core.languages.code_for_path(path)
             if language and self._core.code_model.provider_of(language.name) is not None:
                 first.setdefault(language.name, path)
         return list(first.values())
@@ -705,7 +705,7 @@ class DiagramsPlugin:
                 self._recheck(diagram)
 
     def _has_language(self, path: str) -> bool:
-        return self._core.languages.for_path(path) is not None
+        return self._core.languages.code_for_path(path) is not None
 
     def _reshown(self, shown: Shown, paths: set[str]) -> bool:
         """True when the diagram's own file changed and the diagram was shown again from it."""

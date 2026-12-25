@@ -1,10 +1,13 @@
 import os
 import pathlib
+import subprocess
 import sys
 
 import pytest
 
-from candide.core import server_choice, tools
+from conftest import write_program
+
+from candide.core import npm, rustup, server_choice, tools
 from candide.core.languages import Formatter, Language, Languages, Server
 from candide.core.settings import user_only
 
@@ -143,4 +146,42 @@ def test_the_first_formatter_found_is_the_default():
 
 
 def test_a_language_that_lists_no_formatter_has_its_server():
-    assert server_choice.formatter(Language("plain", ["*.p"], "")).name == "language server"
+    served = Language("plain", ["*.p"], servers=[Server("there", [sys.executable])])
+    assert server_choice.formatter(served).name == "language server"
+    assert server_choice.formatter(Language("plain", ["*.p"])) is server_choice.NO_FORMATTER
+
+
+def test_a_program_of_npm_runs_with_node(monkeypatch):
+    server = Server("ts", ["ts-server", "--stdio"], npm=["ts-server"])
+    assert not server_choice.installed(server)
+    monkeypatch.setattr(npm, "program", lambda name, packages: ["/node", f"/npm/{name}"])
+    assert server_choice.command(server) == ["/node", "/npm/ts-server", "--stdio"]
+
+
+def test_settings_files_are_formatted_on_save_only_when_the_user_said_by_what():
+    aside = Language("yaml", ["*.yaml"], servers=[Server("there", [sys.executable])], aside=True)
+    assert server_choice.formats_on_save(_python()) and not server_choice.formats_on_save(aside)
+    _format_with(aside, "language server")
+    assert server_choice.formats_on_save(aside)
+
+
+@pytest.fixture
+def toolchain(tmp_path, monkeypatch):
+    """A folder of rustup's, whose toolchain has the programs put in the dictionary."""
+    has = {}
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    (tmp_path / "bin").mkdir()
+    write_program(tmp_path / "bin", "rustup", "pass\n")
+    os.link(tmp_path / "bin" / "rustup", tmp_path / "bin" / "rust-analyzer")
+    monkeypatch.setattr(rustup.subprocess, "run", lambda argv, **how: subprocess.CompletedProcess(
+        argv, 0 if argv[-1] in has else 1, has.get(argv[-1], "") + "\n", ""))
+    rustup._real.cache_clear()
+    return has
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the test's program is a script")
+def test_a_program_of_rustups_is_there_only_when_the_toolchain_has_it(toolchain):
+    server = Server("rust-analyzer", ["rust-analyzer"])
+    assert not server_choice.installed(server)
+    toolchain["rust-analyzer"] = sys.executable
+    assert server_choice.command(server) == [sys.executable] and server_choice.installed(server)

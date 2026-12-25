@@ -6,7 +6,7 @@ from __future__ import annotations
 import pathlib
 import sys
 
-from candide.core import programs, tools
+from candide.core import npm, programs, rustup, tools
 from candide.core.languages import Formatter, Language, Server
 from candide.core.settings import user_only
 
@@ -20,7 +20,7 @@ def chosen(language: Language) -> Server:
 
 
 def formatters(language: Language) -> list[Formatter]:
-    by_server = [_BY_SERVER] if all(each.command for each in language.formatters) else []
+    by_server = [_BY_SERVER] if language.servers and all(each.command for each in language.formatters) else []
     return [*language.formatters, *by_server, NO_FORMATTER]
 
 
@@ -29,6 +29,11 @@ def formatter(language: Language) -> Formatter:
     saved = user_only().current.formatters.get(language.name)
     known = formatters(language)
     return next((each for each in known if each.name == saved), None) or next(filter(installed, known))
+
+
+def formats_on_save(language: Language) -> bool:
+    """A project's settings and build files keep their own layout until the user says what formats them."""
+    return not language.aside or language.name in user_only().current.formatters
 
 
 def named(language: Language, name: str) -> Server:
@@ -45,10 +50,10 @@ def named_formatter(language: Language, name: str) -> Formatter:
     return found
 
 
-def command(server: Server | Formatter) -> list[str]:
-    """Its command with the executable found: in the tools environment first, then on
-    the PATH, then next to the interpreter."""
-    return _found(server.command)
+def command(program: Server | Formatter) -> list[str]:
+    """Its command with the executable found: in the tools environment first, then among what npm installed there,
+    then on the PATH, then next to the interpreter."""
+    return _found(program, program.command)
 
 
 def lines_command(formatter: Formatter, first: int, last: int) -> list[str]:
@@ -63,11 +68,14 @@ def _told(argument: str, first: int, last: int) -> str:
 
 
 def imports_command(formatter: Formatter) -> list[str]:
-    return _found(formatter.imports)
+    return _found(formatter, formatter.imports)
 
 
-def _found(command: list[str]) -> list[str]:
-    return [_executable(command[0]), *command[1:]]
+def _found(program: Server | Formatter, command: list[str]) -> list[str]:
+    name, *arguments = command
+    if program.npm and not tools.executable(name).exists() and (by_node := npm.program(name, program.npm)):
+        return [*by_node, *arguments]
+    return [_executable(name), *arguments]
 
 
 def _executable(name: str) -> str:
@@ -75,7 +83,9 @@ def _executable(name: str) -> str:
     installed_here = tools.executable(name)
     if installed_here.exists():
         return str(installed_here)
-    return programs.find(name) or str(pathlib.Path(sys.executable).with_name(name))
+    beside_python = str(pathlib.Path(sys.executable).with_name(name))
+    found = programs.find(name) or beside_python
+    return rustup.real(found) if rustup.is_proxy(found) else found
 
 
 def installed(server: Server | Formatter) -> bool:
@@ -87,7 +97,7 @@ def installed(server: Server | Formatter) -> bool:
 def _missing_note(server: Server | Formatter) -> list[str]:
     if installed(server):
         return []
-    return ["not installed: install" if server.install else "not installed"]
+    return ["not installed: install" if server.installable or server.get else "not installed"]
 
 
 def describe(server: Server | Formatter, current: bool) -> str:

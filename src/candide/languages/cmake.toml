@@ -1,0 +1,15 @@
+name = "cmake"
+display = "CMake"
+patterns = ["CMakeLists.txt", "*.cmake"]
+aside = true
+
+# cmake-language-server, the one pip has, does not start with the pygls it brings.
+[[servers]]
+name = "neocmakelsp"
+command = ["neocmakelsp", "stdio"]
+get = "https://github.com/neocmakelsp/neocmakelsp/releases"
+
+[[formatters]]
+name = "gersemi"
+command = ["gersemi", "--stdin-filepath", "{path}", "-"]
+install = "gersemi"

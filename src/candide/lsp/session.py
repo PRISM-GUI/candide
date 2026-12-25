@@ -47,7 +47,7 @@ _HIERARCHY_TIMEOUT = 20.0
 _READING_SECONDS, _READING_PAUSE = 6.0, 0.25  # a server that just started reads the project first
 _ORGANIZE_IMPORTS = "source.organizeImports"
 _MOST_NESTED = 500  # ranges one round the other
-_INDEX_PROGRESS_TOKEN = "backgroundIndexProgress"
+_INDEX_PROGRESS = ("backgroundIndexProgress", "rustAnalyzer/")  # how clangd and rust-analyzer name theirs
 
 
 @dataclass(frozen=True)
@@ -255,6 +255,16 @@ class LspSession:
             changes=[types.FileEvent(uri=self._uri(path), type=kind) for path, kind in kinds.items()]
         )
         self._notify(lambda client: client.workspace_did_change_watched_files(params))
+
+    def saved(self, path: str) -> None:
+        """Some servers look for more once a file is saved: rust-analyzer runs cargo check."""
+        params = types.DidSaveTextDocumentParams(types.TextDocumentIdentifier(uri=self._uri(path)))
+        if self._wants_saves():
+            self._notify(lambda client: client.text_document_did_save(params))
+
+    def _wants_saves(self) -> bool:
+        sync = self._capabilities and self._capabilities.text_document_sync
+        return isinstance(sync, types.TextDocumentSyncOptions) and bool(sync.save)
 
     def definition(self, loc: Location) -> list[Location]:
         result = self._request(
@@ -942,8 +952,9 @@ class LspSession:
                 window=types.WindowClientCapabilities(work_done_progress=True),
                 text_document=types.TextDocumentClientCapabilities(
                     synchronization=types.TextDocumentSyncClientCapabilities(
-                        dynamic_registration=False
+                        dynamic_registration=False, did_save=True
                     ),
+                    publish_diagnostics=types.PublishDiagnosticsClientCapabilities(),
                     definition=types.DefinitionClientCapabilities(link_support=True),
                     hover=types.HoverClientCapabilities(
                         content_format=[
@@ -999,7 +1010,7 @@ class LspSession:
         )
 
     def _on_progress(self, params: types.ProgressParams) -> None:
-        if params.token != _INDEX_PROGRESS_TOKEN:
+        if not str(params.token).startswith(_INDEX_PROGRESS):
             return
         value = params.value
         kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)

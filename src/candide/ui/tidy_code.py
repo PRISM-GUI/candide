@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from candide.core import server_choice
 from candide.core.code_model import TextEdit
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,7 +30,8 @@ class TidyCode:
         steps = []
         if settings.organize_imports_on_save:
             steps.append((w.core.code_model.organize_imports_async, _NOT_SORTED))
-        if settings.format_on_save:
+        language = w.core.languages.for_path(path)
+        if settings.format_on_save and (language is None or server_choice.formats_on_save(language)):
             steps.append((w._formatting, _NOT_FORMATTED))
         self._run(path, steps)
 

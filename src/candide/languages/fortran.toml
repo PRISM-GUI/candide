@@ -1,0 +1,27 @@
+name = "fortran"
+display = "Fortran"
+patterns = [
+  "*.f90", "*.f95", "*.f03", "*.f08", "*.f18", "*.for", "*.ftn", "*.f", "*.fpp",
+  "*.F90", "*.F95", "*.F03", "*.F08", "*.F18", "*.FOR", "*.FTN", "*.F", "*.FPP",
+]
+
+[[servers]]
+name = "fortls"
+command = ["fortls"]
+install = "fortls"
+
+[[formatters]]
+name = "fprettify"
+command = ["fprettify", "--silent"]
+install = "fprettify"
+
+[[debuggers]]
+name = "gdb"
+command = ["gdb", "--interpreter=dap"]
+launch = { request = "launch", program = "{exe}", cwd = "{build}" }
+
+[[debuggers]]
+name = "lldb-dap"
+command = ["lldb-dap"]
+launch = { request = "launch", program = "{exe}", cwd = "{build}", disableASLR = false }
+in_terminal = { console = "integratedTerminal", runInTerminal = true }

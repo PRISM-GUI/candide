@@ -14,7 +14,7 @@ import threading
 
 import prism
 
-from candide.core import navigation, server_choice, tools
+from candide.core import navigation, server_choice, setup, tools
 from candide.core.build_system import NO_TARGETS, TITLES
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
@@ -22,6 +22,7 @@ from candide.core.documents import NotTextError
 from candide.core.files import read_json, read_regular, save_text, write_atomic
 from candide.core.edits import apply_edits, changed_span
 from candide.core.mermaid import block_index_at
+from candide.core.languages import Server
 from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
@@ -765,17 +766,24 @@ class _Window(prism.Model):
         )
 
     def _pick_server(self, language: str, name: str):
-        """A missing server with an install recipe is installed first, then used. Returns the command's future."""
+        """A missing server is installed first, by Candide or by the user, then used. Returns the command's future,
+        None when the user is to do it."""
         server = server_choice.named(self.core.languages.get(language), name)
-        if server.install and not server_choice.installed(server):
-            return self._install(language, name)
+        if (server.installable or server.get) and not server_choice.installed(server):
+            return self._get_server(language, server)
         return self._run_command(_CHOOSE_SERVER, language=language, server=name)
 
     def _install_server(self) -> None:
         """The current file's language server is installed, then used."""
         language = self._file_language()
         if language is not None:
-            self._install(language.name, server_choice.chosen(language).name)
+            self._get_server(language.name, server_choice.chosen(language))
+
+    def _get_server(self, language: str, server: Server):
+        if server.installable or not server.get:
+            return self._install(language, server.name)
+        self.core.settings.set_entry("servers", language, server.name)
+        return self._setup.do(setup.server_fix(language, server))
 
     def _install(self, language: str, server: str):
         """Installs `server` on its own worker. A second install of the same server while the
@@ -2707,6 +2715,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         has_own_keys = prism.field(bool(menus.command_items(keys)))
         st_popup = prism.popup(modal=True, width=560)
         st_title = prism.label("Settings", heading=True)
+        st_language = prism.choice([])
+        st_server = prism.choice([])
+        st_formatter = prism.choice([])
         st_theme = prism.choice(list(THEMES.values()))
         st_zoom = prism.choice([f"{zoom}%" for zoom in ZOOMS])
         st_font = prism.choice([OWN_FONT])

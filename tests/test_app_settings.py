@@ -179,9 +179,10 @@ def test_the_languages_page_says_what_is_found_and_changes_it(make, monkeypatch)
     with prism.headless(window, timeout=20) as app:
         window._post(window._settings.show)
         app.wait_until(lambda: window.st_popup.open, 5)
-        page = window._settings._languages
-        server, formatter = page._servers["python"], page._formatters["python"]
-        assert (server.value, formatter.value) == ("basedpyright", "ruff")
+        server, formatter = window.st_server, window.st_formatter
+        assert {"Rust", "Fortran", "C++"} <= set(window.st_language.options)
+        window.st_language.value = "Python"
+        app.wait_until(lambda: (server.value, formatter.value) == ("basedpyright", "ruff"), 5)
         assert "black (not installed: install)" in formatter.options and "nothing" in formatter.options
         server.value = "ty"
         formatter.value = "nothing"
@@ -189,9 +190,31 @@ def test_the_languages_page_says_what_is_found_and_changes_it(make, monkeypatch)
         assert _saved() == {"servers": {"python": "ty"}, "formatters": {"python": "nothing"}}
         app.wait_until(lambda: window.st_note.value == "", 5)
         monkeypatch.setattr(tools, "install", _no_network)
-        page._formatters["cpp"].value = next(label for label in page._formatters["cpp"].options if label.startswith("clang-format"))
+        window.st_language.value = "C++"
+        app.wait_until(lambda: server.options == ["clangd (not installed: install)"], 5)
+        formatter.value = next(label for label in formatter.options if label.startswith("clang-format"))
         app.wait_until(lambda: "no network" in window.st_note.value, 5)
-        assert page._formatters["cpp"].value == "nothing"
+        assert formatter.value == "nothing"
+
+
+def test_a_choice_that_comes_back_shows_and_undoes_no_other_one(make, monkeypatch):
+    monkeypatch.setattr(server_choice, "installed", lambda program: program.name in ("basedpyright", "ty", "ruff", "nothing"))
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._post(window._settings.show)
+        app.wait_until(lambda: window.st_popup.open, 5)
+        picked = []
+        window._pick_server = lambda language, name: picked.append(name)  # it takes its time
+        window._post(lambda: setattr(window.st_language, "value", "Python"))
+        app.wait_until(lambda: window.st_server.value == "basedpyright", 5)
+        window._post(lambda: setattr(window.st_server, "value", "ty"))
+        app.wait_until(lambda: picked == ["ty"], 5)
+        window._post(window._settings._languages.show)  # the formatter's choice is done
+        app.wait_until(lambda: window.st_server.value == "basedpyright", 5)
+        monkeypatch.setattr(server_choice, "chosen", lambda language: next(each for each in language.servers if each.name == "ty"))
+        window._post(window._settings._languages.show)
+        app.wait_until(lambda: window.st_server.value == "ty", 5)
+        assert picked == ["ty"]
 
 
 def _no_network(*_args):

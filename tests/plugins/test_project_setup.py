@@ -32,3 +32,14 @@ def test_a_project_is_updated_from_its_template_when_its_folder_is_trusted(tmp_p
         assert project_setup.said_of(Updated("gh:x/y", "v2", "v2", (), ())) == "nothing new since v2"
     finally:
         core.close()
+
+
+def test_a_language_counts_when_the_project_is_written_in_it(tmp_path):
+    for name in ("a.py", "b.py", "conf.yaml", "x.toml", "vendor/c.cpp", "tool.rs"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).touch()
+    core = open_workspace(tmp_path)
+    try:
+        assert project_setup.languages_of(core) == {"python": 2, "rust": 1}
+    finally:
+        core.close()
