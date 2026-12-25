@@ -256,9 +256,9 @@ BAD = "</text><image href='file:///etc/passwd'/>&\x07"
     "treemap\n" + "".join(" " * at + f'"{"w" * 300}"\n' for at in range(7)) + " " * 8 + '"x": 1\n',
 ])  # fmt: skip
 def test_no_words_or_numbers_break_a_drawing(source, light):
-    started = time.monotonic()
+    started = time.process_time()
     root = drawn(source, light)
-    assert time.monotonic() - started < 8
+    assert time.process_time() - started < 8
     assert float(root.get("width")) == 900 and 40 < float(root.get("height")) < 8000
     assert {each.tag.removeprefix(NS) for each in root.iter()} <= {"svg", "g", "rect", "text", "polyline", "polygon", "circle"}
     assert not re.search(r"\b(nan|inf)\b", " ".join(value for each in root.iter() for value in each.attrib.values()))
@@ -282,9 +282,9 @@ def test_too_many_of_them_are_said(source, said):
 ])  # fmt: skip
 @pytest.mark.parametrize("header", ["architecture", "radar", "treemap", "C4Context"])
 def test_a_line_made_to_be_slow_is_not(header, line):
-    started = time.monotonic()
+    started = time.process_time()
     parse(f"{header}\n{line}\n")
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
 
 
 def test_treemap_lines_nested_ever_deeper_are_refused():

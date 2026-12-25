@@ -71,6 +71,7 @@ _NOT_READ = re.compile(  # Mermaid's others
     r"^(?:zenuml|venn|ishikawa|treeView|eventmodeling|wardley|cynefin|railroad|swimlane|usecase)\w*", re.IGNORECASE
 )
 _FRONT_MATTER = "---"
+_MOST_SETTINGS = 20_000  # characters: what is above a header is searched as a whole
 _LONGEST_LABEL = 12  # lines a quoted label may run over
 
 
@@ -107,7 +108,7 @@ def parse(text: str, first_line: int = 1) -> Parsed:
 
 
 def _above(text: str, lines: int) -> str:
-    return "\n".join(text.splitlines()[:lines])
+    return "\n".join(text.splitlines()[:lines])[:_MOST_SETTINGS]
 
 
 def _body(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:

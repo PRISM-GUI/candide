@@ -10,6 +10,7 @@ import pytest
 from candide.core import gantt_svg
 from candide.core.chart_pictures import ChartPicture, count_of, summary_of, table_of
 from candide.core.mermaid import parse
+from candide.core.mermaid.settings import pairs
 from candide.core.mermaid.model import Bits, Card, CellLink, Flow, JourneyStep, Point
 from candide.core.mermaid.moments import written
 from candide.core.svg_text import steady
@@ -548,6 +549,23 @@ def test_a_line_made_to_be_slow_is_not(header, line):
     started = time.process_time()
     parse(f"{header}\n{line}\n")
     assert time.process_time() - started < 2
+
+
+@pytest.mark.parametrize("above", [
+    "\n" * 60_000, " \n" * 60_000, "nodeColors:\n" + "\n" * 60_000, "nodeColors:\n" + " " * 100_000, "nodeColors:\n" + "  a\n" * 60_000,
+    "nodeColors: {" + "\n" * 60_000, "nodeColors" * 20_000, "title:" + " " * 100_000,
+])  # fmt: skip
+@pytest.mark.parametrize("header", ["sankey", "gitGraph", "treemap"])
+def test_settings_made_to_be_slow_are_not(header, above):
+    started = time.process_time()
+    parse(f"---\n{above}\n---\n{header}\n")
+    assert time.process_time() - started < 1
+
+
+def test_the_pairs_of_a_setting_are_read_in_time_whatever_its_length():
+    started = time.process_time()
+    assert pairs("nodeColors:\n  a: b\n" + "\n" * 60_000 + "  c\n", "nodeColors") == {"a": "b"}
+    assert time.process_time() - started < 1
 
 
 def test_a_gantt_made_to_be_slow_is_not():

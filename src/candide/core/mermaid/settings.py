@@ -23,7 +23,7 @@ def title_above(settings: str) -> str:
     return found[1] if found else ""
 
 
-_PAIR = re.compile(r"""^\s*+(?:"([^"\n]++)"|'([^'\n]++)'|([^\s"':,{}][^"':,{}\n]*+))\s{0,9}:\s{0,9}["']?([^\s"',{}]++)""", re.MULTILINE)
+_PAIR = re.compile(r"""^[ \t]*+(?:"([^"\n]++)"|'([^'\n]++)'|([^\s"':,{}][^"':,{}\n]*+))[ \t]{0,9}:[ \t]{0,9}["']?([^\s"',{}]++)""", re.MULTILINE)
 _MOST_PAIRS = 200
 
 
