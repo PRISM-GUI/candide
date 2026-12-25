@@ -24,7 +24,7 @@ from candide.plugins.git_ongoing import GitOngoing, Ongoing
 from candide.plugins.git_stash import Aside, GitStash
 from candide.plugins.git_undo import KEEP, GitUndo
 from candide.plugins.github import GitHub
-from candide.plugins.github_model import PrTarget
+from candide.plugins.github_model import PrTarget, goes_nowhere
 from candide.ui import panel_icons
 from candide.ui.asides_side import SET_ASIDE, AsidesSide
 from candide.ui.authors_margin import AuthorsMargin
@@ -193,6 +193,7 @@ class GitSide:
         self.github = GitHub(root)
         self._pr_github = self.github  # the folder the pull request form is for
         self._pr_before: Callable[[str], tuple[bool, str]] | None = None
+        self._pr_filled = ("", "")  # the title and the text the form wrote by itself
         self._target: PrTarget | None = (
             None  # where the pull request being written opens
         )
@@ -644,6 +645,8 @@ class GitSide:
         self.w.pr_files.value, self.w.pr_files_show.value = files, bool(files)
         self._pr_github, self._pr_before = github, before
         self.w.pr_base.value = ""  # the default branch, once it is known
+        if self._pr_written() == self._pr_filled:  # by the form, maybe for another branch
+            self._fill_pr("", "")
         if title is not None:
             self.w.pr_title.value = title
         if body is not None:
@@ -653,9 +656,17 @@ class GitSide:
         self.w.pr_popup.open = True
         self._submit(self._find_target, then=self._found_target)
 
-    def _find_target(self) -> PrTarget | str:
+    def _pr_written(self) -> tuple[str, str]:
+        return self.w.pr_title.value, self.w.pr_body.value
+
+    def _fill_pr(self, title: str, body: str) -> None:
+        self._pr_filled = title, body
+        self.w.pr_title.value, self.w.pr_body.value = title, body
+
+    def _find_target(self) -> tuple[PrTarget, tuple[str, str]] | str:
         try:
-            return self._pr_github.target(self._base())
+            target = self._pr_github.target(self._base())
+            return target, self._pr_github.proposed(target)
         except (RuntimeError, OSError) as error:
             return str(error)
 
@@ -664,9 +675,11 @@ class GitSide:
         if isinstance(found, str):
             self.w.pr_target.value = found
             return
-        self._target = found
+        self._target, proposal = found
+        if self._pr_written() == ("", ""):
+            self._fill_pr(*proposal)
         if not self._base():
-            self.w.pr_base.value = found.base
+            self.w.pr_base.value = self._target.base
         self._show_target_text()
 
     def _base(self) -> str:
@@ -674,7 +687,8 @@ class GitSide:
 
     def _show_target_text(self) -> None:
         if self._target is not None:
-            self.w.pr_target.value = target_text(self._target, self._base() or self._target.base)
+            base = self._base() or self._target.base
+            self.w.pr_target.value = f"{base} is the branch checked out: make a new branch first" if goes_nowhere(self._target, base) else target_text(self._target, base)
 
     def _create_pull_request(self) -> None:
         w = self.w
@@ -683,6 +697,9 @@ class GitSide:
             w.status.value = "Not known yet where the pull request opens"
         elif not title:
             w.status.value = "Write a title first"
+            w.pr_title.focus()
+        elif goes_nowhere(self._target, self._base() or self._target.base):
+            w.status.value = w.pr_target.value
         else:
             base = self._base() or self._target.base
             target = dataclasses.replace(
@@ -695,8 +712,12 @@ class GitSide:
                 title,
                 w.pr_body.value,
                 w.pr_draft.value,
-                then=self._reread_pulls,
+                then=self._pull_created,
             )
+
+    def _pull_created(self) -> None:
+        self._fill_pr("", "")
+        self._reread_pulls()
 
     def _open_row(self, target: tuple) -> None:
         if target[0] == "conflict":

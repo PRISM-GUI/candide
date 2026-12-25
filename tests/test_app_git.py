@@ -513,6 +513,39 @@ def test_a_new_pull_request_shows_its_target_then_pushes_and_opens_it_there(
     )
 
 
+def test_a_new_pull_request_is_filled_from_the_commits_of_its_branch(tmp_path, monkeypatch):
+    root = _on_github(tmp_path, monkeypatch)
+    _git(root, "push", "origin", "main")
+
+    def branch(name, *messages):
+        _git(root, "checkout", "-b", name, "main")
+        for message in messages:
+            _git(root, "commit", "--allow-empty", "-m", message)
+
+    branch("one", "Read odd lines\n\nThey were skipped.")
+    window = build_window(open_workspace(root))
+    written = lambda: (window.pr_title.value, window.pr_body.value)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window.gh_new_pull.value += 1
+            app.wait_until(lambda: written() == ("Read odd lines", "They were skipped."), 5)
+            window.pr_cancel.value += 1
+            app.wait_until(lambda: not window.pr_popup.open, 5)
+            branch("wider_boxes", "a", "b")
+            window.gh_new_pull.value += 1
+            app.wait_until(lambda: written() == ("Wider boxes", "- a\n- b"), 5)
+            window.pr_title.value = "Mine"
+            window.pr_cancel.value += 1
+            app.wait_until(lambda: not window.pr_popup.open, 5)
+            window.gh_new_pull.value += 1
+            app.wait_until(lambda: "PRISM-GUI/candide:main" in window.pr_target.value, 5)
+            assert written() == ("Mine", "- a\n- b")  # what the user wrote stays
+            window.pr_create.value += 1
+            app.wait_until(lambda: written() == ("", "") and any(c[:2] == ["pr", "create"] for c in _gh_calls(tmp_path)), 5)
+    finally:
+        window.close()
+
+
 def test_a_new_pull_request_without_gh_says_how_to_get_it(tmp_path, monkeypatch):
     window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
     tools = tmp_path / "bin"  # the only folder on the PATH: this machine may have a gh of its own

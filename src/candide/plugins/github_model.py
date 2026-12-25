@@ -476,6 +476,21 @@ def own_remote(remotes: dict[str, str], login: str) -> str | None:
     return None
 
 
+def goes_nowhere(target: PrTarget, base: str) -> bool:
+    owner, _, branch = target.head.partition(":")
+    return branch == base and owner.lower() == target.repo.partition("/")[0].lower()
+
+
+def proposed(branch: str, messages: list[str]) -> tuple[str, str]:
+    """The title and the text of a pull request of these commits, oldest first: a lone one says it all."""
+    if len(messages) == 1:
+        title, _, body = messages[0].strip().partition("\n")
+        return title, body.strip()
+    name = re.sub(r"[-_/]+", " ", branch).strip()
+    listed = "\n".join(f"- {message.strip().splitlines()[0]}" for message in messages if message.strip())
+    return (name[:1].upper() + name[1:], listed) if messages else ("", "")
+
+
 def pr_target(remote: str, repository: Repository, branch: str, base: str) -> PrTarget:
     owner = repository.name_with_owner.partition("/")[0]
     head = f"{owner}:{branch}"

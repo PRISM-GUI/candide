@@ -35,12 +35,14 @@ from candide.plugins.github_model import (
     commit_link,
     pr_link,
     pr_target,
+    proposed,
     remote_owner,
     review_request,
 )
 
 _NETWORK_SECONDS = 60.0
 _SECONDS = 10.0
+_MOST_TOLD = 30  # commits of a branch, in the text of its pull request
 _PR_FIELDS = "number,title,author,headRefName,isDraft,statusCheckRollup"
 _ISSUE_FIELDS = "number,title,author,labels,assignees"
 _THREAD_FIELDS = "number,title,author,state,body,url,labels,comments"
@@ -212,6 +214,18 @@ class GitHub:
             opens_in = self._repository(repository.parent) if repository.is_fork else repository
             base = opens_in.default_branch
         return pr_target(remote, repository, branch, base)
+
+    def proposed(self, target: PrTarget) -> tuple[str, str]:
+        """A title and a text for the branch, from its commits that no server's base branch has."""
+        known = self._git_lines("for-each-ref", "--format=%(refname)", f"refs/remotes/*/{target.base}")
+        if not known:
+            return "", ""
+        said = "\n".join(self._git_lines("log", "--reverse", "--no-merges", f"-{_MOST_TOLD}", "--format=%B%x00", "HEAD", "--not", *known))
+        return proposed(target.head.partition(":")[2], [message for message in said.split("\0") if message.strip()])
+
+    def _git_lines(self, *args: str) -> list[str]:
+        code, out, _err = self._run(["git", *args], _SECONDS, safe_git=True)
+        return out.splitlines() if code == 0 else []
 
     def remotes_of(self, target: PrTarget) -> list[str]:
         """The git remotes a pull request makes its commits public on: the one the branch is pushed

@@ -9,7 +9,9 @@ from candide.plugins.github_model import (
     parse_repository,
     pr_line,
     pr_link,
+    goes_nowhere,
     pr_target,
+    proposed,
     remote_owner,
 )
 
@@ -245,6 +247,18 @@ def test_pr_target_of_a_plain_repository_opens_itself():
         "main",
         "PRISM-GUI:my-branch → PRISM-GUI/candide:main",
     )
+
+
+def test_a_branch_does_not_go_into_itself_but_a_forks_goes_into_its_parents():
+    plain = pr_target("origin", Repository("Ada/boxes", False, ""), "main", "main")
+    fork = pr_target("ada", Repository("ada/boxes", True, "bob/boxes"), "main", "main")
+    assert goes_nowhere(plain, "main") and not goes_nowhere(plain, "dev") and not goes_nowhere(fork, "main")
+
+
+def test_what_a_pull_request_says_by_itself():
+    assert proposed("x", []) == ("", "")
+    assert proposed("x", ["\nOne\n\nwhy\n"]) == ("One", "why")
+    assert proposed("fix/odd-lines_2", ["a\n\nb", "c"]) == ("Fix odd lines 2", "- a\n- c")
 
 
 def test_what_a_comment_quotes_is_told_apart():
