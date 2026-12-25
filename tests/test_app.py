@@ -1,5 +1,6 @@
 import concurrent.futures
 import dataclasses
+import json
 import os
 import pathlib
 import subprocess
@@ -444,7 +445,8 @@ def _reopened(tmp_path, change=None):
     return build_window(open_workspace(tmp_path))
 
 
-def test_the_file_that_was_shown_is_the_current_one_again(tmp_path):
+@pytest.mark.parametrize("said", [True, False])
+def test_the_file_that_was_shown_is_the_current_one_again(tmp_path, said):
     names = ["a.py", "b.py", "c.py"]
     window = _window_with_files(tmp_path, names)
     with prism.headless(window, timeout=20) as app:
@@ -454,6 +456,11 @@ def test_the_file_that_was_shown_is_the_current_one_again(tmp_path):
         window.open_file("b.py")
         app.wait_until(lambda: window.current_path == "b.py", 10)
     window.close()
+    saved = window.core.persist_dir / "layout.json"
+    if not said:  # by a Candide from before
+        layout = json.loads(saved.read_text(encoding="utf-8"))
+        del layout["current"]
+        saved.write_text(json.dumps(layout), encoding="utf-8")
     again = build_window(open_workspace(tmp_path))
     try:
         with prism.headless(again, timeout=20) as app:
