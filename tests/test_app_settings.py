@@ -196,9 +196,9 @@ def test_the_languages_page_says_what_is_found_and_changes_it(make, monkeypatch)
         formatter.value = next(label for label in formatter.options if label.startswith("clang-format"))
         app.wait_until(lambda: "no network" in window.st_note.value, 5)
         assert formatter.value == "nothing"
-        window.st_language.value = "Arduino"  # it has no server
-        app.wait_until(lambda: server.options == [] and any(label.startswith("clang-format") for label in formatter.options), 5)
-        assert not server.value
+        window.st_language.value = "Arduino"
+        app.wait_until(lambda: len(server.options) == 1 and server.options[0].startswith("arduino-language-server (not installed"), 5)
+        assert any(label.startswith("clang-format") for label in formatter.options)
         window.st_language.value = "Python"
         app.wait_until(lambda: server.value == "ty", 5)
 

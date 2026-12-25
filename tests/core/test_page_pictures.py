@@ -11,7 +11,7 @@ import prism
 import pytest
 
 from candide.core import page_pictures, svg_draw
-from candide.core.page_pictures import load, size_of
+from candide.core.page_pictures import PageImage, load, size_of
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><text x="2" y="15">Hi</text></svg>'
 PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", 30, 10)
@@ -22,7 +22,7 @@ def test_a_picture_of_the_project_is_found_from_the_page_or_from_the_root(tmp_pa
     (tmp_path / "docs" / "a b.png").write_bytes(PNG)
     page = tmp_path / "docs" / "page.md"
     for address in ("a%20b.png", "./a b.png?raw=true", "/docs/a%20b.png"):
-        assert load(address, page, tmp_path) == (PNG, 1.0)
+        assert load(address, page, tmp_path) == PageImage(PNG, 1.0)
 
 
 def test_nothing_outside_the_project_is_read(tmp_path):
@@ -63,7 +63,7 @@ def test_an_svg_is_drawn_twice_as_large_with_its_text(tmp_path, monkeypatch):
         if not fonts.is_dir():
             pytest.skip("no font to draw with")
         monkeypatch.setattr(svg_draw, "fonts_folder", lambda: fonts)
-    data, scale = load("a.svg", tmp_path / "p.md", tmp_path)
+    data, scale, _depth = load("a.svg", tmp_path / "p.md", tmp_path)
     assert (size_of(data), scale) == ((80, 40), 2)
     empty, _scale = svg_draw.draw_svg(SVG.replace(b">Hi<", b"><"))
     assert len(data) > len(empty)
@@ -113,7 +113,7 @@ WEBPS = [base64.b64decode(text) for text in (
 @pytest.mark.parametrize("data", WEBPS)
 def test_a_webp_is_made_a_png(tmp_path, data):
     (tmp_path / "a.webp").write_bytes(data)
-    png, scale = load("a.webp", tmp_path / "p.md", tmp_path)
+    png, scale, _depth = load("a.webp", tmp_path / "p.md", tmp_path)
     assert png.startswith(b"\x89PNG") and (size_of(png), scale) == ((1, 1), 1.0)
 
 
@@ -181,7 +181,7 @@ def test_a_picture_github_hosts_comes_from_its_storage(tmp_path, web):
     redirects, asked = web
     stored = "https://github-production-user-asset-6210df.s3.amazonaws.com/1.png?X-Amz-Signature=a"
     redirects[ATTACHED] = stored
-    assert load(ATTACHED, tmp_path / "p.md", tmp_path, page_pictures.is_on_github) == (PNG, 1.0)
+    assert load(ATTACHED, tmp_path / "p.md", tmp_path, page_pictures.is_on_github) == PageImage(PNG, 1.0)
     assert asked == [ATTACHED, stored]
 
 
@@ -231,7 +231,7 @@ def test_a_file_of_the_project_is_found_by_its_whole_path(tmp_path):
     (root / "out").mkdir(parents=True)
     (root / "out" / "a b.png").write_bytes(PNG)
     (tmp_path / "secret.png").write_bytes(PNG)
-    assert load(page_pictures.in_project(str(root / "out" / "a b.png"), root), root / "chat", root) == (PNG, 1.0)
+    assert load(page_pictures.in_project(str(root / "out" / "a b.png"), root), root / "chat", root) == PageImage(PNG, 1.0)
     for outside in (str(tmp_path / "secret.png"), str(root / ".." / "secret.png")):
         with pytest.raises((OSError, ValueError)):
             load(page_pictures.in_project(outside, root), root / "chat", root)
