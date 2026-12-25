@@ -229,7 +229,7 @@ def test_the_waves_of_a_file_are_shown_until_a_simulation(window, project):
     window.app.wait_until(lambda: window.wv_note.value == "made.vcd", 10)
     assert window.current_file.value == WAVES_KEY and _names(waves)[0] == "elsewhere.clk"
     (project / "made.vcd").write_text(WAVES.replace("counter_tb", "again"))
-    window.app.wait_until(lambda: waves.waves.signals[0].path == "again.clk", 20)
+    window.app.wait_until(lambda: waves.waves is not None and waves.waves.signals[0].path == "again.clk", 20)
     window.app.press_keys(["F5"])
     window.app.wait_until(lambda: window.wv_note.value == "counter_tb", 20)
     assert waves._file == ""
