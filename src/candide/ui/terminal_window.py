@@ -61,9 +61,8 @@ def paste_preview(text: str) -> str:
 
 
 class _Shell:
-    def __init__(self, term, keys: list[str]):
+    def __init__(self, term):
         self.term = term
-        self.keys = keys  # those that stay Candide's while the terminal has the keyboard
         self.name = ""
         self.started = 0.0
         self.program: list[str] = []  # what it runs; none for the user's shell
@@ -183,13 +182,8 @@ class TerminalSide:
         self._show()
 
     def _ready(self) -> _Shell:
-        """A closed one, unless the user changed the keys since it was made."""
-        keys = self._app_keys()
-        spare = next((shell for shell in self._spare if shell.keys == keys), None)
-        if spare is None:
-            return _Shell(self.w.new_terminal(app_keys=keys), keys)
-        self._spare.remove(spare)
-        return spare
+        """A closed one if there is one."""
+        return self._spare.pop() if self._spare else _Shell(self.w.new_terminal(app_keys=self._app_keys()))
 
     def restart(self) -> None:
         shell = self._current()
@@ -260,7 +254,10 @@ class TerminalSide:
     def build_confirm(self, vb) -> None:
         vb.vstack(lambda: (vb.widget(self.w.tm_confirm_text), vb.hstack(self.w.tm_yes, self.w.tm_no)))
 
-    # simplify: read when a terminal is made; one already open keeps the keys it had.
+    def keys_changed(self) -> None:
+        for shell in (*self._shells.values(), *self._spare):
+            shell.term.set_app_keys(self._app_keys())
+
     def _app_keys(self) -> list[str]:
         return [key for id in _APP_KEYS if (key := self.w._keys.get(id))]
 

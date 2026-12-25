@@ -27,6 +27,7 @@ from candide.core.code_model import (
     HierarchyItem,
     RenameError,
     ServerCommand,
+    Signature,
     Symbol,
     TextEdit,
     Unavailable,
@@ -38,6 +39,7 @@ from candide.lsp.class_bases import class_bases
 _LOGGER = logging.getLogger(__name__)
 
 _REQUEST_TIMEOUT = 10.0
+_MOST_NOTE = 200  # characters of what a function says of itself
 _KILL_SECONDS = 2.0
 _FIRST_LOOK_SECONDS = 120.0  # a server has read a large project by then
 # prepare and relation are two requests; the headless commands wait 20 s at most
@@ -51,6 +53,7 @@ class Diagnostic:
     range: Range
     severity: str
     message: str
+    code: str = ""  # the server's name for this kind of problem
 
 
 _NOTEBOOK_FILTERS = (
@@ -299,6 +302,26 @@ class LspSession:
             _completions,
             [],
         )
+
+    def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]:
+        async def request(client: _Client) -> types.SignatureHelp | None:
+            if not self._has("signature_help_provider"):
+                return None
+            document = types.TextDocumentIdentifier(uri=self._uri(loc.path))
+            return await client.text_document_signature_help_async(types.SignatureHelpParams(document, _position(loc.range.start)))
+
+        return self._request_async(request, _signature, None)
+
+    def uses_async(self, loc: Location) -> concurrent.futures.Future[list[Range]]:
+        """Of the name at `loc`, in its file."""
+
+        async def request(client: _Client) -> list[types.DocumentHighlight] | None:
+            if not self._has("document_highlight_provider"):
+                return None
+            document = types.TextDocumentIdentifier(uri=self._uri(loc.path))
+            return await client.text_document_document_highlight_async(types.DocumentHighlightParams(document, _position(loc.range.start)))
+
+        return self._request_async(request, lambda found: [Range(_position(each.range.start), _position(each.range.end)) for each in found or ()], [])
 
     def declaration_async(
         self, loc: Location
@@ -896,6 +919,14 @@ class LspSession:
                             snippet_support=False
                         )
                     ),
+                    signature_help=types.SignatureHelpClientCapabilities(
+                        signature_information=types.ClientSignatureInformationOptions(
+                            documentation_format=[types.MarkupKind.PlainText],
+                            parameter_information=types.ClientSignatureParameterInformationOptions(label_offset_support=True),
+                            active_parameter_support=True,
+                        )
+                    ),
+                    document_highlight=types.DocumentHighlightClientCapabilities(),
                     # without it servers answer a flat list whose ranges start at `def`, not
                     # at the name, and carry no extent
                     document_symbol=types.DocumentSymbolClientCapabilities(
@@ -957,7 +988,7 @@ class LspSession:
         path = self._path(params.uri)  # not the address: a server may write it its own way
         self._published[path] = list(params.diagnostics)
         items = [
-            Diagnostic(_range(item), _severity(item.severity), item.message)
+            Diagnostic(_range(item), _severity(item.severity), item.message, str(item.code or ""))
             for item in params.diagnostics
         ]
         try:
@@ -1288,6 +1319,37 @@ def _hover_text(hover: types.Hover) -> str:
         else:
             parts.append(str(getattr(item, "value", item)))
     return "\n".join(parts)
+
+
+def _signature(help: types.SignatureHelp | None) -> Signature | None:
+    if help is None or not help.signatures:
+        return None
+    index = help.active_signature if (help.active_signature or 0) < len(help.signatures) else 0
+    shown = help.signatures[index or 0]
+    active = shown.active_parameter if shown.active_parameter is not None else help.active_parameter
+    several = f"{(index or 0) + 1} of {len(help.signatures)}" if len(help.signatures) > 1 else ""
+    note = "\n".join(filter(None, (several, _first_words(shown.documentation))))
+    return Signature(shown.label, _parameter(shown, active), note)
+
+
+def _parameter(shown: types.SignatureInformation, active: int | None) -> tuple[int, int]:
+    """Its characters in the signature's label; (0, 0) for none, as after the last one."""
+    parameters = shown.parameters or ()
+    if active is None or not 0 <= active < len(parameters):
+        return 0, 0
+    label = parameters[active].label
+    if not isinstance(label, str):
+        begin, end = (len(shown.label.encode("utf-16-le")[: 2 * unit].decode("utf-16-le", "ignore")) for unit in label)
+        return begin, end
+    begin = shown.label.find(label, shown.label.find("(") + 1)
+    return (begin, begin + len(label)) if begin >= 0 else (0, 0)
+
+
+def _first_words(documentation: str | types.MarkupContent | None) -> str:
+    """The first paragraph, as plain text: a card above the line being typed stays small."""
+    said = documentation if isinstance(documentation, str) else getattr(documentation, "value", "")
+    words = " ".join(said.strip().split("\n\n")[0].split())
+    return words if len(words) <= _MOST_NOTE else f"{words[:_MOST_NOTE].rsplit(' ', 1)[0]}\u2026"
 
 
 def _completion(item: types.CompletionItem) -> Completion:

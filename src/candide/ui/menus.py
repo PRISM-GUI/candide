@@ -57,6 +57,7 @@ EDIT_MENU = (
     SEPARATOR,
     Item("Format Document", "edit.format_document", "Shift+Alt+F", needs="file"),
     Item("Quick Fix\u2026", "edit.quick_fix", "Ctrl+.", needs="file"),
+    Item("Show What the Call Takes", "edit.show_call", "Ctrl+Shift+Space", needs="file"),
     SEPARATOR,
     Item("Fold", "edit.fold", "Ctrl+-", needs="file"),
     Item("Unfold", "edit.unfold", "Ctrl+=", needs="file"),

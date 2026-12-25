@@ -36,9 +36,9 @@ class NewsSide:
             unsubscribe()
         self.desktop.close()
 
-    def mark(self, panel: str) -> None:
-        """A dot on the panel, unless it is in sight."""
-        self.w.layout.add_news(panel)
+    def mark(self, panel: str, says: str = "") -> None:
+        """A dot on the panel, unless it is in sight; the pointer resting on its tab reads `says`."""
+        self.w.layout.add_news(panel, says=says)
 
     def tell(self, kind: str, panel: str, title: str, text: str, *, waits: bool = False) -> None:
         """A desktop notification, when the user is elsewhere and wants this `kind`; a click shows
@@ -67,17 +67,18 @@ class NewsSide:
         if isinstance(event, (ApprovalAsk, PermissionAsk)):
             if isinstance(event, ApprovalAsk) or not event.auto:
                 asked = event.command if isinstance(event, ApprovalAsk) else event.title
-                self.mark("agents")
-                self.tell("agents", "agents", f"{self._name(session_id)} asks", asked, waits=True)
+                asks = f"{self._name(session_id)} asks"
+                self.mark("agents", f"{asks}: {asked}")
+                self.tell("agents", "agents", asks, asked, waits=True)
             return
         began = self._turns.pop(session_id, now)
         stopped = isinstance(event, TurnEnded) and event.stop_reason == "cancelled"
         if stopped or self._goes_on(session_id):
             return
-        self.mark("agents")
         well = isinstance(event, TurnEnded) and event.went_well
+        title = f"{self._name(session_id)} {'is done' if well else 'stopped'}"
+        self.mark("agents", title)
         if not well or now - began >= LONG_SECONDS:
-            title = f"{self._name(session_id)} {'is done' if well else 'stopped'}"
             self.tell("agents", "agents", title, "It waits for your next message" if well else "Its turn failed")
 
     def _running(self, session_id: int):
@@ -108,14 +109,16 @@ class NewsSide:
         start, began = self._runs.pop(event.run, (event, now))
         failed = event.tone == "error"
         panel = _PANEL_OF[event.channel]
+        title, text = f"{_WHAT[event.channel]} {'failed' if failed else 'done'}", event.summary or start.title
         if failed:
-            self.mark(panel)
+            self.mark(panel, f"{title}: {text}")
         if now - began >= LONG_SECONDS and not start.by_agent:  # the end of its turn is what is told
-            self.tell("runs", panel, f"{_WHAT[event.channel]} {'failed' if failed else 'done'}", event.summary or start.title)
+            self.tell("runs", panel, title, text)
 
     # Problems
 
     def problems_changed(self, before: Mapping[str, int], after: Mapping[str, int], current: str | None) -> None:
         """The errors by file, of the files that changed. Those of the open file show in its editor."""
-        if any(count > before.get(path, 0) for path, count in after.items() if path != current):
-            self.mark("problems")
+        worse = [path for path, count in after.items() if path != current and count > before.get(path, 0)]
+        if worse:
+            self.mark("problems", f"New errors in {worse[0]}" if len(worse) == 1 else f"New errors in {len(worse)} files")

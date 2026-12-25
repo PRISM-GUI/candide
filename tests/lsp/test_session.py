@@ -20,12 +20,13 @@ from candide.core.code_model import (
     HierarchyItem,
     RenameError,
     ServerCommand,
+    Signature,
     Symbol,
     TextEdit,
     Unavailable,
 )
 from candide.core.location import Location, Position, Range
-from candide.lsp.session import LspSession, _hover_text, _symbol_kind, _workspace_symbol
+from candide.lsp.session import LspSession, _hover_text, _signature, _symbol_kind, _workspace_symbol
 
 CONTENT = 'x: int = "a"\ndef f():\n    return 1\nf()\n'
 
@@ -2039,3 +2040,30 @@ def test_problems_are_filed_by_file_however_the_server_writes_the_address(projec
     address = server._uri("a.c").replace("a.c", "%61.c")
     server._diagnostics(types.PublishDiagnosticsParams(uri=address, diagnostics=[problem]))
     assert server._published == {"a.c": [problem]}
+
+
+@pytest.mark.timeout(60)
+def test_what_a_call_takes_and_where_a_name_is_used(session):
+    server, _, _ = session
+    text = "def area(width, height):\n    return width * height\n\narea(1, 2)\n"
+    server.open("a.py", "python", text, 0)
+    at = Position(3, 8)
+
+    said = _wait(lambda: server.signature_async(Location("a.py", Range(at, at))).result(20))
+    assert said.text[slice(*said.lit)].startswith("height")
+
+    on = Position(3, 1)
+    uses = _wait(lambda: server.uses_async(Location("a.py", Range(on, on))).result(20))
+    assert sorted(use.start.line for use in uses) == [0, 3]
+
+
+def test_a_servers_answer_about_a_call():
+    def shown(parameters, active=None, signatures=1, note=None):
+        one = types.SignatureInformation("f(x: int, int y)", note, [types.ParameterInformation(label) for label in parameters])
+        return _signature(types.SignatureHelp([one] * signatures, 0, active))
+
+    assert shown(["x: int", "int y"], 1) == Signature("f(x: int, int y)", (10, 15))
+    assert shown([(2, 8), (10, 15)], 0) == Signature("f(x: int, int y)", (2, 8))
+    assert shown(["x: int"], 4, signatures=3).note == "1 of 3"
+    assert shown([], None, note="Adds\nboth.\n\nAnd more.").note == "Adds both."
+    assert _signature(None) is None and _signature(types.SignatureHelp([])) is None

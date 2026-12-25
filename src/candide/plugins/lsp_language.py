@@ -20,6 +20,7 @@ from candide.core.code_model import (
     Completion,
     HierarchyItem,
     ServerCommand,
+    Signature,
     Symbol,
     TextEdit,
     Unavailable,
@@ -230,6 +231,12 @@ class LspLanguage:
         if self._session is None:
             return _answered([])
         return self._session.completions_async(loc)
+
+    def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]:
+        return self._session.signature_async(loc) if self._session is not None else _answered(None)
+
+    def uses_async(self, loc: Location) -> concurrent.futures.Future[list[Range]]:
+        return self._session.uses_async(loc) if self._session is not None else _answered([])
 
     def declaration_async(
         self, loc: Location
@@ -444,14 +451,15 @@ class LspLanguage:
     def _publish_diagnostics(
         self, path: str, version: int | None, items: list[Diagnostic]
     ) -> None:
+        kind = "diagnostic" if self._core.documents.is_file(path) else "cell_diagnostic"
         facts = [
             Fact(
-                kind="diagnostic",
+                kind=kind,
                 location=Location(path, item.range),
                 source=self._spec.source,
                 version=version,
                 message=item.message,
-                data={"severity": item.severity},
+                data={"severity": item.severity, "code": item.code},
             )
             for item in items
         ]

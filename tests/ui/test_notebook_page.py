@@ -1,11 +1,8 @@
 
-import prism
 import pytest
 
 from candide.core import notebook as nb
-from candide.ui.notebook_page import cell_at, headers, label, page_of, shortened, swallowing, table_of
-
-SECRET = "nb-secret"
+from candide.ui.notebook_page import label, results_of, shortened, table_of, text_page
 
 
 def _code(source, *outputs, count=None):
@@ -16,26 +13,28 @@ def _text(source, **more):
     return {"cell_type": "markdown", "metadata": {}, "source": source, **more}
 
 
-def _page(*cells, **more):
-    return page_of(cells, "python", SECRET, more.pop("states", {}), **more)
+def _data(**data):
+    return {"output_type": "display_data", "data": {k.replace("_", "/"): v for k, v in data.items()}, "metadata": {}}
 
 
 def _shown(**data):
-    return _page(_code("x", {"output_type": "display_data", "data": {k.replace("_", "/"): v for k, v in data.items()}, "metadata": {}}))
+    ((_kind, page),) = results_of([_data(**data)])
+    return page
 
 
-def test_a_cell_shows_its_number_its_code_and_what_it_printed():
-    text = _page(_code("print(1)", {"output_type": "stream", "name": "stdout", "text": ["\x1b[31m1\x1b[0m\n"]}, count=4)).text
-    assert text == f"[In \\[4\\]]({SECRET}:cell:0)\n\n```python\nprint(1)\n```\n\n*Out*\n\n> ```\n> 1\n> ```\n"
+def _printed(text):
+    return {"output_type": "stream", "name": "stdout", "text": [text]}
+
+
+def test_words_are_a_log_with_their_colours_and_the_rest_a_page_in_the_order_they_came():
+    found = results_of([_printed("\x1b[31m1\x1b[0m\n"), _data(text_plain="2"), _data(image_png="QUJD"), _printed("3\n")])
+    assert [kind for kind, _page in found] == ["log", "page", "log"]
+    assert (found[0][1].text, found[2][1].text) == ("\x1b[31m1\x1b[0m\n2", "3")
 
 
 def test_a_cell_that_runs_or_waits_says_so():
     cell = _code("x", count=4)
     assert [label(cell), label(cell, "running"), label(_code("x"), "waiting"), label(_text("x"))] == ["In [4]", "In [*] running", "In [*] waiting", "Text"]
-
-
-def test_backticks_in_a_text_do_not_end_its_block():
-    assert "````python\na = '''```'''\n````" in _page(_code("a = '''```'''")).text
 
 
 def test_a_long_text_shows_its_ends():
@@ -45,8 +44,10 @@ def test_a_long_text_shows_its_ends():
 
 
 def test_an_error_shows_its_name_and_its_traceback():
-    text = _page(_code("x", {"output_type": "error", "ename": "ValueError", "evalue": "no *b*", "traceback": ["\x1b[0;31mline\x1b[0m", 3]})).text
-    assert "> **ValueError\\: no \\*b\\***" in text and "> line\n" in text
+    error = {"output_type": "error", "ename": "ValueError", "evalue": "no *b*", "traceback": ["\x1b[0;31mline\x1b[0m", 3]}
+    ((kind, page),) = results_of([error])
+    assert (kind, page.text) == ("log", "\x1b[0;31mline\x1b[0m")
+    assert results_of([{**error, "traceback": []}])[0][1].text == "ValueError: no *b*"
 
 
 def test_a_picture_is_named_by_what_it_holds():
@@ -59,7 +60,7 @@ def test_a_picture_is_named_by_what_it_holds():
 
 
 def test_an_attached_picture_shows_in_its_text():
-    page = _page(_text("![a](attachment:b%20c.png) ![d](attachment:none.png)", attachments={"b c.png": {"image/png": "QUJD"}}))
+    page = text_page(_text("![a](attachment:b%20c.png) ![d](attachment:none.png)", attachments={"b c.png": {"image/png": "QUJD"}}), "")
     assert len(page.pictures) == 1 and f"![a]({next(iter(page.pictures))})" in page.text and "attachment:none.png" in page.text
 
 
@@ -78,32 +79,8 @@ def test_a_table_is_read_from_its_html():
 def test_other_html_shows_the_plain_text():
     text = _shown(text_html="<script>evil()</script><b>x</b>", text_plain="plain").text
     assert "plain" in text and "evil" not in text
-    assert "does not show\\: application\\/x" in _page(_code("x", {"output_type": "display_data", "data": {"application/x": {}}})).text
+    assert "does not show\\: application\\/x" in results_of([{"output_type": "display_data", "data": {"application/x": {}}}])[0][1].text
 
 
-def test_a_notebook_cannot_make_a_header():
-    assert cell_at("nb-secret:cell:3", SECRET) == 3
-    assert cell_at("nb-other:cell:3", SECRET) is None and cell_at("nb-secret:cell:x", SECRET) is None
-
-
-@pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
-def test_a_text_that_swallows_what_follows_is_found():
-    class Window(prism.Model):
-        page = prism.document("")
-
-        def view(self, vb):
-            vb.text_view(self.page)
-
-    window = Window()
-    with prism.headless(window, timeout=20):
-
-        def found(cells, as_source=()):
-            window.page.set_text(_page(*cells, as_source=as_source).text, markdown=True)
-            return headers(window.page.text, window.page.spans, SECRET)
-
-        good = [_text("In [1]\n\n[In](nb-other:cell:1)\n\n- a"), _code("In = 1"), _text("# T"), _code("")]
-        assert sorted(found(good)) == [0, 1, 2, 3]
-        for opened in ("```\nleft open", "<!-- left open", "<pre>\nleft open", "~~~~"):
-            cells = [_code("1"), _text(opened), _code("2"), _code("3")]
-            assert swallowing(cells, found(cells)) == {1}, opened
-            assert sorted(found(cells, as_source={1})) == [0, 1, 2, 3]
+def test_a_text_without_words_says_so():
+    assert text_page(_text(" \n"), "*nothing*").text == "*nothing*" and text_page(_text("a"), "*nothing*").text == "a"

@@ -136,3 +136,15 @@ def test_a_document_opened_without_a_lease_survives_release(tmp_path):
     documents.open("a.py", lease=True)
     documents.release("a.py")
     assert documents.get("a.py") is None
+
+
+def test_a_text_that_is_no_file_is_known_but_not_among_the_files(tmp_path):
+    documents = Documents(Languages.load_builtin(), Workspace(tmp_path))
+    told = []
+    documents.observe(lambda event, document: told.append((event, document.path, document.text)))
+    documents.open_text("a.ipynb.cells.py", "python", "a")
+    documents.change("a.ipynb.cells.py", "b")
+    assert documents.get("a.ipynb.cells.py").text == "b" and documents.texts() == {}
+    assert not documents.is_file("a.ipynb.cells.py") and documents.is_file("a.py")
+    documents.close("a.ipynb.cells.py")
+    assert [event for event, *_ in told] == ["open", "change", "close"] and documents.is_file("a.ipynb.cells.py")

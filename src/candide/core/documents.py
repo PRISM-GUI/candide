@@ -27,6 +27,7 @@ class Documents:
         self._languages = languages
         self._workspace = workspace
         self._documents: dict[str, Document] = {}
+        self._no_files: set[str] = set()  # opened by open_text
         self._wanted: set[str] = set()  # opened by a user (not leased), which release leaves alone
         self._lock = threading.Lock()
         self._observers: list[Callable[[str, Document | None], None]] = []
@@ -60,6 +61,20 @@ class Documents:
         self._notify("open", document)
         return document
 
+    def open_text(self, path: str, language: str, text: str) -> Document:
+        """A text that is no file, under a name no file has: what a language server is told of the code of a notebook."""
+        document = Document(path, language, text, 0)
+        with self._lock:
+            self._documents[path] = document
+            self._wanted.add(path)
+            self._no_files.add(path)
+        self._notify("open", document)
+        return document
+
+    def is_file(self, path: str) -> bool:
+        with self._lock:
+            return path not in self._no_files
+
     def change(self, path: str, text: str) -> Document:
         key = self._require_key(path)
         with self._lock:
@@ -75,6 +90,7 @@ class Documents:
             return
         with self._lock:
             self._wanted.discard(key)
+            self._no_files.discard(key)
             document = self._documents.pop(key, None)
         if document is not None:
             self._notify("close", document)
@@ -97,7 +113,7 @@ class Documents:
     def texts(self) -> dict[str, str]:
         """Every open file's text now, by path."""
         with self._lock:
-            documents = dict(self._documents)
+            documents = {path: document for path, document in self._documents.items() if path not in self._no_files}
         return {path: document.text for path, document in documents.items()}
 
     def observe(

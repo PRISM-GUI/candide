@@ -101,7 +101,7 @@ def test_opening_a_file_fills_diagnostic_facts(core, tmp_path):
     facts = _wait(lambda: core.facts.of("a.cpp", "diagnostic"))
     assert facts, "no diagnostics"
     assert facts[0].source == "lsp:cpp"
-    assert facts[0].data == {"severity": "error"}
+    assert facts[0].data["severity"] == "error" and facts[0].data["code"]
     assert "undefined_name" in facts[0].message
 
 

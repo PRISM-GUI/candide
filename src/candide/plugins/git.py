@@ -8,8 +8,11 @@ import subprocess
 
 from candide.core.changed_symbols import Hunk, parse_hunks
 from candide.core.code_model import Unavailable
+from candide.core.files import read_regular
+from candide.core.notebook import MOST_BYTES, is_notebook
 from candide.core.trust import Trust, user_settings
 from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
+from candide.plugins.notebook_diff import notebook_diff
 
 _NETWORK_SECONDS = 60.0
 _SECONDS = 10.0
@@ -78,6 +81,10 @@ class Git:
 
     def diff(self, path: str, staged: bool = False) -> str:
         """The unified diff of `path`, staged or not."""
+        cells = self._cells(path, *(("HEAD", path, True) if staged else ("", path)))
+        return self._diff(path, staged) if cells is None else cells
+
+    def _diff(self, path: str, staged: bool) -> str:
         if staged:
             _, out, _ = self._run(
                 ["git", "diff", *_NO_PROGRAMS, "--cached", "--", path]
@@ -96,8 +103,22 @@ class Git:
         """What changed in `new` since git was told of it as `old`."""
         if self._in_index(new) or not self._in_index(old):
             return self.diff(new)
+        if (cells := self._cells(new, "", old)) is not None:
+            return cells
         _, out, _ = self._run(["git", "diff", *_NO_PROGRAMS, f":./{old}", "--", new])
         return out
+
+    def _cells(self, path: str, revision: str, old: str, staged: bool = False) -> str | None:
+        """What changed in a notebook since `revision` ("": the index), where its name was `old`; None for another file."""
+        if not is_notebook(path):
+            return None
+        return notebook_diff(path, self.text_at(revision, old), self.text_at("", path) if staged else self._text(path))
+
+    def _text(self, path: str) -> str | None:
+        try:
+            return read_regular(self.root / path, MOST_BYTES, allow_symlink=False).decode()
+        except (OSError, ValueError):
+            return None
 
     def changed_ranges(self, ref: str = "") -> list[Hunk]:
         """The changed blocks of the work tree against HEAD, new files whole, or of the commit `ref`."""

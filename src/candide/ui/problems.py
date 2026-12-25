@@ -20,10 +20,19 @@ def severity(fact: Fact) -> str:
     return (fact.data or {}).get("severity") or ""
 
 
+def cell_of(fact: Fact) -> int | None:
+    """Of a notebook, from 1: the problem's lines are counted in it."""
+    return (fact.data or {}).get("cell")
+
+
+def _place(fact: Fact) -> str:
+    start, cell = fact.location.range.start, cell_of(fact)
+    return f"{f'cell {cell}, ' if cell else ''}{start.line + 1}:{start.character + 1}"
+
+
 def problem_line(path: str, fact: Fact) -> str:
     """For the clipboard; consoles and other tools read it as a place in the file."""
-    start = fact.location.range.start
-    return f"{path}:{start.line + 1}:{start.character + 1}: {severity(fact) or 'note'}: {_one_line(fact.message)}"
+    return f"{path}{', ' if cell_of(fact) else ':'}{_place(fact)}: {severity(fact) or 'note'}: {_one_line(fact.message)}"
 
 
 def count_text(facts: list[Fact]) -> str:
@@ -96,8 +105,8 @@ class ProblemsTree:
         return "\n".join(problem_line(path, fact) for fact in (facts if index < 0 else facts[index : index + 1]))
 
     def _sorted(self, path: str, facts: list[Fact]) -> list[Fact]:
-        def place(fact: Fact) -> tuple[int, int]:
-            return fact.location.range.start.line, fact.location.range.start.character
+        def place(fact: Fact) -> tuple[int, int, int]:
+            return cell_of(fact) or 0, fact.location.range.start.line, fact.location.range.start.character
 
         self._totals[path] = len(facts)
         if len(facts) > _PER_FILE:
@@ -151,8 +160,7 @@ class ProblemsTree:
         fact = self._fact(node)
         if fact is None:
             return ""
-        start = fact.location.range.start
-        return f"{start.line + 1}:{start.character + 1}  {_one_line(fact.message)}"
+        return f"{_place(fact)}  {_one_line(fact.message)}"
 
     def note(self, node: int) -> str:
         path, index = self._keys[node]

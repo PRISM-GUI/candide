@@ -195,19 +195,32 @@ def test_a_panel_left_open_has_a_shell_again_in_a_folder_one_trusts(window, tmp_
         again.close()
 
 
-def test_a_new_terminal_has_the_keys_chosen_since(window, monkeypatch):
-    made, real = [], window.new_terminal
-
-    def new_terminal(**options):
-        made.append(options["app_keys"])
-        return real(**options)
-
-    monkeypatch.setattr(window, "new_terminal", new_terminal)
+def test_open_and_closed_terminals_follow_the_keys_the_user_chooses(window, monkeypatch):
+    side = window._terminals
     with prism.headless(window, timeout=60) as app:
-        for keys in ("Ctrl+K", "Ctrl+K", "Ctrl+L"):
-            monkeypatch.setattr(window._terminals, "_app_keys", lambda keys=keys: [keys])
+        for _ in range(2):
             window._post(lambda: window._menu_bar._view_chosen("New Terminal"))
             _started(app, window)
-            window._post(lambda: window.tm_tabs.erase(0))
-            app.wait_until(lambda: _tabs(window) == [], 10)
-    assert made == [["Ctrl+K"], ["Ctrl+L"]]  # the second is the first's, used again
+        window._post(lambda: window.tm_tabs.erase(0))
+        app.wait_until(lambda: len(side._spare) == 1, 10)
+        told = []
+        for shell in (*side._shells.values(), *side._spare):
+            monkeypatch.setattr(shell, "term", _Told(shell.term, told))
+        chosen = window.core.settings.current.model_copy(update={"keys": {"window.terminal": "Ctrl+K"}})
+        window._post(lambda: window._apply_settings(chosen))
+        app.wait_until(lambda: len(told) == 2, 10)
+    assert all("Ctrl+K" in keys for keys in told)
+
+
+class _Told:
+    """A terminal that notes the keys it is told to leave to the window."""
+
+    def __init__(self, term, told: list) -> None:
+        self._term, self._told = term, told
+
+    def set_app_keys(self, keys: list[str]) -> None:
+        self._told.append(keys)
+        self._term.set_app_keys(keys)
+
+    def __getattr__(self, name: str):
+        return getattr(self._term, name)

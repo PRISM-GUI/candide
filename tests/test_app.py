@@ -1362,6 +1362,14 @@ class _FakeServer:
 
         return self._pool.submit(lambda: [Completion("path", "", "module")])
 
+    def signature_async(self, loc):
+        from candide.core.code_model import Signature
+
+        return self._pool.submit(lambda: Signature("area(width, height)", (5, 10), "Of a box."))
+
+    def uses_async(self, loc):
+        return self._pool.submit(lambda: [each.range for each in self._references if each.path == loc.path])
+
     def definition_async(self, loc):
         return self._pool.submit(lambda: self._definition)
 
@@ -1500,6 +1508,34 @@ def test_completions_come_from_the_server(tmp_path, monkeypatch):
                 ),
                 5,
             )
+    finally:
+        window.close()
+
+
+def test_a_call_typed_shows_what_it_takes_and_a_name_its_other_uses(tmp_path, monkeypatch):
+    from candide.core.location import Location, Position, Range
+
+    uses = [Location("a.py", Range(Position(line, 0), Position(line, 1))) for line in (0, 1)]
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(references=uses), {"a.py": "x = 1\nx + 2\n"})
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            document = window._documents["a.py"]
+            window._post(lambda: document.set_caret(1, 0))
+            app.wait_until(lambda: document.uses == [(0, 0, 1), (1, 0, 1)], 5)
+
+            document.set_text("x = area")
+            document.set_caret(0, 8)
+            document.focus()
+            app.wait_until(lambda: document.caret == (0, 8), 5)
+            app.type_text("(")
+            app.wait_until(lambda: document.call_hint == "area(width, height)", 5)
+            window._post(lambda: document.set_caret(0, 0))
+            app.wait_until(lambda: document.call_hint is None, 5)
+
+            window._post(lambda: window._edit_chosen("Show What the Call Takes"))
+            app.wait_until(lambda: window.status.value == "The caret is not among a call's arguments", 5)
     finally:
         window.close()
 

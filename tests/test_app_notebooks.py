@@ -1,5 +1,6 @@
 """Notebooks in a headless window, with a kernel that needs no Jupyter."""
 
+import concurrent.futures
 import json
 import pathlib
 import sys
@@ -9,7 +10,10 @@ import pytest
 
 from candide.app import build_window
 from candide.core import notebook as nb
+from candide.core.code_model import Signature
 from candide.core.core import open_workspace
+from candide.core.facts import Fact
+from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
 from candide.ui import notebook_window
 
@@ -42,7 +46,7 @@ class Shown:
     def __enter__(self):
         self._running = prism.headless(self.window, timeout=20)
         self.app = self._running.__enter__()
-        self.app.wait_until(lambda: self.tab is not None and self.tab.headers, 10)
+        self.app.wait_until(lambda: self.tab is not None and self.tab.book is not None and len(self.tab.names.to_list()) == len(self.cells), 10)
         return self
 
     def __exit__(self, *error):
@@ -59,15 +63,31 @@ class Shown:
     def cells(self):
         return self.tab.book.cells
 
+    def docs(self, at=None):
+        views = [view for cell in self.cells if (view := self.tab.views.get(id(cell)))]  # one may be on its way
+        return [doc for view in (views if at is None else [views[at]]) for doc in view.docs()]
+
     @property
     def page(self):
-        return self.tab.page.text
+        """What the cells show, their headers left out."""
+        return "\n".join(doc.text for doc in self.docs())
+
+    def heads(self):
+        return [self.tab.views[id(cell)].head.value for cell in self.cells if id(cell) in self.tab.views]
+
+    def press(self, key, at=0):
+        """In the first document of a cell, as its editor hands it on. Whether the notebook took it."""
+        taken = []
+        view = self.tab.in_order()[at]
+        self.window._post(lambda: taken.append(self.window._notebooks._pressed(view, view.docs()[0], key)))
+        self.until(lambda: taken)
+        return taken[0]
 
     def act(self, label):
         self.window._post(lambda: self.window._notebooks.act(label))
 
     def type(self, text):
-        self.tab.code.set_text(text)
+        self.tab.view.code.set_text(text)
 
     def until(self, reached, seconds=15):
         self.app.wait_until(reached, seconds)
@@ -84,8 +104,8 @@ CELLS = [("markdown", "# Title\n\nwords"), ("code", "x = 20\nprint('hello')"), (
 
 def test_a_notebook_opens_as_a_page_and_nothing_runs(tmp_path):
     with Shown(tmp_path, *CELLS) as shown:
-        assert shown.page.split("\n")[:5] == ["Text", "Title", "words", "In [ ]", "x = 20"]
-        assert shown.tab.code.text == "# Title\n\nwords" and not shown.tab.session.alive
+        assert shown.page.split("\n") == ["Title", "words", "x = 20", "print('hello')", "x + 1"]
+        assert shown.heads() == ["▸ Text", "In [ ]", "In [ ]"] and not shown.tab.session.alive
         assert shown.window.notebook_menu_there.value and shown.window.current_path is None
         assert shown.window.status.value == "a.ipynb"
 
@@ -96,7 +116,7 @@ def test_run_and_go_down_through_a_notebook_then_save_it(tmp_path):
             shown.act("Run Cell and Go Down")
         shown.until(lambda: len(shown.cells) == 4)
         shown.finished()
-        shown.until(lambda: "hello" in shown.page and "21" in shown.page and "In [2]" in shown.page)
+        shown.until(lambda: "hello" in shown.page.split("\n") and "21" in shown.page and "In [2]" in shown.heads())
         assert shown.tab.chosen is shown.cells[3] and shown.window.unsaved_files() == ["a.ipynb"]
         shown.window._post(shown.window._save)
         shown.until(lambda: len(shown.saved()["cells"]) == 4)
@@ -107,21 +127,154 @@ def test_run_and_go_down_through_a_notebook_then_save_it(tmp_path):
 def test_typing_changes_the_cell_the_page_and_nothing_else(tmp_path):
     with Shown(tmp_path, *CELLS) as shown:
         before = shown.file.read_text().splitlines()
-        shown.window._post(lambda: shown.window._notebooks._follow(shown.tab, f"{shown.tab.secret}:cell:2"))
-        shown.until(lambda: shown.tab.code.text == "x + 1")
-        shown.type("x + 2")
-        shown.until(lambda: "x + 2" in shown.page)
+        shown.docs(2)[0].set_text("x + 2")
+        shown.until(lambda: nb.source_of(shown.cells[2]) == "x + 2" and shown.window.unsaved_files())
         shown.window._post(shown.window._save)
         shown.until(lambda: shown.saved()["cells"][2]["source"] == ["x + 2"])
         after = shown.file.read_text().splitlines()
         assert [line.strip() for line in after if line not in before] == ['"x + 2"']
 
 
-def test_the_caret_in_the_page_chooses_the_cell(tmp_path):
+def test_the_keyboard_in_a_cell_chooses_it_its_text_changed_for_it_does_not(tmp_path):
     with Shown(tmp_path, *CELLS) as shown:
-        shown.tab.page.set_caret(4, 0)
+        shown.docs(2)[0].set_caret(0, 2)
+        shown.docs(1)[0].focus()
         shown.until(lambda: shown.tab.chosen is shown.cells[1])
-        shown.until(lambda: shown.tab.about.value == "Cell 2 of 3, code")
+        shown.until(lambda: shown.tab.about.value == "Cell 2 of 3, code" and shown.heads() == ["Text", "▸ In [ ]", "In [ ]"])
+
+
+def test_a_text_is_edited_as_written_and_read_again_when_run(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        assert shown.press("Enter")
+        shown.until(lambda: shown.docs(0)[0].text == "# Title\n\nwords")
+        shown.type("# Other")
+        shown.until(lambda: shown.window.unsaved_files())
+        assert not shown.press("Enter")
+        assert shown.press("Shift+Enter")
+        shown.until(lambda: shown.docs(0)[0].text == "Other" and shown.tab.chosen is shown.cells[1])
+        assert not shown.tab.session.alive
+
+
+def test_arrows_go_from_cell_to_cell_at_their_ends(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        assert not shown.press("Up", 0) and not shown.press("Down", 1)
+        assert shown.press("Up", 1)
+        shown.until(lambda: shown.tab.chosen is shown.cells[0])
+        assert shown.press("Down", 2) is False
+        shown.docs(1)[0].set_caret(1, 0)
+        shown.until(lambda: shown.docs(1)[0].caret[0] == 1)
+        assert shown.press("Down", 1)
+        shown.until(lambda: shown.tab.chosen is shown.cells[2])
+
+
+def test_find_goes_through_all_the_cells_and_round(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        assert shown.press("Ctrl+F") and shown.tab.find_there.value
+        shown.tab.find.value = "X"
+        for cell, said in ((1, "1 of 2"), (2, "2 of 2"), (1, "1 of 2")):
+            assert shown.press("F3", at=shown.tab.book.index(shown.tab.chosen))
+            shown.until(lambda said=said: shown.tab.found.value == said)
+            assert shown.tab.chosen is shown.cells[cell]
+        shown.until(lambda: shown.docs(1)[0].selection == ((0, 0), (0, 1)))
+        shown.tab.find.value = "nowhere"
+        assert shown.press("F3")
+        shown.until(lambda: shown.tab.found.value == "Not found")
+        assert shown.press("Esc") and not shown.tab.find_there.value
+
+
+def test_a_cell_is_completed_with_what_the_cells_above_name(tmp_path, monkeypatch):
+    with Shown(tmp_path, *CELLS) as shown:
+        asked, side = [], shown.window._notebooks
+        answers = lambda path, _document, line, byte: asked.append((path, line, byte)) or [("print", "print", "")]
+        monkeypatch.setattr(shown.window._lsp, "completions", answers)
+        monkeypatch.setattr(shown.window._lsp, "hover", lambda *where: None if answers(*where) is None else "what it is")
+        text, _first, last = shown.tab.in_order()
+        found = []
+        shown.window._post(lambda: found.extend([side._complete(last, 0, 1), side._hover(last, 0, 0), side._complete(text, 0, 1)]))
+        shown.until(lambda: len(found) == 3)
+        assert found == [[("print", "print", "")], "what it is", []]
+        assert asked == [("a.ipynb.cells.py", 2, 1), ("a.ipynb.cells.py", 2, 0)]
+        documents = shown.window.core.documents
+        assert documents.get("a.ipynb.cells.py").text == "x = 20\nprint('hello')\nx + 1\n"
+        last.code.set_text("x + 2")
+        shown.until(lambda: nb.source_of(shown.cells[2]) == "x + 2")
+        shown.window._post(lambda: side._complete(last, 0, 1))
+        shown.until(lambda: documents.get("a.ipynb.cells.py").text.endswith("x + 2\n"))
+
+
+def test_what_a_call_takes_and_the_uses_of_a_name_show_in_the_cells(tmp_path, monkeypatch):
+    with Shown(tmp_path, *CELLS) as shown:
+        code = shown.window.core.code_model
+
+        def answer(value):
+            future = concurrent.futures.Future()
+            future.set_result(value)
+            return future
+
+        at = lambda line: Range(Position(line, 0), Position(line, 1))
+        monkeypatch.setattr(code, "uses_async", lambda where: answer([at(0), at(2)] if where.range.start.line == 2 else []))
+        monkeypatch.setattr(code, "signature_async", lambda where: answer(Signature("print(what)", (6, 10), "")))
+        _text, first, last = shown.tab.in_order()
+        last.code.focus()
+        last.code.set_caret(0, 1)
+        shown.until(lambda: first.code.uses == [(0, 0, 1)] and last.code.uses == [(0, 0, 1)])
+        first.code.focus()
+        first.code.set_caret(1, 6)
+        shown.until(lambda: shown.tab.chosen is shown.cells[1] and first.code.caret == (1, 6))
+        shown.window._post(shown.window._say_call)
+        shown.until(lambda: first.code.call_hint is not None)
+        assert first.code.call_hint == "print(what)"
+        last.code.focus()
+        shown.until(lambda: first.code.call_hint is None)
+
+
+def test_a_problem_of_the_code_is_said_in_its_cell(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        facts, name = shown.window.core.facts, "a.ipynb.cells.py"
+        shown.until(lambda: shown.window.core.documents.get(name) is not None)  # told without being asked
+        at = Range(Position(1, 0), Position(1, 5))
+        facts.replace("pyright", name, [Fact("cell_diagnostic", Location(name, at), "pyright", 0, "no such name", data={"severity": "error"})])
+        _text, first, last = shown.tab.in_order()
+        shown.until(lambda: first.problems)
+        said = []
+        shown.window._post(lambda: said.append((shown.window._notebooks._hover(first, 1, 2), last.problems)))
+        shown.until(lambda: said)
+        assert "no such name" in said[0][0] and said[0][1] == []
+        problems = shown.window.problems_source
+        shown.until(lambda: problems.text() == "a.ipynb, cell 2, 2:1: error: no such name")
+        shown.window._post(lambda: shown.window._open_problem(problems.all()[0]))
+        shown.until(lambda: shown.tab.chosen is shown.cells[1] and first.code.caret == (1, 0))
+        facts.replace("pyright", name, [])
+        shown.until(lambda: not first.problems and not problems.all())
+
+
+def test_a_line_of_the_file_opens_at_its_cell(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        line = next(at for at, words in enumerate(shown.file.read_text().splitlines()) if "print" in words)
+        shown.window._post(lambda: shown.window._go_to_line("a.ipynb", line))
+        shown.until(lambda: shown.tab.chosen is shown.cells[1] and shown.docs(1)[0].caret[0] == 1)
+
+
+def test_f12_goes_to_the_cell_or_the_file_that_defines_a_name(tmp_path, monkeypatch):
+    with Shown(tmp_path, *CELLS) as shown:
+        code, asked = shown.window.core.code_model, []
+        answer = concurrent.futures.Future()
+        answer.set_result([Location("a.ipynb.cells.py", Range(Position(1, 0), Position(1, 1)))])
+        monkeypatch.setattr(code, "definition_async", lambda at: asked.append(at) or answer)
+        assert shown.press("F12", 2)
+        shown.until(lambda: shown.tab.chosen is shown.cells[1] and shown.docs(1)[0].caret[0] == 1)
+        assert asked[0].path == "a.ipynb.cells.py" and asked[0].range.start.line == 2
+
+
+def test_a_cell_keeps_its_editor_and_what_can_be_undone_when_others_come(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        kept = shown.tab.in_order()[2]
+        shown.act("Insert Cell Above")
+        shown.until(lambda: len(shown.tab.names.to_list()) == 4)
+        assert shown.tab.in_order()[3] is kept
+        shown.act("Delete Cell")
+        shown.until(lambda: len(shown.tab.names.to_list()) == 3)
+        assert shown.tab.in_order()[2] is kept
 
 
 def test_cells_are_added_moved_changed_deleted_and_brought_back(tmp_path):
@@ -143,7 +296,7 @@ def test_cells_are_added_moved_changed_deleted_and_brought_back(tmp_path):
 def test_a_picture_a_cell_draws_is_on_the_page(tmp_path):
     with Shown(tmp_path, ("code", f"show('image/png', '{PNG}')")) as shown:
         shown.act("Run Cell")
-        shown.until(lambda: shown.tab.page.images())
+        shown.until(lambda: len(shown.docs()) == 2 and shown.docs()[1].images())
         shown.window._post(shown.window._save)
         shown.until(lambda: shown.saved()["cells"][0]["outputs"])
         assert shown.saved()["cells"][0]["outputs"][0]["data"]["image/png"] == PNG
@@ -191,10 +344,9 @@ def test_what_is_no_notebook_opens_as_text_and_says_why(tmp_path):
         window.close()
 
 
-def test_a_text_that_hides_the_next_cell_is_shown_as_written(tmp_path):
+def test_a_text_left_open_hides_no_other_cell(tmp_path):
     with Shown(tmp_path, ("markdown", "<!-- open"), ("code", "evil()"), ("markdown", "# fine")) as shown:
-        assert sorted(shown.tab.headers) == [0, 1, 2]
-        assert "evil()" in shown.page.split("\n") and "fine" in shown.page.split("\n")
+        assert shown.docs(1)[0].text == "evil()" and shown.docs(2)[0].text == "fine"
 
 
 def test_a_notebook_changed_on_the_disk_is_read_again_unless_it_was_edited(tmp_path):
@@ -276,7 +428,7 @@ def test_an_agent_changes_cells_where_the_user_sees_it(tmp_path):
         assert "cell 2 is new" in _ran(shown, "notebook.edit", path="a.ipynb", cell="1", source="y = 1", action="below")
         assert "deleted, 3 left" in _ran(shown, "notebook.edit", path="a.ipynb", cell="4", action="delete")
         shown.until(lambda: "New" in shown.page.split("\n") and "y = 1" in shown.page and "x + 1" not in shown.page)
-        assert shown.tab.code.text == "# New" and shown.window.unsaved_files() == ["a.ipynb"]
+        assert nb.source_of(shown.tab.chosen) == "# New" and shown.window.unsaved_files() == ["a.ipynb"]
         assert shown.saved()["cells"][0]["source"] == ["# Title\n", "\n", "words"]
         with pytest.raises(ValueError, match="no cell"):
             _ran(shown, "notebook.edit", path="a.ipynb", cell="9")

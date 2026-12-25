@@ -1,0 +1,204 @@
+"""The cells of a notebook as the window shows them, each with its own editor and its results below. What a cell is and
+what is done with it belongs to `notebook_window.py`."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import prism
+
+from candide.core import notebook as nb
+from candide.core.facts import Fact
+from candide.ui import notebook_page
+from candide.ui.editor_lsp import marks_of
+from candide.ui.late_fields import late_field
+
+_EMPTY_TEXT = "*An empty text*"
+
+
+@dataclass
+class Look:
+    """What a cell looks like besides its own content."""
+
+    language: str
+    markdown: str  # the name of its colours in an editor
+    state: str = ""  # "running" or "waiting"
+    chosen: bool = False
+
+
+@dataclass
+class Acts:
+    """What a cell calls when the user does something in it. A key's answer: whether it was taken."""
+
+    chosen: Callable[[CellView], None]
+    typed: Callable[[CellView], None]
+    moved: Callable[[CellView], None]  # the caret in its code
+    pressed: Callable[[CellView, object, str], bool]  # in this document of the cell
+    edit: Callable[[CellView], None]
+    show_pictures: Callable[[Block, dict, CellView], None]
+    open_link: Callable[[str], None]
+    complete: Callable[[CellView, int, int], list]
+    hover: Callable[[CellView, int, int], str | None]
+
+
+@dataclass
+class Block:
+    """Results, or a text as it reads: a page, or a log with a terminal's colours."""
+
+    doc: object
+    content: str | None = None
+    pictures: dict[str, object] = field(default_factory=dict)  # those the document has
+
+    def show(self, page: notebook_page.Page, log: bool, show_pictures: Callable[[Block, dict], None]) -> None:
+        if page.text == self.content:
+            return
+        self.content = page.text
+        if log:
+            decoder = prism.AnsiDecoder()
+            self.doc.clear()
+            self.doc.append([decoder.line(line) for line in page.text.split("\n")])
+        else:
+            self.doc.set_text(page.text, markdown=True)
+            show_pictures(self, page.pictures)
+
+
+class CellView:
+    """Made once and used again for another cell when its own is gone: a window keeps the documents it made."""
+
+    def __init__(self, window, name: str, acts: Acts):
+        make = lambda what, made: late_field(window, made, f"notebook_{name}_{what}")
+        self.name, self._window, self._acts = name, window, acts
+        self.cell: dict = {}
+        self.head = make("head", prism.label(""))
+        self.edit_link = make("edit", prism.link("Edit", tooltip="Or Enter, in the text"))
+        self.can_edit = make("can_edit", prism.field(False))
+        self.editing = make("editing", prism.field(True))
+        self.names = make("blocks", prism.list_field([]))
+        self.code = window.new_document("")
+        self.blocks: dict[str, Block] = {}
+        self._source: str | None = None
+        self._language: str | None = None
+        self._outputs: object = None
+        self._loading = False
+        self.problems: list[Fact] = []
+        self.edit_link.observe(lambda *_: acts.edit(self))
+        self._listen(self.code)
+        self.code.observe_caret(lambda _at: acts.moved(self))
+        self.code.set_completer(lambda line, byte: acts.complete(self, line, byte))
+        self.code.set_hover(lambda line, byte: acts.hover(self, line, byte), markdown=True)
+        self.code.observe(lambda *_: None if self._loading else acts.typed(self))
+
+    @property
+    def is_text(self) -> bool:
+        return self.cell["cell_type"] == "markdown"
+
+    @property
+    def shown_names(self) -> list[str]:
+        return self.names.to_list()
+
+    def docs(self) -> list:
+        """Those in sight, from the top."""
+        return [self.code] * self.editing.value + [self.blocks[name].doc for name in self.shown_names]
+
+    def build(self, vb) -> None:
+        vb.hstack(lambda: (vb.widget(self.head), vb.visible_if(self.can_edit, lambda: vb.widget(self.edit_link))))
+        vb.visible_if(self.editing, lambda: vb.code_editor(self.code, minimap=False, grows=True))
+        vb.each(self.names, self._build_block)
+
+    def _build_block(self, vb, name: str) -> None:
+        doc = self._block(name).doc
+        if name.startswith("log"):
+            vb.log_view(doc, grows=True)
+        else:
+            vb.text_editor(doc, read_only=True, grows=True)
+
+    # What it shows
+
+    def take(self, cell: dict, look: Look, editing: bool) -> None:
+        """Another cell than the one it had."""
+        self.cell, self._source, self._outputs = cell, None, None
+        self.show_problems([])
+        self.code.set_close_pairs(self._window.core.settings.current.close_pairs)
+        self.editing.value = editing or not self.is_text
+        self.show(look)
+
+    def show(self, look: Look) -> None:
+        cell = self.cell
+        self.head.value = f"{'▸ ' if look.chosen else ''}{notebook_page.label(cell, look.state)}"
+        self.can_edit.value = self.is_text and not self.editing.value
+        self._show_source(look)
+        self._show_blocks()
+
+    def show_problems(self, problems: list[Fact]) -> None:
+        self.problems = problems
+        self.code.set_marks(marks_of(self.code.text, problems))
+
+    def _show_source(self, look: Look) -> None:
+        kind = self.cell["cell_type"]
+        language = look.language if kind == "code" else look.markdown if kind == "markdown" else ""
+        if language != self._language:
+            self._language = language
+            self.code.set_language(language)
+        if (source := nb.source_of(self.cell)) != self._source:
+            self._source = source
+            if source != self.code.text:
+                self._load(source)
+
+    def _load(self, source: str) -> None:
+        self._loading = True
+        try:
+            self.code.set_text(source)
+        finally:
+            self._loading = False
+
+    def _show_blocks(self) -> None:
+        if self.is_text:
+            wanted = [] if self.editing.value else [("page0", notebook_page.text_page(self.cell, _EMPTY_TEXT))]
+        elif (outputs := nb.outputs_of(self.cell)) is self._outputs:
+            return
+        else:
+            self._outputs = outputs
+            wanted = [(f"{kind}{at}", page) for at, (kind, page) in enumerate(notebook_page.results_of(outputs))]
+        for name, page in wanted:
+            self._block(name).show(page, name.startswith("log"), lambda block, pictures: self._acts.show_pictures(block, pictures, self))
+        if (names := [name for name, _page in wanted]) != self.shown_names:
+            self.names.replace_all(names)
+
+    def _block(self, name: str) -> Block:
+        if name not in self.blocks:
+            doc = self._window.new_document("")
+            doc.set_link_click(self._acts.open_link)
+            self._listen(doc)
+            self.blocks[name] = Block(doc)
+        return self.blocks[name]
+
+    def _listen(self, doc) -> None:
+        doc.observe_focus(lambda: self._acts.chosen(self))
+        doc.set_key_handler(lambda kind, value: kind == "key" and self._acts.pressed(self, doc, value))
+
+    # The keyboard
+
+    def edit(self, look: Look) -> None:
+        """A text shows as it is written; its editor has the keyboard."""
+        self.editing.value = True
+        self.show(look)
+        self.code.focus()
+
+    def read(self, look: Look) -> None:
+        """A text shows as it reads."""
+        if self.is_text and self.editing.value:
+            self.editing.value = False
+            self.show(look)
+
+    def enter(self, from_below: bool = False) -> None:
+        """The keyboard comes to it, at its end when it comes from below."""
+        docs = self.docs()
+        if docs:
+            doc = docs[-1 if from_below and not self.editing.value else 0]
+            doc.set_caret(doc.text.count("\n") if from_below else 0, 0)
+            doc.focus()
+
+    def leaves(self, doc, key: str) -> bool:
+        """Whether this arrow key goes out of the document: up on its first line, down on its last."""
+        return doc.caret[0] == (0 if key == "Up" else doc.text.count("\n"))

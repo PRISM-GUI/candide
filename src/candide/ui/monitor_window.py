@@ -106,7 +106,7 @@ class MonitorSide:
         self._draw()
         for alert in alerts:
             self.w.status.value = f"{alert.title}: {alert.text}"
-            self.w._news.mark(PANEL)
+            self.w._news.mark(PANEL, f"{alert.title}: {alert.text}")
             self.w._news.tell("monitor", PANEL, alert.title, alert.text)
 
     def _draw(self) -> None:

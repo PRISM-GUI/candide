@@ -1,4 +1,4 @@
-import os
+import json
 import os
 import pathlib
 import subprocess
@@ -10,6 +10,7 @@ from candide.core.code_model import Unavailable
 from candide.core.commands import Commands
 from candide.core.trust import Trust
 from candide.plugins.git import Git, activate
+from candide.plugins.git_log import ChangedPath, GitLog
 
 
 def _git(root, *args):
@@ -528,3 +529,28 @@ def test_an_untracked_file_over_two_megabytes_is_not_read(tmp_path):
     _repo(root, ("a.py", "one\n"))
     (root / "big.py").write_text("x\n" * 1_100_000)
     assert [h.path for h in _hunks(root)] == []
+
+
+def _notebook(source, result=""):
+    outputs = [{"name": "stdout", "output_type": "stream", "text": [result]}] if result else []
+    cell = {"cell_type": "code", "execution_count": None, "id": "a", "metadata": {}, "outputs": outputs, "source": [source]}
+    return json.dumps({"cells": [cell], "metadata": {}, "nbformat": 4, "nbformat_minor": 5})
+
+
+def test_the_diff_of_a_notebook_is_its_cells(clones):
+    root = clones["a"]
+    git, file = Git(root), root / "n.ipynb"
+    file.write_text(_notebook("one"))
+    assert git.diff("n.ipynb").endswith("+# %%\n+one\n")
+    git.stage("n.ipynb")
+    assert git.diff("n.ipynb", staged=True).endswith("+# %%\n+one\n") and git.diff("n.ipynb") == ""
+    git.commit("a notebook")
+    file.write_text(_notebook("two"))
+    assert git.diff("n.ipynb").endswith(" # %%\n-one\n+two\n") and git.diff("n.ipynb", staged=True) == ""
+    git.stage("n.ipynb")
+    git.commit("changed")
+    log = GitLog(git)
+    sha = git._run(["git", "rev-parse", "HEAD"])[1].strip()
+    assert log.file_diff(sha, ChangedPath("M", "n.ipynb")).endswith("-one\n+two\n")
+    file.write_text("{not a notebook")
+    assert "+{not a notebook" in git.diff("n.ipynb")

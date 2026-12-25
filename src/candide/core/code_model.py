@@ -26,6 +26,15 @@ class Symbol:
 
 
 @dataclass(frozen=True)
+class Signature:
+    """What the call around a place takes."""
+
+    text: str
+    lit: tuple[int, int] = (0, 0)  # the argument that place is in: characters of `text`
+    note: str = ""
+
+
+@dataclass(frozen=True)
 class TextEdit:
     path: str
     range: Range  # LSP positions: line and UTF-16 character, like Location
@@ -111,6 +120,10 @@ class CodeProvider(Protocol):
     def completions_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[Completion]]: ...
+
+    def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]: ...
+
+    def uses_async(self, loc: Location) -> concurrent.futures.Future[list[Range]]: ...
 
     def declaration_async(
         self, loc: Location
@@ -218,6 +231,15 @@ class CodeModel:
         if provider is None:
             return _answered([])
         return provider.completions_async(loc)
+
+    def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]:
+        provider = self._provider(loc)
+        return provider.signature_async(loc) if provider is not None else _answered(None)
+
+    def uses_async(self, loc: Location) -> concurrent.futures.Future[list[Range]]:
+        """Of the name at `loc`, in its file."""
+        provider = self._provider(loc)
+        return provider.uses_async(loc) if provider is not None else _answered([])
 
     def declaration_async(
         self, loc: Location

@@ -286,12 +286,12 @@ class GitHubSide:
         self._seen.update(known)
         for news in news_between(_seen(before), _seen(self._seen), read.login):
             if news.marks:
-                self.w._news.mark("github")
+                self.w._news.mark("github", f"{news.title}: {news.text}")
             self.w._news.tell("github", "github", news.title, news.text)
         if read.newest and read.newest != self._told_commit:
             self._told_commit = read.newest
-            self.w._news.mark("git")
             self.w.status.value = "GitHub has commits you do not have yet"
+            self.w._news.mark("git", self.w.status.value)
 
     def titles(self) -> dict[int, str]:
         """Of the open issues and pull requests, by number."""

@@ -7,8 +7,10 @@ from dataclasses import dataclass
 
 from candide.core.files import is_own_file
 from candide.core.line_match import lines_before
+from candide.core.notebook import is_notebook
 from candide.plugins.git import _NO_PROGRAMS, Git
 from candide.plugins.git_model import log_records, seconds
+from candide.plugins.notebook_diff import notebook_diff
 
 _FORMAT = "%H%x00%P%x00%an%x00%at%x00%D%x00%s"
 _BRANCH_FORMAT = "%(HEAD)%00%(refname)%00%(symref)%00%(subject)"
@@ -176,8 +178,17 @@ class GitLog:
         return CommitDetails(text.strip(), parse_name_status(files))
 
     def file_diff(self, sha: str, file: ChangedPath) -> str:
+        if is_notebook(file.path):
+            before = self._text_at(f"{sha}^", file.old_path or file.path)
+            if (cells := notebook_diff(file.path, before, self._text_at(sha, file.path))) is not None:
+                return cells
         paths = [f":(top){path}" for path in (file.old_path, file.path) if path]
         return self._show(sha, ["--no-ext-diff", "--no-textconv", _FIRST_PARENT, "-M", "--format="], paths)
+
+    def _text_at(self, sha: str, path: str) -> str | None:
+        """`path`: from the repository's top."""
+        code, out, _err = self._git._run(["git", "show", *_NO_PROGRAMS, *_named(f"{sha}:{path}")])
+        return out if code == 0 else None
 
     def branches(self) -> list[Branch]:
         """The project's branches, then those only a server has; the last worked on first."""

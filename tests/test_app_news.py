@@ -67,6 +67,7 @@ def test_a_failed_build_has_a_dot_until_its_panel_is_shown(window):
         assert window.layout.news == []
         _run_ends(window, app, 0, "error")
         app.wait_until(lambda: window.layout.news == ["build"], 5)
+        assert window.layout.news_says["build"].startswith("Build failed: ")
         assert window._news.desktop.told == []  # it took no time
         _on_logic_thread(window, app, lambda: window._reveal_panel("build"))
         app.wait_until(lambda: window.layout.news == [], 5)

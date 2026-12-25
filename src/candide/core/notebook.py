@@ -13,6 +13,11 @@ KINDS = ("code", "markdown", "raw")
 _ESCAPED = re.compile(r"(?<!\\)(?:\\\\)*\\u(?!00[0-7])")  # below 0080 a control character: always escaped
 
 
+def is_notebook(path: str) -> bool:
+    """By its name."""
+    return path.lower().endswith(".ipynb")
+
+
 class NotANotebook(ValueError):
     """Says why, for the user."""
 
@@ -109,6 +114,19 @@ def write(notebook: Notebook) -> bytes:
     separators = (",", ":") if style.tight else (",", ": ") if style.indent is not None else (", ", ": ")
     text = json.dumps(notebook.data, ensure_ascii=style.escaped, indent=style.indent, separators=separators)
     return (text + style.end).replace("\n", style.newline).encode("utf-8", "surrogatepass")
+
+
+def place_of(text: str, line: int) -> tuple[int, int | None] | None:
+    """The cell a line of the file is in, and the line of its source; None for the line when it is not in it. It goes by the
+    order Jupyter writes a cell in (`cell_type` first, `source` last), each on a line of its own; None for another file."""
+    cell, source = -1, None
+    for at, words in enumerate(text.splitlines()[: line + 1]):
+        key = words.lstrip()
+        if key.startswith('"cell_type":'):
+            cell, source = cell + 1, None
+        elif key.startswith('"source":'):
+            source = at if key.rstrip().endswith("[") else None
+    return None if cell < 0 else (cell, line - source - 1 if source is not None and line > source else None)
 
 
 def text_of(value: object) -> str:

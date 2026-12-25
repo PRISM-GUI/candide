@@ -141,3 +141,13 @@ def test_a_frozen_copy_does_not_see_later_changes():
 def test_an_empty_file_is_a_new_notebook():
     book = nb.read(b"\n")
     assert [cell["cell_type"] for cell in book.cells] == ["code"] and nb.read(nb.write(book)) == book
+
+
+def test_a_line_of_the_file_is_in_a_cell_and_in_its_source():
+    book = nb.empty()
+    book.cells[:] = [nb.new_cell(book, "markdown", "# T\nwords"), nb.new_cell(book, "code", "x = 1\ny = 2"), nb.new_cell(book, "code", "")]
+    book.cells[1]["outputs"] = [{"name": "stdout", "output_type": "stream", "text": ["here\n"]}]
+    text = nb.write(book).decode()
+    line = lambda words: next(at for at, each in enumerate(text.splitlines()) if words in each)
+    assert [nb.place_of(text, line(words)) for words in ("# T", "words", "y = 2", "here")] == [(0, 0), (0, 1), (1, 1), (1, None)]
+    assert nb.place_of(text, 0) is None and nb.place_of('{"cells": []}', 0) is None and nb.place_of(text, 10_000)[0] == 2

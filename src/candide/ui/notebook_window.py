@@ -1,34 +1,39 @@
-"""The tabs of Jupyter notebooks: the whole notebook as a page, and under it the editor of the chosen cell.
-
-simplify: one editor for the chosen cell, below. An editor in the place of each cell needs of PRISM's Python package a
-scroll area and a code editor as tall as its text."""
+"""The tabs of Jupyter notebooks: one cell above another, each edited in its place, its results below it."""
 
 from __future__ import annotations
 
-import bisect
 import concurrent.futures
 import hashlib
 import logging
 import os
 import pathlib
-import secrets
+import re
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import prism
 
 from candide.core import notebook as nb
 from candide.core import page_pictures
 from candide.core.files import read_regular, write_bytes_atomic
+from candide.core.facts import Fact
+from candide.core.notebook import is_notebook
+from candide.core.location import Location, byte_to_utf16
+from candide.core.notebook_code import Code, code_of, problems_in_cells
 from candide.core.notebook_kernel import HELPER, Kernel
 from candide.core.notebook_session import Session
 from candide.core.trust import Trust
 from candide.core.workspace import project_python
 from candide.plugins.run import python_env
 from candide.ui import notebook_page
+from candide.ui.at_caret import AtCaret
+from candide.ui.cells_as_one import CellsAsOne
+from candide.ui.diagnostic_hover import diagnostic_rows, hover_text
+from candide.ui.editor_lsp import answer_of, line_of, location_at
 from candide.ui.github_window import open_web
-from candide.ui.new_project import _field
+from candide.ui.late_fields import late_field
+from candide.ui.notebook_cells import Acts, Block, CellView, Look
 from candide.ui.terminal_window import project_environment
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,10 +43,6 @@ _MOST_PICTURES = 200
 _KIND_WORDS = {"code": "code", "markdown": "text", "raw": "raw text"}
 
 
-def is_notebook(path: str) -> bool:
-    return path.lower().endswith(".ipynb")
-
-
 def kernel_command(root: pathlib.Path) -> list[str]:
     return [str(project_python(root)), "-I", str(HELPER)]
 
@@ -49,26 +50,32 @@ def kernel_command(root: pathlib.Path) -> list[str]:
 @dataclass
 class _Tab:
     path: str
-    secret: str
-    page: object
-    code: object
+    names: object  # of the views, from the top
     about: object
     state: object
     note: object
     note_there: object
+    find: object
+    find_there: object
+    found: object
     book: nb.Notebook | None = None  # None: not read, or closed since
     session: Session | None = None
     chosen: dict | None = None
     digest: str = ""  # of the file as last read or written
-    headers: dict[int, int] = field(default_factory=dict)  # a cell's place -> its line in the page
-    as_source: set[str] = field(default_factory=set)  # texts that would hide the cells after them
-    pictures: dict[str, object] = field(default_factory=dict)  # those the page has
+    views: dict[int, CellView] = field(default_factory=dict)  # by the cell's identity
     deleted: list[tuple[int, dict]] = field(default_factory=list)
     wanted: list[dict] = field(default_factory=list)  # the cells last asked to run
     gave: int = 0
     drawing: bool = False
-    loading: bool = False
-    sizes: list[float] = field(default_factory=lambda: [70.0, 30.0])
+    last_found: tuple[int, int, int, int, int] = (-1, 0, 0, 0, 0)  # cell, document, line, its first and last byte
+
+    @property
+    def view(self) -> CellView:
+        """The chosen cell's."""
+        return self.views[id(self.chosen)]
+
+    def in_order(self) -> list[CellView]:
+        return [self.views[id(cell)] for cell in self.book.cells]
 
 
 class NotebookSide:
@@ -82,11 +89,15 @@ class NotebookSide:
         self._tabs: dict[str, _Tab] = {}
         self._as_text: set[str] = set()  # open, and no notebooks for all their name says
         self._made = 0
+        self._views: dict[str, CellView] = {}
+        self._spare: list[CellView] = []  # their cells are gone
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-notebook")  # one: saves stay in order
         self._painter = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-notebook-pictures")
         self._stopped = False
+        self._place = AtCaret(window.core.code_model, window._post)
+        self._deaf = window.core.facts.observe(lambda path: window._post(lambda: self._facts_changed(path)), kinds=("cell_diagnostic",))
         self._actions: dict[str, Callable[[_Tab], None]] = {
-            "Run Cell": lambda tab: self.run(tab, [tab.chosen]),
+            "Run Cell": self._run_chosen,
             "Run Cell and Go Down": self._run_and_go_down,
             "Run All Cells": lambda tab: self.run(tab, tab.book.cells),
             "Insert Cell Above": lambda tab: self._insert(tab, 0),
@@ -101,6 +112,14 @@ class NotebookSide:
             "Restart Kernel": self._restart,
             "Clear All Results": self._clear,
         }
+        self._keys: dict[str, Callable[[_Tab], None]] = {
+            "Shift+Enter": self._run_and_go_down,
+            "F12": self._go_to_definition,
+            "Ctrl+F": self._open_find,
+            "Cmd+F": self._open_find,
+            "F3": lambda tab: self._find(tab, 1),
+            "Shift+F3": lambda tab: self._find(tab, -1),
+        }
         for menu in (window.notebook_menu, window.notebook_cell_menu):
             menu.on_choice(self.act)
 
@@ -111,22 +130,14 @@ class NotebookSide:
         vb.vstack(
             lambda: (
                 vb.visible_if(tab.note_there, lambda: vb.widget(tab.note)),
-                vb.split(
-                    [lambda: self._build_page(vb, tab), lambda: self._build_cell(vb, tab)],
-                    sizes=tab.sizes,
-                    on_resize=lambda sizes: setattr(tab, "sizes", list(sizes)),
-                    vertical=True,
-                ),
+                vb.hstack(lambda: (vb.widget(tab.about), vb.spacer(), vb.widget(tab.state))),
+                vb.visible_if(tab.find_there, lambda: vb.hstack(lambda: (vb.widget(tab.find), vb.widget(tab.found)))),
+                vb.vstack(lambda: self._build_cells(vb, tab)),
             )
         )
 
-    def _build_page(self, vb, tab: _Tab) -> None:
-        vb.text_editor(tab.page, read_only=True)
-        vb.context_menu(self.w.notebook_cell_menu)
-
-    def _build_cell(self, vb, tab: _Tab) -> None:
-        vb.hstack(lambda: (vb.widget(tab.about), vb.spacer(), vb.widget(tab.state)))
-        vb.code_editor(tab.code, minimap=False)
+    def _build_cells(self, vb, tab: _Tab) -> None:
+        vb.scroll(lambda: vb.each(tab.names, lambda part, name: self._views[name].build(part)))
         vb.context_menu(self.w.notebook_cell_menu)
 
     # Opening, saving and closing
@@ -158,28 +169,50 @@ class NotebookSide:
         if tab.book is None:
             self._submit(self._read, path, then=lambda done: self._opened(tab, done, focus))
         elif focus:
-            tab.code.focus()
+            tab.view.enter()
         return path
+
+    def go_to_line(self, path: str, line: int) -> None:
+        """A line of an open notebook's file: its cell."""
+        tab = self._tabs[path]
+        self._submit(self._place_in, path, line, then=lambda done: self._go_to_place(tab, done))
+
+    def _place_in(self, path: str, line: int) -> tuple[int, int | None] | None:
+        return nb.place_of(read_regular(self._file(path), nb.MOST_BYTES, allow_symlink=False).decode(errors="replace"), line)
+
+    def _go_to_place(self, tab: _Tab, done: concurrent.futures.Future) -> None:
+        place = done.result() if done.exception() is None else None
+        if tab.book is not None and place is not None and place[0] < len(tab.book.cells):
+            self._go_to_source(tab, tab.book.cells[place[0]], place[1])
+
+    def go_to_cell(self, path: str, at: int, line: int) -> None:
+        tab = self.read_tab(path)
+        if tab is not None and at < len(tab.book.cells):
+            self._go_to_source(tab, tab.book.cells[at], line)
+
+    def _go_to_source(self, tab: _Tab, cell: dict, line: int | None) -> None:
+        self._go_to(tab, cell)
+        if line is not None and tab.view.editing.value:
+            tab.view.code.jump_to(line, 0)
 
     def _key(self, path: str) -> str:
         return self._file(path).relative_to(self._root).as_posix()
 
     def _make_tab(self, path: str) -> _Tab:
         self._made += 1
-        make = lambda what, made: _field(self.w, made, f"notebook_{self._made}_{what}")
+        make = lambda what, made: late_field(self.w, made, f"notebook_{self._made}_{what}")
         tab = _Tab(
             path,
-            f"nb-{secrets.token_hex(16)}",
-            self.w.new_document("Reading\u2026"),
-            self.w.new_document(""),
+            make("cells", prism.list_field([])),
             *(make(what, prism.label("")) for what in ("about", "state")),
             make("note", prism.label("", wrap=True)),
             make("note_there", prism.field(False)),
+            make("find", prism.text_field("", placeholder="Find in the notebook")),
+            make("find_there", prism.field(False)),
+            make("found", prism.label("")),
         )
-        tab.code.set_close_pairs(self.w.core.settings.current.close_pairs)
-        tab.page.set_link_click(lambda target: self._follow(tab, target))
-        tab.page.observe_caret(lambda at: self._pointed(tab, at[0]))
-        tab.code.observe(lambda *_: self._typed(tab))
+        tab.about.value = "Reading\u2026"
+        tab.find.on_submit(lambda *_: self._find(tab, 1))
         self._tabs[path] = tab
         return tab
 
@@ -205,7 +238,7 @@ class NotebookSide:
         self._show_book(tab, book, digest)
         self.w._current_changed(self.w.current_file.value)
         if focus:
-            tab.code.focus()
+            tab.view.enter()
 
     def _open_as_text(self, path: str, error: Exception, focus: bool) -> None:
         w = self.w
@@ -227,7 +260,7 @@ class NotebookSide:
         tab.book, tab.digest, tab.deleted, tab.wanted = book, digest, [], []
         if tab.session is None:
             tab.session = Session(lambda hear: self._start_kernel(tab, hear), self.w._post, lambda: self._session_changed(tab))
-        self._choose(tab, book.cells[min(at or 0, len(book.cells) - 1)])
+        tab.chosen = book.cells[min(at or 0, len(book.cells) - 1)]
         self._draw(tab)
 
     def save(self, path: str) -> bool:
@@ -284,15 +317,21 @@ class NotebookSide:
             kept = " and ".join(["unsaved edits"] * (tab.path in self.w._modified) + ["a kernel"] * tab.session.alive)
             self.w._post(lambda: setattr(self.w.status, "value", f"{tab.path} is closed with {kept}: open it again to find them"))
             return
-        tab.book = tab.chosen = None
-        tab.pictures = {}
-        tab.page.set_text("")
+        self.w.core.documents.close(_code_name(tab.path))
+        self._list_problems(tab, [])
+        self._spare += tab.views.values()
+        tab.book, tab.chosen, tab.views = None, None, {}
+        tab.names.replace_all([])
 
     def moved(self, old: str, new: str) -> None:
         """The file has another name now, and its tab with it."""
         tab = self._tabs.pop(old)
+        self.w.core.documents.close(_code_name(old))
+        self._list_problems(tab, [])
         tab.path = new
         self._tabs[new] = tab
+        if tab.book is not None:
+            self._tell_code(tab)
         if old in self.w._modified:
             self.w._modified.discard(old)
             self.w._modified.add(new)
@@ -312,6 +351,8 @@ class NotebookSide:
 
     def close(self) -> None:
         self._stopped = True
+        self._deaf()
+        self._place.left()
         for tab in self._tabs.values():
             if tab.session is not None:
                 tab.session.stop()
@@ -322,7 +363,7 @@ class NotebookSide:
         if not self._stopped:
             self._worker.submit(call, *args).add_done_callback(lambda done: self.w._post(lambda: then(done)))
 
-    # The page and the chosen cell
+    # The cells
 
     def _draw_soon(self, tab: _Tab) -> None:
         if tab.drawing:
@@ -336,101 +377,246 @@ class NotebookSide:
         tab.drawing = False
         if tab.book is None or self._stopped:
             return
-        cells = tab.book.cells
-        page = self._readable_page(tab, cells)
-        self._load_pictures(tab, page)
-        self._mark_chosen(tab)
+        there = {id(cell) for cell in tab.book.cells}
+        self._spare += [view for cell, view in tab.views.items() if cell not in there]
+        tab.views = {cell: view for cell, view in tab.views.items() if cell in there}
+        states = self._states(tab)
+        for cell in tab.book.cells:
+            look = self._look(tab, cell, states.get(id(cell), ""))
+            if id(cell) in tab.views:
+                tab.views[id(cell)].show(look)
+            else:
+                self._give_view(tab, cell, look)
+        if (names := [view.name for view in tab.in_order()]) != tab.names.to_list():
+            tab.names.replace_all(names)
+        self._tell_code(tab)
         self._tell(tab)
 
-    def _readable_page(self, tab: _Tab, cells: list[dict]) -> notebook_page.Page:
-        """A text cell that hides the cells after it is shown as it is written."""
-        for _again in range(3):
-            page = self._page(tab, cells)
-            hiding = notebook_page.swallowing(cells, tab.headers) if len(tab.headers) < len(cells) else ()
-            if not hiding:
-                return page
-            tab.as_source |= {nb.source_of(cells[at]) for at in hiding}
-        tab.as_source |= {nb.source_of(cell) for cell in cells if cell["cell_type"] == "markdown"}
-        return self._page(tab, cells)
+    def _give_view(self, tab: _Tab, cell: dict, look: Look) -> None:
+        view = self._spare.pop() if self._spare else self._make_view()
+        tab.views[id(cell)] = view
+        view.take(cell, look, editing=not nb.source_of(cell).strip())
 
-    def _page(self, tab: _Tab, cells: list[dict]) -> notebook_page.Page:
-        """simplify: all of it again at each change. Draw the changed cells alone once a long notebook makes typing lag."""
-        as_source = {at for at, cell in enumerate(cells) if nb.source_of(cell) in tab.as_source} if tab.as_source else ()
-        page = notebook_page.page_of(cells, tab.book.language, tab.secret, self._states(tab), as_source)
-        tab.page.set_text(page.text, markdown=True)
-        tab.headers = notebook_page.headers(tab.page.text, tab.page.spans, tab.secret)
-        return page
+    def _make_view(self) -> CellView:
+        acts = Acts(self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._load_pictures, open_web, self._complete, self._hover)
+        view = CellView(self.w, f"cell{len(self._views)}", acts)
+        self._views[view.name] = view
+        return view
+
+    def _look(self, tab: _Tab, cell: dict, state: str = "") -> Look:
+        return Look(tab.book.language, self._markdown, state, chosen=cell is tab.chosen)
 
     def _states(self, tab: _Tab) -> dict[int, str]:
-        waiting = {tab.book.index(cell): "waiting" for cell in tab.session.waiting}
-        running = {} if tab.session.running is None else {tab.book.index(tab.session.running): "running"}
-        return {at: state for at, state in (waiting | running).items() if at is not None}
+        running = {} if tab.session.running is None else {id(tab.session.running): "running"}
+        return {id(cell): "waiting" for cell in tab.session.waiting} | running
 
-    def _load_pictures(self, tab: _Tab, page: notebook_page.Page) -> None:
-        named = {address: None for address in tab.page.images() if not address.startswith("nb-") and not page_pictures.is_web(address)}
-        wanted = dict([*page.pictures.items(), *named.items()][:_MOST_PICTURES])
-        for address in tab.pictures.keys() - wanted.keys():
-            tab.page.set_image(address, None)
-        new = {address: picture for address, picture in wanted.items() if address not in tab.pictures}
-        tab.pictures = wanted
+    def _tab_of(self, view: CellView) -> _Tab | None:
+        """None for a view that is not in use."""
+        return next((tab for tab in self._tabs.values() if tab.views.get(id(view.cell)) is view), None)
+
+    def _load_pictures(self, block: Block, pictures: dict[str, notebook_page.Picture], view: CellView) -> None:
+        tab = self._tab_of(view)
+        inside = lambda address: address.startswith(notebook_page.PICTURE) or page_pictures.is_web(address)
+        named = {address: None for address in block.doc.images() if not inside(address)}
+        wanted = dict([*pictures.items(), *named.items()][:_MOST_PICTURES])
+        for address in block.pictures.keys() - wanted.keys():
+            block.doc.set_image(address, None)
+        new = {address: picture for address, picture in wanted.items() if address not in block.pictures}
+        block.pictures = wanted
         for address, picture in new.items():
-            self._painter.submit(self._give_picture, tab, address, picture)
+            self._painter.submit(self._give_picture, tab.path, block.doc, address, picture)
 
-    def _give_picture(self, tab: _Tab, address: str, picture: notebook_page.Picture | None) -> None:
+    def _give_picture(self, path: str, doc, address: str, picture: notebook_page.Picture | None) -> None:
         try:
             if picture is None:
-                image = page_pictures.load(address, self._root / tab.path, self._root)
+                image = page_pictures.load(address, self._root / path, self._root)
             else:
                 image = page_pictures.image_of(picture.content())
             if not self._stopped:
-                tab.page.set_image(address, image.data, image.scale)
+                doc.set_image(address, image.data, image.scale)
         except (OSError, ValueError) as error:  # its words show
-            _LOGGER.info("no picture for %s in %s: %s", address, tab.path, error)
+            _LOGGER.info("no picture for %s in %s: %s", address, path, error)
 
-    def _follow(self, tab: _Tab, target: str) -> None:
-        at = notebook_page.cell_at(target, tab.secret)
-        if at is None:
-            open_web(target)
-        elif tab.book is not None and at < len(tab.book.cells):
-            self._choose(tab, tab.book.cells[at])
-            tab.code.focus()
-
-    def _pointed(self, tab: _Tab, line: int) -> None:
-        """The caret came to a line of the page: its cell is the chosen one."""
-        places = sorted(tab.headers.items(), key=lambda found: found[1])
-        at = bisect.bisect_right([line for _cell, line in places], line) - 1
-        if tab.book is not None and 0 <= at and places[at][0] < len(tab.book.cells):
-            self._choose(tab, tab.book.cells[places[at][0]])
+    def _chosen_in(self, view: CellView) -> None:
+        """The keyboard came to it."""
+        if (tab := self._tab_of(view)) is not None:
+            self._choose(tab, view.cell)
 
     def _choose(self, tab: _Tab, cell: dict) -> None:
         if cell is tab.chosen:
             return
-        tab.chosen = cell
-        self._load_code(tab)
-        self._mark_chosen(tab)
+        before, tab.chosen = tab.chosen, cell
+        if id(before) in tab.views:
+            tab.views[id(before)].code.end_call_hint()
+        states = self._states(tab)
+        for each in (before, cell):
+            if (view := tab.views.get(id(each))) is not None:
+                view.show(self._look(tab, each, states.get(id(each), "")))
         self._tell(tab)
 
-    def _load_code(self, tab: _Tab) -> None:
-        tab.loading = True
-        try:
-            tab.code.set_text(nb.source_of(tab.chosen))
-        finally:
-            tab.loading = False
-        kind = tab.chosen["cell_type"]
-        tab.code.set_language(tab.book.language if kind == "code" else self._markdown if kind == "markdown" else "")
-
-    def _go_to(self, tab: _Tab, cell: dict) -> None:
-        """The page is drawn first: the cell may be a new one."""
-        self._choose(tab, cell)
+    def _go_to(self, tab: _Tab, cell: dict, from_below: bool = False) -> None:
+        """The cells are drawn first: it may be a new one."""
+        tab.chosen = cell
         self._draw(tab)
-        if (line := tab.headers.get(tab.book.index(cell))) is not None:
-            tab.page.jump_to(line, 0)
-        tab.code.focus()
+        tab.view.enter(from_below)
 
-    def _mark_chosen(self, tab: _Tab) -> None:
+    def _edit_text(self, view: CellView) -> None:
+        if (tab := self._tab_of(view)) is not None:
+            self._choose(tab, view.cell)
+            view.edit(self._look(tab, view.cell))
+
+    # What the language server knows of a cell's code
+
+    def _complete(self, view: CellView, line: int, byte: int) -> list:
+        code = self._told_code(view)
+        return self.w._lsp.completions(code[0], view.code, code[1] + line, byte) if code else []
+
+    def _hover(self, view: CellView, line: int, byte: int) -> str | None:
+        code = self._told_code(view)
+        said = self.w._lsp.hover(code[0], view.code, code[1] + line, byte) if code else None
+        return hover_text(diagnostic_rows(view.problems), line, byte_to_utf16(line_of(view.code.text, line), byte), said)
+
+    def _go_to_definition(self, tab: _Tab) -> None:
+        code = self._told_code(tab.view)
+        if code is None:
+            return
+        name, first = code
+        line, byte = tab.view.code.caret
+        asked = self.w.core.code_model.definition_async(location_at(name, self.w.core.documents.get(name).text, first + line, byte))
+        asked.add_done_callback(lambda future: self.w._post(lambda: self._show_definition(tab, name, answer_of(future))))
+
+    def _show_definition(self, tab: _Tab, name: str, found: list | None) -> None:
+        if not found:
+            self.w.status.value = "No definition found"
+        elif found[0].path != name:
+            self.w._show_location(found[0])
+        elif tab.book is not None:
+            line, first_lines = found[0].range.start.line, code_of(tab.book.cells).first_lines
+            cell = [cell for cell in tab.book.cells if first_lines.get(id(cell), line + 1) <= line][-1]
+            self._go_to_source(tab, cell, line - first_lines[id(cell)])
+
+    def _moved(self, view: CellView) -> None:
+        tab = self._tab_of(view)
+        if tab is not None and view.cell is tab.chosen:
+            self.w._post(lambda: self._look_at_caret(tab))  # once the edit that moved it is told
+
+    def _look_at_caret(self, tab: _Tab) -> None:
+        if (cells := self._cells_as_one(tab)) is not None:
+            self._place.moved(_code_name(tab.path), cells)
+
+    def say_call(self) -> bool:
+        """Of the notebook in front. False when the caret is in no call."""
+        tab = self.shown()
+        cells = self._cells_as_one(tab) if tab is not None else None
+        return cells is not None and self._place.say_call(_code_name(tab.path), cells)
+
+    def _cells_as_one(self, tab: _Tab) -> CellsAsOne | None:
+        """None while a text is the chosen cell."""
+        code = self._tell_code(tab) if tab.book is not None and tab.chosen["cell_type"] == "code" else None
+        if code is None or any(cell not in tab.views for cell in code.first_lines):
+            return None
+        return CellsAsOne(code.text, {first: tab.views[cell].code for cell, first in code.first_lines.items()}, code.first_lines[id(tab.chosen)])
+
+    def _told_code(self, view: CellView) -> tuple[str, int] | None:
+        """The name the language server has the notebook's code under, as it is now, and the cell's first line in it."""
+        tab = self._tab_of(view)
+        code = self._tell_code(tab) if tab is not None and view.cell["cell_type"] == "code" else None
+        return None if code is None else (_code_name(tab.path), code.first_lines[id(view.cell)])
+
+    def _tell_code(self, tab: _Tab) -> Code | None:
+        """To the language server: the cells' code as it is now."""
+        if tab.book.language != "python":
+            return None
+        documents, name, code = self.w.core.documents, _code_name(tab.path), code_of(tab.book.cells)
+        known = documents.get(name)
+        if known is None:
+            documents.open_text(name, "python", code.text)
+        elif known.text != code.text:
+            self.w._lsp.forget()
+            documents.change(name, code.text)
+        return code
+
+    def _facts_changed(self, path: str) -> None:
+        tab = next((tab for tab in self._tabs.values() if _code_name(tab.path) == path and tab.book is not None), None)
+        if tab is None or self._stopped:
+            return
+        problems = problems_in_cells(self.w.core.facts.of(path, "cell_diagnostic"), code_of(tab.book.cells).first_lines)
+        for cell, found in problems.items():
+            if cell in tab.views:
+                tab.views[cell].show_problems(found)
+        self._list_problems(tab, [
+            replace(each, location=Location(tab.path, each.location.range), data={**(each.data or {}), "cell": number})
+            for number, cell in enumerate(tab.book.cells, 1) for each in problems.get(id(cell), ())
+        ])
+
+    def _list_problems(self, tab: _Tab, problems: list[Fact]) -> None:
+        self.w.problems_source.set_file(tab.path, problems)
+        self.w._show_problems()
+
+    def _pressed(self, view: CellView, doc, key: str) -> bool:
+        """A key in a cell that is not its editor's."""
+        tab = self._tab_of(view)
+        if tab is None:
+            return False
+        if (act := self._keys.get(key)) is not None:
+            self._choose(tab, view.cell)
+            act(tab)
+            return True
+        if key == "Enter" and view.is_text and not view.editing.value:
+            self._edit_text(view)
+            return True
+        if key == "Esc" and tab.find_there.value:
+            tab.find_there.value = False
+            return True
+        if key == "Esc" and view.is_text and view.editing.value and nb.source_of(view.cell).strip():
+            view.read(self._look(tab, view.cell, ""))
+            view.enter()
+            return True
+        return key in ("Up", "Down") and view.leaves(doc, key) and self._step(tab, view, doc, key)
+
+    def _step(self, tab: _Tab, view: CellView, doc, key: str) -> bool:
+        """To the cell above or below; from its results up to its code."""
+        up = key == "Up"
+        if up and doc is not view.docs()[0]:
+            view.enter(from_below=True)
+            return True
+        at = tab.book.index(view.cell) + (-1 if up else 1)
+        if not 0 <= at < len(tab.book.cells):
+            return False
+        self._go_to(tab, tab.book.cells[at], from_below=up)
+        return True
+
+    # Finding in all the cells
+
+    def _open_find(self, tab: _Tab) -> None:
+        tab.find_there.value = True
+        tab.find.focus()
+
+    def _find(self, tab: _Tab, by: int) -> None:
+        """The next place, or the one before, from the caret; the first again after the last."""
+        words = tab.find.value
+        if tab.book is None or not words:
+            return
+        places = [(cell, *place) for cell, view in enumerate(tab.in_order()) for place in _places(view, words)]
+        tab.found.value = "Not found" if not places else ""
+        if not places:
+            return
+        here = self._caret_place(tab)
+        later = [place for place in places if (place > here if by > 0 else place < here)]
+        place = (later or places)[0 if by > 0 else -1]
+        cell, at, line, begin, end = place
+        tab.found.value = f"{places.index(place) + 1} of {len(places)}"
+        self._choose(tab, tab.book.cells[cell])
+        doc = tab.view.docs()[at]
+        doc.set_caret(line, begin)
+        doc.set_caret(line, end, extend=True)
+        doc.focus()
+        tab.last_found = place
+
+    def _caret_place(self, tab: _Tab) -> tuple[int, int, int, int, int]:
+        """Where the last one was found, while its cell is still the chosen one."""
         at = tab.book.index(tab.chosen)
-        first = tab.headers.get(at)
-        tab.page.set_line_changes([(first, 1, "modified")] if first is not None else [], tint=True)
+        return tab.last_found if tab.last_found[0] == at else (at, -1, 0, 0, 0)
 
     def _tell(self, tab: _Tab) -> None:
         session, at = tab.session, tab.book.index(tab.chosen)
@@ -441,11 +627,10 @@ class NotebookSide:
         tab.note.value = note
         tab.note_there.value = bool(note)
 
-    def _typed(self, tab: _Tab) -> None:
-        if tab.loading or tab.chosen is None:
-            return
-        nb.set_source(tab.chosen, tab.code.text)
-        self._touched(tab)
+    def _typed(self, view: CellView) -> None:
+        if (tab := self._tab_of(view)) is not None:
+            nb.set_source(view.cell, view.code.text)
+            self._touched(tab)
 
     def _touched(self, tab: _Tab) -> None:
         self.w._modified.add(tab.path)
@@ -463,8 +648,14 @@ class NotebookSide:
         if (tab := self.shown()) is not None:
             self._actions[label](tab)
 
+    def _run_chosen(self, tab: _Tab) -> None:
+        """Of a text: it shows as it reads."""
+        tab.view.read(self._look(tab, tab.chosen))
+        if tab.chosen["cell_type"] == "code":
+            self.run(tab, [tab.chosen])
+
     def _run_and_go_down(self, tab: _Tab) -> None:
-        self.run(tab, [tab.chosen])
+        self._run_chosen(tab)
         at = tab.book.index(tab.chosen)
         if at + 1 == len(tab.book.cells):
             self._insert(tab, 1)
@@ -528,9 +719,10 @@ class NotebookSide:
         if cell is not old:
             tab.session.forget(old)
             tab.book.cells[at] = cell
+            view = tab.views[id(cell)] = tab.views.pop(id(old))
+            view.take(cell, self._look(tab, cell), editing=old is tab.chosen)
         if old is tab.chosen:
             tab.chosen = cell
-            self._load_code(tab)
         self._touched(tab)
 
     # Running
@@ -584,6 +776,21 @@ def _state_of(session: Session, language: str) -> str:
     if session.running is None:
         return f"{language}, idle"
     return f"{language}, running" + (f", {len(session.waiting)} waiting" if session.waiting else "")
+
+
+def _code_name(path: str) -> str:
+    return f"{path}.cells.py"
+
+
+def _places(view: CellView, words: str) -> list[tuple[int, int, int, int]]:
+    """Where the words are in what a cell shows: document, line, first and last byte."""
+    looked_for = re.compile(re.escape(words), re.IGNORECASE)
+    return [
+        (at, number, *(len(line[:column].encode()) for column in found.span()))
+        for at, doc in enumerate(view.docs())
+        for number, line in enumerate(doc.text.split("\n"))
+        for found in looked_for.finditer(line)
+    ]
 
 
 def _digest(data: bytes) -> str:

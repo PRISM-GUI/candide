@@ -1,4 +1,4 @@
-"""What an editor lets Candide do instead of its own keys. Those a PRISM older than 0.1.17 does not have do nothing;
+"""What an editor lets Candide do instead of its own keys. Those a PRISM older than 0.1.16 does not have do nothing;
 without the keys themselves there is no Neovim mode (`there`).
 
 `Document.set_key_handler(handler)`: `handler(kind, value)` before menus, Tab and the editor; kind is "key" (a name as in a

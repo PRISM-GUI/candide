@@ -32,6 +32,7 @@ from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, names_a_project_file
 from candide.core.wrapping import wraps
 from candide.ui import breakpoint_marks, menus, panel_icons
+from candide.ui.at_caret import AtCaret
 from candide.ui.clipboard import copy_text
 from candide.ui.console_window import ConsoleSide
 from candide.agents.issue_prompt import selection_task
@@ -102,7 +103,7 @@ from candide.ui.packages_window import THE_PROJECT, PackageTable
 from candide.ui.project_changes import ProjectChanges
 from candide.ui.python_window import PythonSide
 from candide.ui.dropped_files import take_dropped
-from candide.ui.problems import ProblemsTree, count_text
+from candide.ui.problems import ProblemsTree, cell_of, count_text
 from candide.ui.quit_window import QuitSide
 from candide.ui.quick_open import distinct
 from candide.ui.quick_open_window import QuickOpenSide
@@ -359,6 +360,7 @@ class _Window(prism.Model):
         self._calls: queue.SimpleQueue = queue.SimpleQueue()
         self._logic_thread: int | None = None  # known once a posted call has run on it
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
+        self._place = AtCaret(core.code_model, self._post)
         self._jumps = navigation.History()
         self._quick = QuickOpenSide(self)
         self._leaving = threading.Lock()  # between a call posted and the window that stops running them
@@ -882,6 +884,8 @@ class _Window(prism.Model):
         key = opened.path if opened is not None else path
         if key in self._documents:
             self._select(key, self._documents[key].text, target.range)
+        elif self._notebooks.has(path):
+            self._notebooks.go_to_line(path, target.range.start.line)
 
     def _select(self, path: str, text: str, span) -> None:
         start, end = byte_position(text, span.start), byte_position(text, span.end)
@@ -1299,6 +1303,7 @@ class _Window(prism.Model):
             "Undo File Changes": self._changes.undo,
             "Format Document": self._format_document,
             "Quick Fix\u2026": self._quick_fix,
+            "Show What the Call Takes": self._say_call,
             "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),
             "Unfold": lambda: self._at_caret(lambda document, line: document.open_section(line)),
             "Fold All": lambda: self._at_caret(lambda document, _line: document.close_sections()),
@@ -1929,7 +1934,7 @@ class _Window(prism.Model):
         breakpoint_marks.attach(source, name, self.core.breakpoints)
         self._documents[path] = source
         self._neovim.attach(path)
-        source.observe_caret(lambda _at: self._show_caret(name.path))
+        source.observe_caret(lambda _at: self._caret_moved(name.path))
         if not library:
             self._set_typing(path)
             self._wire_project_document(source, name)
@@ -2013,6 +2018,7 @@ class _Window(prism.Model):
 
     def _current_changed(self, path: str) -> None:
         self._path = path if path in self._documents else None  # a diff tab is no file
+        self._place.left()
         self._menu_bar.refresh()
         self._refresh_status()
         self._refresh_problems()
@@ -2143,6 +2149,7 @@ class _Window(prism.Model):
             self._keys = keys
             self._menu_bar.set_keys(keys)
             self._start.set_keys(keys)
+            self._terminals.keys_changed()
 
     def _workspace_changed(self, paths) -> None:
         self.tree_events.send(1)
@@ -2293,13 +2300,33 @@ class _Window(prism.Model):
         document = self._documents.get(path)
         if document is not None:
             document.jump_to(line, 0)
+        elif self._notebooks.has(path):
+            self._notebooks.go_to_line(path, line)
 
     def _open_problem(self, fact) -> None:
         path, start = fact.location.path, fact.location.range.start
         self._open(path)
+        if (cell := cell_of(fact)) is not None:
+            self._notebooks.go_to_cell(path, cell - 1, start.line)
+            return
         document = self._documents.get(path)
         if document is not None:
             document.jump_to(start.line, utf16_to_byte(line_of(document.text, start.line), start.character))
+
+    def _caret_moved(self, path: str) -> None:
+        self._show_caret(path)
+        if path == self._path and path not in self._library:
+            self._post(lambda: self._look_at_caret(path))  # once the edit that moved it is told
+
+    def _look_at_caret(self, path: str) -> None:
+        if path == self._path and path in self._documents:
+            self._place.moved(path, self._documents[path])
+
+    def _say_call(self) -> None:
+        document = self._documents.get(self._path)
+        said = document is not None and self._path not in self._library and self._place.say_call(self._path, document)
+        if not said and not self._notebooks.say_call():
+            self.status.value = "The caret is not among a call's arguments"
 
     def _show_caret(self, path: str | None) -> None:
         self._neovim.caret_moved(path)

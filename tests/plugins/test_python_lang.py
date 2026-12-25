@@ -65,7 +65,7 @@ def test_opening_a_file_fills_diagnostic_facts(core, tmp_path):
     fact = facts[0]
     assert fact.source == "lsp:python"
     assert fact.version == 0
-    assert fact.data == {"severity": "error"}
+    assert fact.data["severity"] == "error" and fact.data["code"]
     assert fact.location.path == "a.py"
     assert fact.location.range.start.line == 0
 

@@ -37,14 +37,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - Never seen on a real desktop (tests only): Linux's notification and its click, macOS's, the blinking icon.
 - Windows has no notification: the window's icon blinks instead.
-- A dot does not say what is new: PRISM's panels have no tooltip that Python can change.
 
 ## Markdown pages
 
-- `align="right"` and `align` of one table cell are ignored.
-- A picture in a table's cell does not widen its column: one with short words is drawn small.
-- AVIF and animated WebP pictures, animated GIFs, `<picture>` with one for dark themes, videos: the words, or the first picture.
-- What is above the lines in sight moves them when a picture arrives late.
+- AVIF and animated WebP pictures, animated GIFs, videos: the words, or the first picture.
 - Pictures in agents' answers show their words, and nothing loads them on request. They must never load by themselves: an address
   can carry out what the agent read.
 - In issues, pull requests, releases and reviews, only the pictures GitHub hosts load (another host would learn who reads): not a
@@ -53,17 +49,13 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Notebooks
 
-- One editor, under the page, for the chosen cell: PRISM's Python package has no scroll area, no code editor as tall as its
-  text and no list of parts, so a cell cannot be edited in its place. What was typed cannot be undone once another cell is chosen.
-- Shift+Enter does not run a cell: a PRISM editor keeps every key without Ctrl or Alt, a menu never gets it. Ctrl+Shift+Enter does.
-  With a notebook in front, Ctrl+Enter runs the cell also when the keyboard is in another panel, an agent's prompt for example.
-- A traceback and what a program prints lose their colours: a Markdown page of PRISM takes no coloured text.
+- With a notebook in front, Ctrl+Enter runs the cell also when the keyboard is in another panel, an agent's prompt for example.
 - Only the project's Python runs, no other kernel (R, Julia): such notebooks can be read and edited.
 - Widgets, `input()`, plots in JavaScript, formulas, and outputs that change in place (`update_display`) do not show. A table with
   merged cells shows as plain text.
-- No completion, hover or language server in a cell; no find over the code of all cells but the page's own Ctrl+F.
-- Find in Files opens a notebook, not at the cell. A git diff of one is its JSON.
-- The whole page is written again at each change: a notebook with hundreds of cells was not measured.
+- In a cell: no rename; its problems are known while the notebook is open only.
+- A review shows what changed in one as its JSON (its diff and the History show cells): a comment goes to a line of the file, which cells do not have.
+- A notebook with hundreds of cells was not measured.
 - Never run with a real ipykernel: the tests' machine has none, and its test (`test_a_real_kernel`) is skipped there.
 
 ## Python environments
@@ -144,9 +136,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Terminal and consoles
 
 - Windows has no terminal (ConPTY not written).
-- No pictures; the cursor does not blink; an open terminal keeps the key settings it started with, also after Restart (PRISM
-  takes them when a terminal is made; a new one has the new keys).
-- Background colours in logs are dropped (PRISM's `AnsiDecoder` has no style for them).
+- No pictures.
 
 ## History and monitor
 

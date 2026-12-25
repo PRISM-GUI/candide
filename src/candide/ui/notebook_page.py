@@ -1,22 +1,21 @@
-"""A notebook as one Markdown page: each cell under a header that names it, its results below. No window here.
-
-A cell's header is a link whose target holds a secret of this window, so the text of a notebook can neither make one nor
-move one: `headers` finds the cells again in the page as PRISM read it."""
+"""What a notebook's cells show: a text as it reads, results as pages and logs. No window here."""
 
 from __future__ import annotations
 
 import base64
 import binascii
 import hashlib
+import itertools
 import re
 import urllib.parse
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from html.parser import HTMLParser
 from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
 from candide.core.notebook import outputs_of, source_of, text_of
 
+PICTURE = "candide-picture:"  # begins the address of one that is in the notebook
 _PICTURES = ("image/png", "image/jpeg", "image/gif", "image/svg+xml")
 _HEAD, _TAIL = 80, 20  # lines of a long text that show
 _WIDEST = 2000  # characters of a line
@@ -45,31 +44,34 @@ class Page(NamedTuple):
     pictures: dict[str, Picture]  # by their address in the page
 
 
-def page_of(
-    cells: Iterable[dict], language: str, secret: str, states: Mapping[int, str], as_source: Collection[int] = ()
-) -> Page:
-    """`states`: "running" or "waiting", by a cell's place. `as_source`: the text cells to show as they are written."""
+def text_page(cell: dict, empty: str) -> Page:
+    """A text cell as it reads; `empty` for one with no words."""
     pictures: dict[str, Picture] = {}
+    return Page(_with_attached(cell, _into(pictures)) if source_of(cell).strip() else empty, pictures)
 
-    def picture(mime: str, data: str) -> str:
-        address = f"{secret}:picture:{hashlib.sha256(f'{mime}:{data}'.encode()).hexdigest()[:20]}"
-        pictures[address] = Picture(mime, data)
-        return address
 
-    parts = []
-    for at, cell in enumerate(cells):
-        parts.append(f"[{escaped(label(cell, states.get(at, '')))}]({secret}:cell:{at})")
-        if cell["cell_type"] == "code":
-            parts.append(_fenced(source_of(cell), language))
-            shown = [_shown(output, picture) for output in outputs_of(cell)]
-            if shown and shown[0].startswith("```"):
-                parts.append("*Out*")  # two blocks of code with nothing between look like one
-            parts += map(_quoted, shown)
-        elif cell["cell_type"] == "markdown" and at not in as_source:
-            parts.append(_with_attached(cell, picture))
-        else:
-            parts.append(_fenced(source_of(cell), "md" if cell["cell_type"] == "markdown" else ""))
-    return Page("\n\n".join(parts) + "\n", pictures)
+def results_of(outputs: Iterable[dict]) -> list[tuple[str, Page]]:
+    """Results in a row that are words alone make one "log", with a terminal's colours; the others one "page" of Markdown."""
+    kinds = itertools.groupby(outputs, key=lambda output: "log" if _words_alone(output) else "page")
+    return [(kind, _log(run) if kind == "log" else _page(run)) for kind, run in kinds]
+
+
+def _log(outputs: Iterable[dict]) -> Page:
+    return Page("\n".join(shortened(words, colours=True) for output in outputs if (words := _words(output))), {})
+
+
+def _page(outputs: Iterable[dict]) -> Page:
+    pictures: dict[str, Picture] = {}
+    return Page("\n\n".join(_shown(output, _into(pictures)) for output in outputs), pictures)
+
+
+def _into(pictures: dict[str, Picture]) -> Callable[[str, str], str]:
+    def address(mime: str, data: str) -> str:
+        name = f"{PICTURE}{hashlib.sha256(f'{mime}:{data}'.encode()).hexdigest()[:20]}"
+        pictures[name] = Picture(mime, data)
+        return name
+
+    return address
 
 
 def label(cell: dict, state: str = "") -> str:
@@ -79,41 +81,8 @@ def label(cell: dict, state: str = "") -> str:
     return f"In [{'*' if state else count if type(count) is int else ' '}]{f' {state}' if state else ''}"
 
 
-def headers(text: str, spans: Callable[[int], list], secret: str) -> dict[int, int]:
-    """The line of each cell's header, by the cell's place, in the page as it is shown. `spans(line)`: its links and styles."""
-    found: dict[int, int] = {}
-    for line, words in enumerate(text.split("\n")):
-        if words.startswith((*_NAMES.values(), "Cell")):
-            for _start, _end, style, *target in spans(line):
-                at = cell_at(target[0], secret) if style == "link" and target else None
-                if at is not None:
-                    found.setdefault(at, line)
-    return found
-
-
-def cell_at(target: str, secret: str) -> int | None:
-    """The cell a header's link is of; None for any other link."""
-    place = target.removeprefix(f"{secret}:cell:")
-    return int(place) if place != target and place.isdecimal() else None
-
-
-def swallowing(cells: list[dict], found: Mapping[int, int]) -> set[int]:
-    """The text cells the page's missing headers went into: a code fence or a tag they leave open."""
-    lost = [at for at in range(len(cells)) if at not in found]
-    return {next((before for before in range(at - 1, -1, -1) if cells[before]["cell_type"] == "markdown"), 0) for at in lost}
-
-
 def escaped(text: str) -> str:
     return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", text)
-
-
-def _fenced(text: str, language: str = "") -> str:
-    fence = "`" * max(3, 1 + max(map(len, re.findall("`+", text)), default=0))
-    return f"{fence}{language}\n{text}\n{fence}" if text else f"{fence}{language}\n{fence}"
-
-
-def _quoted(text: str) -> str:
-    return "\n".join(f"> {line}" for line in text.split("\n"))
 
 
 def _with_attached(cell: dict, picture: Callable[[str, str], str]) -> str:
@@ -130,29 +99,42 @@ def _with_attached(cell: dict, picture: Callable[[str, str], str]) -> str:
 # Results
 
 
-def shortened(text: str, head: int = _HEAD, tail: int = _TAIL) -> str:
-    """Its first and last lines, without a terminal's colours."""
+def shortened(text: str, head: int = _HEAD, tail: int = _TAIL, colours: bool = False) -> str:
+    """Its first and last lines; without a terminal's colours unless `colours`."""
     lines = text.rstrip("\n").split("\n")
     if len(lines) > head + tail + 1:
         lines = [*lines[:head], f"[\u2026 {len(lines) - head - tail} more lines \u2026]", *lines[-tail:]]
-    return "\n".join(strip_ansi(line[:_WIDEST]) + ("\u2026" if len(line) > _WIDEST else "") for line in lines)
+    clean = (lambda line: line) if colours else strip_ansi
+    return "\n".join(clean(line[:_WIDEST]) + ("\u2026" if len(line) > _WIDEST else "") for line in lines)
+
+
+def _words_alone(output: dict) -> bool:
+    """Whether nothing but plain words is known of it."""
+    data = output.get("data")
+    if output.get("output_type") in ("stream", "error") or not isinstance(data, dict):
+        return True
+    if _picture_in(data) is not None or text_of(data.get("text/markdown")):
+        return False
+    return bool(text_of(data.get("text/plain"))) and table_of(text_of(data.get("text/html"))) is None
+
+
+def _words(output: dict) -> str:
+    kind, data = output.get("output_type"), output.get("data")
+    if kind == "stream":
+        return text_of(output.get("text"))
+    if kind == "error":
+        return traceback_of(output) or error_line(output)
+    return text_of(data.get("text/plain")) if isinstance(data, dict) else "nothing to show"
 
 
 def _shown(output: dict, picture: Callable[[str, str], str]) -> str:
-    kind = output.get("output_type")
-    if kind == "stream":
-        return _fenced(shortened(text_of(output.get("text"))))
-    if kind == "error":
-        return f"**{escaped(error_line(output))}**\n\n{_fenced(shortened(traceback_of(output)))}"
-    data = output.get("data")
-    if not isinstance(data, dict):
-        return "*nothing to show*"
+    """A result that is not words alone, as Markdown."""
+    data = output["data"]
     if (found := _picture_in(data)) is not None:
         return f"![{escaped(text_of(data.get('text/plain')).strip().partition(chr(10))[0][:80]) or 'picture'}]({picture(*found)})"
     if (table := table_of(text_of(data.get("text/html")))) is not None:
         return table
-    text = text_of(data.get("text/markdown")) or text_of(data.get("text/plain"))
-    return _fenced(shortened(text)) if text else f"*{escaped(nothing_shown(data))}*"
+    return text_of(data.get("text/markdown")) or f"*{escaped(nothing_shown(data))}*"
 
 
 def as_text(output: dict) -> str:
