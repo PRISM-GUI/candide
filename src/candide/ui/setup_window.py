@@ -79,6 +79,7 @@ class SetupSide:
         )
 
     def _checks(self) -> list[setup.Check]:
+        self.w.core.settled.wait()
         return project_checks(self.w.core)
 
     def _show(self, future) -> None:

@@ -7,6 +7,7 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from candide.agents import worktree
 from candide.agents.conversation import Conversation, Waiting
@@ -26,7 +27,6 @@ from candide.agents.events import (
 from candide.agents.history import History, Past
 from candide.agents.preamble import preamble
 from candide.agents.preferences import Preferences
-from candide.agents.session import AgentSession
 from candide.agents.worktree import AgentWorktree
 from candide.core.agents import (
     AgentMissing,
@@ -38,8 +38,10 @@ from candide.core.agents import (
 from candide.core.core import Core, open_workspace
 from candide.core.recent import RecentFolders
 from candide.core.trust import Trust, user_settings
-from candide.mcp_server import start_mcp, stop_mcp
 from candide.plugins.git import inside_repository
+
+if TYPE_CHECKING:  # it and the tool server take two seconds to import: the first session does it, not every window
+    from candide.agents.session import AgentSession
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,7 +52,7 @@ class Running:
     spec: AgentSpec
     place: str
     worktree: AgentWorktree | None
-    session: AgentSession | None
+    session: "AgentSession | None"
     core: Core
     mcp_url: str
     ended: bool = False
@@ -487,6 +489,8 @@ class Sessions:
             raise
 
     def _start_mcp(self, session_id: int, session_core: Core):
+        from candide.mcp_server import start_mcp
+
         return start_mcp(
             session_core,
             approve=lambda info, arguments, sid=session_id: self._approve(
@@ -497,7 +501,9 @@ class Sessions:
 
     def _make_session(
         self, session_id, spec, cwd, auto, url, token, session_core, place, past, projects
-    ) -> AgentSession:
+    ) -> "AgentSession":
+        from candide.agents.session import AgentSession
+
         commands = session_core.commands.list()
         return AgentSession(
             spec,
@@ -539,7 +545,7 @@ class Sessions:
     def _discard_built(self, root, wt, opened_core, url) -> None:
         if url is not None:
             with contextlib.suppress(Exception):
-                stop_mcp(url)
+                _stop_mcp(url)
         if opened_core is not None:
             opened_core.close()
         if wt is not None:
@@ -726,7 +732,7 @@ class Sessions:
             with contextlib.suppress(Exception):
                 running.session.stop()
         with contextlib.suppress(Exception):
-            stop_mcp(running.mcp_url)
+            _stop_mcp(running.mcp_url)
         if running.worktree is not None:
             running.core.close()
 
@@ -801,6 +807,12 @@ class Sessions:
             for waiting in approvals:
                 if not waiting.future.done():
                     waiting.future.set_result(value)
+
+
+def _stop_mcp(url: str) -> None:
+    from candide.mcp_server import stop_mcp
+
+    stop_mcp(url)
 
 
 def _call(callback: Callable[[int, object], None], session_id: int, event: object) -> None:

@@ -150,6 +150,7 @@ class ModuleMapPlugin:
         }
 
     def _scan(self) -> None:
+        self._core.settled.wait()
         # simplify: the first scan reads every file serially; ceiling: very large workspaces;
         # upgrade path: a pool or an mtime cache.
         paths = self._scannable()

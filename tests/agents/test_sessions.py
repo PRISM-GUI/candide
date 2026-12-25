@@ -377,13 +377,15 @@ def test_session_ending_by_itself_releases_its_resources(window):
 
 
 def test_close_during_a_slow_open_leaves_nothing_running(window, monkeypatch):
+    import candide.agents.session as session_module
     import candide.agents.sessions as sessions_module
+    from candide import mcp_server
 
     started = threading.Event()
     release = threading.Event()
     real_open = sessions_module.open_workspace
-    real_start = sessions_module.start_mcp
-    real_session = sessions_module.AgentSession
+    real_start = mcp_server.start_mcp
+    real_session = session_module.AgentSession
     servers = []
     created_sessions = []
 
@@ -408,8 +410,8 @@ def test_close_during_a_slow_open_leaves_nothing_running(window, monkeypatch):
             super().start()
 
     monkeypatch.setattr(sessions_module, "open_workspace", slow_open)
-    monkeypatch.setattr(sessions_module, "start_mcp", recording_start)
-    monkeypatch.setattr(sessions_module, "AgentSession", RecordingSession)
+    monkeypatch.setattr(mcp_server, "start_mcp", recording_start)
+    monkeypatch.setattr(session_module, "AgentSession", RecordingSession)
     rig = window["make"]()
     errors = []
 

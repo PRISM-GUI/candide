@@ -12,20 +12,24 @@ Callers put the preset (e.g. `kind`) into the answers they pass: rendering sees 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import pathlib
 import re
 from typing import Literal
 
 import yaml
-from jinja2 import StrictUndefined
-from jinja2.sandbox import SandboxedEnvironment
 
 _TEXT_TYPES = {"str", "int", "float", "path"}
 _FALSE_WORDS = {"", "false", "0", "no", "none"}
 _MAX_BYTES = 256 * 1024
 _JINJA = re.compile(r"\{\{|\{%|\{#")
 
-_ENV = SandboxedEnvironment(undefined=StrictUndefined)
+@functools.cache
+def _environment():
+    from jinja2 import StrictUndefined  # here: a window opens without a template, and Jinja is slow to import
+    from jinja2.sandbox import SandboxedEnvironment
+
+    return SandboxedEnvironment(undefined=StrictUndefined)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -43,7 +47,7 @@ def render(text_or_value: object, answers: dict) -> object | None:
     if not isinstance(text_or_value, str):
         return text_or_value
     try:
-        return _ENV.from_string(text_or_value).render(**answers)
+        return _environment().from_string(text_or_value).render(**answers)
     except Exception:
         return None
 

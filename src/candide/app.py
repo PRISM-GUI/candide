@@ -1,6 +1,7 @@
 """The Candide window: files on the left, editors in the middle, problems below."""
 
 import concurrent.futures
+import contextlib
 import functools
 import itertools
 import json
@@ -243,7 +244,9 @@ def _tab_title(key: str, library: set[str]) -> str:
 
 
 def _has_definitions(folder: pathlib.Path) -> bool:
-    return any(folder.glob("*.xml"))
+    with contextlib.suppress(OSError), os.scandir(folder) as entries:
+        return any(entry.name.endswith(".xml") for entry in entries)
+    return False
 
 
 _SIDES = ("left", "right", "top", "bottom")
@@ -1066,6 +1069,7 @@ class _Window(prism.Model):
         """Ends the window, and the core with it; `leave` keeps the core for a next window."""
         if self._closed:
             return
+        self.core.settled.set()
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._debug.close()
@@ -3217,4 +3221,6 @@ def build_window(core: Core, initial=None) -> prism.Model:
         status_events = prism.channel("")
         calls = prism.channel(0)
 
-    return Window(core, source, initial)
+    window = Window(core, source, initial)
+    window._post(core.settled.set)  # runs once the window does
+    return window

@@ -7,7 +7,6 @@ import re
 import subprocess
 from pathlib import Path
 
-import copier
 import yaml
 from plumbum import local
 
@@ -58,7 +57,13 @@ def needs_trust(made: Made, trusts) -> bool:
     return made.source != _PRISM_SOURCE and not trusts(made.source)
 
 
-def update(root: Path, trusts, *, run=copier.run_update, newest=newest_release) -> Updated:
+def _run_update(*args, **keywords) -> None:
+    import copier  # here: slow to import, and few windows need it
+
+    copier.run_update(*args, **keywords)
+
+
+def update(root: Path, trusts, *, run=_run_update, newest=newest_release) -> Updated:
     """`trusts(source)`: whether the user trusts this template. The project must be one the user trusts."""
     made = made_from(root)
     if made is None:

@@ -90,6 +90,8 @@ class Core:
         self.local_history = None  # what the files were before; None when it cannot be kept
         self.change_review = None  # what an agent and the user review together, in a trusted repository
         self._teardowns: list[Callable[[], None]] = []
+        self.settled = threading.Event()  # clear while a window opens: long work in the background waits for it
+        self.settled.set()
         self._closed = False
         self._status = ""
         self._status_observers: list[Callable[[str], None]] = []
@@ -183,6 +185,7 @@ class Core:
         if self._closed:
             return
         self._closed = True
+        self.settled.set()
         self.stop_work()
         for teardown in reversed(self._teardowns):
             try:
@@ -215,8 +218,9 @@ class Core:
         return lines[0].strip() if code == 0 and lines else ""
 
 
-def open_workspace(root: pathlib.Path, host: Core | None = None) -> Core:
-    """`host`: for an agent's worktree, the project that opens it; what they can share is not started twice."""
+def open_workspace(root: pathlib.Path, host: Core | None = None, opening: bool = False) -> Core:
+    """`host`: for an agent's worktree, the project that opens it; what they can share is not started twice. `opening`: a
+    window is shown next, and sets `settled` once it is."""
     root = pathlib.Path(root).resolve()
     workspace = Workspace(root)
     languages = Languages.load_builtin()
@@ -234,6 +238,8 @@ def open_workspace(root: pathlib.Path, host: Core | None = None) -> Core:
     )
     core.persist_dir = persist_dir
     core.host = host
+    if opening:
+        core.settled.clear()
     if persist_dir is not None:
         core.run_options = KeptRunOptions(persist_dir / "run_options.json")
         line_marks.keep(core.breakpoints, persist_dir / "breakpoints.json", root, breakpoints.is_valid)

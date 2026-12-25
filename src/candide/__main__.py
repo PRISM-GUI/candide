@@ -108,7 +108,7 @@ def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:
     """The folder's window, until it closes. True when it asks to be opened again."""
     first = is_first()
     _remember(workspace)
-    core = open_workspace(workspace)
+    core = open_workspace(workspace, opening=True)
     window = build_window(core, initial)
     if first:
         window.welcome()

@@ -463,7 +463,7 @@ def test_an_untrusted_form_never_calls_jinja(window, tmp_path, monkeypatch):
     def boom(*_a, **_k):
         raise AssertionError("Jinja was called")
 
-    monkeypatch.setattr(copier_form._ENV, "from_string", boom)
+    monkeypatch.setattr(copier_form._environment(), "from_string", boom)
     window._new_project.choose(_jinja_template(tmp_path))
     assert _slug(window) == "" and window._new_project._fields[0].value() == "demo"
 

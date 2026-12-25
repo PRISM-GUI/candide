@@ -13,8 +13,6 @@ import tempfile
 import threading
 from pathlib import Path
 
-import copier
-import copier.errors
 import yaml
 from packaging.version import InvalidVersion, Version
 from plumbum import local
@@ -98,10 +96,18 @@ def _source_for(template: Template, unsafe: bool, stack: contextlib.ExitStack) -
     return template.source if folder is None else str(stack.enter_context(_without_dot_git(folder)))
 
 
+def _copy(*args, **keywords) -> None:
+    import copier  # here: a window opens without a template, and Copier takes half a second to import
+
+    copier.run_copy(*args, **keywords)
+
+
 def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = False,
-             copy=copier.run_copy, run=subprocess.run, version: str | None = None) -> Generated:
+             copy=_copy, run=subprocess.run, version: str | None = None) -> Generated:
     if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
         raise NewProjectError(f"{dest} already exists and is not empty.")
+    from copier.errors import UnsafeTemplateError
+
     existed = dest.exists()
     try:
         with contextlib.ExitStack() as stack:
@@ -111,7 +117,7 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
                      defaults=True, unsafe=unsafe, quiet=True)
         _refuse_dot_git(dest)
         note = _record_source(dest, template, version)
-    except copier.errors.UnsafeTemplateError as error:
+    except UnsafeTemplateError as error:
         _clean(dest, existed)
         raise NeedsTrust(template.source) from error
     except NewProjectError:

@@ -116,7 +116,11 @@ class PackagesSide:
             w.pk_place.options, w.pk_place.value = places, places[0]
         w.pk_places.value = len(places) > 1
         if not self._envs.making:
-            self._ask(self._reader.submit, self._envs.packages.installed, then=self._show)
+            self._ask(self._reader.submit, self._installed, then=self._show)
+
+    def _installed(self) -> list[Package]:
+        self.w.core.settled.wait()
+        return self._envs.packages.installed()
 
     def _show(self, packages: list[Package]) -> None:
         there = {canonical(package.name): package.version for package in packages}

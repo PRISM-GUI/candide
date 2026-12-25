@@ -86,7 +86,7 @@ def test_a_worktree_session_continues_in_its_worktree(make):
     assert rig.sessions.leftovers() == []
 
 
-@pytest.mark.parametrize("failing", ["open_workspace", "start_mcp"])
+@pytest.mark.parametrize("failing", ["agents.sessions.open_workspace", "mcp_server.start_mcp"])
 def test_a_resume_that_fails_leaves_the_worktree(make, monkeypatch, failing):
     first = make()
     wt = first.sessions.get(_prompted(first, "worktree")).worktree
@@ -97,7 +97,7 @@ def test_a_resume_that_fails_leaves_the_worktree(make, monkeypatch, failing):
     def broken(*_args, **_kwargs):
         raise RuntimeError("broken")
 
-    monkeypatch.setattr(f"candide.agents.sessions.{failing}", broken)
+    monkeypatch.setattr(f"candide.{failing}", broken)
     with pytest.raises(RuntimeError, match="broken"):
         rig.sessions.resume(rig.sessions.past()[0], False)
     assert (wt.path / "work.txt").read_text() == "the agent's\n"
