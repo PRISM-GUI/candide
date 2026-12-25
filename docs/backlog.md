@@ -172,7 +172,7 @@ And: "diagram view of the code for FPGA would make a lot of sense": the modules 
 
 Draft of the design, with the boards and the steps: `docs/superpowers/specs/2026-12-25-boards-design.md`.
 Built 2026-12-25: step 1, VHDL and Verilog (`plugins/fpga.py`, `core/vcd.py`, `ui/waves_tab.py`), and step 2, the block diagram
-(`plugins/hdl_design.py`, `plugins/hdl_blocks.py`, `ui/blocks_tab.py`). Left of step 2: a module's inside as a schematic, state machines. Steps 3 and 4 are built too (`boards/`, `plugins/fpga_boards.py`, the "FPGA board"
+(`plugins/hdl_design.py`, `plugins/hdl_blocks.py`, `ui/blocks_tab.py`). Steps 3 and 4 are built too (`boards/`, `plugins/fpga_boards.py`, the "FPGA board"
 template), their three bitstreams made with the real tools: whether the LEDs blink is for the user to say. Left of step 1:
 a test bench in Verilog for a module in VHDL, or the other way.
 Step 5 is built (`hdl_helper/`, `plugins/hdl_python.py`, Amaranth and LiteX in the two templates), and step 6, the Board panel (`core/board.py`, `core/serial_port.py`, `ui/board_window.py`).
@@ -184,11 +184,15 @@ Asked by the user, 2026-12-25, in the evening of the first version:
 - **Better waves**, closer to GTKWave or ModelSim: groups and dividers, colours, several radixes and enumerations by name, analogue traces,
   two cursors with the time between them, a search for the next edge or value, signals dragged from the code or the design's tree, the
   arrangement kept with the project.
+  Built (`ui/waves_tab.py` on PRISM's plot, needs prism-gui 0.1.18), with the states of a Verilog machine by name. Left: signals dragged from
+  the code, names that are only in an included file or a package.
 - **Better diagrams** of a design: a module's inside as a schematic (registers, multiplexers, operators), state machines, a bus as one wire,
   going into a module and back in place.
+  Built (`plugins/hdl_schematic.py`, `plugins/hdl_states.py`). Left: identical parts as one, an operator called by the name of what it gives.
 - **Better LiteX support**: to look at first, whether LiteX has tooling for diagrams of a SoC and for links from them to the code (its
   exported `csr.json` and memory map, Migen's names and source lines); the SoC as a diagram (processor, bus, peripherals, their addresses),
   each box a link to its Python class.
+  Built: "System" in View > Block Diagram (`core/soc.py`, `ui/soc_drawing.py`).
 - **The chip after place and route**, linked to the code and to the diagrams, as the Assembly tab links a function to its instructions:
   the die with what each cell and wire comes from, a click on a line of code lights its cells, a click on a cell opens its line; use and
   timing by module, the critical path drawn on the chip.
