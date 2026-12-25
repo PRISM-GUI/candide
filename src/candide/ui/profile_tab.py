@@ -133,6 +133,9 @@ class ProfileSide:
         elif not w._refuse_library("run"):
             self._run("run.profile_file", path=w._path)
 
+    def profile_test(self, id: str) -> None:
+        self._run("run.profile_test", id=id)
+
     def choose_target(self) -> None:
         self.w._choose(self.w._executables(), lambda name: self._run("run.profile_target", target=name))
 

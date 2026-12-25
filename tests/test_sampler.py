@@ -135,6 +135,19 @@ def test_each_thread_has_its_name_and_deep_stacks_are_cut(tmp_path):
     assert "sampler" not in {stack[0] for stack, _ in profile.stacks}
 
 
+def test_a_package_runs_as_with_dash_m(tmp_path):
+    package = tmp_path / "tool"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "words.py").write_text("SAID = 'said'\n")
+    (package / "__main__.py").write_text("import sys\nfrom .words import SAID\nprint(SAID, sys.argv[1:], sys.path[0], __name__, __package__)\n")
+    ours = subprocess.run([sys.executable, SAMPLER, tmp_path / "out", "-m", "tool", "a", "-m"], cwd=tmp_path, capture_output=True, text=True)
+    theirs = subprocess.run([sys.executable, "-m", "tool", "a", "-m"], cwd=tmp_path, capture_output=True, text=True)
+    assert (ours.returncode, ours.stdout, ours.stderr) == (0, theirs.stdout, "")
+    gone = subprocess.run([sys.executable, SAMPLER, tmp_path / "out", "-m", "no_such_tool"], cwd=tmp_path, capture_output=True, text=True)
+    assert gone.returncode == 1 and gone.stderr == "No module named no_such_tool\n"
+
+
 def test_the_oldest_python_here_runs_it(tmp_path):
     older = next(filter(None, (shutil.which(f"python3.{minor}") for minor in range(8, 12))), None)
     if older is None:
@@ -148,4 +161,4 @@ def test_it_needs_nothing_but_the_standard_library_of_python_3_8():
     tree = ast.parse(open(SAMPLER, encoding="utf-8").read(), feature_version=(3, 8))
     names = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     names |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
-    assert names <= sys.stdlib_module_names
+    assert {name.partition(".")[0] for name in names} <= sys.stdlib_module_names

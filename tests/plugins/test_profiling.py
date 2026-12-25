@@ -89,6 +89,22 @@ def test_stop_ends_the_program_and_shows_where_its_time_went(core):
     assert "busy, a.py:2" in core.commands.run("run.hottest", limit=2)
 
 
+def test_a_test_is_profiled_without_what_pytest_does_round_it(core):
+    _write(core, "test_a.py", BUSY + "def test_slow():\n    busy(0.15)\n\n\ndef test_other():\n    raise SystemExit('not run')\n")
+    said = core.commands.run("run.profile_test", id="test_a.py::test_slow")
+    assert "exited with code 0" in said and "Profiled" in said
+    busy = max((stack for stack, _time in core.profiler.latest.stacks if "busy" in stack), key=len)
+    assert busy[-3:] == ("pytest", "test_slow", "busy") and busy.count("pytest") == 1
+    with pytest.raises(ValueError):
+        core.commands.run("run.profile_test", id="--co")
+
+
+def test_pytests_frames_become_one():
+    own = "x (/v/site-packages/_pytest/main.py:3);y (C:\\v\\site-packages\\pluggy\\_callers.py:9)"
+    text = f"MainThread;{own};test_a (test_a.py:1);b (pytest/x.py:2) 12\nMainThread;{own} 3"
+    assert profiling.without_pytest(text) == "MainThread;pytest;test_a (test_a.py:1);b (pytest/x.py:2) 12\nMainThread;pytest 3"
+
+
 def test_what_cannot_be_profiled_is_said(core, monkeypatch):
     _write(core, "a.txt", "")
     assert core.commands.run("run.profile_file", path="a.txt") == "No way to profile .txt files"

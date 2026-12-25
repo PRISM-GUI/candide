@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import os
 import pathlib
+import re
 import sys
 import tempfile
 from collections.abc import Callable
@@ -22,6 +23,7 @@ from candide.core.script_env import script_python
 from candide.core.workspace import project_python
 from candide.plugins.assembly import NoAssembly
 from candide.plugins.meson_jobs import Finished
+from candide.plugins.pytest_tests import refuse_option, reporter_env
 from candide.plugins.run import Built, Program, RunPlugin, exit_line, kind_of, python_env
 
 SAMPLER = pathlib.Path(__file__).parent.parent / "sampler.py"
@@ -47,6 +49,7 @@ class Profiler:
         for name, function, mutating in (
             ("run.profile_file", self.file, True),
             ("run.profile_target", self.target, True),
+            ("run.profile_test", self.test, True),
             ("run.profile_compiling", self.compiling, True),
             ("run.open_profile", self.open, False),
             ("run.hottest", self.hottest, False),
@@ -71,6 +74,13 @@ class Profiler:
         if python is None:
             return f"{path} names the packages it needs: run it once, for uv to install them, then profile it"
         return self._run.repeatable(lambda: self._sample(language.run, python, path))
+
+    def test(self, id: str) -> str:
+        """Run pytest tests, given as tests.run takes them (`file::test`, a file...), and note where their time goes;
+        run.hottest then says it, and the user's Profile tab shows it. What pytest itself does is one box."""
+        refuse_option(id)
+        python = project_python(self._root)
+        return self._run.repeatable(lambda: self._sample_test(python, id))
 
     def target(self, target: str) -> str:
         """Build an executable target of the active build folder, run it there and note where its time goes, with
@@ -138,6 +148,13 @@ class Profiler:
         finished = self._run.run(self._run.as_wanted(path, Program(argv, self._root, python_env(self._core))))
         return self._read(out, path, finished, _CLOCK)
 
+    def _sample_test(self, python: pathlib.Path, id: str) -> str:
+        out = self._new_file()
+        argv = [str(python), str(SAMPLER), str(out), "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", id]
+        env = {**python_env(self._core), **reporter_env(self._core), "CANDIDE_PYTEST_ONE_PROCESS": "1"}
+        finished = self._run.run(Program(argv, self._root, env))
+        return self._read(out, id, finished, _CLOCK, shown=without_pytest)
+
     # C and C++
 
     def _perf(self) -> str | None:
@@ -166,10 +183,10 @@ class Profiler:
 
     # What they leave
 
-    def _read(self, out: pathlib.Path, title: str, finished: Finished, about: str, refused: str = "") -> str:
+    def _read(self, out: pathlib.Path, title: str, finished: Finished, about: str, refused: str = "", shown: Callable[[str], str] = str) -> str:
         """The run's outcome, once its profile is shown."""
         text = read_regular(out, profiles.MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
-        profile = profiles.read(text, title, unit="s", per_unit=1e6, threads=True, note=about)
+        profile = profiles.read(shown(text), title, unit="s", per_unit=1e6, threads=True, note=about)
         ended = exit_line(finished)
         if not profile.stacks:
             out.unlink(missing_ok=True)
@@ -209,6 +226,21 @@ class Profiler:
 def _recorded(recording: trace_events.Recording, title: str, note: str) -> Profile:
     profile = profiles.read(recording.folded, title, unit="s", per_unit=1e6, threads=True, note=note)
     return profiles.with_steps(profile, recording.steps)
+
+
+_PYTESTS_OWN = re.compile(r"[\\/](?:site|dist)-packages[\\/](?:_pytest|pytest|pluggy)[\\/]|[\\/]pytest_reporter[\\/]")
+
+
+def without_pytest(folded: str) -> str:
+    """Its frames and pluggy's, about thirty round each test, as one."""
+    return "\n".join(map(_one_pytest, folded.splitlines()))
+
+
+def _one_pytest(line: str) -> str:
+    stack, blank, amount = line.rpartition(" ")
+    frames = ["pytest" if _PYTESTS_OWN.search(frame) else frame for frame in stack.split(";")]
+    kept = [frame for frame, before in zip(frames, ["", *frames]) if (frame, before) != ("pytest", "pytest")]
+    return ";".join(kept) + blank + amount
 
 
 def _forget_old(folder: pathlib.Path) -> None:

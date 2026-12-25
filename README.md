@@ -382,6 +382,8 @@ Profile all use it. Agents read it with `run.options`, and change it with `run.s
 clock's: a function that waits (a download, a sleep, another thread) counts too. "Stop" ends the program and shows what it did until then;
 "Run Again" measures again.
 
+"Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box.
+
 "Run > Profile Target…" builds a C or C++ program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is
 the processor's: waiting does not count. A build with debug symbols (`buildtype=debugoptimized`, `RelWithDebInfo`) gives the best names.
 Some systems do not let programs be measured; Candide then says the command an administrator can run, and never runs it.

@@ -1,4 +1,5 @@
-"""Runs a Python program as `python PATH` would, and notes where its time goes: `python sampler.py OUT PATH [args]`.
+"""Runs a Python program as `python PATH` would, and notes where its time goes: `python sampler.py OUT PATH [args]`, or
+`python sampler.py OUT -m PACKAGE [args]` for a package that runs.
 
 It runs in the project's Python, whatever is installed there: only the standard library, Python 3.8 or later, and nothing
 of Candide's. A thread looks at every thread's stack about every 5 ms and gives it the time gone since its last look; so a
@@ -146,13 +147,25 @@ def _on_stop(sampler):
     return stop
 
 
-def _run(path):
+def _program_of(package):
+    """The file `python -m package` runs."""
+    import importlib.util  # only now: a program run by its path starts with nothing more than Python loads
+
+    if importlib.util.find_spec(package) is None:
+        sys.exit("No module named %s" % package)
+    program = importlib.util.find_spec(package + ".__main__")
+    if program is None:
+        sys.exit("%s is a package and cannot be run" % package)
+    return program.origin
+
+
+def _run(path, package=None):
     """Not runpy.run_path: that one forgets the program's `__main__` as soon as its last line ran, while its threads
     and what it registered with atexit still use it."""
     if sys.version_info >= (3, 9):
         path = os.path.abspath(path)  # as Python itself does since then
     main = types.ModuleType("__main__")
-    main.__dict__.update(__file__=path, __builtins__=__builtins__)
+    main.__dict__.update(__file__=path, __builtins__=__builtins__, __package__=package)
     sys.modules["__main__"] = main
     with io.open(path, "rb") as file:
         code = compile(file.read(), path, "exec", dont_inherit=True)
@@ -170,21 +183,24 @@ def _say(error):
 
 def main(arguments):
     out, path = arguments[:2]
-    sys.argv = arguments[1:]
+    package = arguments[2] if path == "-m" else None
     if not getattr(sys.flags, "safe_path", False):  # -P, PYTHONSAFEPATH: neither has the program's folder
-        sys.path[0] = os.path.dirname(os.path.realpath(path))
+        sys.path[0] = os.getcwd() if package else os.path.dirname(os.path.realpath(path))
+    if package:
+        path = _program_of(package)
+    sys.argv = [path, *arguments[3:]] if package else arguments[1:]
     sampler = Sampler(out)
     atexit.register(sampler.finish)  # first in, last out: after the program's threads and its own atexit
     signal.signal(signal.SIGTERM, _on_stop(sampler))
     sampler.start()
     try:
-        _run(path)
+        _run(path, package)
     except Exception as error:
         _say(error)
         sys.exit(1)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        sys.exit("usage: python sampler.py OUT PATH [args]")
+    if len(sys.argv) < (4 if sys.argv[2:3] == ["-m"] else 3):
+        sys.exit("usage: python sampler.py OUT PATH [args], or OUT -m PACKAGE [args]")
     main(sys.argv[1:])

@@ -15,7 +15,7 @@ from candide.ui.meson_tests import as_tests
 from candide.ui.tests_view import summary
 
 PANEL = "tests"
-MENU = ["Run", "Debug", "Open", "-", "Copy name", "Copy error"]
+MENU = ["Run", "Debug", "Profile", "Open", "-", "Copy name", "Copy error"]
 BUILD_MENU = ["Run", "-", "Copy name", "Copy error"]
 ASK = "Ask an agent\u2026"
 _COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}", "fpga": "fpga.simulate {id}"}
@@ -233,6 +233,8 @@ class TestsSide:
             self.run([source.key_of(node)])
         elif label == "Debug":
             self._debug(source.key_of(node))
+        elif label == "Profile":
+            self.w._profile.profile_test(source.key_of(node))
         elif label == "Open" and (test := source.test_of(node)) is not None:
             self.w._go_to_line(test.path, 0 if source.is_file(node) else test.line)
         elif label == ASK and (test := self._selected_test()) is not None:
