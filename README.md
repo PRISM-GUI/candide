@@ -81,7 +81,10 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Memory that several processes share is split between them on Linux; elsewhere it counts in each.
 - **Git and GitHub.** The Git panel stages, commits, pulls, pushes, switches and makes branches, with diffs in tabs and
   change bars in the editor. The GitHub panel lists, checks out and opens pull requests, through `gh`.
-- **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest) with their last results:
+- **FPGA modules.** "New Project… > FPGA module" makes a small module and its test bench, in VHDL or Verilog. F5 simulates it
+  (GHDL or Icarus Verilog, which Set Up Tools can download) and opens its waves: values where they start, zoom, a cursor with each
+  signal's value, the time between two places. A test bench is also a test: one that fails opens its waves at the time it failed.
+- **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest, and test benches) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
   sequence, state and entity diagrams, mindmaps, timelines, and charts (`xychart`, and `pie` drawn as bars). A box linked to code opens it with a double click, and
@@ -344,12 +347,32 @@ The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, 
 `diagnostic_history`, `file_churn`, `hot_spots`, `notes`, `function_sizes` and `usage_history` are easier views on them. From the Python console or an agent:
 `run("trends.plot", sql="...")`.
 
+## FPGA modules
+
+A project is one when it has a file `fpga.toml`; New Project writes it, and a few lines are enough for a design you already have:
+
+```toml
+top = "counter"
+sources = ["src/**/*.vhd"]
+tests = ["test/*_tb.vhd"]
+stop = "1 ms"  # a simulation that does not end by itself is stopped there
+```
+
+A test bench is a module of the `tests` files that has no port. "Run > Simulate" (F5) runs the one in the shown file, else the
+last one. "Build" (Ctrl+B) compiles them all without running them. A Verilog test bench needs no `$dumpfile`: Candide adds it.
+
+In the Waves tab: a click puts the cursor, and each signal's value at that time is beside its name; dragging moves, the wheel
+zooms where the pointer is; Left and Right go to the selected signal's change before and to the next one; M marks the cursor's
+place, to read the time from there; R, or a click on a value, changes how it is written (hex, dec, signed, bin); Delete takes a signal
+off. The tree on the left has every signal, with a filter; a tick shows it. Your choices stay when you simulate again.
+Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`.
+
 ## New Project
 
 "File > New Project…" and the "New Project…" button on the Start panel make a project from a template.
 Candide uses Copier for this.
 
-The list holds a C++ or C project built with Meson, a Python package, and two PRISM templates: a C++ app and a Python app.
+The list holds a C++ or C project built with Meson, a Python package, an FPGA module, and two PRISM templates: a C++ app and a Python app.
 It also lists the online templates you used before. Another template goes in the field below:
 a git URL, `gh:owner/repo`, `gl:owner/repo` or a local folder.
 

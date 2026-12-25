@@ -65,7 +65,7 @@ from Verilog on, and a language is only what comes before it:
 - Verilog and SystemVerilog: nothing before.
 - VHDL: `ghdl synth --out=verilog`, the way Cologne Chip documents. Yosys also has a GHDL plugin, which its authors call experimental. What
   comes out names lines of the Verilog made, not of the VHDL: GHDL's own errors are right, later ones are to be led back if possible.
-  Windows: sources disagree on whether the suite has GHDL there; to look at before promising it.
+  Windows: the suite has no GHDL there (looked at on 2026-12-25, release 2026-12-24): Set Up Tools opens GHDL's own releases.
 - Amaranth: a Python project with Candide's environment; its build runs the same tools. amaranth-boards has the ULX3S, the Tang Nano 9K and
   the Primer 20K, not the Tang Nano 20K: our template carries its description. Amaranth has no GateMate among its
   vendors: there, it writes Verilog and Candide builds it.
@@ -78,16 +78,22 @@ from Verilog on, and a language is only what comes before it:
 
 - New Project has "FPGA module": a name and a language, nothing else asked. It gives a counter, its test bench and a green first run.
   The board is optional, and can be chosen later.
-- Simulate, one click or key: GHDL runs a VHDL test bench, Icarus or Verilator a Verilog one, Amaranth and Migen their own simulators in
+- `fpga.toml` says the top module, the sources and the test files. It is what makes a folder an FPGA project, and it names files, never a command.
+- Simulate, one click or key (F5): GHDL runs a VHDL test bench, Icarus or Verilator a Verilog one, Amaranth and Migen their own simulators in
   Python. A test bench is also a test in the Tests panel, and a failed one opens the waves at the time it failed.
+- GHDL's VCD leaves out states and other enumerations unless told `--vcd-enums`. Icarus ends with 0 after a `$error`: a failure is read
+  from what is said, not from the exit code. A Verilog test bench that names no wave file gets one from a second root module, `candide_waves`.
+  A clock that never stops would fill the disk: a simulation is stopped at `stop`, 1 ms unless told otherwise.
 - All of them can write VCD, so one reader serves the four languages. It reads in a worker and keeps only the changes of each signal.
   VCD is text and grows fast: a size limit that is said; FST, its compact form, is a later step.
 - A Waves tab: signals by module on the left with a filter, as every list; on the right one row a signal, high and low for a bit, the value
   written in a bus (hexadecimal, decimal, binary, or the names of a state machine). Zoom and drag, a cursor with each signal's value at that
   time, a second one for the time between them, next and previous change. What was chosen is kept for the next run, which refreshes the tab.
 - Between code and waves: right-click a signal, Show in Waves; and from a row to its declaration.
-- To see first: PRISM's plots have spans and a timeline (coloured blocks along time), which may draw buses as they are. Bits may need a
-  kind of their own, in PRISM. A million changes must stay smooth.
+- Seen first: PRISM's spans, timeline and free drawing have no Python binding (`vb.canvas` there takes a plot only), and a plot cannot be asked what part it shows. The waves are
+  drawn as text in PRISM's terminal, fed by Candide: exact blocks, colours of the theme, the mouse, its size in columns. The same drawing is what
+  agents read. What it cannot do: an edge finer than a column, a tooltip, a right-click menu (its right button goes to a program). A kind of
+  graph of its own in PRISM would do these; only `core/waves_draw.py` and `ui/waves_input.py` would change.
 - Surfer or GTKWave, which the suite brings, can still open the file.
 
 ## The design as a diagram
