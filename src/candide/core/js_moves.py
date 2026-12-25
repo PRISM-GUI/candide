@@ -4,25 +4,26 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Container, Iterable, Iterator
 
 JS_SUFFIXES = frozenset({".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"})
 READERS = JS_SUFFIXES | {".vue", ".svelte"}
 _IMPORT = re.compile(r"""\b(?:from|import|require)\b\s*+\(?\s*+(?P<quote>['"])(?P<name>(?:\.{1,2}|@|~)(?:/[^'"\n]*+)?)(?P=quote)""")
 _LEFT_OUT = (".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")  # as they are looked for
+_LONGEST_FIRST = sorted(_LEFT_OUT, key=len, reverse=True)
 _COMPILED = {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}  # TypeScript names what it will be
 
 Move = Callable[[str], str | None]
 
 
-def imports_changed(path: str, text: str, files: Collection[str], going: list[str], move: Move) -> Iterator[tuple[int, int, str | None]]:
+def imports_changed(path: str, text: str, files: Collection[str], going: Container[str], move: Move) -> Iterator[tuple[int, int, str | None]]:
     """The place in `text` of each import that changes and what it becomes, None when only the user can tell: `@/a`
-    goes by the settings of the project's tools. `going`: those of `files` that `move` gives another name."""
+    goes by the settings of the project's tools. `going`: the `alias_ends` of the files that `move` gives another name."""
     folder, new_folder = (posixpath.dirname(each) for each in (path, move(path) or path))
     for match in _IMPORT.finditer(text):
         name = match["name"]
         if not name.startswith("."):
-            if _may_be_one_of(going, name.partition("/")[2]):
+            if name.partition("/")[2] in going:
                 yield *match.span("name"), None
             continue
         found = _file_of(posixpath.normpath(posixpath.join(folder, name)), files)
@@ -55,7 +56,12 @@ def _said_alike(name: str, found: str, now: str) -> str:
     return said if said.startswith(".") else f"./{said}"
 
 
-def _may_be_one_of(paths: list[str], name: str) -> bool:
-    """Whether `name`, without the start only the project's tools know, ends one of `paths`."""
-    ends = tuple(f"/{name}{end}" for end in ("", *_LEFT_OUT, *(f"/index{suffix}" for suffix in _LEFT_OUT)))
-    return bool(name) and any(f"/{path}".endswith(ends) for path in paths)
+def alias_ends(paths: Iterable[str]) -> set[str]:
+    """What an import by an alias (`@/lib/a`) may end with to name one of `paths`."""
+    ends = set()
+    for path in paths:
+        whole = path.removesuffix(next((suffix for suffix in _LONGEST_FIRST if path.endswith(suffix)), ""))
+        for said in (path, whole, whole.removesuffix("/index")):
+            parts = said.split("/")
+            ends.update("/".join(parts[at:]) for at in range(len(parts)))
+    return ends

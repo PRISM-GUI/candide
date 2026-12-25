@@ -4,6 +4,7 @@ TypeScript sources and of the build files that name it. For Python's imports, se
 from __future__ import annotations
 
 import bisect
+import functools
 import itertools
 import posixpath
 import re
@@ -15,7 +16,7 @@ from candide.core.build_paths import Move, Span, cmake_edits, meson_edits
 from candide.core.code_model import TextEdit
 from candide.core.imports import CPP_SUFFIXES, includes
 from candide.core.include_folders import IncludeFolders
-from candide.core.js_moves import READERS, imports_changed
+from candide.core.js_moves import READERS, alias_ends, imports_changed
 from candide.core.location import Position, Range
 
 _MESON_JOINT = r"(?:/|'\s*/\s*')"
@@ -88,7 +89,7 @@ class _Headers:
     """The files of the project and the ones that go, to tell which file an #include means."""
 
     def __init__(self, files: list[str], going: list[str], old: str, new: str, folders: IncludeFolders):
-        self.old, self.new, self.going, self._folders = old, new, going, folders
+        self.old, self.new, self._going, self._folders = old, new, going, folders
         self.files = set(files)
         self.is_file = old in self.files
         self._by_name: dict[str, list[str]] = {}
@@ -118,6 +119,10 @@ class _Headers:
         base = ends[0][: len(ends[0]) - len(name)]
         base = base if targets[0].startswith(base) else targets[0][: len(targets[0]) - len(name)]
         return self._changed(name, targets[0][len(base) :])
+
+    @functools.cached_property
+    def alias_ends(self) -> set[str]:
+        return alias_ends(self._going)
 
     def move(self, path: str) -> str | None:
         return moved(path, self.old, self.new)
@@ -154,7 +159,7 @@ def _include_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place
 
 def _js_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place]:
     starts = _line_starts(text)
-    for start, end, instead in imports_changed(path, text, headers.files, headers.going, headers.move):
+    for start, end, instead in imports_changed(path, text, headers.files, headers.alias_ends, headers.move):
         yield _placed(starts, start, end, instead)
 
 

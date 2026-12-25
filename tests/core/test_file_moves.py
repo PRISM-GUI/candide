@@ -1,4 +1,5 @@
 import time
+import tracemalloc
 
 import pytest
 
@@ -278,3 +279,36 @@ def test_a_javascript_file_that_goes_to_another_folder():
 def test_an_import_by_an_alias_is_said():
     files = {"src/lib/a.ts": "", "src/App.vue": "<script>\nimport a from '@/lib/a'\n</script>\n", "src/z.ts": "import a from '@/lib/z'\nimport b from '@org/lib/a'\n"}
     assert _left(files, "src/lib/a.ts", "src/lib/b.ts") == ["src/App.vue"]
+
+
+_LONG = "a" * 100_000
+
+
+@pytest.mark.parametrize(
+    "path, text",
+    [
+        ("CMakeLists.txt", f"set(D {_LONG})\nf(" + "${D}" * 1500 + ")\n"),
+        ("CMakeLists.txt", f"set(D {_LONG})\n" + "f(${D}/a.cpp)\n" * 1500 + "set(E " + "${D}" * 1500 + ")\n"),
+        ("CMakeLists.txt", "f(" + _LONG + "${CMAKE_CURRENT_SOURCE_DIR}" * 1500 + ")\n"),
+        ("CMakeLists.txt", f"set(S x y)\nset(D {'a' * 900})\nf(" + "${D}" * 1500 + "${S}" * 1500 + ")\n"),
+        ("meson.build", f"d = '{_LONG}'\nx = files({' / '.join(['d'] * 1500)})\n"),
+        ("meson.build", f"d = ['{_LONG}', 'b']\nx = join_paths({', '.join(['d'] * 1500)})\n"),
+    ],
+)
+def test_a_long_text_named_many_times_is_not_put_together(path, text):
+    files = {"src/a.cpp": "", path: text}
+    tracemalloc.start()
+    started = time.monotonic()
+    try:
+        assert naming_edits(files, files.get, "src/a.cpp", "src/b.cpp")[0] == []
+        assert tracemalloc.get_traced_memory()[1] < 20_000_000
+    finally:
+        tracemalloc.stop()
+    assert time.monotonic() - started < 3
+
+
+def test_many_imports_by_an_alias_and_many_files_that_move():
+    files = {f"src/d{at}/index.ts": "" for at in range(5000)} | {"main.ts": "import a from '@/none/index'\n" * 20_000}
+    started = time.monotonic()
+    naming_edits(files, files.get, "src", "lib")
+    assert time.monotonic() - started < 3

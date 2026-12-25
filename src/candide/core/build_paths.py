@@ -10,7 +10,8 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import NamedTuple
 
 _MOST_PATHS = 20_000  # of one file, each item of a list counted
-_MOST_ITEMS, _LONGEST = 2000, 4000  # of a list; letters of a path: a variable may be made of another, twice
+_MOST_ITEMS = 2000  # of a list
+_LONGEST, _MOST_PIECES = 1000, 20  # letters and pieces of a path: a short file can name a long text many times
 
 Span = tuple[int, int]
 Move = Callable[[str], str | None]  # a path's new name, None when it stays
@@ -48,7 +49,7 @@ def cmake_edits(text: str, move: Move, at_top: bool) -> tuple[dict[Span, str], b
 def _edits(paths: Iterable[Path], move: Move, glue: str, quoted: Callable[[str], str]) -> tuple[dict[Span, str], bool]:
     edits: dict[Span, str] = {}
     all_done = True
-    for path in itertools.islice(paths, _MOST_PATHS):
+    for path in filter(_is_short, itertools.islice(paths, _MOST_PATHS)):
         before = glue.join(piece.text for piece in path)
         after = move(posixpath.normpath(before))
         if after is None:
@@ -92,17 +93,27 @@ def _moved_value(piece: _Piece, move: Move) -> str | None:
     return f"./{after}" if after and piece.text.startswith("./") else after
 
 
+def _is_short(path: Path) -> bool:
+    return sum(len(piece.text) for piece in path) <= _LONGEST
+
+
 def _put_together(paths: Iterator[Path], glue: str) -> _Value | None:
     """The value of a variable that is one path, not a list of them."""
     first = list(itertools.islice(paths, 2))
-    if len(first) != 1 or sum(len(piece.text) for piece in first[0]) > _LONGEST:
+    if len(first) != 1 or not _is_short(first[0]):
         return None
     return _Value(glue.join(piece.text for piece in first[0]))
 
 
-def _each(pieces: list[list[_Piece]]) -> Iterator[Path]:
-    """The path for each item of the lists in it."""
-    return itertools.product(*pieces)
+def _each(pieces: Iterable[list[_Piece]]) -> Iterator[Path]:
+    """The path for each item of the lists in it; none when a piece is not known, or there are too many."""
+    known = list(itertools.islice(pieces, _MOST_PIECES + 1))
+    return itertools.product(*known) if len(known) <= _MOST_PIECES and all(known) else iter(())
+
+
+def _short(values: list[_Value]) -> list[_Value] | None:
+    """The values of a variable, None when it is no simple one."""
+    return values if 0 < len(values) <= _MOST_ITEMS and all(len(value.text) <= _LONGEST for value in values) else None
 
 
 # Meson
@@ -134,8 +145,7 @@ def _meson_paths(text: str) -> Iterator[Path]:
 
 
 def _meson_path(names: Names, terms: str, start: int) -> Iterator[Path]:
-    pieces = [_meson_piece(names, term[0], start + term.start()) for term in _MESON_TERM.finditer(terms)]
-    return _each(pieces) if all(pieces) else iter(())
+    return _each(_meson_piece(names, term[0], start + term.start()) for term in _MESON_TERM.finditer(terms))
 
 
 def _meson_piece(names: Names, term: str, start: int) -> list[_Piece]:
@@ -159,9 +169,9 @@ def _meson_names(code: str) -> Names:
 def _meson_values(names: Names, said: str, start: int) -> list[_Value] | None:
     if said.startswith("["):
         items = [_Value(item[1], (start + item.start(1), start + item.end(1))) for item in _MESON_STRING.finditer(said)]
-        return items if len(items) <= _MOST_ITEMS and not _MESON_STRING.sub("", said[1:-1]).replace(",", "").strip() else None
+        return _short(items) if not _MESON_STRING.sub("", said[1:-1]).replace(",", "").strip() else None
     if match := _MESON_STRING.fullmatch(said):
-        return [_Value(match[1], (start + 1, start + len(said) - 1))]
+        return _short([_Value(match[1], (start + 1, start + len(said) - 1))])
     if re.fullmatch(r"\w+", said):
         return names.get(said)
     whole = _put_together(_meson_path(names, said, start), "/") if _MESON_PATH.fullmatch(said) else None
@@ -201,17 +211,20 @@ def _cmake_paths(text: str, at_top: bool) -> Iterator[Path]:
 
 
 def _cmake_path(names: Names, argument: _Argument) -> Iterator[Path]:
-    pieces, at = [], 0
+    return _each(_cmake_pieces(names, argument))
+
+
+def _cmake_pieces(names: Names, argument: _Argument) -> Iterator[list[_Piece]]:
+    at = 0
     for match in _REFERENCE.finditer(argument.text):
         if match.start() > at:
-            pieces.append([_literal(argument.text[at : match.start()], argument.start + at)])
+            yield [_literal(argument.text[at : match.start()], argument.start + at)]
         span = argument.start + match.start(), argument.start + match.end()
         values = names.get(match[1]) or []
-        pieces.append([_Piece(value.text, span, span, value, len(values) > 1) for value in values])
+        yield [_Piece(value.text, span, span, value, len(values) > 1) for value in values]
         at = match.end()
     if at < len(argument.text):
-        pieces.append([_literal(argument.text[at:], argument.start + at)])
-    return _each(pieces) if all(pieces) else iter(())
+        yield [_literal(argument.text[at:], argument.start + at)]
 
 
 def _literal(text: str, start: int) -> _Piece:
@@ -248,4 +261,4 @@ def _cmake_values(names: Names, arguments: list[_Argument]) -> list[_Value] | No
             return None
         if len(values) > _MOST_ITEMS:
             return None
-    return values or None
+    return _short(values)
