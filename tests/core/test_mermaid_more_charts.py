@@ -272,6 +272,51 @@ def test_the_bars_of_a_sankey_are_as_tall_as_what_goes_through_them():
     assert a == b == pytest.approx(2 * last, abs=0.2)
 
 
+def _sankey(*settings, flows="a,b,10\nb,c,4\nd,c,1\nb,e,6\n"):
+    return f"---\nconfig:\n  sankey:\n{''.join(f'    {each}{chr(10)}' for each in settings)}---\nsankey-beta\n{flows}"
+
+
+@pytest.mark.parametrize(("alignment", "columns"), [
+    ("justify", [["a", "d"], ["b"], ["c", "e"]]), ("left", [["a", "d"], ["b"], ["c", "e"]]), ("right", [["a"], ["b", "d"], ["c", "e"]]),
+    ("center", [["a"], ["b", "d"], ["c", "e"]]),
+])  # fmt: skip
+def test_the_names_of_a_sankey_are_aligned_as_asked(alignment, columns):
+    root = drawn(_sankey(f"nodeAlignment: '{alignment}'", "showValues: false"))
+    bars = [float(each.get("x")) for each in root.iter(f"{NS}rect")][1:]
+    held = {}
+    for name, x in zip(["a", "b", "c", "d", "e"], [x for _, x in sorted(zip(texts(root), bars))]):
+        held.setdefault(x, []).append(name)
+    assert [sorted(held[x]) for x in sorted(held)] == columns
+
+
+def test_what_nothing_leaves_stays_near_when_a_sankey_is_aligned_to_the_left():
+    flows = "a,b,1\nb,c,1\na,d,1\n"
+    xs = {way: {t.text: t.get("x") for t in drawn(_sankey(f"nodeAlignment: {way}", "showValues: false", flows=flows)).iter(f"{NS}text")} for way in ("left", "justify")}
+    assert xs["left"]["d"] == xs["left"]["b"] and xs["justify"]["d"] == xs["justify"]["c"]
+
+
+def _bands_colours(source):
+    return [each.get("fill") for each in drawn(source).iter(f"{NS}polygon")]
+
+
+def test_the_flows_of_a_sankey_have_the_colours_asked():
+    a, b = _bands_colours(_sankey())[0], _bands_colours(_sankey())[1]
+    assert _bands_colours(_sankey("linkColor: target"))[0] == b != a and set(_bands_colours(_sankey('linkColor: "#a1a1a1"'))) == {"#a1a1a1"}
+    gradient = drawn(_sankey("linkColor: gradient"))
+    assert [stop.get("stop-color") for stop in next(gradient.iter(f"{NS}linearGradient"))] == [a, b]
+    assert _bands_colours(_sankey("linkColor: gradient"))[0] == "url(#flow0)"
+    assert _bands_colours(_sankey('linkColor: "url(http://x)"')) == _bands_colours(_sankey())
+    asked = _sankey("nodeColors:", '  a: "#123456"', "  'b': '#abc'", '  c: "url(x)"', "showValues: true")
+    assert _bands_colours(asked)[:2] == ["#123456", "#abc"] and "a 10" in texts(drawn(asked))
+    assert _bands_colours("%%{init: {'sankey': {'nodeColors': {'a': '#123456', 'b': '#abc'}, 'linkColor': 'target'}}}%%\nsankey\na,b,1\n") == ["#abc"]
+
+
+def test_the_values_of_a_sankey_are_written_as_asked():
+    asked = _sankey("prefix: '$'", "suffix: ' M'")
+    assert "a $10 M" in texts(drawn(asked)) and table_of(chart(asked))[1] == ["a", "b", "$10 M"]
+    assert "a" in texts(drawn(_sankey("showValues: false")))
+
+
 @pytest.mark.parametrize(("line", "said"), [
     ("a,b", "cannot read this line: 'a,b'; a flow goes as in Coal,Heat,12.5"), ("a,b,c", "cannot read this line: 'a,b,c'; a flow goes as in Coal,Heat,12.5"),
     ("a,,1", "a flow goes from a name to another one"), ("a,b,-1", "a flow is a number from 0 to 1e+15"), ("a,b,nan", "a flow is a number from 0 to 1e+15"),
@@ -300,6 +345,43 @@ def test_the_blocks_of_a_block_diagram_lie_in_its_columns():
     page, a, b, wide = drawn("block\ncolumns 2\na b wide:2\n").iter(f"{NS}rect")
     x, y, width = ([float(each.get(name)) for each in (a, b, wide)] for name in ("x", "y", "width"))
     assert x[0] == x[2] < x[1] and y[0] == y[1] < y[2] and width[0] == width[1] < width[2] / 2
+
+
+def _areas(root):
+    return [tuple(float(each.get(name)) for name in ("x", "y", "width", "height")) for each in root.iter(f"{NS}rect")][1:]
+
+
+def _lines(root):
+    return [[tuple(map(float, point.split(","))) for point in each.get("points").split()] for each in root.iter(f"{NS}polyline")]
+
+
+def _crosses(line, area):
+    x, y, width, height = area
+    return any(
+        min(a[0], b[0]) < x + width - 0.5 and max(a[0], b[0]) > x + 0.5 and min(a[1], b[1]) < y + height - 0.5 and max(a[1], b[1]) > y + 0.5
+        for a, b in zip(line, line[1:])
+    )
+
+
+def test_the_arrows_of_a_block_diagram_go_round_the_blocks_between_their_ends():
+    names = "abcdefghi"
+    links = [("a", "c"), ("a", "i"), ("c", "g"), ("b", "h"), ("i", "a"), ("d", "f"), ("e", "e")]
+    root = drawn("block\ncolumns 3\n" + "\n".join(names) + "\n" + "".join(f"{a} --> {b}\n" for a, b in links))
+    lines, areas = _lines(root), _areas(root)
+    assert len(lines) == len(links) and not any(_crosses(line, area) for line in lines for area in areas)
+    assert all(a[0] == b[0] or a[1] == b[1] for line in lines for a, b in zip(line, line[1:]))
+    starts = {name: area for name, area in zip(names, areas)}
+    for (source, target), line in zip(links, lines):
+        for name, (x, y) in ((source, line[0]), (target, line[-1])):
+            left, top, width, height = starts[name]
+            assert left - 0.1 <= x <= left + width + 0.1 and top - 0.1 <= y <= top + height + 0.1
+
+
+def test_the_columns_of_a_block_diagram_are_as_wide_as_what_they_hold():
+    a, b, c = _areas(drawn('block\ncolumns 3\na b["A block with a long name"] c\n'))
+    assert a[2] == c[2] < 100 < b[2] and a[0] > 200 and c[0] + c[2] < 700
+    many = _areas(drawn("block\ncolumns 12\n" + "\n".join(f'b{at}["{"long " * at}"]' for at in range(12)) + "\n"))
+    assert all(20 <= x and x + width <= 880.5 for x, _y, width, _height in many) and many[-1][2] > 2 * many[0][2]
 
 
 def test_an_arrow_may_go_to_the_group_it_is_in():
@@ -423,16 +505,19 @@ BAD = "</text><image href='file:///etc/passwd'/>&\x07"
         "sankey\n" + "".join(f'"{BAD}{at}","{"w" * 300}",{at}\n' for at in range(200)),
         "sankey\n" + "".join(f"n{at},n{at + 1},1e-9\n" for at in range(200)),
         "sankey\na,b,0\nb,c,1e15\n",
+        _sankey("linkColor: gradient", "nodeAlignment: center", f'prefix: "{BAD}"', 'nodeColors: {a: "#12345678", b: red, "c": "\\"/><x"}'),
         "block\ncolumns 1\n" + "".join(f'block\nb{at}["{BAD.replace("]", "")}"]\nend\n' for at in range(50)),
         "block\n" + "block\ncolumns 24\n" * 6 + 'a["' + "w" * 300 + '"]:24 b --> a\n' + "end\n" * 6,
         "block\n" + " ".join(f"b{at}:999" for at in range(100)) + "\nb1 --> b1\nb1 --> b2\n",
+        "block\ncolumns 10\n" + " ".join(f'b{at}["{"w" * (at % 9)}"]' for at in range(100)) + "\n" + "".join(f"b{at % 100} -- {BAD} --> b{at * 37 % 100}\n" for at in range(200)),
+        "block\ncolumns 24\n" + " ".join(f"b{at}" for at in range(100)) + "\n" + "".join(f"b{at % 100} --> b{at * 37 % 100}\n" for at in range(200)),
     ],
 )
 def test_no_words_or_numbers_break_a_drawing(source, light):
     root = drawn(source, light)
     width, height = float(root.get("width")), float(root.get("height"))
     assert width == 900 and 60 < height < 8000
-    assert {each.tag.removeprefix(NS) for each in root.iter()} <= {"svg", "rect", "text", "polyline", "polygon", "circle"}
+    assert {each.tag.removeprefix(NS) for each in root.iter()} <= {"svg", "rect", "text", "polyline", "polygon", "circle", "linearGradient", "stop"}
     assert not re.search(r"\b(nan|inf)\b", " ".join(value for each in root.iter() for value in each.attrib.values()))
 
 

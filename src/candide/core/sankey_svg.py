@@ -30,11 +30,11 @@ def count(sankey: Sankey) -> int:
 
 
 def table(sankey: Sankey) -> list[list[str]]:
-    return [["From", "To", "Value"], *([flow.source, flow.target, _number(flow.value)] for flow in sankey.flows)]
+    return [["From", "To", "Value"], *([flow.source, flow.target, _said(flow.value, sankey)] for flow in sankey.flows)]
 
 
-def _number(value: float) -> str:
-    return f"{value:.10g}"
+def _said(value: float, sankey: Sankey) -> str:
+    return f"{sankey.prefix}{value:.10g}{sankey.suffix}"
 
 
 def _names(sankey: Sankey) -> list[str]:
@@ -47,11 +47,12 @@ def drawn(sankey: Sankey, look: Look) -> str:
     columns = _ordered(_columns(sankey, names), sankey.flows)
     height = _TALL + _GAP * (max(map(len, columns)) - 1)
     bars = _bars(columns, through, height)
-    colours = {name: look.colours[at % len(look.colours)] for at, name in enumerate(names)}
+    colours = {name: look.colours[at % len(look.colours)] for at, name in enumerate(names)} | dict(sankey.colours)
     parts = [
-        *_bands(sankey.flows, bars, through, colours),
+        *_gradients(sankey, bars, colours),
+        *_bands(sankey, bars, through, colours),
         *(draw_box(bar.x, bar.top, _BAR, max(bar.height, 1), colours[name]) for name, bar in bars.items()),
-        *(_name(name, through[name], bar, (WIDTH - 2 * MARGIN) / len(columns), look) for name, bar in bars.items()),
+        *(_name(name, _said(through[name], sankey) if sankey.shows_values else "", bar, (WIDTH - 2 * MARGIN) / len(columns), look) for name, bar in bars.items()),
     ]
     return svg_page(height + 2 * MARGIN, parts, look)
 
@@ -61,13 +62,29 @@ def _through(sankey: Sankey, name: str) -> float:
 
 
 def _columns(sankey: Sankey, names: list[str]) -> list[list[str]]:
-    """Each name after all that flows into it; those that nothing leaves are in the last column."""
-    before = {name: {flow.source for flow in sankey.flows if flow.target == name} for name in names}
-    leaves, at = {flow.source for flow in sankey.flows}, {}
-    for name in TopologicalSorter(before).static_order():
-        at[name] = max((at[source] + 1 for source in before[name]), default=0)
-    last = max(at.values())
-    return [[name for name in names if (at[name] if name in leaves else last) == column] for column in range(last + 1)]
+    """Each name after all that flows into it, those with a choice where the text aligns them."""
+    after, before = ({name: set() for name in names} for _ in range(2))
+    for flow in sankey.flows:
+        after[flow.source].add(flow.target)
+        before[flow.target].add(flow.source)
+    first = _furthest(before)
+    last = max(first.values())
+    if sankey.alignment == "right":
+        at = {name: last - steps for name, steps in _furthest(after).items()}
+    elif sankey.alignment == "center":  # what nothing flows into is just before what it flows into
+        at = {name: column if before[name] else min(first[target] for target in after[name]) - 1 for name, column in first.items()}
+    else:
+        at = {name: column if after[name] or sankey.alignment == "left" else last for name, column in first.items()}
+    columns = [[name for name in names if at[name] == column] for column in range(last + 1)]
+    return [column for column in columns if column]
+
+
+def _furthest(linked: dict[str, set[str]]) -> dict[str, int]:
+    """How many flows there are at most from each name on, those of `linked` being next to it."""
+    steps: dict[str, int] = {}
+    for name in TopologicalSorter(linked).static_order():
+        steps[name] = max((steps[other] + 1 for other in linked[name]), default=0)
+    return steps
 
 
 def _ordered(columns: list[list[str]], flows: tuple[Flow, ...]) -> list[list[str]]:
@@ -102,7 +119,24 @@ def _bars(columns: list[list[str]], through: dict[str, float], height: float) ->
     return bars
 
 
-def _bands(flows: tuple[Flow, ...], bars: dict[str, _Bar], through: dict[str, float], colours: dict[str, str]) -> list[str]:
+def _gradients(sankey: Sankey, bars: dict[str, _Bar], colours: dict[str, str]) -> list[str]:
+    if sankey.coloured_as != "gradient":
+        return []
+    return [_gradient(at, bars[flow.source].x + _BAR, bars[flow.target].x, colours[flow.source], colours[flow.target]) for at, flow in enumerate(sankey.flows)]
+
+
+def _gradient(at: int, left: float, right: float, first: str, last: str) -> str:
+    stops = f'<stop offset="0" stop-color="{first}"/><stop offset="1" stop-color="{last}"/>'
+    return f'<linearGradient id="flow{at}" gradientUnits="userSpaceOnUse" x1="{left:.1f}" y1="0" x2="{right:.1f}" y2="0">{stops}</linearGradient>'
+
+
+def _colour(sankey: Sankey, at: int, colours: dict[str, str]) -> str:
+    flow = sankey.flows[at]
+    return {"source": colours[flow.source], "target": colours[flow.target], "gradient": f"url(#flow{at})"}.get(sankey.coloured_as, sankey.coloured_as)
+
+
+def _bands(sankey: Sankey, bars: dict[str, _Bar], through: dict[str, float], colours: dict[str, str]) -> list[str]:
+    flows = sankey.flows
     left, right = {name: bar.top for name, bar in bars.items()}, {name: bar.top for name, bar in bars.items()}
     thick = [flow.value / through[flow.source] * bars[flow.source].height if through[flow.source] else 0.0 for flow in flows]
     leaving, entering = {}, {}
@@ -113,7 +147,7 @@ def _bands(flows: tuple[Flow, ...], bars: dict[str, _Bar], through: dict[str, fl
         entering[at] = left[flows[at].target]
         left[flows[at].target] += thick[at]
     return [
-        _band((bars[flow.source].x + _BAR, leaving[at]), (bars[flow.target].x, entering[at]), thick[at], colours[flow.source])
+        _band((bars[flow.source].x + _BAR, leaving[at]), (bars[flow.target].x, entering[at]), thick[at], _colour(sankey, at, colours))
         for at, flow in enumerate(flows)
     ]
 
@@ -124,9 +158,8 @@ def _band(start: tuple[float, float], end: tuple[float, float], thick: float, co
     return draw_shape([*above, *((x, y + max(thick, 1)) for x, y in reversed(above))], colour, opacity=0.4)
 
 
-def _name(name: str, value: float, bar: _Bar, room: float, look: Look) -> str:
+def _name(name: str, value: str, bar: _Bar, room: float, look: Look) -> str:
     """With what goes through it: on the right of its bar, or on the left in the last column."""
     is_last = bar.x > WIDTH - MARGIN - 2 * _BAR
-    number = f" {_number(value)}"
-    text = shortened(name, max(min(room - 80, LONGEST_NAME), 30)) + number
+    text = f"{shortened(name, max(min(room - 80, LONGEST_NAME), 30))} {value}".strip()
     return draw_text(text, bar.x - 6 if is_last else bar.x + _BAR + 6, bar.top + bar.height / 2, look.ink, anchor="end" if is_last else "start")

@@ -186,6 +186,12 @@ class Flow:
 @dataclass(frozen=True)
 class Sankey:
     flows: tuple[Flow, ...]  # not in a circle
+    coloured_as: str = "source"  # a flow: "source" | "target" | "gradient" (from the one to the other), or "#a1a1a1"
+    alignment: str = "justify"  # the names that nothing leaves: "justify" (all at the right) | "left" | "right" | "center"
+    shows_values: bool = True
+    prefix: str = ""  # of the values
+    suffix: str = ""
+    colours: tuple[tuple[str, str], ...] = ()  # those asked for some names
 
 
 @dataclass(frozen=True)

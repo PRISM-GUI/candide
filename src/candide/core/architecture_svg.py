@@ -11,7 +11,7 @@ from candide.core.service_icons import ICON, draw_icon
 from candide.core.svg_marks import (
     LINE, MARGIN, TEXT, WIDTH, Look, draw_box, draw_dot, draw_head, draw_line, draw_text, draw_title, shortened, svg_page, widest, wrapped,
 )
-from candide.core.svg_routes import SIDES, Area, End, Point, line_areas, middle_of, place_for_words, routes
+from candide.core.svg_routes import SIDES, Area, End, Point, middle_of, places_for_words, routes
 from candide.core.svg_text import text_width
 
 _LEAST, _MOST, _LINES = 92.0, 140.0, 3  # how wide a service is; the lines of its name
@@ -280,19 +280,19 @@ def _service(service: Service, area: Area, look: Look) -> str:
 
 def _wires(chart: Architecture, areas: dict[str, Area], look: Look) -> list[str]:
     boxes = [areas[service.id] for service in chart.services] + [_title_area(group, areas[group.id]) for group in chart.groups]
-    found = routes([(_end(wire.source, wire.source_side, wire.from_group, areas), _end(wire.target, wire.target_side, wire.to_group, areas)) for wire in chart.wires], boxes)
-    lines, words = [area for route in found for area in line_areas(route)], []
-    for wire, route in zip(chart.wires, found):
-        if wire.label:
-            said = shortened(wire.label, _LONGEST_WORDS)
-            area = place_for_words(route, text_width(said, TEXT), LINE, boxes, lines)
-            boxes = [*boxes, area]
-            words.append(draw_text(said, area[0], (area[1] + area[3]) / 2, look.ink))
+    found = routes([_ends(wire, at, areas) for at, wire in enumerate(chart.wires)], boxes)
+    said = [shortened(wire.label, _LONGEST_WORDS) for wire in chart.wires]
+    areas_of_words = places_for_words(found, [text_width(words, TEXT) for words in said], LINE, boxes)
+    words = [draw_text(each, area[0], (area[1] + area[3]) / 2, look.ink) for each, area in zip(said, areas_of_words) if each]
     return [*(_wire(wire, route, look) for wire, route in zip(chart.wires, found)), *words]
 
 
-def _end(id: str, side: str, group: str | None, areas: dict[str, Area]) -> End:
-    return End(areas[group or id], (side,), middle_of(areas[id]))
+def _ends(wire: Wire, at: int, areas: dict[str, Area]) -> tuple[End, End]:
+    like = f"wire {at}" if wire.head_at_source or wire.label else f"head {wire.head_at_target}"
+    return (
+        End(areas[wire.from_group or wire.source], (wire.source_side,), middle_of(areas[wire.source]), like=like),
+        End(areas[wire.to_group or wire.target], (wire.target_side,), middle_of(areas[wire.target]), like=like),
+    )
 
 
 def _wire(wire: Wire, route: list[Point], look: Look) -> str:

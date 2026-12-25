@@ -15,8 +15,8 @@ Area = tuple[float, float, float, float]  # left, top, right, bottom
 SIDES = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
 _OUT = (13.0, 21.0)  # from a box to the two tracks beside it
 _CLEAR = 4.0  # no arrow comes nearer to a box it does not reach
-_CORNER = 5.0  # nor leaves a box nearer to its corner
-_BEND, _CROSSING, _SAME_WAY, _OFF_CENTRE = 24.0, 10.0, 90.0, 1.2  # what each costs, in units of length
+_BEND, _CROSSING, _SAME_WAY = 24.0, 10.0, 90.0  # what each costs, in units of length
+_OFF_CENTRE, _FAR_OFF_CENTRE = 1.2, 40.0  # for each unit from the middle of a side, and at most
 # simplify: past these many steps the arrows left are straight lines; a search that keeps what it knows of the page would go further.
 _MOST_STEPS, _MOST_STEPS_OF_ONE = 400_000, 60_000
 
@@ -29,6 +29,8 @@ class End:
     sides: tuple[str, ...] = tuple(SIDES)
     near: Point | None = None  # the part of a side it should be at; None: its middle
     holds_other: bool = False  # the other end is inside this area
+    like: str = ""  # arrows alike may go along one another, to or from the end they share
+    corner: float = 5.0  # no arrow is nearer to one, unless in the middle of the side
 
     @property
     def middle(self) -> Point:
@@ -80,6 +82,7 @@ def _level(a: Point, b: Point, c: Point, axis: int) -> bool:
     return abs(a[axis] - b[axis]) < 0.01 and abs(b[axis] - c[axis]) < 0.01
 
 
+_Shared = tuple[str, Area, str]  # an end: which one, where, and what it is like
 Place = tuple[int, int]  # in the columns and the rows of the page
 Step = tuple[Place, int]  # and the axis along which it was reached: 0 across, 1 down
 Gates = dict[Step, tuple[float, Point]]  # places beside a box, each with its cost and the point of the box it leads to
@@ -92,7 +95,7 @@ class _Trip:
     starts: Gates
     goals: Gates
     around: Area  # the goals
-    ends: frozenset[tuple[str, Area]]
+    ends: frozenset[_Shared]
     closed: set[Place]  # to this arrow only
 
 
@@ -101,7 +104,7 @@ class _Page:
     xs: list[float]
     ys: list[float]
     closed: set[Place]  # in a box, or too near
-    taken: dict[Step, set[tuple[str, Area]]] = field(default_factory=dict)  # which ends the arrows there have
+    taken: dict[Step, set[_Shared]] = field(default_factory=dict)  # which ends the arrows there have
     steps: int = 0
 
     @staticmethod
@@ -124,10 +127,10 @@ class _Page:
     def route(self, source: End, target: End) -> list[Point] | None:
         """The cheapest way; the next arrows pay to go along it, unless they share one of its ends."""
         closed = set().union(*(self._inside(end.area, 0) for end in (source, target) if not end.holds_other))
-        starts, goals = self._gates(source, closed), self._gates(target, closed)
+        ends = frozenset({("from", source.area, source.like), ("to", target.area, target.like)})
+        starts, goals = self._gates(source, closed, ends), self._gates(target, closed, ends)
         if not starts or not goals:
             return None
-        ends = frozenset({("from", source.area), ("to", target.area)})
         found = self._search(_Trip(starts, goals, self._around(goals), ends, closed))
         if found is None:
             return None
@@ -140,7 +143,7 @@ class _Page:
         (column, row), _axis = step
         return self.xs[column], self.ys[row]
 
-    def _gates(self, end: End, closed: set[Place]) -> Gates:
+    def _gates(self, end: End, closed: set[Place], ends: frozenset[_Shared]) -> Gates:
         gates: Gates = {}
         for side in end.sides:
             axis = 0 if SIDES[side][0] else 1
@@ -149,12 +152,13 @@ class _Page:
             beside = _place_of((self.xs, self.ys)[axis], edge + out * _OUT[0] * (-1 if end.holds_other else 1))
             along = (self.ys, self.xs)[axis]
             low, high = end.area[1 - axis], end.area[3 - axis]
-            corner = min(_CORNER, (high - low) / 2 - 0.5)
+            corner = min(end.corner, (high - low) / 2 - 0.5)
             for at in range(bisect_left(along, low + corner), bisect_right(along, high - corner)):
                 place = (beside, at) if axis == 0 else (at, beside)
                 if place not in self.closed and place not in closed:
                     point = (edge, along[at]) if axis == 0 else (along[at], edge)
-                    gates[place, axis] = _OFF_CENTRE * abs(along[at] - end.middle[1 - axis]), point
+                    aside = min(_OFF_CENTRE * abs(along[at] - end.middle[1 - axis]), _FAR_OFF_CENTRE)
+                    gates[place, axis] = aside + self._crowd(place, axis, ends), point
         return gates
 
     def _around(self, gates: Gates) -> Area:
@@ -228,7 +232,16 @@ def _walked(step: Step, before: dict[Step, Step]) -> list[Step]:
     return steps[::-1]
 
 
-def place_for_words(route: list[Point], width: float, height: float, boxes: list[Area], lines: list[Area]) -> Area:
+def places_for_words(found: list[list[Point]], widths: list[float], height: float, boxes: list[Area]) -> list[Area]:
+    """Of the words of each arrow, of these widths; 0: it has none."""
+    lines, taken, areas = [area for route in found for area in _line_areas(route)], list(boxes), []
+    for route, width in zip(found, widths):
+        areas.append(_place_for_words(route, width, height, taken, lines) if width else (0.0, 0.0, 0.0, 0.0))
+        taken += areas[-1:] if width else []
+    return areas
+
+
+def _place_for_words(route: list[Point], width: float, height: float, boxes: list[Area], lines: list[Area]) -> Area:
     """Beside a part of the arrow, one that goes along them first, where no box and no other words are, nor a line when it can be."""
     parts = sorted(zip(route, route[1:]), key=lambda part: (abs(part[1][0] - part[0][0]) < width, -math.dist(*part)))
     areas = [area for part in parts for area in _beside(part, width, height)]
@@ -245,6 +258,5 @@ def _beside(part: tuple[Point, Point], width: float, height: float) -> list[Area
     return [(x, y, x + width, y + height) for x, y in corners]
 
 
-def line_areas(route: list[Point]) -> list[Area]:
-    """Those its parts cover, for `place_for_words`."""
+def _line_areas(route: list[Point]) -> list[Area]:
     return [(min(a[0], b[0]) - 1, min(a[1], b[1]) - 1, max(a[0], b[0]) + 1, max(a[1], b[1]) + 1) for a, b in zip(route, route[1:])]
