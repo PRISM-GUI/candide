@@ -3,14 +3,18 @@ one of sketch.yaml."""
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 import shutil
 import subprocess
+import tempfile
 import time
+from collections.abc import Iterator
 from dataclasses import replace
 
 from candide.core.board import Board as ProjectsBoard
 from candide.core.facts import Fact
+from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.programs import find
 from candide.core.serial_port import SPEEDS, port_of, ports
 from candide.core.setup import Check, Typed, install, package_manager
@@ -28,10 +32,10 @@ from candide.plugins.meson_jobs import Finished, RunResult
 
 _CLI = "arduino-cli"
 _FOLDER = "build/arduino"
-_COPY = "build/sketch"  # where a sketch is copied when its folder has not its name, as an agent's copy of the project
 _NOT_COPIED = shutil.ignore_patterns("build", ".*")
 _IN_ENGLISH = {"ARDUINO_LOCALE": "en"}  # Candide reads what it says
 _SECONDS = 30
+_MOST_BYTES = 1 << 20  # of sketch.yaml
 _OTHERS = ("meson.build", "CMakeLists.txt", "Cargo.toml", "fpga.toml", "platformio.ini")
 _NOT_IN_SYNC = "not in sync"  # avrdude's words for a board that does not answer as expected
 
@@ -89,12 +93,27 @@ class ArduinoPlugin(BuildPlugin):
 
     def use_board(self, board: str) -> str:
         """Write in sketch.yaml that the sketch is for `board`, by arduino-cli's name for it, as arduino:avr:uno."""
-        chosen, path = board_of(board), self._root / FILE
-        text = with_board(self._read(path), board)
-        path.write_text(text, encoding="utf-8")
+        self._check_trusted()
+        chosen = board_of(board)
+        self._write_sketch_file(with_board(self._sketch_file(), board))
         self._full = ""
         self._say_board()
         return chosen.title
+
+    def _sketch_file(self) -> str:
+        """What sketch.yaml says, "" without one."""
+        try:
+            return read_regular(self._root / FILE, _MOST_BYTES, allow_symlink=False).decode("utf-8")
+        except FileNotFoundError:
+            return ""
+        except (OSError, UnicodeDecodeError) as error:
+            why = "is a link" if (self._root / FILE).is_symlink() else "cannot be read"
+            raise ArduinoError(f"{FILE} {why}: it is left as it is") from error
+
+    def _write_sketch_file(self, text: str) -> None:
+        path = self._root / FILE
+        permissions = path.stat().st_mode & 0o777 if path.exists() else 0o644
+        write_bytes_atomic(path, text.encode("utf-8"), permissions)
 
     def _board(self) -> Board | None:
         return said_board(self._read(self._root / FILE))
@@ -125,15 +144,17 @@ class ArduinoPlugin(BuildPlugin):
     def build(self) -> RunResult:
         """Compile the sketch for its board; errors and warnings become facts."""
         self._check_ready()
-        return self._compile_sketch(self._sketch_folder())
+        with self._sketch() as sketch:
+            return self._compile_sketch(sketch)
 
     def load(self) -> RunResult:
         """Build the sketch and write it to the flash of the board, which starts it: it takes the place of the one before."""
         board, port = self._check_ready(), self._port()
-        sketch = self._sketch_folder()
-        built = self._compile_sketch(sketch)
-        if built.cancelled or built.exit_code != 0:
-            return built
+        with self._sketch() as sketch:
+            built = self._compile_sketch(sketch)
+            return self._upload(board, port, sketch, built) if built.exit_code == 0 and not built.cancelled else built
+
+    def _upload(self, board: Board, port: str, sketch: pathlib.Path, built: RunResult) -> RunResult:
         argv = [self._program(), "upload", "--no-color", "--port", port, "--input-dir", str(self._root / _FOLDER), str(sketch)]
         with self._core.serial.lent():
             loaded = self._jobs.run(_FOLDER, argv, self._root, cancellable=False, env=_IN_ENGLISH)
@@ -142,10 +163,15 @@ class ArduinoPlugin(BuildPlugin):
         return replace(result_of(loaded, command=" ".join(argv)), note=built.note if loaded.exit_code == 0 else "")
 
     def _check_ready(self) -> Board:
+        self._check_trusted()
+        self._program()
+        if not (self._root / _FOLDER).resolve().is_relative_to(self._root.resolve()):
+            raise ArduinoError("build leads out of the project, by a link: nothing is written there")
+        return self._known_board()
+
+    def _check_trusted(self) -> None:
         if not Trust().trusts(self._root):
             raise ArduinoError("trust this folder first: building it runs what its files name")
-        self._program()
-        return self._known_board()
 
     def _program(self) -> str:
         if (found := find(_CLI, outside=[self._root])) is None:
@@ -163,15 +189,18 @@ class ArduinoPlugin(BuildPlugin):
             raise ArduinoError(f"where is the {board.title}? {why[0].upper()}{why[1:]}")
         return found.device
 
-    def _sketch_folder(self) -> pathlib.Path:
-        """arduino-cli wants the folder of blink.ino to be named blink."""
-        name = main_file(self._root).stem
-        if name == self._root.name:
-            return self._root
-        copy = self._root / _COPY / name
-        shutil.rmtree(copy, ignore_errors=True)
-        shutil.copytree(self._root, copy, ignore=_NOT_COPIED, symlinks=True)
-        return copy
+    @contextlib.contextmanager
+    def _sketch(self) -> Iterator[pathlib.Path]:
+        """arduino-cli wants the folder of blink.ino to be named blink: another one, as an agent's copy of the project, is copied
+        into one of that name for as long as it takes."""
+        main = main_file(self._root)
+        if main is None:
+            raise ArduinoError("the folder has no sketch any more: a .ino file of its name")
+        if main.stem == self._root.name:
+            yield self._root
+            return
+        with tempfile.TemporaryDirectory(prefix="candide-sketch-") as folder:
+            yield pathlib.Path(shutil.copytree(self._root, pathlib.Path(folder) / main.stem, ignore=_NOT_COPIED, symlinks=True))
 
     def _compile_sketch(self, sketch: pathlib.Path) -> RunResult:
         argv = [self._program(), "compile", "--no-color", "--warnings", "more", "--build-path", str(self._root / _FOLDER), str(sketch)]
@@ -210,12 +239,13 @@ class ArduinoPlugin(BuildPlugin):
     # What is to install
 
     def _ask(self, arguments: list[str]) -> str:
-        """What arduino-cli answers, "" when it does not."""
+        """What arduino-cli answers, "" when it does not. Not from the project's folder, where some versions of it read a
+        configuration, nor for one that is not trusted."""
         program, lines = find(_CLI, outside=[self._root]), []
-        if program is None:
+        if program is None or not Trust().trusts(self._root):
             return ""
         try:
-            handle = self._core.runner.run([program, *arguments], self._root, lines.append, env=_IN_ENGLISH)
+            handle = self._core.runner.run([program, *arguments], pathlib.Path.home(), lines.append, env=_IN_ENGLISH)
             return "\n".join(lines) if handle.wait(_SECONDS) == 0 else ""
         except OSError:
             return ""

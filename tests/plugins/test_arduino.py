@@ -1,6 +1,7 @@
 """Arduino sketches, built and loaded by a fake arduino-cli that answers as the real one. Nothing is plugged in."""
 
 import os
+import pathlib
 import sys
 
 import pytest
@@ -22,6 +23,8 @@ import json, os, pathlib, sys
 here, args = pathlib.Path(__file__).parent, sys.argv[1:]
 with open(here / "asked", "a") as asked:
     print(*args, file=asked)
+with open(here / "from", "a") as places:
+    print(os.getcwd(), file=places)
 if args[:2] == ["core", "list"]:
     print(json.dumps({"platforms": [{"id": "arduino:avr", "installed_version": "1.8.8"}]}))
 elif args[:2] == ["board", "listall"]:
@@ -104,7 +107,40 @@ def test_a_copy_of_the_project_in_a_folder_of_another_name_is_built_too(tmp_path
     assert core.commands.run("arduino.build").errors == 1
     (fact,) = core.facts.all("diagnostic")
     assert fact.location.path == "blink.ino"
+    core.commands.run("arduino.build")
+    assert not (core.workspace.root / "build").exists() and not pathlib.Path(_asked(tools)[-1].split()[-1]).exists()  # the copy
     core.close()
+
+
+def test_what_a_link_in_the_project_leads_to_is_never_written(core, tmp_path, tools):
+    root, outside = core.workspace.root, tmp_path / "outside"
+    outside.mkdir()
+    (outside / "sketch").mkdir()
+    (outside / "sketch" / "mine").write_text("mine")
+    (root / "build").symlink_to(outside)
+    with pytest.raises(ArduinoError, match="build leads out of the project"):
+        core.commands.run("arduino.build")
+    (root / "sketch.yaml").unlink()
+    (outside / "settings").write_text("mine")
+    (root / "sketch.yaml").symlink_to(outside / "settings")
+    with pytest.raises(ArduinoError, match="sketch.yaml is a link"):
+        core.commands.run("arduino.use_board", board="arduino:avr:mega")
+    assert (outside / "sketch" / "mine").read_text() == (outside / "settings").read_text() == "mine"
+
+
+def test_a_file_that_cannot_be_read_is_not_written_over(core):
+    path = core.workspace.root / "sketch.yaml"
+    path.write_bytes(b"\xff\xfe not text")
+    with pytest.raises(ArduinoError, match="sketch.yaml cannot be read"):
+        core.commands.run("arduino.use_board", board="arduino:avr:mega")
+    assert path.read_bytes() == b"\xff\xfe not text"
+
+
+def test_arduino_cli_is_asked_from_a_folder_that_is_not_the_projects(core, tools):
+    core.commands.run("arduino.boards")
+    [check for each in core.tool_checks for check in each()]
+    asked = zip(_asked(tools), (tools / "from").read_text().splitlines())
+    assert {place for line, place in asked if not line.startswith(("compile", "upload"))} == {str(pathlib.Path.home())}
 
 
 def test_load_builds_first_and_writes_to_the_boards_port(core, tools):
@@ -145,10 +181,12 @@ def test_a_sketch_without_a_board_asks_for_one_and_keeps_it(core, tools):
 
 def test_nothing_runs_in_a_folder_that_is_not_trusted(tmp_path, tools):
     core = opened(made(tmp_path, trusted=False))
-    for command in ("arduino.build", "arduino.load"):
+    for command, arguments in (("arduino.build", {}), ("arduino.load", {}), ("arduino.use_board", {"board": "arduino:avr:mega"})):
         with pytest.raises(ArduinoError, match="trust this folder first"):
-            core.commands.run(command)
-    assert _asked(tools) == []
+            core.commands.run(command, **arguments)
+    assert len(core.commands.run("arduino.boards")) == 6  # the usual ones: arduino-cli is not asked
+    assert [check.title for each in core.tool_checks for check in each()] == ["arduino-cli"]
+    assert _asked(tools) == [] and "uno" in (core.workspace.root / "sketch.yaml").read_text()
     core.close()
 
 

@@ -15,6 +15,7 @@ import yaml
 
 FILE = "sketch.yaml"
 _BOARDS = pathlib.Path(__file__).parent.parent / "boards" / "arduino" / "usual.toml"
+_SKETCH = re.compile(r"\w[\w.-]*\.ino", re.ASCII)  # https://docs.arduino.cc/arduino-cli/sketch-specification/
 _FQBN = re.compile(r"[\w.-]+:[\w.-]+:[\w.-]+(?::[\w.-]+=[\w.-]+(?:,[\w.-]+=[\w.-]+)*)?", re.ASCII)
 _DEFAULT = re.compile(r"^default_fqbn:.*$", re.MULTILINE)
 _SPEED = re.compile(r"^[^/\n]*\bSerial\.begin\s*\(\s*(\d+)", re.MULTILINE)
@@ -38,7 +39,7 @@ class Board:
 
 def main_file(root: pathlib.Path) -> pathlib.Path | None:
     """The .ino file named as the folder; in a copy of the folder that has another name, the only one."""
-    found = sorted(root.glob("*.ino"))
+    found = sorted(path for path in root.glob("*.ino") if _SKETCH.fullmatch(path.name))
     own = root / f"{root.name}.ino"
     return own if own in found else found[0] if len(found) == 1 else None
 
@@ -60,18 +61,18 @@ def board_of(fqbn: str) -> Board:
 def said_board(text: str) -> Board | None:
     """The board sketch.yaml names, by its default profile or alone."""
     said = _read(text)
-    if profile := said.get("default_profile"):
+    if profile := _word(said, "default_profile"):
         profiles = said.get("profiles")
         chosen = profiles.get(profile) if isinstance(profiles, dict) else None
-        fqbn = chosen.get("fqbn") if isinstance(chosen, dict) else None
+        fqbn = _word(chosen, "fqbn") if isinstance(chosen, dict) else ""
     else:
-        fqbn = said.get("default_fqbn")
-    return board_of(str(fqbn)) if fqbn else None
+        fqbn = _word(said, "default_fqbn")
+    return board_of(fqbn) if fqbn else None
 
 
 def with_board(text: str, fqbn: str) -> str:
     """sketch.yaml naming another board; the rest of it stays as it is."""
-    if profile := _read(text).get("default_profile"):
+    if profile := _word(_read(text), "default_profile"):
         raise ArduinoError(f"{FILE} has the board in its profile {profile}: change it there")
     line = f"default_fqbn: {board_of(fqbn).fqbn}"
     if _DEFAULT.search(text):
@@ -79,10 +80,17 @@ def with_board(text: str, fqbn: str) -> str:
     return "\n".join(filter(None, [text.rstrip("\n"), line])) + "\n"
 
 
+def _word(said: dict, name: str) -> str:
+    """A list made of aliases of itself could be written out without end: only text is taken."""
+    if not isinstance(value := said.get(name) or "", str):
+        raise ArduinoError(f"{FILE}: {name} is a word")
+    return value
+
+
 def _read(text: str) -> dict:
     try:
         said = yaml.safe_load(text) or {}
-    except yaml.YAMLError as error:
+    except (yaml.YAMLError, RecursionError) as error:
         raise ArduinoError(f"{FILE}: {' '.join(str(error).split())}") from error
     if not isinstance(said, dict):
         raise ArduinoError(f"{FILE} is made of names and values, as default_fqbn: arduino:avr:uno")

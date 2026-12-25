@@ -15,6 +15,11 @@ def test_the_main_file_has_the_name_of_the_folder_or_is_alone(tmp_path):
     assert main_file(root).name == "other.ino"
     (root / "more.ino").write_text("")
     assert main_file(root) is None
+    (root / "more.ino").unlink()
+    (root / "other.ino").unlink()
+    for name in ("..ino", "...ino", ".ino", "-a.ino", "a b.ino"):  # arduino-cli takes none of them
+        (root / name).write_text("")
+    assert main_file(root) is None
     (root / "blink.ino").write_text("")
     assert main_file(root).name == "blink.ino"
 
@@ -37,7 +42,8 @@ def test_the_board_is_the_one_of_the_default_profile_or_alone():
     profile = "profiles:\n  mine:\n    fqbn: arduino:avr:mega\ndefault_fqbn: arduino:avr:uno\ndefault_profile: mine\n"
     assert said_board(profile).title == "Arduino Mega 2560"
     assert said_board("") is None and said_board("default_port: /dev/ttyACM0") is None and said_board("default_profile: gone") is None
-    for wrong in ("a: [", "- a"):
+    endless = "a: &a [x, x, x, x]\n" + "".join(f"{b}: &{b} [*{a}, *{a}, *{a}, *{a}]\n" for a, b in zip("abcdefghijklmnop", "bcdefghijklmnopq"))
+    for wrong in ("a: [", "- a", f"{endless}default_fqbn: *q", f"{endless}default_profile: *q", "default_fqbn: 3", "default_fqbn: " + "[" * 5000):
         with pytest.raises(ArduinoError, match="sketch.yaml"):
             said_board(wrong)
 
