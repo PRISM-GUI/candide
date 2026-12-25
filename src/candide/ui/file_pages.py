@@ -5,19 +5,18 @@ from __future__ import annotations
 
 import pathlib
 from collections import OrderedDict
-from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
 import prism
 
-from candide.core import data_file, page_pictures
+from candide.core import data_file, page_pictures, science_file
 from candide.core.data_file import DataFile
 from candide.core.files import read_regular
-from candide.ui.late_fields import late_field
+from candide.ui.file_page import FilePage
+from candide.ui.science_page import SciencePage
 
 PREFIX = "page:"  # and the file's name: the tab's key among the files
 PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg")
-_TEXT_TOO = (".svg", ".csv", ".tsv", ".jsonl", ".ndjson")
 _MOST_BYTES = 64 << 20
 _PAGE = 200  # rows read at once
 _PAGES_KEPT = 50
@@ -37,7 +36,7 @@ def page_path(key: str) -> str:
 class FilePages:
     def __init__(self, window):
         self.w = window
-        self._pages: dict[str, _PicturePage | _DataPage] = {}
+        self._pages: dict[str, FilePage] = {}
         self._made = 0
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-data")
 
@@ -47,14 +46,13 @@ class FilePages:
         self._worker.shutdown(wait=False, cancel_futures=True)
 
     def takes(self, path: str) -> bool:
-        return path.lower().endswith((*PICTURES, *data_file.SUFFIXES)) and prism.has_markdown
+        return path.lower().endswith((*PICTURES, *data_file.SUFFIXES, *science_file.SUFFIXES)) and prism.has_markdown
 
     def open(self, path: str) -> None:
         key = PREFIX + path
         if key not in self._pages:
             self._made += 1
-            kind = _PicturePage if path.lower().endswith(PICTURES) else _DataPage
-            self._pages[key] = kind(self.w, path, self._made, self._worker)
+            self._pages[key] = _kind_of(path)(self.w, path, self._made, self._worker)
         self.w._open_tool_tab(key)
 
     def build_tab(self, vb, key: str) -> None:
@@ -72,30 +70,13 @@ class FilePages:
                 page.read()
 
 
-class _Page:
-    """A line that says what the file is, over what it shows."""
-
-    def __init__(self, window, path: str, number: int, worker: ThreadPoolExecutor):
-        self.w, self.path, self._worker = window, path, worker
-        self._closed = False
-        self._make = lambda what, field: late_field(window, field, f"page_{number}_{what}")
-        self.note = self._make("note", prism.label("Reading\u2026"))
-        self.as_text = self._make("text", prism.link("Open as text"))
-        self.as_text.observe(lambda _clicks: window._open(path))
-
-    def head(self, vb) -> None:
-        vb.hstack(lambda: (vb.widget(self.note), self.path.lower().endswith(_TEXT_TOO) and vb.widget(self.as_text), vb.spacer()))
-
-    def close(self) -> None:
-        self._closed = True
-
-    def later(self, work: Callable[[], object], then: Callable[[Future], None]) -> None:
-        """`work` on the worker, then `then` here unless the tab was closed."""
-        future = self._worker.submit(work)
-        future.add_done_callback(lambda done: self.w._post(lambda: None if self._closed or done.cancelled() else then(done)))
+def _kind_of(path: str) -> type[FilePage]:
+    if path.lower().endswith(PICTURES):
+        return _PicturePage
+    return SciencePage if path.lower().endswith(science_file.SUFFIXES) else _DataPage
 
 
-class _PicturePage(_Page):
+class _PicturePage(FilePage):
     def __init__(self, window, path: str, number: int, worker: ThreadPoolExecutor):
         super().__init__(window, path, number, worker)
         self.page = window.new_document("")
@@ -177,7 +158,7 @@ class _Rows:
         return self._read[number]
 
 
-class _DataPage(_Page):
+class _DataPage(FilePage):
     def __init__(self, window, path: str, number: int, worker: ThreadPoolExecutor):
         super().__init__(window, path, number, worker)
         make, self.source = self._make, _Rows()

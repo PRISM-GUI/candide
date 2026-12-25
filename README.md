@@ -38,7 +38,9 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   difference opens in a tab, what is not saved yet included.
 - **Pictures and data files.** A picture opens as one, with its size. A CSV, TSV, JSON lines or Parquet file opens as a table: type
   `speed > 400 order by time` to see only those rows (it is SQL's WHERE), and choose the columns to plot. Millions of rows are read
-  in the background. "Open as text" is there too.
+  in the background. "Open as text" is there too. A CDF, HDF5 or NetCDF 4 file shows its variables, with what they are and their
+  units; the one you select is drawn against its time, as curves or as a spectrogram. This needs `pycdfpp` or `h5py` in the
+  project's Python: the page offers to install it.
 - **A project just opened?** The Start tab says what Candide found (build system, Python, tests, GitHub) and what is left
   to do, a build folder say; a click does it.
 - **Something failed?** The panel that shows a failed build, test run or program has "Ask an agent…": you read and

@@ -5,6 +5,8 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core import science_file
+from candide.core.science_file import MissingPackage
 from candide.ui.file_pages import said_size
 
 pytestmark = pytest.mark.skipif(not prism.has_markdown, reason="no Markdown in this build of PRISM")
@@ -82,3 +84,46 @@ def test_a_picture_opened_by_name_and_closed(window):
 
 def test_sizes_in_words():
     assert [said_size(n) for n in (12, 2048, 15000, 5 << 20, 3 << 30)] == ["12 bytes", "2.0 KB", "15 KB", "5.0 MB", "3.0 GB"]
+
+
+def test_the_variables_of_a_cdf_file_are_listed_and_drawn(window, tmp_path):
+    pycdfpp, np = pytest.importorskip("pycdfpp"), pytest.importorskip("numpy")
+    cdf = pycdfpp.CDF()
+    times = np.datetime64("2025-01-03T00:00", "ns") + np.arange(6) * np.timedelta64(60, "s")
+    cdf.add_variable("Epoch", values=times, data_type=pycdfpp.DataType.CDF_TIME_TT2000, attributes={"VAR_TYPE": ["support_data"]})
+    about = {"DEPEND_0": ["Epoch"], "UNITS": ["nT"], "CATDESC": ["The field"], "VAR_TYPE": ["data"]}
+    cdf.add_variable("B", values=np.ones((6, 3)), attributes=about)
+    cdf.add_variable("Flux", values=np.ones((6, 20)), attributes={"DEPEND_0": ["Epoch"], "VAR_TYPE": ["data"]})
+    pycdfpp.save(cdf, str(tmp_path / "a.cdf"))
+    window._post(lambda: window._open("a.cdf"))
+    window.app.wait_until(lambda: "page:a.cdf" in window._file_pages._pages, 20)
+    page = window._file_pages._pages["page:a.cdf"]
+    window.app.wait_until(lambda: page.drawn.value and page.plot.series_count() == 3, 30)
+    assert page.note.value == "3 variables" and page.about.value == "B [nT]: The field. 1 (blue), 2 (orange), 3 (green)"
+    assert [page.source.cell_text(row, 0) for row in range(3)] == ["B", "Flux", "Epoch"] and page.source.cell_text(0, 3) == "6 \u00d7 3"
+    window._post(lambda: setattr(page.table, "selection", [1]))
+    window.app.wait_until(lambda: page.plot.series_count() == 0 and page.about.value == "Flux", 30)
+    window._post(lambda: setattr(page.table, "selection", [2]))
+    window.app.wait_until(lambda: window.status.value == "Epoch is no series of numbers: nothing to draw", 20)
+
+
+def test_the_package_that_reads_it_is_offered(window, tmp_path, monkeypatch):
+    def refuse(_root, _path):
+        raise MissingPackage("pycdfpp")
+
+    monkeypatch.setattr(science_file, "variables", refuse)
+    (tmp_path / "a.cdf").write_bytes(b"\xcd\xf3\0\1\0")
+    asked = []
+    monkeypatch.setattr(window.core.commands, "run", lambda name, **args: asked.append((name, args)))
+    page = _open_page(window, "a.cdf")
+    assert page.needs.value and page.note.value == "Not shown: Reading it needs pycdfpp in the project's Python"
+    page.install.value += 1
+    window.app.wait_until(lambda: asked == [("python.add_package", {"package": "pycdfpp"})], 20)
+
+
+def _open_page(window, path):
+    window._post(lambda: window._open(path))
+    window.app.wait_until(lambda: f"page:{path}" in window._file_pages._pages, 20)
+    page = window._file_pages._pages[f"page:{path}"]
+    window.app.wait_until(lambda: page.note.value != "Reading\u2026", 20)
+    return page

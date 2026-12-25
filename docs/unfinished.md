@@ -20,7 +20,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - The time axis of a data file's plot shows seconds since 1970 until PRISM has dates on its axes (written, not connected yet), and
   the two plots are not lined up nor zoomed together.
 - Sorting a table by a click on a column reads every cell: slow on a file of millions of rows ("order by" in the field is quick).
-- A picture cannot be zoomed. CDF, HDF5, NetCDF and FITS files are not read.
+- A picture cannot be zoomed. FITS and NetCDF 3 files are not read.
+- CDF, HDF5 and NetCDF files: a variable with more than two axes is drawn as the mean over the others; energies that change with time are those
+  of the first row; two variables cannot be drawn together; the file's own attributes are not shown; a time inside an HDF5 file without units is
+  not known as one.
 
 ## Run options
 
