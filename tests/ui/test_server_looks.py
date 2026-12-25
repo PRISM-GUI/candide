@@ -17,9 +17,10 @@ def test_only_what_the_syntax_cannot_tell_is_coloured_in_bytes():
         Coloured(0, (4, 10), "class"),
         Coloured(1, (0, 3), "function"),
         Coloured(1, (3, 4), "operator"),
+        Coloured(1, (4, 5), "parameter"),
         Coloured(7, (0, 3), "class"),  # a line the text has no more
     ]
-    assert spans_of(lines, names) == [(0, 5, 11, "type"), (1, 0, 3, "function")]
+    assert spans_of(lines, names) == [(0, 5, 11, "type"), (1, 0, 3, "function"), (1, 4, 6, "parameter")]
 
 
 def test_hints_are_placed_in_bytes_and_stay_short():

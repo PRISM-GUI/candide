@@ -23,10 +23,19 @@ def _colours(data):
 ])  # fmt: skip
 @pytest.mark.parametrize("light", [True, False])
 def test_a_formula_is_drawn_in_the_windows_ink(latex, light):
-    data, scale = draw_formula(address_of(latex), light)
+    data, scale, depth = draw_formula(address_of(latex), light)
     width, height = size_of(data)
-    assert 20 < width / scale < 400 and 10 < height / scale < 100
+    assert 20 < width / scale < 400 and 10 < height / scale < 100 and depth is None
     assert _colours(data) == {(0x24, 0x29, 0x2F) if light else (0xD6, 0xDA, 0xEA)}
+
+
+def test_a_formula_among_words_says_where_its_line_is():
+    def drawn(latex):
+        data, scale, depth = draw_formula(address_of(latex, in_line=True), True)
+        return size_of(data)[1] / scale, depth
+
+    (x, x_depth), (y, y_depth), (half, half_depth) = drawn("x"), drawn("y"), drawn(r"\frac{1}{2}")
+    assert 0 <= x_depth < 2 < y_depth < 6 < half_depth < half / 2 and x < y < half < 32
 
 
 def _nested(begin, end, times):

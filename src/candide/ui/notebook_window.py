@@ -537,7 +537,7 @@ class NotebookSide:
             else:
                 image = page_pictures.image_of(picture.content())
             if not self._stopped:
-                doc.set_image(address, image.data, image.scale)
+                doc.set_image(address, *image)
         except (OSError, ValueError) as error:  # its words show
             _LOGGER.info("no picture for %s in %s: %s", address, path, error)
 

@@ -86,7 +86,7 @@ class ChatPictures:
         try:
             image = page_pictures.load(page_pictures.in_project(address, root), root / "chat", root)
             if root == self._root:
-                self._document.set_image(address, image.data, image.scale)
+                self._document.set_image(address, *image)
         except (OSError, ValueError) as error:  # its words show
             _LOGGER.info("no picture for %s: %s", address, error)
             if root == self._root:
@@ -95,7 +95,7 @@ class ChatPictures:
     def _show_web(self, address: str) -> None:
         try:
             image = page_pictures.load(address, pathlib.Path(), pathlib.Path(), page_pictures.same_place(address))
-            self._document.set_image(address, image.data, image.scale)
+            self._document.set_image(address, *image)
         except (OSError, ValueError) as error:
             why = str(getattr(error, "strerror", None) or getattr(error, "reason", None) or error)
             self._post(lambda: self._say(f"no picture for {address}: {why}"))

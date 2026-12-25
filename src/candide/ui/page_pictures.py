@@ -119,7 +119,7 @@ class PagePictures:
         try:
             image = page_pictures.load(address, root / path, root, allowed, self.w.light)
             if not self._stopped:
-                page.set_image(address, image.data, image.scale)
+                page.set_image(address, *image)
         except (OSError, ValueError) as error:  # its words show
             _LOGGER.info("no picture for %s in %s: %s", address, path, error)
             if not address.startswith(FORMULA):  # the words of one read well

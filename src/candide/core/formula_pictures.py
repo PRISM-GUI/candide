@@ -11,12 +11,14 @@ import threading
 from xml.etree import ElementTree
 
 FORMULA = "candide-formula:"  # begins the address of one
+_IN_LINE = "."  # after it, for one among words
 _LONGEST = 10_000  # letters
 _MOST_WORK = 4000  # about a millisecond each
 _NO_LEVEL = {"math", "mrow", "mstyle", "mtr", "mtd"}  # they cost no more than what they hold
 # Those that define commands, whatever comes after: one made of others, made of others, never ends.
 _DEFINES = re.compile(r"\\(?:(?:re)?new(?!line|page)|provide|def|gdef|edef|xdef|let|Declare)")
 _SIZE = 19  # of its letters, more than those of the text around: indices stay readable
+_IN_LINE_SIZE = 17  # of one among words
 _SCALE = 2  # pixels per unit: sharp on a dense screen
 _WIDEST, _HIGHEST = 2000, 1500
 _LIGHT_INK, _DARK_INK = "#24292f", "#d6daea"
@@ -26,15 +28,21 @@ _ARRAY = re.compile(r"\\(begin|end)\{eqnarray\*?\}")
 _drawing = threading.Lock()  # ziamath keeps its fonts and settings in one place
 
 
-def address_of(latex: str) -> str:
-    return FORMULA + base64.urlsafe_b64encode(latex.encode("utf-8", "replace")).decode()
+_VIEW = re.compile(r'viewBox="\S+ (\S+) \S+ (\S+)"')
+
+
+def address_of(latex: str, in_line: bool = False) -> str:
+    return FORMULA + (_IN_LINE if in_line else "") + base64.urlsafe_b64encode(latex.encode("utf-8", "replace")).decode()
 
 
 @functools.lru_cache(maxsize=500)
-def draw_formula(address: str, light: bool) -> tuple[bytes, float]:
-    """The PNG, and its pixels per unit; ValueError for a formula that cannot be drawn."""
+def draw_formula(address: str, light: bool) -> tuple[bytes, float, float | None]:
+    """The PNG, its pixels per unit and, for one among words, how far it goes below the line they stand on; ValueError for
+    a formula that cannot be drawn."""
+    written = address.removeprefix(FORMULA)
+    in_line = written.startswith(_IN_LINE)
     try:
-        latex = base64.urlsafe_b64decode(address.removeprefix(FORMULA)).decode()
+        latex = base64.urlsafe_b64decode(written.removeprefix(_IN_LINE)).decode()
     except (binascii.Error, UnicodeDecodeError) as error:
         raise ValueError("it holds no formula") from error
     if len(latex) > _LONGEST:
@@ -49,11 +57,11 @@ def draw_formula(address: str, light: bool) -> tuple[bytes, float]:
     ink = _LIGHT_INK if light else _DARK_INK
     try:
         with _drawing:
-            formula = ElementTree.fromstring(tex2mml(latex))
+            formula = ElementTree.fromstring(tex2mml(latex, inline=in_line))
             if _work(formula) > _MOST_WORK:
                 raise ValueError("it takes too long")
             formula.set("mathcolor", ink)
-            drawn = ziamath.Math(formula, size=_SIZE)
+            drawn = ziamath.Math(formula, size=_IN_LINE_SIZE if in_line else _SIZE)
             width, height = drawn.getsize()
             svg = drawn.svg() if 0 < width <= _WIDEST and 0 < height <= _HIGHEST else ""
     except Exception as error:  # its reader raises whatever comes: ParseError, KeyError, AssertionError...
@@ -61,7 +69,14 @@ def draw_formula(address: str, light: bool) -> tuple[bytes, float]:
     if not svg:
         raise ValueError("it is empty or too large")
     # the line over or under letters keeps its own colour
-    return bytes(resvg_py.svg_to_bytes(svg_string=svg.replace('"black"', f'"{ink}"'), zoom=_SCALE)), _SCALE
+    picture = bytes(resvg_py.svg_to_bytes(svg_string=svg.replace('"black"', f'"{ink}"'), zoom=_SCALE))
+    return picture, _SCALE, _depth(svg) if in_line else None
+
+
+def _depth(svg: str) -> float | None:
+    """Its letters stand on the line at 0."""
+    top, height = map(float, view.groups()) if (view := _VIEW.search(svg)) else (0.0, 0.0)
+    return top + height if height else None
 
 
 def _work(formula: ElementTree.Element) -> int:

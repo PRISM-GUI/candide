@@ -1,7 +1,6 @@
 """LaTeX formulas in a Markdown text. One with lines of its own is a picture (formula_pictures.py draws it), its words those
-that show until it is drawn, or when it cannot be. One among words is plain text a person can read: $x_i^2 \\le \\frac{a}{b}$
-is xᵢ² ≤ a/b. simplify: no layout there, and a command not known here shows by its name; a picture in a line of text needs PRISM
-to put it at the letters' height."""
+that show until it is drawn, or when it cannot be. One among words is plain text when that says it as well: $x_i^2 \\le y$ is
+xᵢ² ≤ y; else, with a fraction, a root, bounds, it is a picture at the letters' height."""
 
 from __future__ import annotations
 
@@ -34,7 +33,10 @@ _RAISED = dict(zip("0123456789+-−=()abcdefghijklmnoprstuvwxyzT∗′†", "⁰
 _LOWERED = dict(zip("0123456789+-−=()aehijklmnoprstuvxβγρφχ", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓᵦᵧᵨᵩᵪ"))
 _TOKEN = re.compile(r"\\[A-Za-z]+\*?|\\.|\s+|.", re.DOTALL)
 _MATHS = re.compile(r"(?:`{3,}|~{3,})[ \t]*math[ \t]*\n(.*?)\n?[ \t]*(?:`{3,}|~{3,})?", re.DOTALL)
-_BEFORE = re.compile(rf"(?<=\S)(\n[ \t]*!\[[^\n]*\]\({FORMULA})")  # it begins a line of its own, whatever is above
+_BEFORE = re.compile(rf"(?<=\S)(\n[ \t]*!\[[^\n]*\]\({FORMULA}(?!\.))")  # it begins a line of its own, whatever is above
+# What a line of text says badly: those commands, an index or a power its letters have no small form for.
+_NEEDS_ROOM = re.compile(r"\\(?:[dt]?frac|binom|sqrt|begin|over|under|wide|x(?:right|left)arrow|substack|[bB]igg?\b|left\b)")
+_BADLY_SAID = re.compile(r"[\^_]")
 _DEEPEST = 40
 _LONGEST = 5000
 
@@ -62,7 +64,7 @@ def with_formulas(markdown: str, escaped: Callable[[str], str] = escaped) -> str
             return found[0]
         whole = maths[1] if maths else found["shown"] or found["named"]
         if whole is None:
-            return escaped(readable(found["inside"] or found["sure"]))
+            return in_line(found["inside"] or found["sure"], escaped)
         return picture(whole, escaped) + "  " + "\n" * found[0].count("\n")
 
     if not any(sign in markdown for sign in ("$", "\\begin", "math")):
@@ -74,6 +76,14 @@ def picture(latex: str, escaped: Callable[[str], str]) -> str:
     """A formula of its own, in Markdown."""
     words = "; ".join(line for line in readable(latex).split("\n") if line.strip())
     return f"![{escaped(words)}]({address_of(latex.strip())})" if latex.strip() else ""
+
+
+def in_line(latex: str, escaped: Callable[[str], str]) -> str:
+    """A formula among words."""
+    words = readable(latex)
+    if not _NEEDS_ROOM.search(latex) and not _BADLY_SAID.search(words):
+        return escaped(words)
+    return f"![{escaped(words)}]({address_of(latex.strip(), in_line=True)})"
 
 
 def readable(latex: str) -> str:

@@ -19,10 +19,13 @@ _AGAIN_SECONDS = (1.0, 30.0)  # while the server still reads the project: twice 
 _MOST_LETTERS = 1_000_000
 _LONGEST_HINT = 40
 
-# Only what the syntax cannot tell: keywords, strings and numbers are coloured already, better than by a server.
+# Only what the syntax cannot tell: keywords, strings and numbers are coloured already, better than by a server. A variable
+# keeps the text's own colour: most names are one.
 STYLES = {
     **dict.fromkeys(("namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "concept"), "type"),
     **dict.fromkeys(("function", "method"), "function"),
+    **dict.fromkeys(("property", "enumMember"), "property"),
+    "parameter": "parameter",
     "macro": "preprocessor",
     "comment": "comment",  # how clangd says that the preprocessor leaves a line out
 }

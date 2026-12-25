@@ -33,6 +33,7 @@ _GITHUB_PAGE = re.compile(r"(https://github\.com/[^/]+/[^/]+)/blob/")
 class PageImage(NamedTuple):
     data: bytes  # a file PRISM reads
     scale: float  # its pixels per unit
+    depth: float | None = None  # among words, how far below the line they stand on it goes
 
 
 def is_web(address: str) -> bool:

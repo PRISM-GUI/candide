@@ -24,7 +24,7 @@ class Document:
     def images(self):
         return list(self.named)
 
-    def set_image(self, address, data, scale=1.0):
+    def set_image(self, address, data, scale=1.0, depth=None):
         self.given.append((address, data))
 
 

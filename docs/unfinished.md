@@ -19,16 +19,22 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Run options
 
-- "In the Terminal panel" is for Run and Debug: a profiled program cannot be answered. gdb cannot run its program there (it is said); lldb-dap
+- "In the Terminal panel": gdb cannot run its program there (it is said); lldb-dap
   is asked to in the words of its documentation, but was never tried.
+
+## Debugging a program that runs already
+
+- Tried by hand with gdb 18 and debugpy on Linux; never with lldb-dap, on macOS or on Windows. Go and JavaScript programs are not joined.
+- gdb stops the program where it is, debugpy lets it go on until a breakpoint or Pause.
 
 ## Profiles
 
 - `perf` was tried by hand on one Linux machine only (perf 7.3), not in the tests: they use a fake one. Its refusal
   (`perf_event_paranoid`) was never seen for real.
 - perf 7.3 loses most stacks of some programs (CPython, for one): their time shows as `[stack not read]`, and the tab says how many.
+- A program that runs already is joined by `perf` on Linux, or by Python itself from 3.14 on; an older Python, or a compiled program elsewhere, cannot be.
 - Functions the compiler put inside others count for the one that holds them (`perf script --no-inline`).
-- C and C++ on macOS and Windows; a program that already runs.
+- C and C++ on macOS and Windows.
 - The Python processes a file, a test or a notebook's cell starts are measured with it, but not one started with `-I` or `-E`, nor those that were there
   before the cell (a pool kept from an earlier one, a "forkserver" started earlier: Python 3.14's usual way on Linux); a copy made by a bare
   `os.fork` that ends with `os._exit` loses up to its last second.
@@ -38,7 +44,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   ENVIRONMENT_MODIFICATION changes; one that a script starts can be profiled, not debugged.
 - PRISM's raw dumps go through `prism-trace` first. A Python or perf profile has no timeline: only a recording knows when each step ran.
 - "Profile Compile Time" needs clang, and code that clang compiles: a file with GCC's reflection cannot be timed.
-- The Python profile was tested on Linux with Candide's own Python only, not on 3.8, macOS or Windows.
+- The Python profile was tried on Linux with Python 3.8 to 3.15, free-threaded ones and PyPy (within 3 % of the true time, but for one or two runs in thirty that lost 0.4 s of 5 on a busy machine); never on macOS or Windows.
 
 ## Projects in the background
 
@@ -73,8 +79,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - Another kernel (R, Julia) needs `jupyter_client` in the project's Python, and gets no completions, hover or problems. Tried with a
   bash kernel only. One that is inside the project must be chosen again in each window.
-- Widgets and plots in JavaScript do not show. A formula inside a sentence is text (a fraction is `a/b`): a picture there needs PRISM to put it at
-  the letters' height. Formulas are not numbered, and stay LaTeX in issues and pull requests: an agent
+- Widgets and plots in JavaScript do not show. Formulas are not numbered, and stay LaTeX in issues and pull requests: an agent
   may be given their text, and a formula can hide words from who reads it (`\phantom`).
 - A name renamed in a cell (F2) stays in the lines only IPython reads (`%time f()`), and the status bar says so. The problems of a notebook are
   known while it is open only.
@@ -120,7 +125,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Diagrams
 
-- In a saved picture, or one for an agent, Chinese, Japanese and Korean letters are narrow: PRISM measures them as Latin ones there.
+- In a PNG of a diagram, Chinese, Japanese and Korean letters are empty boxes (its font has none); an SVG has them.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
 - Mermaid: `zenuml` and the newest kinds (`venn`, `ishikawa`, `treeView`, `wardley`...) are not read: opening one says so. A `C4` diagram does not
   follow what asks for a side (`Rel_U`, `Lay_R`), and an `architecture` with more than six services in a row is drawn smaller.
@@ -131,8 +136,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Symbols, search, code
 
-- The colours a language server gives are those of types, functions and macros: PRISM has no colour of its own for a variable, an argument or a
-  property. They are asked for a whole file each time the typing rests, up to 1 MB. Neither they nor the hints come in a notebook's cells.
+- The colours a language server gives are asked for a whole file each time the typing rests, up to 1 MB. Neither they nor the hints come in a
+  notebook's cells.
 - Python subclasses are read from the project's sources (basedpyright does not tell them): not those of a class from a library, nor a base that
   is computed; a project whose packages are neither in its folder nor in `src` is followed by relative imports only.
 - A code action that deletes a folder is refused. Of what a server asks its editor to do after an edit, only a rename is done. Never seen with a
@@ -287,8 +292,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## PRISM
 
-- Code folding: it goes by the indent: a class whose `public:` is as far left as its name, or a namespace whose content is not
-  further in, has nothing to fold. The "…" of a closed line is not read by a screen reader.
+- Code folding goes by the indent and the braces, not by what a language server says.
 - Zoom: only an SDL window has it, not a framebuffer target (`FrameOptions::ui_scale`, fixed at the start); never seen on a Mac or with WebGPU.
   A text that wraps gives way in its own row only, not through a column inside a row.
 - WebGPU: gradients never checked in a browser.
