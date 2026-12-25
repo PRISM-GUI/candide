@@ -10,7 +10,8 @@ _KEPT_CLOSED = 50
 _READERS = frozenset(
     {
         "run.file", "run.target", "run.again", "tests.run", "tests.run_failed", "tests.find",
-        "debug.file", "debug.target", "debug.test", "debug.restart",
+        "debug.file", "debug.target", "debug.test", "debug.build_test", "debug.restart",
+        "run.profile_file", "run.profile_target", "run.profile_test", "run.profile_build_test", "run.profile_compiling",
     }
 )
 _BUILDERS = ("meson.", "cmake.", "fpga.")

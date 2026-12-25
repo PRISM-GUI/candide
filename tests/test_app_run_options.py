@@ -80,10 +80,15 @@ def test_the_options_follow_a_file_that_is_renamed(window):
 @pytest.mark.skipif(sys.platform == "win32" or not prism.has_terminal, reason="no terminal in this build of PRISM")
 def test_a_program_that_asks_runs_in_the_terminal_and_again_in_the_same_tab(window):
     window.core.run_options.keep("asks.py", RunOptions(terminal=True))
+    window._post(lambda: window._open("asks.py"))
+    window.app.wait_until(lambda: window.current_path == "asks.py", 20)
+    window._post(lambda: window._documents["asks.py"].replace((0, 0), (0, 0), "print('not saved yet')\n"))
+    window.app.wait_until(lambda: "asks.py" in window._modified, 20)
     _choose(window, "asks.py", "Run File")
     side = window._terminals
     window.app.wait_until(lambda: window.tm_tabs.to_list() == ["asks.py"] and "Who?" in side.terminal("asks.py").text, 30)
     assert side.busy_names() == ["asks.py"]
+    assert "not saved yet" in side.terminal("asks.py").text
     window._post(lambda: side.terminal("asks.py").send(b"ada\r"))
     window.app.wait_until(lambda: "hello ada" in side.terminal("asks.py").text and "[ended with code 0]" in side.terminal("asks.py").text, 20)
     window._post(lambda: window._run_chosen("Run Again"))

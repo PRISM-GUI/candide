@@ -91,6 +91,11 @@ class RunSide:
 
     def _start_in_terminal(self, program: str) -> None:
         self._in_terminal = lambda: self._start_in_terminal(program)
+        try:
+            self.w._tabs.save_edited()
+        except OSError as error:
+            self.w.status.value = str(error)
+            return
         self.w.status.value = f"Starting {_label(program)}\u2026"
         future = self.w.core.builder.submit(self._program, program)
         future.add_done_callback(lambda done: self.w._post(lambda: self._made(program, done)))
