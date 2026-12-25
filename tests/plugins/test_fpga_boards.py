@@ -122,9 +122,12 @@ def test_how_full_the_chip_is():
         "fmax": {"clk": {"achieved": 183.4, "constraint": 27.0}, "slow": {"achieved": 90.0, "constraint": 10.0}},
         "utilization": {"LUT4": {"available": 20736, "used": 2100}, "DFF": {"available": 15552, "used": 26}, "PLL": {"available": 0, "used": 0}},
     }
-    assert report_text(json.dumps(report), "LUT4") == "10.1 % of the chip's logic used, clock up to 183 MHz (27 needed)"
-    assert report_text(json.dumps({**report, "fmax": {}}), "LUT4") == "10.1 % of the chip's logic used"
-    assert [report_text(wrong, "LUT4") for wrong in ("{}", "no", "[]", json.dumps(report).replace("20736", "0"))] == [""] * 4
+    assert report_text(json.dumps(report), "gowin") == "10.1 % of the chip's logic used, clock up to 183 MHz (27 needed)"
+    report["utilization"]["BSRAM"] = {"available": 46, "used": 16}
+    assert report_text(json.dumps({**report, "fmax": {}}), "gowin") == "10.1 % of the chip's logic and 35 % of its memory used"
+    report["utilization"]["BSRAM"]["used"] = 0
+    assert report_text(json.dumps({**report, "fmax": {}}), "gowin") == "10.1 % of the chip's logic used"
+    assert [report_text(wrong, "gowin") for wrong in ("{}", "no", "[]", json.dumps(report).replace("20736", "0"))] == [""] * 4
 
 
 def test_the_usb_rights_are_shown_for_that_board_only():

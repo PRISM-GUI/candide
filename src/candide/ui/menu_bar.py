@@ -62,7 +62,7 @@ class MenuBar:
 
     def _there(self) -> set[str]:
         """The needs met now (see menus.py)."""
-        w = self.w
+        w, board = self.w, self.w.core.board.now
         panels = {f"panel.{name}" for name in self._titles.values()}
         pull = w._pulls is not None and w._pulls.active
         now = {
@@ -71,7 +71,8 @@ class MenuBar:
             "perf": sys.platform == "linux" and w._meson.system in ("meson", "cmake"),
             "runs": w.current_path is not None or w._meson.system in ("meson", "cmake"),
             "simulates": w._waves.there,
-            "board": w._waves.there and bool(w.core.board),
+            "board": board is not None and bool(board.load),
+            "flash": board is not None and bool(board.flash),
             "no_build": w._meson.system is None,
             "presets": w._meson.system == "cmake" and self._has_presets,
             "cpp": self._has_cpp,

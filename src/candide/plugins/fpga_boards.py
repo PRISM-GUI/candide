@@ -49,7 +49,6 @@ class Plan:
     bitstream: str
     report: str
     pins: str
-    logic: str  # what the report calls the chip's logic
     steps: tuple[tuple[str, ...], ...]
 
 
@@ -105,14 +104,15 @@ def _gatemate(job: _Job):
 class _Family:
     steps: Callable[[_Job], tuple[str, tuple]]
     chip: frozenset[str]  # what a board says of a chip
-    logic: str  # nextpnr's name for what a design uses most
+    logic: str  # nextpnr's names for what a design uses most, and for the blocks of memory
+    memory: str
     programs: tuple[str, ...]
 
 
 _FAMILIES = {
-    "gowin": _Family(_gowin, frozenset({"synth", "device", "part"}), "LUT4", ("yosys", "nextpnr-himbaechel", "gowin_pack")),
-    "ecp5": _Family(_ecp5, frozenset({"size", "package", "speed"}), "TRELLIS_COMB", ("yosys", "nextpnr-ecp5", "ecppack")),
-    "gatemate": _Family(_gatemate, frozenset({"device"}), "CPE_LT", ("yosys", "nextpnr-himbaechel", "gmpack")),
+    "gowin": _Family(_gowin, frozenset({"synth", "device", "part"}), "LUT4", "BSRAM", ("yosys", "nextpnr-himbaechel", "gowin_pack")),
+    "ecp5": _Family(_ecp5, frozenset({"size", "package", "speed"}), "TRELLIS_COMB", "DP16KD", ("yosys", "nextpnr-ecp5", "ecppack")),
+    "gatemate": _Family(_gatemate, frozenset({"device"}), "CPE_LT", "RAM_HALF", ("yosys", "nextpnr-himbaechel", "gmpack")),
 }
 
 
@@ -124,12 +124,16 @@ def folder_of(board: Board) -> str:
     return f"{FOLDER}/{board.name}"
 
 
+def report_of(board: Board) -> str:
+    return f"{folder_of(board)}/report.json"
+
+
 def steps(board: Board, chip: dict[str, str], design: Reading, pins: str, program: Callable[[str], str]) -> Plan:
     """`pins`: the project's file; the one a platform writes comes before it."""
     folder, pins = folder_of(board), design.pins or pins
-    job = _Job(design, board.clock, chip, pins, f"{folder}/{design.top}", f"{folder}/report.json", program)
+    job = _Job(design, board.clock, chip, pins, f"{folder}/{design.top}", report_of(board), program)
     ending, made = _FAMILIES[board.family].steps(job)
-    return Plan(folder, job.made + ending, job.report, pins, _FAMILIES[board.family].logic, (*design.before, *made))
+    return Plan(folder, job.made + ending, job.report, pins, (*design.before, *made))
 
 
 def load_steps(board: Board, bitstream: str, flash: bool, program: Callable[[str], str]) -> tuple[str, ...]:
@@ -159,17 +163,22 @@ def usb_rights(board: Board) -> list[str]:
     ]
 
 
-def report_text(report: str, logic: str) -> str:
+def report_text(report: str, family: str) -> str:
     """How full the chip is and how fast it could go, from nextpnr's report."""
     try:
-        said = json.loads(report)
-        use, clocks = said["utilization"][logic], said["fmax"].values()
+        said, names = json.loads(report), _FAMILIES[family]
+        logic, memory, clocks = said["utilization"][names.logic], said["utilization"].get(names.memory), said["fmax"].values()
         slowest = min(clocks, key=lambda clock: clock["achieved"] / clock["constraint"], default=None)
-        full = f"{100 * use['used'] / use['available']:.1f} % of the chip's logic used"
+        full = f"{_part_of(logic):.1f} % of the chip's logic"
+        full += f" and {_part_of(memory):.0f} % of its memory used" if memory and memory["used"] else " used"
         speed = "" if slowest is None else f"clock up to {slowest['achieved']:.0f} MHz ({slowest['constraint']:.0f} needed)"
     except (ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError):
         return ""
     return ", ".join(filter(None, [full, speed]))
+
+
+def _part_of(use: dict) -> float:
+    return 100 * use["used"] / use["available"]
 
 
 # The files

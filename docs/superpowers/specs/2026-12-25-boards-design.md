@@ -136,7 +136,9 @@ read well. The node board has such ports and no Python binding.
 3. Tang Nano 20K: the board file, a blinky, build, load. Done when the user's LED blinks.
 4. The same on the ULX3S and the GateMateA1-EVB: data, and what each family's build needs.
 5. Amaranth, then LiteX: simulated, then on the three boards. Built; whether it blinks is for the user to say.
-6. The panel: use of the chip, serial monitor. Python has no serial port today: PRISM's `io` has one in C++ to bind, or pyserial.
+6. The panel: use of the chip, serial monitor. Built with Python's own `termios`, so not on Windows. A plugin says its board with
+   `core.board.show(Board(…))` (`core/board.py`: title, USB numbers, its build, load and flash commands, the last build's note, the speed of its serial port): the
+   panel and the Build menu need no more. It lends the port to its loader with `core.serial.lent()`.
 7. PRISM's three microcontroller boards, then the common ESP32 and STM32 ones.
 8. The other FPGA boards of the table: data. Without the boards here, only the build can be tested.
 

@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one that names its board), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -107,7 +107,7 @@ BUILD_MENU = (
     Item("Reconfigure", "meson.reconfigure", needs="build_folders"),
     Item("Wipe and Rebuild", "meson.wipe_rebuild", needs="build_folders"),
     Item("Load into the Board", "fpga.load", needs="board"),
-    Item("Write to Flash\u2026", "fpga.write_flash", needs="board"),
+    Item("Write to Flash\u2026", "fpga.write_flash", needs="flash"),
     Item("Cancel", "meson.cancel", needs="builds"),
     SEPARATOR,
     Item("New Build Folder\u2026", "window.new_build_folder", needs="build_folders"),
@@ -156,6 +156,7 @@ VIEW_MENU = (
     Item("Debug Console", "view.debug_console", needs="panel.debug_console"),
     Item("Console", "view.console", needs="panel.console"),
     Item("Monitor", "view.monitor", needs="panel.monitor"),
+    Item("Board", "view.board", needs="panel.board"),
     Item("Terminal", "window.terminal", "Ctrl+`"),
     Item("New Terminal", "window.new_terminal", "Ctrl+Shift+`"),
     SEPARATOR,

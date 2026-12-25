@@ -6,6 +6,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from candide.core import bookmarks, breakpoints, line_marks
+from candide.core.ansi import strip_ansi
+from candide.core.board import ProjectBoard
 from candide.core.bookmarks import Bookmarks
 from candide.core.breakpoints import Breakpoints
 from candide.core.code_model import CodeModel
@@ -22,6 +24,7 @@ from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
 from candide.core.run_options import KeptRunOptions
 from candide.core.runner import LocalRunner, Runner
+from candide.core.serial_port import SerialMonitor
 from candide.core.settings import SettingsStore
 from candide.core.trust import Trust
 from candide.core.workspace import Workspace
@@ -74,7 +77,9 @@ class Core:
         self.module_map = None  # the module map plugin, once loaded
         self.assembler = None  # what shows the assembly of C and C++ files, the same way
         self.hdl_design = None  # an FPGA project's modules and wires, the same way
-        self.board = ""  # the title of the board this project is for
+        self.board = ProjectBoard()  # the board this project is made for, said by the plugin that builds for it
+        self.serial = SerialMonitor()
+        self.board.observe(self._board_came)
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
         self.programs = None  # what runs a file or a target, once its plugin is loaded
         self.profiler = None  # what runs a program and says where its time went, the same way
@@ -192,8 +197,20 @@ class Core:
                 teardown()
             except Exception:
                 _LOGGER.exception("plugin teardown failed")
+        self.serial.close()
         self.workspace.stop()
         self.facts.close()
+
+    def _board_came(self) -> None:
+        if self.board.now is not None and "board.serial" not in {info.name for info in self.commands.list()}:
+            self.commands.command("board.serial")(self._serial_said)
+
+    def _serial_said(self, lines: int = 100) -> str:
+        """The last lines the board wrote on its serial port, when the user opened it in the Board panel."""
+        if not self.serial.device:
+            raise ValueError("the serial port is closed: the user opens it in the Board panel")
+        said = [strip_ansi(line) for line in [*self.serial.lines, self.serial.unfinished]][-max(1, lines):]
+        return "\n".join([f"{self.serial.device}: {self.serial.state}"] * bool(self.serial.state) + said)
 
     def _facts_query(self, sql: str) -> list[dict]:
         """Query the facts with read-only SQL. Tables: facts (the latest), runs and fact_history

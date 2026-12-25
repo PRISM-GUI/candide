@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from candide.core import fpga_tools
+from candide.core.board import Board as ProjectsBoard
 from candide.core.programs import find
 from candide.core.python_env import read_project as read_python_project
 from candide.core.python_packages import packages_of
@@ -21,7 +22,8 @@ from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, Test
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.fpga_boards import (
-    Board, BoardError, Plan, chip_found, detect_step, folder_of, load_steps, programs as board_programs, read_board, report_text, steps, usb_rights,
+    Board, BoardError, Plan, chip_found, detect_step, folder_of, load_steps, programs as board_programs, read_board, report_of, report_text,
+    steps, usb_rights,
 )
 from candide.plugins.hdl_blocks import blocks_text
 from candide.plugins.hdl_design import HdlDesign, Reading, reading
@@ -92,7 +94,7 @@ class FpgaPlugin(BuildPlugin):
         super().__init__(core, FpgaBuild())
         for name, function in (("load", self.load), ("write_flash", self.write_flash)):
             core.commands.command(f"fpga.{name}", always_asks=True)(function)
-        core.board = self._board_title()
+        self._say_board()
         self._unwatch = core.workspace.observe(self._files_changed)
         core.tool_checks.append(self._tool_checks)
         self._design = core.hdl_design = HdlDesign(self._root, core.runner, self._trusted_project, self._program)
@@ -149,14 +151,20 @@ class FpgaPlugin(BuildPlugin):
         except (ProjectError, BoardError):
             return None  # said when it is built
 
-    def _board_title(self) -> str:
+    def _say_board(self) -> None:
         board = self._board_or_none()
-        return "" if board is None else board.title
+        said = None if board is None else ProjectsBoard(
+            board.title, (board.usb,), build="fpga.build", load="fpga.load", flash="fpga.write_flash", note=self._how_full(board)
+        )
+        self._core.board.show(said)
+
+    def _how_full(self, board: Board) -> str:
+        return report_text(self._core.runner.read_text(self._root / report_of(board)) or "", board.family)
 
     def _files_changed(self, paths: set[str]) -> None:
         if any(path == FILE or is_source(path) for path in paths):
             self._found = None
-            self._core.board = self._board_title()
+            self._say_board()
             self._design.changed()
             self._tell()
 
@@ -225,7 +233,8 @@ class FpgaPlugin(BuildPlugin):
             return result_of(detected, command=" ".join(loader))
         if detected is not None:
             self._same_chip(project, board, detected, flash)
-        loaded = self._jobs.run(FOLDER, list(loader), self._root, cancellable=not flash, env=fpga_tools.environment())
+        with self._core.serial.lent():
+            loaded = self._jobs.run(FOLDER, list(loader), self._root, cancellable=not flash, env=fpga_tools.environment())
         if loaded.exit_code != 0 and not loaded.cancelled and sys.platform == "linux":
             self._show_usb_rights(board)
         return replace(result_of(loaded, command=" ".join(loader)), note=built.note if loaded.exit_code == 0 else "")
@@ -274,7 +283,8 @@ class FpgaPlugin(BuildPlugin):
             self._core.facts.record(
                 BUILD_SOURCE, list(said.facts), commit=self._core.commit(), ok=ok, seconds=time.monotonic() - started
             )
-        note = "" if plan is None else report_text(self._core.runner.read_text(self._root / plan.report) or "", plan.logic)
+        note = "" if plan is None else self._how_full(read_board(project.board))
+        self._say_board()
         return replace(self._result(runs, said), note=note)
 
     def test(self, names: list[str] | None = None) -> RunResult:

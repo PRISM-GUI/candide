@@ -71,7 +71,8 @@ def test_build_makes_the_bitstream_and_says_how_full_the_chip_is(project, core):
     assert result.exit_code == 0
     assert (project / "build/board/ulx3s/blink.bit").read_text() == "bits"
     assert "7.0 % of the chip's logic used, clock up to 90 MHz (25 needed)" in str(result)
-    assert core.board == "ULX3S"
+    assert (core.board.now.title, core.board.now.usb) == ("ULX3S", ("0403:6015",))
+    assert core.board.now.note.startswith("7.0 %")
 
 
 def test_load_builds_first_and_writes_the_memory(project, core):
@@ -185,5 +186,5 @@ def test_without_a_board_there_is_none(project, core):
     _write(project, "")
     for told in list(core.workspace._observers):
         told({"fpga.toml"})
-    assert core.board == ""
+    assert core.board.now is None
     assert sys.modules["candide.plugins.fpga"] is fpga

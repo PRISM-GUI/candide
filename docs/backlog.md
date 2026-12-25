@@ -157,4 +157,4 @@ Built 2026-12-25: step 1, VHDL and Verilog (`plugins/fpga.py`, `core/vcd.py`, `u
 chosen shown in the Waves tab, from the code to its box. Steps 3 and 4 are built too (`boards/`, `plugins/fpga_boards.py`, the "FPGA board"
 template), their three bitstreams made with the real tools: whether the LEDs blink is for the user to say. Left of step 1: from a signal in the code to its
 waves and back; a test bench in Verilog for a module in VHDL, or the other way; FST; opening a VCD file made elsewhere.
-Step 5 is built (`hdl_helper/`, `plugins/hdl_python.py`, Amaranth and LiteX in the two templates).
+Step 5 is built (`hdl_helper/`, `plugins/hdl_python.py`, Amaranth and LiteX in the two templates), and step 6, the Board panel (`core/board.py`, `core/serial_port.py`, `ui/board_window.py`).

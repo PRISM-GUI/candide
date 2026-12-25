@@ -117,7 +117,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   signal's value, the time between two places. A test bench is also a test: one that fails opens its waves at the time it failed.
   The design is also a diagram: its modules as boxes, the wires between them with their names and widths.
   "FPGA board" makes a blinking LED for a Tang Nano 20K, a ULX3S or an Olimex GateMateA1-EVB: Ctrl+B makes the bitstream with Yosys and
-  nextpnr, "Build > Load into the Board" runs it. With LiteX, it can be a small processor with a serial port.
+  nextpnr, "Build > Load into the Board" runs it, and the Board panel shows how full the chip is and what the board writes on its serial port. With LiteX, it can be a small processor with a serial port.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest, and test benches) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
@@ -480,6 +480,11 @@ and nextpnr say goes to Problems. "Build > Load into the Board" builds and write
 off. "Write to Flash…" asks first, and takes the place of what the board starts with. An agent's request to load or to write the
 flash always waits for your yes, also when you let it work without asking. On Linux the board's USB must be allowed once: when it does not answer,
 the Build console shows the lines to run.
+
+The Board panel, on the right, is there in a project that has a board: which one, whether it is plugged in (on Linux, which tells it), Build, Load
+and Write to Flash, how full the chip was at the last build, and its serial port. "Open" shows what the board writes there; the port of the board is
+chosen for you, and its speed is 115200 unless you pick another. What you type below is sent with Enter. The port is given up while the board is
+loaded, and opened again when it comes back. Agents read what came with `board.serial`; they cannot open the port. There is no serial monitor on Windows yet.
 
 A board is a file of plain data. For one of your own, copy
 [one of Candide's](src/candide/boards) into `boards/` beside your `settings.toml`; `family` is `gowin`, `ecp5` or `gatemate`.

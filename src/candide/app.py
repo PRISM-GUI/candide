@@ -28,6 +28,7 @@ from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
 from candide.core.panels import across, holds, panel_names, shown
 from candide.core.project_changes import is_ours, touches_files
 from candide.core.recent import RecentFiles, RecentFolders
+from candide.core.serial_port import SPEEDS
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
@@ -79,6 +80,7 @@ from candide.ui.folded_code import FoldedCode
 from candide.ui.log_window import ChangedFiles, LogTable
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.neovim_window import NeovimSide
+from candide.ui.board_window import BoardSide
 from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
 from candide.ui.notebook_tools import NotebookTools
@@ -449,6 +451,7 @@ class _Window(prism.Model):
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
         self._monitor = MonitorSide(self, core.monitor) if core.monitor is not None else None
+        self._board = BoardSide(self)
         self._failures = FailureSide(self, self._agents.start_for if core.agents is not None else None)
         self._offers = Offers(self)
         self._setup = SetupSide(self)
@@ -523,6 +526,7 @@ class _Window(prism.Model):
         self._agents.start()
         if self._python is not None:
             self._python.refresh()
+        self._board.start()
         self._setup.start()
         self._terminals.start()
         if self._github is not None:
@@ -1123,6 +1127,7 @@ class _Window(prism.Model):
             self._news.close()
             if self._monitor is not None:
                 self._monitor.close()
+            self._board.close()
             self._failures.close()
             self._outline.close()
             self._setup.close()
@@ -1350,12 +1355,9 @@ class _Window(prism.Model):
         if label in _BUILD_COMMANDS:
             self._run_command(self._meson.command(_BUILD_COMMANDS[label]), worker=self.core.builder)
         elif label == "Load into the Board":
-            self._run_command("fpga.load", worker=self.core.builder)
+            self._board.load()
         elif label == "Write to Flash\u2026":
-            self._terminals.ask(
-                f"Write this design to the flash of the {self.core.board}? It takes the place of what the board starts with.",
-                lambda: self._run_command("fpga.write_flash", worker=self.core.builder),
-            )
+            self._board.write_flash()
         elif label == "Cancel":
             self._cancel_builds()
         elif label == "Build Target\u2026":
@@ -2874,6 +2876,23 @@ def build_window(core: Core, initial=None) -> prism.Model:
         of_text = prism.label("", wrap=True)
         of_yes = prism.button("", primary=False)
         of_no = prism.button("Not for this project", primary=False)
+        bo_title = prism.label("")
+        bo_plugged = prism.label("")
+        bo_note = prism.label("", wrap=True)
+        bo_build = prism.button("Build", primary=False, tooltip="Build for the board")
+        bo_load = prism.button("Load", primary=False, tooltip="Build, and run it on the board")
+        bo_flash = prism.button("Write to Flash\u2026", primary=False, tooltip="Build, and keep it in the board for its next starts")
+        bo_loads = prism.field(False)
+        bo_flashes = prism.field(False)
+        bo_serial = prism.field(True)
+        bo_port = prism.choice([])
+        bo_speed = prism.choice([str(speed) for speed in SPEEDS], default="115200", tooltip="Bauds of the serial port")
+        bo_listen = prism.button("Open", primary=False, tooltip="Show what the board writes on its serial port")
+        bo_lines = prism.document()
+        bo_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
+        bo_state = prism.label("", wrap=True)
+        bo_unfinished = prism.label("")
+        bo_line = prism.text_field("", placeholder="Send a line to the board")
         pk_source = package_rows
         pk_rows = prism.table_field(package_rows)
         pk_menu = prism.context_menu([])
