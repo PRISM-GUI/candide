@@ -597,7 +597,7 @@ class LspSession:
     def supertypes_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[HierarchyItem]]:
-        if self._language == "python" and not self._has("type_hierarchy_provider"):
+        if self._language == "python" and not self.tells_types:
             return self._bases_async(loc)
         return self._hierarchy_async(
             loc,
@@ -650,6 +650,11 @@ class LspSession:
             return (self._root / path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             raise Unavailable(f"cannot read {path}: {error}") from error
+
+    @property
+    def tells_types(self) -> bool:
+        """Whether the server has a type hierarchy."""
+        return self._has("type_hierarchy_provider")
 
     def _has(self, capability: str) -> bool:
         return bool(getattr(self._capabilities, capability, None))

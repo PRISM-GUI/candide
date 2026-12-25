@@ -89,6 +89,7 @@ def test_python_method_callers_callees_and_members(project):
     assert _names(core, "callers", "a.py", 1, 8) == ["go"]
     assert _names(core, "callees", "a.py", 1, 8) == ["helper"]
     assert _names(core, "supertypes", "a.py", 6, 6) == ["Base"]
+    assert _names(core, "subtypes", "a.py", 0, 6) == ["Child"]
     assert _names(core, "members", "a.py", 6, 6) == ["go"]
     assert _names(core, "members", "a.py", 1, 8) == []
 

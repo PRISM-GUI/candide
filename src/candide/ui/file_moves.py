@@ -11,7 +11,7 @@ import posixpath
 import threading
 
 from candide.core.file_moves import moved, naming_edits
-from candide.core.files import is_own_file, read_regular
+from candide.core.files import project_text
 from candide.core.imports import PYTHON_SUFFIXES
 from candide.core.languages import Languages
 from candide.core.python_moves import import_edits
@@ -21,7 +21,6 @@ from candide.ui.outside_moves import OutsideMoves
 from candide.ui.rename import by_file
 
 _LOGGER = logging.getLogger(__name__)
-_MOST_BYTES = 5_000_000  # of a source that may name the file
 _WAIT_SECONDS = 8.0  # for the language server; the file is renamed all the same
 
 
@@ -50,7 +49,7 @@ class FileMoves:
     def _edits(self, old: str, new: str, texts: dict[str, str]) -> tuple[list, list[str]]:
         """The edits, and the files left to change by hand."""
         files = self.w.core.workspace.files()
-        read = functools.partial(_text_of, self.w.core.workspace.root, texts)
+        read = functools.partial(project_text, self.w.core.workspace.root, texts)
         named, left = _named_in(files, read, old, new)
         # basedpyright follows a new name, in the code below the imports too, but not another folder.
         same_folder = posixpath.dirname(old) == posixpath.dirname(new)
@@ -62,7 +61,7 @@ class FileMoves:
     def edits_after(self, old: str, new: str, texts: dict[str, str]) -> tuple[list, list[str]]:
         """The same once `old` is `new` on disk and in `texts`: no language server can be asked any more."""
         def read(path: str) -> str | None:
-            return _text_of(workspace.root, texts, moved(path, old, new) or path)
+            return project_text(workspace.root, texts, moved(path, old, new) or path)
 
         workspace = self.w.core.workspace
         files = [moved(path, new, old) or path for path in workspace.files()]
@@ -183,20 +182,5 @@ def _language_name(languages: Languages, path: str) -> str:
     return language.name if language is not None else ""
 
 
-def _text_of(root: pathlib.Path, texts: dict[str, str], path: str) -> str | None:
-    if path in texts:
-        return texts[path]
-    if not is_own_file(root, path):
-        return None
-    try:
-        return _plain_ends(read_regular(root / path, _MOST_BYTES, allow_symlink=False).decode("utf-8"))
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
 def _named(paths: list[str]) -> str:
     return paths[0] if len(paths) == 1 else f"{len(paths)} files"
-
-
-def _plain_ends(text: str) -> str:
-    return text.replace("\r\n", "\n").replace("\r", "\n")

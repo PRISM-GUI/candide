@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 _LOGGER = logging.getLogger(__name__)
 _READ_SECONDS = 0.5 if os.name == "nt" else 0.0
+_MOST_BYTES = 5_000_000  # of a source
 _ENDINGS = re.compile(r"(\r\n|\r|\n)")
 
 
@@ -105,6 +106,20 @@ def is_own_file(root: pathlib.Path, path: str) -> bool:
     project's link could lead to any file."""
     file = root / path
     return file.is_relative_to(root) and file.resolve() == file
+
+
+def project_text(root: pathlib.Path, texts: dict[str, str], path: str) -> str | None:
+    """The text of a source of the project, its lines ended by "\\n": from `texts`, those of the open files, else from
+    the disk. None when it has none to read."""
+    if path in texts:
+        return texts[path]
+    if not is_own_file(root, path):
+        return None
+    try:
+        text = read_regular(root / path, _MOST_BYTES, allow_symlink=False).decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def set_aside(path: pathlib.Path) -> None:

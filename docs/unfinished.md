@@ -147,7 +147,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Symbols, search, code
 
-- Python subclasses are "not available" (basedpyright has no type hierarchy).
+- Python subclasses are read from the project's sources (basedpyright does not tell them): not those of a class from a library, nor a base that
+  is computed; a project whose packages are neither in its folder nor in `src` is followed by relative imports only.
 - A code action that deletes a folder is refused. Of what a server asks its editor to do after an edit, only a rename is done. Never seen with a
   real server: clangd, basedpyright and pylsp give no action that creates, renames or deletes a file.
 - Renaming a file: an `#include` that two headers could answer, and a source whose path a build file puts together from a variable or in a

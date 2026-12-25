@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import concurrent.futures
 import copy
+import functools
 import pathlib
 import sys
 from collections.abc import Sequence
 
+from candide.core.code_model import HierarchyItem
 from candide.core.core import Core
+from candide.core.files import project_text
 from candide.core.languages import Server
+from candide.core.location import Location
+from candide.core.python_classes import subclasses
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, project_python
 from candide.plugins.lsp_language import (
@@ -27,6 +33,7 @@ EXTRA_PATHS_SERVERS = ("basedpyright", "pyright")
 class PythonLanguage(LspLanguage):
     def __init__(self, core: Core):
         self._scripts = OpenScripts(core, self.restart)
+        self._reader = concurrent.futures.ThreadPoolExecutor(1)
         super().__init__(core, Spec(LANGUAGE, settings=self._settings))
 
     def _settings(self, core: Core, folder: BuildFolder | None, server: Server) -> dict:
@@ -35,6 +42,18 @@ class PythonLanguage(LspLanguage):
     def stop(self) -> None:
         self._scripts.stop()
         super().stop()
+        self._reader.shutdown(cancel_futures=True)
+
+    def subtypes_async(self, loc: Location) -> concurrent.futures.Future[list[HierarchyItem]]:
+        """The server's answer when it has one, else what the project's sources say."""
+        session = self._running
+        if session is not None and session.tells_types:
+            return super().subtypes_async(loc)
+        return self._reader.submit(self._subclasses, loc)
+
+    def _subclasses(self, loc: Location) -> list[HierarchyItem]:
+        workspace, texts = self._core.workspace, self._core.documents.texts()
+        return subclasses(workspace.files(), functools.partial(project_text, workspace.root, texts), loc.path, loc.range.start.line)
 
 
 def _settings(core: Core, folder: BuildFolder | None, server: Server, of_scripts: Sequence[pathlib.Path] = ()) -> dict:
