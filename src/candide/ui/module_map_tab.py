@@ -287,7 +287,7 @@ class ModuleMapSide:
             window.core,
             window.mm_diagram,
             window.mm_rows,
-            open_at=lambda target: window._jump_to(window._caret_location(), target, ""),
+            open_at=lambda target: window._jump_to(window._here(), target, ""),
             say=self._say,
             show_list=lambda shown: setattr(window.mm_listed, "value", shown),
             more=window.mm_more_source,

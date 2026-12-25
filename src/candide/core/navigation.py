@@ -50,16 +50,19 @@ class History:
             del self._back[: len(self._back) - self._limit]
         self._forward.clear()
 
-    def back(self, current: Location) -> Location | None:
+    def back(self, current: Location | None) -> Location | None:
+        """`current` is None on a page without a caret: Forward does not lead there."""
         if not self._back:
             return None
-        self._forward.append(current)
+        if current is not None:
+            self._forward.append(current)
         return self._back.pop()
 
-    def forward(self, current: Location) -> Location | None:
+    def forward(self, current: Location | None) -> Location | None:
         if not self._forward:
             return None
-        self._back.append(current)
+        if current is not None:
+            self._back.append(current)
         return self._forward.pop()
 
     @property

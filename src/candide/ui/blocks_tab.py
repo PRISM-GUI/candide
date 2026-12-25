@@ -356,7 +356,7 @@ class BlocksSide:
 
     def _open_at(self, path: str, line: int) -> None:
         at = Position(line, 0)
-        self.w._jump_to(self.w._caret_location(), Location(path, Range(at, at)), "")
+        self.w._jump_to(self.w._here(), Location(path, Range(at, at)), "")
 
     def _say(self, path: str, note: str) -> None:
         self.w.bl_path.value, self.w.bl_note.value = path, note

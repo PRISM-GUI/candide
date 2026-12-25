@@ -804,7 +804,7 @@ class _Window(prism.Model):
         return document.text if document is not None else None
 
     def _go_to_hit(self, hit: Hit) -> None:
-        here = self._caret_location()
+        here = self._here()
         if here is not None:
             self._jumps.jumped(here)
         self._open(hit.path)
@@ -1016,19 +1016,19 @@ class _Window(prism.Model):
         self._documents[path].jump_to(*start, end=start if self._neovim.is_on else end)
 
     def _here(self):
-        """The caret's place, in a read-only library file too."""
+        """The caret's place, in a read-only library file and in a notebook's cell too: where Back leads."""
         document = self._documents.get(self._path) if self._path in self._library else None
-        return self._caret_location() if document is None else location_at(self._path, document.text, *document.caret)
+        if document is not None:
+            return location_at(self._path, document.text, *document.caret)
+        return self._caret_location() or self._notebooks.place_in_code()
 
     def _go_back(self) -> None:
-        here = self._here()
-        target = self._jumps.back(here) if here is not None else None
+        target = self._jumps.back(self._here())
         if target is not None:
             self._show_location(target)
 
     def _go_forward(self) -> None:
-        here = self._here()
-        target = self._jumps.forward(here) if here is not None else None
+        target = self._jumps.forward(self._here())
         if target is not None:
             self._show_location(target)
 
@@ -1187,7 +1187,7 @@ class _Window(prism.Model):
             plugin,
             self.symbol_diagram,
             caret=self._caret_location,
-            open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
+            open_at=lambda target: self._jump_to(self._here(), target, ""),
             say=lambda message: setattr(self.status, "value", message),
             show_list=self._show_symbol_list,
             more=self.symbol_more_source,
@@ -1208,7 +1208,7 @@ class _Window(prism.Model):
             plugin,
             post=self._post,
             open_tab=self._open_tool_tab,
-            open_at=lambda target: self._jump_to(self._caret_location(), target, ""),
+            open_at=lambda target: self._jump_to(self._here(), target, ""),
             new_document=self.new_document,
             menu_for=self._diagram_menu,
             retitle=self._retitle,

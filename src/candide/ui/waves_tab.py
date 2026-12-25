@@ -327,7 +327,7 @@ class WavesSide:
             self.w.status.value = f"Where {signal.path} is in the code is not known"
             return
         at = Position(place.line, 0)
-        self.w._jump_to(self.w._caret_location(), Location(place.path, Range(at, at)), "")
+        self.w._jump_to(self.w._here(), Location(place.path, Range(at, at)), "")
 
     # The rows
 

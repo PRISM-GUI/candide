@@ -500,6 +500,10 @@ def test_f12_goes_to_the_cell_or_the_file_that_defines_a_name(tmp_path, monkeypa
         assert shown.press("F12", 2)
         shown.until(lambda: shown.tab.chosen is shown.cells[1] and shown.docs(1)[0].caret[0] == 1)
         assert asked[0].path == "a.ipynb.cells.py" and asked[0].range.start.line == 2
+        shown.window._post(shown.window._go_back)
+        shown.until(lambda: shown.tab.chosen is shown.cells[2])
+        shown.window._post(shown.window._go_forward)
+        shown.until(lambda: shown.tab.chosen is shown.cells[1])
 
 
 def test_a_name_is_renamed_in_every_cell_and_in_the_files_at_once(tmp_path, monkeypatch):

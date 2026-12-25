@@ -45,7 +45,7 @@ class BookmarksSide:
 
     def _go_to(self, path: str, line: int) -> None:
         start = Position(line, 0)
-        self.w._jump_to(self.w._caret_location(), Location(path, Range(start, start)), "")
+        self.w._jump_to(self.w._here(), Location(path, Range(start, start)), "")
 
     def _changed(self, path: str) -> None:
         self.w._show_breakpoints(path)

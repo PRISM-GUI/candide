@@ -123,7 +123,7 @@ class NotebookSide:
         }
         self._keys: dict[str, Callable[[_Tab], None]] = {
             "Shift+Enter": self._run_and_go_down,
-            "F12": self._go_to_definition,
+            "F12": lambda _tab: self.go_to_definition(),
             "Ctrl+F": self._open_find,
             "Cmd+F": self._open_find,
             "F3": lambda tab: self._find(tab, 1),
@@ -539,20 +539,12 @@ class NotebookSide:
         said = self.w._lsp.hover(code[0], view.code, code[1] + line, byte) if code else None
         return hover_text(diagnostic_rows(view.problems), line, byte_to_utf16(line_of(view.code.text, line), byte), said)
 
-    def _go_to_definition(self, tab: _Tab) -> None:
-        code = self._told_code(tab.view)
-        if code is None:
-            return
-        name, first = code
-        line, byte = tab.view.code.caret
-        asked = self.w.core.code_model.definition_async(location_at(name, self.w.core.documents.get(name).text, first + line, byte))
-        asked.add_done_callback(lambda future: self.w._post(lambda: self._show_definition(tab, name, answer_of(future))))
-
     def go_to_definition(self) -> bool:
         """Of the name at the caret, when a notebook is in front."""
-        if (tab := self.shown()) is not None and tab.book is not None:
-            self._go_to_definition(tab)
-        return tab is not None
+        if (here := self.place_in_code()) is not None:
+            asked = self.w.core.code_model.definition_async(here)
+            asked.add_done_callback(lambda future: self.w._post(lambda: self._show_definition(here, answer_of(future) or [])))
+        return self.shown() is not None
 
     def name_at_caret(self) -> tuple[Location, str] | None:
         """For a language server: where it is in the cells' code, and the word, "" between two."""
@@ -584,11 +576,9 @@ class NotebookSide:
         tab = self.shown()
         return ipython_lines(tab.book.cells, word) if tab is not None and tab.book is not None else 0
 
-    def _show_definition(self, tab: _Tab, name: str, found: list | None) -> None:
-        if not found:
-            self.w.status.value = "No definition found"
-        else:
-            self.w._show_location(next((place for place in found if place.path == name), found[0]))
+    def _show_definition(self, here: Location, found: list[Location]) -> None:
+        in_the_cells = [place for place in found if place.path == here.path]
+        self.w._jump_to(here, next(iter(in_the_cells or found), None), "No definition found")
 
     def go_to_code(self, place: Location) -> bool:
         """To a place of the cells' code; whether it is one."""

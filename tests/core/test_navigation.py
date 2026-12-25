@@ -105,3 +105,10 @@ def test_back_and_forward_on_empty_give_none():
     assert history.back(a) is None
     assert history.forward(a) is None
     assert not history.can_back
+
+
+def test_back_from_a_page_without_a_caret_leads_back_and_forward_does_not_lead_there():
+    history = History()
+    history.jumped(_loc("a.py", 1, 0))
+    assert history.back(None) == _loc("a.py", 1, 0)
+    assert history.forward(_loc("a.py", 1, 0)) is None

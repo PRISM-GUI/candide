@@ -213,7 +213,7 @@ class QuickOpenSide:
     def _symbols_found(self, query: str, symbols: list, place: bool = False) -> None:
         if self.w.quick_query.value != query:
             return  # a newer query asked again
-        here = self.w._caret_location()
+        here = self.w._here()
         self._show_rows(
             [symbol_label(symbol, place) for symbol in symbols],
             [functools.partial(self.w._jump_to, here, symbol.location, "") for symbol in symbols],
