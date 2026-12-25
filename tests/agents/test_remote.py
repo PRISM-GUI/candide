@@ -212,13 +212,22 @@ def test_an_agent_there_answers_without_candides_tools_nor_its_files(rig, root, 
     assert running.machine.here(f"{there}/../../x") == f"{there}/../../x"
 
 
+def _content(path):
+    """"" while git writes it: it takes the old file away first."""
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        return ""
+
+
 def test_the_turns_end_brings_the_files_and_merge_takes_the_last_ones(rig, root, box):
     session_id = rig.sessions.open("fake", "worktree", False, elsewhere=box.place)
     running = rig.sessions.get(session_id)
     [there] = box.worktrees()
     (there / "a.txt").write_text("one\nTWO\n")
     running.session.prompt("hello")
-    wait_for(lambda: (running.worktree.path / "a.txt").read_text() == "one\nTWO\n")
+    here = running.worktree.path / "a.txt"
+    wait_for(lambda: _content(here) == "one\nTWO\n")
     (there / "a.txt").write_text("one\nTHREE\n")
     assert rig.sessions.merge(session_id)[0]
     assert (root / "a.txt").read_text() == "one\nTHREE\n"
