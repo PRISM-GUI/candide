@@ -471,9 +471,9 @@ def test_a_changed_file_reloads_when_clean_and_stays_when_modified(window):
     (root / "b.txt").write_text("b\n")
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, lambda: (window._open("a.txt"), window._open("b.txt")))
+        _on_logic_thread(window, app, lambda: window._modified.add("b.txt"))  # first: the folder is watched too
         (root / "a.txt").write_text("changed a\n")
         (root / "b.txt").write_text("changed b\n")
-        _on_logic_thread(window, app, lambda: window._modified.add("b.txt"))
         _on_logic_thread(window, app, lambda: window._workspace_changed({"a.txt", "b.txt"}))
         app.wait_until(lambda: window._documents["a.txt"].text == "changed a\n", 10)
         assert window._documents["b.txt"].text == "b\n"

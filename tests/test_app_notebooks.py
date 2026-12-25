@@ -342,7 +342,7 @@ def test_a_python_without_ipykernel_is_said_and_offered(tmp_path, monkeypatch):
             monkeypatch.setattr(shown.window._python, "offer_package", lambda package, then: asked.append(package))
         shown.act("Run Cell")
         shown.until(lambda: "has no ipykernel" in shown.tab.note.value)
-        assert asked == ["ipykernel"] * (shown.window._python is not None)
+        shown.until(lambda: asked == ["ipykernel"] * (shown.window._python is not None))
 
 
 def test_what_is_no_notebook_opens_as_text_and_says_why(tmp_path):
