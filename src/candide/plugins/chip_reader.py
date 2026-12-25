@@ -6,9 +6,11 @@ import pathlib
 import threading
 from collections.abc import Callable, Iterable
 
+from candide.plugins.chip_changes import before_of
 from candide.plugins.chip_layout import Layout, LayoutError, read_layout
 
 PLACED = ".pnr.json"
+REPORT = "report.json"
 _MOST_BYTES = 400_000_000
 
 
@@ -18,7 +20,7 @@ class ChipReader:
     def __init__(self, root: pathlib.Path, folder: Callable[[], str], sources: Callable[[], Iterable[str]]):
         self._root, self._folder, self._sources = root, folder, sources
         self._reading = threading.Lock()
-        self._read: tuple[tuple, Layout] | None = None
+        self._read: dict[str, tuple[tuple, Layout]] = {}  # of the last build and of the one before, by the file's name
         self._observers: list[Callable[[], None]] = []
 
     def observe(self, callback: Callable[[], None]) -> Callable[[], None]:
@@ -32,16 +34,27 @@ class ChipReader:
 
     def layout(self) -> Layout:
         placed = self._placed()
+        return self._layout(placed, placed.with_name(REPORT))
+
+    def before(self) -> Layout | None:
+        """What the build before the last one made; None when there is none that can be read."""
+        try:
+            placed = self._placed()
+            old = placed.with_name(before_of(placed.name))
+            return self._layout(old, placed.with_name(before_of(REPORT))) if old.is_file() and not old.is_symlink() else None
+        except (OSError, LayoutError):
+            return None
+
+    def _layout(self, placed: pathlib.Path, report: pathlib.Path) -> Layout:
         said = placed.stat()
         if said.st_size > _MOST_BYTES:
             raise LayoutError("the placed design is too large to be shown")
         key = placed, said.st_mtime_ns, said.st_size
         with self._reading:
-            if self._read is None or self._read[0] != key:
-                report = placed.parent / "report.json"
+            if (read := self._read.get(placed.name)) is None or read[0] != key:
                 text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
-                self._read = key, read_layout(placed.read_bytes(), text, self._root)
-            return self._read[1]
+                read = self._read[placed.name] = key, read_layout(placed.read_bytes(), text, self._root)
+            return read[1]
 
     def is_old(self) -> bool:
         """Whether a source was changed since the design was placed."""

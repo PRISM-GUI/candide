@@ -66,6 +66,10 @@ list, lights its cells. "Show on the Chip", in the code's right-click menu, ligh
 the one of a box of the block diagram the cells of that module. A right click on a cell goes the other way, to its box. The wheel zooms, a
 double click shows the whole chip. Agents read the modules' sizes and the slowest path with `fpga.chip`.
 
+Each build is compared with the one before: "Change", in the lists of the modules and of what is used, says how many cells more or less, the
+title how slow the slowest path was, and the line said when a build ends the logic and the clock, as in "1.4 % of the chip's logic (+192) used,
+clock up to 98 MHz (25 needed, 100 before)".
+
 ### Boards
 
 Three more lines of `fpga.toml` name the board, so "New Project… > FPGA board" writes them:

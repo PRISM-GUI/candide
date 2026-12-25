@@ -123,6 +123,13 @@ def test_how_full_the_chip_is():
         "utilization": {"LUT4": {"available": 20736, "used": 2100}, "DFF": {"available": 15552, "used": 26}, "PLL": {"available": 0, "used": 0}},
     }
     assert report_text(json.dumps(report), "gowin") == "10.1 % of the chip's logic used, clock up to 183 MHz (27 needed)"
+    was = json.dumps(report).replace("2100", "2112").replace("183.4", "170.2")
+    assert report_text(json.dumps(report), "gowin", was) == (
+        "10.1 % of the chip's logic (-12) used, clock up to 183 MHz (27 needed, 170 before)"
+    )
+    assert report_text(json.dumps(report), "gowin", json.dumps(report)) == report_text(json.dumps(report), "gowin", "{") == report_text(
+        json.dumps(report), "gowin"
+    )
     report["utilization"]["BSRAM"] = {"available": 46, "used": 16}
     assert report_text(json.dumps({**report, "fmax": {}}), "gowin") == "10.1 % of the chip's logic and 35 % of its memory used"
     report["utilization"]["BSRAM"]["used"] = 0

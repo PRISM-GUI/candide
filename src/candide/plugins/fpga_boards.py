@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 
 from candide.core.trust import user_settings
-from candide.plugins.chip_reader import PLACED
+from candide.plugins.chip_reader import PLACED, REPORT
 from candide.plugins.hdl_design import YOSYS, Reading
 
 FOLDER = "build/board"
@@ -146,7 +146,7 @@ def folder_of(board: Board) -> str:
 
 
 def report_of(board: Board) -> str:
-    return f"{folder_of(board)}/report.json"
+    return f"{folder_of(board)}/{REPORT}"
 
 
 def steps(
@@ -208,18 +208,35 @@ def usb_rights(board: Board) -> list[str]:
     ]
 
 
-def report_text(report: str, family: str) -> str:
-    """How full the chip is and how fast it could go, from nextpnr's report."""
+def report_text(report: str, family: str, before: str = "") -> str:
+    """How full the chip is and how fast it could go, from nextpnr's report; `before`: that of the build before, to tell what changed."""
     try:
         said, names = json.loads(report), _FAMILIES[family]
         logic, memory, clocks = said["utilization"][names.logic], said["utilization"].get(names.memory), said["fmax"].values()
-        slowest = min(clocks, key=lambda clock: clock["achieved"] / clock["constraint"], default=None)
+        slowest = min(clocks, key=_margin, default=None)
+        was_used, was_fast = _before(before, names.logic)
         full = f"{_part_of(logic):.1f} % of the chip's logic"
+        full += f" ({logic['used'] - was_used:+d})" if was_used not in (None, logic["used"]) else ""
         full += f" and {_part_of(memory):.0f} % of its memory used" if memory and memory["used"] else " used"
-        speed = "" if slowest is None else f"clock up to {slowest['achieved']:.0f} MHz ({slowest['constraint']:.0f} needed)"
+        was = f", {was_fast} before" if slowest is not None and was_fast not in ("", f"{slowest['achieved']:.0f}") else ""
+        speed = "" if slowest is None else f"clock up to {slowest['achieved']:.0f} MHz ({slowest['constraint']:.0f} needed{was})"
     except (ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError):
         return ""
     return ", ".join(filter(None, [full, speed]))
+
+
+def _before(report: str, logic: str) -> tuple[int | None, str]:
+    """How much logic was used, and the clock's speed; None and "" when that is not known."""
+    try:
+        said = json.loads(report)
+        slowest = min(said["fmax"].values(), key=_margin, default=None)
+        return int(said["utilization"][logic]["used"]), "" if slowest is None else f"{slowest['achieved']:.0f}"
+    except (ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError):
+        return None, ""
+
+
+def _margin(clock: dict) -> float:
+    return clock["achieved"] / clock["constraint"]
 
 
 def _part_of(use: dict) -> float:

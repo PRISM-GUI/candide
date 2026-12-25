@@ -8,6 +8,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 
 from candide.core.location import Location, Position, Range
+from candide.plugins.chip_changes import part_changes, path_change, signed, use_changes
 from candide.plugins.chip_layout import Cell, Layout, LayoutError, Path, Plan, Source, Step, place_text, plain, plan, said_of
 
 CHIP_KEY = "chip:"  # its tab among the files; no file in the workspace is named so
@@ -21,9 +22,9 @@ _UNLIT = "#5a6270"
 _LIT = "#ffb000"
 _SLOWEST = "#ff3b30"  # no module's
 _WIRES = {True: "#1c2030", False: "#ffffff"}  # in a light window, in a dark one: as far from the modules' colours
-_PARTS = ("", "Module", "Logic", "Registers")
+_PARTS = ("", "Module", "Logic", "Registers", "Change")
 _STEPS = ("ns", "Through", "Code")
-_USES = ("Of the chip", "Taken", "Of", "")
+_USES = ("Of the chip", "Taken", "Of", "", "Change")
 _THROUGH = {"routing": "wire {}", "clk-to-q": "register {}", "setup": "into register {}"}
 
 
@@ -32,11 +33,12 @@ class Drawn:
     layout: Layout
     plan: Plan
     colours: dict[str, str]  # of each module
+    before: Layout | None = None  # that of the build before
 
 
-def drawn(layout: Layout) -> Drawn:
+def drawn(layout: Layout, before: Layout | None = None) -> Drawn:
     names = [part for part, _logic, _registers in layout.parts()]
-    return Drawn(layout, plan(layout.cells), {name: _COLOURS[place] if place < len(_COLOURS) else _OTHERS for place, name in enumerate(names)})
+    return Drawn(layout, plan(layout.cells), {name: _COLOURS[place] if place < len(_COLOURS) else _OTHERS for place, name in enumerate(names)}, before)
 
 
 def through(step: Step) -> str:
@@ -93,7 +95,7 @@ class _Rows:
 
 
 def part_rows() -> _Rows:
-    return _Rows(_PARTS, (18, 0, 70, 80), (2, 3))
+    return _Rows(_PARTS, (18, 0, 60, 75, 65), (2, 3, 4))
 
 
 def step_rows() -> _Rows:
@@ -101,7 +103,7 @@ def step_rows() -> _Rows:
 
 
 def use_rows() -> _Rows:
-    return _Rows(_USES, (0, 70, 80, 60), (1, 2, 3))
+    return _Rows(_USES, (0, 60, 70, 55, 65), (1, 2, 3, 4))
 
 
 class ChipSide:
@@ -203,7 +205,7 @@ class ChipSide:
     @staticmethod
     def _read_now(reader, before: Drawn | None) -> tuple[Drawn, bool]:  # worker thread
         layout = reader.layout()
-        return before if before is not None and before.layout is layout else drawn(layout), reader.is_old()
+        return before if before is not None and before.layout is layout else drawn(layout, reader.before()), reader.is_old()
 
     def _arrived(self, done: Future) -> None:
         self._reading = False
@@ -228,13 +230,18 @@ class ChipSide:
     def _show(self, found: Drawn) -> None:
         w, self._drawn, self._lit, self._chosen = self.w, found, None, None
         layout = found.layout
-        w.ch_parts_source.cells = [("", part or f"{layout.top}, its own", str(logic), str(registers)) for part, logic, registers in layout.parts()]
+        named = lambda part: part or f"{layout.top}, its own"
+        changes, parts = part_changes(layout, found.before), layout.parts()
+        gone = sorted(changes.keys() - {part for part, _logic, _registers in parts})
+        w.ch_parts_source.cells = [("", named(part), str(logic), str(registers), signed(changes.get(part, 0))) for part, logic, registers in parts]
+        w.ch_parts_source.cells += [("", named(part), "0", "0", signed(changes[part])) for part in gone]
         w.ch_parts_source.colours = [found.colours[part] for part, _logic, _registers in layout.parts()]
         self._cells = {cell.name: cell for cell in layout.cells}
         w.ch_which.options = [path.said for path in layout.paths]
         w.ch_which.value = layout.path.said if layout.path is not None else None
         w.ch_has_paths.value = len(layout.paths) > 1
-        w.ch_uses_source.cells = [(use.name, str(use.taken), str(use.of), use.share) for use in layout.uses]
+        taken = use_changes(layout, found.before)
+        w.ch_uses_source.cells = [(use.name, str(use.taken), str(use.of), use.share, signed(taken.get(use.kind, 0))) for use in layout.uses]
         for table in (w.ch_parts, w.ch_uses):
             table.selection = []
             table.refresh()
@@ -293,7 +300,7 @@ class ChipSide:
 
     def _say_title(self, what: str) -> None:
         layout = self._drawn.layout
-        path = f", slowest path {layout.path.took}" if layout.path is not None else ""
+        path = f", slowest path {layout.path.took}{path_change(layout, self._drawn.before)}" if layout.path is not None else ""
         self.w.ch_title.value = what or f"{len(layout.cells)} cells{path}"
 
     def _light(self, cells: frozenset[int] | None, what: str) -> None:

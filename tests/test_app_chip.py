@@ -11,6 +11,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.ui.chip_tab import CHIP_KEY, drawn, path_line
+from plugins.test_chip_changes import _was
 from plugins.test_chip_layout import PLACED, REPORT
 
 
@@ -49,10 +50,10 @@ def test_the_cells_the_modules_and_the_slowest_path_show(window):
     _shown(window)
     assert window.current_file.value == CHIP_KEY
     assert window.ch_title.value == "5 cells, slowest path 1.75 ns" and window.ch_note.value == ""
-    assert window.ch_parts_source.cells == [("", "d1", "1", "1"), ("", "top, its own", "1", "0"), ("", "d2", "0", "1"), ("", "u2.fifo", "1", "0")]
+    assert window.ch_parts_source.cells == [("", "d1", "1", "1", ""), ("", "top, its own", "1", "0", ""), ("", "d2", "0", "1", ""), ("", "u2.fifo", "1", "0", "")]
     assert window.ch_parts_source.cell_fill(2, 0) == window._chip._drawn.colours["d2"] and window.ch_parts_source.cell_fill(2, 1) is None
     assert window.ch_steps_source.cells == [("1.25", "wire d1.n[4]", "src/div.v:3"), ("0.50", "into register d1.n_FF_Q_3", "src/div.v:3")]
-    assert window.ch_uses_source.cells[1] == ("Memory blocks", "26", "208", "12 %")
+    assert window.ch_uses_source.cells[1] == ("Memory blocks", "26", "208", "12 %", "")
     assert window.ch_plot.x_range == (43, 47)
     assert window.ch_plot.series_len(0) == 2
     window.ch_path.value = False
@@ -107,6 +108,21 @@ def test_a_new_build_shows_and_a_change_says_the_picture_is_old(window, root):
     window.app.wait_until(lambda: any(cell.name == "other_LUT" for cell in window._chip._drawn.layout.cells) and not window.ch_note.value, 20)
     window._post(lambda: window.open_files.erase(window.open_files.to_list().index(CHIP_KEY)))
     window.app.wait_until(lambda: window._chip._unsubscribe is None, 20)
+
+
+def test_what_the_last_build_changed_shows(window, root):
+    made = root / "build" / "board" / "ulx3s"
+    was_placed, was_report = _was()
+    (made / "top.pnr.before.json").write_text(was_placed)
+    (made / "report.before.json").write_text(was_report)
+    _shown(window)
+    assert [(module, change) for _colour, module, _logic, _registers, change in window.ch_parts_source.cells] == [
+        ("d1", "+1"), ("top, its own", ""), ("d2", ""), ("u2.fifo", "+1"), ("old", "-3")]
+    assert ("Logic", "3", "83640", "< 1 %", "-4") in window.ch_uses_source.cells
+    assert window.ch_title.value == "5 cells, slowest path 1.75 ns, 2.50 before"
+    assert "Since the build before:" in window.core.commands.run("fpga.chip")
+    window._post(lambda: window._chip._part_chosen([4]))  # it has no cell any more: nothing is lit
+    window.app.wait_until(lambda: window._chip._lit is None, 5)
 
 
 def test_before_a_build_it_says_what_to_do(window, root):
