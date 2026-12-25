@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import traceback
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,20 @@ def _own_user_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("CANDIDE_CONFIG_DIR", str(tmp_path_factory.mktemp("user-settings")))
     monkeypatch.setenv("CANDIDE_CACHE_DIR", str(tmp_path_factory.mktemp("cache")))
     monkeypatch.setenv("CANDIDE_DATA_DIR", str(tmp_path_factory.mktemp("data")))
+
+
+@pytest.fixture(autouse=True)
+def _nothing_raised_unseen(monkeypatch):
+    """PRISM prints what a view or a callback raises and goes on: a page can be half empty in a test that passes."""
+    raised = []
+
+    def keep(kind, error, trace):
+        raised.append("".join(traceback.format_exception(kind, error, trace)))
+        sys.__excepthook__(kind, error, trace)
+
+    monkeypatch.setattr(sys, "excepthook", keep)
+    yield
+    assert not raised, "a view or a callback raised:\n" + raised[0]
 
 
 @pytest.fixture(autouse=True)
