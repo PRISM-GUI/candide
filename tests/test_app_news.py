@@ -24,7 +24,7 @@ class FakeDesktop:
     def __init__(self):
         self.told = []
 
-    def notify(self, title, text, clicked):
+    def notify(self, title, text, clicked, _missed):
         self.told.append((title, text, clicked))
         return True
 

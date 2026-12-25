@@ -60,8 +60,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Dots and notifications
 
-- Never seen on a real desktop (tests only): Linux's notification and its click, macOS's, the blinking icon.
-- Windows has no notification: the window's icon blinks instead.
+- Never seen on a real desktop (tests only): Linux's notification and its click, macOS's, Windows', the blinking icon.
 
 ## Markdown pages
 
@@ -196,7 +195,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - Mac: a click on an older notification opens the panel of the newest one (a script is not told which one was clicked);
   the picture on them is a script's, not Candide's.
-- Windows has none.
+- Windows (an icon beside the clock, `core/win_notifier.py`): never run on a real Windows, only its calls with Wine. To see there: the
+  notification itself, that a click brings the window to the front, and whose name and icon Windows puts on it (Python's, maybe). A click on
+  an older one opens the panel of the newest one, as on a Mac.
 
 ## Terminal and consoles
 

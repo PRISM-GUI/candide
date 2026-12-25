@@ -380,7 +380,8 @@ while a CI run goes on.
 
 While you are in another program, the desktop tells you when an agent asks or is done, when a build,
 the tests or a program of more than ten seconds ends, and what is new on GitHub. A click brings Candide forward
-and opens the panel; macOS asks once whether Candide may notify you. "File > Settings…" turns each kind off.
+and opens the panel; macOS asks once whether Candide may notify you. On Windows an icon beside the clock says it, and stays up to ten
+minutes for your click (not tried on a real Windows yet); when Windows does not take it, the window's icon blinks. "File > Settings…" turns each kind off.
 
 ## Neovim keys
 

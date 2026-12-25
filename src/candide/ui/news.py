@@ -51,7 +51,8 @@ class NewsSide:
         if self.in_front() or not getattr(self.w.core.settings.current, f"notify_{kind}"):
             return
         name = self.w.core.workspace.root.name
-        shown = self.desktop.notify(f"{title} \u2013 {name}", text, functools.partial(self._clicked, panel))
+        clicked = functools.partial(self._clicked, panel)
+        shown = self.desktop.notify(f"{title} \u2013 {name}", text, clicked, prism.request_attention)
         if waits or not shown:
             prism.request_attention()
 

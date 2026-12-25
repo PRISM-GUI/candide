@@ -11,6 +11,7 @@ from collections.abc import Callable
 
 from candide.core import mac_notifier
 from candide.core.trust import user_state
+from candide.core.win_notifier import Note, WinNotifier
 
 _KEPT_SECONDS = 600  # a click is waited for that long
 _LOOK_SECONDS = 0.5
@@ -20,7 +21,7 @@ _MAC_SCRIPT = "on run argv\ndisplay notification (item 2 of argv) with title (it
 
 
 def command(title: str, text: str, platform: str) -> list[str] | None:
-    """What shows it; None where there is no way yet (Windows). On a Mac, for when `mac_notifier` could not be made: a
+    """What shows it; None where no program does: Windows is asked itself (`win_notifier`). On a Mac, for when `mac_notifier` could not be made: a
     click then opens Script Editor."""
     title, text = _plain(title), _plain(text)
     if platform == "darwin":
@@ -46,9 +47,14 @@ class Desktop:
         self._shown: set[subprocess.Popen] = set()
         self._closed = False
         self._closing = threading.Event()
+        self._windows = WinNotifier() if sys.platform == "win32" else None
 
-    def notify(self, title: str, text: str, clicked: Callable[[], None]) -> bool:
-        """`clicked` runs on another thread when the user clicks it. False: this system shows none."""
+    def notify(self, title: str, text: str, clicked: Callable[[], None], missed: Callable[[], None] = lambda: None) -> bool:
+        """`clicked` runs on another thread when the user clicks it; so does `missed`, when Windows would not show it.
+        False: this system shows none."""
+        if self._windows is not None:
+            self._windows.notify(Note(_plain(title), _plain(text), clicked, missed))
+            return True
         argv = command(title, text, sys.platform)
         if argv is None or shutil.which(argv[0]) is None:
             return False
@@ -59,6 +65,8 @@ class Desktop:
     def close(self) -> None:
         """Nobody waits for a click any more."""
         self._closing.set()
+        if self._windows is not None:
+            self._windows.close()
         with self._lock:
             self._closed = True
             for process in self._shown:
