@@ -18,7 +18,7 @@ from typing import Literal
 from candide.core import programs
 from candide.core.assembly import Function, Listing, holding, lines_around, listing, mangled, parse, readable, starting_in
 from candide.core.compile_flags import (
-    entry_words, expanded, is_msvc, loads_code, said, split_command, with_level, without_outputs,
+    entry_words, expanded, is_msvc, is_plain, said, split_command, with_level, without_outputs,
 )
 from candide.core.core import Core
 from candide.core.trust import Trust
@@ -114,8 +114,8 @@ class Assembler:
         compiler = self._program(asked.compiler or project_compiler, folder)
         own, more = (self._flags(some, folder, source) for some in (project_flags, asked.more))
         flags = [*with_level(own, asked.level), *more]
-        if asked.unasked and (loads_code(flags) or not self._is_installed(compiler)):
-            raise NoAssembly("its command runs a program or a plugin of its own: the user can ask for it, with Show Assembly")
+        if asked.unasked and not (is_plain(compiler, flags) and self._is_installed(compiler)):
+            raise NoAssembly("its command has a compiler or a flag that may run something else: the user can ask for it, with Show Assembly")
         functions = self._compiled(compiler, flags, folder, source, asked, stop)
         found, note = _chosen(functions, os.path.realpath(self._root / asked.path), asked)
         names = self._readable_names(found)

@@ -199,7 +199,7 @@ def test_a_compile_that_nobody_waits_for_ends(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="a script as a compiler")
-@pytest.mark.parametrize("flags", ["", "-fplugin=mine.so", "-Xclang -load -Xclang mine.so", "-B.", "@hidden.rsp"])
+@pytest.mark.parametrize("flags", ["", "-fplugin=mine.so", "-fmodule-mapper=|./mine", "-Wp,-fplugin=mine.so", "-Xclang -load -Xclang mine.so", "-B.", "@hidden.rsp"])
 def test_an_agent_gets_nothing_run_but_an_installed_compiler(tmp_path, flags):
     ran = tmp_path / "ran"
     mine = tmp_path / "g++"

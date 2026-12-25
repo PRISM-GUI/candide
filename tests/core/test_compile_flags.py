@@ -2,7 +2,7 @@
 
 import pytest
 
-from candide.core.compile_flags import entry_words, expanded, is_msvc, said, split_command, with_level, without_outputs
+from candide.core.compile_flags import entry_words, expanded, is_msvc, is_plain, said, split_command, with_level, without_outputs
 
 
 def test_the_compiler_is_found_behind_what_launches_it():
@@ -51,3 +51,22 @@ def test_what_is_said_of_a_command_is_short():
     assert said("/usr/bin/g++-14", ["-Iinc", "-O2", "-std=c++20", "-Wall", "-O3", "-march=native"]) == "g++-14 -O3 -std=c++20 -march=native"
     assert said("clang", ["-DA"]) == "clang not optimised"
     assert is_msvc(r"C:\VC\bin\cl.exe") and not is_msvc("/usr/bin/clang")
+
+
+@pytest.mark.parametrize("flags", [
+    "-fplugin=p.so", "-fplugin=p", "-fpass-plugin=p.so", "-Xclang -load -Xclang p.so", "-Xclang=-load", "-B.", "-specs=s", "--specs=s",
+    "-wrapper sh", "--config=c", "-fmodule-mapper=|sh", "-fmodule-mapper=host:80", "-fmodule-mapper=map", "--prefix=.", "-Wp,-fplugin=p.so", "-mllvm -info-output-file=x", "-mllvm=-x",
+    "-fprofile-use=a/b", "@deep.rsp", "-ccc-gcc-name sh", "-Xarch_x86_64 -DA", "-I inc -Wp,-MD,x", "script.sh",
+])
+def test_a_flag_not_known_to_be_harmless_is_not_plain(flags):
+    assert not is_plain("g++", flags.split())
+
+
+def test_an_everyday_command_is_plain_and_only_of_a_compiler():
+    flags = (
+        "-I../inc -I inc -isystem /usr/x -DA=|x -D B=1 -std=c++20 -O2 -march=x86-64-v3 -mavx2 -mcmodel=large -fPIC -fno-exceptions -w "
+        "-fsanitize=address,undefined -Wall -Wno-error=x -Werror -pipe -pthread -include x.h --sysroot=/s -arch arm64 -x c++ -freflection"
+    ).split()
+    for compiler in ("/usr/bin/g++-14", "clang", "c++", "x86_64-conda-linux-gnu-g++", "arm-none-eabi-gcc"):
+        assert is_plain(compiler, flags)
+    assert not any(is_plain(program, flags) for program in ("bash", "/usr/bin/python3", "make", "gcc-ar", "clang-tidy"))

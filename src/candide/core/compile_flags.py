@@ -32,7 +32,18 @@ _DROPPED = re.compile(
     r"|profile-note=|lto|thinlto|embed-bitcode|crash-diagnostics|proc-stat-report"
     r"|(debug|file|macro|coverage|profile)-(prefix-map|compilation-dir)=).*"
 )
-_LOADS_CODE = re.compile(r"-f(plugin|pass-plugin).*|-B.*|-?-specs.*|-wrapper.*|--config.*|-load|-plugin|-add-plugin|-ccc-.*|-fcas-plugin.*")
+# What a command may hold that nobody approved. A list of what is allowed, not of what is refused: compilers have many
+# ways to run a program or to write a file (GCC's -fmodule-mapper=|program, clang's -mllvm -info-output-file=x).
+_COMPILER = re.compile(r"(?:[\w.]+-)*(?:g\+\+|gcc|c\+\+|cc|clang(?:\+\+)?)(?:-[\d.]+)?(?:\.exe)?")
+_PLAIN = re.compile(
+    r"-[DUI].*|-(isystem|iquote|idirafter|include|imacros|isysroot|iframework|F).+|--sysroot=.*"
+    r"|-O[\w]*|-std=[\w+:.-]+|-stdlib=[\w+]+|--target=[\w.-]+|-w|-W[\w+=-]*|-m(?!llvm)[\w.+=,-]+"
+    r"|-f(?!plugin|pass-plugin|module)[\w+-]+(=[\w.+,-]*)?|-pipe|-pthread|-pedantic(-errors)?|-ansi|-nostdinc(\+\+)?|-ffreestanding"
+)
+_PLAIN_WITH_VALUE = frozenset({
+    "-D", "-U", "-I", "-isystem", "-iquote", "-idirafter", "-include", "-imacros", "-isysroot", "--sysroot", "-iframework",
+    "-F", "-x", "-arch", "-target",
+})
 _LEVEL = re.compile(r"-O.*")
 _SAID = re.compile(r"-O.*|-std=.*|-m.*|--target=.*")
 
@@ -86,9 +97,15 @@ def without_outputs(flags: Iterable[str]) -> list[str]:
     return kept
 
 
-def loads_code(flags: Iterable[str]) -> bool:
-    """Whether they make the compiler run something that is not its own: a plugin, another assembler."""
-    return any(_LOADS_CODE.fullmatch(flag) for flag in flags)
+def is_plain(compiler: str, flags: Iterable[str]) -> bool:
+    """Whether this is a compiler, and its flags are known to run nothing else and to write no file."""
+    rest = iter(flags)
+    for flag in rest:
+        if flag in _PLAIN_WITH_VALUE:
+            next(rest, None)
+        elif _PLAIN.fullmatch(flag) is None:
+            return False
+    return _COMPILER.fullmatch(pathlib.PurePath(compiler).name) is not None
 
 
 def with_level(flags: list[str], level: str) -> list[str]:
