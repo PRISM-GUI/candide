@@ -6,7 +6,7 @@ import collections
 import pathlib
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 KEPT_SAMPLES = 1200  # an hour, at one every 3 seconds
 KEPT_ENDED = 20
@@ -133,10 +133,14 @@ class Peaks:
             peak.disk += sum(p.disk - self._disk.get((p.pid, p.started), 0) for p in group)
         self._disk = {(p.pid, p.started): p.disk for p in named[TOGETHER]}
 
-    def give(self) -> dict[str, Peak]:
+    def now(self) -> dict[str, Peak]:
         """Those that lasted, by name."""
-        given, self._by_name = self._by_name, {}
-        return {name: peak for name, peak in given.items() if peak.last - peak.first >= WORTH_KEEPING}
+        return {name: replace(peak) for name, peak in self._by_name.items() if peak.last - peak.first >= WORTH_KEEPING}
+
+    def give(self) -> dict[str, Peak]:
+        """The same, and begins again."""
+        given, self._by_name = self.now(), {}
+        return given
 
 
 def programs(root: int, readings: Iterable[Reading]) -> list[tuple[Reading, list[Reading]]]:

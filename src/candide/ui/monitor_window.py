@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
+from candide.core.shared_memory import COUNTED_IN_EACH
 from candide.core.usage import Alert, Program, size
 from candide.ui import panel_icons
 
@@ -119,6 +121,8 @@ class MonitorSide:
         w.mo_rows.selection = [] if row is None else [row]
         machine = self._monitor.machine
         w.mo_machine.value = f"{size(machine.available)} of {size(machine.memory)} available, {machine.cores} cores"
+        if not sys.platform.startswith("linux"):
+            w.mo_machine.value += f"; {COUNTED_IN_EACH}"
         self._draw_curves(None if row is None else programs[row])
 
     def _draw_curves(self, program: Program | None) -> None:

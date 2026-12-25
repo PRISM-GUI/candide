@@ -129,3 +129,42 @@ def test_a_worktrees_core_answers_with_the_monitor_of_its_project(tmp_path):
         assert not own.monitor._stopped.is_set()
     finally:
         own.close()
+
+
+def test_what_a_killed_candide_used_is_kept(tmp_path, child, monkeypatch):
+    monkeypatch.setattr("candide.core.usage.WORTH_KEEPING", 0.05)
+    monkeypatch.setattr("candide.plugins.monitor.ASIDE_EVERY", 0.1)
+    core = open_workspace(tmp_path)
+    core.monitor._interval = 0.05
+    aside = tmp_path / ".candide" / "peaks.json"
+    _read_until(core.monitor, lambda: aside.exists() and "hungry" in aside.read_text())
+    left = aside.read_text()
+    core.close()
+    assert not aside.exists()  # they are in the facts
+
+    aside.write_text(left)
+    began = time.time()
+    core = open_workspace(tmp_path)
+    try:
+        runs = "select distinct run from usage_history where name = 'hungry'"
+        end = time.monotonic() + 20
+        while len(core.facts.query(runs)) < 2:
+            assert time.monotonic() < end
+            time.sleep(0.05)
+        (last,) = core.facts.query("select max(taken) as at from runs where source = 'monitor'")
+        assert last["at"].timestamp() <= began + 1
+    finally:
+        core.close()
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"a": {"first": "x"}}', '{"a": {"first": 0, "last": 1e300}}'])
+def test_a_file_of_peaks_that_makes_no_sense_is_dropped(tmp_path, text):
+    (tmp_path / ".candide").mkdir()
+    (tmp_path / ".candide" / "peaks.json").write_text(text)
+    core = open_workspace(tmp_path)
+    try:
+        core.monitor.stop()
+        assert core.facts.query("select * from usage_history") == []
+        assert not (tmp_path / ".candide" / "peaks.json").exists()
+    finally:
+        core.close()

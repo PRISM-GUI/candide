@@ -189,14 +189,15 @@ class Facts:
         complete: bool = True,
         ok: bool = True,
         seconds: float | None = None,
+        at: datetime.datetime | None = None,
     ) -> int:
-        """Keep these facts as one run of `source`, dated now; returns the run's number.
+        """Keep these facts as one run of `source`, dated `at`, or now; returns the run's number.
         `complete`: the run covered everything it could (not one test, not only the changed files),
         so its totals compare with other complete runs."""
         with self._lock, self._transaction():
             run = self._next_run()
             self._insert("runs", RUN_COLUMNS, [
-                (run, datetime.datetime.now(), source, commit, complete, ok, seconds)
+                (run, at or datetime.datetime.now(), source, commit, complete, ok, seconds)
             ])
             self._insert("fact_history", ("run", *_COLUMNS), [(run, *_row(fact)) for fact in facts])
         self._run_recorded(run)

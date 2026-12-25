@@ -1,20 +1,25 @@
 """Watches what the programs Candide started use: builds, tests, runs, agents, language servers, terminals."""
 
+import datetime
 import logging
 import os
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 import psutil
 
 from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
-from candide.core.usage import Alert, Alerts, Limits, Machine, Peaks, Program, Reading, Usage, program_name
+from candide.core.peaks_aside import PeaksAside
+from candide.core.shared_memory import SharedMemory
+from candide.core.usage import Alert, Alerts, Limits, Machine, Peak, Peaks, Program, Reading, Usage, program_name
 
 INTERVAL = 3.0
 KEPT_EVERY = 1800.0  # seconds: the peaks of each half hour stay, with the other facts
+ASIDE_EVERY = 60.0  # until then they are in a file: Candide may be killed
 _GRACE_SECONDS = 3.0
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,7 +32,8 @@ class MonitorPlugin:
         self._interval = interval
         self._lock = threading.Lock()
         self._usage, self._alerts, self._peaks = Usage(os.getpid()), Alerts(), Peaks()
-        self._kept_at = time.time()
+        self._kept_at = self._aside_at = time.time()
+        self._aside, self._shared = PeaksAside(core.persist_dir), SharedMemory()
         self.machine = machine()
         self._observers: list[Callable[[list[Alert]], None]] = []
         self._stopped = threading.Event()
@@ -89,14 +95,31 @@ class MonitorPlugin:
         with self._lock:
             peaks, self._kept_at = self._peaks.give(), time.time()
         if peaks:
-            self._core.facts.record("monitor", [_peak_fact(name, peak) for name, peak in peaks.items()])
+            self._record(peaks)
+        self._aside.forget()
+
+    def _record(self, peaks: dict[str, Peak], at: datetime.datetime | None = None) -> None:
+        self._core.facts.record("monitor", [_peak_fact(name, peak) for name, peak in peaks.items()], at=at)
+
+    def _take_the_last_ones(self) -> None:
+        """Those of a Candide that was killed."""
+        if (left := self._aside.take()) is not None:
+            self._record(*left)
+        self._aside.forget()
+
+    def _put_aside(self) -> None:
+        with self._lock:
+            peaks, self._aside_at = self._peaks.now(), time.time()
+        if peaks:
+            self._aside.write(peaks)
 
     def programs_command(self) -> dict:
         """The CPU and memory of each program of this project, the most memory first. Builds, tests, runs, agents,
         language servers and terminals, each with its children: {machine {cores, memory_mb, available_mb}, programs [{pid, name, cpu_percent (100 is
         one core), memory_mb, peak_memory_mb, peak_cpu_percent, cpu_seconds, disk_mb, processes, busiest, ended}]}.
         The last ones that ended are there too: what a build used at most is its peak_memory_mb.
-        disk_mb is what it read and wrote so far."""
+        disk_mb is what it read and wrote so far. Memory several processes share is split between them on Linux;
+        elsewhere it counts in each."""
         return {
             "machine": {
                 "cores": self.machine.cores,
@@ -129,16 +152,24 @@ class MonitorPlugin:
         ]
 
     def _watch(self) -> None:
+        try:
+            self._take_the_last_ones()
+        except Exception:
+            _LOGGER.exception("the last peaks were not kept")
         while not self._stopped.wait(self._interval):
             try:
                 self.read()
                 if time.time() - self._kept_at >= KEPT_EVERY:
                     self.keep_peaks()
+                elif time.time() - self._aside_at >= ASIDE_EVERY:
+                    self._put_aside()
             except Exception:
                 _LOGGER.exception("reading the processes failed")
 
     def read(self) -> None:
         readings, now, self.machine = read_processes(), time.time(), machine()
+        self._shared.look(now, ((each.pid, each.started, each.memory) for each in readings))
+        readings = [replace(each, memory=self._shared.own(each.pid, each.started, each.memory)) for each in readings]
         settings = self._core.settings.current
         with self._lock:
             self._usage.take(now, readings)
