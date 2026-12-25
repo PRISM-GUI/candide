@@ -149,6 +149,12 @@ class NeovimSide:
         if self._session is not None:
             editor_keys.take(self.w._documents[path], functools.partial(self.key, path))
 
+    def renamed(self, path: str) -> None:
+        """Its document stays, under this name: Neovim has another buffer for it."""
+        self.attach(path)
+        if self._session is not None:
+            self._session.forget(self.w._documents)
+
     def key(self, path: str, kind: str, value: str) -> bool:
         session = self._session
         if session is None or path not in self.w._documents:

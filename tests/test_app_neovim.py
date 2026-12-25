@@ -115,6 +115,26 @@ def test_what_candide_changes_reaches_neovim(window, folder, keys):
 
 
 @needs_nvim
+def test_a_renamed_file_keeps_its_keys(window, folder, keys):
+    with prism.headless(window, timeout=40) as app:
+        _open(window, app, "a.txt")
+        _turn_on(window, app)
+        keys.press(window, app, "a.txt", "x")
+        document = window._documents["a.txt"]
+        app.wait_until(lambda: document.text == "ne two\nthree\n", 5)
+
+        def rename():
+            (folder / "a.txt").rename(folder / "c.txt")
+            window.document_renamed("a.txt", "c.txt")
+            window.open_files.replace_all(["c.txt"])
+            window.current_file.value = "c.txt"
+
+        _on_logic_thread(window, app, rename)
+        keys.press(window, app, "c.txt", "x")
+        app.wait_until(lambda: document.text == "e two\nthree\n", 5)
+
+
+@needs_nvim
 def test_off_again_the_editor_has_its_keys_and_neovim_is_gone(window, keys):
     with prism.headless(window, timeout=40) as app:
         _open(window, app, "a.txt")

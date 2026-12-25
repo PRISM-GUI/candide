@@ -1970,6 +1970,7 @@ class _Window(prism.Model):
         if old in self._modified:
             self._modified.remove(old)
             self._modified.add(new)
+        self._neovim.renamed(new)
         source.set_language(highlight_of(self.core, new))
         self._set_typing(new)
         self._show_project_file(new)
