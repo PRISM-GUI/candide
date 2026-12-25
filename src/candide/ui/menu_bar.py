@@ -80,6 +80,7 @@ class MenuBar:
             "pull": pull,
             "diff": pull or w.rv_active.value,
             "file": w.current_path is not None,
+            "bookmarks": bool(w.core.bookmarks.paths()),
             "file_changes": w._changes.can_undo,
             "notebook": w._notebooks.shown() is not None,
             "tests": w._tests is not None,

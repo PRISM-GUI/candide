@@ -109,6 +109,10 @@ _POSTED = {
         lambda w: w._toggle_breakpoint(),
         "Toggles a breakpoint on the caret's line.",
     ),
+    "window.toggle_bookmark": (lambda w: w._bookmarks.toggle(), "Puts a bookmark on the caret's line, or takes it off."),
+    "window.next_bookmark": (lambda w: w._bookmarks.go(1), "Goes to the next bookmark, in this file and then in the others."),
+    "window.previous_bookmark": (lambda w: w._bookmarks.go(-1), "Goes to the bookmark before, in this file and then in the others."),
+    "window.bookmarks": (lambda w: w._bookmarks.choose(), "Lists the project's bookmarks, to go to one."),
     "window.edit_breakpoint": (
         lambda w: w._debug.ask_breakpoint("condition"),
         "Asks for the condition of the breakpoint on the caret's line (empty clears it); makes the breakpoint when there is none.",

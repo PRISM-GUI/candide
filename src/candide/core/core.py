@@ -5,7 +5,9 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from candide.core.breakpoints import Breakpoints, read_saved, write_saved
+from candide.core import bookmarks, breakpoints, line_marks
+from candide.core.bookmarks import Bookmarks
+from candide.core.breakpoints import Breakpoints
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.debugger import Debugger
@@ -96,6 +98,7 @@ class Core:
         self.runner: Runner = LocalRunner()
         self.output = Output()
         self.breakpoints = Breakpoints()
+        self.bookmarks = Bookmarks()
         self.run_options = KeptRunOptions()
         self.exception_filters = ExceptionFilters()
         self.debugger = Debugger()
@@ -233,7 +236,8 @@ def open_workspace(root: pathlib.Path, host: Core | None = None) -> Core:
     core.host = host
     if persist_dir is not None:
         core.run_options = KeptRunOptions(persist_dir / "run_options.json")
-        _keep_breakpoints(core.breakpoints, persist_dir / "breakpoints.json", root)
+        line_marks.keep(core.breakpoints, persist_dir / "breakpoints.json", root, breakpoints.is_valid)
+        line_marks.keep(core.bookmarks, persist_dir / "bookmarks.json", root, bookmarks.is_valid)
         _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.json")
     _loaded, core.plugin_failures = load_plugins(core)
     workspace.watch()
@@ -242,28 +246,6 @@ def open_workspace(root: pathlib.Path, host: Core | None = None) -> Core:
 
         core.local_history = keep_history(core)
     return core
-
-
-def _keep_breakpoints(breakpoints: Breakpoints, file: pathlib.Path, root: pathlib.Path) -> None:
-    """Loads the project's breakpoints, then saves them after each change (when it changes what
-    is saved: an adapter's verdict is not)."""
-    breakpoints.restore(read_saved(file, root))
-    saved = breakpoints.to_data()
-    writing = threading.Lock()  # the snapshot is taken inside it: the last save written is the newest
-
-    def save(_path: str, _lines: list[int]) -> None:
-        nonlocal saved
-        with writing:
-            data = breakpoints.to_data()
-            if data == saved:
-                return
-            try:
-                write_saved(file, data)
-                saved = data
-            except OSError:
-                _LOGGER.exception("could not save the breakpoints")
-
-    breakpoints.observe(save)
 
 
 def _keep_exception_filters(filters: ExceptionFilters, file: pathlib.Path) -> None:

@@ -2,7 +2,8 @@ import os
 
 import pytest
 
-from candide.core.breakpoints import write_saved
+from candide.core.breakpoints import is_valid
+from candide.core.line_marks import write_saved
 from candide.core import files
 from candide.core.settings import user_only
 from candide.core.files import write_atomic
@@ -60,7 +61,7 @@ def test_a_failed_replace_leaves_the_old_file_and_no_temporary(tmp_path, monkeyp
 
 
 def test_a_symlinked_breakpoints_file_is_neither_read_nor_written(tmp_path):
-    from candide.core.breakpoints import read_saved
+    from candide.core.line_marks import read_saved
 
     (tmp_path / "a.py").write_text("x\n", encoding="utf-8")
     victim = tmp_path / "victim.json"
@@ -68,7 +69,7 @@ def test_a_symlinked_breakpoints_file_is_neither_read_nor_written(tmp_path):
     link = tmp_path / "breakpoints.json"
     link.symlink_to(victim)
 
-    assert read_saved(link, tmp_path) == {}
+    assert read_saved(link, tmp_path, is_valid) == {}
     with pytest.raises(OSError):
         write_saved(link, {"a.py": [{"line": 5}]})
     assert victim.read_text(encoding="utf-8") == '{"a.py": [{"line": 0}]}'

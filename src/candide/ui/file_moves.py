@@ -1,4 +1,4 @@
-"""Renaming a file or a folder: its tabs, breakpoints and place among the recent files follow, and so do
+"""Renaming a file or a folder: its tabs, breakpoints, bookmarks and place among the recent files follow, and so do
 the lines that name it: Python's imports, #include lines, the sources listed for Meson and CMake."""
 
 from __future__ import annotations
@@ -128,9 +128,10 @@ class FileMoves:
     def follow_tabs(self, old: str, new: str) -> None:
         w = self.w
         w._kept.moved(old, new)
-        for path in w.core.breakpoints.paths():
-            if now := moved(path, old, new):
-                w.core.breakpoints.move(path, now)
+        for marks in (w.core.breakpoints, w.core.bookmarks):
+            for path in marks.paths():
+                if now := moved(path, old, new):
+                    marks.move(path, now)
         for path in w._recent_files.paths_kept():
             if now := moved(path, old, new):
                 w._recent_files.move(path, now)

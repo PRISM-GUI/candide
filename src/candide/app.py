@@ -32,6 +32,7 @@ from candide.core.workspace import is_library, is_network_path, names_a_project_
 from candide.core.wrapping import wraps
 from candide.ui import breakpoint_marks, menus, panel_icons
 from candide.ui.at_caret import AtCaret
+from candide.ui.bookmarks_window import BookmarksSide
 from candide.ui.clipboard import copy_text
 from candide.ui.code_font import CodeFont
 from candide.ui.console_window import ConsoleSide
@@ -397,6 +398,7 @@ class _Window(prism.Model):
         core.current_line = self._caret_line
         core.panels.add("files", "Files", self._build_files, area="left", icon=panel_icons.FILES)
         self._outline = OutlineSide(self)
+        self._bookmarks = BookmarksSide(self)
         core.panels.add("problems", "Problems", self._build_problems, area="bottom", icon=panel_icons.PROBLEMS)
         self._search = SearchSide(self)
         self._consoles = ConsoleSide(self)
@@ -877,7 +879,7 @@ class _Window(prism.Model):
     def _show_breakpoints(self, path: str) -> None:
         document = self._documents.get(path)
         if document is not None:
-            breakpoint_marks.show(document, self.core.breakpoints.gutter(path))
+            breakpoint_marks.show(document, path, self.core.breakpoints, self.core.bookmarks)
 
     def _go_to_definition(self) -> None:
         self._toggle_from(self._caret_location())
@@ -2061,7 +2063,7 @@ class _Window(prism.Model):
         if not library:
             self._folded.fold_again(source, path)
         name = self._names[path] = OpenName(path)
-        breakpoint_marks.attach(source, name, self.core.breakpoints)
+        breakpoint_marks.attach(source, name, self.core.breakpoints, self.core.bookmarks)
         self._documents[path] = source
         self._neovim.attach(path)
         source.observe_caret(lambda _at: self._caret_moved(name.path))
@@ -2235,6 +2237,7 @@ class _Window(prism.Model):
             self._notebooks.write(path)
             return
         save_text(self.core.workspace.root / path, self._documents[path].text)
+        self._bookmarks.saved(path)
         if by_user:
             self._kept.saved(path)
         self._modified.discard(path)

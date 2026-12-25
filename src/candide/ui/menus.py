@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one that names its board), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one that names its board), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -23,7 +23,7 @@ class Item(NamedTuple):
 
 SEPARATOR = "-"
 _ACROSS = "Ctrl+Alt+" if sys.platform == "darwin" else "Alt+"  # Option+Left moves by word in a Mac's text
-GREYED = frozenset({"file", "runs", "tests", "debugging"})
+GREYED = frozenset({"file", "bookmarks", "runs", "tests", "debugging"})
 
 FILE_MENU = (
     Item("New File\u2026", "window.new_file", "Ctrl+N"),
@@ -85,6 +85,10 @@ GO_MENU = (
     Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
     Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),
     Item("Go to Line\u2026", "window.go_to_line", "Ctrl+G", needs="file"),
+    Item("Toggle Bookmark", "window.toggle_bookmark", "Ctrl+Alt+B", needs="file"),
+    Item("Next Bookmark", "window.next_bookmark", "Ctrl+Alt+J", needs="bookmarks"),
+    Item("Previous Bookmark", "window.previous_bookmark", "Ctrl+Alt+Shift+J", needs="bookmarks"),
+    Item("Bookmarks\u2026", "window.bookmarks", "Ctrl+Alt+Shift+B", needs="bookmarks"),
     Item("Switch Branch\u2026", "window.switch_branch", needs="panel.git"),
     Item("New Branch\u2026", "window.new_branch", needs="panel.git"),
     Item("Back", "window.back", f"{_ACROSS}Left"),
