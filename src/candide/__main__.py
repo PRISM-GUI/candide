@@ -6,7 +6,10 @@ import logging
 import os
 import pathlib
 import sys
+import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import Future, wait
 
 import prism
 
@@ -19,15 +22,14 @@ from candide.core.recent import RecentFolders
 from candide.core.registry import Claim, Taken, claim
 from candide.core.launch import candide_command
 from candide.core.setup import complete_path
-from candide.core.trust import user_state
-from candide.manager.chat import Chat
-from candide.manager.project_list import ProjectList
+from candide.manager.kept import claim_kept
 from candide.ui.manager_window import manager_window
 from candide.ui.settings_window import code_font
 from candide.ui.start_window import start_window
 
 _LOGGER = logging.getLogger(__name__)
 _STARTING_SECONDS = 30.0  # a background project that opens its door
+_PROMPT_SECONDS = 1.0  # a disk that is well answers sooner
 _STOPPING_SECONDS = 15.0  # a project that closes its agents and tools
 
 
@@ -151,23 +153,40 @@ def _start(said: str = "") -> None:
 
 
 def _manage() -> None:
-    """The manager's window; one at a time, since it keeps one list and one chat."""
-    folder = user_state() / "manager"
-    folder.mkdir(parents=True, exist_ok=True)
-    try:
-        held = claim(folder)
-    except Taken:
-        said = "The manager is open already"
+    """The manager's window; one at a time, since it keeps one list and one chat. It opens, and closes, on a home
+    whose disk does not answer too."""
+    font, claimed = _aside(code_font), _aside(claim_kept)
+    wait([font, claimed], _PROMPT_SECONDS)
+    failure = claimed.exception() if claimed.done() else None
+    if failure is None:
+        window = manager_window(lambda: claimed.result()[1])
+        try:
+            prism.on_close_request(window.may_close)
+            prism.run(window, title="Candide - Projects", mono_font=font.result() if font.done() else "")
+        finally:
+            prism.on_close_request(None)
+            window.close()
+            if claimed.done() and claimed.exception() is None:
+                wait([_aside(claimed.result()[0].release)], _PROMPT_SECONDS)
+        failure = window.failure
+    if failure is not None:
+        said = "The manager is open already" if isinstance(failure, Taken) else f"The manager's list cannot be read: {failure}"
         print(said, file=sys.stderr, flush=True)
-        return _start(said)
-    window = manager_window(ProjectList(), Chat())
-    try:
-        prism.on_close_request(window.may_close)
-        prism.run(window, title="Candide - Projects", mono_font=code_font())
-    finally:
-        prism.on_close_request(None)
-        window.close()
-        held.release()
+        _start(said)
+
+
+def _aside[T](call: Callable[[], T]) -> Future[T]:
+    """On a thread that the end of the process does not wait for."""
+    done: Future[T] = Future()
+
+    def run() -> None:
+        try:
+            done.set_result(call())
+        except Exception as error:
+            done.set_exception(error)
+
+    threading.Thread(target=run, name="candide-aside", daemon=True).start()
+    return done
 
 
 def _replace_process(target: pathlib.Path | str) -> None:

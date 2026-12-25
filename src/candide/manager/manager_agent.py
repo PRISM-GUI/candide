@@ -3,6 +3,7 @@ Candide are the projects.* commands. It has the face of a `Link`, so that the wi
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 from collections.abc import Callable
@@ -10,8 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from candide.agents.events import WaitingChanged
+from candide.agents.events import Option, OptionsChanged, WaitingChanged
 from candide.agents.history import History, Past
+from candide.agents.known_options import KnownOptions
 from candide.agents.preferences import Preferences
 from candide.agents.project_agent import ProjectAgent
 from candide.agents.project_calls import project_calls
@@ -58,9 +60,11 @@ class Manager:
         commands(self._core)
         kept = project.folder / ".candide"
         self._history = History(kept / "agents.json", said_by_user)
+        self._known = KnownOptions(kept / "known-options.json")
+        self._chosen: dict[str, str | bool] = {}  # by category, while none runs
+        self._preferences = Preferences(kept / "agent-options.json", before=general_preferences())
         self._sessions = Sessions(
-            self._core, agents=agents, history=self._history, own_folder=True,
-            preferences=Preferences(kept / "agent-options.json", before=general_preferences()),
+            self._core, agents=agents, history=self._history, own_folder=True, preferences=self._preferences, chosen=self._chosen,
         )
         self._wanted = _Wanted(project.agent)
         self._started: _Wanted | None = None
@@ -107,15 +111,30 @@ class Manager:
         one, None for the agent's last."""
         self.project = replace(self.project, agent=agent)
         self._wanted = _Wanted(agent, conversation)
+        self._chosen.clear()
         self._quick.submit(self._try, self._end_other)
 
     def past(self, agent: str) -> list[Past]:
         """Its conversations, the newest first, the one that runs among them."""
         return [past for past in self._history.entries() if past.agent == agent]
 
+    def known_options(self) -> tuple[Option, ...]:
+        """What its agent offered last, for while it does not run."""
+        return self._known.of(self.project.agent)
+
     def set_option(self, option: str, value: str | bool) -> None:
-        """What the agent says of it comes as an event, the old value when it refuses."""
-        self._quick.submit(self._try, lambda: self._sessions.get(self._agent.at_work()).session.set_option(option, value))
+        """What the agent says of it comes as an event, the old value when it refuses. The next one has it when none runs."""
+        self._quick.submit(self._try, lambda: self._set_option(option, value))
+
+    def _set_option(self, option: str, value: str | bool) -> None:
+        if self._agent.state()["id"] is not None:
+            self._sessions.get(self._agent.at_work()).session.set_option(option, value)
+            return
+        agent = self.project.agent
+        category = self._known.choose(agent, option, value)
+        self._chosen[category] = value
+        self._preferences.picked(agent, category, value)
+        self._tell("options")
 
     def close(self) -> None:
         """Does not wait: the process ends once its agent did."""
@@ -189,6 +208,10 @@ class Manager:
             self._tell_all(self, what, *more)
 
     def _happened(self, session: int, event: object) -> None:
+        if isinstance(event, OptionsChanged) and event.options:
+            self._chosen.clear()  # it has them
+            with contextlib.suppress(RuntimeError):  # it closes
+                self._quick.submit(self._known.heard, self._started.agent, event.options)
         self._tell("event", session, event, False)
 
     def _look(self) -> None:

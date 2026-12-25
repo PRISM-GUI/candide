@@ -19,18 +19,19 @@ from dataclasses import dataclass, field, replace
 
 import prism
 
-from candide.agents.events import OptionsChanged, Prompted, SessionEnded, TurnEnded
+from candide.agents.events import Option, OptionsChanged, Prompted, SessionEnded, TurnEnded
 from candide.agents.history import History, Past
 from candide.core.agents import AgentSpec, load_agents
 from candide.core.last_word import LastWord
 from candide.core.recent import RecentFolders
 from candide.core.settings import user_only
-from candide.manager.chat import Chat, Said, Words, cut
+from candide.manager.chat import Said, Words, cut
+from candide.manager.kept import Kept
 from candide.manager.link import Link
 from candide.manager.manager_agent import Manager, manager_project
 from candide.manager.news import BY_MANAGER, WAKE, said_by_user
 from candide.manager.project_commands import ProjectCommands
-from candide.manager.project_list import MANAGER, ManagerChoice, Project, ProjectList, addressed
+from candide.manager.project_list import MANAGER, Project, addressed
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
 from candide.ui.agent_transcript import THINKING_LINK
@@ -59,6 +60,7 @@ _NOTHING_YET = (
     "Write what you want: the **manager**, an agent, gives the work to your projects' agents and follows it.\n\n"
     "To write to one project's agent yourself, begin with *@* and its name, or click it in the list."
 )
+_READING = "Reading your projects…"
 _NO_PROJECT = f"Add your projects with **+**.\n\n{_NOTHING_YET}"
 _MARKUP = str.maketrans({character: "\\" + character for character in string.punctuation})
 OPEN, CHANGES, STOP_TURN, AUTO = "Open in Candide", "Changes", "Stop its turn", "Auto-approve"
@@ -197,14 +199,14 @@ def _pause(took: float) -> float:
     return max(_DRAW_SECONDS, took)
 
 
-def manager_window(projects: ProjectList, chat: Chat, **how) -> ManagerWindow:
+def manager_window(read: Callable[[], Kept], **how) -> ManagerWindow:
     """A window with its own list: PRISM's trees are declared on the class. `how`: ManagerWindow's."""
 
     class Window(ManagerWindow):
         rows_source = ProjectRows()
         rows = prism.tree_field(rows_source)
 
-    return Window(projects, chat, **how)
+    return Window(read, **how)
 
 
 class ManagerWindow(prism.Model):
@@ -264,8 +266,7 @@ class ManagerWindow(prism.Model):
 
     def __init__(
         self,
-        projects: ProjectList,
-        chat: Chat,
+        read: Callable[[], Kept],
         link: Callable[..., Link] = Link,
         manager: Callable[..., Manager] = Manager,
         recent: RecentFolders | None = None,
@@ -274,8 +275,12 @@ class ManagerWindow(prism.Model):
         quit: Callable[[], None] | None = None,
         settle: float = _SETTLE_SECONDS,
     ):
+        """`read` is called aside: the disk of the user's home may not answer."""
         super().__init__()
-        self._projects, self._chat, self._link = projects, chat, link
+        self.manager: _Followed | None = None  # until all is read; `_projects`, `_chat` and `_choice` are there with it
+        self._made: list[Manager] = []  # none or one, before it is `manager`
+        self.failure: Exception | None = None  # of `read`: the window closes then
+        self._link = link
         self._recent = recent or RecentFolders()
         self._agents = agents if agents is not None else load_agents()
         self._choose_files, self._quit = choose_files or prism.choose_files, quit or prism.quit
@@ -295,20 +300,48 @@ class ManagerWindow(prism.Model):
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
         self.diff_text.set_language("diff")
-        self._choice = ManagerChoice(projects.file.with_name("manager.json"))
         self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
-        self._saver = LastWord(chat.write, lambda error: self.post(functools.partial(self._not_saved, error)))
-        chat.save = self._saver.put
+        self._saver: LastWord | None = None
         self.desk = ManagerDesk(self)
-        self.manager = _Followed(manager(
-            manager_project(self._choice.agent), self._told_from_thread, ProjectCommands(self.desk).register, self._agents,
-        ), Talk(said_by_user))
         self.agent_choice.options = [spec.title for spec in self._agents]
         self.add_agent.options = [spec.title for spec in self._agents]
         self._wire()
-        self.post(lambda: apply_look(user_only().current))
+        self.shown_text.set_text(_READING, markdown=prism.has_markdown)
+        self._read_aside(lambda: user_only().current, apply_look)
+        threading.Thread(target=self._read_kept, args=(read, manager), name="candide-manager-reads", daemon=True).start()
+
+    def _read_kept(self, read: Callable[[], Kept], make: Callable[..., Manager]) -> None:
+        try:
+            kept = read()
+            link = make(
+                manager_project(kept.choice.agent), self._told_from_thread, ProjectCommands(self.desk).register, self._agents,
+            )
+        except Exception as error:
+            self.post(functools.partial(self._not_read, error))
+            return
+        self._made.append(link)
+        if self._closed:
+            link.close()
+        self.post(functools.partial(self._begin, kept, link))
+
+    def _not_read(self, error: Exception) -> None:
+        self.failure = error
+        self._quit()
+
+    def _begin(self, kept: Kept, link: Manager) -> None:
+        self._projects, self._chat, self._choice = kept.projects, kept.chat, kept.choice
+        self._saver = LastWord(kept.chat.write, lambda error: self.post(functools.partial(self._not_saved, error)))
+        kept.chat.save = self._saver.put
+        self.manager = _Followed(link, Talk(said_by_user))
         self._find_lost(self.manager)  # it does not run: what waited for it is not sent
         self._list_changed()
+        self._show_options()
+
+    def _has_read(self) -> bool:
+        """Else the status bar says why nothing happens."""
+        if self.manager is None:
+            self.status.value = "Your projects are still being read: the disk of your home is slow to answer"
+        return self.manager is not None
 
     def _wire(self) -> None:
         self.calls.observe(lambda _value: self._run_posted())
@@ -460,7 +493,7 @@ class ManagerWindow(prism.Model):
 
     def _everyone(self) -> list[_Followed]:
         """Who can be written to."""
-        return [self.manager, *self._followed.values()]
+        return [self.manager, *self._followed.values()] if self.manager is not None else []
 
     # What the manager agent's desk needs
 
@@ -518,6 +551,7 @@ class ManagerWindow(prism.Model):
             "sent": functools.partial(self._sent, project),
             "unsent": functools.partial(self._unsent, project),
             "taken": functools.partial(self._taken, project),
+            "options": self._show_options,
             "unwoken": lambda: self.desk.news.back(WAKE),
         }[what](*more)
 
@@ -723,6 +757,8 @@ class ManagerWindow(prism.Model):
         self._draw_later, self._draw_after = None, end + _pause(end - begin)
 
     def _text(self) -> str:
+        if self.manager is None:
+            return _READING
         project = self._selected()
         about = {each.folder: self._about(each) for each in self._everyone()}
         if project is not None and project.talk.view is not None:
@@ -738,7 +774,7 @@ class ManagerWindow(prism.Model):
 
     def link_clicked(self, target: str) -> None:
         """Only these do something: an agent can write a link too."""
-        if self._message_link(target):
+        if not self._has_read() or self._message_link(target):
             return
         project = self._selected()
         view = project.talk.view if project is not None else None
@@ -813,7 +849,7 @@ class ManagerWindow(prism.Model):
             self._complete(self._match)
             return
         text = self.prompt.value
-        if not text.strip():
+        if not text.strip() or not self._has_read():
             return
         try:
             name, message = addressed(text, [each.project.name for each in self._everyone()])
@@ -875,16 +911,17 @@ class ManagerWindow(prism.Model):
     def _use(self, agent: str, conversation: str | None = None) -> None:
         self._save(lambda: self._choice.choose(agent))
         self.manager.link.use(agent, conversation)
+        self._show_options()
 
     # Its model and effort
 
     def _show_options(self) -> None:
         """Under the prompt, while what is written there goes to the manager."""
-        view = self.manager.talk.view if self._selected() in (None, self.manager) else None
+        options = self._options() if self.manager is not None and self._selected() in (None, self.manager) else ()
         self._showing = True
         try:
             for name, category in _OPTIONS.items():
-                option = own_option(view.options, category) if view is not None else None
+                option = own_option(options, category)
                 field = getattr(self, name)
                 if option is not None:
                     field.options = list(value_names(option))
@@ -894,9 +931,13 @@ class ManagerWindow(prism.Model):
         finally:
             self._showing = False
 
-    def _option_chosen(self, name: str, label: str | None) -> None:
+    def _options(self) -> tuple[Option, ...]:
+        """Those it has, else the last known ones."""
         view = self.manager.talk.view
-        option = own_option(view.options, _OPTIONS[name]) if view is not None else None
+        return (view.options if view is not None else ()) or self.manager.link.known_options()
+
+    def _option_chosen(self, name: str, label: str | None) -> None:
+        option = own_option(self._options(), _OPTIONS[name]) if self.manager is not None else None
         if self._showing or option is None or label not in value_names(option) or label == current_name(option):
             return
         self.manager.link.set_option(option.id, value_names(option)[label])
@@ -983,6 +1024,8 @@ class ManagerWindow(prism.Model):
             self._list_changed()
 
     def _ask_add(self) -> None:
+        if not self._has_read():
+            return
         self._offer([])
         self.add_popup.open = True
         self._read_aside(self._recent.folders, self._offer_recent)
@@ -1080,7 +1123,7 @@ class ManagerWindow(prism.Model):
             self._draw_later.cancel()
         self.desk.close()
         self._pictures.stop()
-        for project in self._everyone():
-            project.link.close()
-        if not self._saver.close(_LAST_WRITE_SECONDS):
+        for link in [each.link for each in self._everyone()] or self._made:
+            link.close()
+        if self._saver is not None and not self._saver.close(_LAST_WRITE_SECONDS):
             _LOGGER.warning("the end of the manager's chat is not saved")

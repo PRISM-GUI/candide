@@ -17,7 +17,8 @@ from candide.core.recent import RecentFolders
 from candide.manager.chat import Chat, Said
 from candide.manager.link import Picture
 from candide.manager.news import BY_MANAGER, said_by_user
-from candide.manager.project_list import ProjectList
+from candide.manager.kept import Kept
+from candide.manager.project_list import ManagerChoice, ProjectList
 from candide.ui.manager_window import ITS_AGENT, manager_window
 
 _SPECS = [AgentSpec("claude", "Claude Code", ("claude",)), AgentSpec("vibe", "Vibe", ("vibe",))]
@@ -28,6 +29,7 @@ class FakeLink:
         self.project, self._tell, self.picture = project, tell, Picture()
         self.asked: list[tuple] = []
         self.began = False  # as the manager agent's
+        self.known = ()  # the options its agent had last
         self.conversations: dict[str, list[Past]] = {}  # the manager agent's, by agent
         self.run = lambda: None  # what was posted: with no app running, nothing else does
 
@@ -35,6 +37,9 @@ class FakeLink:
         if name.startswith("_"):
             raise AttributeError(name)
         return lambda *args, **how: self.asked.append((name, *args, *how.items()))
+
+    def known_options(self):
+        return self.known
 
     def past(self, agent):
         return self.conversations.get(agent, [])
@@ -69,7 +74,7 @@ def rig(tmp_path, monkeypatch):
     prism.on_error(errors.append)  # an observer's error is only printed otherwise
 
     class Rig:
-        def __init__(self, *names):
+        def __init__(self, *names, read=None):
             self.links: dict[str, FakeLink] = {}
             self.quits = 0
             self.tools, self.commands = {}, self
@@ -82,10 +87,12 @@ def rig(tmp_path, monkeypatch):
                 self.projects.add(tmp_path / name, "claude")
             self.chat = Chat(tmp_path / "chat.json")
             self.window = manager_window(
-                self.projects, self.chat, link=self._link, manager=self._manager, recent=self.recent, agents=_SPECS,
+                read or (lambda: Kept(self.projects, self.chat, ManagerChoice(tmp_path / "manager.json"))), link=self._link, manager=self._manager, recent=self.recent, agents=_SPECS,
                 choose_files=lambda on_done, **how: self.dialogs.append(on_done), quit=self._quit, settle=0.0,
             )
             made.append(self)
+            if read is None:
+                self.wait(lambda: self.window.manager is not None)
 
         def _link(self, project, tell):
             self.links[project.name] = FakeLink(project, tell)
@@ -580,6 +587,66 @@ def test_the_managers_model_and_effort_are_chosen_under_the_prompt(rig):
     assert window.model_show.value
     manager.says(SessionEnded("it stopped"))
     assert not window.model_show.value
+
+
+def test_the_managers_last_known_model_is_offered_before_it_runs(rig):
+    app = rig("prism")
+    window, manager = app.window, app.links["manager"]
+    manager.known = _options().options
+    manager.tell("options")
+    assert window.model_show.value and window.model.value == "Opus" and manager.asked == []
+    window.model.value = "Haiku"
+    assert manager.asked == [("set_option", "m", "haiku")]
+
+
+def test_a_home_that_does_not_answer_does_not_hold_the_window(rig, tmp_path):
+    answers = threading.Event()
+    projects, chat = ProjectList(tmp_path / "projects.json"), Chat(tmp_path / "chat.json")
+    (tmp_path / "prism").mkdir()
+    projects.add(tmp_path / "prism", "claude")
+
+    def read():
+        answers.wait(10)
+        return Kept(projects, chat, ManagerChoice(tmp_path / "manager.json"))
+
+    app = rig(read=read)
+    window = app.window
+    with prism.headless(window, timeout=20) as shown:
+        app.running = True
+        window.post(lambda: app.write("@prism hello"))
+        shown.wait_until(lambda: "still being read" in window.status.value, 5)
+        assert "Reading your projects" in _shown(app) and window.prompt.value == "@prism hello" and window.may_close()
+        window.post(window._ask_add)
+        window.post(answers.set)
+        shown.wait_until(lambda: window.manager is not None and app.rows() == [("All projects", ""), ("prism", "not started")], 5)
+        assert not window.add_popup.open
+        window.post(window.submit)
+        shown.wait_until(lambda: app.sent("prism") == ["hello"], 5)
+
+
+def test_a_window_closed_before_its_projects_are_read_leaves_no_agent(rig, tmp_path):
+    answers = threading.Event()
+
+    def read():
+        answers.wait(10)
+        return Kept(ProjectList(tmp_path / "projects.json"), Chat(tmp_path / "chat.json"), ManagerChoice(tmp_path / "manager.json"))
+
+    app = rig(read=read)
+    app.window.close()
+    answers.set()
+    end = time.monotonic() + 5
+    while "manager" not in app.links or app.links["manager"].asked != [("close",)]:
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.01)
+
+
+def test_what_cannot_be_read_ends_the_window_and_is_kept_to_be_said(rig):
+    def read():
+        raise PermissionError(13, "not yours")
+
+    app = rig(read=read)
+    app.wait(lambda: app.quits == 1)
+    assert "not yours" in str(app.window.failure)
 
 
 def test_a_past_conversation_of_the_manager_goes_on(rig):

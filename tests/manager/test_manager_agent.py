@@ -75,8 +75,8 @@ def test_it_has_the_projects_and_nothing_else(make):
     rig.link.send("hello", "m1")
     _until(_idle(rig))
     text = rig.text()
-    assert "projects.list" in text and "the user's own agents" in text
-    assert not any(name in text for name in ("git.", "window.", "agents.start", "code."))
+    assert "## projects\nlist" in text and "the user's own agents" in text
+    assert not any(f"## {group}" in text for group in ("git", "window", "agents", "code"))
 
 
 def test_the_next_one_takes_the_conversation_up(make):
@@ -195,6 +195,24 @@ def test_its_model_is_its_own_and_kept(make):
     second.link.send("hello", "m2")
     _until(_idle(second))
     _until(lambda: _values(second)[model] == other)
+
+
+def test_its_model_is_chosen_before_it_runs_and_holds_for_the_conversation_taken_up(make):
+    first = make()
+    first.link.send("hello", "m1")
+    _until(_idle(first))
+    _until(lambda: first.link.known_options())
+    first.link.close()
+    second = make()
+    model = next(option for option in second.link.known_options() if option.category == "model")
+    other = next(each.value for each in model.values if each.value != model.value)
+    second.link.set_option(model.id, other)
+    _until(lambda: second.of("options"))
+    assert next(option.value for option in second.link.known_options() if option.id == model.id) == other
+    second.link.send("again", "m2")
+    _until(lambda: "echo: again" in second.text())
+    assert [event.options for event in second.events(OptionsChanged)][0] and _values(second)[model.id] == other
+    assert [each.title for each in second.link.past("fake")] == ["hello"]  # taken up, not a new one
 
 
 def test_a_past_conversation_goes_on_and_a_new_one_begins(make):

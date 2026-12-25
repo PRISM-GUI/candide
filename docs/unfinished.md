@@ -22,8 +22,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Manager window
 
-- The chat, the list and the settings are read before the window opens: a home folder that does not answer holds it.
-- The manager's model and effort can only be chosen once it runs: the agent tells what there is.
+- A project added to the list, one removed, and the manager's agent chosen are written on the window's thread: slow when the disk of the home is.
+- The manager's model and effort can be chosen before it runs from its second run on: only the agent tells what there is.
 - Keep/Drop review of a worker of another project; workers on other machines.
 - Never run with a real manager agent, on macOS or on Windows.
 

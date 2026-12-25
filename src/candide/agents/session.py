@@ -56,6 +56,7 @@ from candide.agents.events import (
     TurnEnded,
     UserMessage,
 )
+from candide.agents.preferences import KEPT
 from candide.agents.updates import options_of, quota_of, status_event, with_mode
 from candide.core.agents import AgentMissing, AgentSpec, resolve_command
 from candide.core.files import save_text
@@ -140,6 +141,7 @@ class AgentSession:
         conversation: str | None = None,
         on_prompt: Callable[[str, str], None] = lambda conversation, text: None,
         preferred: Mapping[str, str | bool] | None = None,
+        chosen: Mapping[str, str | bool] | None = None,
         on_picked: Callable[[str, str | bool], None] = lambda category, value: None,
         is_windows: Callable[[], bool] = _is_windows,
         kill_tree: Callable[[int], None] = _taskkill_tree,
@@ -168,6 +170,7 @@ class AgentSession:
         self._on_prompt = on_prompt
         self.takes_images: bool | None = None  # None until the agent has answered
         self._preferred = preferred or {}  # option category -> what a new conversation starts with
+        self._chosen = chosen or {}  # the same, for one that is taken up too
         self._on_picked = on_picked  # (category, value) the user picked and the agent took
         self._pending: dict[int, asyncio.Future] = {}
         self._pending_allow_once: dict[int, str | None] = {}
@@ -310,14 +313,15 @@ class AgentSession:
     async def _open_conversation(self, conn, **where) -> str:
         if self._conversation is None:
             opened = await conn.new_session(**where)
-            self._options = options_of(opened.config_options)
-            for category, value in self._preferred.items():
-                await self._prefer(conn, opened.session_id, category, value)
-            self._show_options(self._options)
-            return opened.session_id
-        loaded = await conn.load_session(session_id=self._conversation, **where)
-        self._show_options(options_of(loaded.config_options))
-        return self._conversation
+            id, wanted = opened.session_id, {**self._preferred, **self._chosen}
+        else:
+            opened = await conn.load_session(session_id=self._conversation, **where)
+            id, wanted = self._conversation, self._chosen
+        self._options = options_of(opened.config_options)
+        for category in [category for category in KEPT if category in wanted]:
+            await self._prefer(conn, id, category, wanted[category])
+        self._show_options(self._options)
+        return id
 
     async def _prefer(self, conn, session_id: str, category: str, value: str | bool) -> None:
         """Sets what the user picked last time, when the agent still offers it."""

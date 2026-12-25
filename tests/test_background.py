@@ -251,6 +251,25 @@ def test_the_manager_opens_once(folder):
             assert "Traceback" not in rest, rest
 
 
+def test_the_managers_window_opens_and_closes_on_a_home_that_does_not_answer(monkeypatch):
+    import prism
+
+    from candide import __main__
+
+    answers, shown = threading.Event(), []
+    monkeypatch.setattr(__main__, "_PROMPT_SECONDS", 0.1)
+    monkeypatch.setattr(__main__, "claim_kept", lambda: answers.wait(30))
+    monkeypatch.setattr(__main__, "code_font", lambda: answers.wait(30))
+    monkeypatch.setattr(prism, "run", lambda window, **how: shown.append((window.shown_text.text, how["mono_font"])))
+    begin = time.monotonic()
+    try:
+        __main__.main(["--manager"])
+    finally:
+        answers.set()
+    assert time.monotonic() - begin < 10 and len(shown) == 1
+    assert "Reading your projects" in shown[0][0] and shown[0][1] == ""
+
+
 @pytest.mark.parametrize("args", [["--manager", "--background"], ["--manager", "x"]])
 def test_the_manager_takes_no_folder(args):
     process = _candide(*args)

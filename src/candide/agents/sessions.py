@@ -4,7 +4,7 @@ import functools
 import itertools
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -94,10 +94,12 @@ class Sessions:
         read_file: Callable[[Path], str | None] | None = None,
         history: History | None = None,
         preferences: Preferences | None = None,
+        chosen: Mapping[str, str | bool] | None = None,
         own_folder: bool = False,
     ):
         """`on_event(session_id, event)` may be called from any thread, and must not wait. `own_folder`: the
-        workspace is a folder Candide made, which nobody has to trust."""
+        workspace is a folder Candide made, which nobody has to trust. `chosen`, by category of option, is what
+        the next session begins with, a past one too; it may change."""
         self._core = core
         self._on_event = on_event
         self._telling = threading.RLock()  # an event is kept and told as one step; taken before _lock
@@ -108,6 +110,7 @@ class Sessions:
         self._write_file: WriteFile | None = None
         self._history = history or History(None)
         self._preferences = preferences or general_preferences()
+        self._chosen = chosen if chosen is not None else {}
         self._own_folder = own_folder
         self._ids = itertools.count(1)
         self._running: dict[int, Running] = {}
@@ -509,6 +512,7 @@ class Sessions:
             conversation=past.conversation if past is not None else None,
             on_prompt=lambda conversation, text: self._prompted(session_id, conversation, text),
             preferred=self._preferences.of(spec.name),
+            chosen=dict(self._chosen),
             on_picked=functools.partial(self._preferences.picked, spec.name),
         )
 
