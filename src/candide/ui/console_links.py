@@ -7,6 +7,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from candide.core.workspace import is_network_path
 from candide.plugins.compiler_output import COMPILER_LINE, MSVC_LINE, resolve, shown
 
 Link = tuple[int, int, str]  # start, end (str indexes into the line), "path:line:col" 0-based
@@ -54,6 +55,8 @@ def _existing_path(
     root: pathlib.Path,
     exists: Callable[[pathlib.Path], bool],
 ) -> str | None:
+    if is_network_path(file):
+        return None
     candidates = (resolve(file, base) for base in bases)
     found = next((c for c in candidates if _is_file(exists, pathlib.Path(c))), None)
     return None if found is None else shown(found, root)
@@ -86,7 +89,7 @@ def file_url_target(
 ) -> str | None:
     """The link target for a `file://` URL that names an existing file, else None."""
     parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost") or is_network_path(urllib.parse.unquote(parsed.path)):
         return None
     path = _existing_path(urllib.request.url2pathname(parsed.path), [root], root, exists)
     return None if path is None else f"{path}:0:0"

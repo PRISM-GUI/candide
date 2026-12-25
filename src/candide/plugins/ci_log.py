@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from candide.core.ansi import strip_ansi
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
+from candide.core.workspace import is_network_path
 from candide.plugins.compiler_column import CompiledSources, is_compiled
 
 SOURCE = "ci"
@@ -57,6 +58,8 @@ def diagnostics(job: str, lines: Iterable[str], is_file: Callable[[str], bool], 
 def _in_workspace(file: str) -> str:
     """A compiler names files from its build folder: "../src/a.cpp" is "src/a.cpp". "" for one that
     is not named from the project."""
+    if is_network_path(file):
+        return ""
     parts = pathlib.PurePosixPath(file.replace("\\", "/")).parts
     while parts and parts[0] == "..":
         parts = parts[1:]

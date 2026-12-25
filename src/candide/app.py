@@ -28,7 +28,7 @@ from candide.core.panels import holds, shown
 from candide.core.project_changes import is_ours, touches_files
 from candide.core.recent import RecentFiles
 from candide.core.syntax_download import DownloadError, default_folder, download
-from candide.core.workspace import is_library, names_a_project_file
+from candide.core.workspace import is_library, is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
 from candide.ui import breakpoint_marks, menus, panel_icons
 from candide.ui.at_caret import AtCaret
@@ -1679,6 +1679,9 @@ class _Window(prism.Model):
             self.status.value = f"cannot open {target}"
             return
         path, line, column = place.groups()
+        if is_network_path(path):
+            self.status.value = f"{path} is on another computer: not opened"
+            return
         self._open(path)
         document = self._documents.get(path)
         if document is not None:

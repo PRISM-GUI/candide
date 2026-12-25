@@ -15,7 +15,7 @@ import prism
 from candide.core.panels import is_shown
 from candide.core.trust import Trust
 from candide.core.python_choice import folder_of, is_conda, is_environment
-from candide.core.workspace import project_python
+from candide.core.workspace import is_network_path, project_python
 from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.run import python_env
 from candide.ui import panel_icons
@@ -352,6 +352,8 @@ class TerminalSide:
 
 def _plain_file(word: str, root: pathlib.Path) -> str | None:
     name = word.strip("\"'`()[]<>,;:")
+    if is_network_path(name):
+        return None
     try:
         found = bool(name) and (root / name).is_file()
     except OSError:  # too long to be a file's name

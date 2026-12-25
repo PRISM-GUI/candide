@@ -93,6 +93,12 @@ def names_a_project_file(path: str) -> bool:
     return bool(path) and not windows.anchor and ".." not in windows.parts and "\0" not in path
 
 
+def is_network_path(path: str) -> bool:
+    """Whether `path` names another computer or a device of Windows, by its text alone: see names_a_project_file.
+    To ask before the disk is, of any path a program, a page or the clipboard gives."""
+    return path.replace("\\", "/").startswith(("//", "/??/"))
+
+
 # In a folder nobody looks into: a Meson build folder, a CMake one, a virtualenv, whatever their names, and
 # a cache as pytest, ruff and cargo mark theirs.
 _MARKS = ("meson-info", "CMakeCache.txt", "pyvenv.cfg", "CACHEDIR.TAG")

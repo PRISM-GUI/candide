@@ -7,6 +7,7 @@ import functools
 import pathlib
 
 from candide.core.place import Place, files_ending, in_project
+from candide.core.workspace import is_network_path
 from candide.ui.quick_open import LIMIT, rank
 
 LINE_PREFIX = ":"
@@ -32,7 +33,7 @@ def _files(window, query: str, place: Place) -> list[Row]:
     workspace = window.core.workspace
     path, files = in_project(workspace.root, place.path), workspace.files()
     found = files_ending(files, path)
-    if not found and pathlib.PurePath(path).is_absolute() and pathlib.Path(path).is_file():
+    if not found and not is_network_path(path) and pathlib.PurePath(path).is_absolute() and pathlib.Path(path).is_file():
         found = [path]  # of a library, in a traceback
     named = dict.fromkeys([*found, *rank(files, path, window._recent)])
     return [(f"{file}{_after(place)}", functools.partial(_go, window, file, place, query)) for file in list(named)[:LIMIT]]

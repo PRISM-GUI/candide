@@ -86,3 +86,12 @@ def test_without_a_file_a_line_goes_nowhere(window):
         assert window.quick_results.to_list() == ["No file is open"]
         _on_logic_thread(window, app, window._quick.accept)
         assert window.current_path is None
+
+
+@pytest.mark.parametrize("path", ["//server/share/x.py", "\\\\server\\share\\x.py"])
+def test_a_link_to_another_computer_is_said_and_not_opened(window, monkeypatch, path):
+    opened = []
+    monkeypatch.setattr(window, "_open", lambda path, **_kept: opened.append(path))
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._open_link(f"{path}:2:0"))
+        assert opened == [] and window.status.value == f"{path} is on another computer: not opened"

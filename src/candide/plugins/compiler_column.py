@@ -7,6 +7,7 @@ import unicodedata
 from collections.abc import Callable, Sequence
 
 from candide.core.imports import CPP_SUFFIXES
+from candide.core.workspace import is_network_path
 
 _TAB = 8
 _SOURCE_LINE = re.compile(r"^\s*\d+ \| ")
@@ -26,6 +27,8 @@ class CompiledSources:
         return editor_column(lines[row], column, shown_under) if row < len(lines) else column
 
     def _lines(self, path: str) -> list[str]:
+        if is_network_path(path):
+            return []
         if path not in self._files:
             try:
                 text = (self._root / path).read_text(encoding="utf-8", errors="replace")
