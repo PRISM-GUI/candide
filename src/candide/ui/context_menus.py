@@ -49,6 +49,7 @@ def editor_items(markdown: bool = False, agents: bool = False, cpp: bool = False
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",
+        "Format Selection",
         *([ASK] if agents else []),
         "-",
         "Cut",

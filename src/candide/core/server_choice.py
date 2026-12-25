@@ -51,6 +51,17 @@ def command(server: Server | Formatter) -> list[str]:
     return _found(server.command)
 
 
+def lines_command(formatter: Formatter, first: int, last: int) -> list[str]:
+    """What formats only the lines from `first` to `last`, counted from 1. ValueError when it cannot."""
+    if not formatter.lines:
+        raise ValueError(f"{formatter.name} formats whole files only")
+    return [*command(formatter), *(_told(each, first, last) for each in formatter.lines)]
+
+
+def _told(argument: str, first: int, last: int) -> str:
+    return argument.replace("{first}", str(first)).replace("{last}", str(last)).replace("{after}", str(last + 1))
+
+
 def imports_command(formatter: Formatter) -> list[str]:
     return _found(formatter.imports)
 

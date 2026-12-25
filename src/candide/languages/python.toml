@@ -30,6 +30,7 @@ install = "python-lsp-server"
 name = "ruff"
 command = ["ruff", "format", "--stdin-filename", "{path}", "-"]
 imports = ["ruff", "check", "--select", "I", "--fix-only", "--quiet", "--stdin-filename", "{path}", "-"]
+lines = ["--range={first}:1-{after}:1"]
 install = "ruff"
 
 [[formatters]]
@@ -38,6 +39,7 @@ name = "language server"
 [[formatters]]
 name = "black"
 command = ["black", "--quiet", "--stdin-filename", "{path}", "-"]
+lines = ["--line-ranges={first}-{last}"]
 install = "black"
 
 [[debuggers]]

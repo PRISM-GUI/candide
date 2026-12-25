@@ -1400,8 +1400,8 @@ class _FakeServer:
 
         return self._pool.submit(answer)
 
-    def formatting_async(self, path, tab_size, insert_spaces):
-        self.format_asks.append((path, tab_size, insert_spaces))
+    def formatting_async(self, path, tab_size, insert_spaces, lines=None):
+        self.format_asks.append((path, tab_size, insert_spaces) if lines is None else (path, lines))
 
         def answer():
             if self._format_gate is not None:
@@ -2539,6 +2539,22 @@ def test_shift_alt_f_formats_the_open_file_as_one_undo_step(tmp_path, monkeypatc
             assert window.status.value == "Formatted"
             assert window._documents["a.py"].undo()
             assert window._documents["a.py"].text == _TWO_FILES["a.py"]
+    finally:
+        window.close()
+
+
+def test_only_the_selected_lines_are_formatted(tmp_path, monkeypatch):
+    server = _FakeServer(formats=_format_edits()[:1])
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._documents["a.py"].set_caret(0, 2)
+            window._documents["a.py"].set_caret(1, 0, extend=True)  # the second line has nothing of it
+            window._post(lambda: window._editor_menu_choice("Format Selection"))
+            app.wait_until(lambda: window._documents["a.py"].text == "def f():\n    pass\nf()\n", 5)
+            assert server.format_asks == [("a.py", (1, 1))]
     finally:
         window.close()
 

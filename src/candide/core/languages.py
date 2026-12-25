@@ -18,11 +18,13 @@ class Server:
 class Formatter:
     """A program that reads a file's text and writes it formatted. "{path}" in the command is the file's path, for
     the project's own rules. An empty command: the language server formats. `imports` is the same for what only puts
-    the imports in order; empty: the language server does."""
+    the imports in order; empty: the language server does. `lines` is added to the command to format only some, from
+    "{first}" to "{last}" ("{after}": the one after it); empty: it cannot."""
 
     name: str
     command: list[str] = field(default_factory=list)
     imports: list[str] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)
     install: str | None = None  # a bare pip project name that installs the program
 
 

@@ -751,7 +751,7 @@ while True:
         break
     method = message.get("method")
     if method == "initialize":
-        capabilities = {"documentFormattingProvider": True} if formats else {}
+        capabilities = {"documentFormattingProvider": True, "documentRangeFormattingProvider": True} if formats else {}
         if quick_fixes:
             capabilities["codeActionProvider"] = {"provided": True, "resolveProvider": True}
         if imports:
@@ -880,7 +880,7 @@ while True:
         with open(project + "/renames.log", "a", encoding="utf-8") as opened:
             opened.write(json.dumps(message["params"]) + "\\n")
         send({"jsonrpc": "2.0", "id": message["id"], "result": answer})
-    elif method == "textDocument/formatting":
+    elif method in ("textDocument/formatting", "textDocument/rangeFormatting"):
         with open(project + "/formatting.log", "a", encoding="utf-8") as opened:
             opened.write(json.dumps(message["params"]) + "\\n")
         if message["params"]["textDocument"]["uri"].endswith("/b.c"):
@@ -1369,6 +1369,19 @@ def test_formatting_sends_the_options_and_converts_the_answer(project):
         params = json.loads(log.read_text().splitlines()[0])
         assert params["options"] == {"tabSize": 4, "insertSpaces": False}
         assert params["textDocument"]["uri"] == from_fs_path(str(project / "a.c"))
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_formatting_some_lines_names_them(project):
+    server = _fixed_session(project, formatting=True)
+    try:
+        server.open("a.c", "c", "int x;\n", 0)
+        assert _wait(lambda: server._client is not None)
+        assert server.formatting_async("a.c", 4, False, Range(Position(0, 0), Position(0, 6))).result(5)
+        params = json.loads((project / "formatting.log").read_text().splitlines()[0])
+        assert params["range"] == {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 6}}
     finally:
         server.stop()
 

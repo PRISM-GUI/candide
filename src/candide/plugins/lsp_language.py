@@ -324,14 +324,23 @@ class LspLanguage:
         return self._session.workspace_symbols_async(query)
 
     def formatting_async(
-        self, path: str, tab_size: int, insert_spaces: bool
+        self, path: str, tab_size: int, insert_spaces: bool, lines: tuple[int, int] | None = None
     ) -> concurrent.futures.Future[list[TextEdit]]:
         formatter = self._formatter()
         if formatter.command:
-            return self._format_pool.submit(self._format_with, formatter, server_choice.command, path)
+            command = server_choice.command if lines is None else lambda formatter: server_choice.lines_command(formatter, *lines)
+            return self._format_pool.submit(self._format_with, formatter, command, path)
         if formatter is server_choice.NO_FORMATTER or self._session is None:
             return _answered([])
-        return self._session.formatting_async(path, tab_size, insert_spaces)
+        return self._session.formatting_async(path, tab_size, insert_spaces, self._whole_lines(path, lines))
+
+    def _whole_lines(self, path: str, lines: tuple[int, int] | None) -> Range | None:
+        document = self._core.documents.get(path)
+        if lines is None or document is None:
+            return None
+        first, last = lines
+        end = document.text.split("\n")[last - 1]
+        return Range(Position(first - 1, 0), Position(last - 1, byte_to_utf16(end, len(end.encode()))))
 
     def organize_imports_async(self, path: str) -> concurrent.futures.Future[list[Change]]:
         formatter = self._formatter()

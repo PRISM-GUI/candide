@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -106,6 +107,29 @@ def test_formatter_runs_on_the_open_text(tmp_path, started):
 
     assert edits == [TextEdit("a.py", Range(Position(0, 0), Position(1, 0)), "X = 1\n")]
     assert (tmp_path / "argv.txt").read_text(encoding="utf-8") == "a.py"
+
+
+def test_a_formatter_told_which_lines(tmp_path, started):
+    script = _write_script(tmp_path, "import sys\nprint(sys.argv[1:])\n")
+    languages = _formatted_by(sys.executable, script, "{path}")
+    core = _core(tmp_path, languages)
+    language = started(core, Spec(language="python"))
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="fake formats whole files only"):
+        language.formatting_async("a.py", 4, True, (2, 3)).result(5)
+    languages.get("python").formatters[0].lines.append("--range={first}:1-{after}:1,{last}")
+    (edit,) = language.formatting_async("a.py", 4, True, (2, 3)).result(5)
+    assert edit.new_text == "['a.py', '--range=2:1-4:1,3']\n"
+
+
+@pytest.mark.skipif(shutil.which("clang-format") is None, reason="no clang-format here")
+def test_clang_format_leaves_the_other_lines(tmp_path, started):
+    core = _core(tmp_path)
+    core.settings.set_entry("formatters", "cpp", "clang-format")
+    language = started(core, Spec(language="cpp"))
+    (tmp_path / "a.cpp").write_text("int  a;\nint  b;\nint  c;\n", encoding="utf-8")
+    (edit,) = language.formatting_async("a.cpp", 4, True, (2, 2)).result(20)
+    assert edit.new_text == "int  a;\nint b;\nint  c;\n"
 
 
 def test_failing_formatter_raises_with_its_stderr(tmp_path, started):

@@ -41,6 +41,7 @@ def test_the_editor_offers_its_navigation_and_edit_commands():
         "Rename Symbol…",
         "Quick Fix…",
         "Format Document",
+        "Format Selection",
         "-",
         "Cut",
         "Copy",
@@ -73,7 +74,7 @@ def test_editor_items_offer_show_diagram_in_markdown():
 
 def test_the_editor_offers_agents_where_there_are_some():
     items = editor_items(agents=True)
-    assert items[items.index("Format Document") + 1] == "Ask an agent\u2026" and "Ask an agent\u2026" not in editor_items()
+    assert items[items.index("Format Selection") + 1] == "Ask an agent\u2026" and "Ask an agent\u2026" not in editor_items()
 
 
 def test_what_changed_since_a_kept_version_offers_it_back():

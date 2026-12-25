@@ -85,7 +85,7 @@ class FakeProvider:
             ]
         )
 
-    def formatting_async(self, path, tab_size, insert_spaces):
+    def formatting_async(self, path, tab_size, insert_spaces, lines=None):
         return _answered([])
 
     def code_actions_async(self, loc):

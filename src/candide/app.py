@@ -1439,6 +1439,7 @@ class _Window(prism.Model):
             "Shrink Selection": self._grow.shrink,
             "Undo File Changes": self._changes.undo,
             "Format Document": self._format_document,
+            "Format Selection": functools.partial(self._format_document, selection=True),
             "Organize Imports": self._tidy_code.organize_imports,
             "Quick Fix\u2026": self._quick_fix,
             "Show What the Call Takes": self._say_call,
@@ -1482,9 +1483,9 @@ class _Window(prism.Model):
         document.set_indent(indent.width, tabs=indent.tabs)
         self._indents[path] = indent
 
-    def _formatting(self, path: str):
+    def _formatting(self, path: str, lines: tuple[int, int] | None = None):
         indent = self._indents[path]
-        return self.core.code_model.formatting_async(path, indent.width, not indent.tabs)
+        return self.core.code_model.formatting_async(path, indent.width, not indent.tabs, lines)
 
     def _find(self, method: str, *args, **keywords) -> None:
         document = self._documents.get(self._path) if self._path else None
@@ -1572,13 +1573,14 @@ class _Window(prism.Model):
             return False
         return True
 
-    def _format_document(self) -> None:
+    def _format_document(self, selection: bool = False) -> None:
         path = self._path
         if path is None or self.core.documents.get(path) is None:
             self.status.value = "Open a file to format"
             return
         asked_on = self._documents[path].text
-        self._formatting(path).add_done_callback(
+        lines = selected_lines(self._documents[path].selection) if selection else None
+        self._formatting(path, lines).add_done_callback(
             lambda future: self._post(lambda: self._formatted(path, asked_on, future))
         )
 

@@ -422,21 +422,24 @@ class LspSession:
         )
 
     def formatting_async(
-        self, path: str, tab_size: int, insert_spaces: bool
+        self, path: str, tab_size: int, insert_spaces: bool, only: Range | None = None
     ) -> concurrent.futures.Future[list[TextEdit]]:
         async def request(client: _Client) -> list[types.TextEdit] | None:
             capabilities = self._capabilities
             # a server that cannot format would error, so no request is sent
-            if capabilities is None or not capabilities.document_formatting_provider:
+            if capabilities is None:
                 return None
-            return await client.text_document_formatting_async(
-                types.DocumentFormattingParams(
-                    text_document=types.TextDocumentIdentifier(uri=self._uri(path)),
-                    options=types.FormattingOptions(
-                        tab_size=tab_size, insert_spaces=insert_spaces
-                    ),
+            document = types.TextDocumentIdentifier(uri=self._uri(path))
+            options = types.FormattingOptions(tab_size=tab_size, insert_spaces=insert_spaces)
+            if only is not None:
+                if not capabilities.document_range_formatting_provider:
+                    return None
+                return await client.text_document_range_formatting_async(
+                    types.DocumentRangeFormattingParams(text_document=document, options=options, range=_lsp_range(only))
                 )
-            )
+            if not capabilities.document_formatting_provider:
+                return None
+            return await client.text_document_formatting_async(types.DocumentFormattingParams(text_document=document, options=options))
 
         uri = self._uri(path)
         return self._request_async(

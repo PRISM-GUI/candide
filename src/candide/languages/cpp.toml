@@ -14,6 +14,7 @@ name = "language server"
 [[formatters]]
 name = "clang-format"
 command = ["clang-format", "--assume-filename={path}"]
+lines = ["--lines={first}:{last}"]
 install = "clang-format"
 
 [[debuggers]]

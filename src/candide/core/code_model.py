@@ -152,7 +152,7 @@ class CodeProvider(Protocol):
     ) -> concurrent.futures.Future[list[Symbol]]: ...
 
     def formatting_async(
-        self, path: str, tab_size: int, insert_spaces: bool
+        self, path: str, tab_size: int, insert_spaces: bool, lines: tuple[int, int] | None = None
     ) -> concurrent.futures.Future[list[TextEdit]]: ...
 
     def organize_imports_async(self, path: str) -> concurrent.futures.Future[list[Change]]: ...
@@ -302,12 +302,13 @@ class CodeModel:
         return _combined(futures)
 
     def formatting_async(
-        self, path: str, tab_size: int, insert_spaces: bool
+        self, path: str, tab_size: int, insert_spaces: bool, lines: tuple[int, int] | None = None
     ) -> concurrent.futures.Future[list[TextEdit]]:
+        """`lines`: only those from the first to the last, counted from 1."""
         provider = self._provider_for_path(path)
         if provider is None:
             return _answered([])
-        return provider.formatting_async(path, tab_size, insert_spaces)
+        return provider.formatting_async(path, tab_size, insert_spaces, lines)
 
     def organize_imports_async(self, path: str) -> concurrent.futures.Future[list[Change]]:
         """[] when they are in order, or when nothing can tell."""
