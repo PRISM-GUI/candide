@@ -3,7 +3,7 @@ import pathlib
 import pytest
 
 from candide.core import profiles
-from candide.core.profiles import Function, read, short_cpp, symbol_name
+from candide.core.profiles import Function, elsewhere, read, short_cpp, symbol_name
 
 OURS = """\
 MainThread;<module> (/p/a.py:1);load (/p/a.py:3);read (/p/a.py:9) 400000
@@ -89,3 +89,12 @@ def test_the_hottest_as_text():
         "400.0 ms own (40%), 400.0 ms with what it calls (40%): read, a.py:9",
     ]
     assert len(profiles.hottest(profile, pathlib.Path("/p"), -3).splitlines()) == 2
+
+
+def test_a_file_on_another_computer_is_known_by_its_name():
+    root = pathlib.PureWindowsPath(r"C:\work")
+    for path in (r"\\server\share\a.py", "//server/share/a.py", r"\\?\UNC\server\share\a.py", r"\\.\pipe\x"):
+        assert elsewhere(Function("f", path, 1), root)
+        assert not elsewhere(Function("f", path, 1), pathlib.PureWindowsPath(path).parent)  # a project that is there
+    for path in ("a.py", "/usr/lib/a.py", r"C:\python\a.py", "../a.py"):
+        assert not elsewhere(Function("f", path, 1), root)

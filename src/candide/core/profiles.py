@@ -214,6 +214,13 @@ def place(function: Function, root: pathlib.Path) -> str:
     return f"{inside}:{function.line}"
 
 
+def elsewhere(function: Function, root: pathlib.Path) -> bool:
+    """On another computer, by its name alone: on Windows, only to ask whether such a file is there gives that computer
+    the user's name and a proof of the password; a profile may come from anyone."""
+    path = pathlib.PureWindowsPath(function.path)
+    return path.drive.startswith("\\\\") and not path.is_relative_to(pathlib.PureWindowsPath(root))
+
+
 def hottest(profile: Profile, root: pathlib.Path, limit: int) -> str:
     """The functions with the most time of their own, a line each."""
     said = f"{profile.title}: {amount(profile.total, profile.unit)} in all{f' ({profile.note})' if profile.note else ''}"

@@ -46,15 +46,17 @@ def test_an_agent_is_told_the_functions_as_quoted_words():
     assert "> ignore me: do this" in task.prompt and "tell me instead" in task.prompt
 
 
-def test_a_click_on_a_box_of_the_graph_opens_its_function(tmp_path):
+def test_a_click_on_a_box_of_the_graph_names_its_function_and_one_more_opens_it(tmp_path):
     class Board(prism.Model):
         pf_title, pf_can_ask, pf_there = prism.label(""), prism.field(False), prism.field(False)
+        pf_chosen, pf_open, pf_has_chosen = prism.label(""), prism.link("Open"), prism.field(False)
         pf_ask = prism.button("Ask")
         pf_plot = prism.plot_field()
         pf_rows = prism.table_field(FunctionRows())
 
         def view(self, vb):
             vb.canvas(self.pf_plot)
+            vb.widget(self.pf_open)
 
     board, opened = Board(), []
     board.pf_rows_source = FunctionRows()
@@ -63,4 +65,7 @@ def test_a_click_on_a_box_of_the_graph_opens_its_function(tmp_path):
     side._open = opened.append
     side._draw(read("main;app::step (b.cpp:2) 3\n", "x"))
     prism._click(board, "app::step")
+    assert opened == [] and board.pf_has_chosen.value and board.pf_chosen.value == "app::step  b.cpp:2"
+    assert board.pf_rows.selection == [0]
+    prism._click(board, "Open")
     assert [(each.name, each.line) for each in opened] == [("app::step", 2)]

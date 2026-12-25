@@ -68,7 +68,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
   Python and gdb or lldb-dap for C and C++.
 - **Profiles.** "Run > Profile File" runs the shown Python file, "Profile Target…" a C or C++ program (Linux, with `perf`), and shows where
-  the time went: a flame graph, and the functions with their own and total time. A click goes to the code; an agent can be asked how to make
+  the time went: a flame graph, and the functions with their own and total time. An agent can be asked how to make
   it faster. A `.folded` file, as py-spy writes, opens the same way.
 - **History.** The Git panel's second tab: the project's commits as a graph of its branches, at once on 100,000 commits, with a search over all of them.
   The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
@@ -364,8 +364,8 @@ clock's: a function that waits (a download, a sleep, another thread) counts too.
 the processor's: waiting does not count. A build with debug symbols (`buildtype=debugoptimized`, `RelWithDebInfo`) gives the best names.
 Some systems do not let programs be measured; Candide then says the command an administrator can run, and never runs it.
 
-In the Profile tab each box is a function, as wide as the time it took, above those it called; a click on one goes in, and opens its
-code. The table under it has the same functions, with a filter; a double-click opens the code. For C and C++ the language server says where a function
+In the Profile tab each box is a function, as wide as the time it took, above those it called; a click on one goes in and names it under the graph;
+"Open its code" there goes to it. The table under it has the same functions, with a filter; a double-click opens the code. For C and C++ the language server says where a function
 is, so one of the project's C++ files must have been opened. "Ask an agent…" hands over the hottest functions.
 
 A `.folded` or `.collapsed` file opens as a profile from the Files panel: what `py-spy record --format raw` and the stackcollapse scripts

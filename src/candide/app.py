@@ -2633,6 +2633,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pf_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
         pf_can_ask = prism.field(False)
         pf_there = prism.field(False)
+        pf_chosen = prism.label("")
+        pf_open = prism.link("Open its code")
+        pf_has_chosen = prism.field(False)
         pf_plot = prism.plot_field()
         pf_rows_source = timed
         pf_rows = prism.table_field(timed)

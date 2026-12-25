@@ -16,7 +16,7 @@ from candide.plugins.diagrams import workspace_key
 PROFILE_KEY = "profile:"  # its tab among the files; no file in the workspace is named so
 HOW = (
     "Each box is a function, as wide as the time it took with what it calls, which is under it. "
-    "A click on one, or a double click on a row, opens its code"
+    "A click on one goes in and names it above the list: \"Open its code\" there, or a double click on a row, goes to it"
 )
 _EMPTY = "Run > Profile File runs the shown Python file and shows here where its time went"
 _COLUMNS = ("Function", "Own", "Total", "Share", "Where")
@@ -88,10 +88,12 @@ class ProfileSide:
     def __init__(self, window):
         self.w = window
         self._profile: Profile | None = None
+        self._chosen = ""  # the label of the function clicked in the graph
         self._profiler = window.core.profiler
         window.pf_can_ask.value = False
         window.pf_title.value = _EMPTY
-        window.pf_plot.observe_click(lambda hit: self.open_label(hit.name))
+        window.pf_plot.observe_click(lambda hit: self.choose(hit.name))
+        window.pf_open.observe(lambda _clicks: self.open_label(self._chosen))
         window.pf_rows.observe_activate(self._row_opened)
         window.pf_ask.observe(lambda _clicks: self.ask())
         if self._profiler is not None:
@@ -105,6 +107,7 @@ class ProfileSide:
             lambda: (
                 vb.hstack(lambda: (vb.widget(w.pf_title), vb.visible_if(w.pf_can_ask, lambda: vb.widget(w.pf_ask)))),
                 vb.visible_if(w.pf_there, lambda: vb.canvas(w.pf_plot)),
+                vb.visible_if(w.pf_has_chosen, lambda: vb.hstack(lambda: (vb.widget(w.pf_chosen), vb.widget(w.pf_open)))),
                 vb.visible_if(w.pf_there, lambda: vb.table(w.pf_rows, filter=True, stretch=0)),
             )
         )
@@ -152,6 +155,7 @@ class ProfileSide:
         w, self._profile = self.w, profile
         w.pf_title.value = title(profile)
         w.pf_there.value = True
+        w.pf_has_chosen.value = False
         w.pf_can_ask.value = w.core.agents is not None
         w.pf_plot.set_flame_graph(list(profile.stacks), unit=profile.unit)
         w.pf_rows_source.show(profile, w.core.workspace.root)
@@ -171,6 +175,16 @@ class ProfileSide:
         if 0 <= row < len(self.w.pf_rows_source.functions):
             self._open(self.w.pf_rows_source.functions[row])
 
+    def choose(self, label: str) -> None:
+        row = next((row for row in self._profile.rows if row.label == label), None) if self._profile is not None else None
+        self.w.pf_has_chosen.value = row is not None
+        if row is None:
+            return
+        self._chosen = label
+        where = profiles.place(row.function, self.w.core.workspace.root)
+        self.w.pf_chosen.value = f"{label}  {where}".strip()
+        self.w.pf_rows.selection = [self._profile.rows.index(row)]
+
     def open_label(self, label: str) -> None:
         function = self._profile.functions.get(label) if self._profile is not None else None
         if function is not None and not function.is_thread:
@@ -179,6 +193,8 @@ class ProfileSide:
     def _open(self, function: Function) -> None:
         if not function.path:
             self._look_up(function)
+        elif profiles.elsewhere(function, self.w.core.workspace.root):
+            self.w.status.value = f"{function.path} is on another computer: not opened"
         elif (self.w.core.workspace.root / function.path).is_file():
             at = Position(function.line - 1, 0)
             path = workspace_key(self.w.core.workspace.root, function.path)

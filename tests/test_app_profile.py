@@ -58,8 +58,11 @@ def test_the_shown_file_is_profiled_and_its_functions_lead_to_the_code(window):
     assert _labels(window)[0] == "busy" and window.pf_title.value.startswith("a.py: ")
     _on_ui(window, lambda: window._profile._row_opened(0))
     window.app.wait_until(lambda: window.current_file.value == "a.py" and _line(window, "a.py") == 2, 20)
-    _on_ui(window, lambda: window._profile.open_label("MainThread"))  # no function: nothing happens
-    _on_ui(window, lambda: window._profile.open_label("a.py"))
+    _on_ui(window, window._profile.show)
+    _on_ui(window, lambda: window._profile.choose("a.py"))  # a click on its box: it is named, and its row chosen
+    window.app.wait_until(lambda: window.pf_has_chosen.value and window.pf_chosen.value.startswith("a.py  "), 20)
+    assert [_labels(window)[row] for row in window.pf_rows.selection] == ["a.py"] and window.current_file.value == PROFILE_KEY
+    window.pf_open.value += 1
     window.app.wait_until(lambda: _line(window, "a.py") == 0, 20)
 
 
