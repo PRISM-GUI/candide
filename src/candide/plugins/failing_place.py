@@ -1,5 +1,5 @@
 """Where a test failed, as its framework prints it: doctest, Catch2, GoogleTest, Boost.Test, Boost.UT, Qt Test, Unity,
-Check, Criterion, GLib, assert(), the sanitizers of GCC and clang, a panic of Rust, a traceback of Python; and a VHDL or Verilog test bench, as GHDL and Icarus print it."""
+Check, Criterion, GLib, assert(), the sanitizers of GCC and clang, a panic of Rust, an error of Fortran, a traceback of Python; and a VHDL or Verilog test bench, as GHDL and Icarus print it."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ _PLACES = [
     re.compile(rf"^\[-+\] {_FILE}:(?P<line>\d+): Assertion"),  # Criterion's
     re.compile(rf"^(?:Bail out! )?(?:\S+:)?ERROR:{_FILE}:(?P<line>\d+):\w+: "),  # GLib's
     re.compile(rf"^{_FILE}:(?P<line>\d+):\d+: runtime error: "),  # UBSan's
+    re.compile(rf"^At line (?P<line>\d+) of file {_FILE}"),  # Fortran's
     re.compile(rf"^thread '[^']*' (?:\(\d+\) )?panicked at (?:'.*', )?{_FILE}:(?P<line>\d+):\d+"),  # Rust's
 ]
 _LONGEST = 1000  # letters read of a line

@@ -43,6 +43,8 @@ def root(tmp_path):
         "thread 'adds' panicked at ../tests/t.cpp:7:5:\nassertion failed\n",
         "thread 'adds' (4242) panicked at ../tests/t.cpp:7:5:\nassertion failed\n",
         "thread 'adds' panicked at 'no', ../tests/t.cpp:7:5\n",
+        # Fortran
+        "At line 7 of file ../tests/t.cpp\nFortran runtime error: Index '4' of dimension 1 of array 'x' above upper bound of 3\n",
         # Python: the last call of the project
         'Traceback (most recent call last):\n  File "{root}/tests/t.cpp", line 3, in <module>\n    main()\n  File "{root}/tests/t.cpp", line 7, in main\n    run()\n  File "/usr/lib/python3/sub.py", line 9, in run\nValueError\n',
     ],

@@ -22,6 +22,11 @@ MSVC_LINE = re.compile(
 )
 
 
+# gfortran's: the place alone on its line, the source, then what is wrong.
+_FORTRAN_PLACE = re.compile(rf"^(?P<file>{_DRIVE}[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+)(?:-\d+)?:$")
+_FORTRAN_SAID = re.compile(r"^(?P<severity>Fatal Error|Error|Warning): (?P<message>.*)$")
+
+
 def _match(line: str) -> re.Match | None:
     return COMPILER_LINE.match(line) or MSVC_LINE.match(line)
 
@@ -47,7 +52,7 @@ def diagnostics(
     """The errors and warnings in a build's output; a note joins the diagnostic above it. `column`
     in a fact's data is the compiler's own, from 0, its location's the editor's."""
     facts: list[Fact] = []
-    lines, sources = list(lines), CompiledSources(root)
+    lines, sources = _in_one_line(lines), CompiledSources(root)
     for number, line in enumerate(lines):
         match = _match(line)
         if match is None:
@@ -78,6 +83,20 @@ def diagnostics(
             )
         )
     return facts
+
+
+def _in_one_line(lines: Iterable[str]) -> list[str]:
+    """gfortran's messages as GCC gives the others: a line each, with their (first) place."""
+    joined, place = [], None
+    for line in lines:
+        if at := _FORTRAN_PLACE.match(line):
+            place = place or at
+        elif place is not None and (said := _FORTRAN_SAID.match(line)):
+            joined.append(f"{place['file']}:{place['line']}:{place['col']}: {said['severity'].lower()}: {said['message']}")
+            place = None
+        else:
+            joined.append(line)
+    return joined
 
 
 def resolve(file: str, build_folder: pathlib.Path) -> pathlib.PurePath:

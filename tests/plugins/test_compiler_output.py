@@ -136,3 +136,31 @@ def test_clangs_bytes_in_a_message_cut_in_rows():
     said = _on_a_terminal(40, f"a.cpp:12:{column + 1}: error: no 'nope'", f"   12 | {shown}", f"      | {' ' * shown.index('nope')}^~~~")
     assert column_said(said, "src/a.cpp", 11, column, code) == code.index("nope")
     assert column_said(f"a.cpp:12:{column + 1}: error: no", "src/a.cpp", 11, column, code) == code.index("nope")
+
+
+def test_gfortran_says_the_place_first_and_the_message_below(tmp_path):
+    lines = """../src/a.f90:4:12-20:
+
+    4 |   total = nothing(3)
+      |            1
+Error: Function 'nothing' at (1) has no IMPLICIT type
+../src/a.f90:7:4:
+
+    7 |   x = 1
+      |    1
+......
+../src/a.f90:9:4:
+
+    9 |   y = 1
+      |    2
+Warning: One at (1) and another at (2) [-Wall]
+../src/a.f90:2:7:
+
+    2 |   use gone
+      |       1
+Fatal Error: Cannot open module file 'gone.mod'
+compilation terminated.""".splitlines()
+    found = diagnostics(lines, tmp_path / "build", tmp_path)
+    assert [(fact.location.path, fact.location.range.start.line, fact.location.range.start.character, fact.data["severity"]) for fact in found] == [
+        ("src/a.f90", 3, 11, "error"), ("src/a.f90", 6, 3, "warning"), ("src/a.f90", 1, 6, "error")]
+    assert found[0].message == "Function 'nothing' at (1) has no IMPLICIT type"
