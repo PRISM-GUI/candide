@@ -7,7 +7,7 @@ import functools
 import os
 import pathlib
 import time
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 
 import prism
 
@@ -62,6 +62,12 @@ class _Shell:
         self.started = 0.0
         self.program: list[str] = []  # what it runs; none for the user's shell
         self.place: tuple[str, dict[str, str]] | None = None  # the folder and the variables of a program of the project
+        self.told: Callable[[int | None], None] | None = None  # its code once it ended, None when it was ended or replaced
+
+    def tell(self, code: int | None) -> None:
+        told, self.told = self.told, None
+        if told is not None:
+            told(code)
 
     @property
     def busy(self) -> bool:
@@ -78,7 +84,7 @@ class TerminalSide:
         self._order: list[str] = []
         self._spare: list[_Shell] = []  # closed ones, used again: a window keeps every terminal it made
         self._quiet = False
-        self._confirmed = None  # what the open question's yes does
+        self._confirmed = self._refused = None  # what the open question's yes does, and its no
         self._hint = hints.Hint(hints.TERMINAL)
         self._focus_built = False
         if not prism.has_terminal:
@@ -112,6 +118,7 @@ class TerminalSide:
 
     def close(self) -> None:
         for shell in self._shells.values():
+            shell.tell(None)
             shell.term.stop()
 
     def start(self) -> None:
@@ -174,33 +181,48 @@ class TerminalSide:
                 return
         self._open(name, argv)
 
-    def run(self, name: str, argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> None:
-        """A program of the project, in the tab where it ran before: started again there. The tab stays when it ends."""
+    def run(
+        self, name: str, argv: list[str], cwd: pathlib.Path, env: dict[str, str], told: Callable[[int | None], None] | None = None
+    ) -> Callable[[], None]:
+        """A program of the project, in the tab where it ran before: started again there. The tab stays when it ends. Gives
+        what stops it; `told`: its code then, None when it was ended here or something else took its place."""
         place = (str(cwd), env)
         for shell in self._shells.values():
             if shell.place is not None and shell.name == name:
-                shell.program, shell.place = argv, place
                 self._select(name)
                 self._show()
-                self.restart()
-                return
-        self._open(name, argv, place)
+                self._run_in(shell, argv, place, told)
+                return shell.term.stop
+        shell = self._open(name, argv, place, told)
+        return shell.term.stop if shell is not None else lambda: None
 
-    def _open(self, name: str, argv: list[str], place: tuple[str, dict[str, str]] | None = None) -> None:
+    def _run_in(self, shell: _Shell, argv: list[str], place: tuple[str, dict[str, str]], told) -> None:
+        def start() -> None:
+            shell.program, shell.place = argv, place
+            self._start(shell, told)
+
+        if shell.busy:
+            self.ask(f"A program is still running in \u201c{shell.name}\u201d. End it?", start, lambda: told and told(None))
+        else:
+            start()
+
+    def _open(self, name: str, argv: list[str], place: tuple[str, dict[str, str]] | None = None, told=None) -> _Shell | None:
         w = self.w
         if not prism.has_terminal:
             w.status.value = NOT_HERE
-            return
+            told and told(None)
+            return None
         shell = self._ready()
         shell.name, shell.program, shell.place = free_name(name, self._shells), argv, place
         self._connect(shell)
         self._shells[shell.name] = shell
-        self._start(shell)
+        self._start(shell, told)
         w.tm_tabs.push(shell.name)
         self._hint.show(False)
         self._order = w.tm_tabs.to_list()
         self._select(shell.name)
         self._show()
+        return shell
 
     def _ready(self) -> _Shell:
         """A closed one if there is one."""
@@ -233,10 +255,10 @@ class TerminalSide:
         self._select(name)
 
     def answered(self, yes: bool) -> None:
-        act, self._confirmed = self._confirmed, None
+        act, refused, self._confirmed, self._refused = self._confirmed, self._refused, None, None
         self.w.tm_confirm.open = False
-        if yes and act is not None:
-            act()
+        if (chosen := act if yes else refused) is not None:
+            chosen()
         self._focus()
 
     def link(self, word: str) -> bool:
@@ -296,7 +318,7 @@ class TerminalSide:
         shell.term.on_risky_paste(self.risky_paste)
         shell.term.on_copy(lambda _text: setattr(self.w.status, "value", f"A program in \u201c{shell.name}\u201d set the clipboard"))
 
-    def _start(self, shell: _Shell) -> None:
+    def _start(self, shell: _Shell, told: Callable[[int | None], None] | None = None) -> None:
         core = self.w.core
         root = core.workspace.root
         # A folder from elsewhere may ship an environment whose `ls` is not ls.
@@ -304,16 +326,20 @@ class TerminalSide:
         environment = {**python_env(core), **project_environment(project_python(root), os.environ)} if trusted else {}
         folder, variables = shell.place or (str(root), {})
         command = shell.program or self._own_shell()
+        shell.tell(None)
         shell.term.stop()
         shell.term.feed(_RESET)
+        shell.told = told
         shell.started = time.monotonic()
         try:
             shell.term.run(command, cwd=folder, env={**environment, **variables})
         except (OSError, RuntimeError) as error:
             shell.term.feed(f"cannot start {command[0]}: {error}\r\n".encode())
+            shell.tell(None)
         self._focus()
 
     def _ended(self, shell: _Shell, code: int) -> None:
+        shell.tell(code)
         if self._shells.get(shell.name) is not shell:
             return
         if shell.place is not None or (code and time.monotonic() - shell.started < _STARTED_SECONDS):
@@ -351,12 +377,15 @@ class TerminalSide:
     def _forget(self, shell: _Shell) -> None:
         if self._shells.pop(shell.name, None) is None:
             return
+        shell.tell(None)
         shell.term.stop()
         shell.term.feed(_RESET)
         self._spare.append(shell)
 
-    def ask(self, question: str, act) -> None:
-        self._confirmed = act
+    def ask(self, question: str, act, refused=None) -> None:
+        if self._refused is not None:  # the question before, left without an answer
+            self._refused()
+        self._confirmed, self._refused = act, refused
         self.w.tm_confirm_text.value = question
         self.w.tm_confirm.open = True
 

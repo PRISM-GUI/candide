@@ -114,8 +114,9 @@ class Core:
         self.debugger = Debugger()
         # The window's: (path, 0-based line) of the caret in the shown file, None without one.
         self.current_line: Callable[[], tuple[str, int] | None] = lambda: None
-        # The window's, on its thread: runs a program where the user can answer it: (tab, argv, cwd, env). None without one.
-        self.run_in_terminal: Callable[[str, list[str], pathlib.Path, dict[str, str]], None] | None = None
+        # The window's, on its thread: runs a program where the user can answer it: (tab, argv, cwd, env), then who is told its
+        # code once it ended, None when something else took its place. Gives what stops it. None without one.
+        self.run_in_terminal: Callable[..., Callable[[], None]] | None = None
         self.window = None  # the one showing this project now, if any
         # The window's: whether the calling thread is the one that runs posted calls.
         self.on_ui_thread: Callable[[], bool] = lambda: False

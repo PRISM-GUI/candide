@@ -1,14 +1,18 @@
 """Running a program into the Run panel: the current file through its language's run command,
 or an executable target once its build succeeds. Run Again repeats the last one; Stop ends it."""
 
+import contextlib
 import os
 import pathlib
+import queue
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 
 from candide.core import npm, programs
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
+from candide.core.commands import CALLER
 from candide.core.core import Core
 from candide.core.fortran_modules import compiled_with
 from candide.core.languages import Language
@@ -28,6 +32,7 @@ RUN_CHANNEL = "run"
 _KEY = "run"
 # Stop terminates the program, and kills it when it has not gone after this many seconds.
 _GRACE_SECONDS = 2.0
+_LOOK_SECONDS = 0.5  # how often it is seen that the window was closed
 _COMPILED = "run.file"  # whose problems: a file compiled alone
 _SUFFIX = ".exe" if os.name == "nt" else ""
 
@@ -133,6 +138,7 @@ class RunPlugin:
         self._made = tempfile.TemporaryDirectory(prefix="candide-", ignore_cleanup_errors=True)  # what `compiled` makes
         self._last: Callable[[], str] | None = None
         self._aside: RunHandle | None = None
+        self._stop_answered: Callable[[], None] | None = None  # ends the program that runs where the user answers it
         self._building = False  # a target's build is running, and so Stop has it to cancel
         self._stopped = False  # Stop came while a target was building: it must not start
         for name, function, mutating in (
@@ -296,10 +302,12 @@ class RunPlugin:
         if building:
             self._stopped = True
             self._core.commands.run(build_command(self._core, "cancel"))
-        aside = self._aside
+        aside, stop_answered = self._aside, self._stop_answered
         if aside is not None:
             aside.cancel()
-        return self._jobs.cancel_all() or building or aside is not None
+        if stop_answered is not None:
+            stop_answered()
+        return self._jobs.cancel_all() or building or aside is not None or stop_answered is not None
 
     def _go(self, make: Callable[[], Program | str]) -> str:
         """Run Again makes it again: with the options of then."""
@@ -316,6 +324,39 @@ class RunPlugin:
 
     def run(self, program: Program) -> Finished:
         return self._jobs.run(_KEY, program.argv, program.cwd, cancellable=True, env=program.env)
+
+    def answered(self, name: str, program: Program) -> Finished:
+        """As `run`, but in a tab of the Terminal panel, where the user answers it, when that is wanted for `name` and the user
+        asks: the lines it writes are only there."""
+        if self._core.run_in_terminal is None or CALLER.get() is not None or not self._core.run_options.of(name).terminal:
+            return self.run(program)
+        codes: queue.SimpleQueue[int | None] = queue.SimpleQueue()
+        stops: list[Callable[[], None]] = []
+        tab, begun = pathlib.PurePath(name.removeprefix(of_target(""))).name, time.monotonic()
+
+        def stop() -> None:
+            codes.put(None)
+            self._core.post(lambda: [each() for each in stops])
+
+        def show() -> None:
+            if (start := self._core.run_in_terminal) is not None:
+                stops.append(start(tab, program.argv, program.cwd, program.env, codes.put))
+
+        self.cancel_running()
+        self._stop_answered = stop
+        self._core.post(show)
+        try:
+            code = self._code_of(codes)
+        finally:
+            if self._stop_answered is stop:
+                self._stop_answered = None
+        return Finished(-1 if code is None else code, code is None, time.monotonic() - begun, ())
+
+    def _code_of(self, codes: queue.SimpleQueue[int | None]) -> int | None:
+        while self._core.run_in_terminal is not None:  # else the window was closed, and its terminals with it
+            with contextlib.suppress(queue.Empty):
+                return codes.get(timeout=_LOOK_SECONDS)
+        return None
 
     def aside(self, argv: list[str], cwd: pathlib.Path, on_line: Callable[[str], None]) -> bool:
         """A tool that reads what a run left, and shows nothing itself; Stop ends it. True when it went to its end."""

@@ -96,6 +96,35 @@ def test_a_program_that_asks_runs_in_the_terminal_and_again_in_the_same_tab(wind
     window._post(lambda: side.terminal("asks.py").stop())
 
 
+def _profile_that_asks(window):
+    window.core.run_options.keep("asks.py", RunOptions(terminal=True))
+    done = window.core.builder.submit(window.core.commands.run, "run.profile_file", path="asks.py")
+    side = window._terminals
+    window.app.wait_until(lambda: window.tm_tabs.to_list() == ["asks.py"] and "Who?" in side.terminal("asks.py").text, 30)
+    return done, side
+
+
+@pytest.mark.skipif(not prism.has_terminal, reason="no terminal in this build of PRISM")
+def test_a_profiled_program_that_asks_is_answered_in_the_terminal(window):
+    done, side = _profile_that_asks(window)
+    window._post(lambda: side.terminal("asks.py").send(b"ada\r"))
+    window.app.wait_until(done.done, 30)
+    assert done.result().startswith("exited with code 0. Profiled: ") and "hello ada" in side.terminal("asks.py").text
+
+
+@pytest.mark.skipif(not prism.has_terminal, reason="no terminal in this build of PRISM")
+@pytest.mark.parametrize("end", ["stop", "tab"])
+def test_a_profiled_program_that_waits_for_an_answer_is_stopped(window, end):
+    done, side = _profile_that_asks(window)
+    if end == "stop":
+        assert window.core.commands.run("run.stop") == "stopped"
+    else:
+        window._post(lambda: side._forget(side._shells["asks.py"]))
+    window.app.wait_until(done.done, 30)
+    assert done.result().startswith("stopped")
+    window.app.wait_until(lambda: not side.busy_names(), 20)
+
+
 @pytest.mark.skipif(not prism.has_terminal, reason="no terminal in this build of PRISM")
 @pytest.mark.skipif(importlib.util.find_spec("debugpy") is None, reason="debugpy is not installed")
 def test_a_debugged_program_that_asks_is_answered_in_the_terminal(window):

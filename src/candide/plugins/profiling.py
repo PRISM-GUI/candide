@@ -99,7 +99,7 @@ class Profiler:
         if isinstance(built, str):
             return built
         started = Program([str(built.executable)], built.folder, {})
-        return self._run.repeatable(lambda: self._record(target, self._run.as_wanted(of_target(target), started)))
+        return self._run.repeatable(lambda: self._record(target, self._run.as_wanted(of_target(target), started), of_target(target)))
 
     def build_test(self, name: str) -> str:
         """Build what a test of Meson, CMake or Cargo runs, run it as they do and note where its time goes, with Linux's perf;
@@ -191,7 +191,7 @@ class Profiler:
         out = self._new_file()
         sampled = [str(SAMPLER), str(out), path]
         argv = [each for part in command for each in (sampled if part == "{path}" else [part.format(python=python)])]
-        return self._run_sampled(out, path, self._run.as_wanted(path, Program(argv, self._root, python_env(self._core))))
+        return self._run_sampled(out, path, self._run.as_wanted(path, Program(argv, self._root, python_env(self._core))), name=path)
 
     def _sample_test(self, python: pathlib.Path, id: str) -> str:
         out = self._new_file()
@@ -199,9 +199,10 @@ class Profiler:
         env = {**python_env(self._core), **reporter_env(self._core), "CANDIDE_PYTEST_ONE_PROCESS": "1"}
         return self._run_sampled(out, id, Program(argv, self._root, env), shown=without_pytest)
 
-    def _run_sampled(self, out: pathlib.Path, title: str, program: Program, shown: Callable[[str], str] = str) -> str:
+    def _run_sampled(self, out: pathlib.Path, title: str, program: Program, shown: Callable[[str], str] = str, name: str = "") -> str:
+        """`name`: whose options say whether it is answered in the Terminal panel."""
         with tempfile.TemporaryDirectory(prefix="candide-profile-", ignore_cleanup_errors=True) as folder:
-            finished = self._run.run(replace(program, env={**program.env, FOLDER: folder}))
+            finished = self._run.answered(name, replace(program, env={**program.env, FOLDER: folder}))
             text, said = with_processes(_text_of(out), pathlib.Path(folder))
         out.write_text(text, encoding="utf-8")
         return self._read(out, shown(text), title, finished, "; ".join(filter(None, [_CLOCK, said])))
@@ -246,12 +247,12 @@ class Profiler:
     def _perf(self) -> str | None:
         return find("perf", outside=[self._root])
 
-    def _record(self, title: str, started: Program) -> str:
+    def _record(self, title: str, started: Program, name: str = "") -> str:
         program = self._perf() or "perf"
         out = self._new_file()
         data = out.with_suffix(".perf")
         try:
-            finished = self._run.run(replace(started, argv=perf.record_command(program, data, started.argv)))
+            finished = self._run.answered(name, replace(started, argv=perf.record_command(program, data, started.argv)))
             reader = perf.Reader()
             if data.is_file():
                 self._run.aside(perf.script_command(program, data), started.cwd, reader.line)
