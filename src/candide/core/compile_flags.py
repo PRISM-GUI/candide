@@ -42,9 +42,10 @@ _PLAIN = re.compile(
 )
 _PLAIN_WITH_VALUE = frozenset({
     "-D", "-U", "-I", "-isystem", "-iquote", "-idirafter", "-include", "-imacros", "-isysroot", "--sysroot", "-iframework",
-    "-F", "-arch", "-target",
+    "-F",
 })
-_LANGUAGES = frozenset({"c", "c++"})  # clang gives others to a gcc it looks for
+_WORD = re.compile(r"[\w.-]+")  # not a path: clang looks for programs named after its target
+_PLAIN_WITH_WORD = {"-x": re.compile(r"c|c\+\+"), "-arch": _WORD, "-target": _WORD}  # clang gives other languages to a gcc it looks for
 _LEVEL = re.compile(r"-O.*")
 _SAID = re.compile(r"-O.*|-std=.*|-m.*|--target=.*")
 
@@ -102,11 +103,12 @@ def is_plain(compiler: str, flags: Iterable[str]) -> bool:
     """Whether this is a compiler, and its flags are known to run nothing else and to write no file."""
     rest = iter(flags)
     for flag in rest:
-        if flag == "-x" and next(rest, "") not in _LANGUAGES:
-            return False
         if flag in _PLAIN_WITH_VALUE:
             next(rest, None)
-        elif flag != "-x" and _PLAIN.fullmatch(flag) is None:
+        elif flag in _PLAIN_WITH_WORD:
+            if _PLAIN_WITH_WORD[flag].fullmatch(next(rest, "")) is None:
+                return False
+        elif _PLAIN.fullmatch(flag) is None:
             return False
     return _COMPILER.fullmatch(pathlib.PurePath(compiler).name) is not None
 

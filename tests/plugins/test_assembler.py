@@ -226,12 +226,14 @@ def test_a_changed_command_does_not_run_by_itself(tmp_path):
             assembler.compile(_asked(9, **how))
         return str(said.value)
 
-    assert "Show Assembly again" in compiled(again=True) and ran == []
+    assert "choose Show Assembly" in compiled(again=True) and ran == []
     assert "Show Assembly" not in compiled() and "Show Assembly" not in compiled(again=True)
     assert ran == [str(mine)] * 2
     mine.write_text("#!/bin/sh\n: another\nexit 1\n")
-    assert "Show Assembly again" in compiled(again=True) and "Show Assembly again" in compiled(again=True, more=("-fplugin=x",))
-    assert len(ran) == 2
+    assert "choose Show Assembly" in compiled(again=True)
+    compiled()
+    assert "choose Show Assembly" in compiled(again=True, more=("-fplugin=x",))
+    assert len(ran) == 3
 
 
 @needs_compiler
