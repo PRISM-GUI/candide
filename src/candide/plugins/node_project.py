@@ -24,6 +24,9 @@ _NEXT_COMMAND = re.compile(r"&&|\|\||;|\|")
 _STARTERS = {"npx", "cross-env", "bunx", "dotenv", "--"}
 _MOST_CALLS = 5
 _MOST_PARTS = 8  # of a workspace's pattern
+_MOST_CHOICES = 2  # {a,b} in one
+_MOST_WORDS = 20  # in each: the project's own file must not make millions of names
+_CHOICE = re.compile(r"\{([^{}]{1,500})\}")
 _FOR_OTHERS = {"--workspaces", "--workspace", "-ws", "-w", "-r", "--recursive", "--filter", "-F", "workspaces", "workspace"}  # of a package manager
 _RUNS_OTHERS = {"turbo", "nx", "lerna"}
 _NO_TESTS = "no test specified"  # what `npm init` writes
@@ -131,12 +134,22 @@ def _workspace(manifest: str | None, pnpm: str | None) -> Callable[[str], bool]:
     patterns = _object(said).get("packages", []) if isinstance(said, dict) else said
     patterns = [pattern for pattern in patterns if isinstance(pattern, str)] if isinstance(patterns, list) else []
     patterns += _pnpm_patterns(pnpm or "")
+    patterns = [one for each in patterns for one in _alternatives(each)]
     yes, no = ([each.removeprefix("!") for each in patterns if each.startswith("!") is excluded] for excluded in (False, True))
     return lambda folder: any(_is_named(folder, each) for each in yes) and not any(_is_named(folder, each) for each in no)
 
 
+def _alternatives(pattern: str, deeper: int = _MOST_CHOICES) -> list[str]:
+    """"{apps,libs}/*" is "apps/*" and "libs/*"."""
+    choice = _CHOICE.search(pattern)
+    if choice is None:
+        return [pattern]
+    before, after = pattern[: choice.start()], pattern[choice.end() :]
+    return [one for word in choice[1].split(",")[:_MOST_WORDS] for one in _alternatives(f"{before}{word}{after}", deeper - 1)] if deeper else []
+
+
 def _is_named(folder: str, pattern: str) -> bool:
-    # simplify: * and ** only; {a,b} and the rest of what npm takes would need its own matcher.
+    # simplify: *, ** and {a,b} only; the rest of what npm takes, "+(a|b)", would need its own matcher.
     parts = pattern.removeprefix("./").strip("/").split("/")
     return len(parts) <= _MOST_PARTS and _parts_match(folder.split("/"), parts)
 

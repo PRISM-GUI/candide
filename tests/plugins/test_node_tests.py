@@ -125,6 +125,8 @@ def _packages(root, files):
     ({"package.json": '{"workspaces": {"packages": ["./apps/**"]}, "packageManager": "pnpm@9"}'}, "pnpm", {"apps/x/web": "", "apps/x/old": "", "packages/a": "packages/a"}),
     ({"package.json": "{}", "pnpm-lock.yaml": "", "pnpm-workspace.yaml": "packages:\n  # all\n  - 'packages/*'\n  - \"apps/x/web\"\ncatalog:\n  - 'apps/**'\n"}, "pnpm", {"apps/x/web": "", "packages/a": ""}),
     ({"apps/x/web/package-lock.json": ""}, "npm", {"packages/a": "packages/a"}),
+    ({"package.json": '{"workspaces": ["{apps/x,packages}/{web,a}"]}'}, "npm", {"apps/x/web": "", "packages/a": ""}),
+    ({"package.json": '{"workspaces": ["packages/*", "%s"]}' % ("{%s}" % ",".join("ab" * 100) * 9)}, "npm", {"packages/a": ""}),
 ])
 def test_the_packages_a_workspace_names(tmp_path, files, manager, folders):
     below = {f"{folder}/package.json": "{}" for folder in ("apps/x/web", "apps/x/old", "packages/a", "packages/a/node_modules/b", "vendor/c", "examples/d")}

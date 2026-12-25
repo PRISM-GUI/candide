@@ -174,8 +174,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - JavaScript and TypeScript: the debugger was tried with node, vitest 5 and jest 30, on Linux: not on macOS, not with pnpm, yarn or
   bun, nor in a browser. On Windows it is refused: js-debug would listen where the computer's other users can reach it and run programs as
   you; it needs a named pipe that only the user can open, which node does not make. Candide does not say when a newer js-debug than the one it knows is out. A folder has one build system: beside
-  Meson, CMake, Cargo or Go, at the root or below, the scripts of a package.json are in Run Target, but its tests are not in the Tests panel. Of a workspace's names, `{a,b}` is not
-  read. mocha,
+  Meson, CMake, Cargo or Go, at the root or below, the scripts of a package.json are in Run Target, but its tests are not in the Tests panel. mocha,
   ava, tap and the others are one test, "test". A chosen test runs without what the `test` script starts before it (`pretest`, `tsc && ...`), and
   test files that only a configuration of vitest or jest names show after a run. pnpm, yarn and bun were never run for real.
 
