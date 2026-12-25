@@ -51,6 +51,7 @@ def test_the_cells_the_modules_and_the_slowest_path_show(window):
     assert window.ch_parts_source.cells == [("", "d1", "1", "1"), ("", "top, its own", "1", "0"), ("", "d2", "0", "1"), ("", "u2.fifo", "1", "0")]
     assert window.ch_parts_source.cell_fill(2, 0) == window._chip._drawn.colours["d2"] and window.ch_parts_source.cell_fill(2, 1) is None
     assert window.ch_steps_source.cells == [("1.25", "wire d1.n[4]", "src/div.v:3"), ("0.50", "into register d1.n_FF_Q_3", "src/div.v:3")]
+    assert window.ch_uses_source.cells[1] == ("Memory blocks", "26", "208", "12 %")
     assert window.ch_plot.x_range == (43, 47)
     assert window.ch_plot.series_len(0) == 2
     window.ch_path.value = False

@@ -40,7 +40,10 @@ REPORT = json.dumps({"critical_paths": [
     {"from": "posedge clk", "to": "posedge clk", "path": [
         _step("d1.n_LUT_10", "routing", 1.25, net="d1.n[4]", sources=["src/div.v:3.36-3.41"]), _step("d1.n_FF_Q_3", "setup", 0.5)]},
     {"from": "posedge slow", "to": "posedge slow", "path": [_step("led_LUT", "logic", 1)]},
-]})
+], "utilization": {
+    "TRELLIS_COMB": {"used": 3, "available": 83640}, "DP16KD": {"used": 26, "available": 208}, "GSR": {"used": 1, "available": 1},
+    "PLL": {"used": 0, "available": 4}, "ODDR": {"used": 2, "available": 8},
+}})
 
 
 @pytest.fixture
@@ -170,3 +173,9 @@ def test_a_wire_all_over_the_chip_is_followed_in_time_or_not_at_all():
     assert len(way(everywhere, (0, 0), (30, 31))) >= 62
     assert way(everywhere + "".join(f"X{x}/Y99/A;;1;" for x in range(99)), (0, 0), (30, 31)) == ()
     assert time.monotonic() - started < 2
+
+
+def test_how_much_of_the_chip_is_taken(layout):
+    assert [(use.name, use.taken, use.of, use.share) for use in layout.uses] == [("ODDR", 2, 8, "25 %"), ("Memory blocks", 26, 208, "12 %"), ("Logic", 3, 83640, "< 1 %")]
+    assert "Memory blocks: 26 of 208 (12 %)" in layout_text(layout)
+    assert read_layout(PLACED, "", ROOT).uses == () == read_layout(PLACED, '{"utilization": {"A": 1}}', ROOT).uses

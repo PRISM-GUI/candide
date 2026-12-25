@@ -103,7 +103,7 @@ from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
 from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
-from candide.ui.chip_tab import CHIP_KEY, HOW as CHIP_HOW, ChipSide, part_rows, step_rows
+from candide.ui.chip_tab import CHIP_KEY, HOW as CHIP_HOW, ChipSide, part_rows, step_rows, use_rows
 from candide.ui.profile_tab import HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
 from candide.ui.run_window import RunSide
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
@@ -2785,7 +2785,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     used = ProgramTable()
     trends = TrendRows()
     timed = FunctionRows()
-    parts, steps = part_rows(), step_rows()
+    parts, steps, uses = part_rows(), step_rows(), use_rows()
     signals = SignalTree()
     matrix = MatrixRows()
     folded = MoreSource()
@@ -2994,6 +2994,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ch_parts = prism.table_field(parts)
         ch_steps_source = steps
         ch_steps = prism.table_field(steps)
+        ch_uses_source = uses
+        ch_uses = prism.table_field(uses)
         pf_title = prism.label("", wrap=True, tooltip=PROFILE_HOW)
         pf_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
         pf_can_ask = prism.field(False)

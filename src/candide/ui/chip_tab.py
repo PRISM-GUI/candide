@@ -22,6 +22,7 @@ _LIT = "#ffb000"
 _SLOWEST = "#ff3b30"  # no module's
 _PARTS = ("", "Module", "Logic", "Registers")
 _STEPS = ("ns", "Through", "Code")
+_USES = ("Of the chip", "Taken", "Of", "")
 _THROUGH = {"routing": "wire {}", "clk-to-q": "register {}", "setup": "into register {}"}
 
 
@@ -90,6 +91,10 @@ def step_rows() -> _Rows:
     return _Rows(_STEPS, (60, 0, 150), (0,))
 
 
+def use_rows() -> _Rows:
+    return _Rows(_USES, (0, 70, 80, 60), (1, 2, 3))
+
+
 class ChipSide:
     """Held by the window, `w`: its ch_* fields. UI thread, but for the reading."""
 
@@ -127,6 +132,7 @@ class ChipSide:
                             [
                                 ("Modules", lambda vb: vb.table(w.ch_parts, stretch=1)),
                                 ("Slowest Path", lambda vb: vb.table(w.ch_steps, stretch=1)),
+                                ("Used", lambda vb: vb.table(w.ch_uses, stretch=0)),
                             ],
                         ),
                     ],
@@ -213,7 +219,8 @@ class ChipSide:
         steps = layout.path.steps if layout.path is not None else ()
         self._cells = {cell.name: cell for cell in layout.cells}
         w.ch_steps_source.cells = [(f"{step.delay:.2f}", through(step), said_of(self._code_of(step))) for step in steps]
-        for table in (w.ch_parts, w.ch_steps):
+        w.ch_uses_source.cells = [(use.name, str(use.taken), str(use.of), use.share) for use in layout.uses]
+        for table in (w.ch_parts, w.ch_steps, w.ch_uses):
             table.selection = []
             table.refresh()
         self._say_title("")

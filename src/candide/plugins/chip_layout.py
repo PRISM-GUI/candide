@@ -25,6 +25,11 @@ _NUMBERS = re.compile(r"(\d+)")
 _MOST_TILES = 1000  # of a wire that is followed: the time grows with their square
 _MOST_STEPS = 60  # of a path, in what an agent reads
 _MOST_PARTS = 40
+_PLAIN = {  # the makers' names of what a chip has
+    "TRELLIS_COMB": "Logic", "TRELLIS_FF": "Registers", "TRELLIS_RAMW": "Small memories", "DP16KD": "Memory blocks",
+    "MULT18X18D": "Multipliers", "TRELLIS_IO": "Pins", "DCCA": "Clock lines", "EHXPLLL": "Clock makers (PLL)",
+    "LUT4": "Logic", "ALU": "Adders", "DFF": "Registers", "BSRAM": "Memory blocks", "IOB": "Pins", "BUFG": "Clock lines", "PLL": "Clock makers (PLL)",
+}
 
 
 Tile = tuple[int, int]  # x, y
@@ -79,10 +84,29 @@ class Path:
 
 
 @dataclass(frozen=True)
+class Use:
+    """How much of one kind of thing the chip has is taken."""
+
+    kind: str  # the maker's name
+    taken: int
+    of: int
+
+    @property
+    def name(self) -> str:
+        return _PLAIN.get(self.kind, self.kind)
+
+    @property
+    def share(self) -> str:
+        percent = 100 * self.taken / self.of
+        return f"{percent:.0f} %" if percent >= 1 else "< 1 %"
+
+
+@dataclass(frozen=True)
 class Layout:
     top: str
     cells: tuple[Cell, ...]
     path: Path | None  # the slowest
+    uses: tuple[Use, ...] = ()  # the fullest first
 
     def of_line(self, path: str, line: int, part: str | None = None) -> frozenset[int]:
         """The cells made from this line, or when none is from the nearest one above it. `part`: only those that are a module's own."""
@@ -121,7 +145,7 @@ def read_layout(placed: str | bytes, report: str, root: pathlib.Path) -> Layout:
         raise LayoutError("the placed design cannot be read") from error
     if not cells:
         raise LayoutError("the placed design says no places")
-    return Layout(top, cells, _slowest(report, root, module.get("netnames", {})))
+    return Layout(top, cells, _slowest(report, root, module.get("netnames", {})), _uses(report))
 
 
 def _cells(module: dict, root: pathlib.Path) -> Iterator[Cell]:
@@ -171,6 +195,15 @@ def _sources(said: Iterable[str], root: pathlib.Path) -> Iterator[Source]:
         if ".." not in path.parts and source not in seen:
             seen.add(source)
             yield source
+
+
+def _uses(report: str) -> tuple[Use, ...]:
+    """None when the report does not say; without what a chip has one of, as its zero and its one."""
+    try:
+        said = [Use(str(kind), int(each["used"]), int(each["available"])) for kind, each in json.loads(report)["utilization"].items()]
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return ()
+    return tuple(sorted((use for use in said if use.taken > 0 and use.of > 1), key=lambda use: (-use.taken / use.of, use.kind)))
 
 
 def _slowest(report: str, root: pathlib.Path, nets: dict) -> Path | None:
@@ -357,6 +390,7 @@ def layout_text(layout: Layout) -> str:
     parts = layout.parts()
     said += [f"  {part or '(top)'}: {logic} + {registers}" for part, logic, registers in parts[:_MOST_PARTS]]
     said += [f"  and {len(parts) - _MOST_PARTS} more"] if len(parts) > _MOST_PARTS else []
+    said += ["", "Taken of the chip:", *(f"  {use.name}: {use.taken} of {use.of} ({use.share})" for use in layout.uses)] if layout.uses else []
     if layout.path is None:
         return "\n".join(said)
     steps = layout.path.steps
