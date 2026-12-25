@@ -412,11 +412,27 @@ def test_switching_sessions_keeps_a_pending_ask_and_marks_the_other_one(window):
         second = _start_session(window, app)
         assert not window.ag_ask_has.value
         marked = [label for label in window.ag_session.options if label.startswith(f"{first.id}:")]
-        assert marked and marked[0].endswith(" \u25cf")
+        assert marked and marked[0].endswith(" \u25cf asks")
         window.ag_session.value = marked[0]
         app.wait_until(lambda: window.ag_ask_has.value, 10)
         assert window.ag_ask_text.value == "Edit a.txt"
         assert second.id != first.id
+
+
+def test_an_answer_not_read_has_a_dot_in_the_list_until_its_session_is_shown(window):
+    dotted = lambda: [label for label in window.ag_session.options if "\u25cf" in label]
+    with prism.headless(window, timeout=30) as app:
+        first, second = _start_session(window, app), _start_session(window, app)
+        end = lambda session, reason: _on_logic_thread(window, app, lambda: window._agents._event(session.id, TurnEnded(reason)))
+        end(second, "end_turn")  # in sight
+        end(first, "cancelled")
+        _on_logic_thread(window, app, lambda: None)
+        assert dotted() == []
+        end(first, "end_turn")
+        app.wait_until(lambda: len(dotted()) == 1 and dotted()[0].startswith(f"{first.id}: "), 5)
+        for session in (first, second):
+            _on_logic_thread(window, app, lambda session=session: window._agents._select(session.id))
+            assert dotted() == []  # read
 
 
 def test_switching_auto_on_answers_the_waiting_approval(window):

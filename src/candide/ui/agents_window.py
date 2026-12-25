@@ -176,6 +176,7 @@ class SessionView:
     options: tuple[Option, ...] = ()
     commands: tuple[Command, ...] = ()
     usage: Usage | None = None
+    unread: bool = False  # it ended a turn while another one was shown
     doing: str = ""  # a worker's task, in a few words
     project: str = ""  # the name of the other project it works in; "" for this one
 
@@ -464,6 +465,7 @@ class AgentsSide:
             return
         if isinstance(event, (TurnEnded, SessionEnded)):
             self.w._review.turn_ended(session_id)
+            view.unread = session_id != self._current and not (isinstance(event, TurnEnded) and event.stop_reason == "cancelled")
             if session_id == self._current and not (isinstance(event, TurnEnded) and event.went_well):
                 self._take_back()
         elif isinstance(event, ApprovalAsk) or (isinstance(event, PermissionAsk) and not event.auto):
@@ -503,15 +505,18 @@ class AgentsSide:
         return self._views.get(self._current) if self._current is not None else None
 
     def _choice_labels(self) -> dict[str, int]:
-        """The combo's entries; a session that is not shown and waits for an answer gets a dot."""
+        """The combo's entries; a session that is not shown gets a dot when it asks, or has an answer not read yet."""
 
         def label(view: SessionView) -> str:
-            waiting = view.pending and view.id != self._current
-            return f"{view.label} \u25cf" if waiting else view.label
+            if view.id == self._current or not (view.pending or view.unread):
+                return view.label
+            return f"{view.label} \u25cf asks" if view.pending else f"{view.label} \u25cf"
 
         return {label(view): view.id for view in self._views.values()}
 
     def _show_choices(self) -> None:
+        if (shown := self._current_view()) is not None:
+            shown.unread = False
         labels = self._choice_labels()
         self._showing = True
         try:
