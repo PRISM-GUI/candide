@@ -121,7 +121,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - In a saved picture, or one for an agent, Chinese, Japanese and Korean letters are narrow: PRISM measures them as Latin ones there.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
-- Mermaid: `architecture`, `radar`, `treemap`, `C4...` and `zenuml` are not read: opening one says so. In a `block` diagram the arrows are
+- Mermaid: `zenuml` and the newest kinds (`venn`, `ishikawa`, `treeView`, `wardley`...) are not read: opening one says so. A `C4` diagram does not
+  follow what asks for a side (`Rel_U`, `Lay_R`), and an `architecture` with more than six services in a row is drawn smaller. In a `block` diagram the arrows are
   straight, and may cross other blocks; all its columns are as wide. A `sankey` does not follow its settings (`linkColor`, `nodeAlignment`...).
 - Mermaid: a `gitGraph` that asks for left to right (`LR`) is drawn so up to 30 commits, from the top down beyond; one that asks for nothing goes
   from the top down (Mermaid's go to the right). A gantt's `tickInterval` that gives more than 150 marks, or less than one, is not followed.

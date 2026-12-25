@@ -11,6 +11,7 @@ import prism
 
 from candide.core.chart_pictures import ChartPicture, summary_of, table_of
 from candide.core.mermaid import AnyChart, Chart
+from candide.core.mermaid.model import Radar
 from candide.core.svg_draw import draw_svg
 from candide.ui.diagram_export import svg_of
 
@@ -77,7 +78,7 @@ def page_text(chart: AnyChart) -> str:
 
 def _side(chart: AnyChart) -> str:
     """Numbers stand on the right of their column, words on the left."""
-    return "--:" if isinstance(chart, Chart) else "---"
+    return "--:" if isinstance(chart, Chart | Radar) else "---"
 
 
 def _row(cells: list[str]) -> str:

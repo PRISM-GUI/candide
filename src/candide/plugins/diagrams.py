@@ -324,13 +324,15 @@ class DiagramsPlugin:
         tab (iterate on one diagram), another name opens another tab. Mermaid's `flowchart`/`graph`, `classDiagram`,
         `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `mindmap`, `timeline` and the charts `pie` (drawn as bars, the largest
         first), `xychart`, `gantt`, `journey`, `quadrantChart`, `gitGraph`, `kanban`, `packet`, `sankey`,
-        `block` and `requirementDiagram` are read, not Mermaid's others (`radar`...); a table of what it shows stands under a chart;
+        `block`, `architecture-beta` (services on the side their wires say: `web:R --> L:db`), `radar-beta`, `treemap-beta`,
+        `requirementDiagram` and `C4Context`/`C4Container`/`C4Component`/`C4Dynamic`/`C4Deployment` (laid out on their own; `click` works in
+        them) are read, not Mermaid's others (`zenuml`...); a table of what it shows stands under a chart;
         colours and styles are ignored, and a node keeps its shape when it is a decision `{}`, a store `[()]` or a start
         or an end `([])`; any other is a card. In a label, `<br/>` goes between a
         short title and the lines under it; put a decision's Yes and No on its arrows. To shape the drawing:
         `direction LR` in a subgraph lays that one out its own way (a row of steps in a `TD` diagram), a longer
         arrow (`--->`, `---->`) reaches one or two ranks further, and `A ~~~ B` keeps B after A with no arrow. `-.->` is not
-        checked, nor are sequences, states, entities, requirements, mindmaps and timelines. A box without a click whose label
+        checked, nor are sequences, states, entities, requirements, C4 relations, mindmaps and timelines. A box without a click whose label
         is a symbol's exact name is anchored to it; other labels are prose, not checked. Keep a label within
         4 lines of 44 characters. Draw a real call as `-->` even when it is reported unknown. Returns at once, without waiting:
         {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows, and values of a chart (its numbers,

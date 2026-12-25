@@ -189,6 +189,66 @@ class Sankey:
 
 
 @dataclass(frozen=True)
+class Radar:
+    title: str
+    axes: tuple[str, ...]
+    curves: tuple[Series, ...]  # a value for each axis
+    low: float = 0.0  # in the middle
+    high: float | None = None  # at the rim; None: around the values
+    ticks: int = 5
+    polygon: bool = False  # its rings are; else circles
+    has_legend: bool = True
+
+
+@dataclass(frozen=True)
+class Tile:
+    """A part of a treemap, and the parts it has."""
+
+    name: str
+    value: float = 0.0  # its own, without its parts'
+    parts: tuple["Tile", ...] = ()
+
+
+@dataclass(frozen=True)
+class Treemap:
+    title: str
+    tiles: tuple[Tile, ...]
+    form: str = ""  # of the values, as d3 writes numbers
+    shows_values: bool = True
+
+
+@dataclass(frozen=True)
+class Service:
+    id: str
+    label: str
+    icon: str = ""  # "cloud" | "database" | "disk" | "internet" | "server", or the name of another
+    group: str | None = None
+    is_junction: bool = False  # only where wires meet
+
+
+@dataclass(frozen=True)
+class Wire:
+    source: str
+    target: str
+    source_side: str  # "left" | "right" | "up" | "down"
+    target_side: str
+    label: str = ""
+    head_at_source: bool = False
+    head_at_target: bool = False
+    from_group: str | None = None  # it leaves this group, at the height of `source`
+    to_group: str | None = None
+
+
+@dataclass(frozen=True)
+class Architecture:
+    title: str
+    services: tuple[Service, ...]
+    groups: tuple[Group, ...]  # one before those inside it
+    wires: tuple[Wire, ...]
+    aligned: tuple[tuple[str, tuple[str, ...]], ...] = ()  # "right" or "down", and the services one after the other that way
+
+
+@dataclass(frozen=True)
 class Cell:
     """A block of a block diagram."""
 
@@ -217,7 +277,7 @@ class Blocks:
     links: tuple[CellLink, ...]
 
 
-AnyChart = Chart | Gantt | Journey | Quadrants | GitGraph | Kanban | Packet | Sankey | Blocks
+AnyChart = Chart | Gantt | Journey | Quadrants | GitGraph | Kanban | Packet | Sankey | Blocks | Radar | Treemap | Architecture
 
 
 @dataclass(frozen=True)

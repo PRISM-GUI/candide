@@ -7,13 +7,13 @@ from dataclasses import dataclass, field
 
 from candide.core.mermaid.builder import Builder
 from candide.core.mermaid.model import Commit, GitGraph
+from candide.core.mermaid.settings import setting
 from candide.core.mermaid.text import bare_lines, is_aside, short_label
 
 HEADER = re.compile(r"^gitGraph\s*(?P<direction>LR|TB|BT)?\s*:?$")
 MOST_COMMITS, MOST_BRANCHES = 200, 20
 _MAIN = "main"
-_MAIN_NAME = re.compile(r"""\bmainBranchName\b["']?\s{0,9}:\s{0,9}(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"',}]+))""")
-_MAIN_ORDER = re.compile(r"""\bmainBranchOrder\b["']?\s{0,9}:\s{0,9}(\d{1,6})""")
+_ORDER = re.compile(r"""\bmainBranchOrder\b["']?\s{0,9}:\s{0,9}(\d{1,6})""")
 _ORDER = re.compile(r"\d{1,6}")
 _KINDS = {"NORMAL": "commit", "HIGHLIGHT": "highlight", "REVERSE": "reverse"}
 _WORD = re.compile(r'\s*(?:(id|tag|type|msg|order|parent)\s{0,9}:\s{0,9})?("[^"]*"|[^\s":]+)')
@@ -31,9 +31,8 @@ class _Repository:
     @staticmethod
     def of(settings: str) -> _Repository:
         """`settings`: the front matter and the `%%{init}%%` lines."""
-        name, order = _MAIN_NAME.search(settings), _MAIN_ORDER.search(settings)
-        main = short_label(name[name.lastindex]) if name else _MAIN
-        return _Repository(main, {main: float(order[1]) if order else 0.0}, {main: None})
+        main, order = short_label(setting(settings, "mainBranchName")) or _MAIN, setting(settings, "mainBranchOrder")
+        return _Repository(main, {main: float(order) if _ORDER.fullmatch(order) else 0.0}, {main: None})
 
     def add(self, told: Told, kind: str, *more_parents: int) -> None:
         head = self.heads[self.branch]

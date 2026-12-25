@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import itertools
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -32,6 +33,7 @@ WIDTH, MARGIN = 900.0, 20.0  # of every drawing
 TITLE, TEXT = 17.0, 13.0  # sizes of letters
 LINE = 18.0  # of text, its height
 LONGEST_NAME = 230.0  # beside a row, or in a legend
+_HEAD = 9.0  # of an arrow
 
 
 def svg_page(height: float, parts: list[str], look: Look) -> str:
@@ -103,6 +105,13 @@ def draw_dot(x: float, y: float, radius: float, colour: str, edge: str) -> str:
 def draw_diamond(x: float, y: float, radius: float, colour: str, edge: str) -> str:
     corners = f"{x:.1f},{y - radius:.1f} {x + radius:.1f},{y:.1f} {x:.1f},{y + radius:.1f} {x - radius:.1f},{y:.1f}"
     return f'<polygon points="{corners}" fill="{colour}" stroke="{edge}" stroke-width="2"/>'
+
+
+def draw_head(start: tuple[float, float], end: tuple[float, float], colour: str) -> str:
+    """The point of an arrow that ends at `end`."""
+    turn = math.atan2(end[1] - start[1], end[0] - start[0])
+    back = [(end[0] - _HEAD * math.cos(turn + side), end[1] - _HEAD * math.sin(turn + side)) for side in (0.45, -0.45)]
+    return draw_shape([end, *back], colour)
 
 
 def widest(names: Iterable[str], most: float = LONGEST_NAME) -> float:

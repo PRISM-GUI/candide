@@ -148,7 +148,7 @@ def test_unclosed_subgraph_and_stray_end():
 
 
 def test_unknown_header():
-    p = parse("radar-beta\n")
+    p = parse("zenuml\n")
     assert [e.line for e in p.errors] == [1]
     assert "flowchart" in p.errors[0].message and "classDiagram" in p.errors[0].message
 

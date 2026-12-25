@@ -1,5 +1,5 @@
 """A reader for the Mermaid diagrams agents draw for Candide: flowcharts, class, state, entity and requirement
-diagrams, mindmaps, timelines, sequence diagrams and charts (a gantt or a git graph among them), each in a module of its own. Lines that only change the looks are ignored."""
+diagrams, C4 models, mindmaps, timelines, sequence diagrams and charts (a gantt, a git graph or an architecture among them), each in a module of its own. Lines that only change the looks are ignored."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from candide.core.mermaid import (
-    blocks, charts, classes, entities, flowchart, gantt, git_graph, journey, kanban, mindmap, packet, quadrants, requirements, sankey, sequence,
-    states, timeline,
+    architecture, blocks, c4, charts, classes, entities, flowchart, gantt, git_graph, journey, kanban, mindmap, packet, quadrants, radar, requirements,
+    sankey, sequence, states, timeline, treemap,
 )
 from candide.core.mermaid.builder import DIRECTIONS, Builder
 from candide.core.mermaid.model import AnyChart, Arrow, Box, Chart, Group, Parsed, ParseError, Series, Step
@@ -42,6 +42,8 @@ _TYPES = (
     _Type("state", states.HEADER, states.read, lookup=False),
     _Type("er", entities.HEADER, entities.read, lookup=False),
     _Type("requirement", requirements.HEADER, requirements.read, lookup=False),
+    _Type("c4", c4.HEADER, c4.read, lookup=False),
+    _Type(c4.DYNAMIC_KIND, c4.DYNAMIC, c4.read, lookup=False),
 )
 _BY_LINES = (("mindmap", mindmap), ("sequence", sequence))  # those that read all their lines themselves
 _BY_HEADER = (  # and those whose header says more
@@ -56,13 +58,17 @@ _BY_HEADER = (  # and those whose header says more
     ("packet", packet.HEADER, packet.read),
     ("sankey", sankey.HEADER, sankey.read),
     ("block", blocks.HEADER, blocks.read),
+    ("architecture", architecture.HEADER, architecture.read),
+    ("radar", radar.HEADER, radar.read),
+    ("treemap", treemap.HEADER, treemap.read),
 )
 _ACCEPTED = (
     "flowchart, graph, classDiagram, sequenceDiagram, stateDiagram-v2, erDiagram, mindmap, timeline, pie, xychart, gantt, journey, "
-    "quadrantChart, gitGraph, kanban, packet, sankey, block, requirementDiagram"
+    "quadrantChart, gitGraph, kanban, packet, sankey, block, requirementDiagram, "
+    "architecture-beta, C4Context, C4Container, C4Component, C4Dynamic, C4Deployment, radar-beta, treemap-beta"
 )
 _NOT_READ = re.compile(  # Mermaid's others
-    r"^(?:architecture|radar|treemap|C4\w+|zenuml)\b"
+    r"^(?:zenuml|venn|ishikawa|treeView|eventmodeling|wardley|cynefin|railroad|swimlane|usecase)\w*", re.IGNORECASE
 )
 _FRONT_MATTER = "---"
 _LONGEST_LABEL = 12  # lines a quoted label may run over

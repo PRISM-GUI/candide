@@ -45,7 +45,7 @@ def _labels(chart: Chart) -> list[tuple[float, str]]:
     if chart.names or len(names) < 2:
         return list(enumerate(names))
     first, last = chart.x_range or (1, len(names))
-    step = _round_step((last - first) / 8)
+    step = round_step((last - first) / 8)
     step = step if chart.x_range else max(step, 1)
     ticks = (step * at for at in range(math.ceil(first / step), math.floor(last / step) + 1))
     return [((tick - first) / (last - first) * (len(names) - 1), number(tick)) for tick in ticks]
@@ -106,13 +106,13 @@ def _scale(chart: Chart) -> _Scale:
     low, high = chart.y_range or (min(values), max(values))
     if high - low <= 1e-9 * max(abs(low), abs(high), 1e-290):
         high = low + (abs(low) or 1.0)
-    step = _round_step((high - low) / 5)
+    step = round_step((high - low) / 5)
     first, last = (math.ceil, math.floor) if chart.y_range else (math.floor, math.ceil)
     ticks = tuple(step * at for at in range(first(low / step), last(high / step) + 1))
     return _Scale(low, high, ticks) if chart.y_range else _Scale(ticks[0], ticks[-1], ticks)
 
 
-def _round_step(least: float) -> float:
+def round_step(least: float) -> float:
     power = 10.0 ** math.floor(math.log10(least))
     return next(power * times for times in (1, 2, 2.5, 5, 10, 20) if power * times >= least * 0.999)
 
