@@ -71,9 +71,29 @@ FRAME = """<div><style scoped>.a {b: c}</style><table border="1"><thead><tr styl
 def test_a_table_is_read_from_its_html():
     assert table_of(FRAME) == "|  | a\\|b |\n| --- | --- |\n| 0 | 1\\.5 |\n| 1 | alert\\(1\\)x \\<y\\> |"
     assert table_of("<p>no</p>") is None and table_of("<table></table>") is None
-    assert table_of("<table><tr><td colspan='2'>a</td></tr></table>") is None
     long = table_of("<table>" + "<tr><td>1</td></tr>" * 500 + "</table>")
     assert "399 more rows" in long and long.count("\n") < 110
+
+
+def test_cells_over_several_rows_or_columns_are_written_once():
+    """A pandas table grouped by two keys, with columns of two levels."""
+    html = (
+        "<table><tr><th></th><th></th><th colspan='2'>size</th></tr><tr><th></th><th></th><th>min</th><th>max</th></tr>"
+        "<tr><th rowspan='2'>a</th><th>x</th><td>1</td><td>2</td></tr><tr><th>y</th><td>3</td><td>4</td></tr>"
+        "<tr><th>b</th><th>x</th><td>5</td><td>6</td></tr></table>"
+    )
+    assert table_of(html).split("\n") == [
+        "|  |  | size |  |", "| --- | --- | --- | --- |", "|  |  | min | max |", "| a | x | 1 | 2 |", "|  | y | 3 | 4 |", "| b | x | 5 | 6 |",
+    ]
+    wide = table_of("<table><tr><td colspan='999999' rowspan='999999'>a</td></tr><tr><td>b</td></tr></table>")
+    assert wide.split("\n")[0].count("|") == 41 and len(wide) < 1000
+
+
+def test_formulas_read_as_words():
+    assert text_page(_text("Let $x_i^2$ cost $5 or $6, `$y$`"), "").text == "Let xᵢ² cost $5 or $6, `$y$`"
+    assert _shown(text_latex="$\\displaystyle \\frac{a}{b}$", text_plain="<IPython.core.display.Math object>").text == "a\\/b"
+    ((kind, page),) = results_of([_data(text_latex="$x^2$", text_plain="x**2")])
+    assert (kind, page.text) == ("log", "x**2")
 
 
 def test_other_html_shows_the_plain_text():

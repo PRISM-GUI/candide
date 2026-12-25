@@ -13,6 +13,7 @@ from html.parser import HTMLParser
 from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
+from candide.core.formulas import readable, with_formulas
 from candide.core.notebook import outputs_of, source_of, text_of
 
 PICTURE = "candide-picture:"  # begins the address of one that is in the notebook
@@ -47,7 +48,7 @@ class Page(NamedTuple):
 def text_page(cell: dict, empty: str) -> Page:
     """A text cell as it reads; `empty` for one with no words."""
     pictures: dict[str, Picture] = {}
-    return Page(_with_attached(cell, _into(pictures)) if source_of(cell).strip() else empty, pictures)
+    return Page(with_formulas(_with_attached(cell, _into(pictures)), escaped) if source_of(cell).strip() else empty, pictures)
 
 
 def results_of(outputs: Iterable[dict]) -> list[tuple[str, Page]]:
@@ -101,7 +102,7 @@ def _with_attached(cell: dict, picture: Callable[[str, str], str]) -> str:
 
 def shortened(text: str, head: int = _HEAD, tail: int = _TAIL, colours: bool = False) -> str:
     """Its first and last lines; without a terminal's colours unless `colours`."""
-    lines = text.rstrip("\n").split("\n")
+    lines = text.rstrip().split("\n")
     if len(lines) > head + tail + 1:
         lines = [*lines[:head], f"[\u2026 {len(lines) - head - tail} more lines \u2026]", *lines[-tail:]]
     clean = (lambda line: line) if colours else strip_ansi
@@ -113,7 +114,7 @@ def _words_alone(output: dict) -> bool:
     data = output.get("data")
     if output.get("output_type") in ("stream", "error") or not isinstance(data, dict):
         return True
-    if _picture_in(data) is not None or text_of(data.get("text/markdown")):
+    if _picture_in(data) is not None or text_of(data.get("text/markdown")) or _formula_in(data):
         return False
     return bool(text_of(data.get("text/plain"))) and table_of(text_of(data.get("text/html"))) is None
 
@@ -134,7 +135,9 @@ def _shown(output: dict, picture: Callable[[str, str], str]) -> str:
         return f"![{escaped(text_of(data.get('text/plain')).strip().partition(chr(10))[0][:80]) or 'picture'}]({picture(*found)})"
     if (table := table_of(text_of(data.get("text/html")))) is not None:
         return table
-    return text_of(data.get("text/markdown")) or f"*{escaped(nothing_shown(data))}*"
+    if formula := _formula_in(data):
+        return "  \n".join(map(escaped, formula.split("\n")))
+    return with_formulas(text_of(data.get("text/markdown")), escaped) or f"*{escaped(nothing_shown(data))}*"
 
 
 def as_text(output: dict) -> str:
@@ -148,7 +151,7 @@ def as_text(output: dict) -> str:
         return ""
     if (found := _picture_in(data)) is not None:
         return f"[a picture: {found[0]}, {len(found[1]) * 3 // 4096 + 1} kB] {shortened(text_of(data.get('text/plain')))}".rstrip()
-    text = text_of(data.get("text/plain")) or text_of(data.get("text/markdown"))
+    text = _formula_in(data) or text_of(data.get("text/plain")) or text_of(data.get("text/markdown"))
     return shortened(text) if text else nothing_shown(data)
 
 
@@ -170,30 +173,64 @@ def _picture_in(data: dict) -> tuple[str, str] | None:
     return next(((mime, text) for mime in _PICTURES if (text := text_of(data.get(mime)))), None)
 
 
+def _formula_in(data: dict) -> str:
+    """Of a result that is one and has no other words than its object's name; sympy's have words of their own."""
+    latex, plain = text_of(data.get("text/latex")).strip(), text_of(data.get("text/plain")).strip()
+    return readable(latex.strip("$")) if latex and (not plain or plain.startswith("<")) else ""
+
+
 def table_of(html: str) -> str | None:
-    """The first table of a result's HTML as Markdown: what pandas and its like give. None without one, or when it has cells
-    over several rows or columns, which Markdown has not."""
+    """The first table of a result's HTML as Markdown: what pandas and its like give. None without one. A cell over several
+    rows or columns is written in the first of them, the others left empty, as pandas prints one."""
     if "<table" not in html[:_MOST_HTML]:
         return None
     reader = _Table()
     reader.feed(html[:_MOST_HTML])
-    if not reader.rows or reader.merged:
-        return None
-    width = min(max(map(len, reader.rows)), _MOST_COLUMNS)
+    rows = _laid_out(reader.rows)
+    width = max(map(len, rows), default=0)
     if width == 0:
         return None
-    head, *rows = [[escaped(" ".join(cell.split())) for cell in [*row, *[""] * width][:width]] for row in reader.rows]
+    head, *rows = [[escaped(" ".join(cell.split())) for cell in [*row, *[""] * (width - len(row))]] for row in rows]
     left = len(rows) - _MOST_ROWS
     lines = [head, ["---"] * width, *rows[:_MOST_ROWS]]
     note = [f"\n*{left} more rows*"] if left > 0 else []
     return "\n".join([*(f"| {' | '.join(line)} |" for line in lines), *note])
 
 
+class _Cell:
+    def __init__(self, attributes: dict[str, str | None]):
+        self.text = ""
+        self.rows, self.columns = _over(attributes.get("rowspan")), min(_over(attributes.get("colspan")), _MOST_COLUMNS)
+
+
+def _over(said: str | None) -> int:
+    return max(int(said), 1) if said is not None and re.fullmatch(r"[0-9]{1,6}", said) else 1
+
+
+def _laid_out(rows: list[list[_Cell]]) -> list[list[str]]:
+    """Each row's texts by column, those of a cell over several rows or columns empty but the first."""
+    out: list[list[str]] = []
+    taken: dict[int, int] = {}  # by column: in how many rows still, from a cell above
+    for cells in rows:
+        row: list[str] = []
+        below = {column: left - 1 for column, left in taken.items() if left > 1}
+        for cell in cells:
+            while taken.get(len(row)):
+                row.append("")
+            if cell.rows > 1:
+                below |= dict.fromkeys(range(len(row), len(row) + cell.columns), cell.rows - 1)
+            row += [cell.text, *[""] * (cell.columns - 1)]
+            if len(row) >= _MOST_COLUMNS:
+                break
+        taken = below
+        out.append(row[:_MOST_COLUMNS])
+    return out
+
+
 class _Table(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.rows: list[list[str]] = []
-        self.merged = False
+        self.rows: list[list[_Cell]] = []
         self._in_cell = self._done = False
 
     def handle_starttag(self, tag, attrs):
@@ -203,11 +240,10 @@ class _Table(HTMLParser):
             self.rows.append([])
             self._in_cell = False
         elif tag in ("td", "th") and self.rows:
-            self.rows[-1].append("")
+            self.rows[-1].append(_Cell(dict(attrs)))
             self._in_cell = True
-            self.merged |= any(name in ("rowspan", "colspan") and value not in (None, "", "1") for name, value in attrs)
         elif tag == "br" and self._in_cell:
-            self.rows[-1][-1] += " "
+            self.rows[-1][-1].text += " "
 
     def handle_endtag(self, tag):
         if tag in ("td", "th", "tr"):
@@ -217,4 +253,4 @@ class _Table(HTMLParser):
 
     def handle_data(self, data):
         if self._in_cell and not self._done:
-            self.rows[-1][-1] += data
+            self.rows[-1][-1].text += data

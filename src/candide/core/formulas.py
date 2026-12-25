@@ -1,0 +1,138 @@
+"""LaTeX formulas as plain text a person can read: $x_i^2 \\le \\frac{a}{b}$ is xᵢ² ≤ a/b. simplify: no layout, so a matrix or
+a tall fraction is on one line, and a command not known here shows by its name; a real one needs PRISM to draw formulas."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+
+_NAMES = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ϵ", "varepsilon": "ε", "zeta": "ζ", "eta": "η", "theta": "θ",
+    "vartheta": "ϑ", "iota": "ι", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "rho": "ρ", "sigma": "σ",
+    "tau": "τ", "upsilon": "υ", "phi": "ϕ", "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω", "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ",
+    "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π", "Sigma": "Σ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+    "sum": "∑", "prod": "∏", "int": "∫", "iint": "∬", "oint": "∮", "partial": "∂", "nabla": "∇", "infty": "∞", "hbar": "ℏ", "ell": "ℓ",
+    "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠", "approx": "≈", "sim": "∼", "equiv": "≡", "propto": "∝",
+    "ll": "≪", "gg": "≫", "times": "×", "cdot": "·", "div": "÷", "pm": "±", "mp": "∓", "ast": "∗", "circ": "∘", "oplus": "⊕", "otimes": "⊗",
+    "in": "∈", "notin": "∉", "subset": "⊂", "subseteq": "⊆", "cup": "∪", "cap": "∩", "emptyset": "∅", "forall": "∀", "exists": "∃",
+    "neg": "¬", "land": "∧", "lor": "∨", "wedge": "∧", "vee": "∨", "to": "→", "rightarrow": "→", "leftarrow": "←", "Rightarrow": "⇒",
+    "Leftrightarrow": "⇔", "leftrightarrow": "↔", "mapsto": "↦", "implies": "⟹", "iff": "⟺", "perp": "⊥", "parallel": "∥", "mid": "|",
+    "langle": "⟨", "rangle": "⟩", "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉", "dagger": "†", "degree": "°", "prime": "′",
+    "ldots": "…", "dots": "…", "cdots": "⋯", "quad": "  ", "qquad": "    ", "lVert": "‖", "rVert": "‖", "Vert": "‖", "vert": "|", "vdots": "⋮",
+}
+_BARE = {
+    "displaystyle", "textstyle", "left", "right", "limits", "nolimits", "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr", "nonumber", "hline",
+}
+_AROUND = {"mathbf", "mathrm", "mathit", "mathcal", "mathsf", "text", "textbf", "textrm", "textit", "operatorname", "boldsymbol", "bm", "mbox", "boxed", "phantom"}
+_ACCENTS = {"hat": "\u0302", "widehat": "\u0302", "bar": "\u0304", "overline": "\u0304", "tilde": "\u0303", "widetilde": "\u0303", "dot": "\u0307", "ddot": "\u0308", "vec": "\u20d7"}
+_BLACKBOARD = dict(zip("CHNPQRZE", "ℂℍℕℙℚℝℤ𝔼"))
+_RAISED = dict(zip("0123456789+-−=()abcdefghijklmnoprstuvwxyzT∗′†", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᵀ*′†"))
+_LOWERED = dict(zip("0123456789+-−=()aehijklmnoprstuvxβγρφχ", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓᵦᵧᵨᵩᵪ"))
+_TOKEN = re.compile(r"\\[A-Za-z]+\*?|\\.|\s+|.", re.DOTALL)
+_DEEPEST = 40
+_LONGEST = 5000
+
+_FORMULA = re.compile(
+    r"(?P<code>^(?P<fence>`{3,}|~{3,}).*?(?:^(?P=fence)|\Z)|(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)|\\\$)"
+    r"|\$\$(?P<shown>.+?)\$\$"
+    r"|(?P<named>\\begin\{(?P<kind>equation|align|gather|eqnarray)\*?\}.+?\\end\{(?P=kind)\*?\})"
+    r"|\$(?P<inside>(?=\S)[^$`\n]*?[^\s$`\\]|[^$`\n]*[\\^_][^$`\n]*)\$(?!\d)",
+    re.DOTALL | re.MULTILINE,
+)
+
+
+def with_formulas(markdown: str, escaped: Callable[[str], str]) -> str:
+    """A Markdown text whose formulas are readable words; code is left alone. `escaped`: words as Markdown writes them."""
+
+    def said(found: re.Match) -> str:
+        if found["code"]:
+            return found[0]
+        whole = found["shown"] or found["named"]
+        words = readable(whole or found["inside"])
+        return "\n\n" + "  \n".join(escaped(line) for line in words.split("\n") if line.strip()) + "\n\n" if whole else escaped(words)
+
+    return _FORMULA.sub(said, markdown) if "$" in markdown or "\\begin" in markdown else markdown
+
+
+def readable(latex: str) -> str:
+    if len(latex) > _LONGEST:
+        return latex
+    try:
+        words = _Reader(_TOKEN.findall(latex)).read()
+    except RecursionError:
+        return latex
+    return "\n".join(re.sub(r"[ \t]+", " ", line).strip() for line in words.split("\n")).strip()
+
+
+class _Reader:
+    def __init__(self, tokens: list[str]):
+        self._tokens = tokens
+        self._at = 0
+
+    def read(self, end: str = "", depth: int = 0) -> str:
+        """Up to `end`, or all."""
+        words: list[str] = []
+        while self._at < len(self._tokens):
+            token = self._next()
+            if token == end:
+                break
+            words.append(self._word(token, depth))
+        return "".join(words)
+
+    def _next(self) -> str:
+        self._at += 1
+        return self._tokens[self._at - 1]
+
+    def _argument(self, depth: int) -> str:
+        while self._at < len(self._tokens) and self._tokens[self._at].isspace():
+            self._at += 1
+        if self._at >= len(self._tokens):
+            return ""
+        return self._word(self._next(), depth + 1)
+
+    def _word(self, token: str, depth: int) -> str:
+        if depth > _DEEPEST:
+            return token
+        if token == "{":
+            return self.read("}", depth + 1)
+        if token in "^_":
+            return _moved(self._argument(depth), _RAISED if token == "^" else _LOWERED, token)
+        if token.startswith("\\") and len(token) > 1:
+            return self._command(token[1:].rstrip("*"), depth)
+        return {"~": " ", "&": " ", "'": "′"}.get(token, " " if token.isspace() else token)
+
+    def _command(self, name: str, depth: int) -> str:
+        if name in _NAMES:
+            return _NAMES[name]
+        if name in _BARE:
+            return ""
+        if name in ("frac", "dfrac", "tfrac"):
+            return f"{_grouped(self._argument(depth))}/{_grouped(self._argument(depth))}"
+        if name == "sqrt":
+            return f"√{_grouped(self._argument(depth))}"
+        if name == "mathbb":
+            return "".join(_BLACKBOARD.get(letter, letter) for letter in self._argument(depth))
+        if name in _ACCENTS:
+            word = self._argument(depth)
+            return word + _ACCENTS[name] if len(word) == 1 else f"{name}({word})"
+        if name in _AROUND:
+            return self._argument(depth)
+        if name in ("begin", "end", "label", "tag"):
+            self._argument(depth)
+            return ""
+        if name == "\\":
+            return "\n"
+        if len(name) > 1:
+            return f"{name} " if self._at < len(self._tokens) and self._tokens[self._at] == "{" else name
+        return name if name in "{}$%#&_|" else " "
+
+
+def _moved(word: str, letters: dict[str, str], sign: str) -> str:
+    """Raised or lowered when each letter can be; else after the sign."""
+    if word and all(letter in letters for letter in word):
+        return "".join(letters[letter] for letter in word)
+    return f"{sign}{word if len(word) == 1 else f'({word})'}"
+
+
+def _grouped(word: str) -> str:
+    return word if re.fullmatch(r"√?\w*|[^\W\d_][⁰-⁹₀-₉²³¹ᵢ-ᵪ]*", word) else f"({word})"
