@@ -129,8 +129,7 @@ class NotebookSide:
             "F3": lambda tab: self._find(tab, 1),
             "Shift+F3": lambda tab: self._find(tab, -1),
         }
-        for menu in (window.notebook_menu, window.notebook_cell_menu):
-            menu.on_choice(self.act)
+        window.notebook_cell_menu.on_choice(self.act)
 
     # What it looks like
 

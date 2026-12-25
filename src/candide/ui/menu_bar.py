@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from candide.core.build_system import CHECKED, COMPILED, SET_UP, WIPED, WITH_TARGETS
 from candide.core.new_project import ANSWERS
 from candide.ui import menus
+from candide.ui.window_commands import window_action
 
 _TYPED_IN = {"agents": "ag_prompt", "console": "console_input", "debug_console": "debug_console_input", "search": "se_query"}
 
@@ -23,7 +24,8 @@ class MenuBar:
         self._shown: dict[str, list] = {}
         self._has_cpp = False
         self._has_presets = False
-        window.view_menu.on_choice(self._view_chosen)
+        for menu in menus.BAR:
+            getattr(window, menu).on_choice(functools.partial(self._choose, menu))
         window.rv_active.observe(lambda _on: self.refresh())
         self.files_changed()
 
@@ -116,7 +118,11 @@ class MenuBar:
         return f"{text}  ({key})" if key else text
 
     def _choose(self, menu: str, label: str) -> None:
-        w = self.w
+        w, text = self.w, label.replace("&", "")
+        action = window_action(menus.id_of(menu, text))
+        if action is not None:
+            action(w)
+            return
         {
             "file_menu": w._menu_chosen,
             "edit_menu": w._edit_chosen,
@@ -126,8 +132,7 @@ class MenuBar:
             "run_menu": w._run_chosen,
             "debug_menu": w._debug.chosen,
             "notebook_menu": w._notebooks.act,
-            "review_menu": w._review_chosen,
-        }[menu](label.replace("&", ""))
+        }[menu](text)
 
     def _view_chosen(self, label: str) -> None:
         actions = {

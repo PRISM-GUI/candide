@@ -508,13 +508,7 @@ class _Window(prism.Model):
         self.open_files.observe_remove(self._tab_removed)
         self._changes = ProjectChanges(self)
         self._menu_bar = MenuBar(self, self._keys)
-        self.file_menu.on_choice(self._menu_chosen)
-        self.edit_menu.on_choice(self._edit_chosen)
-        self.go_menu.on_choice(self._go_chosen)
-        self.build_menu.on_choice(self._build_chosen)
-        self.run_menu.on_choice(self._run_chosen)
         self.keys_menu.on_choice(lambda name: self._command_action(name)())
-        self.review_menu.on_choice(self._review_chosen)
         self.files.observe_activate(self._activated)
         self.rename_name.on_submit(self._rename)
         self._files = FilesSide(self)
@@ -730,9 +724,6 @@ class _Window(prism.Model):
             "Open which folder, in a window of its own?",
             "No other folder was opened yet: File > Open Folder opens one",
         )
-
-    def _review_chosen(self, label: str) -> None:
-        self.core.commands.run(_REVIEW_COMMANDS[label])
 
     @property
     def _recent(self) -> list[str]:
@@ -2648,7 +2639,6 @@ _MORE_CARETS = {
     "Add Caret Above": "above",
     "Add Caret Below": "below",
 }
-_REVIEW_COMMANDS = {item.text: item.id for item in menus.REVIEW_MENU}
 _BUILD_COMMANDS = {
     "Build": "build",
     "Check the Code": "check",

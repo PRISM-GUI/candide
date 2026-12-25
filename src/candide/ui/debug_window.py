@@ -62,7 +62,6 @@ class DebugSide:
         window.debug_console_input.on_key(self._console_key)
         window.watch_input.on_submit(self._watch_submit)
         window.watches_menu.on_choice(self._watches_chosen)
-        window.debug_menu.on_choice(self.chosen)
         self._unsubscribers = [
             core.debugger.observe(lambda state: post(lambda: self._apply(state))),
             core.exception_filters.observe(lambda: post(self._exception_filters_changed)),

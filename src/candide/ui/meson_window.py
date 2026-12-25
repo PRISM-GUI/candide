@@ -40,6 +40,7 @@ class MesonSide:
         window.meson_options_source.configure = self._configure_option
         window.meson_options.observe_selection(self._option_selected)
         window.meson_targets.observe_activate(window.meson_targets_source.activate)
+        window.cmake_dependencies.observe_activate(window.cmake_dependencies_source.activate)
         window.meson_targets_menu.on_open(self._targets_menu_items)
         window.meson_targets_menu.on_choice(self._targets_menu_choice)
         window.setup_buildtype.observe(self._buildtype_changed)

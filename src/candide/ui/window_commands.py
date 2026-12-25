@@ -223,6 +223,11 @@ _ANSWERING = {
 }
 
 
+def window_action(name: str):
+    """What the command `name` does to a window, given to it; None for a command that is not a window's."""
+    return _POSTED.get(name, (None,))[0]
+
+
 def register_window_commands(core: Core) -> None:
     """Once for a core; again does nothing."""
     if "window.stop" in {info.name for info in core.commands.list()}:
