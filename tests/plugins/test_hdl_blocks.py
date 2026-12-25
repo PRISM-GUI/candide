@@ -4,7 +4,8 @@ import json
 
 import pytest
 
-from candide.plugins.hdl_blocks import BlocksError, blocks_text, read_design, signal_name
+from candide.plugins.hdl_blocks import blocks_text, read_design
+from candide.plugins.hdl_netlist import BlocksError, signal_name
 
 
 def _module(ports, cells=(), nets=(), **attributes):
@@ -235,3 +236,72 @@ def test_a_module_made_in_python_is_named_without_those_that_hold_it(mark):
 
 def test_the_signal_of_a_wires_name():
     assert [signal_name(said) for said in ("led [4]", "led[2:0]", "led[3]", "2 bits of led", "tick")] == ["led"] * 4 + ["tick"]
+
+
+def test_logic_is_shown_as_a_schematic(design):
+    module = design.modules["counter_Brtl"]
+    logic = next(box for box in module.boxes if box.kind == "logic")
+    inside = design.of(logic)
+    assert [(box.name, box.kind, box.title) for box in inside.boxes] == [("+", "operator", "2 bits"), ("count [2]", "register", "register"), ("count", "output", "count [2]")]
+    assert [str(port) for port in inside.boxes[0].ports] == ["A [2]", "B = 1"]
+    assert [str(port) for port in inside.boxes[1].ports] == ["clock = clk", "next [2]"]
+    assert _wires(inside) == [("+", "count [2]", ()), ("count [2]", "+", ("count [2]",)), ("count [2]", "count", ("count [2]",))]
+    assert inside.boxes[0].path == "a.vhd" and inside.everywhere == ("clk",)
+    assert design.way_to("a.vhd", 8) == (("number",), "logic")
+
+
+def test_a_reset_that_works_when_low_and_bits_that_do_not_matter_are_said():
+    cell = _cell("$adffe", {"CLK": [2], "ARST": [3], "EN": [4], "D": ["x", "1"], "Q": [5, 6]}, inputs=("CLK", "ARST", "EN", "D"))
+    cell["parameters"] = {"ARST_POLARITY": "0", "EN_POLARITY": "00000001"}
+    ports = [("clk", "input", [2]), ("rst_n", "input", [3]), ("go", "input", [4]), ("q", "output", [5, 6])]
+    design = _design(top=_module(ports, [("$r", cell)], top="1"))
+    (inside,) = design.schematics.values()
+    assert [str(port) for port in inside.boxes[0].ports] == ["clock = clk", "reset when low = rst_n", "enable", "next = 1-"]
+
+
+def _machine_design(read_text):
+    is_0 = _cell("$logic_not", {"A": [5, 6], "Y": [7]}, inputs="A")
+    chosen = _cell("$mux", {"A": ["0", "0"], "B": ["1", "0"], "S": [7], "Y": [8, 9]}, "a.v:5.1", inputs="ABS")
+    keeps = _cell("$dff", {"CLK": [2], "D": [8, 9], "Q": [5, 6]}, "a.v:4.1", inputs=("CLK", "D"))
+    module = _module([("clk", "input", [2]), ("state", "output", [5, 6])], [("$n", is_0), ("$m", chosen), ("$r", keeps)], [("state", [5, 6])], top="1")
+    module["netnames"]["state"]["attributes"] = {"src": "a.v:2.3-2.8", "init": "00"}
+    return read_design(json.dumps({"modules": {"top": module}}).encode(), "verilog", read_text)
+
+
+def test_a_register_that_keeps_a_state_leads_to_its_states():
+    design = _machine_design({"a.v": "localparam OFF = 0, ON = 1;\nif (state == OFF) state <= ON; else state <= OFF;"}.get)
+    logic = next(box for box in design.modules["top"].boxes if box.kind == "logic")
+    register = next(box for box in design.of(logic).boxes if box.kind == "register")
+    assert register.title == "state machine"
+    states = design.of(register)
+    assert (states.title, [(box.name, box.title) for box in states.boxes]) == ("state", [("OFF", "0, first"), ("ON", "1")])
+    assert _wires(states) == [("OFF", "ON", ()), ("ON", "OFF", ())]
+    assert design.way_to("a.v", 4) == ((), "logic")
+    assert "states of state: OFF (0, first), ON (1)\n  OFF -> ON: always\n  ON -> OFF: always\n" in blocks_text(design, "")
+    plain = _machine_design(lambda _path: None)
+    assert [box.name for box in next(iter(plain.machines.values())).boxes] == ["0", "1"]
+
+
+def test_a_test_against_a_constant_is_said_where_it_is_used():
+    design = _machine_design({"a.v": "localparam OFF = 0, ON = 1;\nif (state == OFF) state <= ON; else state <= OFF;"}.get)
+    (inside,) = design.schematics.values()
+    choice, register = inside.boxes[:2]
+    assert [str(port) for port in choice.ports] == ["otherwise = 0", "if chosen = 1", "chosen by: state = OFF"]
+    assert _wires(inside) == [("choice", "state [2]", ()), ("state [2]", "state", ("state [2]",))]
+
+
+def test_a_number_made_wider_is_the_same_number():
+    wider = _cell("$pos", {"A": [3], "Y": [4, 5]}, inputs="A")
+    added = _cell("$add", {"A": [4, 5], "B": ["1", "0"], "Y": [6, 7]}, inputs="AB")
+    design = _design(top=_module([("a", "input", [3]), ("y", "output", [6, 7])], [("$p", wider), ("$a", added)], top="1"))
+    (inside,) = design.schematics.values()
+    assert _wires(inside) == [("+", "y", ("y [2]",)), ("a", "+", ("a",))]
+
+
+def test_a_test_that_another_module_reads_stays_a_box():
+    leaf = _module([("go", "input", [2])])
+    test = _cell("$eq", {"A": [3, 4], "B": ["1", "1"], "Y": [5]}, inputs="AB")
+    used = _cell("leaf", {"go": [5]}, inputs=("go",))
+    design = _design(leaf=leaf, top=_module([("n", "input", [3, 4])], [("$e", test), ("one", used)], top="1"))
+    (inside,) = design.schematics.values()
+    assert [box.name for box in inside.boxes][:1] == ["="]

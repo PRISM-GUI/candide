@@ -54,6 +54,9 @@ def test_the_diagram_goes_in_and_out_and_leads_to_the_code(window):
     window.app.wait_until(lambda: len(window.bl_diagram.cards()) == 4, 20)
     logic = window.bl_diagram.cards()[3]
     window._post(lambda: window._blocks.diagram.activated(logic))
+    window.app.wait_until(lambda: window.bl_path.value == "top \u203a logic", 20)
+    choice = window.bl_diagram.cards()[0]
+    window._post(lambda: window._blocks.diagram.activated(choice))
     window.app.wait_until(lambda: window.current_file.value == "a.vhd", 20)
 
 

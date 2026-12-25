@@ -33,8 +33,9 @@ from candide.plugins.fpga_boards import (
 )
 from candide.plugins.chip_layout import layout_text
 from candide.plugins.chip_reader import ChipReader
-from candide.plugins.hdl_blocks import BlocksError, blocks_text
+from candide.plugins.hdl_blocks import blocks_text
 from candide.plugins.hdl_design import HdlDesign, Reading, reading
+from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_messages import Moment, Said, read_messages
 from candide.plugins.hdl_project import (
     FILE, MOST_FILES, PYTHON, STOP, VERILOG, VHDL, Bench, Project, ProjectError, benches, describes_hardware, files_of, in_language, is_source,

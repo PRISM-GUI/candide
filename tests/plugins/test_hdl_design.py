@@ -7,7 +7,7 @@ import pytest
 
 from candide.core.trust import Trust
 from candide.plugins.fpga import FpgaError
-from candide.plugins.hdl_blocks import BlocksError
+from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_project import ProjectError
 from conftest import write_program
 from plugins.test_fpga import new_core

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from candide.core.soc import Memory, Peripheral, Register, Soc, size_text
-from candide.plugins.hdl_blocks import Module
+from candide.plugins.hdl_netlist import Module
 from candide.ui.blocks_drawing import Card, Drawing, cut
 
 PROCESSOR, REGISTERS = "processor", "registers"  # families, as "memory" and "module"

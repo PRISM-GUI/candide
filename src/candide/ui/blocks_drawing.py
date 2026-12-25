@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from dataclasses import dataclass
 
-from candide.plugins.hdl_blocks import Box, Module, Wire
+from candide.plugins.hdl_netlist import Box, Module, Wire
 
 FAMILIES = {"module": "modules", "logic": "logic written here", "outside": "blocks of the chip", "port": "ports of this module"}
+LOGIC_FAMILIES = {"register": "registers", "choice": "choices", "operator": "operators", "memory": "memories", "port": "from and to the module"}
+STATE_FAMILIES = {"state": "states"}
 SOC_FAMILIES = {"processor": "the processor", "memory": "memories", "registers": "what its programs read and write", "module": "peripherals"}
-COLOURS = {"logic": "#d6a04f", "module": "#4f8fd6", "port": "#4fd67f", "processor": "#c06bd6", "memory": "#4fb8a8", "registers": "#8a8f98"}
+COLOURS = {"logic": "#d6a04f", "module": "#4f8fd6", "port": "#4fd67f", "processor": "#c06bd6", "memory": "#4fb8a8", "registers": "#8a8f98",
+            "register": "#4f8fd6", "choice": "#d6a04f", "operator": "#8a8f98", "state": "#4fb8a8"}
 _MOST_BOXES = 200
 _MOST_LINES = 12
 _MOST_NAMES = 2
@@ -43,9 +46,13 @@ def drawing(module: Module, words: str = "", around: str = "") -> Drawing:
     notes = [
         f"{len(shown)} of {len(module.boxes)} boxes" if len(shown) < len(module.boxes) else "",
         f"nothing here is named {words}" if words and not found else "",
-        f"not drawn: {module.everywhere_text()}" if module.everywhere else "",
+        "; ".join(module.everywhere) if _has_states(module) else f"not drawn: {module.everywhere_text()}" if module.everywhere else "",
     ]
     return Drawing(shown, tuple(_card(module.boxes[box]) for box in shown), links, wires, "; ".join(filter(None, notes)))
+
+
+def _has_states(module: Module) -> bool:
+    return any(box.kind == "state" for box in module.boxes)
 
 
 def _named(module: Module, words: str) -> set[int]:

@@ -6,16 +6,16 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict, deque
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Container, Iterable
+from dataclasses import dataclass, field
 
 from candide.core.soc import Soc
-from candide.core.workspace import names_a_project_file
+from candide.plugins.hdl_netlist import CLOCK_PINS, FOLDER, BlocksError, Box, Module, Port, Wire, bits_of, is_register, place_of, signal_name
 from candide.plugins.hdl_project import MIXED, PYTHON, VERILOG, VHDL
+from candide.plugins.hdl_schematic import MOST_PARTS, schematic, states_module
+from candide.plugins.hdl_states import Machine, amaranth_state_names, drivers_of, machine_of, state_names
 
-FOLDER = "build/blocks"
 MOST_LOGIC = 12  # boxes of logic in a module; more are shown as one
-_CLOCK_PINS = {"CLK", "RD_CLK", "WR_CLK", "ARST", "SRST", "TRG"}
 _CLOCK_WORD = re.compile(r"(?:sys|a|s)?(?:clk|clock|rst|reset)n?\d*", re.IGNORECASE)
 _RESET_WORD = re.compile(r"(?:sys|a|s)?(?:rst|reset)n?\d*", re.IGNORECASE)
 _GHDL_WIRE = re.compile(r"n\d+")  # one GHDL named itself
@@ -23,63 +23,22 @@ _GHDL_MODULE = re.compile(r"_B\w+$")  # it adds the architecture and the generic
 _DIRECTIONS = {"input": "in", "output": "out", "inout": "inout"}
 
 
-class BlocksError(ValueError):
-    """There is no diagram; the message says why."""
-
-
-@dataclass(frozen=True)
-class Port:
-    name: str
-    direction: str  # in, out or inout
-    width: int
-    clock: str = ""  # the clock or reset it is on, when that has another name
-
-    def __str__(self) -> str:
-        return f"{self.name} [{self.width}]" if self.width > 1 else f"{self.name} = {self.clock}" if self.clock else self.name
-
-
-@dataclass(frozen=True)
-class Box:
-    name: str
-    kind: str  # input, output: a port of the module shown; module; outside: a block of the chip; logic: written in the module
-    title: str = ""
-    module: str = ""  # its key in the design
-    ports: tuple[Port, ...] = ()
-    registers: tuple[str, ...] = ()
-    path: str = ""
-    line: int = 0  # from 0
-
-
-@dataclass(frozen=True)
-class Wire:
-    source: int  # a box
-    target: int
-    names: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class Module:
-    title: str
-    ports: tuple[Port, ...]
-    boxes: tuple[Box, ...]
-    wires: tuple[Wire, ...]
-    everywhere: tuple[str, ...]  # clocks and resets: the boxes list them, a wire is drawn only to what reads a clock as data
-
-    def everywhere_text(self) -> str:
-        drawn = {name for wire in self.wires for name in wire.names}
-        return ", ".join(f"{name} (but where it is data)" if name in drawn else name for name in self.everywhere)
-
-
 @dataclass(frozen=True)
 class Design:
     top: str
     modules: dict[str, Module]
     soc: Soc | None = None  # what LiteX says of the system it made
+    schematics: dict[str, Module] = field(default_factory=dict)  # of the boxes of logic, by their `module`
+    machines: dict[str, Module] = field(default_factory=dict)  # the states of the registers that keep one, by their `module`
+
+    def of(self, box: Box) -> Module | None:
+        """What is in it, when that can be shown."""
+        return self.modules.get(box.module) or self.schematics.get(box.module) or self.machines.get(box.module)
 
     def named(self, name: str) -> str:
         """The module of that name, or the one of the box of that name; "" is the top one."""
         found = [key for key, module in self.modules.items() if name in (key, module.title)]
-        found += [box.module for module in self.modules.values() for box in module.boxes if box.module and box.name == name]
+        found += [box.module for module in self.modules.values() for box in module.boxes if box.module in self.modules and box.name == name]
         if not name or not found:
             if name:
                 raise BlocksError(f"no module nor box named {name}")
@@ -94,23 +53,27 @@ class Design:
             for box in self.modules[key].boxes:
                 if box.path == path and box.line <= line and (best is None or box.line > best[0]):
                     best = box.line, way, box.name
-                if box.module and box.module not in met:
+                if box.module in self.modules and box.module not in met:
                     met.add(box.module)
                     waiting.append(((*way, box.name), box.module))
         return None if best is None else best[1:]
 
 
-def read_design(netlist: bytes, language: str = VERILOG) -> Design:
+def read_design(netlist: bytes, language: str = VERILOG, read_text: Callable[[str], str | None] = lambda _path: None) -> Design:
+    """`read_text`: a file of the project, where the names of states are looked for."""
     try:
         modules = json.loads(netlist)["modules"]
         clocks = _Clocks(modules)
-        read = {key: _Reader(key, module, modules, clocks, language).module() for key, module in modules.items()}
+        readers = {key: _Reader(key, module, modules, clocks, language) for key, module in modules.items()}
+        read = {key: reader.module() for key, reader in readers.items()}
+        machines = {key: made for reader in readers.values() for key, made in reader.machines(read_text).items()}
+        schematics = {key: made for reader in readers.values() for key, made in reader.schematics(machines).items()}
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise BlocksError("Yosys wrote no netlist that can be read") from error
     if not read:
         raise BlocksError("the design has no module")
     top = next((key for key, module in modules.items() if "top" in module["attributes"]), next(iter(read)))
-    return Design(top, read)
+    return Design(top, read, schematics=schematics, machines=machines)
 
 
 class _Clocks:
@@ -152,13 +115,13 @@ class _Clocks:
     def data_pins(self, cell: dict) -> set[str]:
         """Those that read data; of a block of the chip, whose pins say nothing of it, none."""
         if _is_logic(cell):
-            return {pin for pin in cell["connections"] if cell["port_directions"][pin] == "input" and pin not in _CLOCK_PINS}
+            return {pin for pin in cell["connections"] if cell["port_directions"][pin] == "input" and pin not in CLOCK_PINS}
         return self.read_as_data(cell["type"]) & set(cell["connections"])
 
     def bits(self, key: str) -> set[int]:
         found = set()
         for cell in self._modules.get(key, {"cells": {}})["cells"].values():
-            pins = _CLOCK_PINS if _is_logic(cell) else self.ports(cell["type"])
+            pins = CLOCK_PINS if _is_logic(cell) else self.ports(cell["type"])
             for pin in pins & set(cell["connections"]):
                 found.update(bit for bit in cell["connections"][pin] if isinstance(bit, int))
         return found
@@ -176,6 +139,8 @@ class _Reader:
         self._drawn_too = (self._everywhere & clocks.data_bits(key)) - self._bits_named(_names_a_reset)
         self._from_outside = {bit for port in module["ports"].values() if port["direction"] == "input" for bit in port["bits"]}
         self._boxes: list[Box] = []
+        self._names_of_states: dict[str, dict[int, str]] = {}  # by the signal that keeps them
+        self._logic: dict[int, list[dict]] = {}  # the cells of each box of logic
         self._drivers: dict[int, list[int]] = defaultdict(list)
         self._readers: dict[int, list[int]] = defaultdict(list)
 
@@ -188,6 +153,61 @@ class _Reader:
         return Module(
             self._title(self._key), tuple(_ports_of(self._raw)), tuple(self._boxes), tuple(self._wires()), self._names_everywhere()
         )
+
+    def schematics(self, machines: Container[str]) -> dict[str, Module]:
+        """Once `machines` were. `machines`: the keys of those found."""
+        states_of = lambda name: key if (key := self._machine_key(name)) in machines else ""
+        made = {
+            self._boxes[box].module: schematic(self._boxes[box].name, cells, self._spelled, self._everywhere, self._read_outside(box), states_of, self._called)
+            for box, cells in self._logic.items() if self._boxes[box].module
+        }
+        return {key: module for key, module in made.items() if module.boxes}  # none is left of a test that nothing reads
+
+    def _called(self, signal: str, value: int) -> str:
+        return self._names_of_states.get(signal, {}).get(value, str(value))
+
+    def _machine_key(self, register: str) -> str:
+        return f"{self._key}/states of {register}"
+
+    def machines(self, read_text: Callable[[str], str | None]) -> dict[str, Module]:
+        found = {}
+        for cells in self._logic.values():
+            drivers = drivers_of(cells)
+            for register in filter(is_register, cells):
+                value = [bit for bit in register["connections"].get("Q", ()) if isinstance(bit, int)]
+                machine = machine_of(register, drivers, self._named, self._first_value(value))
+                names = self._spelled(value)
+                if machine is not None and len(names) == 1:
+                    signal = signal_name(names[0])
+                    self._names_of_states[signal] = self._state_names(signal, machine, read_text)
+                    found[self._machine_key(names[0])] = states_module(signal, machine, self._names_of_states[signal])
+        return found
+
+    def _named(self, bits: tuple) -> str:
+        names = self._spelled(bits)
+        return signal_name(names[0]) if len(names) == 1 and names[0].startswith(signal_name(names[0]) + " [") else names[0] if len(names) == 1 else ""
+
+    def _first_value(self, bits: list[int]) -> str:
+        """As the code writes it, when the whole signal has one."""
+        for net in self._raw["netnames"].values():
+            if net["bits"] == bits and (value := str(net.get("attributes", {}).get("init", ""))):
+                return value[-len(bits):]
+        return ""
+
+    def _state_names(self, signal: str, machine: Machine, read_text: Callable[[str], str | None]) -> dict[int, str]:
+        """Those a language gives to the netlist, else those of the code where the signal is declared."""
+        net = {"attributes": {}, **self._raw["netnames"].get(signal, {})}
+        listed = {key.removeprefix("enum_value_"): str(name).removeprefix("\\") for key, name in net["attributes"].items() if key.startswith("enum_value_")}
+        if listed and all(set(value) <= {"0", "1"} for value in listed):
+            return {int(value, 2): name for value, name in listed.items()}
+        if self._language == PYTHON:
+            path, _line = place_of(self._raw)
+            return amaranth_state_names(read_text(path) or "", len(machine.states)) if path else {}
+        path, _line = place_of(net)
+        return state_names(read_text(path) or "", signal) if path else {}
+
+    def _read_outside(self, box: int) -> set[int]:
+        return {bit for bit, readers in self._readers.items() if any(reader != box for reader in readers)}
 
     def _is_vhdl(self, key: str) -> bool:
         """In a design of both languages, what GHDL made of it is a file of Candide's."""
@@ -255,7 +275,7 @@ class _Reader:
 
     def _add_block(self, name: str, cell: dict) -> None:
         known, kind = cell.get("port_directions"), "module" if cell["type"] in self._modules else "outside"
-        path, line = _place(cell)
+        path, line = place_of(cell)
         ports, as_data = [], self._clocks.data_pins(cell)
         self._boxes.append(Box(name, kind))
         for pin, bits in cell["connections"].items():
@@ -287,16 +307,18 @@ class _Reader:
         if len(groups) > MOST_LOGIC:
             groups = [cells]
         for number, group in enumerate(groups, 1):
-            path, line = next(filter(lambda place: place[0], map(_place, group)), ("", 0))
-            registers = self._spelled(bit for cell in group if _is_register(cell) for bit in cell["connections"].get("Q", ()))
+            path, line = next(filter(lambda place: place[0], map(place_of, group)), ("", 0))
+            registers = self._spelled(bit for cell in group if is_register(cell) for bit in cell["connections"].get("Q", ()))
             name = "logic" if number == 1 else f"logic {number}"
-            self._boxes.append(Box(name, "logic", registers=registers, path=path, line=line))
+            inside = f"{self._key}/{name}" if len(group) <= MOST_PARTS else ""
+            self._logic[len(self._boxes)] = group
+            self._boxes.append(Box(name, "logic", module=inside, registers=registers, path=path, line=line))
             for cell in group:
                 as_data = self._clocks.data_pins(cell)
                 for pin, bits in cell["connections"].items():
                     if cell["port_directions"][pin] == "input":
                         self._connect(bits, self._readers, as_data=pin in as_data)
-                self._connect(_bits(cell, "output"), self._drivers)
+                self._connect(bits_of(cell, "output"), self._drivers)
 
     def _connect(self, bits: Iterable, ends: dict[int, list[int]], as_data: bool = True) -> None:
         """`as_data`: False where a clock is a clock, which is not drawn."""
@@ -319,21 +341,8 @@ def _is_logic(cell: dict) -> bool:
     return cell["type"].startswith("$") and not cell["type"].startswith("$paramod")
 
 
-def _is_register(cell: dict) -> bool:
-    return cell["type"].endswith(("ff", "ffe", "ffsr", "dlatch"))
-
-
-def _bits(cell: dict, direction: str) -> list:
-    return [bit for pin, bits in cell["connections"].items() if cell["port_directions"][pin] == direction for bit in bits]
-
-
 def _ports_of(module: dict) -> Iterable[Port]:
     return [Port(name, _DIRECTIONS[port["direction"]], len(port["bits"])) for name, port in module["ports"].items()]
-
-
-def signal_name(said: str) -> str:
-    """The signal of a wire's name, that of `Port` and `_part`: "led" of "led [4]", "led[2:0]" and "2 bits of led"."""
-    return re.sub(r"^\d+ bits of |\s?\[[\d:]+\]$", "", said)
 
 
 def _names_a_clock(name: str) -> bool:
@@ -353,17 +362,9 @@ def _part(name: str, width: int, places: list[int]) -> str:
     return f"{name}[{first}]" if first == last else f"{name}[{last}:{first}]"
 
 
-def _place(cell: dict) -> tuple[str, int]:
-    """Where the code says it: "a.vhd:14.2-14.9|…", "a.py:14" of Amaranth, or nowhere for a file Candide made or one that is not the project's."""
-    match = re.match(r"([^|]+?):(\d+)(?:\.\d+|\||$)", str(cell["attributes"].get("src", "")))
-    if match is None or not names_a_project_file(match[1]) or match[1].startswith(f"{FOLDER}/"):
-        return "", 0
-    return match[1], max(int(match[2]) - 1, 0)
-
-
 def _wired_together(cells: list[dict], everywhere: set[int]) -> list[list[dict]]:
     """The cells in groups: one that drives another is in its group."""
-    driver = {bit: number for number, cell in enumerate(cells) for bit in _bits(cell, "output") if isinstance(bit, int)}
+    driver = {bit: number for number, cell in enumerate(cells) for bit in bits_of(cell, "output") if isinstance(bit, int)}
     group = list(range(len(cells)))
 
     def first(number: int) -> int:
@@ -372,7 +373,7 @@ def _wired_together(cells: list[dict], everywhere: set[int]) -> list[list[dict]]
         return number
 
     for number, cell in enumerate(cells):
-        for bit in _bits(cell, "input"):
+        for bit in bits_of(cell, "input"):
             if bit in driver and bit not in everywhere:
                 a, b = sorted((first(number), first(driver[bit])))
                 group[b] = a
@@ -384,7 +385,8 @@ def _wired_together(cells: list[dict], everywhere: set[int]) -> list[list[dict]]
 
 def blocks_text(design: Design, name: str) -> str:
     """One module as agents read it."""
-    module = design.modules[design.named(name)]
+    key = design.named(name)
+    module = design.modules[key]
     lines = [module.title, *_ports_text(module.ports, "  ")]
     if module.everywhere:
         lines.append(f"everywhere, so not among the wires: {module.everywhere_text()}")
@@ -395,8 +397,19 @@ def blocks_text(design: Design, name: str) -> str:
             lines += [f"    registers  {', '.join(box.registers)}"] if box.registers else []
     lines.append("wires")
     lines += [f"  {module.boxes[wire.source].name} -> {module.boxes[wire.target].name}: {', '.join(wire.names)}" for wire in module.wires]
+    for machine in (states for at, states in design.machines.items() if at.startswith(f"{key}/")):
+        lines += [f"states of {machine.title}: {', '.join(_state_text(box) for box in machine.boxes)}"]
+        lines += [f"  {_change_text(machine, wire)}" for wire in machine.wires] + [f"  {each}" for each in machine.everywhere]
     lines.append("modules: " + ", ".join(sorted({each.title for each in design.modules.values()})))
     return "\n".join(lines)
+
+
+def _state_text(state: Box) -> str:
+    return f"{state.name} ({state.title})" if state.title else state.name
+
+
+def _change_text(machine: Module, wire: Wire) -> str:
+    return f"{machine.boxes[wire.source].name} -> {machine.boxes[wire.target].name}: {wire.names[0] if wire.names else 'always'}"
 
 
 def _box_text(box: Box) -> str:

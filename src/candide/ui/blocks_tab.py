@@ -6,11 +6,16 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from candide.core.location import Location, Position, Range
-from candide.plugins.hdl_blocks import Box, Design, Module, Wire, signal_name
-from candide.ui.blocks_drawing import COLOURS, SOC_FAMILIES, Drawing, drawing, paint
+from candide.plugins.hdl_blocks import Design
+from candide.plugins.hdl_netlist import Box, Module, Wire, signal_name
+from candide.ui.blocks_drawing import COLOURS, FAMILIES, LOGIC_FAMILIES, SOC_FAMILIES, STATE_FAMILIES, Drawing, drawing, paint
 from candide.ui.soc_drawing import soc_drawing
 
 BLOCKS_KEY = "blocks:"  # its tab among the files; no file in the workspace is named so
+
+
+def _is_among(shown: Module, modules: dict[str, Module]) -> bool:
+    return any(shown is each for each in modules.values())
 
 
 class BlockDiagram:
@@ -73,13 +78,20 @@ class BlockDiagram:
     def signals(self) -> tuple[list[str], tuple[str, ...]]:
         """What the chosen wire carries, or the chosen port, and the boxes gone into where it is."""
         wire, box = self._wires.get(self.board.selected_link()), self._boxes.get(self.board.selected_card())
-        names = wire.names if wire is not None else (box.name,) if box is not None and box.kind in ("input", "output") else ()
-        return list(dict.fromkeys(map(signal_name, names))), tuple(self._inside)
+        names = wire.names if wire is not None else (box.name,) if box is not None and box.kind in ("input", "output", "register") else ()
+        way = zip(self._inside, self._modules_shown()[1:])
+        return list(dict.fromkeys(map(signal_name, names))), tuple(name for name, (_, shown) in way if _is_among(shown, self._design.modules))
+
+    def _families(self) -> dict[str, str]:
+        shown = self._modules_shown()[-1][1]
+        if _is_among(shown, self._design.machines):
+            return STATE_FAMILIES
+        return LOGIC_FAMILIES if _is_among(shown, self._design.schematics) else FAMILIES
 
     def _wire_chosen(self, link: int) -> None:
         if (wire := self._wires.get(link)) is not None:
             boxes = self._design_boxes()
-            self._said(f"{', '.join(wire.names)}: from {boxes[wire.source].name} to {boxes[wire.target].name}")
+            self._said(f"{', '.join(wire.names) or 'a wire without a name'}: from {boxes[wire.source].name} to {boxes[wire.target].name}")
 
     def _design_boxes(self) -> tuple[Box, ...]:
         return self._modules_shown()[-1][1].boxes
@@ -120,7 +132,7 @@ class BlockDiagram:
 
     def activated(self, card: int) -> None:
         box = self._boxes.get(card)
-        if box is not None and box.module:
+        if box is not None and self._design.of(box) is not None:
             self._go([*self._inside, box.name])
         elif box is not None:
             self._open(box)
@@ -184,10 +196,10 @@ class BlockDiagram:
         """From the top module to the one shown; a box that is gone ends the way."""
         way = [(self._design.top, self._design.modules[self._design.top])]
         for name in self._inside:
-            box = next((box for box in way[-1][1].boxes if box.name == name and box.module), None)
+            box = next((box for box in way[-1][1].boxes if box.name == name and self._design.of(box) is not None), None)
             if box is None:
                 break
-            way.append((name, self._design.modules[box.module]))
+            way.append((name, self._design.of(box)))
         return way
 
     def _path(self) -> str:
@@ -196,7 +208,7 @@ class BlockDiagram:
         (_, top), *inside = self._modules_shown()
         if self._shows_system():
             return f"{top.title}: the system"
-        return " \u203a ".join([top.title, *(f"{name} ({module.title})" for name, module in inside)])
+        return " \u203a ".join([top.title, *(name if name == module.title else f"{name} ({module.title})" for name, module in inside)])
 
     def _draw(self, fit: bool) -> None:
         way = self._modules_shown()
@@ -210,7 +222,7 @@ class BlockDiagram:
 
     def _draw_module(self, module: Module) -> Drawing:
         drawn = drawing(module, self.words, self._around)
-        cards, links = paint(self.board, drawn)
+        cards, links = paint(self.board, drawn, self._families())
         self._boxes = {card: module.boxes[box] for card, box in zip(cards, drawn.shown)}
         self._wires = dict(zip(links, drawn.wires))
         return drawn

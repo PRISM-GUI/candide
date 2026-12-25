@@ -44,10 +44,14 @@ its waves: Candide does, up to the first simulation that fails; `stop` counts th
 the design and says what is wrong in it.
 
 "View > Block Diagram" draws the top module, read by GHDL and Yosys: the modules in it with their ports, the logic written between them,
-the blocks of the chip, and the wires. Double-click a module to go in, "Back" to come out; double-click logic, or choose a box and
-"Code", to go to its line. Click a wire to read what it carries; "Waves" shows it in the last simulation. "Show in Block Diagram", in the
+the blocks of the chip, and the wires. Double-click a module to go in, "Back" to come out; choose a box and
+"Code" to go to its line. Click a wire to read what it carries; "Waves" shows it in the last simulation. "Show in Block Diagram", in the
 code's right-click menu, opens the diagram at the module under the caret. Clocks and resets go everywhere, so they are written on the ports (`clk = fast`) and not drawn, but for a clock to what reads it as data. The diagram
 follows the files as you save them. A design may be in both VHDL and Verilog, one using the other: the diagram and the bitstream have both. Agents read the same as text with `fpga.blocks`.
+
+Double-click the logic of a module to see its schematic: registers, choices, sums and memories, with what is wired to each. A register that keeps a
+state is marked "state machine"; double-click it to see the states, by the names the code gives them, and what leads from one to the
+other. "Code" opens the lines the chosen box comes from.
 
 A design made with LiteX shows its system first: the processor, the memories, the peripherals with their class, interrupt and registers, and
 the address of each. Double-click a peripheral to go into its module. "System" off shows the top module instead, box by box. Agents, and whoever

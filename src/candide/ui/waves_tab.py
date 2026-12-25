@@ -532,7 +532,7 @@ class WavesSide:
         """While the plot has the focus; it has the arrows by itself."""
         keys = {
             "F": self._whole,
-            "+": lambda: self._zoom(_CLOSER),
+            "Shift+=": lambda: self._zoom(_CLOSER),  # the key of "+", where that is one
             "=": lambda: self._zoom(_CLOSER),
             "-": lambda: self._zoom(1 / _CLOSER),
             "M": self._measure_from_cursor,

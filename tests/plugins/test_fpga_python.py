@@ -8,8 +8,9 @@ from candide.core.soc import Peripheral, Soc
 from candide.core.trust import Trust
 from candide.core.vcd import read_vcd
 from candide.plugins import fpga
-from candide.plugins.hdl_blocks import BlocksError, Design
+from candide.plugins.hdl_blocks import Design
 from candide.plugins.hdl_design import HdlDesign, RunsCode
+from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_project import ProjectError
 from conftest import write_program
 from plugins.hdl_libraries import AMARANTH, MIGEN, make_environment

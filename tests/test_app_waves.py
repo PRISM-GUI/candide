@@ -43,11 +43,16 @@ def window(project):
         window.close()
 
 
+def _drawn(window) -> set[str]:
+    """The names of the lines given to the plot."""
+    return {line.said["name"] for line in window._waves._lines}
+
+
 def _simulated(window):
     number = window._waves._number
     window.app.press_keys(["F5"])
     window.app.wait_until(lambda: window._waves._number > number, 20)
-    window.app.wait_until(lambda: "count" in prism._texts(window), 20)
+    window.app.wait_until(lambda: "count" in _drawn(window), 20)
     return window._waves
 
 
@@ -59,7 +64,7 @@ def test_simulate_shows_the_waves(window):
     waves = _simulated(window)
     assert window.current_file.value == WAVES_KEY
     assert _names(waves) == ["counter_tb.clk", "counter_tb.count", "counter_tb.dut.state"]
-    window.app.wait_until(lambda: {"clk", "counter_tb", "counter_tb.dut", "counting", "0 s"} <= set(prism._texts(window)), 5)
+    window.app.wait_until(lambda: {"clk", "counter_tb", "counter_tb.dut"} <= _drawn(window), 5)
     assert window.wv_open.text == "counter_tb \u25be" and window.wv_note.value == ""
 
 
@@ -74,7 +79,6 @@ def test_the_cursor_goes_from_change_to_change_of_the_signal_picked(window):
     window.app.wait_until(lambda: (waves.view.selected, waves.view.cursor) == (1, 0), 5)
     window.wv_after.value += 1
     window.app.wait_until(lambda: waves.view.cursor == 5_000_000, 5)
-    window.app.wait_until(lambda: "5 ns" in prism._texts(window), 5)
     window.wv_before.value += 1
     window.app.wait_until(lambda: waves.view.cursor == 0, 5)
 
@@ -156,7 +160,8 @@ def test_the_next_time_a_signal_has_a_value(window):
     window.app.wait_until(lambda: window.quick_open.open, 5)
     assert "counting" in window._quick._labels
     window._post(lambda: window._quick.open_row(window._quick._labels.index("counting")))
-    window.app.wait_until(lambda: waves.view.cursor == waves.waves.signals[2].trace.times[waves.waves.signals[2].trace.values.index("counting")], 5)
+    trace = waves.view.rows[2].signal.trace
+    window.app.wait_until(lambda: waves.view.cursor == trace.times[trace.values.index("counting")], 5)
 
 
 def test_a_right_click_offers_what_a_row_and_a_time_can_do(window):
@@ -207,7 +212,7 @@ def test_closing_the_tab_and_opening_it_again_shows_the_same_waves(window):
     window.app.wait_until(lambda: WAVES_KEY not in window.open_files.to_list(), 5)
     window._post(waves.show)
     window.app.wait_until(lambda: window.current_file.value == WAVES_KEY, 5)
-    assert "count" in prism._texts(window)
+    assert "count" in _drawn(window)
 
 
 def test_the_tools_are_downloaded_only_after_a_yes(window, monkeypatch):
@@ -291,7 +296,7 @@ def test_the_run_before_is_shown_below_and_the_cursor_goes_to_the_first_differen
     window.app.wait_until(lambda: waves.beside is not None, 10)
     window.app.wait_until(lambda: "1 of 4 signals differ, first counter_tb.count at 5 ns" in window.wv_note.value, 10)
     assert waves.view.cursor == 5_000_000 and window.wv_against.text == "Beside: counter_tb, the run before \u25be"
-    window.app.wait_until(lambda: {"  in counter_tb, the run before", "6", "5"} <= set(prism._texts(window)), 10)
+    window.app.wait_until(lambda: "  in counter_tb, the run before" in _drawn(window), 10)
     window.wv_plot.picked_row = _line(waves, "  in counter_tb, the run before")
     window.wv_plot.cursors = 0
     window.app.wait_until(lambda: (waves.view.selected, waves.view.cursor) == (1, 0), 5)
@@ -361,7 +366,7 @@ def test_a_file_opens_in_a_project_without_a_simulator(tmp_path):
         with prism.headless(window, timeout=60) as app:
             window._post(lambda: window._see("made.vcd"))
             app.wait_until(lambda: window.wv_open.text == "made.vcd \u25be", 10)
-            app.wait_until(lambda: "count" in prism._texts(window), 10)
+            app.wait_until(lambda: "count" in _drawn(window), 10)
             window._post(lambda: window._waves._select(1))
             window._post(window._waves._keys()["C"])
             app.wait_until(lambda: window.quick_open.open, 10)

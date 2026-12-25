@@ -5,7 +5,8 @@ import json
 
 import pytest
 
-from candide.plugins.hdl_blocks import BlocksError, Box, Module, Port, Wire, read_design
+from candide.plugins.hdl_blocks import read_design
+from candide.plugins.hdl_netlist import BlocksError, Box, Module, Port, Wire
 from candide.core.soc import Memory, Peripheral, Register, Soc
 from candide.ui.blocks_drawing import Drawing, drawing
 from candide.ui.blocks_tab import BlockDiagram
@@ -104,9 +105,17 @@ def test_double_click_goes_in_and_back_comes_out(shown):
     assert shown.said[-1][0] == "top"
 
 
-def test_double_click_on_logic_opens_its_code(shown):
+def test_double_click_on_logic_shows_its_schematic(shown):
     shown.activated(_card(shown, "logic"))
+    assert shown.said[-1][0] == "top \u203a logic"
+    assert _names(shown) == ["choice", "count[7:4]", "led [4]"]
+    assert shown.board.cards[0]["lines"] == ["in  otherwise [4]", "in  if chosen = 0", "in  chosen by = reset"]
+    shown.activated(_card(shown, "choice"))
     assert shown.opened == [("a.vhd", 15)]
+    shown.board.chosen = _card(shown, "count[7:4]")
+    assert shown.signals() == (["count"], ())  # of the module the logic is in
+    shown.back()
+    assert shown.said[-1][0] == "top"
 
 
 def test_the_chosen_boxes_code_opens(shown):
