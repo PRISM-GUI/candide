@@ -11,13 +11,23 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 _PLACE = re.compile(r"X(\d{1,6})/?Y(\d{1,6})/(.+)")  # X44/Y9/SLICEC.K0 on an ECP5, X3Y43/LUT0 on the others
+_TILE_NAME = re.compile(r"X(\d{1,6})/?Y(\d{1,6})/")
+_ECP5_SWITCH = re.compile(r"X(\d{1,6})/Y(\d{1,6})/(-?\d{1,4})_(-?\d{1,4})_(.+?)->")  # X106/Y9/0_0_F7->0_-1_V02N0501
+_GOWIN_SWITCH = re.compile(r"X(\d{1,6})Y(\d{1,6})/[^/]+/([^/.]+)$")  # X2Y44/B7/E231
+_GOWIN_PASSING = re.compile(r"([NSEW])(\d\d)([1-8])")
+_GOWIN_WAYS = {"N": (0, -1), "S": (0, 1), "E": (1, 0), "W": (-1, 0)}
+_GOWIN_SHORT = re.compile(r"(X\d+Y\d+)/([NSEW])1(\d)0")
 _SOURCE = re.compile(r"(.+):(\d{1,9})\.\d+(?:-\d+\.\d+)?")
 _REGISTER = re.compile(r"FF", re.IGNORECASE)
 # What the synthesis adds to the name of a wire of the code: count_TRELLIS_FF_Q_3, led_DFFR_Q, sum_LUT4_F_I0
 _MADE_OF = re.compile(r"_(?:TRELLIS|LUT\d|MUX\d?|L6MUX|PFUMX|CCU2C|MULT|ALU|DFF|CC_|CPE)")
 _NUMBERS = re.compile(r"(\d+)")
+_MOST_TILES = 1000  # of a wire that is followed: the time grows with their square
 _MOST_STEPS = 60  # of a path, in what an agent reads
 _MOST_PARTS = 40
+
+
+Tile = tuple[int, int]  # x, y
 
 
 class LayoutError(ValueError):
@@ -54,6 +64,7 @@ class Step:
     net: str
     delay: float  # nanoseconds
     sources: tuple[Source, ...]
+    tiles: tuple[Tile, ...] = ()  # those a wire passes, from the cell that drives it to `cell`
 
 
 @dataclass(frozen=True)
@@ -110,7 +121,7 @@ def read_layout(placed: str | bytes, report: str, root: pathlib.Path) -> Layout:
         raise LayoutError("the placed design cannot be read") from error
     if not cells:
         raise LayoutError("the placed design says no places")
-    return Layout(top, cells, _slowest(report, root))
+    return Layout(top, cells, _slowest(report, root, module.get("netnames", {})))
 
 
 def _cells(module: dict, root: pathlib.Path) -> Iterator[Cell]:
@@ -162,20 +173,95 @@ def _sources(said: Iterable[str], root: pathlib.Path) -> Iterator[Source]:
             yield source
 
 
-def _slowest(report: str, root: pathlib.Path) -> Path | None:
+def _slowest(report: str, root: pathlib.Path, nets: dict) -> Path | None:
     """Of the paths from a clock to the same clock, which limit it; None when the report says none."""
     try:
         paths = [each for each in json.loads(report)["critical_paths"] if each["from"] == each["to"] and each["path"]]
-        read = [Path(each["path"][0]["from"]["cell"], each["path"][-1]["to"]["cell"], tuple(_steps(each["path"], root))) for each in paths]
+        read = [Path(each["path"][0]["from"]["cell"], each["path"][-1]["to"]["cell"], tuple(_steps(each["path"], root, nets))) for each in paths]
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
     return max(read, key=lambda path: path.delay, default=None)
 
 
-def _steps(said: list[dict], root: pathlib.Path) -> Iterator[Step]:
+def _steps(said: list[dict], root: pathlib.Path, nets: dict) -> Iterator[Step]:
     for each in said:
         sources = tuple(_sources(map(str, each.get("sources") or ()), root))
-        yield Step(str(each["to"]["cell"]), str(each["type"]), str(each.get("net", "")), float(each["delay"]), sources)
+        net = str(each.get("net", ""))
+        ends = [tuple(each[end].get("loc") or ()) for end in ("from", "to")]
+        routed = str(nets.get(net, {}).get("attributes", {}).get("ROUTING", "")) if each["type"] == "routing" else ""
+        yield Step(str(each["to"]["cell"]), str(each["type"]), net, float(each["delay"]), sources, way(routed, *ends))
+
+
+def way(routed: str, start: Tile, end: Tile) -> tuple[Tile, ...]:
+    """The tiles from one to the other, of those the wire `routed` is in: "wire;what feeds it;strength", again and again. ()
+    when it does not go there."""
+    said = routed.split(";")
+    fed = {wire: _feeding(by) if by else "" for wire, by in zip(said[::3], said[1::3])}
+    tiles = {_tile_of(wire) for wire in fed} - {None}
+    if len(tiles) > _MOST_TILES or start not in tiles or end not in tiles:
+        return ()
+    return _along(fed, start, end) or _by_hops(tiles, start, end)
+
+
+def _along(fed: dict[str, str], start: Tile, end: Tile) -> tuple[Tile, ...]:
+    """As the signal goes; () when the names of this chip do not say it. Of several ways into the last tile, the shortest."""
+    feeding, ways = set(fed.values()), []
+    for wire in fed:
+        if wire in feeding or _tile_of(wire) != end:
+            continue
+        back, seen = [], set()
+        while wire and wire not in seen:
+            seen.add(wire)
+            back.append(_tile_of(wire))
+            wire = next((name for name in _names(fed.get(wire, "")) if name in fed), "")
+        if back[-1] == start:
+            ways.append(tuple(tile for place, tile in enumerate(reversed(back)) if place == 0 or tile != back[-place]))
+    return min(ways, key=len, default=())
+
+
+def _feeding(by: str) -> str:
+    """The wire that `by`, a switch of the chip, takes the signal from; "" when its name does not say."""
+    if match := _ECP5_SWITCH.match(by):
+        x, y, right, down = map(int, match.groups()[:4])
+        return f"X{x + right}/Y{y + down}/{match[5]}"
+    if match := _GOWIN_SWITCH.match(by):
+        x, y, wire = int(match[1]), int(match[2]), match[3]
+        if passing := _GOWIN_PASSING.fullmatch(wire):  # E231: the wire E230 of the tile before, one tile on its way
+            right, down = _GOWIN_WAYS[passing[1]]
+            x, y, wire = x - right * int(passing[3]), y - down * int(passing[3]), f"{passing[1]}{passing[2]}0"
+        return f"X{x}Y{y}/{wire}"
+    return ""
+
+
+def _names(wire: str) -> Iterator[str]:
+    """A wire's, and the one Gowin's shortest have at their start, where both ways are one: EW10 for E110 and W110."""
+    yield wire
+    if match := _GOWIN_SHORT.fullmatch(wire):
+        yield f"{match[1]}/{'SN' if match[2] in 'SN' else 'EW'}{match[3]}0"
+
+
+def _tile_of(wire: str) -> Tile | None:
+    return (int(match[1]), int(match[2])) if (match := _TILE_NAME.match(wire)) else None
+
+
+def _by_hops(tiles: set[Tile], start: Tile, end: Tile) -> tuple[Tile, ...]:
+    """The tree that grows from `start` one nearest tile at a time.
+    simplify: where a wire passes close to itself, that can be another branch than the one the signal takes; reading the names
+    of the other chips' switches, as for the ECP5 and Gowin's, would tell."""
+    came = {tile: (_hops(start, tile), start) for tile in tiles - {start}}
+    joined = {start: start}
+    while end not in joined:
+        tile = min(came, key=lambda each: (came[each][0], each))
+        joined[tile] = came.pop(tile)[1]
+        came = {each: min(known, (_hops(tile, each), tile)) for each, known in came.items()}
+    back = [end]
+    while back[-1] != start:
+        back.append(joined[back[-1]])
+    return tuple(reversed(back))
+
+
+def _hops(one: Tile, other: Tile) -> int:
+    return abs(one[0] - other[0]) + abs(one[1] - other[1])
 
 
 def plain(name: str) -> str:
@@ -200,6 +286,8 @@ class Box:
 class Plan:
     boxes: tuple[Box, ...]
     rows: tuple[str, ...]  # each lane's name: the tile's row on its first one
+    first: int  # the row of tiles at the top
+    height: int  # lanes in a tile, without the empty one below
 
     def busy(self) -> tuple[tuple[float, float], tuple[float, float]]:
         """Of the plot, the x and y with all the cells but a few far from the others, as the pins' are."""
@@ -217,6 +305,9 @@ class Plan:
         """Of the plot, whose rows go down from 0."""
         return (box.left + box.right) / 2, -(box.lane + 0.5)
 
+    def middle_of_tile(self, x: int, y: int) -> tuple[float, float]:
+        return x + _TILE / 2, -((y - self.first) * (self.height + 1) + self.height / 2)
+
 
 _MOST_ROWS = 8  # of cells in a tile: more go beside each other
 _TILE = 0.92  # what a tile's cells take of its width
@@ -232,7 +323,7 @@ def plan(cells: tuple[Cell, ...]) -> Plan:
     first, last = min((y for _x, y, _ in tiles), default=0), max((y for _x, y, _ in tiles), default=-1)
     boxes = tuple(box for (x, y, right), inside in tiles.items() for box in _tile(x + right * _TILE / 2, (y - first) * (height + 1), inside, height))
     rows = [f"Y{y}" if row == 0 else "" for y in range(first, last + 1) for row in range(height + 1)]
-    return Plan(boxes, tuple(rows))
+    return Plan(boxes, tuple(rows), first, height)
 
 
 def _tile(left: float, lane: int, inside: list[int], height: int) -> Iterator[Box]:

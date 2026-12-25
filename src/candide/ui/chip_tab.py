@@ -42,11 +42,13 @@ def through(step: Step) -> str:
 
 
 def path_line(shown: Drawn, path: Path) -> tuple[list[float], list[float]]:
-    """Through the middle of each cell of the path, on the plot."""
+    """Through the middle of each cell of the path, and of the tiles its wires pass, on the plot."""
     boxes = {shown.layout.cells[box.cell].name: box for box in shown.plan.boxes}
-    names = [path.start, *(step.cell for step in path.steps)]
-    through = [name for place, name in enumerate(names) if name in boxes and (place == 0 or name != names[place - 1])]
-    places = [shown.plan.middle(boxes[name]) for name in through]
+    of_cell = lambda name: [shown.plan.middle(boxes[name])] if name in boxes else []
+    places = of_cell(path.start)
+    for step in path.steps:
+        places += [shown.plan.middle_of_tile(x, y) for x, y in step.tiles[1:-1]]
+        places += [place for place in of_cell(step.cell) if places[-1:] != [place]]
     return [x for x, _y in places], [y for _x, y in places]
 
 

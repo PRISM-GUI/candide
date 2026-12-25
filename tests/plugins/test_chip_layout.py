@@ -2,10 +2,11 @@
 
 import json
 import pathlib
+import time
 
 import pytest
 
-from candide.plugins.chip_layout import LayoutError, Source, layout_text, place_text, plain, plan, read_layout
+from candide.plugins.chip_layout import LayoutError, Source, layout_text, place_text, plain, plan, read_layout, way
 
 ROOT = pathlib.Path("/work/blink")
 LIBRARY = "/opt/oss-cad-suite/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
@@ -136,3 +137,36 @@ def test_the_cells_of_a_module_and_the_one_at_a_place():
     assert names(layout.of_line("src/div.v", 4, "d1")) == ["d1.n_FF_Q_3", "d1.n_LUT_10"] and not layout.of_line("src/div.v", 4, "d2")
     made = plan(layout.cells)
     assert all(made.at(*made.middle(box)) == box for box in made.boxes) and made.at(-50, 50) is None
+
+
+ECP5 = (  # as nextpnr wrote it, one branch left out
+    "X101/Y14/B1;X101/Y14/0_0_Q1->0_0_B1;1;X101/Y14/Q1_SLICE;;1;X101/Y14/Q1;X101/Y14/0_0_Q1_SLICE->0_0_Q1;1;"
+    "X101/Y12/V02N0101;X101/Y14/0_0_Q1->0_-2_V02N0101;1;X102/Y12/H02E0100;X101/Y12/0_0_V02N0101->1_0_H02E0100;1;"
+    "X102/Y14/V02S0100;X102/Y13/0_-1_H02E0100->0_1_V02S0100;1;X102/Y14/A1;X102/Y14/0_0_V02S0100->0_0_A1;1"
+)
+GOWIN = "X3Y44/B0;X3Y44/B0/X05;1;X3Y44/X05;X3Y44/X05/Q0;1;X3Y44/Q0;;1;X3Y44/W100;X3Y44/W100/Q0;1;X2Y44/N240;X2Y44/N240/W101;1;X2Y43/D7;X2Y43/D7/N241;1"
+SHORT = "X1Y44/Q2;;1;X1Y44/EW10;X1Y44/EW10/Q2;1;X2Y44/A6;X2Y44/A6/E111;1"
+OTHER = "X4Y32/CPE.OUT1;;1;X4Y32/IM.P01.Y;X4Y32/IM.P01.Y/IM.P01.D2/INV;1;X6Y32/SB_BIG.P01.D3;X6Y32/SB_BIG.P01.D3/SB_BIG.P01.D3_n;1;X9Y31/CPE.IN8;X9Y31/CPE.IN8/CPE.IN8_int;1"
+
+
+@pytest.mark.parametrize("routed, start, end, tiles", [
+    (ECP5, (101, 14), (102, 14), ((101, 14), (101, 12), (102, 12), (102, 14))),  # not through the side, where the two tiles touch
+    (ECP5, (101, 14), (101, 14), ((101, 14),)),
+    (GOWIN, (3, 44), (2, 43), ((3, 44), (2, 44), (2, 43))),
+    (SHORT, (1, 44), (2, 44), ((1, 44), (2, 44))),
+    (OTHER, (4, 32), (9, 31), ((4, 32), (6, 32), (9, 31))),
+    (GOWIN, (3, 44), (9, 9), ()),  # it does not go there
+    ("", (1, 44), (2, 44), ()),
+    ("X1Y44/A;X1Y44/A/B;1;X1Y44/B;X1Y44/B/A;1;X2Y44/C;X2Y44/C/E101;1", (1, 44), (2, 44), ((1, 44), (2, 44))),  # fed by itself
+    (GOWIN, (), (), ()),
+])
+def test_the_tiles_a_wire_passes(routed, start, end, tiles):
+    assert way(routed, start, end) == tiles
+
+
+def test_a_wire_all_over_the_chip_is_followed_in_time_or_not_at_all():
+    everywhere = "".join(f"X{x}/Y{y}/A;;1;" for x in range(31) for y in range(32))
+    started = time.monotonic()
+    assert len(way(everywhere, (0, 0), (30, 31))) >= 62
+    assert way(everywhere + "".join(f"X{x}/Y99/A;;1;" for x in range(99)), (0, 0), (30, 31)) == ()
+    assert time.monotonic() - started < 2
