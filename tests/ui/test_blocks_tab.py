@@ -42,9 +42,10 @@ class Reader:
     """An FPGA project's design, as its plugin gives it."""
 
     def __init__(self):
-        self.found, self.told = _design(), []
+        self.found, self.told, self.asked = _design(), [], []
 
-    def design(self):
+    def design(self, run_code=False):
+        self.asked.append(run_code)
         if isinstance(self.found, Exception):
             raise self.found
         return self.found
@@ -109,6 +110,14 @@ def test_a_changed_source_is_read_again_where_one_was(shown):
     (told,) = shown.reader.told
     told()
     assert (shown.said[-1][0], shown.board.fits) == ("top \u203a number (counter)", fits)
+
+
+def test_the_projects_code_runs_only_when_the_user_asks(shown):
+    shown.reader.told[0]()
+    assert shown.reader.asked == [True, False]
+    shown.show()
+    shown.reader.told[0]()
+    assert shown.reader.asked == [True, False, True, False]
 
 
 def test_a_module_that_is_gone_leads_to_the_one_around_it(shown):

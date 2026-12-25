@@ -2802,6 +2802,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wv_note = prism.label("", tooltip=WAVES_HOW)
         bl_back = prism.button("Back", primary=False)
         bl_code = prism.button("Code", primary=False, tooltip="The chosen box in the code")
+        bl_again = prism.button("Read Again", primary=False, tooltip="Reads the design again; one in Python is run for it")
         bl_path = prism.label("", tooltip="Double-click a module to go in")
         bl_note = prism.label("")
         bl_diagram = prism.Diagram()

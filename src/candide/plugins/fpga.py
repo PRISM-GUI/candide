@@ -99,6 +99,7 @@ class FpgaPlugin(BuildPlugin):
         self._unwatch = core.workspace.observe(self._files_changed)
         core.tool_checks.append(self._tool_checks)
         self._design = core.hdl_design = HdlDesign(self._root, core.runner, self._trusted_project, self._program)
+        core.commands.command("fpga.blocks", asks=lambda _arguments: self._design.runs_code())(self.blocks)
 
     def stop(self) -> None:
         self._unwatch()
@@ -185,7 +186,6 @@ class FpgaPlugin(BuildPlugin):
             "simulated": (self.simulated, False),
             "waves": (self.waves, False),
             "where": (self.where, False),
-            "blocks": (self.blocks, False),
             "cancel": (self.cancel, False),
         }
 
@@ -320,7 +320,7 @@ class FpgaPlugin(BuildPlugin):
     def blocks(self, module: str = "") -> str:
         """A module of the design (without a name: the top one) as text: the modules inside it with their ports, the logic
         written between them, the wires from one to the other, and where the code says so."""
-        return blocks_text(self._design.design(), module)
+        return blocks_text(self._design.design(run_code=True), module)
 
     def _read_waves(self, run: Simulated) -> Waves:
         return read_vcd(run.waves)

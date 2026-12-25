@@ -130,3 +130,4 @@ def test_without_trust_nothing_runs(tmp_path, project):
 def test_agents_read_it_as_text(core):
     assert core.commands.run("fpga.blocks").startswith("counter\n")
     assert core.commands.run("fpga.blocks", module="counter").startswith("counter\n")
+    assert not next(info for info in core.commands.list() if info.name == "fpga.blocks").needs_approval({})  # VHDL is read, not run

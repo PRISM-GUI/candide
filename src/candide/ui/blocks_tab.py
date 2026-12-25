@@ -127,7 +127,7 @@ class BlockDiagram:
         self._design: Design | None = None
         self._inside: list[str] = []  # the boxes gone into, from the top module
         self._boxes: dict[int, Box] = {}
-        self._reading = self._read_again = False
+        self._reading = self._read_again = self._asked = False
         self._unsubscribe: Callable[[], None] | None = None
         board.on_activate(self.activated)
 
@@ -137,7 +137,7 @@ class BlockDiagram:
             return
         if self._unsubscribe is None:
             self._unsubscribe = reader.observe(lambda: self._post(self._read))
-        self._read()
+        self._read(asked=True)
 
     def leave(self) -> None:
         """Its tab was closed: nothing is read until it is asked for."""
@@ -177,20 +177,21 @@ class BlockDiagram:
 
     # Reading
 
-    def _read(self) -> None:
-        """One read at a time, and once more for what changed during it."""
+    def _read(self, asked: bool = False) -> None:
+        """One read at a time, and once more for what changed during it. `asked`: by the user, so the project's code may run for it."""
         if self._unsubscribe is None:
             return
+        self._asked = self._asked or asked
         if self._reading:
             self._read_again = True
             return
-        self._reading, reader = True, self._reader_of()
+        self._reading, reader, run_code, self._asked = True, self._reader_of(), self._asked, False
         self._said("Reading the design\u2026")
-        self._spawn(lambda: self._read_with(reader))
+        self._spawn(lambda: self._read_with(reader, run_code))
 
-    def _read_with(self, reader) -> None:  # worker thread
+    def _read_with(self, reader, run_code: bool) -> None:  # worker thread
         try:
-            found = reader.design()
+            found = reader.design(run_code=run_code)
         except Exception as error:
             found = error
         self._post(lambda: self._arrived(found))
@@ -200,7 +201,7 @@ class BlockDiagram:
         if self._unsubscribe is None:
             return
         if isinstance(found, Exception):
-            self._said(f"There is no diagram: {found}")
+            self._said(f"There is no diagram: {found}" if self._design is None else f"Not up to date: {found}")
         else:
             first, self._design = self._design is None, found
             self._draw(fit=first)
@@ -257,6 +258,7 @@ class BlocksSide:
         )
         self._menu = window._diagram_menu(lambda: window.bl_diagram, "block diagram")
         window.bl_back.observe(lambda _clicks: self.diagram.back())
+        window.bl_again.observe(lambda _clicks: self.diagram.show())
         window.bl_code.observe(lambda _clicks: self.diagram.code())
 
     def show(self) -> None:
@@ -267,7 +269,7 @@ class BlocksSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: [vb.widget(each) for each in (w.bl_back, w.bl_code, w.bl_path, w.bl_note)]),
+                vb.hstack(lambda: [vb.widget(each) for each in (w.bl_back, w.bl_code, w.bl_again, w.bl_path, w.bl_note)]),
                 vb.diagram(w.bl_diagram),
                 vb.context_menu(self._menu.menu),
             )

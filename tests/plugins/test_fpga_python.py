@@ -7,6 +7,8 @@ import pytest
 from candide.core.trust import Trust
 from candide.core.vcd import read_vcd
 from candide.plugins import fpga
+from candide.plugins.hdl_blocks import BlocksError
+from candide.plugins.hdl_design import RunsCode
 from candide.plugins.hdl_project import ProjectError
 from conftest import write_program
 from plugins.hdl_libraries import AMARANTH, MIGEN, make_environment
@@ -197,3 +199,19 @@ def test_what_it_needs_is_listed(project, core):
     _write(project, **{"src/soc.py": "from litex.soc import SoCCore\n\n\nclass Soc(SoCCore):\n    pass\n"})
     _changed(core, "src/soc.py")
     assert "RISC-V compiler" in {check.title for check in looks()}
+
+
+def test_a_design_in_python_is_run_for_its_diagram_only_when_asked(project, core):
+    command = next(info for info in core.commands.list() if info.name == "fpga.blocks")
+    assert command.needs_approval({})
+    ran = project / "ran"
+    _write(project, **{"src/blink.py": f"open({str(ran)!r}, 'w')\n" + BLINK})
+    _changed(core, "src/blink.py")
+    with pytest.raises(RunsCode, match="Read Again"):
+        core.hdl_design.design()
+    assert not ran.exists()
+    try:
+        core.hdl_design.design(run_code=True)
+    except BlocksError as error:  # the stand-in for Yosys writes no netlist
+        assert "netlist" in str(error)
+    assert ran.exists()
