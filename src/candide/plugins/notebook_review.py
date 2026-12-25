@@ -10,7 +10,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
-from candide.core.notebook import is_notebook, read
+from candide.core.notebook import Notebook, is_notebook, read
+from candide.core.notebook_pairs import moved, said_of_move
 from candide.core.notebook_places import Cell, all_cells
 from candide.plugins.changed_files import PullFile, PullHunk
 
@@ -51,12 +52,14 @@ class _Book:
     """One version of the file, line by line. ValueError when a line of a cell does not have a line of its own."""
 
     def __init__(self, text: str):
+        self.read: Notebook = read(text.encode())
         self.lines = _Lines(text)
         self.shown = list(self.lines.all)  # as they read
         self.cells: list[tuple[int, int, str]] = []
         self.kinds: dict[int, range] = {}  # the line that says the kind of a cell alone, and the lines of that cell
         self.results: list[range] = []
         self.whole: list[tuple[range, int]] = []  # the lines of a cell, and its number
+        self._named: dict[int, int] = {}  # the place in `cells` of a cell, by its number
         for number, cell in enumerate(all_cells(text), 1):
             self._take(number, cell, text)
         self.sources = {line for first, count, _ in self.cells for line in range(first, first + count)}
@@ -70,6 +73,7 @@ class _Book:
         for (row,), word in zip(rows, words):
             self.shown[row] = word
         if rows:
+            self._named[number] = len(self.cells)
             self.cells.append((rows[0][0], len(rows), f"Cell {number}{_KIND.get(cell.kind, f' ({cell.kind})')}"))
         # its braces left out: a diff may take those of the cell beside it
         whole = range(min(self.lines.at(begin) for _, begin, _ in cell.members), max(self.lines.at(end - 1) for *_, end in cell.members) + 1)
@@ -80,6 +84,16 @@ class _Book:
                 self.kinds[own[0]] = whole
             elif own is not None:
                 self.results.append(own)
+
+    def within(self, changes: list[range]) -> list[int]:
+        """The places, from 0, of the cells that are in one of them as a whole."""
+        return [number - 1 for whole, number in self.whole if any(whole[0] >= rows.start and whole[-1] < rows.stop for rows in changes)]
+
+    def say(self, place: int, more: str) -> None:
+        """After the name of a cell, when it has lines."""
+        if (at := self._named.get(place + 1)) is not None:
+            first, count, name = self.cells[at]
+            self.cells[at] = first, count, f"{name}{more}"
 
     def plain(self, changed: range) -> list[int]:
         """Of the lines that changed, those that show beside the sources: no result, nothing that says nothing, nor the
@@ -107,13 +121,15 @@ def reading_of(file: PullFile) -> Reading | None:
     if not file.text:
         return _gone(file)
     try:
-        now, language = _Book(file.text), read(file.text.encode()).language
+        now = _Book(file.text)
     except (ValueError, RecursionError):
         return None
     try:
         before = _Book(_text_before(file))
     except (ValueError, RecursionError):
         before = None  # its lines show as they were
+    if before is not None:
+        _say_moved(before, now, file.hunks)
     changes, only, also, results = [], {}, set(), []
     for index, hunk in enumerate(file.hunks):
         new, old = _lines_of(hunk.new_start, hunk.new_count), _lines_of(hunk.old_start, hunk.old_count)
@@ -131,18 +147,28 @@ def reading_of(file: PullFile) -> Reading | None:
     shown = sorted(now.sources | also)
     hunks = tuple(_from_what_shows(new, hunk, shown, len(now.shown) - 1) for new, hunk in changes)
     also.update(_anchor(hunk) for index, hunk in enumerate(hunks) if index not in only)  # its last line stands for the end
-    return Reading(replace(file, text="\n".join(now.shown), hunks=hunks), only, tuple(now.cells), frozenset(also), language, tuple(results))
+    return Reading(replace(file, text="\n".join(now.shown), hunks=hunks), only, tuple(now.cells), frozenset(also), now.read.language, tuple(results))
 
 
 def _gone(file: PullFile) -> Reading | None:
     """A file that is empty now, or deleted: the cells it had."""
     text = _text_before(file)
     try:
-        before, language = _Book(text), read(text.encode()).language
+        before = _Book(text)
     except (ValueError, RecursionError):
         return None
     hunks = tuple(replace(hunk, removed=tuple(_lost(before, _lines_of(hunk.old_start, hunk.old_count), plain=False))) for hunk in file.hunks)
-    return Reading(replace(file, hunks=hunks), {}, (), frozenset({0}), language, ())
+    return Reading(replace(file, hunks=hunks), {}, (), frozenset({0}), before.read.language, ())
+
+
+def _say_moved(before: _Book, now: _Book, hunks: tuple[PullHunk, ...]) -> None:
+    """Of a cell that is gone in one change and is there in another."""
+    gone = before.within([_lines_of(hunk.old_start, hunk.old_count) for hunk in hunks])
+    come = now.within([_lines_of(hunk.new_start, hunk.new_count) for hunk in hunks])
+    for pair in moved(before.read.cells, now.read.cells, gone, come):
+        old_words, new_words = said_of_move(before.read.cells, now.read.cells, pair)
+        before.say(pair.old, old_words)
+        now.say(pair.new, new_words)
 
 
 def without_results(reading: Reading) -> PullFile:

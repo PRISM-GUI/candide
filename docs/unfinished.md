@@ -216,9 +216,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - Who wrote each line: off for a file over 1 MB, and not in the cells of a notebook.
 - A binary file with a conflict: only a whole side can be taken, from its row.
-- Conflicts inside notebooks (`.ipynb`), merged cell by cell: a cell that was moved is one deleted and one added; when both sides changed
-  the kernel or a cell's tags, yours stay, which the notebook says: theirs is not one click away; in an older notebook, whose cells have no
-  names, only the kernel is told; an agent can be asked about the file, not about one cell.
+- Conflicts inside notebooks (`.ipynb`), merged cell by cell: when both sides changed the kernel or a cell's tags, yours stay, which the
+  notebook says: theirs is not one click away; in an older notebook, whose cells have no names, only the kernel is told; an agent can be
+  asked about the file, not about one cell.
 - Staging one hunk is not offered for a notebook, a submodule or a binary file.
 - A commit is moved one step at a time, and not across a merge; nor are commits joined across one.
 - "Take back" knows the last thing done from this window only: not a rename, a branch deleted on the server, nor a rebase or merge that

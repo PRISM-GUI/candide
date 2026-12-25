@@ -77,6 +77,10 @@ def _texts(path: str, data: bytes) -> list[str]:
     return [data.decode("utf-8", "replace")]
 
 
+def _moved(count: int) -> str:
+    return "1 cell was moved: it is at its new place" if count == 1 else f"{count} cells were moved: they are at their new places"
+
+
 class GitOngoing:
     def __init__(self, git: Git):
         self._git = git
@@ -120,7 +124,8 @@ class GitOngoing:
         done = merged(base, first, second, lambda *texts: self._merge_text(texts, sides))
         file = self._git.root / path
         write_bytes_atomic(file, nb.write(done.book), file.stat().st_mode & 0o777 if file.is_file() else 0o644)
-        beside = ". Both changed more than text: the notebook says what was kept" if done.kept else ""
+        moved = f". {_moved(done.moved)}" if done.moved else ""
+        beside = f"{moved}. Both changed more than text: the notebook says what was kept" if done.kept else moved
         if done.conflicts:
             cells = "1 cell that both sides changed has" if done.conflicts == 1 else f"{done.conflicts} cells that both sides changed have"
             return True, f"{path}: {cells} the two texts in it{beside}"

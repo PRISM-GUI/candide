@@ -33,3 +33,9 @@ def test_results_that_changed_with_the_code_are_said_too():
 
 def test_what_is_no_notebook_is_left_to_git():
     assert notebook_diff("n.ipynb", "{", _book()) is None and notebook_diff("n.ipynb", _book(), None) is None
+
+
+def test_a_cell_that_was_moved_is_said():
+    old, new = _book(("markdown", "# T"), ("code", "a = 1"), ("code", "b")), _book(("code", "a = 1"), ("code", "b"), ("markdown", "# T"))
+    said = notebook_diff("n.ipynb", old, new)
+    assert "\n-# %% [markdown], moved to cell 3\n-# T\n" in said and "\n+# %% [markdown], moved from cell 1\n+# T\n" in said

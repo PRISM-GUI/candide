@@ -175,3 +175,17 @@ def test_a_file_that_json_does_not_take_shows_as_it_is(odd):
     assert reading_of(file) is None and diff_of(file).file.text == text
     lines = tuple(text.split("\n"))
     assert reading_of(PullFile("a.ipynb", "deleted", "", (PullHunk(1, len(lines), 0, 0, lines),))) is None
+
+
+def test_a_cell_that_was_moved_is_said():
+    cells = [("markdown", "# Title\nof it"), ("code", "import a\nb"), ("code", "c", "1", "2")]
+    ids = [cell["id"] for cell in json.loads(_text(*cells))["cells"]]
+    moved = json.loads(_text(*cells[1:], cells[0]))
+    for cell, name in zip(moved["cells"], [*ids[1:], ids[0]]):
+        cell["id"] = name
+    rows = _shown(_changed(_text(*cells), json.dumps(moved, indent=1, ensure_ascii=False) + "\n"))
+    assert rows[:4] == ["[Cell 1]", "- # %% (text), moved to cell 3", "- # Title", "- of it"]
+    assert rows[-4:-1] == ["[Cell 3 (text), moved from cell 1, after 1 unchanged line]", "  # Title", "  of it"]
+    moved["cells"][2]["source"] = ["# Another"]
+    rows = _shown(_changed(_text(*cells), json.dumps(moved, indent=1, ensure_ascii=False) + "\n"))
+    assert rows[1] == "- # %% (text), moved to cell 3 and changed" and "[Cell 3 (text), moved from cell 1 and changed, after 1 unchanged line]" in rows

@@ -7,11 +7,12 @@ import json
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 
 from candide.core import notebook as nb
+from candide.core.notebook_pairs import name as _name
+from candide.core.notebook_pairs import pairs
+from candide.core.notebook_pairs import words as _words
 
-_ALIKE = 0.5  # what two sources share, from 0 to 1, to be one cell that changed
 _FIRST_WITH_NAMES = 5  # nbformat 4.5: each cell has an "id"
 
 # (what both had, the first side, the second) -> the text of both, with git's markers where they meet; whether there are.
@@ -38,6 +39,7 @@ class Merged:
     book: nb.Notebook
     conflicts: int  # cells with markers in their source
     kept: tuple[Kept, ...] = ()
+    moved: int = 0  # cells that a side moved, and are where it put them
 
 
 def merged(base: nb.Notebook | None, first: nb.Notebook, second: nb.Notebook, text_merge: TextMerge) -> Merged:
@@ -45,11 +47,13 @@ def merged(base: nb.Notebook | None, first: nb.Notebook, second: nb.Notebook, te
     before = base.cells if base is not None else []
     firsts, seconds = _placed(before, first.cells), _placed(before, second.cells)
     cells, conflicts, kept = [], 0, []
+    ones = [_one(*versions, text_merge) for versions in zip(before, firsts.kept, seconds.kept)]
+    moved = {at for at in firsts.moved | seconds.moved if ones[at][0] is not None}
     for at in range(len(before) + 1):
-        cells += _added(firsts.added[at], seconds.added[at])
+        cells += _added(_there(firsts.added[at], ones), _there(seconds.added[at], ones, but=firsts.moved))
         if at < len(before):
-            cell, clash = _one(before[at], firsts.kept[at], seconds.kept[at], text_merge)
-            cells += [cell] if cell is not None else []
+            cell, clash = ones[at]
+            cells += [cell] if cell is not None and at not in moved else []
             conflicts += clash
             kept += _kept_of_cell(before[at], firsts.kept[at], seconds.kept[at])
     data = _merged_keys(base.data if base is not None else {}, first.data, second.data)
@@ -57,7 +61,7 @@ def merged(base: nb.Notebook | None, first: nb.Notebook, second: nb.Notebook, te
     data |= {"nbformat_minor": minor, "cells": _named(cells) if minor >= _FIRST_WITH_NAMES else cells}
     beside = [_dict(book.data.get("metadata")) if book is not None else {} for book in (base, first, second)]
     data["metadata"] = _merged_keys(*beside)
-    return Merged(nb.Notebook(data, first.style), conflicts, (*_kept(*beside), *kept))
+    return Merged(nb.Notebook(data, first.style), conflicts, (*_kept(*beside), *kept), moved=len(moved))
 
 
 # Which cell is which
@@ -66,64 +70,31 @@ def merged(base: nb.Notebook | None, first: nb.Notebook, second: nb.Notebook, te
 @dataclass(frozen=True)
 class _Side:
     kept: list[dict | None]  # what each cell of the base became
-    added: list[list[dict]]  # those before each cell of the base, then those after the last
+    added: list[list[dict | int]]  # those before each cell of the base, then those after the last; a number: the base's, moved there
+    moved: frozenset[int]
 
 
 def _placed(base: list[dict], side: list[dict]) -> _Side:
-    pairs = _pairs(base, side)
     kept: list[dict | None] = [None] * len(base)
-    added: list[list[dict]] = [[] for _ in range(len(base) + 1)]
+    added: list[list[dict | int]] = [[] for _ in range(len(base) + 1)]
     after = 0
-    base_of = {of: at for at, of in pairs}
+    found = {pair.new: pair for pair in pairs(base, side)}
     for number, cell in enumerate(side):
-        if (at := base_of.get(number)) is None:
+        pair = found.get(number)
+        if pair is None:
             added[after].append(cell)
+        elif pair.moved:
+            added[after].append(pair.old)
+            kept[pair.old] = cell
         else:
-            kept[at], after = cell, at + 1
-    return _Side(kept, added)
+            kept[pair.old], after = cell, pair.old + 1
+    return _Side(kept, added, frozenset(pair.old for pair in found.values() if pair.moved))
 
 
-def _pairs(base: list[dict], side: list[dict]) -> list[tuple[int, int]]:
-    """In order in both: a cell that was moved is one deleted and one added."""
-    labels = {}
-    for at, cell in enumerate(base):
-        labels.setdefault(_name(cell) or _words(cell), at)
-        labels.setdefault(_words(cell), at)
-    told = [labels.get(_name(cell), labels.get(_words(cell), -1)) for cell in side]
-    own = [labels[_words(cell)] if _name(cell) is None else at for at, cell in enumerate(base)]
-    pairs = []
-    for kind, a, b, c, d in SequenceMatcher(None, own, told, autojunk=False).get_opcodes():
-        if kind == "equal":
-            pairs += zip(range(a, b), range(c, d))
-        elif kind == "replace":
-            pairs += _alike(base, side, range(a, b), range(c, d))
-    return pairs
-
-
-def _alike(base: list[dict], side: list[dict], olds: range, news: range) -> list[tuple[int, int]]:
-    pairs, start = [], news.start
-    for old in olds:
-        found = next((new for new in range(start, news.stop) if _is_changed(base[old], side[new])), None)
-        if found is not None:
-            pairs.append((old, found))
-            start = found + 1
-    return pairs
-
-
-def _is_changed(old: dict, new: dict) -> bool:
-    """simplify: any two sources that share half of their letters, the first found; nbdime weighs all the pairs."""
-    if old["cell_type"] != new["cell_type"] or (_name(old) and _name(new) and _name(old) != _name(new)):
-        return False
-    matcher = SequenceMatcher(None, nb.source_of(old), nb.source_of(new), autojunk=False)
-    return matcher.quick_ratio() >= _ALIKE and matcher.ratio() >= _ALIKE
-
-
-def _name(cell: dict) -> str | None:
-    return cell["id"] if isinstance(cell.get("id"), str) else None
-
-
-def _words(cell: dict) -> tuple[str, str]:
-    return cell["cell_type"], nb.source_of(cell)
+def _there(added: list[dict | int], ones: list[tuple[dict | None, bool]], but: frozenset[int] = frozenset()) -> list[dict]:
+    """The cells themselves, without those the other side moved elsewhere (`but`)."""
+    cells = [each if isinstance(each, dict) else ones[each][0] for each in added if isinstance(each, dict) or each not in but]
+    return [cell for cell in cells if cell is not None]
 
 
 # What becomes of each

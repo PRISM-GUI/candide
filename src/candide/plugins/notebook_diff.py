@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from candide.agents.diffs import unified
 from candide.core import notebook as nb
+from candide.core.notebook_pairs import pairs, said_of_move
 
 
 def notebook_diff(path: str, old: str | None, new: str | None) -> str | None:
@@ -14,15 +15,23 @@ def notebook_diff(path: str, old: str | None, new: str | None) -> str | None:
         before, after = None if old is None else nb.read(old.encode()), nb.read(new.encode())
     except ValueError:
         return None
-    changed = unified(path, before and _as_words(before), _as_words(after))
+    about = _moves(before, after) if before is not None else ({}, {})
+    changed = unified(path, before and _as_words(before, about[0]), _as_words(after, about[1]))
     if _beside_the_words(before or nb.empty()) == _beside_the_words(after):
         return changed or ("" if old == new else f"{path}: only how Jupyter writes it changed\n")
     more = "results, or what Jupyter keeps with them, changed too (not shown)" if changed else "only the results, or what Jupyter keeps with them, changed"
     return f"{path}: {more}\n{changed}"
 
 
-def _as_words(book: nb.Notebook) -> str:
-    return "\n".join(f"# %%{_kind(cell)}\n{nb.source_of(cell).rstrip()}\n" for cell in book.cells)
+def _moves(before: nb.Notebook, after: nb.Notebook) -> tuple[dict[int, str], dict[int, str]]:
+    """What is said of the cells that were moved, by their place before, and by their place after."""
+    said = [(pair, said_of_move(before.cells, after.cells, pair)) for pair in pairs(before.cells, after.cells) if pair.moved]
+    return {pair.old: gone for pair, (gone, _) in said}, {pair.new: come for pair, (_, come) in said}
+
+
+def _as_words(book: nb.Notebook, about: dict[int, str]) -> str:
+    """`about`: what more is said of some cells, by their place."""
+    return "\n".join(f"# %%{_kind(cell)}{about.get(at, '')}\n{nb.source_of(cell).rstrip()}\n" for at, cell in enumerate(book.cells))
 
 
 def _beside_the_words(book: nb.Notebook) -> list[dict]:
