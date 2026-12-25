@@ -135,6 +135,17 @@ From an agent that documented a cache's algorithm with `diagram.show` (added by 
 All done: shapes, calls the checker cannot see, plain words, long labels, and the layout (a direction for each
 subgraph, longer arrows and `~~~` for the ranks).
 
+## A big review of PRISM and Candide (later)
+
+Asked by the user, 2026-12-25.
+
+- What Candide has that any application would want moves into PRISM: go through `src/candide/ui` file by file, and say for each why it stays or goes.
+- PRISM does not turn into a mess: widgets are sorted in families that are the same in the headers, the Python module, the gallery and the
+  manual; one is found by what it does; no two do the same thing under different names.
+- What a program does not use costs it nothing: building time (heavy headers, one header that brings all), size of the program, start-up time,
+  libraries. Measure first: a window with one button, by what it includes and links. The size on a small chip counts too.
+- PRISM's own build is getting long (over an hour on GitHub's Windows and Mac machines): find what takes the time.
+
 ## Build systems
 
 Asked by the user, 2026-12-25: better integration, for example an easy limit on how many files compile at the same time, for small machines.
