@@ -1,7 +1,7 @@
 import copy
 
 from candide.core import notebook as nb
-from candide.core.notebook_merge import merged
+from candide.core.notebook_merge import Kept, merged
 
 KERNEL = {"kernelspec": {"name": "python3"}}
 
@@ -98,3 +98,23 @@ def test_what_is_kept_beside_the_cells():
 def test_a_notebook_both_sides_made():
     done = _merge(None, _book(_cell("a", id="1")), _book(_cell("a", id="2"), _cell("b", id="3")))
     assert _sources(done) == ["a", "b"] and done.conflicts == 0
+
+
+def test_what_both_sides_changed_beside_the_text_is_told():
+    kernels = [{"kernelspec": {"name": name, "display_name": name}, "language_info": {"version": name}} for name in ("python3", "julia-1.9", "ir")]
+    base, first, second = (
+        _book(_cell("a", id="1", tags=tags, collapsed=at), _cell("b", id="2", tags=["x"]), **kernel)
+        for at, (tags, kernel) in enumerate(zip((["x"], ["mine", "x"], None), kernels))
+    )
+    first.cells[1]["metadata"]["tags"] = ["same"]
+    second.cells[1]["metadata"]["tags"] = ["same"]
+    done = _merge(base, first, second)
+    assert done.kept == (Kept("kernel", "julia-1.9", "ir"), Kept("tags", "mine, x", "none", "1"))
+    assert done.book.kernel_name == "julia-1.9" and done.book.cells[0]["metadata"]["tags"] == ["mine", "x"]
+    assert _merge(base, first, base).kept == _merge(base, first, first).kept == ()
+
+
+def test_what_a_notebook_says_of_itself_is_cut_to_a_line():
+    base, first, second = (_book(_cell("a", id="1", slide=slide)) for slide in ({}, {"a": 1}, "x\n" * 200))
+    [kept] = _merge(base, first, second).kept
+    assert (kept.what, kept.first) == ("slide", '{"a": 1}') and len(kept.second) < 70 and "\n" not in kept.second

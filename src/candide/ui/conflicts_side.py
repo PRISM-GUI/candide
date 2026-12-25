@@ -9,6 +9,7 @@ from collections.abc import Callable
 from candide.agents.issue_prompt import Task, conflict_task
 from candide.core.conflicts import BOTH, FIRST, SECOND, Conflict, find, markers_left, take
 from candide.core.notebook import is_notebook
+from candide.core.notebook_merge import Kept
 from candide.plugins.git_model import FileChange, GitStatus
 from candide.plugins.git_ongoing import GitOngoing, Ongoing, set_aside
 from candide.ui.clipboard import copy_text
@@ -45,6 +46,7 @@ class ConflictsSide:
         self._files: dict[str, FileChange] = {}  # those with conflicts
         self._changed: list[str] = []  # every file git knows and that is not as committed
         self._shown: set[str] = set()  # the open files that have words above their conflicts
+        self._beside: dict[str, tuple[Kept, ...]] = {}  # of the notebooks with conflicts, once read
         self._jump: str | None = None  # a file to open at its first conflict
         window.og_go.observe(lambda _clicks: self._go_on())
         window.og_skip.observe(lambda _clicks: self._ask_skip())
@@ -84,9 +86,32 @@ class ConflictsSide:
         self._changed = [change.path for change in status.files if change.kind != "untracked"]
         self._sides = (ongoing or set_aside(status.branch)).sides
         self._show_line()
+        self._read_notebooks()
         for path in self._shown | self._files.keys():
             self._show(path)
         self.w._menu_bar.refresh()
+
+    def said_beside(self, path: str) -> dict[str, str]:
+        """What both sides changed in a notebook beside its cells' text, by the cell's name, "" for the notebook."""
+        first, second = self._sides
+        said: dict[str, list[str]] = {}
+        for each in self._beside.get(path, ()):
+            said.setdefault(each.cell, []).append(f"both sides changed the {each.what}: {each.first} was kept ({first}), not {each.second} ({second})")
+        return {cell: "; ".join(words) for cell, words in said.items()}
+
+    def _read_notebooks(self) -> None:
+        there = {path for path in self._files if is_notebook(path)}
+        for path in self._beside.keys() - there:
+            del self._beside[path]
+            self.w._notebooks.show_again(path)
+        for path in there - self._beside.keys():
+            self._beside[path] = ()
+            self._side.read(lambda git, path=path: GitOngoing(git).kept_beside_cells(path), functools.partial(self._read_notebook, path))
+
+    def _read_notebook(self, path: str, done) -> None:
+        if path in self._beside and done.exception() is None:
+            self._beside[path] = done.result()
+            self.w._notebooks.show_again(path)
 
     def edited(self, path: str) -> None:
         if path in self._files:

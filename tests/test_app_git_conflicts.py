@@ -159,3 +159,30 @@ def test_a_notebook_is_merged_cell_by_cell_and_opens_as_one(tmp_path):
         assert window.open_files.to_list().count("a.ipynb") == 1
         window._post(lambda: window._git.conflicts._solved("a.ipynb"))
         app.wait_until(lambda: window.og_ready.value, 10)
+
+
+def _with_beside(text, kernel, tags):
+    book = nb.read(text.encode())
+    book.set_kernel(kernel, kernel, "python")
+    book.cells[0]["metadata"]["tags"] = tags
+    return nb.write(book).decode()
+
+
+def test_a_notebook_says_what_both_sides_changed_beside_its_text(tmp_path):
+    made(tmp_path, a_ipynb=_with_beside(notebook("a", "b"), "python3", []))
+    git(tmp_path, "switch", "-c", "fix")
+    commit(tmp_path, "theirs", a_ipynb=_with_beside(notebook("a", "b2"), "lab", ["slow"]))
+    git(tmp_path, "switch", "main")
+    commit(tmp_path, "mine", a_ipynb=_with_beside(notebook("a2", "b"), "own", ["fast"]))
+    git(tmp_path, "merge", "fix", check=False)
+    with shown(tmp_path) as (window, app):
+        app.wait_until(lambda: "  U a.ipynb" in rows(window), 10)
+        window._post(lambda: window._git.conflicts._merge_cells("a.ipynb"))
+        app.wait_until(lambda: window._notebooks.read_tab("a.ipynb") is not None, 10)
+        tab = window._notebooks.read_tab("a.ipynb")
+        app.wait_until(lambda: tab.note_there.value, 10)
+        assert tab.note.value.startswith("Both sides changed the kernel: own was kept (") and "not lab (" in tab.note.value
+        first, second = tab.in_order()
+        assert "both sides changed the tags: fast was kept" in first.head.value and "both sides" not in second.head.value
+        window._post(lambda: window._git.conflicts._solved("a.ipynb"))
+        app.wait_until(lambda: not tab.note_there.value and "both sides" not in first.head.value, 10)

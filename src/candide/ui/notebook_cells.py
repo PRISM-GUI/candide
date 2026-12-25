@@ -32,6 +32,7 @@ class Look:
     state: str = ""  # "running" or "waiting"
     chosen: bool = False
     question: Question | None = None  # what its code asks for
+    note: str = ""  # what git left to look at beside its text
 
 
 @dataclass
@@ -148,7 +149,7 @@ class CellView:
 
     def show(self, look: Look) -> None:
         cell = self.cell
-        self.head.value = f"{'▸ ' if look.chosen else ''}{notebook_page.label(cell, look.state)}"
+        self.head.value = f"{'▸ ' if look.chosen else ''}{notebook_page.label(cell, look.state)}{f" \u00b7 {look.note}" if look.note else ""}"
         self.can_edit.value = self.is_text and not self.editing.value
         self._show_source(look)
         self._show_conflicts()

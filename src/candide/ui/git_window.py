@@ -780,6 +780,10 @@ class GitSide:
     def is_file_diff(self, key: str) -> bool:
         return self.repository and self.parts.has(key)
 
+    def said_beside(self, path: str) -> dict[str, str]:
+        """What a merge left to look at in a notebook beside its cells' text, by the cell's name, "" for the notebook."""
+        return self.conflicts.said_beside(path) if self.repository else {}
+
     def step(self, forward: bool) -> None:
         (self.parts if self.parts.has(self.w.current_file.value) else self.conflicts).step(forward)
 

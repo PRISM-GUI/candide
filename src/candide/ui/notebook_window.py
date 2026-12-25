@@ -441,7 +441,15 @@ class NotebookSide:
 
     def _look(self, tab: _Tab, cell: dict, state: str = "") -> Look:
         question = tab.session.question if cell is tab.session.running else None
-        return Look(tab.book.language, self._markdown, state, chosen=cell is tab.chosen, question=question)
+        return Look(tab.book.language, self._markdown, state, chosen=cell is tab.chosen, question=question, note=self._said_by_git(tab, cell.get("id")))
+
+    def _said_by_git(self, tab: _Tab, cell: object = "") -> str:
+        """Of a cell by its name, else of the notebook."""
+        return self.w._git.said_beside(tab.path).get(cell, "") if isinstance(cell, str) else ""
+
+    def show_again(self, path: str) -> None:
+        if (tab := self.read_tab(path)) is not None:
+            self._draw(tab)
 
     def _states(self, tab: _Tab) -> dict[int, str]:
         running = {} if tab.session.running is None else {id(tab.session.running): "running"}
@@ -745,6 +753,8 @@ class NotebookSide:
         kernel = self._kernel_of(tab)
         tab.state.value = _state_of(session, kernel.title if kernel is not None else tab.book.language[:20].capitalize())
         note = f"The project's Python has no {session.missing}, which running a notebook needs." if session.missing else session.trouble
+        by_git = self._said_by_git(tab)
+        note = "\n".join(filter(None, [by_git[:1].upper() + by_git[1:], note]))
         tab.note.value = note
         tab.note_there.value = bool(note)
 

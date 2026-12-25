@@ -3,6 +3,7 @@ where a cell that was only run again is a conflict. Pure."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -17,28 +18,46 @@ _FIRST_WITH_NAMES = 5  # nbformat 4.5: each cell has an "id"
 TextMerge = Callable[[str, str, str], tuple[str, bool]]
 
 
+# Beside the cells, what Jupyter writes by itself: of no interest to whoever merges.
+_UNSAID = {"language_info", "execution", "ExecuteTime", "collapsed", "scrolled", "jp-MarkdownHeadingCollapsed"}
+_MOST_WORDS = 60
+
+
+@dataclass(frozen=True)
+class Kept:
+    """What both sides changed beside the text: the first side's stayed."""
+
+    what: str  # "kernel", "tags", or the notebook's own word
+    first: str
+    second: str
+    cell: str = ""  # its name; "": it is about the notebook
+
+
 @dataclass(frozen=True)
 class Merged:
     book: nb.Notebook
     conflicts: int  # cells with markers in their source
+    kept: tuple[Kept, ...] = ()
 
 
 def merged(base: nb.Notebook | None, first: nb.Notebook, second: nb.Notebook, text_merge: TextMerge) -> Merged:
     """`base` None: each side made the file."""
     before = base.cells if base is not None else []
     firsts, seconds = _placed(before, first.cells), _placed(before, second.cells)
-    cells, conflicts = [], 0
+    cells, conflicts, kept = [], 0, []
     for at in range(len(before) + 1):
         cells += _added(firsts.added[at], seconds.added[at])
         if at < len(before):
             cell, clash = _one(before[at], firsts.kept[at], seconds.kept[at], text_merge)
             cells += [cell] if cell is not None else []
             conflicts += clash
+            kept += _kept_of_cell(before[at], firsts.kept[at], seconds.kept[at])
     data = _merged_keys(base.data if base is not None else {}, first.data, second.data)
     minor = max(book.data.get("nbformat_minor") or 0 for book in (first, second))
     data |= {"nbformat_minor": minor, "cells": _named(cells) if minor >= _FIRST_WITH_NAMES else cells}
-    data["metadata"] = _merged_keys(*(book.data.get("metadata", {}) if book is not None else {} for book in (base, first, second)))
-    return Merged(nb.Notebook(data, first.style), conflicts)
+    beside = [_dict(book.data.get("metadata")) if book is not None else {} for book in (base, first, second)]
+    data["metadata"] = _merged_keys(*beside)
+    return Merged(nb.Notebook(data, first.style), conflicts, (*_kept(*beside), *kept))
 
 
 # Which cell is which
@@ -165,6 +184,29 @@ def _merged_keys(base: dict, first: dict, second: dict) -> dict:
         if value is not missing:
             chosen[key] = value
     return chosen
+
+
+def _kept_of_cell(base: dict, first: dict | None, second: dict | None) -> list[Kept]:
+    """None for one without a name: older notebooks give none to say which it is."""
+    if first is None or second is None or _name(first) is None:
+        return []
+    return _kept(*(_dict(cell.get("metadata")) for cell in (base, first, second)), first["id"])
+
+
+def _kept(base: dict, first: dict, second: dict, cell: str = "") -> list[Kept]:
+    keys = [key for key in dict.fromkeys([*first, *second, *base]) if key not in _UNSAID]
+    changed = [key for key in keys if base.get(key) not in (first.get(key), second.get(key))]
+    said = [(key, _in_words(first.get(key)), _in_words(second.get(key))) for key in changed]
+    return [Kept("kernel" if key == "kernelspec" else str(key), ours, theirs, cell) for key, ours, theirs in said if ours != theirs]
+
+
+def _in_words(value: object) -> str:
+    if isinstance(value, dict) and isinstance(value.get("name"), str):  # a kernel
+        value = value["name"]
+    if isinstance(value, list) and all(isinstance(each, str) for each in value):  # tags
+        value = ", ".join(value)
+    text = " ".join((value if isinstance(value, str) else json.dumps(value)).split()) if value not in (None, "") else "none"
+    return text if len(text) <= _MOST_WORDS else f"{text[:_MOST_WORDS]}\u2026"
 
 
 def _named(cells: list[dict]) -> list[dict]:

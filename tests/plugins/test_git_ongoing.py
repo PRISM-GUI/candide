@@ -1,5 +1,7 @@
 """What git is in the middle of, on real repositories: a merge, a rebase, a commit copied or taken back."""
 
+import json
+
 import pytest
 
 from candide.core import notebook as nb
@@ -207,6 +209,12 @@ def test_a_cell_both_changed_keeps_the_conflict_and_is_not_solved_with_it(tmp_pa
     nb.set_source(book.cells[0], "x = 3")
     (tmp_path / "a.ipynb").write_bytes(nb.write(book))
     assert ongoing.solved("a.ipynb")[0]
+
+
+def test_what_both_sides_changed_beside_the_cells_is_told(tmp_path):
+    kernels = [json.dumps(json.loads(notebook("a")) | {"metadata": {"kernelspec": {"name": name, "display_name": name}}}) for name in ("python3", "own", "lab")]
+    ok, said = _notebook_conflict(tmp_path, *kernels).merge_cells("a.ipynb", ("yours", "theirs"))
+    assert ok and said.endswith(". Both changed more than text: the notebook says what was kept")
 
 
 def test_a_cell_deleted_here_and_changed_there(tmp_path):

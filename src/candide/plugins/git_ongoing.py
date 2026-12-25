@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from candide.core import notebook as nb
 from candide.core.conflicts import FIRST, markers_left
 from candide.core.files import write_bytes_atomic
-from candide.core.notebook_merge import merged
+from candide.core.notebook_merge import Kept, merged
 from candide.plugins.git import HOOK_SECONDS, Git, named
 from candide.plugins.git_answers import plain
 from candide.plugins.git_model import FileChange
@@ -120,10 +120,19 @@ class GitOngoing:
         done = merged(base, first, second, lambda *texts: self._merge_text(texts, sides))
         file = self._git.root / path
         write_bytes_atomic(file, nb.write(done.book), file.stat().st_mode & 0o777 if file.is_file() else 0o644)
+        beside = ". Both changed more than text: the notebook says what was kept" if done.kept else ""
         if done.conflicts:
             cells = "1 cell that both sides changed has" if done.conflicts == 1 else f"{done.conflicts} cells that both sides changed have"
-            return True, f"{path}: {cells} the two texts in it"
-        return True, f"{path}: nothing is left to choose. Mark it as solved once you have looked at it"
+            return True, f"{path}: {cells} the two texts in it{beside}"
+        return True, f"{path}: nothing is left to choose. Mark it as solved once you have looked at it{beside}"
+
+    def kept_beside_cells(self, path: str) -> tuple[Kept, ...]:
+        """What both sides of a notebook changed beside the cells' text, where merging it takes the first side's."""
+        try:
+            base, first, second = (self._version(path, stage) for stage in ("1", "2", "3"))
+        except (nb.NotANotebook, RuntimeError):
+            return ()
+        return () if first is None or second is None else merged(base, first, second, lambda *texts: (texts[1], False)).kept
 
     def _version(self, path: str, stage: str) -> nb.Notebook | None:
         """What git keeps of a file in conflict: "1" what both sides had, "2" the first side, "3" the second."""
