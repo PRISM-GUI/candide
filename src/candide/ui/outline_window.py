@@ -6,6 +6,7 @@ import threading
 from concurrent.futures import Future
 
 from candide.core.outline import HEADING, Entry, at_line, headings, outline
+from candide.core.xml_outline import elements, is_xml
 from candide.ui import panel_icons
 from candide.ui.editor_lsp import answer_of
 
@@ -135,6 +136,9 @@ class OutlineSide:
             return
         if path.lower().endswith((".md", ".markdown")):
             self._show(outline(headings(path, w._documents[path].text)))
+            return
+        if is_xml(path):
+            self._show(outline(elements(path, w._documents[path].text)))
             return
         w.core.code_model.document_symbols_async(path).add_done_callback(lambda done: w._post(lambda: self._answered(asked, done)))
 

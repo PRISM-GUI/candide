@@ -1,0 +1,9 @@
+name = "xml"
+display = "XML"
+patterns = ["*.xml", "*.xsd", "*.xsl", "*.xslt", "*.svg", "*.svd", "*.ui", "*.qrc", "*.plist"]
+aside = true
+
+[[formatters]]
+name = "xmllint"
+command = ["xmllint", "--nonet", "--encode", "UTF-8", "--format", "-"]  # else its letters beyond ASCII become numbers
+get = "https://gitlab.gnome.org/GNOME/libxml2/-/releases"  # most Linux distributions and macOS have it

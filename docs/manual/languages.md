@@ -14,6 +14,7 @@
 | TOML | tombi | tombi | |
 | CMake's files | neocmakelsp | gersemi | |
 | Meson's files | none that is still maintained | `meson format` | |
+| XML, SVG | none; the Outline shows the elements | xmllint | |
 
 "Choose Language Server…" says what the shown file can use. Candide installs those that come from PyPI or npm, once you agree, in its
 own tools environment; for the others (rust-analyzer, gopls, texlab, neocmakelsp) it gives the command to type or the page to go to. The

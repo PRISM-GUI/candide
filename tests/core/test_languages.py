@@ -1,3 +1,8 @@
+import shutil
+
+import pytest
+
+from candide.core.core import open_workspace
 from candide.core.languages import Languages
 
 
@@ -16,11 +21,11 @@ def test_each_language_has_its_files():
     languages = Languages.load_builtin()
     named = {path: languages.for_path(path).name for path in (
         "src/main.rs", "a.f90", "a.F", "a.ts", "a.jsx", "a.go", "a.sh", "a.tex", "a.yml", "a.json", "Cargo.toml",
-        "sub/CMakeLists.txt", "meson.build", "a.h",
+        "sub/CMakeLists.txt", "meson.build", "a.h", "icon.svg",
     )}
     assert list(named.values()) == [
         "rust", "fortran", "fortran", "javascript", "javascript", "go", "shell", "latex", "yaml", "json", "toml",
-        "cmake", "meson", "cpp",
+        "cmake", "meson", "cpp", "xml",
     ]
 
 
@@ -73,3 +78,13 @@ def test_python_has_a_run_command_and_cpp_has_none():
 
     assert languages.get("python").run == ["{python}", "-u", "{path}"]
     assert languages.get("cpp").run == []
+
+
+@pytest.mark.skipif(shutil.which("xmllint") is None, reason="xmllint is not installed")
+def test_xml_is_formatted_with_its_letters_and_its_entities_as_they_were(tmp_path):
+    (tmp_path / "a.xml").write_text('<!DOCTYPE a [<!ENTITY x "y">]>\n<a><b\nid="h\u00e9"/><c>&x;</c></a>', encoding="utf-8")
+    core = open_workspace(tmp_path)
+    core.documents.open("a.xml")
+    (edit,) = core.code_model.formatting_async("a.xml", 2, True).result(20)
+    assert edit.new_text == '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE a [\n<!ENTITY x "y">\n]>\n<a>\n  <b id="h\u00e9"/>\n  <c>&x;</c>\n</a>\n'
+    core.close()

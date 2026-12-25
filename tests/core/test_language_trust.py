@@ -24,6 +24,7 @@ HARMLESS = {
     ("python", "black"): "pyproject.toml gives a layout; it has no plugins",
     ("shell", "bash-language-server"): "its settings come from Candide only; shellcheck, which it runs, reads .shellcheckrc: rules, and files to follow",
     ("shell", "shfmt"): ".editorconfig gives a layout",
+    ("xml", "xmllint"): "it reads no other file, unfolds no entity and asks no network (`--nonet`)",
 }
 
 

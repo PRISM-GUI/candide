@@ -77,3 +77,13 @@ def test_a_server_that_had_nothing_to_say_is_asked_again_once_it_has_read_the_fi
     window.told = symbols
     window.core.facts.replace("test", "a.py", [Fact("diagnostic", symbols[0].location, "test", 0, "odd", data={"severity": "warning"})])
     window.app.wait_until(lambda: not window.ol_empty.value and len(_rows(window)) == 3, 20)
+
+
+def test_an_xml_file_shows_its_elements_while_it_is_written(window):
+    (window.core.workspace.root / "menu.xml").write_text('<menu>\n  <item id="open"/>\n</menu>\n')
+    _open(window, "menu.xml")
+    window.app.wait_until(lambda: [row[:2] for row in _rows(window)] == [("menu", 0), ("item open", 1)], 20)
+    window._post(lambda: window._documents["menu.xml"].set_text('<menu>\n  <item id="open"/>\n  <item id="save"\n</menu>\n'))
+    window.app.wait_until(lambda: [row[:2] for row in _rows(window)] == [("menu", 0), ("item open", 1)], 20)
+    window._post(lambda: window._documents["menu.xml"].set_text('<menu>\n  <item id="open"/>\n  <item id="save"/>\n</menu>\n'))
+    window.app.wait_until(lambda: [row[0] for row in _rows(window)] == ["menu", "item open", "item save"], 20)
