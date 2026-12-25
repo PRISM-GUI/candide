@@ -712,3 +712,18 @@ def test_what_cannot_be_profiled_is_said(tmp_path, at, says):
         shown.act("Profile Cell")
         shown.until(lambda: window.status.value == says)
         assert not list(tmp_path.glob(".candide/profiles/*"))
+
+
+def test_a_side_is_taken_above_a_conflict_in_a_cell(tmp_path):
+    both = "<<<<<<< yours (main)\n{}\n=======\n{}\n>>>>>>> theirs (fix)"
+    with Shown(tmp_path, ("code", "a = 1\n" + both.format("x = 2", "x = 3")), ("markdown", both.format("mine", "other"))) as shown:
+        code, words = (view.code for view in shown.tab.in_order())
+        choices = ["Take yours (main)", "Take theirs (fix)", "Take both"]
+        assert code.phantom_lines == [(1, "header", choices, 0)] and words.phantom_lines == [(0, "header", choices, 0)]
+        first, second = shown.tab.in_order()
+        shown.window._post(lambda: (first._take_side(0, "Take theirs (fix)"), second._take_side(0, "Take both")))
+        shown.until(lambda: code.phantom_lines == [] and words.phantom_lines == [])
+        assert [nb.source_of(cell) for cell in shown.cells] == ["a = 1\nx = 3", "mine\nother"]
+        assert "a.ipynb" in shown.window._modified
+        code.undo()
+        shown.until(lambda: len(code.phantom_lines) == 1)

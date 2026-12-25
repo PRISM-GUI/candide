@@ -10,9 +10,11 @@ import prism
 
 from candide.core import notebook as nb
 from candide.core.ansi import strip_ansi
+from candide.core.conflicts import BOTH, FIRST, SECOND, Conflict, find, take
 from candide.core.facts import Fact
 from candide.core.notebook_session import Question
 from candide.ui import notebook_page
+from candide.ui.editor_keys import undone_apart
 from candide.ui.editor_lsp import marks_of
 from candide.ui.late_fields import late_field
 
@@ -88,10 +90,12 @@ class CellView:
         self._asked: Question | None = None  # the last one that had the row
         self._answer_rows: dict[str, tuple] = {}
         self._loading = False
+        self._looked_at = ""  # the text whose conflicts are shown
         self.problems: list[Fact] = []
         self.edit_link.observe(lambda *_: acts.edit(self))
         self._listen(self.code)
         self.code.observe_caret(lambda _at: acts.moved(self))
+        self.code.set_phantom_click(self._take_side)
         self.code.set_completer(lambda line, byte: acts.complete(self, line, byte))
         self.code.set_hover(lambda line, byte: acts.hover(self, line, byte), markdown=True)
         self.code.observe(lambda *_: None if self._loading else acts.typed(self))
@@ -139,6 +143,7 @@ class CellView:
         self.head.value = f"{'▸ ' if look.chosen else ''}{notebook_page.label(cell, look.state)}"
         self.can_edit.value = self.is_text and not self.editing.value
         self._show_source(look)
+        self._show_conflicts()
         self._show_blocks(look.question)
 
     def show_problems(self, problems: list[Fact]) -> None:
@@ -155,6 +160,20 @@ class CellView:
             self._source = source
             if source != self.code.text:
                 self._load(source)
+
+    def _show_conflicts(self) -> None:
+        """What git left in the cell: what to do is written above each."""
+        text = self.code.text
+        if text == self._looked_at:
+            return
+        self._looked_at = text
+        self.code.set_phantom_lines([words for at, each in enumerate(find(text)) for words in _words_above(at, each)])
+
+    def _take_side(self, tag: int, word: str) -> None:
+        conflicts = find(self.code.text)
+        if tag < len(conflicts) and (which := _sides_of(conflicts[tag]).get(word)) is not None:
+            with undone_apart(self.code):
+                self.code.replace(*take(self.code.text, conflicts[tag], which))
 
     def _load(self, source: str) -> None:
         self._loading = True
@@ -238,3 +257,13 @@ class CellView:
     def leaves(self, doc, key: str) -> bool:
         """Whether this arrow key goes out of the document: up on its first line, down on its last."""
         return doc.caret[0] == (0 if key == "Up" else doc.text.count("\n"))
+
+
+def _sides_of(conflict: Conflict) -> dict[str, str]:
+    """What may be clicked above it."""
+    first, second = conflict.first_label or "the first", conflict.second_label or "the second"
+    return {f"Take {first}": FIRST, f"Take {second}": SECOND, "Take both": BOTH} if conflict.sure else {}
+
+
+def _words_above(tag: int, conflict: Conflict) -> list[tuple[int, str, list[str], int]]:
+    return [(conflict.begin, "header", words, tag)] if (words := list(_sides_of(conflict))) else []

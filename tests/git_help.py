@@ -1,6 +1,7 @@
 """Real repositories for the tests of the Git pane, and what the pane reads."""
 
 import contextlib
+import json
 import os
 import subprocess
 
@@ -86,3 +87,13 @@ def choose(window, row, label):
         window._git._menu_choice(label)
 
     window._post(act)
+
+
+def notebook(*sources, ran=0):
+    """The text of a notebook as Jupyter writes it, its first cells run `ran` times."""
+    cells = [
+        {"cell_type": "code", "execution_count": ran or None, "id": f"c{at}", "metadata": {},
+         "outputs": [{"name": "stdout", "output_type": "stream", "text": [f"run {ran}\n"]}] if ran else [], "source": source.splitlines(True)}
+        for at, source in enumerate(sources)
+    ]  # fmt: skip
+    return json.dumps({"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}, indent=1) + "\n"

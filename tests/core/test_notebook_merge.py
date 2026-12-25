@@ -1,0 +1,100 @@
+import copy
+
+from candide.core import notebook as nb
+from candide.core.notebook_merge import merged
+
+KERNEL = {"kernelspec": {"name": "python3"}}
+
+
+def _cell(source, kind="code", id=None, out=None, **metadata):
+    cell = {"cell_type": kind, "metadata": metadata, "source": nb.lines_of(source)}
+    if id is not None:
+        cell["id"] = id
+    if kind == "code":
+        cell |= {"execution_count": 1 if out else None, "outputs": [{"output_type": "stream", "name": "stdout", "text": [out]}] if out else []}
+    return cell
+
+
+def _book(*cells, minor=5, **metadata):
+    return nb.Notebook({"cells": list(cells), "metadata": {**KERNEL, **metadata}, "nbformat": 4, "nbformat_minor": minor})
+
+
+def _text_merge(base, first, second):
+    """What git merge-file does, by hand: both changed it."""
+    return f"<<<<<<< a\n{first}=======\n{second}>>>>>>> b\n", True
+
+
+def _merge(base, first, second, text_merge=_text_merge):
+    before = copy.deepcopy((base and base.data, first.data, second.data))
+    done = merged(base, first, second, text_merge)
+    assert before == (base and base.data, first.data, second.data)  # none of them is touched
+    ids = [cell["id"] for cell in done.book.cells if "id" in cell]
+    assert len(set(ids)) == len(ids)
+    return done
+
+
+def _sources(done):
+    return [nb.source_of(cell) for cell in done.book.cells]
+
+
+def test_each_side_changed_another_cell():
+    base = _book(_cell("a", id="1"), _cell("b", id="2"), _cell("c", id="3"))
+    first = _book(_cell("a2", id="1", out="new a"), _cell("b", id="2"), _cell("c", id="3"))
+    second = _book(_cell("a", id="1"), _cell("b", id="2"), _cell("c2", id="3", out="new c"), _cell("d", id="4"))
+    done = _merge(base, first, second)
+    assert (_sources(done), done.conflicts) == (["a2", "b", "c2", "d"], 0)
+    assert [bool(nb.outputs_of(cell)) for cell in done.book.cells] == [True, False, True, False]
+
+
+def test_ran_again_on_both_sides_is_no_conflict():
+    base = _book(_cell("a", id="1", out="1"))
+    done = _merge(base, _book(_cell("a", id="1", out="2")), _book(_cell("a", id="1", out="3")))
+    assert done.conflicts == 0 and nb.text_of(nb.outputs_of(done.book.cells[0])[0]["text"]) == "2"
+    done = _merge(base, base, _book(_cell("a", id="1", out="3")))
+    assert nb.text_of(nb.outputs_of(done.book.cells[0])[0]["text"]) == "3"
+
+
+def test_a_cell_both_changed_has_the_conflict_in_it_and_no_results():
+    base = _book(_cell("x = 1\n", id="1", out="1"), _cell("b", id="2"))
+    done = _merge(base, _book(_cell("x = 2", id="1", out="2"), _cell("b", id="2")), _book(_cell("x = 3", id="1", out="3"), _cell("b2", id="2")))
+    assert _sources(done) == ["<<<<<<< a\nx = 2\n=======\nx = 3\n>>>>>>> b", "b2"] and done.conflicts == 1
+    assert nb.outputs_of(done.book.cells[0]) == [] and done.book.cells[0]["execution_count"] is None
+    solved = _merge(base, _book(_cell("x = 2", id="1")), _book(_cell("x = 3", id="1")), lambda *_: ("x = 5\n", False))
+    assert _sources(solved) == ["x = 5"] and solved.conflicts == 0
+
+
+def test_deleted_here_and_changed_there_is_a_conflict_else_it_goes():
+    base = _book(_cell("a", id="1"), _cell("b", id="2"), _cell("c", id="3"))
+    done = _merge(base, _book(_cell("c", id="3")), _book(_cell("a", id="1", out="ran"), _cell("b2", id="2"), _cell("c", id="3")))
+    assert _sources(done) == ["<<<<<<< a\n=======\nb2\n>>>>>>> b", "c"] and done.conflicts == 1
+
+
+def test_cells_added_at_one_place_are_all_kept_and_the_same_one_once():
+    base = _book(_cell("a", id="1"))
+    done = _merge(base, _book(_cell("a", id="1"), _cell("mine", id="m"), _cell("same", id="s")), _book(_cell("a", id="1"), _cell("theirs", id="m"), _cell("same", id="t")))
+    assert _sources(done) == ["a", "mine", "theirs", "same"] and done.conflicts == 0
+
+
+def test_older_notebooks_have_no_names_for_their_cells():
+    base = _book(_cell("import numpy\nx = 1"), _cell("plot(x)"), _cell("# End", "markdown"), minor=4)
+    first = _book(_cell("import numpy\nx = 2"), _cell("plot(x)"), _cell("# End", "markdown"), minor=4)
+    second = _book(_cell("import numpy\nx = 1"), _cell("new()"), _cell("plot(x)"), _cell("# The end", "markdown"), minor=4)
+    done = _merge(base, first, second)
+    assert _sources(done) == ["import numpy\nx = 2", "new()", "plot(x)", "# The end"] and done.conflicts == 0
+    assert not any("id" in cell for cell in done.book.cells)
+    done = _merge(base, first, _book(_cell("import numpy\nx = 1", id="n"), _cell("plot(x)", id="o"), _cell("# End", "markdown", id="p")))
+    assert all("id" in cell for cell in done.book.cells) and done.book.data["nbformat_minor"] == 5
+
+
+def test_what_is_kept_beside_the_cells():
+    base = _book(_cell("a", "markdown", id="1", tags=["x"]), old=1, kept=1)
+    first = _book(_cell("a", "markdown", id="1", tags=["x"], mine=True), kept=2, mine=1)
+    second = _book(_cell("a2", "markdown", id="1", tags=["y"]), old=1, kept=3, theirs=1)
+    done = _merge(base, first, second)
+    assert done.book.data["metadata"] == {**KERNEL, "kept": 2, "mine": 1, "theirs": 1}
+    assert done.book.cells[0]["metadata"] == {"tags": ["y"], "mine": True}
+
+
+def test_a_notebook_both_sides_made():
+    done = _merge(None, _book(_cell("a", id="1")), _book(_cell("a", id="2"), _cell("b", id="3")))
+    assert _sources(done) == ["a", "b"] and done.conflicts == 0

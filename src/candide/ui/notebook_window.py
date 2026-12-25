@@ -16,6 +16,7 @@ import prism
 
 from candide.core import notebook as nb
 from candide.core import page_pictures
+from candide.core.conflicts import find
 from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.facts import Fact
 from candide.core.notebook import is_notebook
@@ -276,6 +277,13 @@ class NotebookSide:
             reason = getattr(error, "strerror", None) or error
             w._post(lambda: setattr(w.status, "value", f"{path} opens as text: {reason}"))
 
+    def open_again(self, path: str) -> None:
+        """As cells, a file that was open as text because it could not be read."""
+        if path in self._as_text and path in (names := self.w.open_files.to_list()):
+            self.w.open_files.erase(names.index(path))
+        self._as_text.discard(path)
+        self.w._open(path)
+
     def _show_book(self, tab: _Tab, book: nb.Notebook, digest: str) -> None:
         at = tab.book.index(tab.chosen) if tab.book is not None and tab.chosen is not None else 0
         if not book.cells:
@@ -419,7 +427,7 @@ class NotebookSide:
     def _give_view(self, tab: _Tab, cell: dict, look: Look) -> None:
         view = self._spare.pop() if self._spare else self._make_view()
         tab.views[id(cell)] = view
-        view.take(cell, look, editing=not nb.source_of(cell).strip())
+        view.take(cell, look, editing=not nb.source_of(cell).strip() or bool(find(nb.source_of(cell))))
 
     def _make_view(self) -> CellView:
         acts = Acts(

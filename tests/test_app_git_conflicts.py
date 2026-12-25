@@ -2,7 +2,8 @@
 
 import pytest
 
-from git_help import choose, commit, git, made, rows, shown
+from candide.core import notebook as nb
+from git_help import choose, commit, git, made, notebook, rows, shown
 
 _MARKED = "<<<<<<< "
 
@@ -137,3 +138,24 @@ def test_a_file_that_one_side_deleted_is_kept_or_deleted(repo):
         window._post(lambda: window._git.conflicts._word_clicked("keep.txt", -1, "Delete it"))
         app.wait_until(lambda: not (repo / "keep.txt").exists(), 10)
         app.wait_until(lambda: "  U keep.txt" not in rows(window), 10)
+
+
+def test_a_notebook_is_merged_cell_by_cell_and_opens_as_one(tmp_path):
+    made(tmp_path, a_ipynb=notebook("a", "b"))
+    git(tmp_path, "switch", "-c", "fix")
+    commit(tmp_path, "theirs", a_ipynb=notebook("a", "b2", ran=2))
+    git(tmp_path, "switch", "main")
+    commit(tmp_path, "mine", a_ipynb=notebook("a2", "b", ran=1))
+    git(tmp_path, "merge", "fix", check=False)
+    with shown(tmp_path) as (window, app):
+        app.wait_until(lambda: "  U a.ipynb" in rows(window), 10)
+        row = rows(window).index("  U a.ipynb")
+        window._post(lambda: window.git_rows_source.activate(row))
+        app.wait_until(lambda: "a.ipynb" in window._documents and window._documents["a.ipynb"].phantom_lines, 10)
+        assert window._documents["a.ipynb"].phantom_lines[0][2] == ["A notebook:", "Merge cell by cell"]
+        window._post(lambda: window._git.conflicts._word_clicked("a.ipynb", -1, "Merge cell by cell"))
+        app.wait_until(lambda: window._notebooks.read_tab("a.ipynb") is not None, 10)
+        assert [nb.source_of(cell) for cell in window._notebooks.read_tab("a.ipynb").book.cells] == ["a2", "b2"]
+        assert window.open_files.to_list().count("a.ipynb") == 1
+        window._post(lambda: window._git.conflicts._solved("a.ipynb"))
+        app.wait_until(lambda: window.og_ready.value, 10)

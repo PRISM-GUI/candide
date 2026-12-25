@@ -4,9 +4,13 @@ going on, skipping or giving up."""
 from __future__ import annotations
 
 import pathlib
+import tempfile
 from dataclasses import dataclass
 
+from candide.core import notebook as nb
 from candide.core.conflicts import FIRST, markers_left
+from candide.core.files import write_bytes_atomic
+from candide.core.notebook_merge import merged
 from candide.plugins.git import HOOK_SECONDS, Git, named
 from candide.plugins.git_answers import plain
 from candide.plugins.git_model import FileChange
@@ -63,6 +67,16 @@ def why(change: FileChange, sides: tuple[str, str]) -> str:
     return f"deleted in {' and in '.join(gone)}" if gone else ""
 
 
+def _texts(path: str, data: bytes) -> list[str]:
+    """Where markers may be: in a notebook that can be read, the source of each cell."""
+    if nb.is_notebook(path):
+        try:
+            return [nb.source_of(cell) for cell in nb.read(data).cells]
+        except nb.NotANotebook:
+            pass
+    return [data.decode("utf-8", "replace")]
+
+
 class GitOngoing:
     def __init__(self, git: Git):
         self._git = git
@@ -91,16 +105,57 @@ class GitOngoing:
     def solved(self, path: str) -> tuple[bool, str]:
         """The file as it is now is what is wanted, or that it is gone."""
         file = self._git.root / path
-        if file.is_file() and markers_left(file.read_bytes().decode("utf-8", "replace")):
+        if file.is_file() and any(map(markers_left, _texts(path, file.read_bytes()))):
             return False, f"{path} still has conflicts"
         return self._git._action(["git", "add", "-A", "--", named(path)])
 
+    def merge_cells(self, path: str, sides: tuple[str, str]) -> tuple[bool, str]:
+        """A notebook with the cells that each side changed; one that both did has the conflict in its source."""
+        try:
+            base, first, second = (self._version(path, stage) for stage in ("1", "2", "3"))
+        except nb.NotANotebook as error:
+            return False, f"{path} cannot be merged by cells: {error}"
+        if first is None or second is None:
+            return False, f"{path} is deleted on one side: take a side"
+        done = merged(base, first, second, lambda *texts: self._merge_text(texts, sides))
+        file = self._git.root / path
+        write_bytes_atomic(file, nb.write(done.book), file.stat().st_mode & 0o777 if file.is_file() else 0o644)
+        if done.conflicts:
+            cells = "1 cell that both sides changed has" if done.conflicts == 1 else f"{done.conflicts} cells that both sides changed have"
+            return True, f"{path}: {cells} the two texts in it"
+        return True, f"{path}: nothing is left to choose. Mark it as solved once you have looked at it"
+
+    def _version(self, path: str, stage: str) -> nb.Notebook | None:
+        """What git keeps of a file in conflict: "1" what both sides had, "2" the first side, "3" the second."""
+        if stage not in self._stages(path):
+            return None
+        code, data, error = self._git._run_bytes(["git", "cat-file", "blob", f":{stage}:./{path}"])
+        if code != 0:
+            raise RuntimeError(error.decode("utf-8", "replace").strip())
+        if len(data) > nb.MOST_BYTES:
+            raise nb.NotANotebook("it is too large")
+        return nb.read(data)
+
+    def _merge_text(self, texts: tuple[str, ...], sides: tuple[str, str]) -> tuple[str, bool]:
+        base, first, second = texts
+        with tempfile.TemporaryDirectory(prefix="candide-merge-", ignore_cleanup_errors=True) as folder:
+            files = [pathlib.Path(folder) / name for name in ("first", "base", "second")]
+            for file, text in zip(files, (first, base, second)):
+                file.write_text(text, encoding="utf-8", errors="surrogatepass", newline="")
+            labels = [word for label in (sides[0], "before both", sides[1]) for word in ("-L", label)]
+            code, out, error = self._git._run_bytes(["git", "merge-file", "-p", *labels, *map(str, files)])
+        if not 0 <= code < 128:
+            raise RuntimeError(error.decode("utf-8", "replace").strip() or "git merge-file failed")
+        return out.decode("utf-8", "surrogatepass"), code > 0
+
+    def _stages(self, path: str) -> set[str]:
+        _, out, _ = self._git._run(["git", "ls-files", "-u", "-z", "--", named(path)])
+        return {entry.partition("\t")[0].split(" ")[-1] for entry in out.split("\0") if entry}
+
     def take(self, path: str, which: str) -> tuple[bool, str]:
         """The whole file of one side."""
-        _, out, _ = self._git._run(["git", "ls-files", "-u", "-z", "--", named(path)])
-        stages = {entry.partition("\t")[0].split(" ")[-1] for entry in out.split("\0") if entry}
         ours = which == FIRST
-        if ("2" if ours else "3") not in stages:
+        if ("2" if ours else "3") not in self._stages(path):
             return self._git._action(["git", "rm", "-q", "-f", "--", named(path)])
         ok, said = self._git._action(["git", "checkout", "--ours" if ours else "--theirs", "--", named(path)])
         return self._git._action(["git", "add", "--", named(path)]) if ok else (ok, said)

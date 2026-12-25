@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from candide.core.ago import ago
+from candide.core.notebook import is_notebook
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
 from candide.plugins.git_ongoing import why
 from candide.plugins.git_stash import Aside
@@ -27,6 +28,7 @@ SOLVED = "\U0000EAB2"
 TAKE_BACK = "\U0000EAE2"
 TAKE_ASIDE, LOOK, DROP_ASIDE = "Take back", "Look", "Drop…"
 MARK_SOLVED, ASK_CONFLICT = "Mark as solved", "Ask an agent about it…"
+MERGE_CELLS = "Merge cell by cell"
 
 
 @dataclass(frozen=True)
@@ -152,8 +154,8 @@ def menu_items(row: Row) -> list[str]:
             "Show in Files",
         ]
     if kind == "conflict":
-        _kind, _path, first, second = row.target
-        takes = [f"Take {first}", f"Take {second}"]
+        _kind, path, first, second = row.target
+        takes = [*([MERGE_CELLS] if is_notebook(path) else []), f"Take {first}", f"Take {second}"]
         return ["Open file", *takes, ASK_CONFLICT, MARK_SOLVED, "-", "Copy path", "Show in Files"]
     if kind == "aside":
         return [LOOK, TAKE_ASIDE, "-", DROP_ASIDE]

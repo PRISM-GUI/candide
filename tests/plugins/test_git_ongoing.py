@@ -2,10 +2,11 @@
 
 import pytest
 
+from candide.core import notebook as nb
 from candide.core.conflicts import FIRST, SECOND
 from candide.plugins.git import Git
 from candide.plugins.git_ongoing import GitOngoing, set_aside, why
-from git_help import commit, git, made
+from git_help import commit, git, made, notebook
 
 
 @pytest.fixture
@@ -171,3 +172,51 @@ def test_a_file_named_like_a_pattern_is_only_itself(tmp_path, name, which):
     assert (tmp_path / "a.txt").read_text() == "not staged\n"
     assert git(tmp_path, "ls-files").split() == sorted(["a.txt", "b.txt", "c.md", *([name] if which == SECOND else [])])
     assert git(tmp_path, "diff", "--name-only").split() == ["a.txt"]
+
+
+def _notebook_conflict(root, base, mine, theirs):
+    made(root, a_ipynb=base)
+    git(root, "switch", "-c", "fix")
+    commit(root, "theirs", a_ipynb=theirs)
+    git(root, "switch", "main")
+    commit(root, "mine", a_ipynb=mine)
+    git(root, "merge", "fix", check=False)
+    return GitOngoing(Git(root))
+
+
+def _cells(root):
+    return [nb.source_of(cell) for cell in nb.read((root / "a.ipynb").read_bytes()).cells]
+
+
+def test_a_notebook_run_on_both_sides_merges_by_cells(tmp_path):
+    ongoing = _notebook_conflict(tmp_path, notebook("a", "b"), notebook("a2", "b", ran=1), notebook("a", "b", "c", ran=2))
+    with pytest.raises(nb.NotANotebook):
+        _cells(tmp_path)
+    ok, said = ongoing.merge_cells("a.ipynb", ("yours", "theirs"))
+    assert ok and "nothing is left to choose" in said and _cells(tmp_path) == ["a2", "b", "c"]
+    assert ongoing.solved("a.ipynb")[0] and git(tmp_path, "ls-files", "-u") == ""
+
+
+def test_a_cell_both_changed_keeps_the_conflict_and_is_not_solved_with_it(tmp_path):
+    ongoing = _notebook_conflict(tmp_path, notebook("x = 1", "b", "é"), notebook("x = 2", "b2", "é"), notebook("x = 3\ny = 1", "b", ran=2))
+    ok, said = ongoing.merge_cells("a.ipynb", ("yours (main)", "theirs (fix)"))
+    assert ok and said == "a.ipynb: 1 cell that both sides changed has the two texts in it"
+    assert _cells(tmp_path) == ["<<<<<<< yours (main)\nx = 2\n=======\nx = 3\ny = 1\n>>>>>>> theirs (fix)", "b2"]
+    assert ongoing.solved("a.ipynb") == (False, "a.ipynb still has conflicts")
+    book = nb.read((tmp_path / "a.ipynb").read_bytes())
+    nb.set_source(book.cells[0], "x = 3")
+    (tmp_path / "a.ipynb").write_bytes(nb.write(book))
+    assert ongoing.solved("a.ipynb")[0]
+
+
+def test_a_cell_deleted_here_and_changed_there(tmp_path):
+    ongoing = _notebook_conflict(tmp_path, notebook("a", "x = 1\ny = 2"), notebook("a"), notebook("a", "x = 1\ny = 3"))
+    assert ongoing.merge_cells("a.ipynb", ("yours", "theirs"))[0]
+    assert _cells(tmp_path) == ["a", "<<<<<<< yours\n=======\nx = 1\ny = 3\n>>>>>>> theirs"]
+
+
+def test_a_notebook_that_cannot_be_merged_by_cells_stays(tmp_path):
+    ongoing = _notebook_conflict(tmp_path, notebook("a"), notebook("b"), "no notebook\n")
+    was = (tmp_path / "a.ipynb").read_bytes()
+    ok, said = ongoing.merge_cells("a.ipynb", ("yours", "theirs"))
+    assert not ok and said.startswith("a.ipynb cannot be merged by cells: it is not JSON") and (tmp_path / "a.ipynb").read_bytes() == was

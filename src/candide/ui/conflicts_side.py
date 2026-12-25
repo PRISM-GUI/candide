@@ -8,11 +8,12 @@ from collections.abc import Callable
 
 from candide.agents.issue_prompt import Task, conflict_task
 from candide.core.conflicts import BOTH, FIRST, SECOND, Conflict, find, markers_left, take
+from candide.core.notebook import is_notebook
 from candide.plugins.git_model import FileChange, GitStatus
 from candide.plugins.git_ongoing import GitOngoing, Ongoing, set_aside
 from candide.ui.clipboard import copy_text
 from candide.ui.editor_keys import undone_apart
-from candide.ui.git_view import ASK_CONFLICT, MARK_SOLVED, after_discarding
+from candide.ui.git_view import ASK_CONFLICT, MARK_SOLVED, MERGE_CELLS, after_discarding
 
 _ASK = "Ask an agent…"
 _TAKE_BOTH = "Take both"
@@ -116,6 +117,7 @@ class ConflictsSide:
         """An item of a conflicted file's row."""
         actions = {
             "Open file": lambda: self.open(path),
+            MERGE_CELLS: lambda: self._merge_cells(path),
             f"Take {first}": lambda: self._take_file(path, FIRST),
             f"Take {second}": lambda: self._take_file(path, SECOND),
             ASK_CONFLICT: lambda: self._ask_agent(path),
@@ -145,7 +147,9 @@ class ConflictsSide:
             document.set_line_notes([])
         else:
             conflicts = find(document.text)
-            document.set_phantom_lines(headers(conflicts, self._sides, self._give is not None) or self._no_conflict(path, document))
+            by_cells = [(0, "header", ["A notebook:", MERGE_CELLS], _WHOLE_FILE)] if conflicts and is_notebook(path) else []
+            words = headers(conflicts, self._sides, self._give is not None) or self._no_conflict(path, document)
+            document.set_phantom_lines([*by_cells, *words])
             document.set_line_notes(notes(conflicts, self._sides))
             document.set_phantom_click(functools.partial(self._word_clicked, path))
             self._shown.add(path)
@@ -173,7 +177,7 @@ class ConflictsSide:
     def _word_clicked(self, path: str, tag: int, word: str) -> None:
         conflicts = find(self.w._documents[path].text)
         if tag == _WHOLE_FILE:
-            act = {MARK_SOLVED: self._solved, _KEEP: self._solved, _DELETE: self._delete}.get(word)
+            act = {MARK_SOLVED: self._solved, MERGE_CELLS: self._merge_cells, _KEEP: self._solved, _DELETE: self._delete}.get(word)
             if act is not None:
                 act(path)
         elif tag < len(conflicts):
@@ -191,6 +195,12 @@ class ConflictsSide:
     def _take_file(self, path: str, which: str) -> None:
         if not self._is_unsaved([path]):
             self._held([path], f"Take {self._sides[which == SECOND]} for all of {path}?", "Take", lambda: self._act("take", path, which))
+
+    def _merge_cells(self, path: str) -> None:
+        """The local history has the file as it was."""
+        if not self._is_unsaved([path]):
+            merge = lambda: self._act("merge_cells", path, self._sides, then=lambda: self.w._notebooks.open_again(path))
+            self._held([path], f"Merge {path} cell by cell? What was solved in it by hand goes.", "Merge", merge)
 
     def _delete(self, path: str) -> None:
         self._take_file(path, FIRST if self._files[path].index == "D" else SECOND)
