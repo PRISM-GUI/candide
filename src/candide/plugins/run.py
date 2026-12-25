@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, replace
 from candide.core import npm, programs
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.core import Core
+from candide.core.fortran_modules import compiled_with
 from candide.core.languages import Language
 from candide.core.python_env import names_its_needs, uv_program
 from candide.core.run_options import RunOptions, of_target
@@ -201,10 +202,25 @@ class RunPlugin:
             return f"{language.compile[0]} is not installed: File > Set Up Tools says how to get it"
         exe = pathlib.Path(self._made.name) / (pathlib.PurePath(path).stem + _SUFFIX)
         exe.unlink(missing_ok=True)
-        arguments = [part.format(path=root / path, exe=exe, made=self._made.name) for part in language.compile[1:]]
-        ended = self._jobs.run(_KEY, [compiler, *arguments], root, cancellable=True, title=f"{language.compile[0]} {path}")
-        self._core.facts.replace(_COMPILED, path, [replace(fact, source=_COMPILED) for fact in diagnostics(ended.lines, root, root) if fact.location.path == path])
+        files = self._compiled_with(path, language)
+        arguments = [
+            word for part in language.compile[1:]
+            for word in (map(str, (root / file for file in files)) if part == "{path}" else [part.format(path=root / path, exe=exe, made=self._made.name)])
+        ]
+        ended = self._jobs.run(_KEY, [compiler, *arguments], root, cancellable=True, title=" ".join([language.compile[0], *files]))
+        said = diagnostics(ended.lines, root, root)
+        for file in files:
+            self._core.facts.replace(_COMPILED, file, [replace(fact, source=_COMPILED) for fact in said if fact.location.path == file])
         return exe if ended.exit_code == 0 and not ended.cancelled else f"Not started: {language.compile[0]} {exit_line(ended)}"
+
+    def _compiled_with(self, path: str, language: Language) -> list[str]:
+        """The files of its folder that it needs, then itself."""
+        if language.name != "fortran":
+            return [path]
+        root, folder = self._core.workspace.root, pathlib.PurePath(path).parent
+        beside = [file for file in self._core.workspace.files() if pathlib.PurePath(file).parent == folder and self._core.languages.for_path(file) == language]
+        texts = {file: self._core.runner.read_text(root / file) or "" for file in {path, *beside}}
+        return compiled_with(path, dict(sorted(texts.items())))
 
     def ready(self, target: str) -> Program | str:
         """What starts `target`, once it is built; or why nothing does. A script builds what it needs itself."""
