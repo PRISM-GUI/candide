@@ -204,6 +204,29 @@ def test_the_bitstream_is_made_from_what_amaranth_writes(project, core):
     assert (project / f"{out}.ys").read_text().splitlines() == ['read_verilog -sv "build/board/ulx3s/pll.v"', f'read_rtlil "{out}.il"']
 
 
+WITH_OPTIONS = """import amaranth.vendor
+
+
+class Platform(amaranth.vendor.Platform):
+    synth_opts = {!r}
+"""
+
+
+def test_what_a_platform_adds_to_the_synthesis_is_taken_when_it_is_known(project, core):
+    options = "-abc9 -nowidelut ;exec -- touch /tmp/x; -run a:b -json /etc/x -abc9 !touch"
+    _write(project, **{"fpga.toml": TOML + 'board = "ulx3s"\nplatform = "board:Platform"\n', "src/board.py": WITH_OPTIONS.format(options)})
+    _changed(core, "fpga.toml")
+    result = core.commands.run("fpga.build")
+    out = "build/board/ulx3s/Top"
+    assert (project / "asked").read_text().splitlines()[0] == (
+        f"yosys -q -f verilog -sv -p script {out}.ys; synth_ecp5 -top Top -abc9 -nowidelut -json {out}.json"
+    )
+    assert "not taken from the platform's options: ;exec, --, touch, /tmp/x;, -run, and 2 more" in result.note
+    _write(project, **{"src/board.py": WITH_OPTIONS.format("")})
+    assert "not taken" not in core.commands.run("fpga.build").note
+    assert "-abc9" not in (project / "asked").read_text().splitlines()[3]
+
+
 def test_a_description_of_the_board_that_is_wrong_says_where(project, core):
     _write(project, **{"fpga.toml": TOML + 'board = "ulx3s"\nplatform = "board:Broken"\n'})
     _changed(core, "fpga.toml")

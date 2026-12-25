@@ -57,7 +57,8 @@ class Platform:
     def build(self, top, name, do_build):
         assert not do_build
         top.elaborate(self)
-        return Plan({name + ".il": "made", name + ".cst": "IO_LOC", name + ".debug.v": "", "pll.v": ""})
+        return Plan({name + ".il": "made", name + ".cst": "IO_LOC", name + ".debug.v": "", "pll.v": "",
+                     name + ".ys": "read_rtlil x\\nsynth_ecp5 " + getattr(self, "synth_opts", "") + " -top " + name + "\\n"})
 """,
 }
 MIGEN = {

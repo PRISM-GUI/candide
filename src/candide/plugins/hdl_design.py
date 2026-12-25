@@ -33,6 +33,7 @@ class Reading:
     script: str = ""
     files: tuple[str, ...] = ()
     pins: str = ""  # the file of the pins, when the steps before write it
+    options: str = ""  # the file of the words a platform adds to the synthesis, written by the steps before; nobody checked them
     finds_top: bool = False  # Yosys does: GHDL's output has one, spelled in lower case or not after GHDL's version
 
     @property
@@ -41,7 +42,9 @@ class Reading:
         return "" if self.finds_top else f" -top {self.top}"
 
     def then(self, steps: Iterable[tuple[str, ...]]) -> Iterable[tuple[str, ...]]:
-        return (*self.before, *steps) if isinstance(self.before, tuple) else itertools.chain(self.before, steps)
+        """`steps` too may be made when those before have run."""
+        eager = isinstance(self.before, tuple) and isinstance(steps, (tuple, list))
+        return (*self.before, *steps) if eager else itertools.chain(self.before, steps)
 
 
 def reading(
@@ -61,7 +64,8 @@ def reading(
     if language == PYTHON:
         made = f"{folder}/{project.top}"
         before = design_step(root, ours, source, project, folder, program, diagram)
-        return Reading(project.top, language, (before,), f"script {made}.ys; ", pins=f"{made}.pins" if project.platform else "")
+        pins, options = (f"{made}.pins", f"{made}.options") if project.platform else ("", "")
+        return Reading(project.top, language, (before,), f"script {made}.ys; ", pins=pins, options=options)
     return Reading(project.top, language, files=tuple(ours))
 
 

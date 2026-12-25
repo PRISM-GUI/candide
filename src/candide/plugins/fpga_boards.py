@@ -8,14 +8,16 @@ import json
 import pathlib
 import re
 import tomllib
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, replace
 
 from candide.core.trust import user_settings
 from candide.plugins.hdl_design import YOSYS, Reading
 
 FOLDER = "build/board"
 LOADER = "openFPGALoader"
+_MOST_SAID = 5
+_OURS = {"-top": 1, "-json": 1, "-family": 1, "-device": 1, "-edif": 1, "-vlog": 1, "-vout": 1}  # of the synthesis, with how many words after it
 _BUNDLED = pathlib.Path(__file__).parent.parent / "boards"
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 _USB = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
@@ -50,6 +52,7 @@ class Plan:
     report: str
     pins: str
     steps: Iterable[tuple[str, ...]]
+    options: str = ""  # the file of what the platform adds to the synthesis
 
 
 @dataclass(frozen=True)
@@ -63,8 +66,10 @@ class _Job:
     made: str
     report: str
     program: Callable[[str], str]
+    options: tuple[str, ...] = ()  # of the platform, checked
 
     def yosys(self, synth: str) -> tuple[str, ...]:
+        synth = " ".join([synth, *(option for option in self.options if option not in synth.split())])
         return (self.program("yosys"), *YOSYS, "-p", f"{self.design.script}{synth} -json {self.made}.json", *self.design.files)
 
     @property
@@ -107,12 +112,26 @@ class _Family:
     logic: str  # nextpnr's names for what a design uses most, and for the blocks of memory
     memory: str
     programs: tuple[str, ...]
+    options: frozenset[str]  # of the synthesis, those a project may add: they choose how, and name no file
+
+
+def _options(names: str) -> frozenset[str]:
+    return frozenset(f"-{name}" for name in names.split())
 
 
 _FAMILIES = {
-    "gowin": _Family(_gowin, frozenset({"synth", "device", "part"}), "LUT4", "BSRAM", ("yosys", "nextpnr-himbaechel", "gowin_pack")),
-    "ecp5": _Family(_ecp5, frozenset({"size", "package", "speed"}), "TRELLIS_COMB", "DP16KD", ("yosys", "nextpnr-ecp5", "ecppack")),
-    "gatemate": _Family(_gatemate, frozenset({"device"}), "CPE_LT", "RAM_HALF", ("yosys", "nextpnr-himbaechel", "gmpack")),
+    "gowin": _Family(
+        _gowin, frozenset({"synth", "device", "part"}), "LUT4", "BSRAM", ("yosys", "nextpnr-himbaechel", "gowin_pack"),
+        _options("noflatten retime nodffe nobram nolutram nowidelut noabc9 abc9 no-rw-check nodsp noalu noiopads strict-gw5a-dffs setundef"),
+    ),
+    "ecp5": _Family(
+        _ecp5, frozenset({"size", "package", "speed"}), "TRELLIS_COMB", "DP16KD", ("yosys", "nextpnr-ecp5", "ecppack"),
+        _options("noflatten dff retime nodffe nobram nolutram nowidelut noabc9 abc9 abc2 no-rw-check nodsp noccu2 asyncprld noiopad cmp2softlogic"),
+    ),
+    "gatemate": _Family(
+        _gatemate, frozenset({"device"}), "CPE_LT", "RAM_HALF", ("yosys", "nextpnr-himbaechel", "gmpack"),
+        _options("noflatten dff retime nobram noaddf nomult nomx8 nomx4 luttree noiopad noclkbuf abc_new"),
+    ),
 }
 
 
@@ -128,12 +147,36 @@ def report_of(board: Board) -> str:
     return f"{folder_of(board)}/report.json"
 
 
-def steps(board: Board, chip: dict[str, str], design: Reading, pins: str, program: Callable[[str], str]) -> Plan:
-    """`pins`: the project's file; the one a platform writes comes before it."""
+def steps(
+    board: Board, chip: dict[str, str], design: Reading, pins: str, program: Callable[[str], str], read: Callable[[str], str] = lambda path: ""
+) -> Plan:
+    """`pins`: the project's file; the one a platform writes comes before it. `read`: the text of a file the steps before write."""
     folder, pins = folder_of(board), design.pins or pins
     job = _Job(design, board.clock, chip, pins, f"{folder}/{design.top}", report_of(board), program)
     ending, made = _FAMILIES[board.family].steps(job)
-    return Plan(folder, job.made + ending, job.report, pins, design.then(made))
+    if design.options:
+        made = _with_options(job, _FAMILIES[board.family], lambda: read(design.options))
+    return Plan(folder, job.made + ending, job.report, pins, design.then(made), design.options)
+
+
+def _with_options(job: _Job, family: _Family, said: Callable[[], str]) -> Iterator[tuple[str, ...]]:
+    """`said` is asked when the first of these steps is, once the platform has written it."""
+    taken = tuple(dict.fromkeys(word for word in said().split() if word in family.options))
+    yield from family.steps(replace(job, options=taken))[1]
+
+
+def options_refused(board: Board, said: str) -> str:
+    """What a platform adds to the synthesis and is not taken, to be read; "" for nothing. Any other word than those known could be a
+    command of Yosys, which has one that runs programs."""
+    words, refused = iter(said.split()), []
+    for word in words:
+        if word in _OURS:
+            for _ in range(_OURS[word]):
+                next(words, None)
+        elif word not in _FAMILIES[board.family].options:
+            refused.append("".join(letter if letter.isprintable() else "?" for letter in word[:40]))
+    more = [f"and {len(refused) - _MOST_SAID} more"] if len(refused) > _MOST_SAID else []
+    return ", ".join(refused[:_MOST_SAID] + more)
 
 
 def load_steps(board: Board, bitstream: str, flash: bool, program: Callable[[str], str]) -> tuple[str, ...]:

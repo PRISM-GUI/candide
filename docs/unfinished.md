@@ -255,8 +255,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - FPGA boards: nothing was loaded into a real board yet, nor written to a flash. The size of a ULX3S's chip is asked in New Project, and checked
   against the board before loading, by a name openFPGALoader is expected to say; its flash is not written when the board does not say it. Yosys and nextpnr name lines of the Verilog
   GHDL makes, not of the VHDL.
-- Amaranth and LiteX: Candide's own steps make the bitstream (Amaranth's for Gowin asks for a `nextpnr-gowin` that is no longer in the tools), so what a
-  platform adds to its tools' command lines (LiteX's `yosys_opts`, Amaranth's `synth_opts`) is not taken; its pins and clocks are. The place of a
+- Amaranth and LiteX: Candide's own steps make the bitstream (Amaranth's for Gowin asks for a `nextpnr-gowin` that is no longer in the tools). What a
+  platform adds to Yosys's synthesis is taken when it is an option Candide knows that names no file; the others are said in the build's result. What it
+  adds to nextpnr or to the packer (`nextpnr_opts`, `ecppack_opts`), and scripts of its own, are not taken. The place of a
   module in the diagram is known for Amaranth; LiteX writes none. A project whose `pyproject.toml` does not name them needs a `fpga.toml`. A
   test bench counts one test, also when its file has several simulations: the waves shown first are those of the first that fails, else of the last.
 - LiteX: its processor was built for the three boards with xPack's RISC-V GCC only; those of the distributions were not tried.

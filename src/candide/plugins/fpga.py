@@ -27,7 +27,7 @@ from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, Test
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.fpga_boards import (
-    Board, BoardError, Plan, chip_found, detect_step, folder_of, load_steps, programs as board_programs, read_board, report_of, report_text,
+    Board, BoardError, Plan, chip_found, detect_step, folder_of, load_steps, options_refused, programs as board_programs, read_board, report_of, report_text,
     steps, usb_rights,
 )
 from candide.plugins.hdl_blocks import blocks_text
@@ -326,14 +326,18 @@ class FpgaPlugin(BuildPlugin):
         board = read_board(project.board)
         if not project.platform and not (project.pins and (self._root / project.pins).is_file()):
             raise FpgaError(f"{FILE}: pins names the file of the {board.title}'s pins{f', {project.pins} is not there' if project.pins else ''}")
-        return steps(board, board.chip(project.chip), self._reading(project, folder_of(board)), project.pins, self._program)
+        return steps(board, board.chip(project.chip), self._reading(project, folder_of(board)), project.pins, self._program, self._written)
+
+    def _written(self, path: str) -> str:
+        """A file a step made."""
+        return _own_source(self._root, path)
 
     def _reading(self, project: Project, folder: str) -> Reading:
         return reading(self._root, project, folder, self._core.runner.read_text, self._program)
 
     def _make(self, plan: Plan) -> Finished:
         self._folder(plan.folder)
-        for old in (plan.bitstream, plan.report):
+        for old in filter(None, (plan.bitstream, plan.report, plan.options)):
             (self._root / old).unlink(missing_ok=True)
         return self._run_steps(plan.steps)
 
@@ -344,9 +348,13 @@ class FpgaPlugin(BuildPlugin):
             self._core.facts.record(
                 BUILD_SOURCE, list(said.facts), commit=self._core.commit(), ok=ok, seconds=time.monotonic() - started
             )
-        note = "" if plan is None else self._how_full(read_board(project.board))
+        note = "" if plan is None else self._said_of(read_board(project.board), plan)
         self._say_board()
         return replace(self._result(runs, said), note=note)
+
+    def _said_of(self, board: Board, plan: Plan) -> str:
+        refused = options_refused(board, self._written(plan.options)) if plan.options else ""
+        return "; ".join(filter(None, [self._how_full(board), refused and f"not taken from the platform's options: {refused}"]))
 
     def test(self, names: list[str] | None = None) -> RunResult:
         """Simulate the test benches, or those of `names`; the results become facts."""
