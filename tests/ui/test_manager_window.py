@@ -719,6 +719,7 @@ def test_the_first_message_to_the_manager_asks_which_agent(rig, tmp_path):
     assert ("use", "vibe", None) in app.links["manager"].asked and not app.window.agent_popup.open
     app.write("@manager and the ticks")
     assert app.sent("manager")[1:] == ["and the ticks"]
+    app.window.close()
     again = rig("prism")
     again.write("go")
     assert again.sent("manager") == ["go"] and not again.window.agent_popup.open
@@ -956,6 +957,7 @@ def test_work_that_went_on_without_the_window_is_told(rig, by_manager):
         first.write("@prism a")
     sent = first.sent("prism")[0]
     _begin(first, "prism", sent)
+    first.window.close()
     app = rig("prism")
     app.manager()
     app.join("prism", Prompted("old"), TurnEnded("end_turn"), Prompted(sent), how="working", busy=True)
@@ -1072,6 +1074,7 @@ def test_a_message_to_the_manager_that_waited_when_the_window_closed_is_not_sent
     manager = first.manager()
     first.write("@manager go")
     manager.tell("sent", manager.asked[-1][2])
+    first.window.close()
     app = rig("prism")
     assert "Send again" in app.window._text()
 
