@@ -121,6 +121,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Diagrams
 
 - In a saved picture, or one for an agent, Chinese, Japanese and Korean letters are narrow: PRISM measures them as Latin ones there.
+- The module map of a project whose code is all in `src` opens on two cards, `tests` and `src`: one has to open `src` to see anything. It could open there.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
 - Mermaid: `zenuml` and the newest kinds (`venn`, `ishikawa`, `treeView`, `wardley`...) are not read: opening one says so. A `C4` diagram does not
   follow what asks for a side (`Rel_U`, `Lay_R`), and an `architecture` with more than six services in a row is drawn smaller.
@@ -193,6 +194,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - An update of a PRISM app where the user changed the lines next to PRISM's version leaves the old version in that
   file: PRISM's template should name the release itself.
+- New Project says that the folder exists only once Create is clicked.
 
 ## Notifications
 
