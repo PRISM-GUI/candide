@@ -80,6 +80,18 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   a `pyproject.toml` is installed and the file does not name it (it is said). A project's `setup.py` is never changed.
 - Never run on macOS or Windows.
 
+## Neovim keys
+
+- Never run on macOS or Windows, nor with a large configuration of a user (LazyVim and the like).
+- Not shown: what a search matched (`hlsearch`), Neovim's own popup of completions (Ctrl+N works, unseen), signs, virtual text,
+  folds, `:help`, splits, the quickfix list, and what `:s` would change while it is typed.
+- `:e` of a file that does not exist makes none: Candide says that it is gone.
+- `:w other-name` is refused; `:1,3w file` is written by Neovim itself.
+- When an agent and the user change the same line at the same instant, the agent's change stays and the letter typed is lost.
+- Several carets (Alt+click) are one again at the next key.
+- Two `:q` in the same instant end Neovim; the status bar says how to start it again.
+- Undo in the Edit menu takes back Candide's steps, `u` Neovim's: each sees the other's as a new change.
+
 ## Set Up Tools
 
 - Never run on macOS or Windows; the package names of apt, pacman, Homebrew and winget were not tried.

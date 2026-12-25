@@ -81,17 +81,6 @@ What people reach for without thinking and Candide lacked on 2026-12-25 (looked 
 - What a file was before, by date, also between two commits and after an agent wrote it (a local history).
 - Long lines wrapped: done the same day (View menu, Alt+Z).
 
-## A Neovim mode
-
-Modal editing (normal, insert, visual), for people whose hands know Vim.
-- First choice: embed a real Neovim (`nvim --embed`, its msgpack RPC), as VS Code's Neovim
-  extension does: every motion, macro, register and the user's own config work, and Neovim
-  owns the text while it is on. Needs `nvim` installed; the document stays in sync with
-  Neovim's buffer through its change events.
-- Fallback: a Vim keymap written in PRISM's editor (motions, operators, counts, visual mode,
-  `:w`). Works without Neovim but is never complete.
-- A status bar item shows the mode; the mode is per editor; toggled by a setting and a command.
-
 ## A Herdr client
 
 Asked 2026-12-22. Herdr 2 splits off its core: [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`, Apache

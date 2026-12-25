@@ -174,6 +174,7 @@ class SettingsSide:
             getattr(window, f"st_{name}").observe(functools.partial(self._number_chosen, name))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
         window.st_close_pairs.observe(lambda on: self._set("close_pairs", bool(on)))
+        window.st_neovim.observe(lambda on: self._set("neovim", bool(on)))
         window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
         for name in _NOTIFY:
             getattr(window, f"st_{name}").observe(lambda on, name=name: self._set(name, bool(on)))
@@ -215,6 +216,7 @@ class SettingsSide:
         vb.vstack(
             lambda: (
                 vb.form(lambda: vb.form_row("Keys of", w.st_keymap)),
+                vb.widget(w.st_neovim),
                 vb.table(w.st_keys, filter=True),
                 vb.widget(w.st_keys_hint),
             )
@@ -233,6 +235,7 @@ class SettingsSide:
         self._languages.show()
         self.w.st_format.value = settings.format_on_save
         self.w.st_close_pairs.value = settings.close_pairs
+        self.w.st_neovim.value = settings.neovim
         self.w.st_web_pictures.value = settings.web_pictures
         for name in _NOTIFY:
             getattr(self.w, f"st_{name}").value = getattr(settings, name)

@@ -30,6 +30,8 @@ def project_checks(core: Core) -> list[setup.Check]:
         project=root,
         trusted=trusted,
     )
+    if core.settings.current.neovim:
+        found.append(setup.neovim(root))
     return setup.in_order([*found, *(check for looks in core.tool_checks for check in _of_plugin(looks))])
 
 

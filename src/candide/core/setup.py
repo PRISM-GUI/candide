@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from candide.core import debug_adapters, server_choice
 from candide.core.agents import AgentMissing, AgentSpec, load_agents, logged_in, resolve_command
 from candide.core.languages import Language
+from candide.core.programs import find
 from candide.core.python_env import uv_program
 
 _SECONDS = 30
@@ -91,6 +92,7 @@ _PACKAGES = {
     "uv": {"dnf": "uv", "pacman": "uv", "brew": "uv", "winget": "astral-sh.uv"},
     "c++": {"dnf": "gcc-c++", "apt": "g++", "pacman": "gcc", "winget": _BUILD_TOOLS},
     "gdb": {"dnf": "gdb", "apt": "gdb", "pacman": "gdb"},
+    "nvim": {"dnf": "neovim", "apt": "neovim", "pacman": "neovim", "brew": "neovim", "winget": "Neovim.Neovim"},
 }
 _PAGES = {
     "git": "https://git-scm.com/downloads",
@@ -99,6 +101,7 @@ _PAGES = {
     "uv": "https://docs.astral.sh/uv/getting-started/installation/",
     "c++": "https://gcc.gnu.org/install/binaries.html",
     "gdb": "https://lldb.llvm.org/use/lldbdap.html",
+    "nvim": "https://neovim.io/doc/install/",
 }
 _INSTALLS = {
     "dnf": "sudo dnf install {}", "apt": "sudo apt install {}", "pacman": "sudo pacman -S {}",
@@ -145,6 +148,11 @@ def checks(
         asked.append(_github(manager))
     asked += agents(project, trusted=trusted)
     return in_order(asked)
+
+
+def neovim(project: pathlib.Path) -> Check:
+    """Asked for once its keys are turned on."""
+    return Check("Neovim", "Neovim keys in the editors", find("nvim", outside=[project]) or "", fix=install("nvim", package_manager()))
 
 
 def in_order(found: list[Check]) -> list[Check]:

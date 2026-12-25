@@ -41,6 +41,7 @@ class Settings(pydantic.BaseModel):
     close_pairs: bool = True  # a bracket or a quote typed brings the one that closes it
     review_talk_below: bool = False  # a review's conversation is under the changes, not beside them
     keymap: Keymap = "candide"
+    neovim: bool = False  # the user's own Neovim edits the text
     web_pictures: bool = True  # of a Markdown page, in a trusted folder: whoever hosts them sees they are asked for
     # Desktop notifications, while another program is in front.
     notify_agents: bool = True

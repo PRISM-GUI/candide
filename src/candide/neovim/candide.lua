@@ -60,8 +60,12 @@ local function block()
   return rows
 end
 
+local function shows_file()
+  return shown and buffers[shown] and api.nvim_win_is_valid(main) and api.nvim_win_get_buf(main) == buffers[shown].number
+end
+
 local function state()
-  if not shown or not main or not api.nvim_win_is_valid(main) then
+  if not shows_file() then
     return
   end
   local mode = api.nvim_get_mode().mode
@@ -245,7 +249,7 @@ function _candide.open(path, lines, options)
 end
 
 function _candide.show(path)
-  shown = path
+  shown = path ~= vim.NIL and path or nil
   settle()
 end
 

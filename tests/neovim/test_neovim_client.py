@@ -1,7 +1,7 @@
 """The client with a program that speaks as Neovim does, over pipes."""
 
+import queue
 import sys
-import threading
 import time
 
 import pytest
@@ -27,8 +27,8 @@ def start(tmp_path):
     def run(code):
         program = tmp_path / "peer.py"
         program.write_text(_PEER + code)
-        told, ended = [], threading.Event()
-        clients.append(NeovimClient([sys.executable, str(program)], tmp_path, lambda *each: told.append(each), ended.set))
+        told, ended = [], queue.SimpleQueue()
+        clients.append(NeovimClient([sys.executable, str(program)], tmp_path, lambda *each: told.append(each), ended.put))
         return clients[-1], told, ended
 
     yield run
@@ -66,7 +66,7 @@ def test_its_end_is_said_and_fails_what_waits(start):
     client, _told, ended = start("read(); print('oh no', file=sys.stderr)")
     with pytest.raises(NeovimError, match="ended"):
         client.request("anything").result(10)
-    assert ended.wait(10) and client.stderr_tail() == ["oh no"]
+    assert ended.get(timeout=10) == ["oh no"]
     with pytest.raises(NeovimError, match="ended"):
         client.request("later").result(10)
     client.notify("later")
@@ -74,7 +74,7 @@ def test_its_end_is_said_and_fails_what_waits(start):
 
 def test_nonsense_ends_it(start):
     client, _told, ended = start("sys.stdout.buffer.write(bytes([0xc1])); sys.stdout.flush(); time.sleep(60)")
-    assert ended.wait(10)
+    assert ended.get(timeout=10) == []
     assert client.process.wait(10) != 0
 
 

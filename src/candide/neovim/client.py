@@ -1,7 +1,7 @@
 """Neovim as a child process, spoken to in MessagePack RPC (https://neovim.io/doc/user/api.html#rpc).
 
 Nothing here waits for it: what is sent goes through a queue, since a Neovim that is busy stops reading. What it says
-is reported on the reading thread."""
+is reported on the reading thread, its end with the last lines of its stderr."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ class NeovimError(Exception):
 
 
 class NeovimClient:
-    def __init__(self, argv: list[str], cwd: pathlib.Path, on_notification: Callable[[str, list], None], on_closed: Callable[[], None]):
+    def __init__(self, argv: list[str], cwd: pathlib.Path, on_notification: Callable[[str, list], None], on_closed: Callable[[list[str]], None]):
         self._on_notification = on_notification
         self._on_closed = on_closed
         self._numbers = itertools.count(1)
@@ -68,8 +68,7 @@ class NeovimClient:
     def notify(self, method: str, *arguments) -> None:
         self._to_send.put(msgpack.pack([_NOTIFICATION, method, arguments]))
 
-    def stderr_tail(self) -> list[str]:
-        """The last lines it wrote to stderr, once it has ended."""
+    def _stderr_tail(self) -> list[str]:
         self._stderr_reader.join(2.0)
         return list(self._stderr)
 
@@ -105,7 +104,7 @@ class NeovimClient:
             signal_group(self.process, kill=True)
         self._to_send.put(_END)
         self._fail_pending()
-        self._on_closed()
+        self._on_closed(self._stderr_tail())
 
     def _drain_stderr(self) -> None:
         for line in self.process.stderr:

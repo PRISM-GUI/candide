@@ -63,7 +63,7 @@ class Host(Protocol):
     def say(self, text: str) -> None: ...
     def save(self, path: str) -> None: ...
     def reread(self, path: str) -> None: ...
-    def close(self, path: str) -> None: ...
+    def close_file(self, path: str) -> None: ...
     def open(self, path: str, at: Place) -> None: ...
     def lost(self, why: str) -> None: ...
 
@@ -124,6 +124,8 @@ class Session:
             del self._mirrors[path]
             self._tries.pop(path, None)
             self._ask("forget", path)
+        if self.shown not in self._mirrors:
+            self.shown = None
 
     def edited(self, path: str) -> None:
         if not self._applying and path in self._mirrors:
@@ -281,7 +283,7 @@ class Session:
                 self._reread(path)
             case "close", [path]:
                 if path in self._mirrors:
-                    self._host.close(path)
+                    self._host.close_file(path)
             case "open", [path, line, byte]:
                 self._host.open(path, (line, byte))
             case "say", [text]:

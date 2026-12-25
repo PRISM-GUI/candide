@@ -231,6 +231,24 @@ While you are in another program, the desktop tells you when an agent asks or is
 the tests or a program of more than ten seconds ends, and what is new on GitHub. A click brings Candide forward
 and opens the panel; macOS asks once whether Candide may notify you. "File > Settings…" turns each kind off.
 
+## Neovim keys
+
+Your hands know Vim? "Neovim keys" in the settings, or in the palette, lets your own Neovim (0.10 or newer) edit the text of the
+editors: every motion, macro, register, `.`, mapping and text plugin is the real one. The status bar shows the mode, the command
+line and the messages.
+
+- `:w`, `:q`, `:e file` and `gf` save, close and open in Candide. Language servers, agents and formatters go on as before: what
+  they change reaches Neovim, and the other way round. Ctrl+Space, and typing, open Candide's completions.
+- Neovim has the plain keys and Ctrl with a letter, except Ctrl+S, Ctrl+P, Ctrl+Q and Ctrl+Z and the keys you gave to actions
+  yourself. The others stay Candide's (Ctrl+Shift+P, F12…). Ctrl+V is Vim's in normal mode and pastes in insert mode.
+- Your configuration is loaded in folders you trust. `vim.g.candide` is set before it, to leave out what Candide does already:
+
+```lua
+if not vim.g.candide then
+  -- language servers, completion, a file tree, a status line
+end
+```
+
 ## Settings and keys
 
 "File > Settings…" (Ctrl+,) sets the theme, the font of code, the language server and the formatter of each language, format on save and the
@@ -252,6 +270,7 @@ wrap = "prose"            # long lines go on in the next row: in "prose" (text a
 servers = { python = "ty" }
 formatters = { python = "black", cpp = "nothing" }  # by default the first one found, or the language server
 close_pairs = false       # a bracket or a quote typed brings the one that closes it
+neovim = true             # your own Neovim edits the text
 
 [keys]
 "window.go_to_file" = "Ctrl+Shift+J"

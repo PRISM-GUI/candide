@@ -26,6 +26,7 @@ _MUTATING = frozenset(
         "window.run_test_at_cursor",
         "window.debug_test_at_cursor",
         "window.update_syntax",
+        "window.neovim_keys",  # it runs the user's Neovim, and takes the keyboard
         "review.keep",
         "review.drop",
         "review.keep_all",
@@ -56,6 +57,10 @@ _POSTED = {
         "Picks the Python environment of the project, among those there are.",
     ),
     "window.wrap_lines": (lambda w: w._toggle_wrap(), "The shown file's long lines go on in the next row, or not."),
+    "window.neovim_keys": (
+        lambda w: w._neovim.toggle(),
+        "Turns Neovim keys on or off: the user's own Neovim then edits the text.",
+    ),
     "window.zoom_in": (lambda w: w._settings.zoom(1), "Everything in the window a step larger."),
     "window.zoom_out": (lambda w: w._settings.zoom(-1), "Everything in the window a step smaller."),
     "window.zoom_reset": (lambda w: w._settings.zoom(0), "Everything in the window at its usual size."),

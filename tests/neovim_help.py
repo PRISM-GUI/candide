@@ -44,7 +44,7 @@ class PlainWindow:
 
     def start(self, *more):
         argv = [NVIM, "--embed", "--headless", "--clean", "-n", *more]
-        self.client = NeovimClient(argv, self.folder, lambda *told: self.calls.put(lambda: self.session.told(*told)), lambda: None)
+        self.client = NeovimClient(argv, self.folder, lambda *told: self.calls.put(lambda: self.session.told(*told)), lambda _errors: None)
         self.begin(self.client)
         return self
 
@@ -133,7 +133,7 @@ class PlainWindow:
     def reread(self, path):
         self.texts[path] = (self.folder / path).read_text()
 
-    def close(self, path):
+    def close_file(self, path):
         self.closed.append(path)
 
     def open(self, path, at):

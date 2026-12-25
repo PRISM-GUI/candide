@@ -69,6 +69,7 @@ from candide.ui.file_moves import FileMoves
 from candide.ui.files_window import FilesSide
 from candide.ui.log_window import ChangedFiles, LogTable
 from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
+from candide.ui.neovim_window import NeovimSide
 from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
 from candide.ui.notebook_tools import NotebookTools
@@ -408,6 +409,7 @@ class _Window(prism.Model):
             self._github = GitHubSide(self, self._git.github, self._pulls, give=give)
         self._review = ReviewSide(self, lambda path: highlight_of(core, path))
         self._wraps = WrapsSide(self)
+        self._neovim = NeovimSide(self)
         self._new_project = NewProjectSide(self)
         self._settings = SettingsSide(self)
         self._unsubscribers.append(core.settings.observe(self._settings_changed))
@@ -555,6 +557,7 @@ class _Window(prism.Model):
                         vb.widget(self.git_branch),
                         vb.widget(self.server),
                         vb.spacer(),
+                        vb.visible_if(self.nv_there, lambda: vb.widget(self.nv_mode)),
                         vb.widget(self.problem_count),
                         vb.widget(self.caret_place),
                         vb.visible_if(self.py_there, lambda: vb.widget(self.py_state)),
@@ -881,7 +884,9 @@ class _Window(prism.Model):
             self._select(key, self._documents[key].text, target.range)
 
     def _select(self, path: str, text: str, span) -> None:
-        self._documents[path].jump_to(*byte_position(text, span.start), end=byte_position(text, span.end))
+        start, end = byte_position(text, span.start), byte_position(text, span.end)
+        # selected, it would be Neovim's visual mode
+        self._documents[path].jump_to(*start, end=start if self._neovim.is_on else end)
 
     def _here(self):
         """The caret's place, in a read-only library file too."""
@@ -984,6 +989,7 @@ class _Window(prism.Model):
                 threading.Thread(target=self._consoles.close, name="candide-console-end").start()
             else:
                 self._consoles.close()
+            self._neovim.close()
             self._terminals.close()
             self._herdr.close()
             self._notebooks.close()
@@ -1922,6 +1928,7 @@ class _Window(prism.Model):
         name = self._names[path] = OpenName(path)
         breakpoint_marks.attach(source, name, self.core.breakpoints)
         self._documents[path] = source
+        self._neovim.attach(path)
         source.observe_caret(lambda _at: self._show_caret(name.path))
         if not library:
             self._set_typing(path)
@@ -2008,6 +2015,7 @@ class _Window(prism.Model):
         self._menu_bar.refresh()
         self._refresh_status()
         self._refresh_problems()
+        self._neovim.show(self._path)
         self._show_caret(self._path)
         self._reveal_file(path if self._notebooks.has(path) else self._path)
         if is_diagram_key(path) and self._diagram_tabs is not None:
@@ -2020,6 +2028,7 @@ class _Window(prism.Model):
             self.files.reveal(node)
 
     def _tab_removed(self, _index: int) -> None:
+        self._neovim.tabs_closed()
         names = set(self.open_files.to_list())
         diffs = self._git.diffs
         for key in [key for key in diffs if key not in names]:
@@ -2061,6 +2070,7 @@ class _Window(prism.Model):
 
     def _edited(self, path: str) -> None:
         self._lsp.forget()
+        self._neovim.edited(path)
         self._git.edited(path)
         # simplify: rendered on each change; cmark parses a README in well under a
         # millisecond. Debounce if a long document makes typing lag.
@@ -2078,10 +2088,13 @@ class _Window(prism.Model):
             return
         if self._path is None or self._path in self._library:
             return
-        self._tidy(self._path)
-        self._write(self._path)
+        self._save_file(self._path)
+
+    def _save_file(self, path: str) -> None:
+        self._tidy(path)
+        self._write(path)
         if self.core.settings.current.format_on_save:
-            self._format_saved(self._path)
+            self._format_saved(path)
 
     def _tidy(self, path: str) -> None:
         edits = tidied(path, self._documents[path].text, editorconfig(self.core.workspace.root, path))
@@ -2123,6 +2136,7 @@ class _Window(prism.Model):
     def _apply_settings(self, settings) -> None:
         apply_look(settings)
         self._set_typing_everywhere()
+        self._neovim.apply(settings)
         keys, _problems = keys_of(settings)
         if keys != self._keys:
             self._keys = keys
@@ -2287,6 +2301,7 @@ class _Window(prism.Model):
             document.jump_to(start.line, utf16_to_byte(line_of(document.text, start.line), start.character))
 
     def _show_caret(self, path: str | None) -> None:
+        self._neovim.caret_moved(path)
         document = self._documents.get(path) if path == self._path else None
         if document is None:
             self.caret_place.value = ""
@@ -2419,6 +2434,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save")
         st_close_pairs = prism.checkbox(True, "Close brackets and quotes")
+        st_neovim = prism.checkbox(False, "Neovim keys: your own Neovim edits the text", tooltip="With its configuration, in the folders you trust. Needs nvim")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust. On GitHub's pages, those GitHub hosts")
         st_notify_label = prism.label("When I am in another program, notify me of")
         st_notify_agents = prism.checkbox(True, "Agents")
@@ -2572,6 +2588,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pk_newer = prism.button("Look for newer versions", primary=False)
         pk_said = prism.label("", wrap=True)
         pk_idle = prism.field(True)
+        nv_there = prism.field(False)
+        nv_mode = prism.label("", tooltip="The mode of Neovim, which has the editors' keys")
         py_there = prism.field(False)
         py_state = prism.button("", primary=False, tooltip="The project's Python environment: make it, or make it again")
         py_popup = prism.popup(modal=True, width=640)

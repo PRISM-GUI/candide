@@ -176,10 +176,12 @@ def test_the_commands_of_files_are_candides(window, tmp_path):
     assert w.texts["a.py"] == "on the disk\n" and w.same("a.py")
     w.type("x")
     assert w.texts["a.py"] == "n the disk\n"
+    w.type("$")
     w.session.show("b.py")
     w.settle()
     w.type("x", ":e a.py", "[Enter]")
-    assert w.texts["b.py"] == "ee\n" and w.opened[-1] == (str(tmp_path / "a.py"), (0, 0))
+    assert w.places["a.py"][1] == (0, 9)
+    assert w.texts["b.py"] == "ee\n" and w.opened[-1] == (str(tmp_path / "a.py"), (0, 9))
     w.type(":wa", "[Enter]")
     assert {path for path, _text in w.saved[2:]} == {"a.py", "b.py"}
 

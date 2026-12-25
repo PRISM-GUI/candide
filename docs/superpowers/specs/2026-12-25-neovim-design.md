@@ -61,7 +61,14 @@ status bar.
 It is Neovim's too: else `.`, abbreviations, `jk` mappings and counts would not work. Candide's completion list opens
 over it; what is picked is a change of the document like any other.
 
+## Keys
+
+Neovim is given keys with `nvim_input`, which overtakes the calls sent before it. So a key waits for the answer of what was sent
+before it (a click, a paste, an edit), 0.15 s at most: a Neovim that waits for a key (`f`, `r`) answers nothing before it has one.
+
+What the editor shows and Neovim's window have the same height and first line, so that H, L, Ctrl+D and `zz` mean the same.
+
 ## Needed from PRISM
 
-`Document.set_key_handler`, `Document.set_caret_shape`, `Document.complete` (see `ui/editor_keys.py`). Without the first the setting
-says that Candide needs a newer prism-gui.
+`Document.set_key_handler`, `set_caret_shape`, `complete`, `set_selections`, `visible_lines` and `scroll_to_line` (see
+`ui/editor_keys.py`). Without the first the setting says that Candide needs a newer prism-gui.
