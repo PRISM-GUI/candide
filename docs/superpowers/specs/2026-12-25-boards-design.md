@@ -6,8 +6,11 @@ Draft: the user answered its questions on 2026-12-25 and has not read it whole. 
   ESP32 and STM32, the ones supported by PRISM would make sense and other common ones"
 - "For languages, I use VHDL, LiteX (migen) and Amaranth but Verilog should be supported too, I also own the olimex cologne chip
   gatemate plus the ULX3S, and yes a shared copy of the tool is preferable given the size"
+- "being able to quickly setup a small project with a simple module and simulating and seeing the waves in Candide would be awesome"
 
-Aim: New Project, pick a board, and a LED blinks on it, without reading a toolchain's manual.
+Aims, without reading a toolchain's manual:
+1. New Project, a small module and its test bench, Simulate, and the waves show in Candide. No board needed.
+2. Pick a board, and a LED blinks on it.
 
 ## Boards
 
@@ -68,16 +71,32 @@ from Verilog on, and a language is only what comes before it:
 - LiteX: a Python project too. litex-boards has the user's three boards. The Tang Nano 20K takes Gowin's own tools unless told
   `apicula`: our template says it.
 - Editing: highlighting with KDE's definitions, as for other languages; the language servers are `vhdl_ls` (rust_hdl) and Verible, in Set Up Tools.
-- Simulation: GHDL for VHDL, Verilator or Icarus for Verilog, Amaranth's own; cocotb over them, shown in the Tests panel. Waves open in
-  Surfer or GTKWave, which the suite brings; a viewer in PRISM's plots is a later idea.
+- Simulation: see below.
+
+## Simulating, and the waves
+
+- New Project has "FPGA module": a name and a language, nothing else asked. It gives a counter, its test bench and a green first run.
+  The board is optional, and can be chosen later.
+- Simulate, one click or key: GHDL runs a VHDL test bench, Icarus or Verilator a Verilog one, Amaranth and Migen their own simulators in
+  Python. A test bench is also a test in the Tests panel, and a failed one opens the waves at the time it failed.
+- All of them can write VCD, so one reader serves the four languages. It reads in a worker and keeps only the changes of each signal.
+  VCD is text and grows fast: a size limit that is said; FST, its compact form, is a later step.
+- A Waves tab: signals by module on the left with a filter, as every list; on the right one row a signal, high and low for a bit, the value
+  written in a bus (hexadecimal, decimal, binary, or the names of a state machine). Zoom and drag, a cursor with each signal's value at that
+  time, a second one for the time between them, next and previous change. What was chosen is kept for the next run, which refreshes the tab.
+- Between code and waves: right-click a signal, Show in Waves; and from a row to its declaration.
+- To see first: PRISM's plots have spans and a timeline (coloured blocks along time), which may draw buses as they are. Bits may need a
+  kind of their own, in PRISM. A million changes must stay smooth.
+- Surfer or GTKWave, which the suite brings, can still open the file.
 
 ## Steps
 
-1. Tang Nano 20K: the board file, a blinky template in VHDL or Verilog, Set Up Tools, build, load. Done when the user's LED blinks.
-2. The same on the ULX3S and the GateMateA1-EVB: data, and what each family's build needs.
-3. Amaranth, then LiteX, on the three boards.
-4. The panel: use of the chip, serial monitor. Python has no serial port today: PRISM's `io` has one in C++ to bind, or pyserial.
-5. A test bench in the templates, run in the Tests panel.
+1. A module, its test bench and the waves, in VHDL and Verilog: the template, Set Up Tools, Simulate, the Waves tab. All of it can be
+   tested here, without a board.
+2. Tang Nano 20K: the board file, a blinky, build, load. Done when the user's LED blinks.
+3. The same on the ULX3S and the GateMateA1-EVB: data, and what each family's build needs.
+4. Amaranth, then LiteX: simulated, then on the three boards.
+5. The panel: use of the chip, serial monitor. Python has no serial port today: PRISM's `io` has one in C++ to bind, or pyserial.
 6. PRISM's three microcontroller boards, then the common ESP32 and STM32 ones.
 7. The other FPGA boards of the table: data. Without the boards here, only the build can be tested.
 

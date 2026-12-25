@@ -151,6 +151,22 @@ From an agent that documented a cache's algorithm with `diagram.show` (added by 
 All done: shapes, calls the checker cannot see, plain words, long labels, and the layout (a direction for each
 subgraph, longer arrows and `~~~` for the ranks).
 
+## Assembly beside the code
+
+Asked by the user, 2026-12-25: "a compiler explorer mode, and also being able to select a C or C++ block/function and right-click->show
+assembly would be nice". The first design of Candide had it too (`superpowers/specs/2026-11-30-candide-architecture-design.md`).
+
+Two things, on one base: compile one file with the project's own command (from its compile commands) to assembly with line information,
+names made readable, and know which instruction comes from which line.
+
+- Show Assembly, first: in the right-click menu of a C or C++ editor, for the selected lines or the function under the pointer. The
+  assembly opens in a tab beside the code; a line chosen on one side lights up the other. It says the compiler and the flags.
+- The explorer: the same, kept up to date while typing (from a copy of the text, never the build folder), with other flags or
+  another compiler side by side, and what changed between the two marked.
+- To think about: a template or an inline function has no assembly of its own, only where it is used, and that is to be said; a debug
+  build shows code nobody runs, so the optimisation level is chosen there; with link-time optimisation the object file has no final code.
+- A file is compiled only in a trusted folder. For agents, a read-only command gives the assembly of a function.
+
 ## FPGA and microcontrollers
 
 Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run experience and project templates.
@@ -164,6 +180,9 @@ Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run expe
 Answered by the user, 2026-12-25: they have a Tang Nano 20K, a ULX3S and an Olimex GateMateA1-EVB, and write VHDL, LiteX and Amaranth;
 Verilog too should work. One copy of the tools for all projects. Then the most common FPGA boards that open source tools support. For
 microcontrollers, some ESP32 and STM32: those PRISM supports, and other common ones.
+
+Asked the same day: "being able to quickly setup a small project with a simple module and simulating and seeing the waves in Candide
+would be awesome". It needs no board, so it is the first step.
 
 Draft of the design, with the boards and the steps: `docs/superpowers/specs/2026-12-25-boards-design.md`.
 Nothing built.
