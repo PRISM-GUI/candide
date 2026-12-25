@@ -23,8 +23,8 @@ pytestmark = pytest.mark.timeout(60)
 
 def _agent(window, app, side):
     _on_logic_thread(window, app, side._agent.open)
-    assert window.ag_popup.open and window.ag_place.value == "folder" and not window.ag_new_auto.value
-    assert window.ag_place.options == ["folder"]  # a worktree has a review of its own, empty
+    assert window.ag_popup.open and window.ag_place.value == "This folder" and not window.ag_new_auto.value
+    assert window.ag_place.options == ["This folder"]  # a worktree has a review of its own, empty
     window.ag_agent.value = "Fake"
     _on_logic_thread(window, app, lambda: setattr(window.ag_start, "value", window.ag_start.value + 1))
     app.wait_until(lambda: window.pv_agent.text == "Agent", 15)

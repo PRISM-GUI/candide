@@ -66,7 +66,7 @@ from candide.ui.go_to_place import LINE_PREFIX
 from candide.ui.grow_selection import GrowSelection
 from candide.ui.files import FileTree
 from candide.ui.git_view import DIFF_LANGUAGE, FETCH, MORE, PULL, PUSH
-from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, THIS_COMPUTER, ActionRows, AgentsSide
+from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, OWN_COPY, THIS_COMPUTER, THIS_FOLDER, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
@@ -3241,7 +3241,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_unasked = prism.field(False)
         ag_unasked_text = prism.label("Others wrote part of this, and this agent's commands are not asked here.", wrap=True)
         ag_agent = prism.choice([], placeholder="Agent")
-        ag_place = prism.choice(["folder", "worktree"], default="folder")
+        ag_place = prism.choice([THIS_FOLDER, OWN_COPY], default=THIS_FOLDER)
+        ag_place_note = prism.label("", wrap=True)
         ag_project = prism.choice([], tooltip="Another project you trust: the agent gets a worktree there")
         ag_projects_show = prism.field(False)
         ag_machine = prism.choice([THIS_COMPUTER], tooltip="Where the agent works: it can be on a clone of this project elsewhere, over ssh")

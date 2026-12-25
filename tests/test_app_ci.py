@@ -62,7 +62,7 @@ def test_an_agent_takes_a_failed_run_with_its_log(ci, window):  # noqa: F811
         _key, tab = _open(window, app, ci["run"])
         tab.fix.value += 1
         app.wait_until(lambda: window.ag_popup.open, 5)
-        assert window.ag_issue.value == "To repair tests on main: first" and window.ag_place.value == "worktree"
+        assert window.ag_issue.value == "To repair tests on main: first" and window.ag_place.value == "Its own copy"
         window.ag_agent.value = "Fake"
         window.ag_start.value += 1
         app.wait_until(lambda: window._agents._views, 20)

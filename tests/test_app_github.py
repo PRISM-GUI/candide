@@ -208,7 +208,7 @@ def test_from_an_issue_to_a_pull_request(window, github, folder):
         tab = _opened(window, app)
         tab.act.value += 1
         app.wait_until(lambda: window.ag_popup.open, 5)
-        assert window.ag_place.value == "worktree" and window.ag_new_auto.value is False
+        assert window.ag_place.value == "Its own copy" and window.ag_new_auto.value is False
         assert window.ag_issue.value == "For issue #7: It breaks"
         window.ag_agent.value = "Fake"
         window.ag_start.value += 1

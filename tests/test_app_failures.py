@@ -76,7 +76,7 @@ def _asked(window, app):  # noqa: F811
 def test_the_user_reads_and_changes_what_the_agent_is_told(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         _asked(window, app)
-        assert window.ag_issue.value == "To repair: The build failed" and window.ag_place.value == "folder"
+        assert window.ag_issue.value == "To repair: The build failed" and window.ag_place.value == "This folder"
         assert "> $ ninja -C b" in window.ag_task.value and "> a.txt:1: error: bad" in window.ag_task.value
         window.ag_task.value = "only this"
         _start_session(window, app)

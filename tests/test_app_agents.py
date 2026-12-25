@@ -69,7 +69,7 @@ def _on_logic_thread(window, app, call):
 def _fill_and_start(window, place):
     """On the logic thread, as the user's clicks: a value set from the test's thread may come after the click."""
     window.ag_agent.value = "Fake"
-    window.ag_place.value = place
+    window.ag_place.value = {"folder": "This folder", "worktree": "Its own copy"}[place]
     window.ag_start.value += 1
 
 
@@ -102,6 +102,15 @@ def _fake_processes(tmp_path):
         argv = ["powershell", "-NoProfile", "-Command", f"{children} | {ours} | ForEach-Object ProcessId"]
     out = subprocess.run(argv, capture_output=True, text=True)
     return [line for line in out.stdout.split() if line]
+
+
+def test_the_form_says_what_each_place_means(window):
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, window._agents._plus)
+        assert window.ag_place.options == ["This folder", "Its own copy"] and window.ag_place.value == "This folder"
+        assert "the files you have here" in window.ag_place_note.value
+        _on_logic_thread(window, app, lambda: setattr(window.ag_place, "value", "Its own copy"))
+        app.wait_until(lambda: "from your last commit" in window.ag_place_note.value, 5)
 
 
 def test_a_prompt_shows_the_echo_of_the_agent(window):
@@ -851,7 +860,7 @@ def test_a_session_can_start_in_another_trusted_project(window, tmp_path_factory
         window._post(window._agents._plus)
         app.wait_until(lambda: window.ag_projects_show.value, 5)
         window._post(lambda: setattr(window.ag_project, "value", window.ag_project.options[1]))
-        app.wait_until(lambda: window.ag_place.options == ["worktree"], 5)
+        app.wait_until(lambda: window.ag_place.options == ["Its own copy"], 5)
         window._post(window._agents._start_clicked)
         app.wait_until(lambda: f"of {other.name}" in window.ag_header.value, 20)
         (id,) = window._agents._views

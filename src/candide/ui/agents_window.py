@@ -82,7 +82,12 @@ def _answer(future: concurrent.futures.Future, call: Callable[[str], object], na
     except Exception as error:  # the agent's thread is told
         future.set_exception(error)
 _SETTLE_SECONDS = 0.4  # after an answer: a click meant for the old item must not hit the next
-_PLACES = ["folder", "worktree"]
+THIS_FOLDER, OWN_COPY = "This folder", "Its own copy"
+_PLACES = {THIS_FOLDER: "folder", OWN_COPY: "worktree"}  # as sessions.open calls them
+_PLACE_NOTES = {
+    THIS_FOLDER: "It changes the files you have here, beside what you do.",
+    OWN_COPY: "It starts from your last commit, on a branch of its own. You look at its changes, then merge or discard them.",
+}
 _LEFTOVER_ACTIONS = ("merge", "discard", "review")
 _LEFTOVER_GLYPHS = ("M", "D", "R")
 _UNCOMMITTED = "uncommitted changes in:"  # Merge's refusal, worktree.merge
@@ -92,6 +97,10 @@ _KEEP_ALL_HINT = "; commit them first, or use Keep all to bring the agent's chan
 def past_label(past: Past) -> str:
     when = time.strftime("%d %b %H:%M", time.localtime(past.when))
     return f"{past.title}  ({past.worktree or past.agent}, {when})"
+
+
+def _name_of(place: str) -> str:
+    return next(name for name, each in _PLACES.items() if each == place)
 
 
 def _nothing() -> None:
@@ -145,7 +154,7 @@ def diff_text(diffs: tuple[Diff, ...]) -> str:
 def header_text(view: SessionView | None) -> str:
     if view is None:
         return NO_SESSION
-    where = f"worktree {view.branch}" if view.branch else view.place
+    where = f"branch {view.branch}" if view.branch else "this folder" if view.place == "folder" else view.place
     if view.machine:
         where += f" on {view.machine}"
     if view.project:
@@ -316,6 +325,7 @@ class AgentsSide:
         w.ag_project.observe(self._project_chosen)
         w.ag_agent.observe(lambda _label: self._show_new_rows())
         w.ag_machine.observe(lambda _label: self._show_new_rows())
+        w.ag_place.observe(lambda _label: self._show_new_rows())
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
         self._images = PastedImages(w, self._completion.insert, self._image_refusal)
@@ -346,10 +356,11 @@ class AgentsSide:
         is_new, taker = w.ag_past.value not in self._past, self._takers.get(w.ag_agent.value)
         w.ag_is_new.value = is_new
         w.ag_projects_show.value = is_new and self._task is None and len(self._projects) > 1
-        may_leave = is_new and taker is None and _PLACES[1] in w.ag_place.options and self._projects.get(w.ag_project.value) is None
+        may_leave = is_new and taker is None and OWN_COPY in w.ag_place.options and self._projects.get(w.ag_project.value) is None
         elsewhere = may_leave and w.ag_machine.value != THIS_COMPUTER
         w.ag_machine_show.value = may_leave
         w.ag_place_show.value = is_new and taker is None and not elsewhere
+        w.ag_place_note.value = _PLACE_NOTES.get(w.ag_place.value, "")
         w.ag_elsewhere_show.value = elsewhere and w.ag_machine.value == _ANOTHER
         w.ag_elsewhere_noted.value = elsewhere and bool(w.ag_elsewhere_note.value)
         w.ag_new_auto_show.value = not isinstance(taker, Terminal)
@@ -358,12 +369,12 @@ class AgentsSide:
 
     def _project_chosen(self, label: str | None) -> None:
         elsewhere = self._projects.get(label) is not None
-        self.w.ag_place.options = _PLACES[1:] if elsewhere else self._places()
-        self.w.ag_place.value = "worktree" if elsewhere else self.sessions.default_place()
+        self.w.ag_place.options = [OWN_COPY] if elsewhere else self._places()
+        self.w.ag_place.value = OWN_COPY if elsewhere else _name_of(self.sessions.default_place())
         self._show_new_rows()
 
     def _places(self) -> list[str]:
-        return _PLACES if inside_repository(self.w.core.workspace.root) else _PLACES[:1]
+        return list(_PLACES) if inside_repository(self.w.core.workspace.root) else [THIS_FOLDER]
 
     def start(self) -> None:
         if self.sessions is not None:
@@ -440,6 +451,7 @@ class AgentsSide:
                         vb.visible_if(w.ag_place_show, lambda: vb.form_row("Works in", w.ag_place)),
                     )
                 ),
+                vb.visible_if(w.ag_place_show, lambda: vb.widget(w.ag_place_note)),
                 vb.visible_if(w.ag_elsewhere_noted, lambda: vb.widget(w.ag_elsewhere_note)),
                 vb.visible_if(w.ag_new_auto_show, lambda: vb.widget(w.ag_new_auto)),
                 vb.visible_if(w.ag_unasked, lambda: vb.widget(w.ag_unasked_text)),
@@ -730,9 +742,9 @@ class AgentsSide:
         self._offer_running(task, place, may_continue)
         self.w.ag_new_auto.value = False  # strangers write issues and logs: the user looks at each command
         if place == "folder":  # the task is about what this window shows, which a worktree has not
-            self.w.ag_place.options = [place]
-        if place in self.w.ag_place.options:
-            self.w.ag_place.value = place
+            self.w.ag_place.options = [THIS_FOLDER]
+        if _name_of(place) in self.w.ag_place.options:
+            self.w.ag_place.value = _name_of(place)
         self._show_new_rows()
 
     def _offer_running(self, task: Task, place: str, may_continue: bool) -> None:
@@ -807,7 +819,7 @@ class AgentsSide:
             self._open_for,
             self._task,
             agent,
-            "worktree" if elsewhere else w.ag_place.value,
+            "worktree" if elsewhere else _PLACES[w.ag_place.value],
             w.ag_new_auto.value,
             project=self._projects.get(w.ag_project.value) if self._task is None else None,
             elsewhere=elsewhere,
