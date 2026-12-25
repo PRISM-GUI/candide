@@ -40,6 +40,8 @@ class Since:
 class Reader:
     """A file: its variables, by name. A kind of file gives names, about, shape, type, values, attributes and dimension."""
 
+    x_is_last = True  # of a picture's axes; a FITS file's is the first
+
     def __init__(self):
         self._sinces = {}
 

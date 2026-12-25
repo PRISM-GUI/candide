@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import math
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import NamedTuple
 
@@ -13,11 +12,7 @@ from candide.core import science_file
 from candide.core.science_file import MissingPackage, ScienceError, Series, Variable
 from candide.ui.file_page import FilePage
 
-# PRISM's plots have no legend: a curve is named with its colour in words.
-_COLOURS = (
-    ("blue", "#2f8fd8"), ("orange", "#e8862c"), ("green", "#3aa655"), ("red", "#d9483b"),
-    ("purple", "#9467c9"), ("brown", "#9c6b52"), ("pink", "#e07ab8"), ("grey", "#8c8c8c"),
-)
+_COLOURS = ("#2f8fd8", "#e8862c", "#3aa655", "#d9483b", "#9467c9", "#9c6b52", "#e07ab8", "#8c8c8c")
 _COLUMNS = ("Variable", "What it is", "Unit", "Shape", "Type")
 _WIDTHS = (240.0, 0.0, 130.0, 120.0, 90.0)
 _MOST_PLOTS = 4
@@ -33,11 +28,6 @@ class Drawn(NamedTuple):
         said = self.series.said
         return said["is_time"], "" if said["is_time"] else said["x_name"]
 
-    def x_range(self) -> tuple[float, float]:
-        """A spectrogram's last row lasts as long as the one before."""
-        x = self.series.x
-        return x[0], x[-1] + (x[-1] - x[-2] if self.series.said["is_grid"] and len(x) > 1 else 0.0)
-
 
 class _Plot:
     """One of the plots of the page, and the line above it."""
@@ -51,22 +41,21 @@ class _Plot:
         vb.visible_if(self.drawn, lambda: vb.widget(self.about))
         vb.visible_if(self.drawn, lambda: vb.canvas(self.plot))
 
-    def show(self, together: list[Drawn], x_range: tuple[float, float] | None, is_small: bool = False) -> None:
-        """`x_range`: what the plots below each other all go over. `is_small`: one of several, short of room for its labels."""
+    def show(self, together: list[Drawn], is_small: bool = False) -> None:
+        """`is_small`: one of several, short of room for its labels."""
         self.plot.clear_graph()
         first, said = together[0], together[0].series.said
-        has_dates = hasattr(self.plot, "set_date_axis")  # PRISM since 2026-12-25
-        if has_dates:
-            self.plot.set_date_axis(said["is_time"])
+        self.plot.set_date_axis(said["is_time"])
+        self.plot.set_log10_axes(y=said["is_grid"] and said["y_log"])
         if said["is_grid"]:
-            self.plot.set_grid(first.series.grid, rows=first.series.x, columns=first.series.levels)  # its unit is said above
+            colours = "log10" if said["is_log"] else "linear"  # its unit is said above
+            self.plot.set_grid(first.series.grid, rows=first.series.x, columns=first.series.levels, scale=colours)
             curves = []
         else:
             curves = [(each.series.x, curve) for each in together for curve in each.series.curves]
-        coloured = [(x, y, colour) for (x, y), (_word, colour) in zip(curves, _COLOURS)]
-        self.plot.replace_series([*coloured, *([] if x_range is None else [_unseen(x_range, first.series)])])
-        x_unit = said["x_unit"] if has_dates or not said["is_time"] else "s since 1970"
-        self.plot.set_labels(x=_with_unit(said["x_name"] or "the row's number", x_unit), y=_y_label(together, is_small))
+        names = _curve_names(together)
+        self.plot.replace_series([(x, y, colour, name) for (x, y), colour, name in zip(curves, _COLOURS, names)])
+        self.plot.set_labels(x=_with_unit(said["x_name"] or "the row's number", said["x_unit"]), y=_y_label(together, is_small))
         self.plot.reset_view()
         self.about.value = described(together)
         self.drawn.value = True
@@ -159,10 +148,20 @@ class SciencePage(FilePage):
         if left_out:
             self.w.status.value = "; ".join(left_out)
         for plot, each in zip(self.plots, together):
-            plot.show(each, same_range(each, together[:_MOST_PLOTS]), is_small=len(together) > 1)
+            plot.show(each, is_small=len(together) > 1)
         for plot in self.plots[len(together) :]:
             plot.drawn.value = False
+        self._link(together[:_MOST_PLOTS])
         self.picks.show(drawn[0] if len(names) == len(drawn) == 1 else None)
+
+
+    def _link(self, together: list[list[Drawn]]) -> None:
+        """The plots over a time move together, and their axes are one below the other."""
+        for plot in self.plots:
+            plot.plot.link()
+        over_time = [plot.plot for plot, each in zip(self.plots, together) if each[0].series.said["is_time"]]
+        if len(over_time) > 1:
+            over_time[0].link(*over_time[1:])
 
 
 class _Picks:
@@ -258,50 +257,35 @@ def grouped(drawn: list[Drawn]) -> list[list[Drawn]]:
     return plots
 
 
-def same_range(plot: list[Drawn], plots: list[list[Drawn]]) -> tuple[float, float] | None:
-    """What this plot and the others over a time cover together, or None when it is alone."""
-    alike = [each for other in plots for each in other if each.series.said["is_time"]]
-    if not plot[0].series.said["is_time"] or len(alike) == len(plot):
-        return None
-    ranges = [each.x_range() for each in alike]
-    return min(low for low, _high in ranges), max(high for _low, high in ranges)
-
-
-def _unseen(x_range: tuple[float, float], series: Series) -> tuple[list[float], list[float]]:
-    """A curve that draws nothing and makes the plot as wide as the others. PRISM cannot tell a plot its range.
-    simplify: the plots start alike, and are zoomed each on its own; a shared range when PRISM's Python has one."""
-    y = (series.levels[0] + series.levels[-1]) / 2 if series.levels is not None else math.nan
-    return list(x_range), [y, math.nan]
-
-
 def described(together: list[Drawn]) -> str:
-    """What is drawn, in a line: its name, what it is, and which curve is which."""
-    colours = iter(_COLOURS)
-    return ". ".join(_said_of(each, colours, is_alone=len(together) == 1) for each in together)
+    """What is drawn, in a line: its name and what it is. The plot's legend says which curve is which."""
+    return ". ".join(_said_of(each) for each in together)
 
 
-def _said_of(drawn: Drawn, colours, is_alone: bool) -> str:
+def _said_of(drawn: Drawn) -> str:
     variable, said = drawn.variable, drawn.series.said
     name = _with_unit(variable.name, variable.unit)
-    parts = (f"{name}: {variable.about}" if variable.about else name, _columns(drawn, colours, is_alone), said["note"])
+    rows = f"From the bottom up: {', '.join(said['labels'])}" if said["is_grid"] and any(said["labels"]) and not said["y_name"] else ""
+    parts = (f"{name}: {variable.about}" if variable.about else name, rows, said["note"])
     return ". ".join(part.rstrip(".") for part in parts if part)
 
 
-def _columns(drawn: Drawn, colours, is_alone: bool) -> str:
-    said = drawn.series.said
-    if said["is_grid"]:
-        return f"From the bottom up: {', '.join(said['labels'])}" if any(said["labels"]) and not said["y_name"] else ""
-    if is_alone and said["columns"] == 1:
-        return ""
-    return ", ".join(f"{label or drawn.variable.name} ({word})" for label, (word, _colour) in zip(said["labels"], colours))
+def _curve_names(together: list[Drawn]) -> list[str]:
+    """What the legend says of each curve; one alone is named above the plot already."""
+    several = len(together) > 1
+    names = [_curve_name(each.variable.name, label, several) for each in together for label in each.series.said["labels"]]
+    return names if len(names) > 1 else [""] * len(names)
+
+
+def _curve_name(variable: str, label: str, several: bool) -> str:
+    return f"{variable} {label}" if several and label else label or variable
 
 
 def _y_label(together: list[Drawn], is_small: bool) -> str:
     """Several names, or a small plot: the unit alone, the names are in the line above."""
     variable, said = together[0].variable, together[0].series.said
     name, unit = (said["y_name"], said["y_unit"]) if said["is_grid"] else (variable.name, variable.unit)
-    label = unit or name if is_small or len(together) > 1 else _with_unit(name, unit)
-    return f"log10 of {label}" if said["y_log"] else label
+    return unit or name if is_small or len(together) > 1 else _with_unit(name, unit)
 
 
 def _apart(names: list[str]) -> list[str]:

@@ -79,13 +79,11 @@ def _kind_of(path: str) -> type[FilePage]:
 class _PicturePage(FilePage):
     def __init__(self, window, path: str, number: int, worker: ThreadPoolExecutor):
         super().__init__(window, path, number, worker)
-        self.page = window.new_document("")
-        self._address = "picture"
-        self.page.set_text(f"![]({self._address})", markdown=True)
+        self.picture = self._make("picture", prism.image_view())
         self.read()
 
     def build(self, vb) -> None:
-        vb.vstack(lambda: (self.head(vb), vb.text_view(self.page)))
+        vb.vstack(lambda: (self.head(vb), vb.canvas(self.picture)))
 
     def read(self) -> None:
         path = self.w.core.workspace.root / self.path
@@ -96,8 +94,8 @@ class _PicturePage(FilePage):
             self.note.value = f"No picture: {error}"
             return
         image, said = done.result()
-        self.page.set_image(self._address, image.data, image.scale)
-        self.note.value = said
+        self.picture.set_image(image.data)
+        self.note.value = f"{said}. Wheel: zoom, drag: move, double click: real size"
 
 
 def _picture(path: pathlib.Path) -> tuple[page_pictures.PageImage, str]:
@@ -247,10 +245,10 @@ class _DataPage(FilePage):
         is_time = next((column.is_time for column in self.source.file.columns if column.name == across), False)
         each = f", the lowest and the highest of each {points.among:,} rows" if points.among > 1 else ""
         for plot, name, y in zip(self.plots, wanted, points.y):
-            if hasattr(plot, "set_date_axis"):  # PRISM since 2026-12-25
-                plot.set_date_axis(is_time)
+            plot.set_date_axis(is_time)
             plot.replace_series([(points.x, y)])
             plot.set_labels(x=f"{across or _ROW_NUMBER}{each}", y=name)
             plot.reset_view()
+        self.plots[0].link(*([self.plots[1]] if len(wanted) > 1 else []))
 
 

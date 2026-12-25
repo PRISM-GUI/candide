@@ -43,7 +43,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   units; the one you select is drawn against its time, as curves or as a spectrogram, and Ctrl+click draws several: together when
   they have the same unit, else one below the other over the same time. A variable with more axes (a particle distribution) has a
   choice of the two that are drawn, and of where the others are cut. "About the file" unfolds what the file says of itself. This
-  needs `pycdfpp` (CDF), `h5py` (HDF5, NetCDF 4) or `numpy` (NetCDF 3, FITS) in the project's Python: the page offers to install it.
+  needs `pycdfpp` (CDF), `h5py` (HDF5, NetCDF 4) or `numpy` (NetCDF 3, FITS; `astropy` for its compressed images) in the project's Python: the page offers to install it.
 - **A project just opened?** The Start tab says what Candide found (build system, Python, tests, GitHub) and what is left
   to do, a build folder say; a click does it.
 - **Something failed?** The panel that shows a failed build, test run or program has "Ask an agent…": you read and

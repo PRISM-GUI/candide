@@ -70,7 +70,7 @@ def test_a_file_written_again_is_read_again_and_its_text_is_a_click_away(window,
 
 def test_a_picture_is_shown_with_its_size(window):
     page = _see(window, "dot.png")
-    assert page.note.value == f"1 \u00d7 1 pixels, {len(DOT)} bytes"
+    assert page.note.value.startswith(f"1 \u00d7 1 pixels, {len(DOT)} bytes. ") and page.picture.size == (1, 1)
     assert _see(window, "bad.png").note.value.startswith("No picture: ")
 
 
@@ -99,7 +99,7 @@ def test_the_variables_of_a_cdf_file_are_listed_and_drawn(window, tmp_path):
     window.app.wait_until(lambda: "page:a.cdf" in window._file_pages._pages, 20)
     page = window._file_pages._pages["page:a.cdf"]
     window.app.wait_until(lambda: page.plots[0].drawn.value and page.plots[0].plot.series_count() == 3, 30)
-    assert page.note.value == "3 variables. Ctrl+click: several together" and page.plots[0].about.value == "B [nT]: The field. 1 (blue), 2 (orange), 3 (green)"
+    assert page.note.value == "3 variables. Ctrl+click: several together" and page.plots[0].about.value == "B [nT]: The field"
     assert [page.source.cell_text(row, 0) for row in range(3)] == ["B", "Flux", "Epoch"] and page.source.cell_text(0, 3) == "6 \u00d7 3"
     window._post(lambda: setattr(page.table, "selection", [1]))
     window.app.wait_until(lambda: page.plots[0].plot.series_count() == 0 and page.plots[0].about.value == "Flux", 30)
@@ -163,8 +163,11 @@ def _plots(page):
 def test_several_variables_are_drawn_together(window, science):
     _select(window, science, "B", "Btot", "N", "Flux")
     window.app.wait_until(lambda: len(_plots(science)) == 3, 30)
-    assert _plots(science) == ["B [nT]. 1 (blue), 2 (orange), 3 (green). Btot [nT]. Btot (red)", "N [cm^-3]", "Flux"]
-    assert science.plots[0].plot.series_count() == 5 and science.plots[0].plot.y_label == "nT"  # and one unseen, for the range
+    assert _plots(science) == ["B [nT]. Btot [nT]", "N [cm^-3]", "Flux"]
+    assert science.plots[0].plot.series_count() == 4 and science.plots[0].plot.y_label == "nT"
+    left, right = science.plots[0].plot.x_range
+    window._post(lambda: setattr(science.plots[0].plot, "x_range", (left, (left + right) / 2)))
+    window.app.wait_until(lambda: science.plots[2].plot.x_range == science.plots[0].plot.x_range != (left, right), 20)  # they move together
     assert not science.picks.there.value
     _select(window, science, "N")
     window.app.wait_until(lambda: _plots(science) == ["N [cm^-3]"] and science.plots[0].plot.series_count() == 1, 30)

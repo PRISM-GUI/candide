@@ -61,7 +61,7 @@ def _kind(head):
         from sci_hdf import Hdf as kind
     elif head[:4] in (b"CDF\x01", b"CDF\x02", b"CDF\x05"):
         from sci_netcdf3 import NetCdf3 as kind
-    elif head == b"SIMPLE  =":
+    elif head == b"SIMPLE  =" or head[:2] == b"\x1f\x8b":  # a .gz: Candide asks for a .fits.gz only
         from sci_fits import Fits as kind
     else:
         raise Refused("it is no CDF, HDF5, NetCDF or FITS file, or its first bytes are damaged")
@@ -188,7 +188,7 @@ class _Picked:
         """The rows, but for a map: numbers on its last two axes, and no time, or a single one."""
         last = len(shape) - 1
         has_times = bool(self.places[0]) and reader.is_time(self.places[0])
-        is_map = last > 0 and self._is_number(reader, last) and self._is_number(reader, last - 1) and not has_times
+        is_map = last > 0 and reader.x_is_last and self._is_number(reader, last) and self._is_number(reader, last - 1) and not has_times
         return last if shape[last] > _MOST_LINES and (is_map or last > 1 and shape[0] == 1) else 0
 
     def _usual_up(self, reader, count):
@@ -249,9 +249,7 @@ def _give(reader, name, asked):
         notes.append(said)
     if is_grid and is_time:
         x, values = _with_holes(x, values)
-    if is_log := is_grid and str(reader.attribute(name, "SCALETYP") or "").lower().startswith("log"):
-        values = _log10(values)
-        notes.append("Colours: log10")
+    is_log = is_grid and str(reader.attribute(name, "SCALETYP") or "").lower().startswith("log")
     _say({
         "rows": len(x), "columns": values.shape[1], "is_time": is_time, "is_grid": is_grid, "is_log": is_log, "y_log": y_log,
         "labels": labels, "note": ". ".join(notes), "unit": _unit(reader, name),

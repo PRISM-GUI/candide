@@ -12,7 +12,7 @@ from typing import NamedTuple
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 
-SUFFIXES = (".cdf", ".h5", ".hdf5", ".he5", ".nc", ".nc4", ".fits", ".fit", ".fts")
+SUFFIXES = (".cdf", ".h5", ".hdf5", ".he5", ".nc", ".nc4", ".fits", ".fit", ".fts", ".fits.gz", ".fit.gz", ".fts.gz")
 HELPER = pathlib.Path(__file__).parent.parent / "science_helper" / "read_science.py"
 _SECONDS = 120.0
 _MOST_BYTES = 200_000_000  # the helper gives a sixth of it at most
