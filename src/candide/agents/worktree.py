@@ -30,6 +30,7 @@ def create(root: Path, agent: str, elsewhere: bool = False) -> AgentWorktree:
     base.mkdir(parents=True, exist_ok=True)
     _ignore_in_git(base.parent)
     if elsewhere:
+        git_guard.check(dict(os.environ), root)
         git_guard.mark(path)
     code, out, err = Git(root, writes=path)._run(
         ["git", "worktree", "add", "-b", branch, str(path), "HEAD"]
@@ -182,30 +183,38 @@ def merge(root: Path, wt: AgentWorktree, session: str) -> tuple[bool, str]:
     committed, message = commit_all(wt, f"agent: {session}")
     if not committed:
         return False, message
-    hooks = git_guard.NO_HOOKS if git_guard.is_marked(wt.path) else ()  # the merge may just have brought them
-    code, out, err = git_root._run(["git", *hooks, "merge", "--no-ff", wt.branch])
+    merging = Git(root, writes=wt.path)  # the hooks and filters it finds may be those it just brought
+    before = merging._run(["git", "rev-parse", "HEAD"])[1].strip()
+    code, out, err = merging._run(["git", "merge", "--no-ff", wt.branch])
     if code == 0:
-        return True, _message(out, err)
-    code, conflicts, _ = git_root._run(
+        return True, "\n".join(filter(None, [_message(out, err), _unfiltered(root, wt, before)]))
+    code, conflicts, _ = merging._run(
         ["git", "diff", "--name-only", "-z", "--no-renames", "--diff-filter=U"]
     )
     if _has_ref(git_root, "MERGE_HEAD"):
-        git_root._run(["git", "merge", "--abort"])
+        merging._run(["git", "merge", "--abort"])
     names = _paths(conflicts) if code == 0 else []
     if names:
         return False, "conflict in: " + ", ".join(names)
     return False, _message(out, err) or "merge failed"
 
 
+def _unfiltered(root: Path, wt: AgentWorktree, before: str) -> str:
+    if not git_guard.is_marked(wt.path):
+        return ""
+    _, out, _ = Git(root, writes=wt.path)._run(["git", "diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "--relative", before, "HEAD"])
+    return git_guard.note(dict(os.environ), root, _paths(out))
+
+
 def discard(root: Path, wt: AgentWorktree) -> tuple[bool, str]:
-    git = Git(Path(root).resolve())
+    git = Git(Path(root).resolve(), writes=wt.path)
     code, out, err = git._run(
         ["git", "worktree", "remove", "--force", "--force", str(wt.path)]
     )
     if code != 0:
         return False, _message(out, err) or "git worktree remove failed"
-    git_guard.unmark(wt.path)
     code, out, err = git._run(["git", "branch", "-D", wt.branch])
+    git_guard.unmark(wt.path)
     if code != 0:
         return False, _message(out, err) or "git branch -D failed"
     return True, _message(out, err)

@@ -485,6 +485,8 @@ class Sessions:
         return session_id
 
     def _superseded(self, session_id: int, placeholder: Running | None) -> bool:
+        if kept is None and (note := remote.note(wt)):
+            self._emit(session_id, Notice(note))
         """The install placeholder was stopped, closed or forgotten while the adapter installed."""
         if placeholder is None:
             return False

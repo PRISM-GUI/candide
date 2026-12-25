@@ -60,8 +60,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Agent sessions
 
 - An agent on another machine (ssh): never run with a real machine nor a real agent, only with a fake `ssh`. The other machine needs `sh` (no Windows).
-  Of Git LFS files only the pointers come here: Keep writes the pointer (`git lfs checkout` makes the file), and a pull request from here lacks
-  the objects the agent added. Large files it makes and git does not ignore are copied here after each turn, whatever their size.
+  Git's filters, hooks and merge drivers do not run for its files, there or here, since the files of the other machine could name what runs. So
+  Git LFS does not work for them: the agent and the review see pointers, Keep and Merge write pointers into the user's folder (`git lfs pull`
+  makes the files), and a real file the agent adds comes as it is. The chat and Merge say which files have a filter. Large files it makes and git does not ignore are copied here after each turn, whatever their size.
 - File writes through the client (`fs/write_text_file`): never tried with a real agent.
 - Pasted pictures: never tried on a Mac.
 

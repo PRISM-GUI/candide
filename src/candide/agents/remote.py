@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import os
 import re
 import secrets
 import threading
@@ -19,6 +20,7 @@ from candide.agents.worktree import AgentWorktree
 from candide.core import ssh
 from candide.core.agents import AgentSpec
 from candide.core.ssh import SshError
+from candide.plugins import git_guard
 from candide.plugins.git import Git
 
 _SECONDS = 120.0
@@ -27,9 +29,20 @@ _SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _HOST_KEY, _FOLDER_KEY = "candidehost", "candidefolder"
 
 
+# Git without the programs its configuration names: the agent may have written them, and nobody was asked whether they may run.
+# Every filter there is, is set to nothing. As options: a git of before 2.31 reads none from the environment.
+_GUARD = (
+    r"""git() { ( nl=$(printf '\nx'); IFS=${nl%x}; set -f; """
+    r"""for key in $(command git config --name-only --get-regexp '^filter\.'); do """
+    r"""case $key in *=*) echo 'a git filter has a name with = in it, and cannot be turned off' >&2; exit 1 ;; esac; """
+    r"""set -- -c "$key=" "$@"; done; """
+    r"""exec git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@" ); }"""
+)
+
+
 def _script(*lines: str) -> str:
     """On one line: some shells take no quoted text of several."""
-    return "; ".join(lines)
+    return "; ".join([_GUARD, *lines])
 
 
 # $1: the folder. Reads commits of the project here, one a line.
@@ -54,13 +67,10 @@ _REMOVE = _script(
     'git update-ref -d "refs/candide/$2"',
     'git branch -D "agent/$2" >&2',
 )
-# Git there without the hooks: the agent may have written them, and nobody was asked whether they may run.
-_QUIET = 'git() { command git -c core.hooksPath=/dev/null "$@"; }'
 # -p: git takes a file changed in the second the index was written for an unchanged one when the index looks newer.
 # $1: the worktree. $2: the ref to keep its files in. Prints its commit and that of its files; the same files give the same one.
-_SNAPSHOT = _script(
+_TAKE = (
     "set -e",
-    _QUIET,
     'cd "$1"',
     "index=$(git rev-parse --git-path index)",
     "trap 'rm -f \"$index.candide\"' EXIT",
@@ -72,17 +82,17 @@ _SNAPSHOT = _script(
     'git update-ref "$2" "$files"',
     'git rev-parse HEAD "$files"',
 )
+_SNAPSHOT = _script(*_TAKE)
 # As the snapshot, after the patch it reads was put on the files.
 _APPLY = _script(
     'cd "$1" || exit 1',
     'git apply --whitespace=nowarn - >&2 || { echo "the agent changed these lines since" >&2; exit 1; }',
-    _SNAPSHOT,
+    *_TAKE,
 )
 # As the snapshot, after the branch took the commit in $3, which is on the one it is at, $4.
 _ADOPT = _script(
-    _QUIET,
     'cd "$1" && test "$(git rev-parse HEAD)" = "$4" && git reset -q "$3" || exit 1',
-    _SNAPSHOT,
+    *_TAKE,
 )
 # PATH without the relative folders and those in the repository, $1.
 _TRUSTED_PATH = (
@@ -153,11 +163,17 @@ def create(root: Path, agent: str, host: str, folder: str) -> AgentWorktree:
         _follow(program, wt, copy, _SNAPSHOT)
         _remember(root, wt, copy)
     except BaseException:
-        worktree.discard(root, wt)
+        _discard_mirror(root, wt)
         with contextlib.suppress(SshError):
-            _remove(program, wt.name, root, copy)
+            _remove(program, copy)
         raise
     return wt
+
+
+def note(wt: AgentWorktree) -> str:
+    """What the user should know of its files; "" for nothing."""
+    files = _git(wt.path, ["git", "ls-files", "-z"]).split("\0")
+    return git_guard.note(dict(os.environ), wt.path, filter(None, files))
 
 
 def of(root: Path, wt: AgentWorktree) -> Copy | None:
@@ -190,11 +206,11 @@ def change(root: Path, wt: AgentWorktree, act: Callable[[], tuple[bool, str]]) -
 def discard(root: Path, wt: AgentWorktree) -> tuple[bool, str]:
     """The worktree, and the copy it is the mirror of."""
     copy = of(root, wt)
-    done, message = worktree.discard(root, wt)
+    done, message = worktree.discard(root, wt) if copy is None else _discard_mirror(root, wt)
     if copy is None or not done:
         return done, message
     try:
-        _remove(ssh.program([root]), wt.name, root, copy)
+        _remove(ssh.program([root]), copy)
     except SshError as error:
         return True, f"{message}\nIts copy stays in {copy.host}:{copy.folder} ({error})"
     return done, message
@@ -326,8 +342,12 @@ def _push(program: str, folder: Path, copy: Copy, what: str) -> None:
     _git(folder, ["git", "push", "--quiet", "--no-verify", copy.url, what], ssh.for_git(program))
 
 
-def _remove(program: str, name: str, root: Path, copy: Copy) -> None:
-    Git(root)._run(["git", "update-ref", "-d", f"refs/candide/{name}"])
+def _discard_mirror(root: Path, wt: AgentWorktree) -> tuple[bool, str]:
+    Git(root, writes=wt.path)._run(["git", "update-ref", "-d", _ref(wt)])
+    return worktree.discard(root, wt)
+
+
+def _remove(program: str, copy: Copy) -> None:
     ssh.run(program, copy.host, _REMOVE, copy.repository, copy.name)
 
 

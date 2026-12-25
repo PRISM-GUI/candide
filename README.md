@@ -187,7 +187,7 @@ The next session of the same agent starts with the model and effort you last pic
 **On another machine.** In the "+" popup, "Runs on: Another machine…" takes a host of your ssh configuration and a clone of this
 project there, as `box:~/prog/project`. The agent works there, in a git worktree of its own that starts from your last commit, and you see
 its chat, its questions and its changes here: Review, Keep, Drop, Merge and Discard are the same. Its files are copied here after each turn.
-`ssh box` has to work without a password, and the agent must be installed and logged in there. It does not get Candide's own tools. When the
+`ssh box` has to work without a password, and the agent must be installed and logged in there. It does not get Candide's own tools, and Git LFS files are only pointers there. When the
 connection is lost, "Continue" in the ⋯ menu takes the conversation up again.
 
 **In the prompt**, `/` lists the agent's commands, `@` the project's files, `#` its symbols and its GitHub

@@ -10,7 +10,7 @@ from agents.test_sessions import FAKE_SPEC, Rig, _call, _git, _repo, _text, wait
 from ssh_help import make_box
 
 from candide.agents import remote, review, worktree
-from candide.agents.events import ApprovalAsk, MessageChunk, SessionEnded, ToolCall, TurnEnded, UserMessage
+from candide.agents.events import ApprovalAsk, MessageChunk, Notice, SessionEnded, ToolCall, TurnEnded, UserMessage
 from candide.agents.history import History
 from candide.agents.sessions import Sessions
 from candide.agents.workers import Workers
@@ -319,12 +319,21 @@ def test_auto_approve_leaves_that_question_open(rig, box):
     assert said == ["gone"]
 
 
+def _ran(folder):
+    return sorted(path.name for path in folder.iterdir())
+
+
 def _program(path, code):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"#!/bin/sh\n{code}\n")
     path.chmod(0o755)
 
 
+_PROGRAMS = {
+    "core.hooksPath": ".githooks", "core.fsmonitor": "./tools/monitor", "merge.mine.driver": "./tools/driver %A",
+    "filter.odd.name.clean": "./tools/clean", "filter.odd.name.smudge": "./tools/smudge",
+    "filter.odd.name.process": "./tools/process", "filter.odd.name.required": "true",
+}
 _HOOKS = (
     "post-checkout", "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "post-index-change", "reference-transaction",
     "pre-merge-commit", "post-merge", "pre-push",
@@ -333,16 +342,15 @@ _HOOKS = (
 
 def test_no_hook_or_filter_among_the_fetched_files_runs_here(root, box, tmp_path_factory):
     ran = tmp_path_factory.mktemp("ran")
-    _git(root, "config", "core.hooksPath", ".githooks")
-    for what in ("clean", "smudge"):
-        _git(root, "config", f"filter.odd.name.{what}", f"./tools/{what}")
-    _git(root, "config", "filter.odd.name.required", "true")
+    for clone in (root, box.clone):
+        for name, value in _PROGRAMS.items():
+            _git(clone, "config", name, value)
     wt, there = _made(root, box)
     for hook in _HOOKS:
         _program(there / ".githooks" / hook, f"touch '{ran}/{hook}'")
-    for what in ("clean", "smudge"):
+    for what in ("clean", "smudge", "process", "driver", "monitor"):
         _program(there / "tools" / what, f"touch '{ran}/{what}'; cat")
-    (there / ".gitattributes").write_text("*.txt filter=odd.name\n")
+    (there / ".gitattributes").write_text("*.txt filter=odd.name merge=mine\n")
     (there / "a.txt").write_text("ONE\ntwo\n")
     remote.bring(root, wt)
     (there / "new.txt").write_text("later\n")
@@ -353,10 +361,56 @@ def test_no_hook_or_filter_among_the_fetched_files_runs_here(root, box, tmp_path
     assert GitHub(wt.path)._run(["git", "push", "-q", str(box.clone), "HEAD:refs/heads/tried"], 30)[0] == 0
     Git(wt.path).start(["git", "update-ref", "refs/tried", "HEAD"]).communicate(timeout=30)
     assert worktree.commit_all(wt, "all of it")[0]
-    assert list(ran.iterdir()) == []
-    _git(root, "config", "--remove-section", "filter.odd.name")  # in the user's own folder their filters go on
-    assert worktree.merge(root, wt, "s")[0] and (root / "new.txt").read_text() == "later\n"
-    assert list(ran.iterdir()) == []
+    remote.bring(root, wt)  # the agent's branch takes the commit
+    assert _git(there, "-c", "core.hooksPath=/dev/null", "log", "-1", "--format=%s").stdout == "all of it\n"
+    assert _ran(ran) == []
+    done, message = worktree.merge(root, wt, "s")
+    assert done and (root / "new.txt").read_text() == "later\n"
+    assert "filters (odd.name) do not run" in message and "new.txt" in message
+    assert _ran(ran) == []
+    assert remote.discard(root, wt)[0] and box.worktrees() == [] and _ran(ran) == []
+
+
+@pytest.mark.parametrize("clash", [False, True])
+def test_a_merge_with_the_users_own_changes_runs_no_program_it_brings(root, box, tmp_path_factory, clash):
+    def lines(first="0", last="8"):
+        return "".join(f"{line}\n" for line in (first, *range(1, 8), last))
+
+    ran = tmp_path_factory.mktemp("ran")
+    (root / "a.txt").write_text(lines())
+    (root / ".gitattributes").write_text("*.txt filter=odd.name merge=mine\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "lines")
+    wt, there = _made(root, box)
+    for what in ("clean", "smudge", "process", "driver"):
+        _program(there / "tools" / what, f"touch '{ran}/{what}'; cat")
+    (there / "a.txt").write_text(lines(last="theirs"))
+    ours = lines(last="ours") if clash else lines(first="ours")
+    (root / "a.txt").write_text(ours)
+    _git(root, "commit", "-am", "ours")
+    for name, value in _PROGRAMS.items():
+        _git(root, "config", name, value)
+    remote.bring(root, wt)
+    done, message = worktree.merge(root, wt, "s")
+    assert (done, _ran(ran)) == (not clash, [])
+    assert not clash or message == "conflict in: a.txt"
+    assert (root / "a.txt").read_text() == (ours if clash else lines("ours", "theirs"))
+
+
+def test_every_script_for_the_other_machine_turns_gits_programs_off(box, root):
+    scripts = [value for name, value in vars(remote).items() if isinstance(value, str) and "git " in value and name != "_GUARD" and name.isupper()]
+    assert len(scripts) >= 6 and all(script.startswith(remote._GUARD) for script in scripts)
+    _made(root, box)
+    assert all("core.hooksPath=/dev/null" in argv[-1] for argv in box.calls() if "candide" in argv[-1].split())
+
+
+def test_a_copy_without_its_filters_says_so_in_the_chat(rig, root, box):
+    (root / ".gitattributes").write_text("a.txt filter=lfs\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "lfs")
+    _git(root, "config", "filter.lfs.smudge", "false")
+    session_id = rig.sessions.open("fake", "worktree", False, elsewhere=box.place)
+    assert "for Git LFS only pointers: a.txt" in rig.wait_event(session_id, Notice).text
 
 
 def test_a_worktree_of_this_machine_keeps_the_users_hooks(root, tmp_path_factory):
