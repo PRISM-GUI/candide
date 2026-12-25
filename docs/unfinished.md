@@ -119,11 +119,14 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - In a saved picture, or one for an agent, Chinese, Japanese and Korean letters are narrow: PRISM measures them as Latin ones there.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
 - Mermaid: `sankey`, `block`, `architecture`, `radar`, `treemap`, `requirementDiagram`, `C4...` and `zenuml` are not read: opening one says so.
-- Mermaid: a gantt does not follow its `axisFormat` and `tickInterval`, nor shows today; a `gitGraph` goes from the top down whichever way it
-  asks, its main branch is always called `main`, and `order:` is not followed.
+- Mermaid: a `gitGraph` that asks for left to right (`LR`) is drawn so up to 30 commits, from the top down beyond; one that asks for nothing goes
+  from the top down (Mermaid's go to the right). A gantt's `tickInterval` that gives more than 150 marks, or less than one, is not followed.
 
 ## Symbols, search, code
 
+- The colours a language server gives (semantic tokens) are not shown: PRISM's `Document` has no call for them in Python. It needs one that lays
+  colours over those of the syntax, such as `set_semantic_spans([(line, begin, end, style)])`: styles named as `highlighted` names them, all
+  replaced by each call, moved by edits as `set_marks`' are, and posted.
 - Python subclasses are read from the project's sources (basedpyright does not tell them): not those of a class from a library, nor a base that
   is computed; a project whose packages are neither in its folder nor in `src` is followed by relative imports only.
 - A code action that deletes a folder is refused. Of what a server asks its editor to do after an edit, only a rename is done. Never seen with a

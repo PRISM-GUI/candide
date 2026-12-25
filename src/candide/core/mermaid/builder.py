@@ -32,6 +32,7 @@ class Builder:
     errors: list[ParseError] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
     chart: AnyChart | None = None
+    settings: str = ""  # what is written above the header: a front matter, `%%{init: ...}%%`
     open_groups: list[Group] = field(default_factory=list)
     open_block: tuple[str, int] | None = None  # the box whose `{ ... }` lines are being read, its line
 

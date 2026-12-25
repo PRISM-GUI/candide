@@ -12,7 +12,10 @@ from candide.core.mermaid.text import bare_lines, is_aside, short_label
 HEADER = re.compile(r"^gantt$")
 MOST_TASKS = 200
 _MOST_DAYS = 5_000  # looked at in one task, for those left out
-_LOOKS = ("axisFormat", "tickInterval", "todayMarker", "weekday", "topAxis", "displayMode", "click")
+_LOOKS = ("topAxis", "displayMode", "click")
+_OF_THE_AXIS = ("axisFormat", "tickInterval", "todayMarker", "weekday")
+_TICK = re.compile(r"([1-9]\d{0,5})(second|minute|hour|day|week|month)")  # of milliseconds, there would be too many
+_LONGEST_FORMAT = 60
 _MARKS = ("active", "done", "crit", "milestone", "vert")
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
@@ -42,7 +45,7 @@ class _Calendar:
 
 def read(b: Builder, lines: list[tuple[int, str]]) -> None:
     """`lines`: numbered; the first is the header."""
-    title, section, tasks, told = "", "", [], {"dateFormat": (lines[0][0], "YYYY-MM-DD")}
+    title, section, tasks, told, axis = "", "", [], {"dateFormat": (lines[0][0], "YYYY-MM-DD")}, {}
     for line, stmt in bare_lines(lines[1:]):
         word, _, rest = stmt.partition(" ")
         if is_aside(stmt) or word in _LOOKS:
@@ -53,6 +56,8 @@ def read(b: Builder, lines: list[tuple[int, str]]) -> None:
             section = short_label(rest)
         elif word in ("dateFormat", "excludes", "weekend", "inclusiveEndDates"):
             told[word] = line, rest.strip()
+        elif word in _OF_THE_AXIS:
+            axis[word] = rest.strip()
         elif ":" in stmt:
             tasks.append(_task_line(stmt, line, section))
         else:
@@ -60,9 +65,17 @@ def read(b: Builder, lines: list[tuple[int, str]]) -> None:
     if len(tasks) > MOST_TASKS:
         b.error(tasks[MOST_TASKS].line, f"a gantt has at most {MOST_TASKS} tasks")
     if calendar := _calendar(b, told):
-        b.chart = Gantt(title, _placed(b, tasks[:MOST_TASKS], calendar), calendar.dates.dated)
+        b.chart = Gantt(title, _placed(b, tasks[:MOST_TASKS], calendar), calendar.dates.dated, *_axis(axis))
     if not tasks and not b.errors:
         b.error(lines[0][0], "nothing to draw: a gantt needs lines such as Write it :2026-01-05, 3d")
+
+
+def _axis(told: dict[str, str]) -> tuple[str, tuple[int, str] | None, int, bool]:
+    """How its marks are written, what is between two of them, a week's first day, and whether today is shown. What cannot be
+    read is left out, as Mermaid does."""
+    tick, day = _TICK.fullmatch(told.get("tickInterval", "")), told.get("weekday", "").lower()
+    first_day = _DAYS.index(day) if day in _DAYS else 6
+    return told.get("axisFormat", "")[:_LONGEST_FORMAT], tick and (int(tick[1]), tick[2]), first_day, told.get("todayMarker") != "off"
 
 
 def _calendar(b: Builder, told: dict[str, tuple[int, str]]) -> _Calendar | None:

@@ -80,7 +80,7 @@ def parse(text: str, first_line: int = 1) -> Parsed:
             return b.result()
     for kind, form, read in _BY_HEADER:
         if form.match(header):
-            b = Builder(kind=kind, direction="left_to_right", lookup=False)
+            b = Builder(kind=kind, direction="left_to_right", lookup=False, settings=_above(text, line - first_line))
             read(b, [(line, header), *rest])
             return b.result()
     for type in _TYPES:
@@ -94,6 +94,10 @@ def parse(text: str, first_line: int = 1) -> Parsed:
     else:
         b.error(line, f"unknown diagram type {header!r}; accepted: {_ACCEPTED}")
     return b.result()
+
+
+def _above(text: str, lines: int) -> str:
+    return "\n".join(text.splitlines()[:lines])
 
 
 def _body(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:

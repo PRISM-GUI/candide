@@ -1,5 +1,7 @@
 """gitGraph: commits on their branches, with merges and cherry-picks."""
 
+from __future__ import annotations
+
 import re
 from dataclasses import dataclass, field
 
@@ -7,9 +9,12 @@ from candide.core.mermaid.builder import Builder
 from candide.core.mermaid.model import Commit, GitGraph
 from candide.core.mermaid.text import bare_lines, is_aside, short_label
 
-HEADER = re.compile(r"^gitGraph\s*(?:LR|TB|BT)?\s*:?$")
+HEADER = re.compile(r"^gitGraph\s*(?P<direction>LR|TB|BT)?\s*:?$")
 MOST_COMMITS, MOST_BRANCHES = 200, 20
 _MAIN = "main"
+_MAIN_NAME = re.compile(r"""\bmainBranchName\b["']?\s{0,9}:\s{0,9}(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"',}]+))""")
+_MAIN_ORDER = re.compile(r"""\bmainBranchOrder\b["']?\s{0,9}:\s{0,9}(\d{1,6})""")
+_ORDER = re.compile(r"\d{1,6}")
 _KINDS = {"NORMAL": "commit", "HIGHLIGHT": "highlight", "REVERSE": "reverse"}
 _WORD = re.compile(r'\s*(?:(id|tag|type|msg|order|parent)\s{0,9}:\s{0,9})?("[^"]*"|[^\s":]+)')
 
@@ -18,9 +23,17 @@ Told = dict[str, list[str]]  # what is said of a commit, by its word; "" for wha
 
 @dataclass
 class _Repository:
-    heads: dict[str, int | None] = field(default_factory=lambda: {_MAIN: None})  # each branch's last commit
-    branch: str = _MAIN
+    branch: str
+    orders: dict[str, float]  # each branch's place among the others
+    heads: dict[str, int | None]  # and its last commit
     commits: list[Commit] = field(default_factory=list)
+
+    @staticmethod
+    def of(settings: str) -> _Repository:
+        """`settings`: the front matter and the `%%{init}%%` lines."""
+        name, order = _MAIN_NAME.search(settings), _MAIN_ORDER.search(settings)
+        main = short_label(name[name.lastindex]) if name else _MAIN
+        return _Repository(main, {main: float(order[1]) if order else 0.0}, {main: None})
 
     def add(self, told: Told, kind: str, *more_parents: int) -> None:
         head = self.heads[self.branch]
@@ -36,7 +49,8 @@ class _Repository:
 
 def read(b: Builder, lines: list[tuple[int, str]]) -> None:
     """`lines`: numbered; the first is the header."""
-    title, repository = "", _Repository()
+    title = ""
+    repository = _Repository.of("\n".join([b.settings, *(raw for _line, raw in lines if raw.lstrip().startswith("%%{"))]))
     for line, stmt in bare_lines(lines[1:]):
         word, _, rest = stmt.partition(" ")
         if is_aside(stmt):
@@ -53,7 +67,8 @@ def read(b: Builder, lines: list[tuple[int, str]]) -> None:
             break
     if not repository.commits and not b.errors:
         b.error(lines[0][0], 'nothing to draw: a gitGraph needs lines such as commit id: "first"')
-    b.chart = GitGraph(title, tuple(repository.heads), tuple(repository.commits))
+    branches = sorted(repository.heads, key=repository.orders.__getitem__)
+    b.chart = GitGraph(title, tuple(branches), tuple(repository.commits), HEADER.match(lines[0][1])["direction"] or "")
 
 
 def _told(rest: str) -> Told | None:
@@ -91,6 +106,11 @@ def _name(told: Told) -> str:
 def _branch(repository: _Repository, told: Told) -> None:
     if (name := _name(told)) in repository.heads:
         raise ValueError(f"there is a branch {name!r} already")
+    order = told.get("order", [""])[0]
+    if order and not _ORDER.fullmatch(order):
+        raise ValueError(f"a branch's order is a number: {short_label(order)!r}")
+    # Without one, after the main branch as they are written, before those with an order of 1 or more.
+    repository.orders[name] = float(order) if order else len(repository.heads) / (MOST_BRANCHES + 2)
     repository.heads[name] = repository.heads[repository.branch]
     repository.branch = name
 

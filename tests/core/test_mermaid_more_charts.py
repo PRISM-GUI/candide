@@ -7,9 +7,11 @@ from datetime import datetime
 
 import pytest
 
+from candide.core import gantt_svg
 from candide.core.chart_pictures import ChartPicture, count_of, summary_of, table_of
 from candide.core.mermaid import parse
 from candide.core.mermaid.model import Bits, Card, JourneyStep, Point
+from candide.core.mermaid.moments import written
 from candide.core.svg_text import steady
 
 NS = "{http://www.w3.org/2000/svg}"
@@ -250,6 +252,69 @@ def test_the_marks_of_a_gantts_axis_are_round_and_few(length, marks):
     root = drawn(f"gantt\ndateFormat YYYY-MM-DD\nA :2026-01-01, {length}\n")
     said = [text for text in texts(root) if text != "A"]
     assert marks in said and 2 <= len(said) <= 10
+
+
+@pytest.mark.parametrize(("form", "said"), [
+    ("%Y-%m-%d", "2026-02-03"), ("%d/%m/%y", "03/02/26"), ("%-d %B", "3 February"), ("%a %e %b", "Tue  3 Feb"), ("%I:%M:%S.%L %p", "05:06:07.089 PM"),
+    ("week %V, day %j", "week 06, day 034"), ("%U %W", "05 05"), ("100%% %K", "100% %K"),
+])  # fmt: skip
+def test_an_axis_writes_dates_as_asked(form, said):
+    assert written(datetime(2026, 2, 3, 17, 6, 7, 89_000), form) == said
+
+
+@pytest.mark.parametrize(("asked", "said"), [
+    ("tickInterval 1week", ["4 Jan", "11 Jan", "18 Jan", "25 Jan"]), ("tickInterval 1week\nweekday monday", ["5 Jan", "12 Jan", "19 Jan", "26 Jan"]),
+    ("tickInterval 1month\naxisFormat %m.%Y", ["01.2026"]), ("tickInterval 10day\naxisFormat %d", ["05", "15", "25"]),
+    ("tickInterval 9week", ["5 Jan", "12 Jan", "19 Jan", "26 Jan"]), ("tickInterval 1second", ["5 Jan", "12 Jan", "19 Jan", "26 Jan"]),
+])  # fmt: skip
+def test_the_marks_of_a_gantts_axis_are_those_asked(asked, said):
+    assert [text for text in texts(drawn(f"gantt\n{asked}\nA :2026-01-01, 30d\n")) if text != "A"] == said
+
+
+def test_the_marks_of_each_day_are_drawn_and_named_where_there_is_room():
+    root = drawn("gantt\ntickInterval 1day\nA :2026-01-01, 60d\n")
+    names = [text for text in texts(root) if text != "A"]
+    assert len(list(root.iter(f"{NS}polyline"))) == 61 and 10 < len(names) < 25
+
+
+def test_today_is_a_line_when_it_is_among_the_days(monkeypatch):
+    monkeypatch.setattr(gantt_svg, "now", lambda: day(1, 6))
+    source = "gantt\nA :2026-01-01, 10d\n"
+    line = [each for each in drawn(source).iter(f"{NS}polyline")][-1].get("points")
+    bar = [each for each in drawn(source).iter(f"{NS}rect")][-1]
+    assert float(line.split(",")[0]) == pytest.approx(float(bar.get("x")) + float(bar.get("width")) / 2, abs=1)
+    assert "Today" in texts(drawn(source))
+    for other in ("gantt\ntodayMarker off\nA :2026-01-01, 10d\n", "gantt\nA :2026-02-01, 10d\n", "gantt\ndateFormat HH:mm\nA :10:00, 3h\n"):
+        assert "Today" not in texts(drawn(other))
+
+
+BRANCHES = "commit\nbranch late order: 3\ncommit\nbranch early\ncommit\nbranch first order: 1\ncommit\n"
+
+
+@pytest.mark.parametrize(("source", "branches"), [
+    (f"gitGraph\n{BRANCHES}", ("main", "early", "first", "late")),
+    (f"---\nconfig:\n  gitGraph:\n    mainBranchName: trunk\n    mainBranchOrder: 2\n---\ngitGraph\n{BRANCHES}checkout trunk\n", ("early", "first", "trunk", "late")),
+    (f"%%{{init: {{'gitGraph': {{'mainBranchName': 'my trunk'}}}} }}%%\ngitGraph TB:\n{BRANCHES}", ("my trunk", "early", "first", "late")),
+    (f"gitGraph\n%%{{init: {{\"gitGraph\": {{\"mainBranchName\": \"master\"}}}} }}%%\n{BRANCHES}", ("master", "early", "first", "late")),
+])  # fmt: skip
+def test_the_branches_of_a_git_graph_have_their_order_and_the_main_one_its_name(source, branches):
+    assert chart(source).branches == branches
+    assert messages("gitGraph\ncommit\nbranch a order: x\n") == [(3, "a branch's order is a number: 'x'")]
+
+
+def _dots(root):
+    return [(float(each.get("cx")), float(each.get("cy"))) for each in root.iter(f"{NS}circle")]
+
+
+def test_a_git_graph_goes_the_way_it_asks():
+    commits = "commit\ncommit\nbranch b\ncommit\n"
+    down, up, across = (_dots(drawn(f"gitGraph {way}:\n{commits}")) for way in ("TB", "BT", "LR"))
+    assert down[0][1] < down[1][1] < down[2][1] and down[0][0] == down[1][0] < down[2][0]
+    assert up == [(x, y) for (x, _), (_, y) in zip(down, reversed(down))]
+    assert across[0][0] < across[1][0] < across[2][0] and across[0][1] == across[1][1] < across[2][1]
+    assert _dots(drawn("gitGraph\n" + commits)) == down
+    many = _dots(drawn("gitGraph LR:\n" + "commit\n" * 100))
+    assert many[0][0] == many[1][0] and many[0][1] < many[1][1]
 
 
 def test_names_of_points_do_not_cover_each_other():

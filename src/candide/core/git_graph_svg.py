@@ -1,13 +1,20 @@
-"""A Mermaid gitGraph drawn as an SVG: a column a branch, a row a commit, the first at the top, whichever way was asked."""
+"""A Mermaid gitGraph drawn as an SVG: a column a branch and a row a commit, the first at the top, or at the bottom when BT is
+asked; a row a branch when LR is, if its commits have room."""
 
 from __future__ import annotations
 
+import math
+
 from candide.core.mermaid.model import Commit, GitGraph
-from candide.core.svg_marks import MARGIN, TEXT, WIDTH, Look, draw_box, draw_diamond, draw_dot, draw_legend, draw_line, draw_text, draw_title, shortened, svg_page
+from candide.core.svg_marks import (
+    MARGIN, TEXT, WIDTH, Look, draw_box, draw_diamond, draw_dot, draw_legend, draw_line, draw_text, draw_title, shortened, svg_page, widest,
+)
 from candide.core.svg_text import text_width
 
 _ROW, _LOWEST, _TALLEST = 30.0, 16.0, 3000.0
 _LANE = 26.0
+_MOST_ACROSS, _WIDEST_STEP, _WIDEST_NAME = 30, 90.0, 150.0  # drawn from left to right
+_SLANTED, _TURN = 150.0, 40.0  # the longest name written aslant, and its angle
 _SAID = {"commit": "", "highlight": "highlighted", "reverse": "reverted", "merge": "merge", "cherry-pick": "cherry-picked"}
 
 
@@ -35,14 +42,48 @@ def _what(graph: GitGraph, commit: Commit) -> str:
 def drawn(graph: GitGraph, look: Look) -> str:
     top, title = draw_title(graph.title, look)
     colours = {branch: look.colours[at % len(look.colours)] for at, branch in enumerate(graph.branches)}
+    if graph.direction == "LR" and len(graph.commits) <= _MOST_ACROSS:
+        return _across(graph, colours, top, title, look)
     top, legend = draw_legend([(branch, colour, 10) for branch, colour in colours.items()], top, look)
     row = max(_LOWEST, min(_ROW, _TALLEST / len(graph.commits)))
-    places = [(MARGIN + 10 + _LANE * graph.branches.index(c.branch), top + 6 + row * (at + 0.5)) for at, c in enumerate(graph.commits)]
+    rows = range(len(graph.commits))[:: -1 if graph.direction == "BT" else 1]
+    places = [(MARGIN + 10 + _LANE * graph.branches.index(c.branch), top + 6 + row * (at + 0.5)) for at, c in zip(rows, graph.commits)]
     left = MARGIN + 10 + _LANE * len(graph.branches)
-    links = [_link(places[parent], places[at], colours[_owner(graph, c, parent)], row) for at, c in enumerate(graph.commits) for parent in c.parents]
-    marks = [_mark(c, *place, colours[c.branch], look) for c, place in zip(graph.commits, places)]
     texts = [_text(graph, c, left, y, look) for c, (_x, y) in zip(graph.commits, places)]
-    return svg_page(top + 6 + row * len(graph.commits) + MARGIN, [title, legend, *links, *marks, *texts], look)
+    parts = [title, legend, *_links(graph, places, colours, row), *_marks(graph, places, colours, look), *texts]
+    return svg_page(top + 6 + row * len(graph.commits) + MARGIN, parts, look)
+
+
+def _across(graph: GitGraph, colours: dict[str, str], top: float, title: str, look: Look) -> str:
+    left = MARGIN + widest(graph.branches, _WIDEST_NAME) + 24
+    step = min((WIDTH - MARGIN - left) / len(graph.commits), _WIDEST_STEP)
+    places = [(left + step * (at + 0.5), top + _LANE * (graph.branches.index(c.branch) + 0.5)) for at, c in enumerate(graph.commits)]
+    bottom = top + _LANE * len(graph.branches) + 12
+    names = [
+        draw_text(shortened(branch, _WIDEST_NAME), MARGIN, top + _LANE * (at + 0.5), colour, bold=True) for at, (branch, colour) in enumerate(colours.items())
+    ]
+    guides = [draw_line([(x, y), (x, bottom)], look.grid, 1) for x, y in places]
+    said = [shortened(_said(graph, commit), _SLANTED) for commit in graph.commits]
+    texts = [draw_text(text, x + 4, bottom + 4, look.ink, anchor="end", turn=-_TURN) for text, (x, _y) in zip(said, places)]
+    parts = [title, *guides, *names, *_links(graph, places, colours, step, True), *_marks(graph, places, colours, look), *texts]
+    return svg_page(bottom + widest(said, _SLANTED) * math.sin(math.radians(_TURN)) + 2 * MARGIN, parts, look)
+
+
+def _said(graph: GitGraph, commit: Commit) -> str:
+    """In the few words there is room for: its name, else what it does, and its tags."""
+    return " ".join([commit.id or _what(graph, commit), *(f"[{tag}]" for tag in commit.tags)])
+
+
+def _links(graph: GitGraph, places: list[tuple[float, float]], colours: dict[str, str], step: float, across: bool = False) -> list[str]:
+    ends = [(at, parent, colours[_owner(graph, c, parent)]) for at, c in enumerate(graph.commits) for parent in c.parents]
+    if not across:
+        return [_link(places[parent], places[at], colour, step) for at, parent, colour in ends]
+    turned = [(y, x) for x, y in places]
+    return [_link(turned[parent], turned[at], colour, step, turned=True) for at, parent, colour in ends]
+
+
+def _marks(graph: GitGraph, places: list[tuple[float, float]], colours: dict[str, str], look: Look) -> list[str]:
+    return [_mark(c, *place, colours[c.branch], look) for c, place in zip(graph.commits, places)]
 
 
 def _owner(graph: GitGraph, commit: Commit, parent: int) -> str:
@@ -50,11 +91,13 @@ def _owner(graph: GitGraph, commit: Commit, parent: int) -> str:
     return graph.commits[parent].branch if commit.kind == "merge" and parent == commit.parents[-1] else commit.branch
 
 
-def _link(parent: tuple[float, float], child: tuple[float, float], colour: str, row: float) -> str:
-    """Down the lane further to the right, and across beside the end that lies in the other lane."""
+def _link(parent: tuple[float, float], child: tuple[float, float], colour: str, row: float, turned: bool = False) -> str:
+    """Along the lane further to the right, and across beside the end that lies in the other lane. `turned`: x is y."""
     (x1, y1), (x2, y2) = parent, child
-    bend = [(x2, y1 + row / 2)] if x2 > x1 else [(x1, y2 - row / 2)] if x2 < x1 else []
-    return draw_line([parent, *bend, child], colour, 2)
+    half = row / 2 if y2 > y1 else -row / 2
+    bend = [(x2, y1 + half)] if x2 > x1 else [(x1, y2 - half)] if x2 < x1 else []
+    points = [parent, *bend, child]
+    return draw_line([(y, x) for x, y in points] if turned else points, colour, 2)
 
 
 def _mark(commit: Commit, x: float, y: float, colour: str, look: Look) -> str:

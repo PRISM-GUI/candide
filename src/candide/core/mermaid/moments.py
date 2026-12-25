@@ -1,4 +1,5 @@
-"""Dates as a gantt's `dateFormat` writes them (day.js's letters), and lengths of time such as `3d`."""
+"""Dates as a gantt's `dateFormat` reads them (day.js's letters) and its `axisFormat` writes them (d3's), and lengths of time
+such as `3d`."""
 
 import calendar
 import re
@@ -64,6 +65,39 @@ def _from_stamp(word: str, parts: int) -> datetime | None:
         return None
     seconds = int(word) / parts
     return datetime(1970, 1, 1) + timedelta(seconds=seconds) if seconds < (_LAST_YEAR - 1970) * 365 * _UNITS["d"] else None
+
+
+_WEEK = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_LETTER = re.compile(r"%([-_0]?)([a-zA-Z%])")
+_WORDS: dict[str, Callable[[datetime], str]] = {  # whatever the language of the computer
+    "a": lambda at: _WEEK[at.weekday()][:3], "A": lambda at: _WEEK[at.weekday()],
+    "b": lambda at: _MONTHS[at.month - 1][:3].capitalize(), "B": lambda at: _MONTHS[at.month - 1].capitalize(),
+    "p": lambda at: "AM" if at.hour < 12 else "PM", "%": lambda _at: "%",
+}
+_NUMBERS: dict[str, tuple[int, str, Callable[[datetime], int]]] = {  # digits, what fills them, the number
+    "d": (2, "0", lambda at: at.day), "e": (2, " ", lambda at: at.day), "H": (2, "0", lambda at: at.hour),
+    "I": (2, "0", lambda at: at.hour % 12 or 12), "j": (3, "0", lambda at: at.timetuple().tm_yday), "L": (3, "0", lambda at: at.microsecond // 1000),
+    "m": (2, "0", lambda at: at.month), "M": (2, "0", lambda at: at.minute), "S": (2, "0", lambda at: at.second),
+    "V": (2, "0", lambda at: at.isocalendar().week), "W": (2, "0", lambda at: (at.timetuple().tm_yday + 6 - at.weekday()) // 7),
+    "U": (2, "0", lambda at: (at.timetuple().tm_yday + 6 - (at.weekday() + 1) % 7) // 7),
+    "y": (2, "0", lambda at: at.year % 100), "Y": (4, "0", lambda at: at.year), "q": (1, "", lambda at: (at.month + 2) // 3),
+}
+
+
+def written(moment: datetime, form: str) -> str:
+    """https://d3js.org/d3-time-format; a letter that is not known stays."""
+
+    def part(match: re.Match) -> str:
+        fill, letter = match.groups()
+        if letter in _WORDS:
+            return _WORDS[letter](moment)
+        if letter not in _NUMBERS:
+            return match[0]
+        digits, usual, number = _NUMBERS[letter]
+        said, filled = str(number(moment)), {"-": "", "_": " ", "0": "0"}.get(fill, usual)
+        return said.rjust(digits, filled) if filled else said
+
+    return _LETTER.sub(part, form).strip()
 
 
 def is_length(word: str) -> bool:

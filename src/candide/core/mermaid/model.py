@@ -92,6 +92,10 @@ class Gantt:
     title: str
     tasks: tuple[Task, ...]
     dated: bool = True  # False: times of a day no one named
+    axis_format: str = ""  # as d3 writes dates; "": what suits the length
+    tick: tuple[int, str] | None = None  # between two marks of the axis: (2, "week")
+    first_day: int = 6  # of a week of `tick`: Sunday
+    shows_today: bool = True
 
 
 @dataclass(frozen=True)
@@ -137,8 +141,9 @@ class Commit:
 @dataclass(frozen=True)
 class GitGraph:
     title: str
-    branches: tuple[str, ...]
+    branches: tuple[str, ...]  # in the order they are drawn
     commits: tuple[Commit, ...]
+    direction: str = ""  # "LR", "TB" or "BT"; "": none asked
 
 
 @dataclass(frozen=True)

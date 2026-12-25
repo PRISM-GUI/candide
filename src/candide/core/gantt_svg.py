@@ -9,8 +9,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from candide.core.mermaid.model import Gantt, Task
-from candide.core.svg_marks import LINE, MARGIN, WIDTH, Look, draw_box, draw_diamond, draw_legend, draw_line, draw_text, draw_title, svg_page
+from candide.core.mermaid.moments import written
+from candide.core.svg_marks import LINE, MARGIN, TEXT, WIDTH, Look, draw_box, draw_diamond, draw_legend, draw_line, draw_text, draw_title, svg_page
 from candide.core.svg_rows import Rows, draw_names, rows_of
+from candide.core.svg_text import text_width
 
 _SECOND, _HOUR, _DAY = 1, 3600, 86400
 _STEPS = [  # between two marks of the axis, in seconds
@@ -19,7 +21,11 @@ _STEPS = [  # between two marks of the axis, in seconds
 ]
 _MONTHS = [1, 3, 6, *(12 * power * times for power in (1, 10, 100, 1000) for times in (1, 2, 5))]
 _MOST_MARKS = 8
-_CRITICAL = 7  # its colour
+_MOST_ASKED = 150  # marks a `tickInterval` may give
+_UNITS = {"second": _SECOND, "minute": 60, "hour": _HOUR, "day": _DAY, "week": 7 * _DAY}
+_CRITICAL, _TODAY = 7, 1  # their colours
+
+now = datetime.now
 
 
 def summary(gantt: Gantt) -> str:
@@ -61,12 +67,14 @@ class _Axis:
 
 def drawn(gantt: Gantt, look: Look) -> str:
     top, title = draw_title(gantt.title, look)
-    top, legend = _legend(gantt, top, look)
+    today = _today(gantt)
+    top, legend = _legend(gantt, top, look, today is not None)
     names = [task.name for task in gantt.tasks]
     rows = rows_of(names, [task.section for task in gantt.tasks], top + 6)
     axis = _axis(gantt, rows)
     bars = [_bar(task, y, rows, axis, look) for task, y in zip(gantt.tasks, rows.middles)]
-    parts = [title, legend, *_marks(gantt, axis, top + 6, rows.bottom, look), *draw_names(rows, names, look), *bars]
+    line = [] if today is None else [draw_line([(axis.at(today), top + 6), (axis.at(today), rows.bottom)], look.colours[_TODAY], 2)]
+    parts = [title, legend, *_marks(gantt, axis, top + 6, rows.bottom, look), *draw_names(rows, names, look), *bars, *line]
     return svg_page(rows.bottom + LINE + MARGIN, parts, look)
 
 
@@ -74,16 +82,27 @@ def _colours(look: Look) -> dict[str, str]:
     return {"planned": look.colours[0], "active": look.colours[2], "done": look.soft}
 
 
-def _legend(gantt: Gantt, top: float, look: Look) -> tuple[float, str]:
+def _today(gantt: Gantt) -> datetime | None:
+    """Now, when it is among the days shown."""
+    start, end = _ends(gantt)
+    return at if gantt.dated and gantt.shows_today and start <= (at := now()) <= end else None
+
+
+def _ends(gantt: Gantt) -> tuple[datetime, datetime]:
+    return min(task.start for task in gantt.tasks), max(task.end for task in gantt.tasks)
+
+
+def _legend(gantt: Gantt, top: float, look: Look, shows_today: bool) -> tuple[float, str]:
     """What the colours say, when there is more than one."""
     used = {task.state for task in gantt.tasks}
     entries = [(state.capitalize(), colour, 10) for state, colour in _colours(look).items() if state in used]
     entries += [("Critical", look.colours[_CRITICAL], 3)] if any(task.critical for task in gantt.tasks) else []
-    return draw_legend(entries, top, look) if len(entries) > 1 else (top, "")
+    entries = (entries if len(entries) > 1 else []) + ([("Today", look.colours[_TODAY], 3)] if shows_today else [])
+    return draw_legend(entries, top, look) if entries else (top, "")
 
 
 def _axis(gantt: Gantt, rows: Rows) -> _Axis:
-    start, end = min(task.start for task in gantt.tasks), max(task.end for task in gantt.tasks)
+    start, end = _ends(gantt)
     seconds = (end - start).total_seconds() or _DAY
     left = rows.left + 8
     return _Axis(start, seconds, left, WIDTH - MARGIN - 12 - left)
@@ -99,27 +118,50 @@ def _bar(task: Task, y: float, rows: Rows, axis: _Axis, look: Look) -> str:
 
 
 def _marks(gantt: Gantt, axis: _Axis, top: float, bottom: float, look: Look) -> list[str]:
-    parts = []
-    for moment, said in _ticks(axis, gantt.dated):
-        x = axis.at(moment)
-        parts += [draw_line([(x, top), (x, bottom)], look.grid, 1), draw_text(said, x, bottom + 14, look.soft, anchor="middle")]
+    parts, free = [], 0.0
+    for moment, said in _asked_ticks(gantt, axis) or _ticks(axis, gantt.dated):
+        x, said = axis.at(moment), written(moment, gantt.axis_format) if gantt.axis_format else said
+        parts.append(draw_line([(x, top), (x, bottom)], look.grid, 1))
+        if (half := text_width(said, TEXT) / 2) <= x - free:  # else the name before is in its place
+            parts.append(draw_text(said, x, bottom + 14, look.soft, anchor="middle"))
+            free = x + half + 6
     return parts
 
 
-def _ticks(axis: _Axis, dated: bool) -> list[tuple[datetime, str]]:
+def _asked_ticks(gantt: Gantt, axis: _Axis) -> list[tuple[datetime, str]]:
+    """Those of its `tickInterval`; none when there are too many to be told apart, or not two."""
+    if gantt.tick is None:
+        return []
+    count, unit = gantt.tick
+    step = count * _UNITS.get(unit, 30 * _DAY)
+    if not 1 <= axis.seconds / step <= _MOST_ASKED:
+        return []
+    moments = _every_months(axis.start, count) if unit == "month" else _every(axis.start, step, gantt.first_day * _DAY if unit == "week" else 0)
+    try:
+        return [(moment, _said(moment, step, gantt.dated)) for moment in _until(axis, moments)]
+    except (OverflowError, ValueError):  # the year 10000
+        return []
+
+
+def _until(axis: _Axis, moments: Iterator[datetime]) -> Iterator[datetime]:
     end = axis.start + timedelta(seconds=axis.seconds)
+    return itertools.takewhile(lambda moment: moment <= end, moments)
+
+
+def _ticks(axis: _Axis, dated: bool) -> list[tuple[datetime, str]]:
     if step := next((step for step in _STEPS if axis.seconds / step <= _MOST_MARKS), None):
         moments = _every(axis.start, step)
     else:
         moments = _every_months(axis.start, next(step for step in _MONTHS if axis.seconds / _DAY / 30 / step <= _MOST_MARKS))
         step = 30 * _DAY if (axis.seconds / _DAY / 30) <= 12 * _MOST_MARKS else 365 * _DAY
-    return [(moment, _said(moment, step, dated)) for moment in itertools.takewhile(lambda moment: moment <= end, moments)]
+    return [(moment, _said(moment, step, dated)) for moment in _until(axis, moments)]
 
 
-def _every(start: datetime, step: float) -> Iterator[datetime]:
-    """Round ones: from the first Monday there was."""
-    first = math.ceil((start - datetime.min) / timedelta(seconds=step))
-    return (datetime.min + (first + n) * timedelta(seconds=step) for n in itertools.count())
+def _every(start: datetime, step: float, after: float = 0) -> Iterator[datetime]:
+    """Round ones: from the first Monday there was, or so many seconds `after`."""
+    origin = datetime.min + timedelta(seconds=after)
+    first = math.ceil((start - origin) / timedelta(seconds=step))
+    return (origin + (first + n) * timedelta(seconds=step) for n in itertools.count())
 
 
 def _every_months(start: datetime, step: int) -> Iterator[datetime]:
