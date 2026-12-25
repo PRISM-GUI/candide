@@ -133,9 +133,6 @@ class KeptVersions:
             return
         w._open(path)
         if path in w._documents and path not in w._library:
-            # simplify: PRISM joins an edit to what was typed just before, unless a replace_each stands between; the
-            # cost is one Ctrl+Z that does nothing. Upgrade: a call of PRISM's that ends the undo step.
-            w._documents[path].replace_each([((0, 0), (0, 0))], "")
             w._replace_text(path, data.decode("utf-8").replace("\r\n", "\n"))
             w.status.value = f"{path} as of {day(int(version.time))}, not saved yet: undo goes back"
 

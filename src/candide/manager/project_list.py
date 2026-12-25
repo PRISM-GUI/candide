@@ -7,7 +7,7 @@ import itertools
 import json
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -41,6 +41,7 @@ class ProjectList:
     def __init__(self, file: Path | None = None):
         self.file = file or user_state() / "manager" / "projects.json"
         self._kept = self._read()
+        self.save: Callable[[list[_Kept]], None] = self.write  # or what hands them to another thread
 
     def projects(self) -> list[Project]:
         return [Project(kept.folder, kept.agent, kept.name) for kept in self._kept]
@@ -49,15 +50,18 @@ class ProjectList:
         """At the end; one that is listed gets `agent`."""
         folder = Path(folder).resolve()
         if any(kept.folder == folder for kept in self._kept):
-            self._write([replace(kept, agent=agent) if kept.folder == folder else kept for kept in self._kept])
+            self._keep([replace(kept, agent=agent) if kept.folder == folder else kept for kept in self._kept])
         else:
-            self._write([*self._kept, _Kept(folder, agent, _free(folder, {MANAGER, *(_same(kept.name) for kept in self._kept)}))])
+            self._keep([*self._kept, _Kept(folder, agent, _free(folder, {MANAGER, *(_same(kept.name) for kept in self._kept)}))])
 
     def remove(self, folder: Path) -> None:
-        self._write([kept for kept in self._kept if kept.folder != Path(folder).resolve()])
+        self._keep([kept for kept in self._kept if kept.folder != Path(folder).resolve()])
 
-    def _write(self, kept: list[_Kept]) -> None:
+    def _keep(self, kept: list[_Kept]) -> None:
         self._kept = kept
+        self.save(kept)
+
+    def write(self, kept: list[_Kept]) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         write_atomic(self.file, _FILE.dump_json(kept, indent=1).decode())
 
@@ -73,11 +77,15 @@ class ManagerChoice:
 
     def __init__(self, file: Path):
         self._file = file
+        self.save: Callable[[str], None] = self.write  # or what hands it to another thread
         kept = read_json(file, _MAX_BYTES)
         self.agent = kept["agent"] if isinstance(kept, dict) and isinstance(kept.get("agent"), str) else ""
 
     def choose(self, agent: str) -> None:
         self.agent = agent
+        self.save(agent)
+
+    def write(self, agent: str) -> None:
         self._file.parent.mkdir(parents=True, exist_ok=True)
         write_atomic(self._file, json.dumps({"agent": agent}))
 

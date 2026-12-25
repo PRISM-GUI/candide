@@ -12,6 +12,7 @@ import time
 from candide.ui import panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.context_menus import selected_text
+from candide.ui.editor_keys import undone_apart
 from candide.core.edits import changed_span
 from candide.ui.search import (
     BadPattern,
@@ -203,7 +204,8 @@ class SearchSide:
         old = document.text
         text, count = replaced(old, pattern, lines, new)
         if (span := changed_span(old, text)) is not None:
-            document.replace(*span)
+            with undone_apart(document):
+                document.replace(*span)
             self._edited[path] = document.text
         return count
 

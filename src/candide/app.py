@@ -36,6 +36,7 @@ from candide.ui.clipboard import copy_text
 from candide.ui.console_window import ConsoleSide
 from candide.agents.issue_prompt import selection_task
 from candide.ui.context_menus import editor_items, notebook_items, output_items, selected_lines, selected_text, tab_items
+from candide.ui.editor_keys import undone_apart
 from candide.ui.editor_lsp import (
     EditorLsp,
     answer_of,
@@ -1614,14 +1615,16 @@ class _Window(prism.Model):
             self._replace_text(path, apply_edits(source.text, edits))
         else:
             new_text, ranges = uniform
-            source.replace_each(ranges, new_text)
+            with undone_apart(source):
+                source.replace_each(ranges, new_text)
 
     def _replace_text(self, path: str, text: str) -> None:
         """An open file's whole text, in one undo step."""
         source = self._documents[path]
         span = changed_span(source.text, text)
         if span is not None:
-            source.replace(*span)
+            with undone_apart(source):
+                source.replace(*span)
 
     def replace_and_save(self, path: str, text: str) -> None:
         """An agent's new text of an open file."""

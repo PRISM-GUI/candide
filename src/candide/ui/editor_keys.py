@@ -6,6 +6,7 @@ shortcut: "Ctrl+D", "Esc"), "text" (what was typed) or "paste"; True when it tak
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 
 from prism._prism_ext import BoundDocument
@@ -52,3 +53,11 @@ def in_sight(document) -> tuple[int, int] | None:
 def scroll(document, top: int) -> None:
     if hasattr(document, "scroll_to_line"):
         document.scroll_to_line(top, "top")
+
+
+@contextlib.contextmanager
+def undone_apart(document):
+    """One edit of the window's own: Ctrl+Z takes it back alone, not with what was typed before it or is after."""
+    document.break_undo_group()
+    yield
+    document.break_undo_group()

@@ -14,6 +14,7 @@ from candide.agents.events import Diff, MessageChunk, Option, OptionsChanged, Op
 from candide.agents.history import History, Past
 from candide.core.agents import AgentSpec
 from candide.core.recent import RecentFolders
+from candide.manager import project_list
 from candide.manager.chat import Chat, Said
 from candide.manager.link import Picture
 from candide.manager.news import BY_MANAGER, said_by_user
@@ -357,6 +358,20 @@ def test_a_chat_that_cannot_be_saved_still_shows(rig, monkeypatch):
     app.links["prism"].seen(how="asks you", questions=(_question(),))
     app.wait(lambda: "no space left" in app.window.status.value)
     assert "go" in _shown(app) and app.window.ask_has.value
+
+
+def test_a_slow_disk_does_not_hold_the_window(rig, tmp_path, monkeypatch):
+    app = rig("prism", "candide")
+    go_on, write = threading.Event(), project_list.write_atomic
+    monkeypatch.setattr(project_list, "write_atomic", lambda *given: (go_on.wait(20), write(*given)))
+    begin = time.monotonic()
+    app.projects.remove(tmp_path / "prism")
+    app.projects.add(tmp_path / "prism", "other")
+    app.window._choice.choose("other")
+    assert time.monotonic() - begin < 2
+    go_on.set()
+    app.wait(lambda: [each.agent for each in ProjectList(app.projects.file).projects()] == ["claude", "other"])
+    app.wait(lambda: ManagerChoice(tmp_path / "manager.json").agent == "other")
 
 
 def test_a_refusal_is_among_the_answers(rig):

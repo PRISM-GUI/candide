@@ -165,3 +165,17 @@ def test_a_notebook_saved_is_kept_and_taken_back(tmp_path, opened, monkeypatch):
         _on_logic_thread(window, app, lambda: window._kept.take_back(first))
         app.wait_until(lambda: file.read_bytes() == before and len(tab.book.cells) == 1, 10)
         assert len(versions()) == 3
+
+
+def test_what_the_window_wrote_is_undone_apart_from_what_was_typed(plain):
+    with prism.headless(plain, timeout=40) as app:
+        _on_logic_thread(plain, app, lambda: plain._open("a.txt"))
+        document = plain._documents["a.txt"]
+        document.focus()
+        document.set_caret(0, 0)
+        app.type_text("x")
+        app.wait_until(lambda: document.text == "xa.txt\n", 5)
+        _on_logic_thread(plain, app, lambda: plain._replace_text("a.txt", "formatted\n"))
+        app.wait_until(lambda: document.text == "formatted\n", 5)
+        assert document.undo() and document.text == "xa.txt\n"
+        assert document.undo() and document.text == "a.txt\n"

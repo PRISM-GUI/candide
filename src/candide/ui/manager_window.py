@@ -301,7 +301,7 @@ class ManagerWindow(prism.Model):
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
         self.diff_text.set_language("diff")
         self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
-        self._saver: LastWord | None = None
+        self._savers: list[LastWord] = []
         self.desk = ManagerDesk(self)
         self.agent_choice.options = [spec.title for spec in self._agents]
         self.add_agent.options = [spec.title for spec in self._agents]
@@ -330,8 +330,9 @@ class ManagerWindow(prism.Model):
 
     def _begin(self, kept: Kept, link: Manager) -> None:
         self._projects, self._chat, self._choice = kept.projects, kept.chat, kept.choice
-        self._saver = LastWord(kept.chat.write, lambda error: self.post(functools.partial(self._not_saved, error)))
-        kept.chat.save = self._saver.put
+        for name, each in (("chat", kept.chat), ("list of projects", kept.projects), ("choice of an agent", kept.choice)):
+            self._savers.append(LastWord(each.write, functools.partial(self._not_saved, name)))  # its folder may be slow
+            each.save = self._savers[-1].put
         self.manager = _Followed(link, Talk(said_by_user))
         self._find_lost(self.manager)  # it does not run: what waited for it is not sent
         self._list_changed()
@@ -602,18 +603,12 @@ class ManagerWindow(prism.Model):
             if kind == "you":
                 project.changed = 0
             given.append(Said(project.folder, kind, text, self._given(project, text) if kind == "you" else ""))
-        self._save(lambda: self._chat.add(*given))
+        self._chat.add(*given)
         self._draw_soon()
 
-    def _save(self, change: Callable[[], object]) -> None:
-        """What cannot be saved is still there while the window is."""
-        try:
-            change()
-        except OSError as error:
-            self._not_saved(error)
-
-    def _not_saved(self, error: OSError) -> None:
-        self.status.value = f"The chat is not saved: {error}"
+    def _not_saved(self, what: str, error: OSError) -> None:
+        """On its writer's thread. It is still there while the window is."""
+        self.post(lambda: setattr(self.status, "value", f"The {what} is not saved: {error}"))
 
     # The messages, until their agent has them
 
@@ -621,7 +616,7 @@ class ManagerWindow(prism.Model):
         """What the user, or the manager agent, says."""
         id = secrets.token_hex(8)
         project.sending[id] = text
-        self._save(lambda: self._chat.add(Said(project.folder, "waiting", text, id)))  # first: nothing is lost in silence
+        self._chat.add(Said(project.folder, "waiting", text, id))  # first: nothing is lost in silence
         if project is self.manager:
             project.link.send(self.desk.news.take(text, id), id)
         else:
@@ -642,7 +637,7 @@ class ManagerWindow(prism.Model):
         said = self._message(id)
         self.desk.news.back(id)
         if said is not None:
-            self._save(lambda: self._chat.replace(id, replace(said, kind="unsent", why=why)))
+            self._chat.replace(id, replace(said, kind="unsent", why=why))
             self._draw_soon()
 
     def _tell_lost(self, project: _Followed, why: str) -> None:
@@ -663,7 +658,7 @@ class ManagerWindow(prism.Model):
         if found is None:
             return ""
         self.desk.news.arrived(found.id)
-        self._save(lambda: self._chat.replace(found.id, None))
+        self._chat.replace(found.id, None)
         return found.id
 
     def _pending_as(self, project: _Followed, text: str) -> Said | None:
@@ -708,18 +703,18 @@ class ManagerWindow(prism.Model):
             return False
         project = next((each for each in self._everyone() if each.folder == said.project), None)
         if act == "drop" and said.kind == "unsent":
-            self._save(lambda: self._chat.replace(id, None))
+            self._chat.replace(id, None)
         elif act == "take" and project is not None and said.kind == "waiting":
             project.link.take_back()
         elif act == "again" and project is not None and said.kind == "unsent":
-            self._save(lambda: self._chat.replace(id, None))
+            self._chat.replace(id, None)
             self.desk.user_wrote()
             self.send(project, said.text)
         elif act == "edit" and project is not None and said.kind == "unsent":
             if self.prompt.value.strip():
                 self.status.value = "Send or clear what you are writing first"
                 return True
-            self._save(lambda: self._chat.replace(id, None))
+            self._chat.replace(id, None)
             self.prompt.value = f"@{project.project.name} {said.text.removeprefix(BY_MANAGER)}"
         self._draw()
         return True
@@ -909,7 +904,7 @@ class ManagerWindow(prism.Model):
             self.submit()
 
     def _use(self, agent: str, conversation: str | None = None) -> None:
-        self._save(lambda: self._choice.choose(agent))
+        self._choice.choose(agent)
         self.manager.link.use(agent, conversation)
         self._show_options()
 
@@ -1018,7 +1013,7 @@ class ManagerWindow(prism.Model):
             goes_on = link.picture.how in _AT_WORK
             for said in self._pending(project):
                 if said.kind == "waiting":
-                    self._save(lambda said=said: self._chat.replace(said.id, replace(said, kind="you")))
+                    self._chat.replace(said.id, replace(said, kind="you"))
             self._projects.remove(project.project.folder)
             self.status.value = f"{name} works on in the background: the start window can stop it" if goes_on else ""
             self._list_changed()
@@ -1125,5 +1120,6 @@ class ManagerWindow(prism.Model):
         self._pictures.stop()
         for link in [each.link for each in self._everyone()] or self._made:
             link.close()
-        if self._saver is not None and not self._saver.close(_LAST_WRITE_SECONDS):
-            _LOGGER.warning("the end of the manager's chat is not saved")
+        until = time.monotonic() + _LAST_WRITE_SECONDS
+        if not all([saver.close(max(0.0, until - time.monotonic())) for saver in self._savers]):
+            _LOGGER.warning("the last changes of the manager's window are not saved")
