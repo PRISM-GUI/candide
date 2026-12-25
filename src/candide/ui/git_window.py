@@ -282,7 +282,8 @@ class GitSide:
 
     def _build_changes(self, vb) -> None:
         w = self.w
-        vb.vstack(
+        vb.shortcuts(
+            {"Ctrl+Enter": self._commit},
             lambda: (
                 vb.widget(w.git_message),
                 vb.widget(w.git_commit),

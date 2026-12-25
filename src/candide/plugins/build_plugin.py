@@ -171,9 +171,9 @@ class BuildPlugin:
         # Only a build that compiled every file prints every file's warnings.
         complete = whole and ok and all(output in ran for output in objects if output in steps)
         times = [
-            Fact("compile", Location(path, _TOP), BUILD_SOURCE, None, value=ran[output].seconds)
-            for output, path in objects.items()
-            if output in ran
+            Fact("compile" if output in objects else "build_step", Location(objects.get(output, output), _TOP), BUILD_SOURCE, None,
+                 value=step.seconds, data={"start": step.start / 1000})
+            for output, step in ran.items()
         ]
         self._core.facts.record(
             BUILD_SOURCE, [*found, *times], commit=self._core.commit(), complete=complete,

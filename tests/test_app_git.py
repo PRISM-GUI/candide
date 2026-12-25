@@ -125,6 +125,22 @@ def test_stage_then_commit_empties_the_changes(trusted):
         window.close()
 
 
+def test_ctrl_enter_in_the_message_commits(trusted):
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
+            app.wait_until(lambda: "Staged (1)" in _labels(window), 5)
+            window.git_message.value = "change y"
+            window._post(lambda: (window._reveal_panel("git"), window.git_message.focus()))
+            app.wait_until(lambda: window.layout.auto_open == "git", 5)
+            app.press_keys(["Ctrl+Enter"])
+            app.wait_until(lambda: _labels(window) == ["Changes (1)", "  ? new.py"], 5)
+    finally:
+        window.close()
+
+
 def test_staging_with_a_message_written_commits_nothing(trusted):
     """The button says how many files are staged: a change of its text is no click."""
     window = build_window(open_workspace(trusted))
@@ -928,10 +944,10 @@ def test_a_click_on_the_bar_over_time_goes_to_that_day(trusted, monkeypatch):
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: window.log_table.row_count() == 3)
-            assert window.log_times.series_count() == 0  # nobody looks at it yet
+            assert window._git.log._timeline.periods == ()  # nobody looks at it yet
             log = window._git.log
             window._post(lambda: log.show(""))
-            app.wait_until(lambda: window.log_times.series_count() == 1)
+            app.wait_until(lambda: log._timeline.periods)
             assert log._timeline.unit == "month"
             window._post(lambda: log._jump(0))
             app.wait_until(lambda: window.log_table.row_count() == 1)

@@ -1,5 +1,6 @@
 import contextlib
 import datetime
+import decimal
 import json
 import logging
 import pathlib
@@ -107,6 +108,11 @@ def _fact(row: tuple) -> Fact:
         value=row[9],
         data=json.loads(row[10]) if row[10] is not None else None,
     )
+
+
+def _plain(value):
+    """DuckDB gives `1.5` as a Decimal, which is no number to a plot, nor to JSON."""
+    return float(value) if isinstance(value, decimal.Decimal) else value
 
 
 class Facts:
@@ -249,7 +255,7 @@ class Facts:
             if cursor.description is None:
                 return []
             names = [column[0] for column in cursor.description]
-            return [dict(zip(names, row)) for row in cursor.fetchall()]
+            return [dict(zip(names, map(_plain, row))) for row in cursor.fetchall()]
 
     def to_pandas(self, sql: str):
         with self._lock:

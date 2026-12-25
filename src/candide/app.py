@@ -33,6 +33,7 @@ from candide.core.wrapping import wraps
 from candide.ui import breakpoint_marks, menus, panel_icons
 from candide.ui.at_caret import AtCaret
 from candide.ui.clipboard import copy_text
+from candide.ui.code_font import CodeFont
 from candide.ui.console_window import ConsoleSide
 from candide.agents.issue_prompt import selection_task
 from candide.ui.context_menus import editor_items, notebook_items, output_items, selected_lines, selected_text, tab_items
@@ -436,6 +437,7 @@ class _Window(prism.Model):
         self._wraps = WrapsSide(self)
         self._neovim = NeovimSide(self)
         self._new_project = NewProjectSide(self)
+        self._code_font = CodeFont()
         self._settings = SettingsSide(self)
         self._unsubscribers.append(core.settings.observe(self._settings_changed))
         self._indents: dict[str, Indent] = {}
@@ -567,7 +569,7 @@ class _Window(prism.Model):
                 self._offers.build(vb),
                 vb.dock(
                     self.layout,
-                    self.core.panels.dock_panels(),
+                    self._panels(),
                     documents=self.open_files,
                     document=self._build_document,
                     title=self._tab_title,
@@ -1704,16 +1706,15 @@ class _Window(prism.Model):
         prism.quit()
         return True
 
-    def offer_reopen(
-        self, why: str = "This folder is trusted now: agents and GitHub start when it opens again.", name: str = "reopen"
-    ) -> None:
+    def offer_reopen(self) -> None:
         if self.may_reopen:
-            self._offers.make(Offer(name, why, "Open again", lambda: self._reopen_or_say(why, name), "Later", kept=False))
+            why = "This folder is trusted now: agents and GitHub start when it opens again."
+            self._offers.make(Offer("reopen", why, "Open again", self._reopen_or_say, "Later", kept=False))
 
-    def _reopen_or_say(self, why: str, name: str) -> None:
+    def _reopen_or_say(self) -> None:
         if not self.reopen():
             self.status.value = "Save your files and end what runs first"
-            self.offer_reopen(why, name)
+            self.offer_reopen()
 
     def _follow_in_page(self, page: str, target: str) -> None:
         def go_to(path: str, fragment: str) -> None:
@@ -1759,6 +1760,19 @@ class _Window(prism.Model):
                 vb.context_menu(self.files_menu),
             )
         )
+
+    def _panels(self) -> list[tuple]:
+        """Of the dock. A key of the notebook in front does nothing while the keyboard is in one of them."""
+
+        def without_its_keys(build):
+            return lambda vb: vb.shortcuts(self._keys_of_the_notebook, lambda: build(vb))
+
+        return [(name, title, without_its_keys(build), icon) for name, title, build, icon in self.core.panels.dock_panels()]
+
+    def _keys_of_the_notebook(self) -> dict:
+        if self._notebooks.shown() is None:
+            return {}
+        return {key: lambda: None for item in menus.items() if item.needs == "notebook" and (key := self._keys.get(item.id))}
 
     def _build_document(self, vb, path: str) -> None:
         if path == TRENDS_KEY:
@@ -2185,6 +2199,7 @@ class _Window(prism.Model):
 
     def _apply_settings(self, settings) -> None:
         apply_look(settings)
+        self._code_font.show(settings.font)
         if self._diagram_tabs is not None:
             self._diagram_tabs.set_light(is_light(settings))
         self._set_typing_everywhere()

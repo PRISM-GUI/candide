@@ -58,9 +58,9 @@ class Builder:
             box["shape"] = shape
         return box
 
-    def connect(self, source: str, target: str, line: int, *, kind="link", style="solid", head="arrow", label="", span=1) -> None:
+    def connect(self, source: str, target: str, line: int, *, kind="link", style="solid", head="arrow", label="", span=1, both_ways=False) -> None:
         n = sum(1 for a in self.arrows if (a.source, a.target) == (source, target))
-        self.arrows.append(Arrow(source, target, kind, style, head, label, line, n, span))
+        self.arrows.append(Arrow(source, target, kind, style, head, label, line, n, span, both_ways))
 
     def keep_apart(self, source: str, target: str, line: int, span: int) -> None:
         self.spacers.append(Arrow(source, target, "link", "hidden", "none", "", line, 0, span))
@@ -103,8 +103,6 @@ class Builder:
             self.chart,
         )
 
-    # simplify: an arrow of a whole group runs from its last box, or to its first one. Upgrade path:
-    # links between groups in PRISM's Diagram.
     def _point_into_groups(self) -> None:
         stand_ins = {g.id: self._boxes_in(g.id) for g in self.groups if g.id in self.boxes}
         stand_ins = {id: inside for id, inside in stand_ins.items() if inside and not self.boxes[id]["shaped"]}
@@ -112,14 +110,21 @@ class Builder:
             return
         for id in stand_ins:
             del self.boxes[id]
-        def ends(arrows: list[Arrow]) -> list[tuple[str, str, Arrow]]:
-            return [(stand_ins.get(a.source, [a.source])[-1], stand_ins.get(a.target, [a.target])[0], a) for a in arrows]
 
-        self.spacers = [replace(a, source=source, target=target) for source, target, a in ends(self.spacers)]
-        moved, self.arrows = ends(self.arrows), []
-        for source, target, a in moved:
-            n = sum(1 for b in self.arrows if (b.source, b.target) == (source, target))
-            self.arrows.append(replace(a, source=source, target=target, n=n))
+        def held(a: Arrow) -> Arrow:
+            return replace(
+                a,
+                source=stand_ins.get(a.source, [a.source])[-1],
+                target=stand_ins.get(a.target, [a.target])[0],
+                from_group=a.source if a.source in stand_ins else None,
+                to_group=a.target if a.target in stand_ins else None,
+            )
+
+        self.spacers = [held(a) for a in self.spacers]
+        moved, self.arrows = [held(a) for a in self.arrows], []
+        for a in moved:
+            n = sum(1 for b in self.arrows if (b.source, b.target) == (a.source, a.target))
+            self.arrows.append(replace(a, n=n))
 
     def _boxes_in(self, group: str) -> list[str]:
         parents = {g.id: g.parent for g in self.groups}

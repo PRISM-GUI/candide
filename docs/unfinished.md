@@ -45,7 +45,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Notebooks
 
-- With a notebook in front, Ctrl+Enter runs the cell also when the keyboard is in another panel, an agent's prompt for example.
 - Only the project's Python runs, no other kernel (R, Julia): such notebooks can be read and edited.
 - Widgets, `input()`, plots in JavaScript, formulas, and outputs that change in place (`update_display`) do not show. A table with
   merged cells shows as plain text.
@@ -93,8 +92,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - A label can cover a group's title; three or more parallel links touch each other's wires.
 - Two arrows cross as they leave a box when one of them goes round a group: their order at the box ignores the detour.
-- An arrow of a whole group runs from one of its boxes.
-- Sequence diagrams: lost, asynchronous and two-way messages have a plain head (PRISM's Diagram has no other).
 - In a saved picture, or one for an agent, Chinese, Japanese and Korean letters are narrow: PRISM measures them as Latin ones there.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
 - Mermaid: `gantt` and the rarer kinds (`journey`, `gitGraph`, `quadrantChart`...) are not read: opening one says so.
@@ -154,9 +151,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Versions kept of files (local history): none in a repository that is not trusted, nor until Candide opens it again after "Trust". A shell
   command an agent runs names no file: what changes then is "while the agent worked", even if something else wrote it. Git's text of
   a file changed for the first time is asked one file at a time, for at most 500 files of one change.
-- History: a search stops at the newest 200,000 commits, and says so. The axis of the bar over time counts days or
-  weeks back rather than naming dates: `replace_series` has no names, PRISM's `BoundPlot.set_bars(names, values)` will (a branch, 2026-12-25), if
-  it shows few enough names for hundreds of bars. A second read of the whole history draws it, about as long as the list's.
+- History: a search stops at the newest 200,000 commits, and says so.
+  A second read of the whole history draws it, about as long as the list's.
 - Trends: the churn reads the last year's newest 5,000 commits; its git commands were never timed on a repository as large as LLVM.
 - Trends: "Longest functions" opens every file in its language server, one at a time: slow for a large C++ project (it goes on while the
   chart is shown, and keeps what it has).
@@ -176,7 +172,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Menu keys (Alt and a letter) are ASCII letters only: the keyboard's own character is not known to PRISM.
 - Tables fed by Python: the first key typed in the filter box reads every cell (about half a second for 100,000 rows of 5 columns).
 - Node boards: no height inside a scroll area; every publish lays the whole board out again.
-- Plots: one hot pixel spoils a spectrogram's colours; a grid zoomed far out reads every cell.
 - Accessibility: containers have no bounds, images and links no role.
 - WebGPU: gradients never checked in a browser.
 - Syntax: a folder of definitions cannot be unloaded.

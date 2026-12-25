@@ -30,15 +30,6 @@ class Timeline:
     unit: str  # "day", "week" or "month"
     periods: tuple[Period, ...]  # with those of no commit in between
 
-    def places(self) -> list[float]:
-        """Where each period is: the year of a month (2024.5), or how many days or weeks ago."""
-        if self.unit == "month":
-            return [period.first.year + (period.first.month - 0.5) / 12 for period in self.periods]
-        return [float(index - len(self.periods) + 1) for index in range(len(self.periods))]
-
-    def width(self) -> float:
-        return 1 / 12 if self.unit == "month" else 1.0
-
 
 def timeline(times: Iterable[int], now: float | None = None) -> Timeline:
     latest = (time.time() if now is None else now) + 86400

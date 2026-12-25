@@ -111,6 +111,9 @@ def _span(drawn: str) -> int:
     return min(drawn.count(".") or len(drawn) - 2, _LONGEST)
 
 
+_HEADS = {">": "arrow", "o": "arrow", "x": "cross"}
+
+
 def _connect(b: Builder, source: str, target: str, arrow: re.Match, line: int) -> None:
     drawn = arrow["line"] or arrow["end_solid"] or arrow["end_thick"] or arrow["end_dots"]
     span = _span(drawn)
@@ -119,7 +122,7 @@ def _connect(b: Builder, source: str, target: str, arrow: re.Match, line: int) -
         return
     kind, style = _STYLES["." if "." in drawn else drawn[0]]
     label = one_line(arrow["pipe"] or arrow["on_solid"] or arrow["on_thick"] or arrow["on_dots"] or "")
-    head = "arrow" if drawn[-1] in ">ox" else "none"
+    head = _HEADS.get(drawn[-1], "none")
     b.connect(source, target, line, kind=kind, style=style, head=head, label=label, span=span)
-    if arrow["tail"] and head == "arrow":
+    if arrow["tail"] and head != "none":
         b.connect(target, source, line, kind=kind, style=style, head=head, span=span)

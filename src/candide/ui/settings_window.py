@@ -11,10 +11,10 @@ from typing import NamedTuple
 
 import prism
 
-from candide.core import fonts, server_choice
+from candide.core import server_choice
 from candide.core.keys import BadKey, check, layered, preset, usable
 from candide.core.languages import Language
-from candide.core.settings import Keymap, Settings, SettingsError, Theme, Wrap, user_only
+from candide.core.settings import Keymap, Settings, SettingsError, Theme, Wrap
 from candide.ui import menus
 from candide.ui.late_fields import late_field
 from candide.ui.palette import runnable
@@ -248,7 +248,7 @@ class SettingsSide:
 
     def _look_for_fonts(self) -> None:
         """On a thread: a machine may have thousands of them."""
-        families = list(fonts.code_fonts())
+        families = list(prism.mono_fonts())
         self.w._post(lambda: self._show_fonts(families))
 
     def _show_fonts(self, families: list[str]) -> None:
@@ -261,9 +261,7 @@ class SettingsSide:
         font = "" if label == OWN_FONT else label
         if font is None or font == self._store.current.font:
             return
-        if self._set("font", font):
-            self.w.st_note.value = "The font changes when Candide opens again."
-            self.w.offer_reopen("Code is shown in the font you chose when this folder opens again.", "font")
+        self._set("font", font)
 
     def _show_number(self, name: str, value: int) -> None:
         """One written in the file by hand is a choice too."""
@@ -333,11 +331,6 @@ def apply_look(settings: Settings, compact: bool = True) -> None:
 def is_light(settings: Settings) -> bool:
     """Whether pictures are for a light window. "As the system" counts as dark: PRISM does not say which one it took."""
     return settings.theme in ("light", "classic_light")
-
-
-def code_font() -> str:
-    """The file of the font the user chose for code, for prism.run; "" for Candide's own."""
-    return fonts.file_of(user_only().current.font)
 
 
 def zoomed(now: int, steps: int) -> int:

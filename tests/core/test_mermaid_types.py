@@ -27,7 +27,7 @@ def test_ampersands_link_every_box_of_a_group_to_every_one_of_the_next():
     "arrow, style, head",
     [
         ("---", "solid", "none"), ("---->", "solid", "arrow"), ("-.-", "dashed", "none"), ("-..->", "dashed", "arrow"),
-        ("===", "thick", "none"), ("====>", "thick", "arrow"), ("--o", "solid", "arrow"), ("--x", "solid", "arrow"),
+        ("===", "thick", "none"), ("====>", "thick", "arrow"), ("--o", "solid", "arrow"), ("--x", "solid", "cross"),
     ],
 )
 def test_every_length_and_end_of_an_arrow(arrow, style, head):

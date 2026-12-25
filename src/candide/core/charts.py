@@ -6,16 +6,17 @@ import datetime
 import math
 import pathlib
 import tomllib
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import pydantic
 
 BUILT_IN = pathlib.Path(__file__).resolve().parent.parent / "charts.toml"
 FILE = "charts.toml"  # the user's own, in the settings folder
 
-Kind = Literal["line", "bars", "rows"]
+Kind = Literal["line", "bars", "timeline", "rows"]
 Series = tuple[list[float], list[float]]
-MOST_BARS = 100  # drawn: thousands side by side are a smear, and the list has them all
+MOST_BARS = 1000  # drawn: the list under them has them all
+_UNITS = {"seconds": "s", "memory_mb": "MB"}
 
 
 class Chart(pydantic.BaseModel):
@@ -25,6 +26,7 @@ class Chart(pydantic.BaseModel):
     sql: str
     kind: Kind = "line"
     y: tuple[str, ...] = ()
+    start: str = ""
     detail: str = ""
     open: str = ""
     line: str = ""
@@ -57,31 +59,62 @@ def numeric_columns(rows: list[dict]) -> tuple[str, ...]:
 
 
 def series(chart: Chart, rows: list[dict]) -> list[Series]:
-    """What to draw for each `y` column; a missing value is skipped."""
-    if chart.kind == "rows":
+    """The line of each `y` column; a missing value is skipped."""
+    if chart.kind != "line":
         return []
-    if chart.kind == "bars":
-        rows = rows[:MOST_BARS]
     points = [
         [(index, float(row[column])) for index, row in enumerate(rows, 1) if _is_number(row.get(column))]
         for column in chart.y
     ]
-    shape = bars if chart.kind == "bars" else _line
-    return [shape(column) for column in points if column]
+    return [_line(column) for column in points if column]
 
 
 def _line(points: list[tuple[int, float]]) -> Series:
     return [float(x) for x, _y in points], [y for _x, y in points]
 
 
-def bars(points: list[tuple[float, float]], width: float = 1.0) -> Series:
-    """The outline of touching bars, each centred on its x."""
-    corners = [
-        corner
-        for x, y in points
-        for corner in ((x - width / 2, 0.0), (x - width / 2, y), (x + width / 2, y), (x + width / 2, 0.0))
+class Bars(NamedTuple):
+    names: list[str]
+    values: list[float]
+    rows: list[int]  # the row of each: one without a value has no bar
+
+
+def bars(chart: Chart, rows: list[dict]) -> Bars:
+    """Of the first `y` column, each named by the row's first."""
+    shown = [
+        (_text(*next(iter(row.items()))), float(row[chart.y[0]]), index)
+        for index, row in enumerate(rows[:MOST_BARS])
+        if chart.y and _is_number(row.get(chart.y[0]))
     ]
-    return [x for x, _y in corners], [y for _x, y in corners]
+    return Bars(*map(list, zip(*shown))) if shown else Bars([], [], [])
+
+
+class Spans(NamedTuple):
+    names: list[str]
+    starts: list[float]
+    ends: list[float]
+    lanes: list[int]
+    rows: list[int]
+
+
+def spans(chart: Chart, rows: list[dict]) -> Spans:
+    """Of rows in order of their start, each in the first lane that is free then: as many lanes as went on at once."""
+    shown, free = [], []  # free: when the last one of each lane ended
+    for index, row in enumerate(rows):
+        start, lasts = row.get(chart.start), row.get(chart.y[0]) if chart.y else None
+        if not (_is_number(start) and _is_number(lasts)):
+            continue
+        end = start + lasts
+        lane = next((lane for lane, ended in enumerate(free) if ended <= start), len(free))
+        free[lane : lane + 1] = [end]
+        shown.append((_text(*next(iter(row.items()))), float(start), float(end), lane, index))
+    return Spans(*map(list, zip(*shown))) if shown else Spans([], [], [], [], [])
+
+
+def unit(chart: Chart) -> str:
+    """After each value of its bars."""
+    column = chart.y[0] if chart.y else ""
+    return _UNITS.get(column, column)
 
 
 def table(rows: list[dict]) -> tuple[list[str], list[list[str]]]:

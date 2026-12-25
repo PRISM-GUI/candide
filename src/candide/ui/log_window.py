@@ -10,7 +10,6 @@ import time
 import webbrowser
 
 from candide.agents.issue_prompt import Task
-from candide.core.charts import bars
 from candide.core.commit_lanes import CommitLanes, LaneRow
 from candide.core.commit_times import Timeline, named_time, timeline
 from candide.plugins.git_log import Branch, ChangedPath, GitLog, LoggedCommit, Scope
@@ -24,7 +23,6 @@ MOST_SEARCHED = 200_000  # commits: a search stops reading older ones there
 _NEAR_THE_END = 200  # rows: the next page is asked when one this close to the last is shown
 _REF_COLORS = {"head": 0, "branch": 2, "remote": 4, "tag": 1}
 _BRANCH_ITEMS = 4
-_TIME_LABELS = {"day": "days ago", "week": "weeks ago", "month": "year"}
 
 
 class LogTable:
@@ -180,7 +178,7 @@ class LogSide:
         w.log_files.observe_activate(w.log_files_source.activate)
         w.log_all.observe(lambda _clicks: self.show(""))
         w.log_branch_name.on_submit(self._new_branch)
-        w.log_times.observe_point_click(self._jump)
+        w.log_times.observe_click(lambda bar: self._jump(bar.index))
         w.log_newest.observe(lambda _clicks: self._show_until(0, ""))
         w.git_kind.observe(lambda _tab: self._read_times())
 
@@ -268,11 +266,11 @@ class LogSide:
             self._timeline = future.result()
         except (RuntimeError, OSError):  # the list of commits says why
             self._timeline = Timeline("day", ())
-        periods, places, plot = self._timeline.periods, self._timeline.places(), self.w.log_times
-        points = [(place, float(period.commits)) for place, period in zip(places, periods)]
-        plot.replace_series(*bars(points, self._timeline.width()), fill=True)
-        plot.set_point_tips(places, [f"{period.name}: {period.commits} commits (click to go there)" for period in periods])
-        plot.set_labels(x=_TIME_LABELS[self._timeline.unit])
+        periods, plot = self._timeline.periods, self.w.log_times
+        if periods:
+            plot.set_bars([period.name for period in periods], [period.commits for period in periods], unit="commits")
+        else:
+            plot.clear_graph()
         plot.reset_view()
 
     def _jump(self, index: int) -> None:

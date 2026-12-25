@@ -72,6 +72,9 @@ class DiagramLink:
     head: str
     emphasis: str
     span: int = 1
+    both_ways: bool = False
+    from_group: str | None = None
+    to_group: str | None = None
 
 
 @dataclass(frozen=True)
@@ -145,7 +148,9 @@ def _named(checked: ArrowCheck | None) -> bool:
 def _diagram_link(arrow: Arrow, checked: ArrowCheck | None, boxes: dict[str, Resolution]) -> DiagramLink:
     status = checked.status if checked is not None else ""
     label = f"{arrow.label} ?".strip() if status == "unconfirmed" else arrow.label
-    ends = (arrow.target, arrow.source) if arrow.kind in DIAMOND_AT_SOURCE else (arrow.source, arrow.target)
+    ends, groups = (arrow.source, arrow.target), (arrow.from_group, arrow.to_group)
+    if arrow.kind in DIAMOND_AT_SOURCE:
+        ends, groups = ends[::-1], groups[::-1]
     return DiagramLink(
         (arrow.source, arrow.target, arrow.n),
         *ends,
@@ -154,6 +159,8 @@ def _diagram_link(arrow: Arrow, checked: ArrowCheck | None, boxes: dict[str, Res
         arrow.head,
         LINK_EMPHASIS.get(status, "normal") if _claims_a_use(arrow, boxes) and not _named(checked) else "normal",
         arrow.span,
+        arrow.both_ways,
+        *groups,
     )
 
 
@@ -215,7 +222,7 @@ def paint(diagram, plan: DiagramPlan) -> tuple[dict[str, int], list[int]]:
     for group in plan.groups:  # the parser lists a subgraph before the ones inside it
         groups[group.id] = diagram.add_group(group.title, groups.get(group.parent, 0), direction=group.direction)
     cards = {card.box_id: _add_card(diagram, card, groups) for card in plan.cards}
-    links = _add_steps(diagram, plan, cards) if plan.sequence else [_add_link(diagram, link, cards) for link in plan.links]
+    links = _add_steps(diagram, plan, cards) if plan.sequence else [_add_link(diagram, link, cards, groups) for link in plan.links]
     for spacer in plan.spacers:
         diagram.connect(cards[spacer.source], cards[spacer.target], style="hidden", span=spacer.span)
     diagram.tidy(pinned={})
@@ -241,7 +248,7 @@ def _add_steps(diagram, plan: DiagramPlan, cards: dict[str, int]) -> list[int]:
     links = []
     for step in plan.steps:
         if step.kind == "message":
-            links.append(_add_link(diagram, next(messages), cards))
+            links.append(_add_link(diagram, next(messages), cards, {}))
         elif step.kind == "note":
             diagram.note(step.text, cards[step.source], cards[step.target], side=step.side)
         elif step.kind == "frame":
@@ -253,7 +260,7 @@ def _add_steps(diagram, plan: DiagramPlan, cards: dict[str, int]) -> list[int]:
     return links
 
 
-def _add_link(diagram, link: DiagramLink, cards: dict[str, int]) -> int:
+def _add_link(diagram, link: DiagramLink, cards: dict[str, int], groups: dict[str, int]) -> int:
     return diagram.connect(
         cards[link.from_],
         cards[link.to],
@@ -262,6 +269,9 @@ def _add_link(diagram, link: DiagramLink, cards: dict[str, int]) -> int:
         head=link.head,
         emphasis=link.emphasis,
         span=link.span,
+        both_ways=link.both_ways,
+        from_group=groups.get(link.from_group, 0),
+        to_group=groups.get(link.to_group, 0),
     )
 
 

@@ -47,7 +47,7 @@ def test_a_chart_shows_its_rows_then_one_files_history_then_the_file(make):
         app.wait_until(lambda: len(_labels(window)) == 2, 5)
         assert _labels(window)[0]["Path"] == "b.c"
         assert _labels(window)[0]["Share %"] == "66.7" and window.tr_note.value == "2 rows, 3 seconds in all"
-        assert window.tr_plot.series_count() == 1 and window.tr_plot.series_len(0) == 8
+        assert window.tr_has_plot.value and window.tr_plot.series_count() == 0  # a bar each
         source = window.tr_rows_source
         assert {source.header(col): source.align_right(col) for col in range(2)} == {"Path": False, "Seconds": True}
 
@@ -98,6 +98,10 @@ def test_a_query_is_plotted_and_a_wrong_one_refused(make):
         assert window.core.commands.run("trends.plot", sql=sql, title="Mine") == 5
         app.wait_until(lambda: window.tr_title.value == "Mine", 5)
         assert window.tr_plot.series_count() == 2
+        sql = "select 'job ' || range as name, range / 2.0 as start, 1.0 as seconds from range(3)"
+        window.core.commands.run("trends.plot", sql=sql, title="Jobs", kind="timeline")
+        app.wait_until(lambda: window.tr_title.value == "Jobs" and window.tr_plot.series_count() == 0, 5)
+        assert window.tr_has_plot.value
         with pytest.raises(PermissionError):
             window.core.commands.run("trends.plot", sql="drop table facts")
         with pytest.raises(ValueError, match="no chart named"):

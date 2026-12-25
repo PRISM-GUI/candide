@@ -22,11 +22,14 @@ class Arrow:
     target: str
     kind: str  # "uses" | "indirect" | "extends" | "owns" | "has" | "link" (no use in the code: a transition, say)
     style: str  # "solid" | "dashed" | "thick"
-    head: str  # "arrow" | "triangle" | "diamond" | "open_diamond" | "none"
+    head: str  # "arrow" | "triangle" | "diamond" | "open_diamond" | "open" | "cross" | "none"
     label: str
     line: int
     n: int  # order among arrows with the same (source, target), in text order
     span: int = 1  # ranks from source to target: a longer arrow (`---->`) reaches further
+    both_ways: bool = False
+    from_group: str | None = None  # it leaves this whole group: `source` is one of its boxes
+    to_group: str | None = None
 
 
 @dataclass(frozen=True)

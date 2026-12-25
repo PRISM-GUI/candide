@@ -17,7 +17,7 @@ NOW = at(2026, 12, 25)
 def test_a_short_history_is_told_by_days_with_the_empty_ones():
     line = timeline([at(2026, 12, 21), at(2026, 12, 23), at(2026, 12, 23)], NOW)
     assert line.unit == "day" and [period.commits for period in line.periods] == [1, 0, 2]
-    assert line.places() == [-2, -1, 0] and line.periods[0].name == "2026-12-21"
+    assert line.periods[0].name == "2026-12-21"
     end = datetime.datetime.fromtimestamp(line.periods[0].end(line.periods[1]))
     assert (end.day, end.hour, end.second) == (21, 23, 59)
 
@@ -27,7 +27,7 @@ def test_a_longer_one_by_weeks_and_a_long_one_by_months():
     assert line.unit == "week" and line.periods[0].first == datetime.date(2025, 12, 29) and len(line.periods) == 52
     line = timeline([at(2020, 1, 31), at(2020, 3, 1), at(2026, 12, 23)], NOW)
     assert line.unit == "month" and [period.name for period in line.periods[:3]] == ["January 2020", "February 2020", "March 2020"]
-    assert [period.commits for period in line.periods[:3]] == [1, 0, 1] and round(line.places()[0], 2) == 2020.04
+    assert [period.commits for period in line.periods[:3]] == [1, 0, 1]
 
 
 def test_a_broken_clock_does_not_stretch_it():

@@ -262,7 +262,7 @@ class Recorder:
 
     def __init__(self):
         self.calls, self.callbacks, self._next = [], {}, 0
-        self.spans, self.directions = [], []
+        self.spans, self.directions, self.groups_met = [], [], []
 
     def _id(self):
         self._next += 1
@@ -286,8 +286,9 @@ class Recorder:
         self.calls.append(("add", fields))
         return self._id()
 
-    def connect(self, from_, to, label="", style="solid", head="arrow", emphasis="normal", span=1):
+    def connect(self, from_, to, label="", style="solid", head="arrow", emphasis="normal", span=1, both_ways=False, from_group=0, to_group=0):
         self.spans.append(span)
+        self.groups_met.append((from_group, to_group))
         self.calls.append(("connect", from_, to, label, style, head, emphasis))
         return self._id()
 
@@ -329,6 +330,12 @@ def test_draw_hands_over_directions_spans_and_spacers():
     assert env.recorder.directions == ["left_to_right"]
     assert env.recorder.spans == [1, 2, 1]
     assert env.recorder.named("connect")[-1][4] == "hidden"
+
+
+def test_an_arrow_of_a_whole_group_meets_its_frame():
+    env = Env("flowchart LR\nA --> g\nsubgraph g\nB\nend\ng --> C\n")
+    env.tab.draw()
+    assert env.recorder.named("add_group") == [("add_group", "g", 0)] and env.recorder.groups_met == [(0, 1), (1, 0)]
 
 
 def test_draw_paints_a_sequence_row_after_row():

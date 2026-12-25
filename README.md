@@ -321,6 +321,9 @@ Candide keeps the result of each Meson or CMake build and of each Meson, CMake o
 `facts.snapshot` keeps the current problems too. "View > Trends" shows a chart; double-click a row
 to follow one test or one file over time.
 
+"Compile time per file" is a bar for each file, the slowest first; "Steps of the last build" shows what ninja ran and when, a row
+for each job at once: what the others waited for stands alone at the end. A click opens the file.
+
 Warnings are counted on full builds only: a build of the changed files does not repeat the others'.
 
 In a git repository you trust, "Hot spots" lists the files that changed often in the last year and have problems now: where a
@@ -339,7 +342,7 @@ Your own charts go in `charts.toml`, next to `settings.toml`:
 ```toml
 [[chart]]
 name = "Slow files"
-kind = "bars"          # or "line", or "rows" for a list without a plot
+kind = "bars"          # or "line"; "timeline", which needs `start = "its column"` too; "rows" for a list without a plot
 y = ["seconds"]
 sql = "select path, max(seconds) as seconds from compile_times group by path order by seconds desc"
 ```

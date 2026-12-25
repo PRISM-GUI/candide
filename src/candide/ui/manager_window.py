@@ -24,7 +24,7 @@ from candide.agents.history import History, Past
 from candide.core.agents import AgentSpec, load_agents
 from candide.core.last_word import LastWord
 from candide.core.recent import RecentFolders
-from candide.core.settings import user_only
+from candide.core.settings import Settings, user_only
 from candide.manager.chat import Said, Words, cut
 from candide.manager.kept import Kept
 from candide.manager.link import Link
@@ -41,6 +41,7 @@ from candide.ui.manager_desk import ManagerDesk
 from candide.ui.manager_rows import ProjectRows
 from candide.ui.manager_talk import Talk
 from candide.ui.quick_open import distinct, moved, rank
+from candide.ui.code_font import CodeFont
 from candide.ui.settings_window import apply_look
 from candide.ui.start_window import shown
 
@@ -307,8 +308,12 @@ class ManagerWindow(prism.Model):
         self.add_agent.options = [spec.title for spec in self._agents]
         self._wire()
         self.shown_text.set_text(_READING, markdown=prism.has_markdown)
-        self._read_aside(lambda: user_only().current, apply_look)
+        self._read_aside(lambda: user_only().current, self._look_read)
         threading.Thread(target=self._read_kept, args=(read, manager), name="candide-manager-reads", daemon=True).start()
+
+    def _look_read(self, settings: Settings) -> None:
+        apply_look(settings)
+        CodeFont().show(settings.font)
 
     def _read_kept(self, read: Callable[[], Kept], make: Callable[..., Manager]) -> None:
         try:

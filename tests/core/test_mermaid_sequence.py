@@ -26,13 +26,14 @@ def test_participants_stand_in_the_order_they_are_declared_or_first_named():
     "arrow, style, head",
     [
         ("->", "solid", "none"), ("-->", "dashed", "none"), ("->>", "solid", "arrow"), ("-->>", "dashed", "arrow"),
-        ("-x", "solid", "arrow"), ("--x", "dashed", "arrow"), ("-)", "solid", "arrow"), ("--)", "dashed", "arrow"),
+        ("-x", "solid", "cross"), ("--x", "dashed", "cross"), ("-)", "solid", "open"), ("--)", "dashed", "open"),
         ("<<->>", "solid", "arrow"), ("<<-->>", "dashed", "arrow"),
     ],
 )
 def test_every_arrow(arrow, style, head):
     (a,) = read(f"A{arrow}B: x\n").arrows
     assert (a.source, a.target, a.label, a.style, a.head, a.kind) == ("A", "B", "x", style, head, "link")
+    assert a.both_ways == arrow.startswith("<<")
 
 
 def test_messages_with_activations_no_text_and_arrows_in_their_text():

@@ -9,13 +9,12 @@ from collections.abc import Callable
 
 from candide.core.core import NoWindow
 from candide.core.charts import (
-    BUILT_IN, FILE, MOST_BARS, Chart, ChartsError, Kind, labels, layered, numeric_columns, read_charts,
-    series, summary, table, widths,
+    BUILT_IN, FILE, MOST_BARS, Bars, Chart, ChartsError, Spans, Kind, bars, labels, layered, numeric_columns, read_charts,
+    series, spans, summary, table, unit, widths,
 )
 from candide.core.trust import user_settings
 
 TRENDS_KEY = "trends:"  # its tab among the files; no file in the workspace is named so
-_X_LABELS = {"line": "oldest to newest", "bars": "in the list's order", "rows": ""}
 _READING = "Reading the project\u2026"
 _ONE_POINT = "One run so far: the line starts with the second."
 
@@ -78,6 +77,7 @@ class TrendsSide:
         window.tr_back.observe(lambda _clicks: self._picked(window.tr_chart.value))
         window.tr_rows.observe_activate(window.tr_rows_source.activate)
         window.tr_plot.observe_point_click(self._open_point)
+        window.tr_plot.observe_click(lambda item: self._open_point(item.index))
         self._unsubscribe = window.core.facts.observe_runs(lambda _run: window._post(self.refresh))
         window.tr_note.value = self._problem or "Pick a chart."
 
@@ -122,10 +122,12 @@ class TrendsSide:
             raise NoWindow
 
     def plot_command(self, sql: str, title: str = "Query", kind: Kind = "line") -> int:
-        """Plot a read-only SQL query on the facts in the Trends tab, one point (or bar) a row:
-        every number column is a line. Returns the number of rows."""
+        """Plot a read-only SQL query on the facts in the Trends tab, one point a row, every number column a line; or
+        "bars": one a row, its first column the name and its first number the length; or "timeline": a block a row, from
+        its column `start` on, as long as its first other number. Returns the number of rows."""
         rows = self.w.core.facts.query(sql)
-        chart = Chart(name=title, sql=sql, kind=kind, y=numeric_columns(rows))
+        start = "start" if kind == "timeline" else ""
+        chart = Chart(name=title, sql=sql, kind=kind, start=start, y=tuple(name for name in numeric_columns(rows) if name != start))
         if not self.w._post(lambda: (self.w._show_trends(), self._show(chart, None))):
             raise NoWindow
         return len(rows)
@@ -191,16 +193,19 @@ class TrendsSide:
             rows, wrong = future.result(), ""
         except Exception as error:  # a query of the user's own that DuckDB refuses
             rows, wrong = [], f"{chart.name}: {error}"
-        drawn = series(chart, rows)
+        drawn = _SHAPES[chart.kind](chart, rows)
         w.tr_title.value = key or chart.name
         # A detail, or a query no list entry stands for: Back returns to the picked chart.
         w.tr_in_detail.value = w.tr_chart.value in self._charts and chart.name != w.tr_chart.value
         w.tr_note.value = wrong or self._unread or self._said(chart, rows)
-        w.tr_has_plot.value = bool(drawn)
+        w.tr_has_plot.value = bool(drawn.rows if isinstance(drawn, (Bars, Spans)) else drawn)
         actions = [self._action(chart, row) for row in rows]
         if key is not None:  # one file's history: the title names the file, its rows need not
             rows = [{name: value for name, value in row.items() if name != chart.open} for row in rows]
-        self._draw_plot(chart, rows, drawn, actions)
+        if isinstance(drawn, (Bars, Spans)):
+            self._draw_items(chart, len(rows), drawn, actions)
+        else:
+            self._draw_lines(chart, rows, drawn, actions)
         self._list(chart, key, rows, actions)
 
     def _said(self, chart: Chart, rows: list[dict]) -> str:
@@ -209,16 +214,24 @@ class TrendsSide:
             said = _ONE_POINT
         return "  ".join(filter(None, (said, _READING if self._reading else "")))
 
-    def _draw_plot(self, chart: Chart, rows: list[dict], drawn, actions: list[Callable[[], None]]) -> None:
+    def _draw_items(self, chart: Chart, count: int, shown: Bars | Spans, actions: list[Callable[[], None]]) -> None:
         plot = self.w.tr_plot
-        if len(drawn) == 1:
-            plot.replace_series(*drawn[0], fill=chart.kind == "bars")
+        plot.clear_series()
+        if isinstance(shown, Bars):
+            plot.set_bars(shown.names, shown.values, horizontal=True, unit=unit(chart))
         else:
-            plot.replace_series([(xs, ys) for xs, ys in drawn])
+            plot.set_spans(shown.starts, shown.ends, lanes=shown.lanes, labels=shown.names, unit=unit(chart))
+        self._point_actions = [actions[row] for row in shown.rows]
+        plot.set_labels(x=f"the first {MOST_BARS}" if chart.kind == "bars" and count > MOST_BARS else "", y="")
+        plot.reset_view()
+
+    def _draw_lines(self, chart: Chart, rows: list[dict], drawn, actions: list[Callable[[], None]]) -> None:
+        plot = self.w.tr_plot
+        plot.clear_graph()
+        plot.replace_series([(xs, ys) for xs, ys in drawn])
         plot.set_point_tips([float(x) for x in range(1, len(rows) + 1)], labels(rows))
         self._point_actions = actions
-        first = f"the first {MOST_BARS}, " if chart.kind == "bars" and len(rows) > MOST_BARS else ""
-        plot.set_labels(x=first + _X_LABELS[chart.kind], y=", ".join(chart.y))
+        plot.set_labels(x="oldest to newest", y=", ".join(chart.y))
         plot.reset_view()
 
     def _open_point(self, index: int) -> None:
@@ -245,6 +258,9 @@ class TrendsSide:
             self.w._open(path) if line is None else self.w._go_to_line(path, line - 1)
         else:
             self.w.status.value = f"{path} is not there any more"
+
+
+_SHAPES = {"line": series, "rows": series, "bars": bars, "timeline": spans}
 
 
 def _nothing() -> None:

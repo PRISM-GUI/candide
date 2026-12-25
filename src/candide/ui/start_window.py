@@ -19,6 +19,7 @@ from candide.ui.clone_form import CloneForm
 from candide.ui.file_icons import FOLDER
 from candide.ui.first_steps import FirstSteps
 from candide.ui.meson_panel import Rows
+from candide.ui.code_font import CodeFont
 from candide.ui.settings_window import KEYMAPS, THEMES, apply_look
 
 
@@ -106,6 +107,7 @@ class StartWindow(prism.Model):
         settings = settings or user_only()
         self._first = FirstSteps(self, settings, first)
         self.post(lambda: apply_look(settings.current, compact=False))
+        self.post(lambda: CodeFont().show(settings.current.font))
         parent = self._folders[0].parent if self._folders else pathlib.Path.home()
         self._clone = CloneForm(self, parent, github)
         self._at_work = AtWorkList(self, entries, client)

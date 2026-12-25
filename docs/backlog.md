@@ -35,10 +35,8 @@ More facts, each one only a producer and a chart:
 - Size of a function in the binary (from a map file); its length in lines, from the language server, is done since 2026-12-25.
 
 More plots:
-- Flame graphs and timelines: profiles (perf, py-spy, PRISM's own `prism-trace` dumps) and ninja's
-  log as a timeline of compile jobs. PRISM's C++ plot has both kinds since 2026-12-09; its Python
-  package only has lines, so the binding comes first.
-- Histograms, and names on the axis instead of numbers: PRISM too.
+- Flame graphs of profiles (perf, py-spy, PRISM's own `prism-trace` dumps): being done. (Names on the bars, and the steps
+  of the last build on a timeline, one row for each job: done 2026-12-25.)
 
 ## Agent sessions
 
@@ -64,7 +62,6 @@ Done 2026-12-22: `settings.toml` (theme, format on save, keys), the Settings win
 Code and JetBrains, keys in the command palette.
 
 Left:
-- Keys that only apply in one place: needs PRISM. (Two keys in a row, Ctrl+K Ctrl+S: done 2026-12-22.)
 - More settings as features need them. (The font of code, The language servers and the formatters: done 2026-12-25. Zoom, indentation, the monitor's limits: done 2026-12-24.)
 - Editing code, done 2026-12-24: indentation from `.editorconfig` or the file, lines moved, duplicated, put in comments.
   Brackets and quotes closed as they are typed: the same day (a setting turns it off).

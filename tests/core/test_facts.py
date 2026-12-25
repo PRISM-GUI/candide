@@ -54,6 +54,11 @@ def test_query_returns_rows_as_dicts():
     assert facts.query("select count(*) as n from facts") == [{"n": 2}]
 
 
+def test_a_decimal_of_a_query_is_a_plain_number():
+    (row,) = Facts(None).query("select 1.5 as a, 2 as b")
+    assert row == {"a": 1.5, "b": 2} and type(row["a"]) is float
+
+
 def test_query_refuses_writes():
     facts = Facts(None)
     facts.replace("lsp", "a.py", [fact()])

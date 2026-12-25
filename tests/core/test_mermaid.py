@@ -262,6 +262,11 @@ def test_a_longer_arrow_reaches_further(arrow, span):
     assert {a.span for a in p.arrows} == {span}
 
 
+def test_an_arrow_of_a_whole_group_says_so_and_has_one_of_its_boxes():
+    p = parse("flowchart LR\nA --> g --> B\nsubgraph g\nC\nD\nend\n")
+    assert [(a.source, a.target, a.from_group, a.to_group) for a in p.arrows] == [("A", "C", None, "g"), ("D", "B", "g", None)]
+
+
 def test_an_invisible_link_is_no_arrow_but_keeps_its_boxes_apart():
     p = parse("flowchart LR\nA ~~~ B\nA ~~~~ g\nsubgraph g\nC\nend\n")
     assert p.errors == () and p.arrows == ()

@@ -3,8 +3,8 @@ import datetime
 import pytest
 
 from candide.core.charts import (
-    BUILT_IN, Chart, ChartsError, labels, layered, numeric_columns, read_charts,
-    series, summary, table, widths,
+    BUILT_IN, MOST_BARS, Chart, ChartsError, bars, labels, layered, numeric_columns, read_charts,
+    series, spans, summary, table, unit, widths,
 )
 from candide.core.facts import Fact, Facts
 from candide.core.location import Location, Position, Range
@@ -40,6 +40,7 @@ def test_every_built_in_chart_runs_on_an_empty_history_and_names_real_columns(na
     assert set(chart.y) <= columns
     assert not chart.open or chart.open in columns
     assert not chart.line or chart.line in columns
+    assert (chart.start in columns) == (chart.kind == "timeline")
     assert chart.reads in {"", "churn", "notes", "sizes"}
     assert not chart.detail or CHARTS[chart.detail].hidden
 
@@ -86,12 +87,9 @@ def test_snapshots_without_a_problem_count_zero():
     assert [row["problems"] for row in _rows(facts, "Problems per snapshot")] == [1, 0]
 
 
-def test_a_line_skips_a_missing_value_and_bars_are_outlined():
+def test_a_line_skips_a_missing_value():
     rows = [{"s": 1.0}, {"s": None}, {"s": 2}]
     assert series(Chart(name="n", sql="", y=("s",)), rows) == [([1.0, 3.0], [1.0, 2.0])]
-    assert series(Chart(name="n", sql="", kind="bars", y=("s",)), rows[:1]) == [
-        ([0.5, 0.5, 1.5, 1.5], [0.0, 1.0, 1.0, 0.0])
-    ]
     assert series(Chart(name="n", sql="", kind="rows", y=("s",)), rows) == []
 
 
@@ -155,9 +153,20 @@ def test_coverage_over_time_and_the_files_with_the_most_lines_not_run():
     assert rows == [{"path": "b.py", "missed": 2, "covered %": 50.0}, {"path": "a.py", "missed": 1, "covered %": 50.0}]
 
 
-def test_only_the_first_bars_are_drawn():
-    (drawn,) = series(Chart(name="n", sql="", kind="bars", y=("s",)), [{"s": 1}] * 1000)
-    assert max(drawn[0]) == 100.5
+def test_a_bar_has_the_name_of_its_row_and_one_without_a_value_is_left_out():
+    chart = Chart(name="n", sql="", kind="bars", y=("seconds",))
+    rows = [{"path": "a.c", "seconds": 2}, {"path": "b.c", "seconds": None}, {"path": "c.c", "seconds": 0.5}]
+    assert bars(chart, rows) == (["a.c", "c.c"], [2.0, 0.5], [0, 2]) and unit(chart) == "s"
+    assert series(chart, rows) == [] and bars(chart, []) == ([], [], [])
+    assert len(bars(chart, rows[:1] * 5000).names) == MOST_BARS
+
+
+def test_what_went_on_at_once_is_in_lanes_of_its_own():
+    chart = Chart(name="n", sql="", kind="timeline", start="start", y=("seconds",))
+    steps = [("a", 0, 3), ("b", 0, 1), ("c", 1, 1), ("lost", None, 1), ("d", 2.5, 1), ("e", 3, 1)]
+    shown = spans(chart, [{"path": name, "start": start, "seconds": seconds} for name, start, seconds in steps])
+    assert shown.names == ["a", "b", "c", "d", "e"] and shown.lanes == [0, 1, 1, 1, 0]
+    assert shown.ends == [3, 1, 2, 3.5, 4] and shown.rows == [0, 1, 2, 4, 5]
 
 
 def test_a_column_of_long_words_is_wider_within_reason():

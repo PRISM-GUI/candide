@@ -5,7 +5,7 @@ import prism
 import pytest
 
 from candide.app import build_window
-from candide.core import fonts, server_choice, tools
+from candide.core import server_choice, tools
 from candide.core.core import open_workspace
 from candide.core.location import Position, Range
 from candide.core.code_model import TextEdit
@@ -360,33 +360,31 @@ def test_an_editorconfig_that_changes_is_read_again(make, tmp_path):
         app.wait_until(lambda: window._indents["a.py"].width == 4, 10)
 
 
-def test_the_font_of_code_is_chosen_among_the_machines_and_offers_to_open_again(make, monkeypatch, tmp_path):
-    monkeypatch.setattr(fonts, "code_fonts", lambda: {"Hack": tmp_path / "hack.ttf", "Iosevka": tmp_path / "iosevka.ttf"})
+def test_the_font_of_code_is_chosen_among_the_machines_and_shows_at_once(make, monkeypatch):
+    shown = []
+    monkeypatch.setattr(prism, "mono_fonts", lambda: {"Hack": "hack.ttf", "Iosevka": "iosevka.ttf"})
+    monkeypatch.setattr(prism, "set_mono_font", shown.append)
     window = make()
-    window.may_reopen = True
     with prism.headless(window, timeout=20) as app:
         window._menu_chosen("Settings…")
         app.wait_until(lambda: window.st_font.options == ["Candide's own", "Hack", "Iosevka"], 5)
         assert window.st_font.value == "Candide's own" and not user_settings().joinpath("settings.toml").exists()
-        window.st_font.value = "Hack"
-        app.wait_until(lambda: user_settings().joinpath("settings.toml").exists() and _saved().get("font") == "Hack", 5)
-        app.wait_until(lambda: window.of_there.value and "font" in window.of_text.value and window.of_no.text == "Later", 5)
-        window.of_no.value += 1
-        app.wait_until(lambda: not window.of_there.value, 5)
-        window.st_font.value = "Iosevka"  # refused once, offered at the next change all the same
-        app.wait_until(lambda: window.of_there.value, 5)
-        window.st_font.value = "Candide's own"
-        app.wait_until(lambda: _saved()["font"] == "", 5)
+        for name, file in (("Hack", "hack.ttf"), ("Iosevka", "iosevka.ttf"), ("Candide's own", "")):
+            window.st_font.value = name
+            app.wait_until(lambda: shown and shown[-1] == file, 5)
+        assert _saved()["font"] == "" and shown == ["hack.ttf", "iosevka.ttf", ""]
 
 
 def test_a_font_this_machine_lost_stays_the_one_chosen(make, monkeypatch):
-    monkeypatch.setattr(fonts, "code_fonts", lambda: {"Hack": "hack.ttf"})
+    shown = []
+    monkeypatch.setattr(prism, "mono_fonts", lambda: {"Hack": "hack.ttf"})
+    monkeypatch.setattr(prism, "set_mono_font", shown.append)
     _settings('font = "Gone"\n')
     window = make()
     with prism.headless(window, timeout=20) as app:
         window._menu_chosen("Settings…")
         app.wait_until(lambda: window.st_font.options == ["Candide's own", "Gone", "Hack"], 5)
-        assert window.st_font.value == "Gone" and _saved() == {"font": "Gone"}
+        assert window.st_font.value == "Gone" and _saved() == {"font": "Gone"} and set(shown) <= {""}
 
 
 def test_prose_wraps_code_does_not_and_the_user_decides_for_a_file(make, tmp_path):

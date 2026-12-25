@@ -24,7 +24,6 @@ from candide.core.launch import candide_command
 from candide.core.setup import complete_path
 from candide.manager.kept import claim_kept
 from candide.ui.manager_window import manager_window
-from candide.ui.settings_window import code_font
 from candide.ui.start_window import start_window
 
 _LOGGER = logging.getLogger(__name__)
@@ -118,7 +117,7 @@ def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:
     prism.on_close_request(window.may_close)
     prism.on_file_drop(window.files_dropped)
     try:
-        prism.run(window, title=f"Candide - {workspace.name}", mono_font=code_font())
+        prism.run(window, title=f"Candide - {workspace.name}")
     except BaseException:
         failed = True
         raise
@@ -142,7 +141,7 @@ def _start(said: str = "") -> None:
         start.message.value = said
     prism.on_file_drop(start.folder_dropped)
     try:
-        prism.run(start, title="Candide", mono_font=code_font())
+        prism.run(start, title="Candide")
     finally:
         prism.on_file_drop(None)
         start.close()
@@ -155,14 +154,14 @@ def _start(said: str = "") -> None:
 def _manage() -> None:
     """The manager's window; one at a time, since it keeps one list and one chat. It opens, and closes, on a home
     whose disk does not answer too."""
-    font, claimed = _aside(code_font), _aside(claim_kept)
-    wait([font, claimed], _PROMPT_SECONDS)
+    claimed = _aside(claim_kept)
+    wait([claimed], _PROMPT_SECONDS)
     failure = claimed.exception() if claimed.done() else None
     if failure is None:
         window = manager_window(lambda: claimed.result()[1])
         try:
             prism.on_close_request(window.may_close)
-            prism.run(window, title="Candide - Projects", mono_font=font.result() if font.done() else "")
+            prism.run(window, title="Candide - Projects")
         finally:
             prism.on_close_request(None)
             window.close()

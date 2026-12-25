@@ -10,6 +10,7 @@ from candide.core.mermaid.text import one_line, statements, text, without_end
 
 HEADER = re.compile(r"^sequenceDiagram$", re.IGNORECASE)
 _ARROW = re.compile(r"<<-->>|<<->>|-->>|->>|-->|->|--x|-x|--\)|-\)")
+_HEADS = {">": "none", "x": "cross", ")": "open"}
 _PARTICIPANT = re.compile(r"^(?:create\s+)?(?:participant|actor)\s+(?P<who>\S.*)$", re.IGNORECASE)
 _NOTE = re.compile(r"^note\s+(?:(?P<side>left|right)\s+of|over)\s+(?P<who>[^:]*):(?P<text>.*)$", re.IGNORECASE)
 _FRAME = re.compile(r"^(?P<word>loop|alt|opt|par|critical|break|rect|box)(?:\s+(?P<title>.*))?$", re.IGNORECASE)
@@ -119,13 +120,12 @@ def _message(r: _Reading, stmt: str, line: int) -> bool:
     for name in (source, target):
         r.b.mention(name, line)
     drawn = arrow[0]
-    # simplify: a lost message (-x), an async one (-)) and one both ways (<<->>) have a plain head.
-    # Upgrade path: those heads in PRISM's Diagram.
     r.b.connect(
         source, target, line,
         label=_numbered(r, one_line(words)),
         style="dashed" if "--" in drawn else "solid",
-        head="none" if drawn in ("->", "-->") else "arrow",
+        head=_HEADS.get(drawn.lstrip("-"), "arrow"),
+        both_ways=drawn.startswith("<<"),
     )
     r.b.steps.append(Step("message"))
     return True

@@ -255,6 +255,18 @@ def test_a_line_of_the_file_opens_at_its_cell(tmp_path):
         shown.until(lambda: shown.tab.chosen is shown.cells[1] and shown.docs(1)[0].caret[0] == 1)
 
 
+def test_its_keys_do_nothing_with_the_keyboard_in_a_panel(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        asked = []
+        shown.window._notebooks._actions["Run Cell"] = asked.append
+        shown.window._post(lambda: (shown.window._reveal_panel("search"), shown.window.se_query.focus()))
+        shown.until(lambda: shown.window.layout.auto_open == "search")
+        shown.app.press_keys(["Ctrl+Enter"])
+        shown.app.type_text("typed")
+        shown.until(lambda: shown.window.se_query.value == "typed")
+        assert asked == []
+
+
 def test_f12_goes_to_the_cell_or_the_file_that_defines_a_name(tmp_path, monkeypatch):
     with Shown(tmp_path, *CELLS) as shown:
         code, asked = shown.window.core.code_model, []

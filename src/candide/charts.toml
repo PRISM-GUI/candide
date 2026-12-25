@@ -1,7 +1,9 @@
 # The charts of the Trends tab. Each is one query on the kept facts (see core/facts_history.py).
-#   kind    "line": one point a row, the first row is the oldest; "bars": one bar a row, in order;
-#           "rows": no plot, only the list
-#   y       the plotted columns
+#   kind    "line": one point a row, the first row is the oldest; "bars": one bar a row, named by its first column;
+#           "timeline": a block a row, named by its first column, those that went on at once in rows
+#           of their own; "rows": no plot, only the list
+#   y       the plotted columns; of "bars", one; of "timeline", how long it took
+#   start   of "timeline": the column that says when it began
 #   detail  the chart a double-clicked row opens, given that row's first column as $key
 #   open    the column holding the file a double-clicked row opens
 #   line    the column holding the line (from 1) of that file
@@ -60,6 +62,22 @@ open = "path"
 sql = """
 select taken, commit_id as commit, max(seconds) as seconds, path
 from compile_times where path = $key group by run, taken, commit_id, path order by run
+"""
+
+[[chart]]
+name = "Steps of the last build"
+kind = "timeline"
+start = "start"
+y = ["seconds"]
+open = "path"
+total = true
+empty = "No build kept yet: build once."
+sql = """
+select path, seconds, start from (
+    select path, value as seconds, cast(json_extract(data, '$.start') as double) as start, run,
+           max(run) over () as last
+    from fact_history where kind in ('compile', 'build_step') and json_extract(data, '$.start') is not null
+) where run = last order by start, seconds desc, path
 """
 
 [[chart]]
