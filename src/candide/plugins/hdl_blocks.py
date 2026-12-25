@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -78,6 +78,19 @@ class Design:
                 raise BlocksError(f"no module nor box named {name}")
             return self.top
         return found[0]
+
+    def way_to(self, path: str, line: int) -> tuple[tuple[str, ...], str] | None:
+        """The box of the code at that line, or of the nearest line above it: the boxes to go into from the top module, and its name."""
+        best, waiting, met = None, deque([((), self.top)]), {self.top}
+        while waiting:
+            way, key = waiting.popleft()
+            for box in self.modules[key].boxes:
+                if box.path == path and box.line <= line and (best is None or box.line > best[0]):
+                    best = box.line, way, box.name
+                if box.module and box.module not in met:
+                    met.add(box.module)
+                    waiting.append(((*way, box.name), box.module))
+        return None if best is None else best[1:]
 
 
 def read_design(netlist: bytes, language: str = VERILOG) -> Design:
@@ -270,6 +283,11 @@ def _bits(cell: dict, direction: str) -> list:
 
 def _ports_of(module: dict) -> Iterable[Port]:
     return [Port(name, _DIRECTIONS[port["direction"]], len(port["bits"])) for name, port in module["ports"].items()]
+
+
+def signal_name(said: str) -> str:
+    """The signal of a wire's name, that of `Port` and `_part`: "led" of "led [4]", "led[2:0]" and "2 bits of led"."""
+    return re.sub(r"^\d+ bits of |\s?\[[\d:]+\]$", "", said)
 
 
 def _names_a_clock(name: str) -> bool:

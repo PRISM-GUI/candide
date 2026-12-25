@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.location import Location, Position, Range
-from candide.plugins.hdl_blocks import Box, Design, Module
+from candide.plugins.hdl_blocks import Box, Design, Module, Wire, signal_name
 
 BLOCKS_KEY = "blocks:"  # its tab among the files; no file in the workspace is named so
 FAMILIES = {"module": "modules", "logic": "logic written here", "outside": "blocks of the chip", "port": "ports of this module"}
@@ -32,22 +32,20 @@ class Drawing:
     shown: tuple[int, ...]  # which boxes of the module the cards are
     cards: tuple[Card, ...]
     links: tuple[tuple[int, int, str], ...]
+    wires: tuple[Wire, ...]  # what the links are
     note: str
 
 
 def drawing(module: Module) -> Drawing:
     shown = _nearest(module, _MOST_BOXES)
     place = {box: number for number, box in enumerate(shown)}
-    links = tuple(
-        (place[wire.source], place[wire.target], _shortened(wire.names))
-        for wire in module.wires
-        if wire.source in place and wire.target in place
-    )
+    wires = tuple(wire for wire in module.wires if wire.source in place and wire.target in place)
+    links = tuple((place[wire.source], place[wire.target], _shortened(wire.names)) for wire in wires)
     notes = [
         f"{len(shown)} of {len(module.boxes)} boxes" if len(shown) < len(module.boxes) else "",
         f"not drawn: {', '.join(module.everywhere)}" if module.everywhere else "",
     ]
-    return Drawing(shown, tuple(_card(module.boxes[box]) for box in shown), links, "; ".join(filter(None, notes)))
+    return Drawing(shown, tuple(_card(module.boxes[box]) for box in shown), links, wires, "; ".join(filter(None, notes)))
 
 
 def _nearest(module: Module, most: int) -> tuple[int, ...]:
@@ -91,8 +89,8 @@ def _shortened(names: tuple[str, ...]) -> str:
     return ", ".join([*names[:_MOST_NAMES], *([f"+{more}"] if more > 0 else [])])
 
 
-def paint(diagram, drawn: Drawing) -> list[int]:
-    """In place of what was there; the drawing's id of each card."""
+def paint(diagram, drawn: Drawing) -> tuple[list[int], list[int]]:
+    """In place of what was there; the drawing's id of each card, and of each link."""
     diagram.clear()
     diagram.set_legend(families=list(FAMILIES.items()))
     ids = [
@@ -102,10 +100,9 @@ def paint(diagram, drawn: Drawing) -> list[int]:
         )
         for card in drawn.cards
     ]
-    for source, target, label in drawn.links:
-        diagram.connect(ids[source], ids[target], label=label)
+    links = [diagram.connect(ids[source], ids[target], label=label) for source, target, label in drawn.links]
     diagram.tidy()
-    return ids
+    return ids, links
 
 
 class BlockDiagram:
@@ -127,9 +124,12 @@ class BlockDiagram:
         self._design: Design | None = None
         self._inside: list[str] = []  # the boxes gone into, from the top module
         self._boxes: dict[int, Box] = {}
+        self._wires: dict[int, Wire] = {}
+        self._wanted: tuple[str, int] | None = None  # code whose box is shown once the design is read
         self._reading = self._read_again = self._asked = False
         self._unsubscribe: Callable[[], None] | None = None
         board.on_activate(self.activated)
+        board.on_link_click(self._wire_chosen)
 
     def show(self) -> None:
         if (reader := self._reader_of()) is None:
@@ -139,11 +139,45 @@ class BlockDiagram:
             self._unsubscribe = reader.observe(lambda: self._post(self._read))
         self._read(asked=True)
 
+    def show_code(self, path: str, line: int) -> None:
+        """The box that this code is, or is in."""
+        self._wanted = path, line
+        if self._design is None:
+            self.show()
+        else:
+            self._go_to_wanted()
+
+    def _go_to_wanted(self) -> None:
+        (path, line), self._wanted = self._wanted, None
+        found = self._design.way_to(path, line)
+        if found is None:
+            self._said(f"No box comes from line {line + 1} of {path}, nor from above it")
+            return
+        self._inside = list(found[0])
+        self._draw(fit=True)
+        for card, box in self._boxes.items():
+            if box.name == found[1]:
+                self.board.select(card)
+
+    def signals(self) -> tuple[list[str], tuple[str, ...]]:
+        """What the chosen wire carries, or the chosen port, and the boxes gone into where it is."""
+        wire, box = self._wires.get(self.board.selected_link()), self._boxes.get(self.board.selected_card())
+        names = wire.names if wire is not None else (box.name,) if box is not None and box.kind in ("input", "output") else ()
+        return list(dict.fromkeys(map(signal_name, names))), tuple(self._inside)
+
+    def _wire_chosen(self, link: int) -> None:
+        if (wire := self._wires.get(link)) is not None:
+            boxes = self._design_boxes()
+            self._said(f"{', '.join(wire.names)}: from {boxes[wire.source].name} to {boxes[wire.target].name}")
+
+    def _design_boxes(self) -> tuple[Box, ...]:
+        return self._modules_shown()[-1][1].boxes
+
     def leave(self) -> None:
         """Its tab was closed: nothing is read until it is asked for."""
         if self._unsubscribe is not None:
             self._unsubscribe()
-        self._unsubscribe, self._design, self._inside = None, None, []
+        self._unsubscribe, self._design, self._inside, self._wanted = None, None, [], None
 
     def back(self) -> None:
         if self._inside:
@@ -205,6 +239,8 @@ class BlockDiagram:
         else:
             first, self._design = self._design is None, found
             self._draw(fit=first)
+            if self._wanted is not None:
+                self._go_to_wanted()
         if self._read_again:
             self._read_again = False
             self._read()
@@ -233,7 +269,9 @@ class BlockDiagram:
         self._inside = [name for name, _ in way[1:]]
         module = way[-1][1]
         drawn = drawing(module)
-        self._boxes = {card: module.boxes[box] for card, box in zip(paint(self.board, drawn), drawn.shown)}
+        cards, links = paint(self.board, drawn)
+        self._boxes = {card: module.boxes[box] for card, box in zip(cards, drawn.shown)}
+        self._wires = dict(zip(links, drawn.wires))
         if fit:
             self.board.fit()
         self._said(drawn.note)
@@ -260,16 +298,28 @@ class BlocksSide:
         window.bl_back.observe(lambda _clicks: self.diagram.back())
         window.bl_again.observe(lambda _clicks: self.diagram.show())
         window.bl_code.observe(lambda _clicks: self.diagram.code())
+        window.bl_waves.observe(lambda _clicks: self._show_in_waves())
 
     def show(self) -> None:
         self.w._open_tool_tab(BLOCKS_KEY)
         self.diagram.show()
 
+    def show_code(self, path: str, line: int) -> None:
+        self.w._open_tool_tab(BLOCKS_KEY)
+        self.diagram.show_code(path, line)
+
+    def _show_in_waves(self) -> None:
+        names, inside = self.diagram.signals()
+        if names:
+            self.w._waves.show_named(names, inside)
+        else:
+            self._say(self.w.bl_path.value, "Choose a wire or a port first: its waves then show")
+
     def build(self, vb) -> None:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: [vb.widget(each) for each in (w.bl_back, w.bl_code, w.bl_again, w.bl_path, w.bl_note)]),
+                vb.hstack(lambda: [vb.widget(each) for each in (w.bl_back, w.bl_code, w.bl_waves, w.bl_again, w.bl_path, w.bl_note)]),
                 vb.diagram(w.bl_diagram),
                 vb.context_menu(self._menu.menu),
             )

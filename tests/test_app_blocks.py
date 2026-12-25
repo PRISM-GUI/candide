@@ -58,3 +58,18 @@ def test_a_closed_tab_reads_no_more(window):
     window.app.wait_until(lambda: len(window.bl_diagram.cards()) == 4, 20)
     window._post(lambda: window.open_files.erase(window.open_files.to_list().index(BLOCKS_KEY)))
     window.app.wait_until(lambda: window._blocks.diagram._unsubscribe is None, 20)
+
+
+def test_a_line_of_the_code_shows_its_box_and_a_port_asks_for_waves(window):
+    window._post(lambda: window._open("a.vhd"))
+    window.app.wait_until(lambda: window.current_path == "a.vhd", 10)
+    assert "Show in Block Diagram" in window._editor_menu_items()
+    window._post(lambda: (window._documents["a.vhd"].set_caret(13, 0), window._editor_menu_choice("Show in Block Diagram")))
+    window.app.wait_until(lambda: window.bl_diagram.selected_card() is not None, 20)
+    assert window.current_file.value == BLOCKS_KEY
+    assert window._blocks.diagram._boxes[window.bl_diagram.selected_card()].name == "slow"
+    window._post(window._blocks._show_in_waves)
+    window.app.wait_until(lambda: "Choose a wire or a port" in window.bl_note.value, 5)
+    led = window.bl_diagram.cards()[0]
+    window._post(lambda: (window.bl_diagram.select(led), window._blocks._show_in_waves()))
+    window.app.wait_until(lambda: "Nothing was simulated yet" in window.status.value, 5)

@@ -48,9 +48,12 @@ def first_signals(waves: Waves) -> list[Signal]:
     return found[:_FIRST]
 
 
-def signals_named(waves: Waves, name: str) -> list[Signal]:
-    """The outermost first, a wire once. The letters' case does not matter: in VHDL a simulator may write its own."""
+def signals_named(waves: Waves, name: str, inside: tuple[str, ...] = ()) -> list[Signal]:
+    """The outermost first, a wire once. The letters' case does not matter: in VHDL a simulator may write its own.
+    `inside`: only those of the module at the end of that way, when it has any."""
     found = [signal for signal in waves.signals if signal.name.lower() == name.lower()]
+    end = [each.lower() for each in inside]
+    found = [signal for signal in found if end and [each.lower() for each in signal.scope[-len(end):]] == end] or found
     once = {id(signal.trace): signal for signal in sorted(found, key=lambda signal: -len(signal.scope))}
     return sorted(once.values(), key=lambda signal: len(signal.scope))
 
@@ -118,9 +121,21 @@ def at_change(view: View, waves: Waves, columns: int, forward: bool) -> View:
 
 
 def next_radix(view: View, row: int) -> View:
+    return with_radix(view, row, RADICES[(RADICES.index(view.rows[row].radix) + 1) % len(RADICES)])
+
+
+def with_radix(view: View, row: int, radix: str) -> View:
     rows = list(view.rows)
-    rows[row] = dataclasses.replace(rows[row], radix=RADICES[(RADICES.index(rows[row].radix) + 1) % len(RADICES)])
+    rows[row] = dataclasses.replace(rows[row], radix=radix)
     return dataclasses.replace(view, rows=tuple(rows))
+
+
+def shifted(view: View, by: int) -> View:
+    """The selected row that much further down, or up, and still selected."""
+    rows = list(view.rows)
+    to = min(max(view.selected + by, 0), len(rows) - 1)
+    rows.insert(to, rows.pop(view.selected))
+    return dataclasses.replace(view, rows=tuple(rows), selected=to)
 
 
 def time_text(time: int, exponent: int) -> str:

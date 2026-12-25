@@ -8,6 +8,8 @@ import pytest
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
+from candide.core.waves_kept import WavesKept
+from candide.core.waves_view import View
 from candide.ui.waves_tab import WAVES_KEY
 from conftest import write_program
 from plugins.test_fpga import BENCH, GHDL, OTHER, WAVES
@@ -97,6 +99,47 @@ def test_what_was_chosen_stays_for_the_next_run(window):
     assert _names(waves) == ["counter_tb.count", "counter_tb.dut.state"]
     assert (waves.view.scale, waves.view.rows[0].radix) == (scale, "bin")
     assert [tree.checked(tree._ids[("counter_tb", name)]) for name in ("clk", "count")] == [False, True]
+
+
+def test_what_was_chosen_is_there_when_candide_opens_again(window, project):
+    waves = _simulated(window)
+    window._post(lambda: waves._toggle(waves.waves.signals[0], False))
+    window._post(lambda: setattr(window.wv_radix, "value", "bin"))
+    window.app.wait_until(lambda: waves.view.rows[0].radix == "bin", 5)
+    chosen = [("counter_tb.count", "bin"), ("counter_tb.dut.state", "hex")]
+
+    def kept():
+        return WavesKept(project / ".candide").rows("counter_tb", waves.waves)
+
+    window.app.wait_until(lambda: [(row.signal.path, row.radix) for row in kept()] == chosen, 5)
+    window._post(lambda: (setattr(waves, "view", View()), waves._read_run(waves._last_run())))
+    window.app.wait_until(lambda: _names(waves) == ["counter_tb.count", "counter_tb.dut.state"], 10)
+
+
+def test_a_right_click_offers_what_a_row_and_a_time_can_do(window):
+    waves = _simulated(window)
+    left = waves._size[0] - waves._room
+
+    def right_click(line, column=left + 1):
+        waves.hear(f"\x1b[<2;{column};{line}M".encode())
+        return waves._offered()
+
+    seen = []
+    window._post(lambda: seen.append(right_click(3)))
+    window.app.wait_until(lambda: seen, 5)
+    assert seen[0] == [
+        "Go to Code", "-", "Show as Decimal", "Show as Signed", "Show as Binary", "-", "Move Up", "Move Down", "Remove", "-",
+        "Measure from Here", "-", "Show the Whole Simulation",
+    ]
+    assert waves.view.selected == 1 and waves.view.cursor is None
+    window._post(lambda: [waves._chosen(label) for label in ("Show as Binary", "Move Up", "Measure from Here")])
+    window.app.wait_until(lambda: waves.view.marker == 0, 5)
+    assert _names(waves)[0] == "counter_tb.count" and (waves.view.rows[0].radix, waves.view.selected) == ("bin", 0)
+    window._post(lambda: seen.append(right_click(2, column=1)))
+    window.app.wait_until(lambda: len(seen) == 2, 5)
+    assert "Stop Measuring" in seen[1] and "Measure from Here" not in seen[1]
+    window._post(lambda: waves._chosen("Remove"))
+    window.app.wait_until(lambda: _names(waves) == ["counter_tb.clk", "counter_tb.dut.state"], 5)
 
 
 def test_what_does_not_compile_shows_the_problems(window, project):

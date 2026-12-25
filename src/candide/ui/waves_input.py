@@ -10,10 +10,11 @@ _SAID = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])|\x1b(?:\[|O)([A-H])|\x1b\[(
 _KEYS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left", b"H": "home", b"F": "end"}
 _NUMBERED = {b"1": "home", b"4": "end", b"5": "page_up", b"6": "page_down", b"3": "delete", b"7": "home", b"8": "end"}
 _CTRL, _MOVED, _WHEEL = 16, 32, 64
+_RIGHT = 2
 
 
 class Heard(NamedTuple):
-    what: str  # "press", "drag", "release", "wheel_up", "wheel_down", "key"
+    what: str  # "press", "drag", "release", "menu" (the right button), "wheel_up", "wheel_down", "key"
     key: str = ""
     column: int = 0  # from 0
     line: int = 0
@@ -36,6 +37,8 @@ def _mouse(code: int, column: int, line: int, pressed: bool) -> Heard | None:
     ctrl, button = bool(code & _CTRL), code & 3
     if code & _WHEEL:
         return Heard("wheel_down" if button else "wheel_up", "", column, line, ctrl) if button < 2 else None
+    if button == _RIGHT and pressed and not code & _MOVED:
+        return Heard("menu", "", column, line, ctrl)
     if button != 0:
         return None
     what = "drag" if code & _MOVED else "press" if pressed else "release"

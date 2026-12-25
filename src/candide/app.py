@@ -70,6 +70,7 @@ from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
 from candide.plugins.github_model import VERDICTS
+from candide.plugins.hdl_project import is_source
 from candide.ui.pull_review_view import ReviewFiles
 from candide.ui.pull_review_window import PullReviewSide, is_pull_key, pull_title
 from candide.ui.ci_window import is_run_key, run_title
@@ -877,6 +878,7 @@ class _Window(prism.Model):
             "Module map": self._show_module_map_here,
             "Show Assembly": self._assembly.show,
             "Show in Waves": self._show_in_waves,
+            "Show in Block Diagram": self._show_in_blocks,
             "Show diagram": self._show_diagram_here,
             "History of this file": lambda: self._show_history(self._path),
             "History of these lines": self._show_lines_history,
@@ -1641,7 +1643,11 @@ class _Window(prism.Model):
         return word_at(self._open_text(here.path).split("\n")[block], byte)
 
     def _show_in_waves(self) -> None:
-        self._waves.show_named(self._word_at_caret())
+        self._waves.show_named(list(filter(None, [self._word_at_caret()])))
+
+    def _show_in_blocks(self) -> None:
+        if (here := self._caret_location()) is not None:
+            self._blocks.show_code(here.path, here.range.start.line)
 
     def _show_rename(self) -> None:
         here, word = self._caret_location(), self._word_at_caret()
@@ -1721,6 +1727,7 @@ class _Window(prism.Model):
         return editor_items(
             markdown=self._path is not None and _is_markdown(self._path), agents=self.core.agents is not None,
             cpp=language is not None and language.name == "cpp", waves=self._waves.waves is not None,
+            blocks=self.core.hdl_design is not None and self._path is not None and is_source(self._path),
         )
 
     def _editor_menu_choice(self, label: str) -> None:
@@ -2821,6 +2828,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wv_source = signals
         wv_signals = prism.tree_field(signals)
         wv_menu = prism.context_menu(["Go to Code"])
+        wv_row_menu = prism.context_menu([])
         wv_run = prism.button("Simulate", primary=False, tooltip="Run the test bench again")
         wv_further = prism.button("\u2212", primary=False, tooltip="Zoom out")
         wv_closer = prism.button("+", primary=False, tooltip="Zoom in")
@@ -2831,6 +2839,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wv_note = prism.label("", tooltip=WAVES_HOW)
         bl_back = prism.button("Back", primary=False)
         bl_code = prism.button("Code", primary=False, tooltip="The chosen box in the code")
+        bl_waves = prism.button("Waves", primary=False, tooltip="The chosen wire, or port, in the last simulation's waves")
         bl_again = prism.button("Read Again", primary=False, tooltip="Reads the design again; one in Python is run for it")
         bl_path = prism.label("", tooltip="Double-click a module to go in")
         bl_note = prism.label("")

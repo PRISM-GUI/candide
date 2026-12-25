@@ -4,24 +4,30 @@
 from __future__ import annotations
 
 import dataclasses
-import functools
+import logging
 import pathlib
+from collections.abc import Callable
 
 import prism
 
+from candide.core.last_word import LastWord
 from candide.core.location import Location, Position, Range
 from candide.core.vcd import Signal, Waves, WavesError
 from candide.core.wave_files import SUFFIXES, read_waves
 from candide.core.waves_draw import HEADER, drawn, left_width, name_width
+from candide.core.waves_kept import WavesKept
 from candide.core.waves_view import (
-    RADICES, Row, View, at_change, at_time, first_signals, fitted, moved, next_radix, pointed, scrolled, selected, signals_named,
-    with_rows, zoomed,
+    RADICES, Row, View, at_change, at_time, first_signals, fitted, moved, next_radix, pointed, scrolled, selected, shifted, signals_named,
+    with_radix, with_rows, zoomed,
 )
 from candide.ui.waves_input import ASK_MOUSE, Heard, heard
 
 WAVES_KEY = "waves:"  # its tab among the files; no file in the workspace is named so
 NOTHING = "Nothing was simulated yet: Simulate runs the test bench and shows its waves here."
-HOW = "Click: values at that time. Drag or wheel: move or zoom. Left, Right: from change to change. M: measure from here. C: go to the code."
+HOW = "Click: values at that time. Drag or wheel: move or zoom. Right click: more. Left, Right: from change to change. M: measure from here. C: go to the code."
+_LOGGER = logging.getLogger(__name__)
+_LAST_WRITE_SECONDS = 2.0
+_AS = {"hex": "Show as Hexadecimal", "dec": "Show as Decimal", "signed": "Show as Signed", "bin": "Show as Binary"}
 _CLOSER = 1.5
 _MOST_NAMED = 20
 _QUIET = b"\x1b[?25l\x1b[?7l"  # no cursor of its own, no line that wraps
@@ -127,6 +133,9 @@ class WavesSide:
         self._terminal = None
         self._pressed: Heard | None = None
         self._dragged = False
+        self._menu_time: int | None = None  # under the pointer when the menu was asked for
+        self._kept = WavesKept(window.core.persist_dir)
+        self._saver = LastWord(self._kept.write, lambda error: _LOGGER.warning("the chosen waves are not kept: %s", error))
         window.wv_source.toggle = self._toggle
         window.wv_radix.observe(self._radix_picked)
         window.wv_note.value = NOTHING
@@ -141,10 +150,14 @@ class WavesSide:
             button.observe(lambda _clicks, act=act: act() if self.waves is not None or act == self.simulate else None)
         window.wv_signals.observe_activate(self._go_to_code)
         window.wv_menu.on_choice(lambda _label: self._go_to_code(window.wv_signals.selected))
+        window.wv_row_menu.on_open(self._offered)
+        window.wv_row_menu.on_choice(self._chosen)
         self._stop = window.core.facts.observe_runs(lambda _run: window._post(self.refresh))
 
     def stop(self) -> None:
         self._stop()
+        if not self._saver.close(_LAST_WRITE_SECONDS):
+            _LOGGER.warning("the last choice of waves is not written")
 
     @property
     def there(self) -> bool:
@@ -161,7 +174,7 @@ class WavesSide:
                     )
                 ),
                 vb.split(
-                    [lambda: self._build_signals(vb), lambda: vb.terminal(self._canvas())],
+                    [lambda: self._build_signals(vb), lambda: self._build_waves(vb)],
                     sizes=[200, 800],
                 ),
             )
@@ -170,6 +183,9 @@ class WavesSide:
     def _build_signals(self, vb) -> None:
         w = self.w
         vb.vstack(lambda: (vb.tree(w.wv_signals, detail=False, filter=True), self.there and vb.context_menu(w.wv_menu)))
+
+    def _build_waves(self, vb) -> None:
+        vb.vstack(lambda: (vb.terminal(self._canvas()), vb.context_menu(self.w.wv_row_menu)))
 
     def _canvas(self):
         if self._terminal is None:
@@ -270,7 +286,7 @@ class WavesSide:
             return
         self.waves, before, same = waves, self.view, self._bench == run.bench
         self._bench = run.bench
-        self.view = _kept(before, waves) if same and before.rows else View(tuple(map(Row, first_signals(waves))))
+        self.view = _kept(before, waves) if same and before.rows else View(self._kept.rows(run.bench, waves) or tuple(map(Row, first_signals(waves))))
         if not same or not before.rows:
             self.view = fitted(self.view, waves, self._room)
         if run.failed_at is not None:
@@ -284,14 +300,17 @@ class WavesSide:
 
     # To the code and from it
 
-    def show_named(self, name: str) -> None:
-        """The signals of that name, and the first of them selected."""
-        found = signals_named(self.waves, name) if self.waves is not None and name else []
+    def show_named(self, names: list[str], inside: tuple[str, ...] = ()) -> None:
+        """The signals of those names, of the module at the end of `inside` when it has some, and the first of them selected."""
+        if self.waves is None:
+            self.w.status.value = "Nothing was simulated yet: there are no waves"
+            return
+        found = [signal for name in names for signal in signals_named(self.waves, name, inside)]
         if not found:
-            self.w.status.value = f"No signal of the waves is named {name}" if name else "No name at the caret"
+            self.w.status.value = f"No signal of the waves is named {' nor '.join(names)}" if names else "No name at the caret"
         elif self._open_tab():
             self.view = with_rows(self.view, found[:_MOST_NAMED])
-            self._rows_changed()
+            self._rows_chosen()
 
     def _go_to_code(self, node: int | None) -> None:
         if node is not None and (signal := self.w.wv_source.signal(node)) is not None:
@@ -315,7 +334,16 @@ class WavesSide:
     def _toggle(self, signal: Signal, on: bool) -> None:
         rows = [row for row in self.view.rows if row.signal.path != signal.path]
         self.view = dataclasses.replace(self.view, rows=tuple([*rows, Row(signal)] if on else rows))
+        self._rows_chosen()
+
+    def _rows_chosen(self) -> None:
+        """By the user: kept for the next time."""
+        self._keep()
         self._rows_changed()
+
+    def _keep(self) -> None:
+        self._kept.note(self._bench, self.view.rows)
+        self._saver.put(self._kept.text())
 
     def _rows_changed(self) -> None:
         self.w.wv_source.tick({row.signal.path for row in self.view.rows})
@@ -325,9 +353,7 @@ class WavesSide:
     def _radix_picked(self, radix: str | None) -> None:
         rows = self.view.rows
         if radix in RADICES and rows and rows[self.view.selected].radix != radix:
-            changed = dataclasses.replace(rows[self.view.selected], radix=radix)
-            at = self.view.selected
-            self._show(dataclasses.replace(self.view, rows=(*rows[:at], changed, *rows[at + 1 :])))
+            self._show(with_radix(self.view, self.view.selected, radix))
 
     # The picture
 
@@ -346,7 +372,10 @@ class WavesSide:
         self._show(fitted(self.view, self.waves, self._room) if whole else self.view)
 
     def _show(self, view: View) -> None:
+        chosen = [row.radix for row in view.rows] != [row.radix for row in self.view.rows]
         self.view = view
+        if chosen:
+            self._keep()
         if view.rows:
             self.w.wv_radix.value = view.rows[view.selected].radix
         self._draw()
@@ -408,6 +437,8 @@ class WavesSide:
         column = at.column - left_width(self.view.rows)
         if at.what.startswith("wheel"):
             self._wheel(at.what == "wheel_up", column)
+        elif at.what == "menu":
+            self._right_click(at, column)
         elif at.what == "press":
             self._pressed, self._dragged = at, False
         elif at.what == "drag" and self._pressed is not None:
@@ -419,6 +450,51 @@ class WavesSide:
             if self._pressed is not None and not self._dragged:
                 self._click(at, column)
             self._pressed = None
+
+    def _right_click(self, at: Heard, column: int) -> None:
+        """The row under the pointer is selected; PRISM then opens the menu, which asks `_offered`."""
+        row = self.view.top + at.line - HEADER
+        on_row = at.line >= HEADER and row < len(self.view.rows)
+        self._menu_time = pointed(self.view, self.waves, column, row if on_row else None).cursor if column >= 0 else None
+        if on_row:
+            self._show(selected(self.view, row, self._lines))
+
+    def _offered(self) -> list[str]:
+        """What the right click offers, a line between the groups."""
+        return [label for group in self._groups() for label in ("-", *group)][1:]
+
+    def _chosen(self, label: str) -> None:
+        for group in self._groups():
+            if label in group:
+                group[label]()
+                return
+
+    def _groups(self) -> list[dict[str, Callable[[], None]]]:
+        """Of the selected row, of the time under the pointer, of the whole."""
+        if self.waves is None:
+            return []
+        view, at = self.view, self._menu_time
+        measures = {}
+        if at is not None:
+            measures["Measure from Here"] = lambda: self._show(dataclasses.replace(view, marker=at))
+        if view.marker is not None:
+            measures["Stop Measuring"] = lambda: self._show(dataclasses.replace(view, marker=None))
+        whole = {"Show the Whole Simulation": lambda: self._show(fitted(view, self.waves, self._room))}
+        return [group for group in (*self._row_groups(view), measures, whole) if group]
+
+    def _row_groups(self, view: View) -> list[dict[str, Callable[[], None]]]:
+        if not view.rows:
+            return []
+        row = view.rows[view.selected]
+        code = {"Go to Code": lambda: self._open_code(row.signal)} if self.there else {}
+        others = [radix for radix in RADICES if radix != row.radix and row.signal.kind == "bits" and row.signal.width > 1]
+        ways = {_AS[radix]: lambda radix=radix: self._show(with_radix(view, view.selected, radix)) for radix in others}
+        places = {"Move Up": lambda: self._shift(-1), "Move Down": lambda: self._shift(1), "Remove": lambda: self._toggle(row.signal, False)}
+        return [code, ways, places]
+
+    def _shift(self, by: int) -> None:
+        self.view = shifted(self.view, by)
+        self._rows_chosen()
 
     def _wheel(self, up: bool, column: int) -> None:
         if column >= 0:

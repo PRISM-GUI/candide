@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from candide.plugins.hdl_blocks import BlocksError, blocks_text, read_design
+from candide.plugins.hdl_blocks import BlocksError, blocks_text, read_design, signal_name
 
 
 def _module(ports, cells=(), nets=(), **attributes):
@@ -202,3 +202,7 @@ def test_a_module_made_in_python_is_named_without_those_that_hold_it(mark):
     assert [module.title for module in design.modules.values()] == ["Top", "uart", "tx"]
     (uart,), (tx,) = design.modules["Top"].boxes, design.modules[inner].boxes
     assert (uart.title, uart.path, uart.line, tx.path) == ("uart", "src/top.py", 11, "")
+
+
+def test_the_signal_of_a_wires_name():
+    assert [signal_name(said) for said in ("led [4]", "led[2:0]", "led[3]", "2 bits of led", "tick")] == ["led"] * 4 + ["tick"]

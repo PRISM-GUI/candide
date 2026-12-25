@@ -15,7 +15,7 @@ def _design():
 
 class FakeDiagram:
     def __init__(self):
-        self.cards, self.links, self.fits, self.chosen = [], [], 0, None
+        self.cards, self.links, self.fits, self.chosen, self.wire, self.lit = [], [], 0, None, None, []
 
     def __getattr__(self, name):
         return lambda *_args, **_options: None
@@ -36,6 +36,15 @@ class FakeDiagram:
 
     def selected_card(self):
         return self.chosen
+
+    def selected_link(self):
+        return self.wire
+
+    def on_link_click(self, callback):
+        self.click = callback
+
+    def select(self, card):
+        self.lit.append(self.cards[card - 101]["title"])
 
 
 class Reader:
@@ -102,6 +111,34 @@ def test_the_chosen_boxes_code_opens(shown):
     shown.board.chosen = _card(shown, "slow")
     shown.code()
     assert shown.opened == [("a.vhd", 13)]
+
+
+def test_a_clicked_wire_says_what_it_carries_and_gives_its_signals(shown):
+    link = 1 + [label for _, _, label in shown.board.links].index("tick")
+    shown.board.click(link)
+    assert shown.said[-1][1] == "tick: from slow to number"
+    assert shown.signals() == ([], ())
+    shown.board.wire = link
+    assert shown.signals() == (["tick"], ())
+    shown.board.wire, shown.board.chosen = None, _card(shown, "led [4]")
+    assert shown.signals() == (["led"], ())
+    shown.activated(_card(shown, "number"))
+    assert shown.signals()[1] == ("number",)
+
+
+def test_a_line_of_code_leads_to_its_box(shown):
+    shown.show_code("a.vhd", 13)
+    assert (shown.said[-1][0], shown.board.lit[-1]) == ("top", "slow")
+    shown.show_code("a.vhd", 90)  # the last box that starts above it
+    assert shown.board.lit[-1] == "logic"
+    shown.show_code("b.vhd", 3)
+    assert "No box comes from line 4 of b.vhd" in shown.said[-1][1]
+
+
+def test_the_box_of_a_line_shows_once_the_design_is_read(shown):
+    shown.leave()
+    shown.show_code("a.vhd", 13)
+    assert shown.board.lit[-1] == "slow"
 
 
 def test_a_changed_source_is_read_again_where_one_was(shown):

@@ -64,6 +64,8 @@ def test_the_signals_of_a_name_are_each_wire_once_the_outermost_first(folder):
     waves = read_waves(folder / "a.vcd", folder / "project")
     assert [signal.path for signal in signals_named(waves, "CLK")] == ["counter_tb.clk"]
     assert signals_named(waves, "none") == []
+    assert [signal.path for signal in signals_named(waves, "clk", ("DUT",))] == ["counter_tb.dut.clk"]
+    assert [signal.path for signal in signals_named(waves, "state", ("elsewhere",))] == ["counter_tb.dut.state"]
     clk, count, _, state = waves.signals
     view = with_rows(View((Row(clk),)), [state])
     assert ([row.signal.name for row in view.rows], view.selected) == (["clk", "state"], 1)
