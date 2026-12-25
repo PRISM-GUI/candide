@@ -1,10 +1,12 @@
 import pathlib
 
+import pytest
+
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.plugins.pytest_model import (
     section_of,
-    Test, at_line, counts, fact_of, from_facts, parts, problems, records, reported, under, without_gone,
+    Test, at_line, counts, fact_of, from_facts, parts, problems, records, reported, under, without_gone, written_at,
 )
 
 ROOT = pathlib.Path("/project")
@@ -105,3 +107,31 @@ def test_the_section_of_one_failed_test():
 def test_two_failed_tests_of_one_name_are_not_told_apart():
     twice = _PRINTED[:-2] + _PRINTED[1:]
     assert section_of(twice, "test_a.py::test_bad") == ""
+
+
+_SOURCE = '''import pytest
+
+class TestA:
+    class TestB:
+        @pytest.mark.slow
+        @pytest.mark.fast
+        async def test_c(self):
+            def test_inside(): pass
+
+    def helper(self): pass
+
+def test_d(): pass
+def other(): pass
+'''
+
+
+@pytest.mark.parametrize("line, id", [
+    (4, "t.py::TestA::TestB::test_c"), (7, "t.py::TestA::TestB::test_c"), (11, "t.py::test_d"),
+    (0, None), (2, None), (8, None), (9, None), (12, None), (40, None),
+])  # fmt: skip
+def test_a_test_is_found_in_the_text_from_its_first_decorator_to_its_last_line(line, id):
+    assert written_at(_SOURCE, "t.py", line) == id
+
+
+def test_a_text_that_does_not_parse_has_no_test():
+    assert written_at("def test_a(:", "t.py", 0) is None and written_at("\0", "t.py", 0) is None

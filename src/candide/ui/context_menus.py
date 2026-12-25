@@ -36,10 +36,17 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
     return items
 
 
-def editor_items(markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False) -> list[str]:
+def editor_items(
+    markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, test: bool = False
+) -> list[str]:
+    """`test`: the line clicked is in one."""
     return [
+        *(["Run Test at Cursor", "Debug Test at Cursor", "-"] if test else []),
         "Go to Definition",
         "Find References",
+        "Rename Symbol…",
+        "Quick Fix…",
+        "-",
         "Show in symbol graph",
         "Module map",
         "History of this file",
@@ -48,8 +55,7 @@ def editor_items(markdown: bool = False, agents: bool = False, cpp: bool = False
         *(["Show Assembly"] if cpp else []),
         *(["Show in Waves"] if waves else []),
         *(["Show in Block Diagram"] if blocks else []),
-        "Rename Symbol…",
-        "Quick Fix…",
+        "-",
         "Format Document",
         "Format Selection",
         *([ASK] if agents else []),

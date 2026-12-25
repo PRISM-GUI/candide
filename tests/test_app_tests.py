@@ -61,12 +61,17 @@ def test_the_test_at_the_caret_runs_alone(window):
         window._post(lambda: window._go_to_line("test_a.py", 4))
         app.wait_until(lambda: window.current_path == "test_a.py", 10)
         window._post(lambda: window._run_chosen("Run Test at Cursor"))
-        app.wait_until(lambda: "No known test" in window.status.value, 10)
+        app.wait_until(lambda: window.tests_summary.value == "1 passed" and _done(window), 30)  # nobody asked for the tests yet
+        printed = window.run_lines.text
         window._post(lambda: window._tests._start("tests.find"))
-        app.wait_until(lambda: window.tests_summary.value == "2 not run" and _done(window), 30)
-        assert "test_good" not in window.run_lines.text  # the names go in no console
+        app.wait_until(lambda: window.tests_summary.value == "1 passed, 1 not run" and _done(window), 30)
+        assert window.run_lines.text == printed  # the names go in no console
         window._post(lambda: window._run_chosen("Run Test at Cursor"))
         app.wait_until(lambda: window.tests_summary.value == "1 passed, 1 not run" and _done(window), 30)
+        assert window._editor_menu_items()[:2] == ["Run Test at Cursor", "Debug Test at Cursor"]
+        window._post(lambda: window._go_to_line("test_a.py", 1))
+        app.wait_until(lambda: window._current_line() == ("test_a.py", 1), 10)
+        assert "Run Test at Cursor" not in window._editor_menu_items()
 
 
 def test_run_all_tests_runs_pytest_and_the_filter_shows_failures(window):

@@ -1756,12 +1756,17 @@ class _Window(prism.Model):
         )
 
     def _editor_menu_choice(self, label: str) -> None:
+            test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         self._go_chosen(label)
         self._edit_chosen(label)
         self._clipboard_chosen(label)
 
     def _clipboard_chosen(self, label: str) -> None:
         if label == "Paste":
+        if label == "Debug Test at Cursor":
+            self._debug.chosen(label)
+        elif label in _TEST_ITEMS:
+            self._run_chosen(label)
             prism.paste()
         elif label in ("Cut", "Copy"):
             self._copy_selection(cut=label == "Cut")

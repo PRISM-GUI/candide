@@ -3,6 +3,7 @@ what was known, and turned into facts. Pure: no process, no file."""
 
 from __future__ import annotations
 
+import ast
 import json
 import pathlib
 import re
@@ -161,6 +162,28 @@ def modules_not_found(tests: Iterable[Test], built: Container[str] = ()) -> tupl
     the project has to build, one of `built`."""
     names = (name for test in tests if test.bad for name in _NOT_FOUND.findall(test.message))
     return tuple(dict.fromkeys(name for name in names if "." not in name or name in built))
+
+
+def written_at(text: str, path: str, line: int) -> str | None:
+    """The test that `text`, the content of `path`, has at `line`; no need to have asked pytest for its tests."""
+    try:
+        inside = ast.parse(text).body
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    names = [path]
+    while (part := next((each for each in inside if _covers(each, line + 1)), None)) is not None:
+        names.append(part.name)
+        if not isinstance(part, ast.ClassDef):
+            return "::".join(names) if part.name.startswith("test") else None
+        inside = part.body
+    return None
+
+
+def _covers(part: ast.stmt, line: int) -> bool:
+    if not isinstance(part, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return False
+    first = min([part.lineno, *(each.lineno for each in part.decorator_list)])
+    return first <= line <= part.end_lineno
 
 
 def _at(line: int) -> Range:

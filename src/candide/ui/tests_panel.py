@@ -14,7 +14,7 @@ from candide.plugins import cargo_tests, go_tests, node_tests
 from candide.plugins.cargo_tests import doc_place
 from candide.plugins.compiler_output import shown
 from candide.plugins.hdl_project import FILE as FPGA_FILE
-from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of, under
+from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of, under, written_at
 from candide.plugins.pytest_tests import CHANNEL
 from candide.plugins.run import language_of_build
 from candide.ui import panel_icons
@@ -277,11 +277,15 @@ class TestsSide:
             self.w.status.value = _NO_PLACE
             return None
         here = self.w._caret_line()
-        id = None if here is None else at_line(self._known().values(), *here)
+        id = None if here is None else self.written_at(*here) or at_line(self._known().values(), *here)
         if id is None:
             more = ": \u201cFind\u201d in the Tests panel looks for new ones" if _PYTEST in runners else ""
             self.w.status.value = f"No known test at the caret{more}"
         return id
+
+    def written_at(self, path: str, line: int) -> str | None:
+        """pytest's test in the text of `path` as it is now, found by the panel or not."""
+        return written_at(self.w._open_text(path), path, line) if path.endswith(".py") and _PYTEST in self._runners() else None
 
     def _chosen(self, label: str) -> None:
         source, node = self.w.tests_source, self.w.tests_rows.selected
