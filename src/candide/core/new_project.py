@@ -102,10 +102,20 @@ def _copy(*args, **keywords) -> None:
     copier.run_copy(*args, **keywords)
 
 
+def taken(dest: Path) -> str:
+    """Why no project can be made there; "" when one can."""
+    try:
+        if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
+            return f"{dest} already exists and is not empty."
+    except OSError as error:
+        return f"{dest} cannot be read: {error.strerror or error}"
+    return ""
+
+
 def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = False,
              copy=_copy, run=subprocess.run, version: str | None = None) -> Generated:
-    if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
-        raise NewProjectError(f"{dest} already exists and is not empty.")
+    if why := taken(dest):
+        raise NewProjectError(why)
     from copier.errors import UnsafeTemplateError
 
     existed = dest.exists()

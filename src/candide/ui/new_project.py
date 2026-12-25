@@ -30,6 +30,7 @@ from candide.core.new_project import (
     fetch_questions,
     generate,
     local_folder,
+    taken,
     user_name,
 )
 from candide.core.templates import Template, TemplateStore, all_templates
@@ -138,6 +139,7 @@ class NewProjectSide:
         self._seen: dict[str, object] = {}  # what the form proposed
         self._author = ""
         self._dest_seen = ""
+        self._taken = ""  # why the folder chosen cannot be used, as it is shown
         self._cache: dict[tuple, list[Field]] = {}
         self._busy = False
         self._token = 0  # which form a result belongs to: a newer form makes older results stale
@@ -148,6 +150,7 @@ class NewProjectSide:
         window.np_next.observe(lambda _clicks: self._other())
         window.np_create.observe(lambda _clicks: self.create())
         window.np_source.on_submit(lambda _text: self._other())
+        window.np_dest.observe(lambda _text: self._look_at_destination())
         window.np_dest.on_submit(lambda _text: self.create())
         window.np_cancel.observe(lambda _clicks: setattr(window.np_form_popup, "open", False))
         window.np_trust_yes.observe(lambda _clicks: self._trusted())
@@ -362,6 +365,26 @@ class NewProjectSide:
         if self.w.np_dest.value in ("", self._dest_seen):
             self.w.np_dest.value = fresh
         self._dest_seen = fresh
+
+    def _look_at_destination(self) -> None:
+        """On the worker: the folder may be on a slow disk."""
+        text = self.w.np_dest.value
+        try:
+            dest = destination_of(text)
+        except NewProjectError:  # said when the project is made: it may be half typed
+            self._destination_seen(text, "")
+            return
+        self._worker.submit(taken, dest).add_done_callback(
+            lambda done: self.w._post(lambda: self._destination_seen(text, done.result())) if not done.cancelled() else None
+        )
+
+    def _destination_seen(self, text: str, why: str) -> None:
+        message = self.w.np_message
+        if text != self.w.np_dest.value or self._busy:
+            return
+        if why or message.value == self._taken:  # never over what else is said there
+            message.value = why
+        self._taken = why
 
     def create(self) -> None:
         template, w = self._template, self.w

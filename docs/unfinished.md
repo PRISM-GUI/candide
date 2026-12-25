@@ -193,7 +193,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - An update of a PRISM app where the user changed the lines next to PRISM's version leaves the old version in that
   file: PRISM's template should name the release itself.
-- New Project says that the folder exists only once Create is clicked.
 
 ## Notifications
 

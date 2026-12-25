@@ -455,6 +455,18 @@ def test_the_destination_follows_the_name_until_edited(window, tmp_path):
     assert window.np_dest.value == str(tmp_path / "mine")
 
 
+def test_a_folder_that_is_already_there_is_said_before_create(window, tmp_path):
+    (tmp_path / "full").mkdir()
+    (tmp_path / "full" / "a.txt").write_text("mine")
+    with prism.headless(window, timeout=10) as app:
+        window._post(lambda: window._new_project.choose(_fake_template(tmp_path)))
+        app.wait_until(lambda: window.np_form_popup.open or window._new_project._template is not None, 5)
+        window.np_dest.value = str(tmp_path / "full")
+        app.wait_until(lambda: "already exists and is not empty" in window.np_message.value, 5)
+        window.np_dest.value = str(tmp_path / "new")
+        app.wait_until(lambda: window.np_message.value == "", 5)
+
+
 def test_project_new_generates_without_ui_and_never_grants_trust(window, tmp_path, monkeypatch):
     seen = []
 
