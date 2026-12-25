@@ -11,9 +11,10 @@ from candide.plugins.project_setup import project_checks
 from candide.ui.command_watch import CommandWatch
 from candide.ui.github_window import open_web
 from candide.ui.offers import Offer
+from candide.ui.suite_install import SuiteInstall
 
 _OFFER = "setup"
-_DO = {setup.Typed: "click for the command", setup.ServerInstall: "click to install", setup.DebuggerInstall: "click to install", setup.Page: "click for its page"}
+_DO = {setup.Typed: "click for the command", setup.ServerInstall: "click to install", setup.DebuggerInstall: "click to install", setup.FpgaTools: "click to download", setup.Page: "click for its page"}
 
 
 def row(check: setup.Check) -> str:
@@ -40,6 +41,7 @@ class SetupSide:
         self.needed: list[setup.Check] = []  # by the project, and missing
         window.su_rows.observe_selected(self._chosen)
         self._watch: CommandWatch | None = None
+        self._suite = SuiteInstall(window, self.look)
         window.su_offers.observe(lambda _clicks: self._ask_back())
         window.su_again.observe(lambda _clicks: self.look())
         window.su_close.observe(lambda _clicks: setattr(window.su_popup, "open", False))
@@ -117,6 +119,8 @@ class SetupSide:
             w._install(fix.language, fix.server)
         elif isinstance(fix, setup.DebuggerInstall):
             w._run_command("debug.install_adapter", worker=w._installer, language=fix.language, adapter=fix.debugger)
+        elif isinstance(fix, setup.FpgaTools):
+            self._suite.ask()
         else:
             open_web(fix.url)
 

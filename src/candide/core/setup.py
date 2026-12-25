@@ -48,7 +48,12 @@ class Page:
     url: str
 
 
-Fix = Typed | ServerInstall | DebuggerInstall | Page
+@dataclass(frozen=True)
+class FpgaTools:
+    """The FPGA tools (oss-cad-suite), which Candide downloads for every project once the user agreed."""
+
+
+Fix = Typed | ServerInstall | DebuggerInstall | FpgaTools | Page
 
 
 def how(fix: Fix | None) -> str:
