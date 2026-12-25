@@ -281,6 +281,86 @@ def test_an_import_by_an_alias_is_said():
     assert _left(files, "src/lib/a.ts", "src/lib/b.ts") == ["src/App.vue"]
 
 
+_TSCONFIG = """{
+  // "paths": {"no": ["src/no"]},
+  "extends": "./tsconfig.base",
+  "compilerOptions": {
+    "paths": {"@/*": ["./src/*"], "@lib/*": ["./src/lib/*", "./made/*"], "conf": ["./src/conf.ts"]}, /* "a" */
+  },
+  "include": ["src/**/*.ts", "./src/lib"],
+}
+"""
+
+
+def _project(**files):
+    return {"tsconfig.json": _TSCONFIG, "tsconfig.base.json": '{"compilerOptions": {"strict": true}}', "src/lib/a.ts": "", "src/lib/index.ts": "", "src/conf.ts": "", **files}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "before", "after"),
+    [
+        ("src/lib/a.ts", "src/lib/b.ts", "import a from '@/lib/a'", "import a from '@/lib/b'"),
+        ("src/lib/a.ts", "src/lib/b.ts", "import a from '@lib/a.js'", "import a from '@lib/b.js'"),
+        ("src/lib/a.ts", "src/deep/a.ts", "import a from '@lib/a'", "import a from '@/deep/a'"),
+        ("src/lib/a.ts", "other/a.ts", "import a from '@lib/a'", "import a from '../other/a'"),  # no alias goes there
+        ("src/lib/index.ts", "src/lib/all.ts", "import a from '@/lib'", "import a from '@/lib/all'"),
+        ("src/lib/a.ts", "src/lib/a.tsx", "import a from '@/lib/a'", None),
+        ("src/lib/a.ts", "src/lib/b.ts", "import a from '@lib/z'; import b from 'a'; import c from '@org/lib/a'", None),
+    ],
+)
+def test_an_alias_of_the_configuration_follows(old, new, before, after):
+    files = _project(**{"src/main.ts": before})
+    assert _after(files, old, new) == ({"src/main.ts": after} if after else {})
+    assert _left(files, old, new) == []
+
+
+def test_a_folder_an_alias_names_changes_in_the_configuration_only():
+    files = _project(**{"src/main.ts": "import a from '@/lib/a'\nimport b from '@lib/a'\nimport c from './lib/a'\n"})
+    assert _after(files, "src", "code") == {
+        "tsconfig.json": _TSCONFIG.replace("./src/", "./code/").replace('"src/**', '"code/**'),
+    }
+    moved_lib = _after(files, "src/lib", "src/core")
+    assert moved_lib["src/main.ts"] == "import a from '@/core/a'\nimport b from '@lib/a'\nimport c from './core/a'\n"
+    assert moved_lib["tsconfig.json"] == _TSCONFIG.replace("src/lib", "src/core")
+    assert _after(files, "src/conf.ts", "src/settings.ts") == {"tsconfig.json": _TSCONFIG.replace("src/conf.ts", "src/settings.ts")}
+
+
+def test_a_configuration_goes_with_its_folder_and_another_extends_it():
+    files = {
+        "web/tsconfig.json": '{"extends": ["../base.json", "@org/none"], "compilerOptions": {"baseUrl": "./src"}}', "base.json": '{"compilerOptions": {"paths": {"~/*": ["*"]}}}',
+        "web/src/a.ts": "", "web/src/main.ts": "import a from '~/a'\nimport b from 'a'\n", "main.ts": "import a from './web/src/a'\n",
+    }
+    assert _after(files, "web", "site") == {"main.ts": "import a from './site/src/a'\n"}
+    assert _after(files, "web/src/a.ts", "web/src/b.ts")["web/src/main.ts"] == "import a from '~/b'\nimport b from 'b'\n"
+    assert _after(files, "web", "in/site")["web/tsconfig.json"].startswith('{"extends": ["../../base.json", "@org/none"]')
+    assert _after(files, "base.json", "shared.json") == {"web/tsconfig.json": files["web/tsconfig.json"].replace("base.json", "shared.json")}
+
+
+def test_a_file_that_leaves_its_configuration():
+    files = _project(**{"src/main.ts": "import a from '@/lib/a'\n", "tools/tsconfig.json": "{}"})
+    assert _after(files, "src/main.ts", "tools/main.ts") == {"src/main.ts": "import a from '../src/lib/a'\n"}
+
+
+def test_the_parts_a_configuration_refers_to():
+    files = {
+        "tsconfig.json": '{"files": [], "references": [{"path": "./tsconfig.node.json"}, {"path": "./tsconfig.app.json"}]}',
+        "tsconfig.node.json": "{}", "tsconfig.app.json": '{"compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["src/*"]}}}',
+        "src/a.ts": "", "src/App.vue": "import a from '@/a'",
+    }
+    assert _after(files, "src/a.ts", "src/b.ts") == {"src/App.vue": "import a from '@/b'"}
+
+
+@pytest.mark.parametrize("config", [
+    "", "[]", '{"compilerOptions": 3}', '{"extends": "./tsconfig.json"}', '{"compilerOptions": {"paths": {"@/*": "x", "*": [3], "@/lib/*": ["../../*"]}}}', "[" * 100_000,
+    "/*" * 200_000, '"' * 200_000, ", " * 200_000, '{"references": [{"path": "."}, 3]}',
+])  # fmt: skip
+def test_a_configuration_that_says_nothing_or_is_made_to_be_slow(config):
+    files = {"src/lib/a.ts": "", "src/App.vue": "import a from '@/lib/a'\n", "tsconfig.json": config}
+    started = time.monotonic()
+    assert naming_edits(files, files.get, "src/lib/a.ts", "src/lib/b.ts") == ([], ["src/App.vue"])
+    assert time.monotonic() - started < 3
+
+
 _LONG = "a" * 100_000
 
 

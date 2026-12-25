@@ -16,6 +16,7 @@ from candide.core.build_paths import Move, Span, cmake_edits, meson_edits
 from candide.core.code_model import TextEdit
 from candide.core.imports import CPP_SUFFIXES, includes
 from candide.core.include_folders import IncludeFolders
+from candide.core.js_aliases import JsAliases
 from candide.core.js_moves import READERS, alias_ends, imports_changed
 from candide.core.location import Position, Range
 
@@ -49,7 +50,7 @@ def naming_edits(
     when it has none. The files, and the build's include `folders`, have their names of before."""
     files = list(files)
     going = [path for path in files if moved(path, old, new)]
-    headers = _Headers(files, going, old, new, folders)
+    headers = _Headers(files, going, old, new, folders, read)
     edits, left = [], []
     for path in files:
         some, all_done = _edits_of(path, read, headers)
@@ -67,6 +68,8 @@ def _edits_of(path: str, read: Callable[[str], str | None], headers: _Headers) -
         find = _build_changes
     elif name.suffix.lower() in READERS:
         find = _js_changes
+    elif path in headers.aliases.configs:
+        find = _js_config_changes
     else:
         return [], True
     text = read(path)
@@ -88,10 +91,11 @@ def _at(lines: list[str], line: int, column: int) -> Position:
 class _Headers:
     """The files of the project and the ones that go, to tell which file an #include means."""
 
-    def __init__(self, files: list[str], going: list[str], old: str, new: str, folders: IncludeFolders):
+    def __init__(self, files: list[str], going: list[str], old: str, new: str, folders: IncludeFolders, read: Callable[[str], str | None]):
         self.old, self.new, self._going, self._folders = old, new, going, folders
         self.files = set(files)
         self.is_file = old in self.files
+        self.aliases = JsAliases(self.files, read, self.move)
         self._by_name: dict[str, list[str]] = {}
         for path in files:
             self._by_name.setdefault(posixpath.basename(path), []).append(path)
@@ -159,7 +163,13 @@ def _include_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place
 
 def _js_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place]:
     starts = _line_starts(text)
-    for start, end, instead in imports_changed(path, text, headers.files, headers.alias_ends, headers.move):
+    for start, end, instead in imports_changed(path, text, headers.files, headers.alias_ends, headers.move, headers.aliases):
+        yield _placed(starts, start, end, instead)
+
+
+def _js_config_changes(path: str, text: str, headers: _Headers) -> Iterator[_Place]:
+    starts = _line_starts(text)
+    for start, end, instead in headers.aliases.config_changes(path, text):
         yield _placed(starts, start, end, instead)
 
 
