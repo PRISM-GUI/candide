@@ -116,7 +116,7 @@ Left: a real ACP agent over ssh, which would bring questions, diffs and the Keep
 Keep in mind: core is a preview (0.x, "the API only grows"); a status is only known for programs that
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr
 0.9's socket is another protocol: do not build on it.
-- A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23). Done 2026-12-23. Left: the manager agent's model and effort are those last chosen for that agent in a project; its past conversations cannot be chosen; a run with a real agent, on macOS and on Windows.
+- A manager window above several projects: `docs/superpowers/specs/2026-12-23-manager-window-design.md` (approved 2026-12-23). Done 2026-12-23. Its model, its effort and one of its past conversations can be chosen since 2026-12-25. Left: a run with a real agent, on macOS and on Windows.
 - CPU and memory monitor (user, 2026-12-23), done the same day: the Monitor panel (each program with its children, curves, peaks, Stop),
   `monitor.programs` and `monitor.history` for agents, a notification for too much memory or a core kept busy. Since 2026-12-25 the
   peaks are kept over days (Trends) and disk use is shown. No network: no system tells it for each program without the administrator's rights.

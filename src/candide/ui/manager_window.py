@@ -19,9 +19,10 @@ from dataclasses import dataclass, field, replace
 
 import prism
 
-from candide.agents.events import Prompted
-from candide.agents.history import History
+from candide.agents.events import OptionsChanged, Prompted, SessionEnded
+from candide.agents.history import History, Past
 from candide.core.agents import AgentSpec, load_agents
+from candide.core.last_word import LastWord
 from candide.core.recent import RecentFolders
 from candide.core.settings import user_only
 from candide.manager.chat import Chat, Said, Words, cut
@@ -31,21 +32,25 @@ from candide.manager.news import BY_MANAGER, WAKE, said_by_user
 from candide.manager.project_commands import ProjectCommands
 from candide.manager.project_list import MANAGER, ManagerChoice, Project, ProjectList, addressed
 from candide.ui.agent_completion import Match, completed
+from candide.ui.agent_status import current_name, own_option, value_names
 from candide.ui.agent_transcript import THINKING_LINK
-from candide.ui.agents_window import diff_text
+from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
 from candide.ui.manager_desk import ManagerDesk
 from candide.ui.manager_rows import ProjectRows
 from candide.ui.manager_talk import Talk
-from candide.ui.quick_open import moved, rank
+from candide.ui.quick_open import distinct, moved, rank
 from candide.ui.settings_window import apply_look
 from candide.ui.start_window import shown
 
 _LOGGER = logging.getLogger(__name__)
 _BUTTONS = 4
+_LAST_WRITE_SECONDS = 2.0
+_MOST_FOUND = 12  # names under the prompt, on two lines at most
+_OPTIONS = {"model": "model", "effort": "thought_level"}  # the window's field, the option's category
 _SETTLE_SECONDS = 0.5  # a click sooner after the question changed was meant for another
 _DRAW_SECONDS = 0.1  # between two drawings of a conversation that grows
 _LONGEST_QUESTION = 300  # characters: the buttons stay in sight
-_CHANGES_LINK, _DIFF_LINK = "changes:", "diff:"
+_CHANGES_LINK, _DIFF_LINK, _PICK_LINK = "changes:", "diff:", "pick:"
 _AGAIN_LINK, _EDIT_LINK, _DROP_LINK, _TAKE_LINK = "again:", "edit:", "drop:", "take:"  # and an id no agent can guess
 _LOST = "its project ended, or was stopped, before its agent had it"
 _AT_WORK = ("starting", "idle", "working", "asks you", "not answering")
@@ -56,7 +61,7 @@ _NOTHING_YET = (
 _NO_PROJECT = f"Add your projects with **+**.\n\n{_NOTHING_YET}"
 _MARKUP = str.maketrans({character: "\\" + character for character in string.punctuation})
 OPEN, CHANGES, STOP_TURN, AUTO = "Open in Candide", "Changes", "Stop its turn", "Auto-approve"
-ITS_AGENT = "Its agent…"
+ITS_AGENT = "Its agent, its conversation…"
 STOP, REMOVE = "Stop the project", "Remove from the list"
 
 
@@ -174,6 +179,18 @@ def _fate(said: Said, about: _About | None) -> str:
     return f"*waiting*{back}"
 
 
+def names_line(names: list[str], chosen: int) -> tuple[str, list[tuple]]:
+    """In one row, whatever their number: each a link, the one Enter takes in bold."""
+    text, spans = "", []
+    for index, name in enumerate(names):
+        begin = len(text.encode())
+        text += f"@{name}"
+        end = len(text.encode())
+        spans.append((begin, end, "strong") if index == chosen else (begin, end, "link", f"{_PICK_LINK}{index}"))
+        text += "   "
+    return text, spans
+
+
 def _pause(took: float) -> float:
     """Seconds before the next drawing: other work gets as long as a slow one took."""
     return max(_DRAW_SECONDS, took)
@@ -212,8 +229,12 @@ class ManagerWindow(prism.Model):
         "", rows=1, max_rows=10, mono=False, placeholder="To the manager, or @project",
         tooltip="Enter sends, Shift+Enter starts a new line. With a project selected, it goes to that project's agent.",
     )
-    matches = prism.list_field([])
+    matches = prism.document("")
     matches_show = prism.field(False)
+    model = prism.choice([], placeholder="Model", tooltip="The model of the manager")
+    model_show = prism.field(False)
+    effort = prism.choice([], placeholder="Effort", tooltip="How long the manager thinks")
+    effort_show = prism.field(False)
     status = prism.label("")
     diff_popup = prism.popup(modal=True, width=900)
     diff_title = prism.label("")
@@ -228,6 +249,8 @@ class ManagerWindow(prism.Model):
     agent_popup = prism.popup(modal=True, width=460)
     agent_text = prism.label("The manager is an agent of its own. Which one?", wrap=True)
     agent_choice = prism.choice([], placeholder="Agent")
+    agent_talk = prism.choice([NEW_SESSION])
+    agent_talk_show = prism.field(False)
     agent_go = prism.button("Use it")
     agent_cancel = prism.button("Cancel", primary=False)
     leave_popup = prism.popup(modal=True, width=460)
@@ -263,13 +286,17 @@ class ManagerWindow(prism.Model):
         self._draw_later: threading.Timer | None = None
         self._draw_after = 0.0
         self._found: list[str] = []  # names under the prompt
-        self._moving = False
+        self._match = 0  # the one of them Enter takes
+        self._past: dict[str, str] = {}  # conversations of the agent in the popup, by label
+        self._showing = False
         self._closed = False
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
         self.diff_text.set_language("diff")
         self._choice = ManagerChoice(projects.file.with_name("manager.json"))
         self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
+        self._saver = LastWord(chat.write, lambda error: self.post(functools.partial(self._not_saved, error)))
+        chat.save = self._saver.put
         self.desk = ManagerDesk(self)
         self.manager = _Followed(manager(
             manager_project(self._choice.agent), self._told_from_thread, ProjectCommands(self.desk).register, self._agents,
@@ -283,15 +310,18 @@ class ManagerWindow(prism.Model):
 
     def _wire(self) -> None:
         self.calls.observe(lambda _value: self._run_posted())
-        self.rows.observe_selection(lambda _rows: self._draw())
+        self.rows.observe_selection(lambda _rows: (self._draw(), self._show_options()))
         self.menu.on_open(self.menu_items)
         self.menu.on_choice(self.menu_choice)
         self.shown_text.set_link_click(self.link_clicked)
         self.prompt.on_submit(lambda _text: self.submit())
         self.prompt.observe(self._typed)
         self.prompt.on_key(self._key)
-        self.matches.observe_selected(lambda row: None if self._moving or row is None else self._complete(row))
+        self.matches.set_link_click(self._match_clicked)
         self.add_folder.observe(self._folder_chosen)
+        self.agent_choice.observe(lambda _title: self._offer_talks())
+        for name in _OPTIONS:
+            getattr(self, name).observe(functools.partial(self._option_chosen, name))
         for index, (button, _show) in enumerate(self._ask):
             button.observe(lambda _clicks, index=index: self._answer(index))
         for button, act in (
@@ -331,8 +361,13 @@ class ManagerWindow(prism.Model):
         vb.vstack(lambda: (
             vb.text_view(self.shown_text, follow_tail=True),
             vb.visible_if(self.ask_has, lambda: self._build_question(vb)),
-            vb.visible_if(self.matches_show, lambda: vb.list(self.matches, selectable=True)),
+            vb.visible_if(self.matches_show, lambda: vb.text_view(self.matches, rows=2)),
             vb.widget(self.prompt),
+            vb.hstack(lambda: (
+                vb.visible_if(self.model_show, lambda: vb.widget(self.model)),
+                vb.visible_if(self.effort_show, lambda: vb.widget(self.effort)),
+                vb.spacer(),
+            )),
         ))
 
     def _build_question(self, vb) -> None:
@@ -358,7 +393,10 @@ class ManagerWindow(prism.Model):
     def _build_agent(self, vb) -> None:
         vb.vstack(lambda: (
             vb.widget(self.agent_text),
-            vb.form(lambda: vb.form_row("Its agent", self.agent_choice)),
+            vb.form(lambda: (
+                vb.form_row("Its agent", self.agent_choice),
+                vb.visible_if(self.agent_talk_show, lambda: vb.form_row("Conversation", self.agent_talk)),
+            )),
             vb.hstack(lambda: (vb.spacer(), vb.widget(self.agent_cancel), vb.widget(self.agent_go))),
         ))
 
@@ -487,6 +525,8 @@ class ManagerWindow(prism.Model):
             self.desk.happened(project, session, event, ours, past)
         elif isinstance(event, Prompted) and not said_by_user(event.text):
             self.desk.news.arrived(WAKE)
+        elif isinstance(event, (OptionsChanged, SessionEnded)):
+            self._show_options()
         if not past:
             self._tell_news(project)
         if project is self._selected():
@@ -527,11 +567,14 @@ class ManagerWindow(prism.Model):
         self._draw_soon()
 
     def _save(self, change: Callable[[], object]) -> None:
-        """A chat that cannot be saved is still there while the window is."""
+        """What cannot be saved is still there while the window is."""
         try:
             change()
         except OSError as error:
-            self.status.value = f"The chat is not saved: {error}"
+            self._not_saved(error)
+
+    def _not_saved(self, error: OSError) -> None:
+        self.status.value = f"The chat is not saved: {error}"
 
     # The messages, until their agent has them
 
@@ -759,7 +802,8 @@ class ManagerWindow(prism.Model):
     # The prompt
 
     def submit(self) -> None:
-        if self._found and self.matches.selected is not None and self._complete(self.matches.selected):
+        if self._found:
+            self._complete(self._match)
             return
         text = self.prompt.value
         if not text.strip():
@@ -792,51 +836,92 @@ class ManagerWindow(prism.Model):
         self._submit_after = submit_after
         now = next((spec.title for spec in self._agents if spec.name == self._choice.agent), None)
         self.agent_choice.value = now or next((spec.title for spec in self._agents), None)
+        self._offer_talks()
         self.agent_popup.open = True
 
+    def _agent_in_popup(self) -> str | None:
+        return next((spec.name for spec in self._agents if spec.title == self.agent_choice.value), None)
+
+    def _offer_talks(self) -> None:
+        """The conversations of the agent chosen: the first is the one it has, or would take up."""
+        past = self.manager.link.past(self._agent_in_popup() or "")
+        labels = distinct([past_label(each) for each in past])
+        self._past = {label: each.conversation for label, each in zip(labels, past)}
+        self.agent_talk.options = [*labels, NEW_SESSION]
+        self.agent_talk.value = self.agent_talk.options[0]
+        self.agent_talk_show.value = bool(past)
+
     def _agent_chosen(self) -> None:
-        agent = next((spec.name for spec in self._agents if spec.title == self.agent_choice.value), None)
+        agent, talk = self._agent_in_popup(), self.agent_talk.value
         if agent is None:
             return
         self.agent_popup.open = False
-        if agent != self._choice.agent:
+        if talk != self.agent_talk.options[0]:
+            self.manager.talk.another()
+            self._use(agent, self._past.get(talk, ""))
+        elif agent != self._choice.agent:
             self._use(agent)
         if self._submit_after:
             self._submit_after = False
             self.submit()
 
-    def _use(self, agent: str) -> None:
+    def _use(self, agent: str, conversation: str | None = None) -> None:
         self._save(lambda: self._choice.choose(agent))
-        self.manager.link.use(agent)
+        self.manager.link.use(agent, conversation)
+
+    # Its model and effort
+
+    def _show_options(self) -> None:
+        """Under the prompt, while what is written there goes to the manager."""
+        view = self.manager.talk.view if self._selected() in (None, self.manager) else None
+        self._showing = True
+        try:
+            for name, category in _OPTIONS.items():
+                option = own_option(view.options, category) if view is not None else None
+                field = getattr(self, name)
+                if option is not None:
+                    field.options = list(value_names(option))
+                    if (now := current_name(option)) is not None:
+                        field.value = now
+                getattr(self, f"{name}_show").value = option is not None
+        finally:
+            self._showing = False
+
+    def _option_chosen(self, name: str, label: str | None) -> None:
+        view = self.manager.talk.view
+        option = own_option(view.options, _OPTIONS[name]) if view is not None else None
+        if self._showing or option is None or label not in value_names(option) or label == current_name(option):
+            return
+        self.manager.link.set_option(option.id, value_names(option)[label])
+
+    # The names under the prompt
 
     def _typed(self, text: str) -> None:
         names = [each.project.name for each in self._everyone()]
         typing = text.startswith("@") and not any(character.isspace() for character in text) and text[1:] not in names
-        self._found = rank(names, text[1:]) if typing else []
-        self.matches.replace_all([f"@{name}" for name in self._found])
+        self._found = rank(names, text[1:])[:_MOST_FOUND] if typing else []
         self.matches_show.value = bool(self._found)
-        if self._found:
-            self._select_match(0)
+        self._select_match(0)
 
-    def _select_match(self, row: int) -> None:
-        self._moving = True  # the list reports this at once; only a click completes
-        try:
-            self.matches.selected = row
-        finally:
-            self._moving = False
+    def _select_match(self, index: int) -> None:
+        self._match = index
+        self.matches.clear()
+        self.matches.append([names_line(self._found, index)])
+
+    def _match_clicked(self, target: str) -> None:
+        index = target.removeprefix(_PICK_LINK)
+        if index.isdecimal() and int(index) < len(self._found):
+            self._complete(int(index))
 
     def _key(self, key: str) -> bool:
-        row = moved(self.matches.selected, key, len(self._found))
-        if row is not None:
-            self._select_match(row)
-        return row is not None
+        index = moved(self._match, key, len(self._found))
+        if index is not None:
+            self._select_match(index)
+        return index is not None
 
-    def _complete(self, row: int) -> bool:
-        if row >= len(self._found):
-            return False
-        text = f"@{self._found[row]}"
+    def _complete(self, index: int) -> None:
+        text = f"@{self._found[index]}"
         self.prompt.set_text(*completed(self.prompt.value, len(self.prompt.value), Match(text, text)))
-        return True
 
     # The list's menu
 
@@ -891,30 +976,58 @@ class ManagerWindow(prism.Model):
             self._list_changed()
 
     def _ask_add(self) -> None:
-        listed = set(self._followed)
-        self._offer([folder for folder in self._recent.folders() if folder not in listed])
+        self._offer([])
         self.add_popup.open = True
+        self._read_aside(self._recent.folders, self._offer_recent)
+
+    def _offer_recent(self, folders: list[pathlib.Path]) -> None:
+        """After one picked meanwhile."""
+        others = [folder for folder in folders if folder not in self._followed]
+        self._offer(list(dict.fromkeys([*self._folders.values(), *others])))
+
+    def _read_aside[T](self, read: Callable[[], T], then: Callable[[T], None]) -> None:
+        """A folder may be on a disk that does not answer: neither the window nor its end waits for it."""
+        def run() -> None:
+            try:
+                found = read()
+            except OSError:
+                _LOGGER.info("a folder could not be read", exc_info=True)
+                return
+            self.post(lambda: then(found))
+
+        threading.Thread(target=run, name="candide-manager-reads", daemon=True).start()
 
     def _offer(self, folders: list[pathlib.Path]) -> None:
         self._folders = {shown(folder): folder for folder in folders}
         self.add_folder.options = list(self._folders)
-        self.add_folder.value = next(iter(self._folders), None)
+        if self._folders:
+            self.add_folder.value = next(iter(self._folders))
         self._folder_chosen(self.add_folder.value)
 
     def _folder_picked(self, paths: list[str], error: str) -> None:
         if error:
             self.status.value = error
         elif paths:
-            picked = pathlib.Path(paths[0]).resolve()
-            self._offer([picked, *(folder for folder in self._folders.values() if folder != picked)])
+            self._read_aside(pathlib.Path(paths[0]).resolve, self._offer_first)
+
+    def _offer_first(self, picked: pathlib.Path) -> None:
+        self._offer([picked, *(folder for folder in self._folders.values() if folder != picked)])
 
     def _folder_chosen(self, label: str | None) -> None:
         """The agent used there last, else the one chosen now, else the first."""
         folder = self._folders.get(label)
-        past = History(folder / ".candide" / "agents.json").entries() if folder is not None else []
+        self.add_agent.value = now = self.add_agent.value or next((spec.title for spec in self._agents), None)
+        if folder is not None:
+            self._read_aside(
+                lambda: History(folder / ".candide" / "agents.json").entries(), functools.partial(self._used_there, label, now)
+            )
+
+    def _used_there(self, label: str, before: str | None, past: list[Past]) -> None:
+        """Unless the user chose something meanwhile."""
         titles = {spec.name: spec.title for spec in self._agents}
         used = next((titles[each.agent] for each in past if each.agent in titles), None)
-        self.add_agent.value = used or self.add_agent.value or next(iter(titles.values()), None)
+        if used is not None and self.add_folder.value == label and self.add_agent.value == before:
+            self.add_agent.value = used
 
     def _add(self) -> None:
         folder = self._folders.get(self.add_folder.value)
@@ -961,3 +1074,5 @@ class ManagerWindow(prism.Model):
         self.desk.close()
         for project in self._everyone():
             project.link.close()
+        if not self._saver.close(_LAST_WRITE_SECONDS):
+            _LOGGER.warning("the end of the manager's chat is not saved")

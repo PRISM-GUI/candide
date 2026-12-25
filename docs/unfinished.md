@@ -24,11 +24,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Manager window
 
-- The `@` completion takes half of the chat's height.
-- The add popup reads the project's `agents.json` on the logic thread, and the chat is written there: a dead network
-  disk would hold the window.
-- The manager's model and effort cannot be chosen, nor one of its past conversations.
-- A folder cloned under the manager's home is trusted without asking.
+- The chat, the list and the settings are read before the window opens: a home folder that does not answer holds it.
+- The manager's model and effort can only be chosen once it runs: the agent tells what there is.
 - Keep/Drop review of a worker of another project; workers on other machines.
 - Never run with a real manager agent, on macOS or on Windows.
 

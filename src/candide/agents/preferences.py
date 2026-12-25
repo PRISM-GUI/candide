@@ -19,11 +19,13 @@ _FILE = pydantic.TypeAdapter(dict[str, dict[str, str | bool]])
 class Preferences:
     """Read again at each use: another window may have changed them."""
 
-    def __init__(self, file: Path):
-        self._file = file
+    def __init__(self, file: Path, before: Preferences | None = None):
+        """`before`: what holds for an agent until something is picked here."""
+        self._file, self._before = file, before
 
     def of(self, agent: str) -> dict[str, str | bool]:
-        return self._read().get(agent, {})
+        earlier = self._before.of(agent) if self._before is not None else {}
+        return {**earlier, **self._read().get(agent, {})}
 
     def picked(self, agent: str, category: str, value: str | bool) -> None:
         if category not in KEPT:

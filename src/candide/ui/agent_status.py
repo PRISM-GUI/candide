@@ -16,7 +16,7 @@ _LONG = 15  # a menu does not scroll: longer lists are searched instead
 Sets = dict[str, tuple[str, str | bool] | Option]
 
 
-def _own(options: tuple[Option, ...], category: str) -> Option | None:
+def own_option(options: tuple[Option, ...], category: str) -> Option | None:
     return next((option for option in options if option.category == category and option.values), None)
 
 
@@ -41,7 +41,7 @@ def _switch(option: Option) -> tuple[str | bool, str | bool] | None:
 
 def menus_of(options: tuple[Option, ...]) -> dict[str, tuple[list[dict], Sets]]:
     """Each menu's items, and what its labels set. An option the agent doesn't have: no items."""
-    own = {category: _own(options, category) for category in CATEGORIES}
+    own = {category: own_option(options, category) for category in CATEGORIES}
     others = [option for option in options if option.values and option not in own.values()]
     return {
         **{category: _values_menu(option) if option else ([], {}) for category, option in own.items()},
@@ -79,7 +79,7 @@ def _others_menu(options: list[Option]) -> tuple[list[dict], Sets]:
 
 def options_text(options: tuple[Option, ...]) -> str:
     """The model, effort and mode in use."""
-    shown = [option for category in CATEGORIES if (option := _own(options, category))]
+    shown = [option for category in CATEGORIES if (option := own_option(options, category))]
     return " · ".join(name for option in shown if (name := current_name(option)))
 
 

@@ -25,11 +25,16 @@ class Talk:
         self._read = read
         self._sessions: dict[int, _Session] = {}
         self._told = False  # all that was said before
+        self._apart = False
         self._agent: int | None = None  # the project agent's session: the only one the chat tells
 
     def joined(self) -> None:
         """Everything is about to be told again."""
         self._sessions, self._agent, self._told = {}, None, False
+
+    def another(self) -> None:
+        """The conversation told next is not the chat's: what was said there stays there."""
+        self._apart = True
 
     def followed(self) -> None:
         self._told = True
@@ -63,6 +68,7 @@ class Talk:
             return []
         if not session.met and not session.prompted:
             session.past += session.turns.rest()  # an agent does not say that its last turn, taken up, ended
-        missed = [] if session.met else unseen(saved, session.past, sent)
+        missed = [] if session.met or self._apart else unseen(saved, session.past, sent)
+        self._apart = False
         live, session.live, session.met = session.live, [], True
         return [*missed, *live]

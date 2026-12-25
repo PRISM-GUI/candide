@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -40,8 +41,9 @@ def title_of(prompt: str) -> str:
 class History:
     """Newest first. `file` None keeps nothing between runs. Any thread may call."""
 
-    def __init__(self, file: Path | None):
-        self._file = file
+    def __init__(self, file: Path | None, read: Callable[[str], str] = str):
+        """`read`: what the user wrote of a prompt."""
+        self._file, self._read = file, read
         self._lock = threading.Lock()
         self._entries = _read(file)
 
@@ -54,7 +56,7 @@ class History:
         with self._lock:
             known = next((past for past in self._entries if past.conversation == conversation), None)
             now = time.time()
-            past = replace(known, when=now) if known else Past(agent, conversation, place, worktree, title_of(prompt), now)
+            past = replace(known, when=now) if known else Past(agent, conversation, place, worktree, title_of(self._read(prompt) or prompt), now)
             others = [entry for entry in self._entries if entry.conversation != conversation]
             self._save([past, *others][:_KEPT])
 

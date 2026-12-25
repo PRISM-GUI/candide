@@ -10,14 +10,15 @@ from concurrent.futures import Future
 import prism
 import pytest
 
-from candide.agents.events import Diff, MessageChunk, Prompted, ToolCall, TurnEnded, UserMessage
+from candide.agents.events import Diff, MessageChunk, Option, OptionsChanged, OptionValue, Prompted, SessionEnded, ToolCall, TurnEnded, UserMessage
+from candide.agents.history import History, Past
 from candide.core.agents import AgentSpec
 from candide.core.recent import RecentFolders
 from candide.manager.chat import Chat, Said
 from candide.manager.link import Picture
 from candide.manager.news import BY_MANAGER, said_by_user
 from candide.manager.project_list import ProjectList
-from candide.ui.manager_window import manager_window
+from candide.ui.manager_window import ITS_AGENT, manager_window
 
 _SPECS = [AgentSpec("claude", "Claude Code", ("claude",)), AgentSpec("vibe", "Vibe", ("vibe",))]
 
@@ -27,12 +28,16 @@ class FakeLink:
         self.project, self._tell, self.picture = project, tell, Picture()
         self.asked: list[tuple] = []
         self.began = False  # as the manager agent's
+        self.conversations: dict[str, list[Past]] = {}  # the manager agent's, by agent
         self.run = lambda: None  # what was posted: with no app running, nothing else does
 
     def __getattr__(self, name):
         if name.startswith("_"):
             raise AttributeError(name)
         return lambda *args, **how: self.asked.append((name, *args, *how.items()))
+
+    def past(self, agent):
+        return self.conversations.get(agent, [])
 
     def changes(self):
         done = Future()
@@ -130,6 +135,13 @@ def rig(tmp_path, monkeypatch):
                 time.sleep(0.01)
                 self.window._run_posted()
             return found
+
+        def wait(self, done, seconds=5.0):
+            end = time.monotonic() + seconds
+            while not done():
+                assert time.monotonic() < end, "timed out"
+                time.sleep(0.01)
+                self.window._run_posted()
 
         def pass_time(self, seconds):
             end = time.monotonic() + seconds
@@ -336,7 +348,8 @@ def test_a_chat_that_cannot_be_saved_still_shows(rig, monkeypatch):
     monkeypatch.setattr("candide.manager.chat.write_atomic", full)
     app.links["prism"].says(Prompted("go"))
     app.links["prism"].seen(how="asks you", questions=(_question(),))
-    assert "go" in _shown(app) and app.window.ask_has.value and "no space left" in app.window.status.value
+    app.wait(lambda: "no space left" in app.window.status.value)
+    assert "go" in _shown(app) and app.window.ask_has.value
 
 
 def test_a_refusal_is_among_the_answers(rig):
@@ -372,6 +385,7 @@ def test_the_chat_has_what_was_said_and_the_final_answer(rig):
     app.links["prism"].tell("changed", 4)
     text = _shown(app)
     assert "add unit=" in text and "Done, tests pass" in text and "I look" not in text and "4 files changed" in text
+    app.window.close()
     assert [said.kind for said in Chat(app.chat.file).entries()] == ["you", "agent"]
 
 
@@ -482,6 +496,7 @@ def test_adding_and_removing_a_project(rig, tmp_path):
     window = app.window
     window.plus.value += 1
     assert window.add_agent.value == "Claude Code"
+    app.wait(lambda: window.add_folder.value)
     assert window.add_popup.open and len(window.add_folder.options) == 1 and "plots" in window.add_folder.value
     window.add_agent.value = "Vibe"
     window.add_go.value += 1
@@ -494,7 +509,112 @@ def test_adding_and_removing_a_project(rig, tmp_path):
     window.add_other.value += 1
     (tmp_path / "far").mkdir()
     app.dialogs[0]([str(tmp_path / "far")], "")
-    assert "far" in window.add_folder.value
+    app.wait(lambda: "far" in (window.add_folder.value or ""))
+
+
+def test_the_agent_used_in_a_folder_is_proposed_once_it_is_read(rig, tmp_path, monkeypatch):
+    app = rig()
+    for name in ("slow", "other"):
+        (tmp_path / name / ".candide").mkdir(parents=True)
+        History(tmp_path / name / ".candide" / "agents.json").prompted("vibe", "c1", "folder", "", "hello")
+    read, go_on = History.__init__, threading.Event()
+
+    def slow(self, file, *more):
+        go_on.wait(5)
+        read(self, file, *more)
+
+    monkeypatch.setattr("candide.ui.manager_window.History.__init__", slow)
+    app.recent.add(tmp_path / "slow")
+    window = app.window
+    window.plus.value += 1
+    app.wait(lambda: window.add_folder.value)
+    assert window.add_agent.value == "Claude Code"  # the window goes on meanwhile
+    go_on.set()
+    app.wait(lambda: window.add_agent.value == "Vibe")
+
+
+def test_a_chat_on_a_disk_that_does_not_answer_holds_nobody(rig, monkeypatch):
+    go_on = threading.Event()
+    monkeypatch.setattr("candide.manager.chat.write_atomic", lambda *_args: go_on.wait(20))
+    monkeypatch.setattr("candide.ui.manager_window._LAST_WRITE_SECONDS", 0.1)
+    app = rig("prism")
+    app.join("prism")
+    begin = time.monotonic()
+    app.write("@prism one")
+    app.write("@prism two")
+    app.window.close()
+    assert app.sent("prism") == ["one", "two"] and time.monotonic() - begin < 5
+    go_on.set()
+
+
+def test_the_chat_is_whole_on_the_disk_once_the_window_is_closed(rig, tmp_path):
+    app = rig("prism")
+    for number in range(30):
+        app.write(f"@prism message {number}")
+    app.window.close()
+    assert [said.text for said in Chat(tmp_path / "chat.json").entries()] == [f"message {number}" for number in range(30)]
+
+
+def _options(model="opus", effort="low"):
+    return OptionsChanged((
+        Option("m", "Model", "model", model, (OptionValue("opus", "Opus"), OptionValue("haiku", "Haiku"))),
+        Option("e", "Effort", "thought_level", effort, (OptionValue("low", "Low"), OptionValue("high", "High"))),
+    ))
+
+
+def test_the_managers_model_and_effort_are_chosen_under_the_prompt(rig):
+    app = rig("prism")
+    window, manager = app.window, app.manager()
+    assert not window.model_show.value and not window.effort_show.value  # not known before it runs
+    manager.says(_options())
+    assert window.model_show.value and (window.model.value, window.effort.value) == ("Opus", "Low")
+    assert manager.asked == []
+    window.model.value = "Haiku"
+    window.effort.value = "High"
+    assert manager.asked == [("set_option", "m", "haiku"), ("set_option", "e", "high")]
+    manager.says(_options("haiku"))  # it refused the effort
+    assert (window.model.value, window.effort.value) == ("Haiku", "Low")
+    app.select(1)
+    assert not window.model_show.value  # the prompt goes to the project's agent
+    app.select(0)
+    assert window.model_show.value
+    manager.says(SessionEnded("it stopped"))
+    assert not window.model_show.value
+
+
+def test_a_past_conversation_of_the_manager_goes_on(rig):
+    app = rig("prism")
+    window, manager = app.window, app.manager()
+    manager.says(Prompted("fix the axis"), MessageChunk("done"), TurnEnded("end_turn"))
+    manager.conversations = {"claude": [Past("claude", "c2", "folder", "", "fix the axis", 2.0), Past("claude", "c1", "folder", "", "the ticks", 1.0)]}
+    window._ask_agent()
+    now, old, new = window.agent_talk.options
+    assert window.agent_talk_show.value and "fix the axis" in now and "the ticks" in old and window.agent_talk.value == now
+    window._agent_chosen()
+    assert not [each for each in manager.asked if each[0] == "use"]  # as it was
+    for chosen, conversation in ((old, "c1"), (new, "")):
+        window._ask_agent()
+        window.agent_talk.value = chosen
+        window._agent_chosen()
+        assert manager.asked[-1] == ("use", "claude", conversation)
+    window._ask_agent()
+    window.agent_choice.value = "Vibe"
+    assert not window.agent_talk_show.value  # it has none yet
+
+
+def test_what_an_older_conversation_says_again_does_not_come_in_the_chat(rig):
+    app = rig("prism")
+    manager = app.manager()
+    manager.says(Prompted("go on"), MessageChunk("done"), TurnEnded("end_turn"))
+    manager.conversations = {"claude": [Past("claude", "c2", "folder", "", "go on", 2.0), Past("claude", "c1", "folder", "", "old", 1.0)]}
+    app.window._ask_agent()
+    app.window.agent_talk.value = app.window.agent_talk.options[1]
+    app.window._agent_chosen()
+    manager.says(UserMessage("go on"), MessageChunk("an old answer"), session=2)
+    manager.seen(session=2)
+    assert "an old answer" not in _shown(app)
+    manager.says(Prompted("and now"), MessageChunk("a new answer"), TurnEnded("end_turn"), session=2)
+    assert "a new answer" in _shown(app) and "an old answer" not in _shown(app)
 
 
 def test_closing_asks_when_projects_are_at_work(rig):
@@ -538,9 +658,15 @@ def test_the_name_is_completed(rig):
     app = rig("prism", "candide")
     window = app.window
     window.prompt.value = "@can"
-    assert window.matches.to_list() == ["@candide"]
+    assert window.matches.text.split() == ["@candide"] and window.matches_show.value
     window.submit()
     assert window.prompt.value == "@candide " and not window.matches_show.value
+    window.prompt.value = "@"
+    names = window.matches.text.split()
+    assert set(names) == {"@manager", "@prism", "@candide"}
+    assert window._key("Down") and [span[2] for span in window.matches.spans(0)] == ["link", "strong", "link"]
+    window._match_clicked("pick:2")
+    assert window.prompt.value == f"{names[2]} "
     window.prompt.value = "@candide do it"
     assert not window.matches_show.value
     window.submit()
@@ -590,7 +716,7 @@ def test_the_first_message_to_the_manager_asks_which_agent(rig, tmp_path):
     app.window.agent_choice.value = "Vibe"
     app.window.agent_go.value += 1
     assert app.sent("manager") == ["fix the axis everywhere"] and app.window.prompt.value == ""
-    assert ("use", "vibe") in app.links["manager"].asked and not app.window.agent_popup.open
+    assert ("use", "vibe", None) in app.links["manager"].asked and not app.window.agent_popup.open
     app.write("@manager and the ticks")
     assert app.sent("manager")[1:] == ["and the ticks"]
     again = rig("prism")
@@ -718,16 +844,16 @@ def test_the_menu_of_the_manager(rig):
     app = rig("prism")
     window, manager = app.window, app.links["manager"]
     window.rows.selected = window.rows_source.root_at(1)
-    assert window.menu_items() == ["Its agent…"]
+    assert window.menu_items() == [ITS_AGENT]
     app.manager()
     manager.seen(how="working", busy=True)
     assert [each if isinstance(each, str) else each["text"] for each in window.menu_items()] == [
-        "Stop its turn", "Auto-approve", "Its agent…"]
-    window.menu_choice("Its agent…")
+        "Stop its turn", "Auto-approve", ITS_AGENT]
+    window.menu_choice(ITS_AGENT)
     assert window.agent_popup.open and window.agent_choice.value == "Claude Code"
     window.agent_choice.value = "Vibe"
     window.agent_go.value += 1
-    assert manager.asked[-1] == ("use", "vibe")
+    assert manager.asked[-1] == ("use", "vibe", None)
 
 
 def test_a_message_of_the_manager_goes_again_as_its_own(rig):

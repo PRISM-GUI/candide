@@ -62,6 +62,11 @@ class Trust:
         if kept != trusted:
             _write(self.file, kept)
 
+    def distrust(self, folder: pathlib.Path) -> None:
+        """Neither `folder` nor what is in it: a folder there needs an answer of its own."""
+        if self.trusts(folder):
+            self.ask_about(folder)
+
     def _trusted(self) -> list[pathlib.Path]:
         try:
             return _read(self.file)

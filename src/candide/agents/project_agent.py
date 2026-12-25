@@ -21,12 +21,17 @@ class ProjectAgent:
         self._starting = threading.Lock()
         self.id: int | None = None
 
-    def start(self, agent: str, auto: bool = False) -> int:
-        """The one at work, or its last conversation, or a new one. Waits until a past one is there."""
+    def start(self, agent: str, auto: bool = False, conversation: str | None = None) -> int:
+        """The one at work, or its last conversation, or a new one. Waits until a past one is there.
+        `conversation`: that one, "" for a new one; RuntimeError when it is gone."""
         with self._starting:
             if self._running() is None:
-                last = self._last(agent)
-                self.id = (self._take_up(last, auto) if last is not None else None) or self._begin(agent, auto)
+                past = self._past(agent, conversation)
+                self.id = self._take_up(past, auto) if past is not None else None
+                if self.id is None and conversation:
+                    raise RuntimeError("its agent does not have that conversation any more")
+                if self.id is None:
+                    self.id = self._begin(agent, auto)
             return self.id
 
     def _begin(self, agent: str, auto: bool) -> int:
@@ -75,8 +80,10 @@ class ProjectAgent:
         running = next((each for each in self._sessions.running() if each.id == self.id), None)
         return None if running is None or running.ended or running.session is None else running
 
-    def _last(self, agent: str) -> Past | None:
-        return next((past for past in self._sessions.past() if past.agent == agent and past.place == "folder"), None)
+    def _past(self, agent: str, conversation: str | None) -> Past | None:
+        """The last one, or `conversation`."""
+        mine = [past for past in self._sessions.past() if past.agent == agent and past.place == "folder"]
+        return next((past for past in mine if conversation in (None, past.conversation)), None)
 
     def _take_up(self, past: Past, auto: bool) -> int | None:
         """None when the agent does not have that conversation any more."""

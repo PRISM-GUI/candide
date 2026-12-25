@@ -7,14 +7,15 @@ import logging
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from candide.agents.events import WaitingChanged
-from candide.agents.history import History
+from candide.agents.history import History, Past
+from candide.agents.preferences import Preferences
 from candide.agents.project_agent import ProjectAgent
 from candide.agents.project_calls import project_calls
-from candide.agents.sessions import Sessions
+from candide.agents.sessions import Sessions, general_preferences
 from candide.core.agents import AgentSpec
 from candide.core.commands import Commands
 from candide.core.core import CodeModel, Core, Documents, Facts, Languages, Panels, Workspace
@@ -28,6 +29,12 @@ _LOGGER = logging.getLogger(__name__)
 
 def manager_project(agent: str) -> Project:
     return Project((user_state() / "manager" / "home").resolve(), agent, MANAGER)
+
+
+@dataclass(eq=False)
+class _Wanted:
+    agent: str
+    conversation: str | None = None  # as `Manager.use` has it
 
 
 class Manager:
@@ -49,7 +56,14 @@ class Manager:
         self._looking = threading.Lock()
         self._core = _bare_core(project.folder)
         commands(self._core)
-        self._sessions = Sessions(self._core, agents=agents, history=History(project.folder / ".candide" / "agents.json"))
+        kept = project.folder / ".candide"
+        self._history = History(kept / "agents.json", said_by_user)
+        self._sessions = Sessions(
+            self._core, agents=agents, history=self._history, own_folder=True,
+            preferences=Preferences(kept / "agent-options.json", before=general_preferences()),
+        )
+        self._wanted = _Wanted(project.agent)
+        self._started: _Wanted | None = None
         self._agent = ProjectAgent(self._sessions)
         self._calls = project_calls(self._core, self._sessions, self._agent)
         self._work = ThreadPoolExecutor(1, "candide-manager-agent")
@@ -88,10 +102,20 @@ class Manager:
     def set_auto(self, on: bool) -> None:
         self._quick.submit(self._try, lambda: self._calls["set_auto"](on))
 
-    def use(self, agent: str) -> None:
-        """Another agent, from the next message on."""
+    def use(self, agent: str, conversation: str | None = None) -> None:
+        """Another agent or conversation, from the next message on: `conversation` is one of `past`, "" for a new
+        one, None for the agent's last."""
         self.project = replace(self.project, agent=agent)
-        self._quick.submit(self._try, self._end)
+        self._wanted = _Wanted(agent, conversation)
+        self._quick.submit(self._try, self._end_other)
+
+    def past(self, agent: str) -> list[Past]:
+        """Its conversations, the newest first, the one that runs among them."""
+        return [past for past in self._history.entries() if past.agent == agent]
+
+    def set_option(self, option: str, value: str | bool) -> None:
+        """What the agent says of it comes as an event, the old value when it refuses."""
+        self._quick.submit(self._try, lambda: self._sessions.get(self._agent.at_work()).session.set_option(option, value))
 
     def close(self) -> None:
         """Does not wait: the process ends once its agent did."""
@@ -117,12 +141,7 @@ class Manager:
                 self._joined = True
                 self._tell("joined")
                 self._tell("followed")
-            agent = ""
-            while agent != self.project.agent:  # the user took another while this one started
-                if agent:
-                    self._end()
-                agent = self.project.agent
-                self._agent.start(agent)
+            self._start()
             self.began = True
             if not self._calls["send"](text):
                 raise RuntimeError("its agent has ended")
@@ -134,14 +153,27 @@ class Manager:
             self._starting = False
             self._look()
 
+    def _start(self) -> None:
+        """The one wanted, again when the user takes another while it starts."""
+        while True:
+            self._end_other()
+            wanted = self._started = self._wanted
+            try:
+                self._agent.start(wanted.agent, conversation=wanted.conversation)
+            finally:
+                wanted.conversation = None  # it is the last one now, or gone: the next start takes the last one up
+            if wanted is self._wanted:
+                return
+
     def _take_back(self) -> None:
         text = self._calls["take_back"]()
         if text is not None:
             self._tell("taken", said_by_user(text))
 
-    def _end(self) -> None:
+    def _end_other(self) -> None:
+        """The one that runs, when it is not the one wanted. Its id is read first: a newer one's is not ended."""
         id = self._agent.state()["id"]
-        if id is not None:
+        if id is not None and self._started is not self._wanted:
             self._sessions.stop(id)
 
     def _try(self, call: Callable[[], object]) -> None:
@@ -179,8 +211,7 @@ def _bare_core(folder: Path) -> Core:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / ".candide").mkdir(exist_ok=True)
     folder.chmod(0o700)
-    if not Trust().trusts(folder):
-        Trust().trust(folder)
+    Trust().distrust(folder)  # Candide trusted it once: a repository its agent clones here is a stranger's
     languages, workspace = Languages.load_builtin(), Workspace(folder)
     documents = Documents(languages, workspace)
     return Core(workspace, documents, CodeModel(documents), Facts(None), Panels(), Commands(), languages)

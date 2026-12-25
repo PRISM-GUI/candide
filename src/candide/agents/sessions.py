@@ -75,6 +75,10 @@ class _Approval:
     future: concurrent.futures.Future = field(default_factory=concurrent.futures.Future)
 
 
+def general_preferences() -> Preferences:
+    return Preferences(user_settings() / "agent-options.json")
+
+
 class _Stopped(Exception):
     """The session was stopped before its agent started."""
 
@@ -89,8 +93,11 @@ class Sessions:
         installer: Callable[[AgentSpec], None] = install_agent,
         read_file: Callable[[Path], str | None] | None = None,
         history: History | None = None,
+        preferences: Preferences | None = None,
+        own_folder: bool = False,
     ):
-        """`on_event(session_id, event)` may be called from any thread, and must not wait."""
+        """`on_event(session_id, event)` may be called from any thread, and must not wait. `own_folder`: the
+        workspace is a folder Candide made, which nobody has to trust."""
         self._core = core
         self._on_event = on_event
         self._telling = threading.RLock()  # an event is kept and told as one step; taken before _lock
@@ -100,7 +107,8 @@ class Sessions:
         self._read_file = read_file
         self._write_file: WriteFile | None = None
         self._history = history or History(None)
-        self._preferences = Preferences(user_settings() / "agent-options.json")
+        self._preferences = preferences or general_preferences()
+        self._own_folder = own_folder
         self._ids = itertools.count(1)
         self._running: dict[int, Running] = {}
         self._tokens: dict[int, str] = {}
@@ -416,7 +424,8 @@ class Sessions:
             return self._running.get(session_id) is not placeholder or placeholder.ended
 
     def _check_root(self, root: Path, place: str) -> None:
-        if not Trust().trusts(root):
+        own = self._own_folder and root == Path(self._core.workspace.root).resolve()
+        if not own and not Trust().trusts(root):
             raise PermissionError(f"{root} is not trusted")
         if place not in ("folder", "worktree"):
             raise ValueError(f"unknown place: {place!r}")

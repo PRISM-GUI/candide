@@ -6,9 +6,9 @@ import time
 
 import pytest
 
-from candide.agents.events import MessageChunk, Prompted, SessionEnded, UserMessage
+from candide.agents.events import MessageChunk, OptionsChanged, Prompted, SessionEnded, UserMessage
 from candide.core.agents import AgentSpec
-from candide.core.trust import user_state
+from candide.core.trust import Trust, user_state
 from candide.manager.manager_agent import Manager, manager_project
 
 pytestmark = pytest.mark.timeout(60)
@@ -170,3 +170,64 @@ def test_its_folder_is_the_users_only(make):
     make()
     home = user_state() / "manager" / "home"
     assert home.stat().st_mode & 0o077 == 0 and manager_project("fake").folder == home.resolve()
+
+
+def _values(rig):
+    return {option.id: option.value for option in rig.events(OptionsChanged)[-1].options}
+
+
+def test_its_model_is_its_own_and_kept(make):
+    from candide.agents.sessions import general_preferences
+
+    general_preferences().picked("fake", "model", "haiku")
+    first = make()
+    first.link.send("hello", "m1")
+    _until(_idle(first))
+    model, before = next((id, value) for id, value in _values(first).items() if id == "model")
+    other = next(each.value for option in first.events(OptionsChanged)[-1].options if option.id == model for each in option.values if each.value != before)
+    first.link.set_option(model, other)
+    _until(lambda: _values(first)[model] == other)
+    _until(lambda: (user_state() / "manager" / "home" / ".candide" / "agent-options.json").exists())
+    first.link.close()
+    assert general_preferences().of("fake") == {"model": "haiku"}  # a project's agent keeps its own
+    second = make()
+    second.link.use("fake", "")
+    second.link.send("hello", "m2")
+    _until(_idle(second))
+    _until(lambda: _values(second)[model] == other)
+
+
+def test_a_past_conversation_goes_on_and_a_new_one_begins(make):
+    rig = make()
+    for text, conversation in (("first", None), ("second", "")):
+        rig.link.use("fake", conversation)
+        rig.link.send(text, text)
+        _until(lambda: text in rig.text())
+        _until(_idle(rig))
+    assert [each.title for each in rig.link.past("fake")] == ["second", "first"]
+    rig.link.use("fake", rig.link.past("fake")[1].conversation)
+    rig.link.send("again", "again")
+    _until(lambda: "echo: again" in rig.text())
+    assert [each.title for each in rig.link.past("fake")] == ["first", "second"]
+
+
+def test_a_conversation_that_is_gone_is_said_then_the_last_one_goes_on(make):
+    rig = make()
+    rig.link.use("fake", "nobody-has-it")
+    rig.link.send("hello", "m1")
+    _until(lambda: rig.of("unsent"))
+    assert "does not have that conversation" in rig.of("unsent")[0][1]
+    rig.link.send("hello", "m2")
+    _until(lambda: "hello" in rig.text())
+
+
+def test_what_is_cloned_in_its_folder_is_not_trusted(make):
+    home = user_state() / "manager" / "home"
+    Trust().trust(home)  # as Candide did
+    make()
+    assert not Trust().trusts(home / "clone")
+    Trust().trust(home / "mine")
+    rig = make()
+    assert Trust().trusts(home / "mine")  # the user's own answer holds
+    rig.link.send("hello", "m1")
+    _until(lambda: "hello" in rig.text())  # and it works all the same

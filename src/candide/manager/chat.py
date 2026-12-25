@@ -107,6 +107,7 @@ def _after(saved: Sequence[Words], past: Sequence[Words], last: int) -> list[Wor
 class Chat:
     def __init__(self, file: Path | None = None):
         self.file = file or user_state() / "manager" / "chat.json"
+        self.save: Callable[[list[Said]], None] = self.write  # or what hands them to another thread
         self._entries = self._read()
 
     def entries(self) -> list[Said]:
@@ -136,8 +137,11 @@ class Chat:
                 kept.append(said)
             left[said.project] -= 1
         self._entries = kept
+        self.save(kept)
+
+    def write(self, entries: list[Said]) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(self.file, _FILE.dump_json(kept).decode())
+        write_atomic(self.file, _FILE.dump_json(entries).decode())
 
     def _read(self) -> list[Said]:
         try:
