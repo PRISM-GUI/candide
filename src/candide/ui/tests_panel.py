@@ -162,8 +162,7 @@ class TestsSide:
         ask = ["-", ASK] if test is not None and test.bad and self.w._failures.can_ask else []
         if not self._by_build(self.w.tests_source.key_of(self.w.tests_rows.selected)):
             return MENU + ask
-        has_program = self._system in COMPILED and test is not None and not doc_place(test.id)
-        tools = ["Debug", "Profile"] if has_program else []
+        tools = [] if test is None or doc_place(test.id) else ["Debug", "Profile"] if self._system in COMPILED else ["Debug"] if self._system == "node" else []
         place = ["Open"] if test is not None and test.path else []
         return ["Run", *tools, *place, *BUILD_MENU[1:], *ask]
 

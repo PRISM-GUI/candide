@@ -13,16 +13,18 @@ from candide.core.facts import Fact
 from candide.core.js_moves import JS_SUFFIXES
 from candide.core.workspace import BuildFolder
 from candide.plugins import node_tests
-from candide.plugins.build_model import BuildModel, Target, Test
+from candide.plugins.build_model import SCRIPT, BuildModel, Target, Test
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.node_project import FILE, LOCKS, NodeProject, lacks_packages, project_of, words_run
-from candide.plugins.node_tests import JEST, NODE, SCRIPT, VITEST, Framework, Written
+from candide.plugins.node_tests import JEST, NODE, OF_SCRIPT, VITEST, Framework, Written
 from candide.plugins.toolchain import ToolchainPlugin, ToolError
 
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml", "go.mod", "go.work")
 _REPORTER = pathlib.Path(__file__).with_name("node_reporter.mjs")
 _REPORT = "report"  # the file a run of the tests leaves
+# In one process, where a test may wait at a breakpoint for as long as it takes.
+_IN_DEBUGGER = {VITEST: ["--no-file-parallelism", "--testTimeout=0", "--hookTimeout=0"], JEST: ["--runInBand", f"--testTimeout={2**31 - 1}"]}
 
 
 class NodeBuild:
@@ -62,7 +64,7 @@ class NodePlugin(ToolchainPlugin):
         super().__init__(core, NodeBuild(core.workspace.root))
 
     def _commands(self):
-        return {**super()._commands(), "install": (self.install, True), "lacks": (self.lacks, False)}
+        return {**super()._commands(), "install": (self.install, True), "lacks": (self.lacks, False), "test_command": (self.test_command, False)}
 
     # The project
 
@@ -79,7 +81,7 @@ class NodePlugin(ToolchainPlugin):
     def _read_tests(self) -> list[Test]:
         framework, words = self._framework()
         if framework is None:
-            return [Test(SCRIPT, (), FILE, self.project.line_of("test"))] if self.project.command_of("test") else []
+            return [Test(OF_SCRIPT, (), FILE, self.project.line_of("test"))] if self.project.command_of("test") else []
         found = node_tests.read_tests(self._core.workspace.files(), framework, words, lambda path: self._core.runner.read_text(self._root / path))
         self._sources |= {test.id: test for test in found}
         return [Test(test.id, (), test.path, test.line) for test in found]
@@ -109,7 +111,8 @@ class NodePlugin(ToolchainPlugin):
         except ToolError:  # said when it is run
             argv, env = [self.project.manager], {}
         started = {"folder": str(self._root), "environment": tuple(env.items())}
-        scripts = tuple(Target(name, "script", name, (), command=(*argv, "run", name), **started) for name, _command, _line in self.project.scripts)
+        given = ("--",) if self.project.manager == "npm" else ()  # else an option the user gives a script is taken for npm's
+        scripts = tuple(Target(name, SCRIPT, name, (), command=(*argv, "run", name, *given), **started) for name, _command, _line in self.project.scripts)
         return BuildModel(folder, targets=scripts, tests=tuple(self._all_tests()), results=self._results.get(self._build.name, ()))
 
     # Running
@@ -187,6 +190,9 @@ class NodePlugin(ToolchainPlugin):
 
     def _these(self, framework: Framework, words: list[str], chosen: list[str], report: pathlib.Path) -> tuple[list[str], dict[str, str]]:
         """With what the script asks of the framework; none of what it runs before."""
+        return [*self._choosing(framework, words, chosen), *_reporting(framework, report)], _telling(framework, report)
+
+    def _choosing(self, framework: Framework, words: list[str], chosen: list[str]) -> list[str]:
         there = {test.name: test.path for test in self._all_tests()}
         if unknown := [name for name in chosen if name not in there]:
             raise ToolError(f"no test named {unknown[0]!r}")
@@ -197,9 +203,20 @@ class NodePlugin(ToolchainPlugin):
         node, options = programs.find("node", outside=[self._root]) or npm.node(), framework.options_in(words)
         if framework is NODE:
             by_name = [f"--test-name-pattern=/{pattern}/"] if pattern else []
-            return [node, *options, *by_name, *files], _telling(framework, report)
+            return [node, *options, *by_name, *files]
         by_name, start = (["-t", pattern] if pattern else []), ["run"] if framework is VITEST else ["--runTestsByPath"]
-        return [node, str(self._program(framework)), *start, *files, *options, *by_name, *_reporting(framework, report)], {}
+        return [node, str(self._program(framework)), *start, *files, *options, *by_name]
+
+    def test_command(self, name: str) -> Target:
+        """What runs one test for the debugger: the command, its folder and its variables."""
+        self._check_trusted()
+        framework, words = self._framework()
+        if framework is None:
+            argv, env = self._manager()
+            argv = [*argv, "run", "test"]
+        else:
+            argv, env = [*self._choosing(framework, words, [name]), *_IN_DEBUGGER.get(framework, [])], {}
+        return Target(name, SCRIPT, name, (), folder=str(self._root), command=tuple(argv), environment=tuple(env.items()))
 
     def _program(self, framework: Framework) -> pathlib.Path:
         folder = self._root / "node_modules" / framework.package

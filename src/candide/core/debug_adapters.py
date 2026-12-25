@@ -8,10 +8,10 @@ import subprocess
 import sys
 from collections.abc import Callable
 
-from candide.core import rustup, tools
+from candide.core import download, npm, rustup, tools
 from candide.core.languages import Debugger, Language
 
-_PYTHON = "{python}"
+_PYTHON, _NODE, _DOWNLOADED = "{python}", "{node}", "{downloaded}"
 
 
 def fill(launch, context: dict[str, str]):
@@ -28,6 +28,10 @@ def fill(launch, context: dict[str, str]):
 
 def resolve(debugger: Debugger) -> list[str] | None:
     """The adapter's command with its program found, or None when it is not installed."""
+    if debugger.download:
+        entry = _folder(debugger) / debugger.download["program"]
+        filled = {_NODE: npm.node(), _DOWNLOADED: str(entry)}
+        return [filled.get(word, word) for word in debugger.command] if entry.is_file() else None
     program, *arguments = debugger.command
     if program == _PYTHON:
         python = _python_with_module(debugger.install or "")
@@ -48,16 +52,32 @@ def choices(language: Language) -> list[tuple[str, str]]:
 
 
 def install(debugger: Debugger, installer: Callable[[str], None] | None = None) -> None:
-    """Installs the adapter into the tools environment; tools.InstallError says why not."""
+    """Installs the adapter into the tools environment, or beside it; tools.InstallError says why not."""
+    if debugger.download:
+        _fetch(debugger)
+        return
     if debugger.install is None:
         raise tools.InstallError(f"{debugger.name} is a system tool: install it with your package manager")
     (installer or tools.install)(debugger.install)
 
 
+def _folder(debugger: Debugger) -> pathlib.Path:
+    # simplify: its version is not in the name: a copy made by an older Candide is used until it is installed again.
+    return tools.tools_dir().parent / debugger.name
+
+
+def _fetch(debugger: Debugger) -> None:
+    said = debugger.download
+    try:
+        download.install(download.Release(said["url"], said["size"], said["sha256"]), _folder(debugger), said["program"], lambda _said: None)
+    except download.DownloadError as error:
+        raise tools.InstallError(str(error)) from error
+
+
 def _label(debugger: Debugger) -> str:
     if resolve(debugger):
         return debugger.name
-    note = "not installed: install" if debugger.install else "not installed"
+    note = "not installed: install" if debugger.installable else "not installed"
     return f"{debugger.name} ({note})"
 
 

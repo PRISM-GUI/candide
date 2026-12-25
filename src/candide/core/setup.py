@@ -247,7 +247,7 @@ def _fortran_compiler() -> str | None:
 
 
 def _debugger_check(language: Language, manager: str | None) -> Check:
-    ours = next((debugger for debugger in language.debuggers if debugger.install), None)
+    ours = next((debugger for debugger in language.debuggers if debugger.installable), None)
     fix = DebuggerInstall(language.name, ours.name) if ours else install("delve" if language.name == "go" else "gdb", manager)
     return Check(f"{language.display_name} debugger", "Debugs files and tests", _debugger(language) or "", fix=fix)
 

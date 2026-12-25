@@ -21,3 +21,24 @@ trusted_only = true  # its settings may be a program
 
 [[formatters]]
 name = "language server"
+
+[[debuggers]]
+name = "js-debug"  # Microsoft's, that of VS Code
+command = ["{node}", "{downloaded}", "{server}", "127.0.0.1"]
+in_terminal = { console = "integratedTerminal" }
+
+[debuggers.download]
+url = "https://github.com/microsoft/vscode-js-debug/releases/download/v1.151.0/js-debug-dap-v1.151.0.tar.gz"
+size = 1265567
+sha256 = "e106f4b93e28240a6d02587709c9b243b866f0fa4a2db3fc44d6e7f69bef27d4"
+program = "src/dapDebugServer.js"
+
+[debuggers.launch]
+request = "launch"
+program = "{path}"
+cwd = "{root}"
+runtimeExecutable = "{node}"
+outputCapture = "std"  # what the program prints, colours and all
+skipFiles = ["<node_internals>/**", "**/node_modules/**"]  # a step does not go there
+resolveSourceMapLocations = ["{root}/**", "!**/node_modules/**"]
+__workspaceFolder = "{root}"  # where it looks for the source maps of what was compiled

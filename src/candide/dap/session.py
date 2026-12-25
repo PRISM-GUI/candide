@@ -12,8 +12,10 @@ from candide.core.ansi import COLOUR_ENV
 from candide.core.breakpoints import Breakpoint, Breakpoints
 from candide.core.debugger import DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.core.exception_filters import MAX_ID, ExceptionFilter, ExceptionFilters
-from candide.dap.client import AdapterEnded, DapClient, DapError
+from candide.dap.client import DapClient
+from candide.dap.connection import AdapterEnded, DapError
 from candide.dap.only_reads import WHY_NOT, breakpoint_only_reads, only_reads
+from candide.dap.server_client import SERVER, ServerClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,6 +78,7 @@ class DebugSession:
         self._state = DebugState()
         self._stops = 0
         self._program_seen = threading.Event()  # the adapter said which program it has
+        self._program_started = False  # in a terminal, for an adapter that asked
         self._program_ended = False  # the adapter said the program is over: its exit is no crash
         self._status_lock = threading.RLock()
         self._output_lock = threading.Lock()
@@ -104,7 +107,8 @@ class DebugSession:
             if self._ended.is_set():
                 return
             try:
-                self._client = DapClient(
+                kind = ServerClient if any(SERVER in word for word in self._argv) else DapClient
+                self._client = kind(
                     self._argv, self._cwd, self._env, self._event, self._adapter_closed, self._asked_for
                 )
             except OSError as error:
@@ -279,11 +283,15 @@ class DebugSession:
             self._fail("the debugger did not reach the program: what serves it ended, or did not answer")
 
     def _asked_for(self, command: str, arguments: dict) -> dict:
-        """What the adapter wants of the editor. Reading thread."""
+        """What the adapter wants of the editor: to start the program that is debugged, and nothing else. Reading thread."""
         if command != "runInTerminal" or self._in_terminal is None or self._ended.is_set():
             raise DapError("not supported")
+        argv = [str(word) for word in arguments["args"]]
+        if self._program_started or not {self._arguments.get("program"), self._arguments.get("runtimeExecutable")} & {*argv}:
+            raise DapError("only the program that is debugged is started")
+        self._program_started = True
         env = {name: value for name, value in (arguments.get("env") or {}).items() if isinstance(value, str)}
-        self._in_terminal([str(word) for word in arguments["args"]], pathlib.Path(arguments.get("cwd") or self._cwd), env)
+        self._in_terminal(argv, pathlib.Path(arguments.get("cwd") or self._cwd), env)
         return {}
 
     def _send_exception_filters(self) -> None:
@@ -327,7 +335,7 @@ class DebugSession:
         self._drop_temporary()
         previous = self._state
         self._stopped_threads.clear()
-        self._program_ended, self._exit_code = False, None
+        self._program_started, self._program_ended, self._exit_code = False, False, None
         self._publish("running", "Restarting…")
         try:
             self._client.request("restart", {"arguments": self._arguments}).result(_TIMEOUT)
@@ -424,10 +432,18 @@ class DebugSession:
         )
 
     def _pause(self) -> None:
-        thread = self._thread
-        if thread is None:
-            thread = self._client.request("threads").result(_TIMEOUT)["threads"][0]["id"]
-        self._client.request("pause", {"threadId": thread}).result(_TIMEOUT)
+        """The thread that stopped last, if it is still there."""
+        try:
+            if self._thread is not None:
+                self._client.request("pause", {"threadId": self._thread}).result(_TIMEOUT)
+                return
+        except AdapterEnded:
+            raise
+        except DapError:
+            _LOGGER.debug("the last thread cannot be paused", exc_info=True)
+        if not (threads := self._client.request("threads").result(_TIMEOUT)["threads"]):
+            raise DapError("nothing of the program runs yet")
+        self._client.request("pause", {"threadId": threads[0]["id"]}).result(_TIMEOUT)
 
     def _event(self, name: str, body: dict) -> None:
         if name == "initialized":

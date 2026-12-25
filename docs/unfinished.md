@@ -170,7 +170,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   the debugger is chosen as for Fortran.
 - Go: delve was never run: that Candide listens and an adapter calls it back is tested with another one. No coverage, benchmarks are not listed.
   Only the go.mod or go.work of the project's own folder counts. A test whose name is made by a program shows after a run.
-- JavaScript and TypeScript: no debugger, no coverage. Only the package.json of the project's own folder counts: the packages of a workspace
+- JavaScript and TypeScript: the debugger was tried with node, vitest 5 and jest 30, on Linux: not on macOS or Windows, not with pnpm, yarn or
+  bun, nor in a browser. Candide does not say when a newer js-debug than the one it knows is out. No coverage. Only the package.json of the project's own folder counts: the packages of a workspace
   have no tests of their own here. Beside another build system at the root, or in a folder below it, a package.json is not looked at. mocha,
   ava, tap and the others are one test, "test". A chosen test runs without what the `test` script starts before it (`pretest`, `tsc && ...`), and
   test files that only a configuration of vitest or jest names show after a run. pnpm, yarn and bun were never run for real.

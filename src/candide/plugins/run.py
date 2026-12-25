@@ -63,7 +63,7 @@ def target_made_of(core: Core, path: str) -> str | None:
 
 def language_of_build(core: Core) -> Language | None:
     """What the project's programs are debugged as. One with Fortran in it, as Fortran: gdb first, for lldb does not read it."""
-    if (written_in := {"cargo": "rust", "go": "go"}.get(build_system(core))) is not None:
+    if (written_in := {"cargo": "rust", "go": "go", "node": "javascript"}.get(build_system(core))) is not None:
         return core.languages.get(written_in)
     return core.languages.get("fortran" if languages_of(core)["fortran"] else "cpp")
 
@@ -100,7 +100,7 @@ def kind_of(path: str, language: Language | None) -> str:
     return pathlib.PurePath(path).suffix or "these"
 
 
-def _node(root: pathlib.Path) -> str:
+def node_of(root: pathlib.Path) -> str:
     """The user's; else the one Candide brings."""
     return programs.find("node", outside=[root]) or npm.node()
 
@@ -189,7 +189,7 @@ class RunPlugin:
             if (uv := uv_program()) is None:
                 return f"{path} names the packages it needs, and uv is what installs them: see File > Set Up Tools"
             return self.as_wanted(path, Program([uv, "run", "--script", path], root, {}), arguments)
-        argv = [part.format(python=project_python(root), node=_node(root), path=path) for part in language.run]
+        argv = [part.format(python=project_python(root), node=node_of(root), path=path) for part in language.run]
         env = GoPlugin.env if language.name == "go" else python_env(self._core)
         return self.as_wanted(path, Program(argv, root, env), arguments)
 

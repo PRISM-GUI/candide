@@ -150,7 +150,7 @@ class Adapter:
         self.program = arguments.get("program", "")
         self.launch = request
         if arguments.get("console") == "integratedTerminal":
-            asked = {"kind": "integrated", "cwd": arguments["cwd"], "args": ["program", "two words"], "env": {"A": "1", "GONE": None}}
+            asked = {"kind": "integrated", "cwd": arguments["cwd"], "args": [os.environ.get("FAKE_DAP_TERMINAL", self.program), "two words"], "env": {"A": "1", "GONE": None}}
             send("request", command="runInTerminal", arguments=asked)
         self.start_debuggee()
         event("initialized")

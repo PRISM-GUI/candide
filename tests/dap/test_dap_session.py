@@ -13,7 +13,8 @@ from candide.core.ansi import COLOUR_ENV
 from candide.core.breakpoints import Breakpoints
 from candide.core.exception_filters import ExceptionFilters
 from candide.core.debugger import EvalResult, Frame, Scope, ThreadInfo, Variable
-from candide.dap.client import DapClient, DapError
+from candide.dap.client import DapClient
+from candide.dap.connection import DapError
 from candide.dap.session import DebugSession
 
 FAKE = [sys.executable, str(pathlib.Path(__file__).with_name("fake_adapter.py"))]
@@ -1163,11 +1164,11 @@ def test_output_is_delivered_in_order_across_threads(tmp_path):
 
 
 def test_an_adapter_has_its_program_started_in_a_terminal(tmp_path):
-    def debug(in_terminal):
-        log = tmp_path / f"{in_terminal is None}.log"
+    def debug(in_terminal, asked="a.py"):
+        log = tmp_path / f"{in_terminal is None} {asked}.log"
         launch = {"request": "launch", "program": "a.py", "console": "integratedTerminal", "cwd": str(tmp_path)}
         session = DebugSession(
-            FAKE, tmp_path, {"FAKE_DAP_LOG": str(log)}, launch, Breakpoints(), tmp_path, lambda _state: None, lambda _lines: None,
+            FAKE, tmp_path, {"FAKE_DAP_LOG": str(log), "FAKE_DAP_TERMINAL": asked}, launch, Breakpoints(), tmp_path, lambda _state: None, lambda _lines: None,
             in_terminal=in_terminal,
         )
         session.start()
@@ -1180,7 +1181,8 @@ def test_an_adapter_has_its_program_started_in_a_terminal(tmp_path):
 
     started = []
     assert debug(lambda *program: started.append(program)) == (True, True)
-    assert started == [(["program", "two words"], tmp_path, {"A": "1"})]
+    assert started == [(["a.py", "two words"], tmp_path, {"A": "1"})]
+    assert debug(lambda *program: started.append(program), asked="another") == (True, False) and len(started) == 1
     assert debug(None) == (False, False)  # nobody asked for a terminal: nothing is run for the adapter
 
 

@@ -118,3 +118,29 @@ def test_the_projects_folder_gives_no_module_to_the_adapter(tmp_path, monkeypatc
     monkeypatch.chdir(tmp_path)
     assert debug_adapters.resolve(Debugger("x", ["{python}", "-m", "planted_adapter"], {}, install="planted_adapter")) is None
     assert not (tmp_path / "ran").exists()
+
+
+def test_a_downloaded_adapter_is_run_by_the_node_candide_brings(languages, monkeypatch):
+    [js_debug] = languages.for_path("a.ts").debuggers
+    assert js_debug.installable and debug_adapters.resolve(js_debug) is None
+    fetched = []
+
+    def install(release, folder, holds, _said):
+        fetched.append(release)
+        (folder / holds).parent.mkdir(parents=True)
+        (folder / holds).touch()
+
+    monkeypatch.setattr("candide.core.download.install", install)
+    debug_adapters.install(js_debug)
+    assert fetched[0].url.startswith("https://github.com/microsoft/vscode-js-debug/releases/") and len(fetched[0].sha256) == 64
+    node, entry, where, host = debug_adapters.resolve(js_debug)
+    assert pathlib.Path(node).is_absolute() and entry.endswith("js-debug/src/dapDebugServer.js") and (where, host) == ("{server}", "127.0.0.1")
+
+
+def test_a_download_that_fails_says_why(languages, monkeypatch):
+    def install(*_args):
+        raise debug_adapters.download.DownloadError("no network")
+
+    monkeypatch.setattr("candide.core.download.install", install)
+    with pytest.raises(tools.InstallError, match="no network"):
+        debug_adapters.install(languages.for_path("a.js").debuggers[0])

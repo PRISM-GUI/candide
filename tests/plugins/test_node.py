@@ -56,6 +56,13 @@ def test_what_runs_the_projects_code_asks(opened, tmp_path):
     assert asks == {"build", "build_target", "test", "test_one", "install"}
 
 
+def test_an_option_given_to_a_script_is_not_npms(opened, tmp_path):
+    core = opened(write(tmp_path, NODE))
+    _looked_at(core)
+    core.commands.run("run.target", target="hello", arguments="--loud x")
+    assert "hello --loud x" in core.output.last("run")[1]
+
+
 def test_its_scripts_are_run(opened, tmp_path):
     core = opened(write(tmp_path, NODE))
     model = _looked_at(core)
@@ -133,7 +140,7 @@ def test_vitest_and_jest(opened, tmp_path, name, script, start):
     assert core.commands.run("node.test").failed_tests == ("a.test.ts::sum::adds",)
     assert asked()[:2] == ["--config", "v.ts"] and {name: result.result for name, result in results(core, "node").items()} == {"a.test.ts::sum::adds": "FAIL", "a.test.ts::sum::waits": "OK"}
     core.commands.run("node.test_one", name="a.test.ts::sum::adds")
-    assert asked()[:2] == start and asked()[2:6] == ["--config", "v.ts", "-t", "^(?:sum adds)$"]
+    assert asked()[:2] == start and asked()[2:6] == ["--config", "v.ts", "-t", "^(?:sum(?: >)? adds)$"]
     assert list(results(core, "node")) == ["a.test.ts::sum::adds"]  # what was not chosen keeps its result
     core.commands.run("node.test", names=["a.test.ts"])
     assert "-t" not in asked()

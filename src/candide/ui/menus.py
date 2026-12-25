@@ -209,7 +209,7 @@ NOTEBOOK_MENU = tuple(
 # With JetBrains' keys. Stop is the Run menu's.
 DEBUG_MENU = (
     Item("Debug File", "window.debug_file", "Shift+F9", needs="file"),
-    Item("Debug Target\u2026", "window.debug_target", needs="targets"),
+    Item("Debug Target\u2026", "window.debug_target", needs="programs"),
     Item("Debug Test at Cursor", "window.debug_test_at_cursor", needs="tests"),
     Item("Debug on the Board", "mcu.debug", needs="board_debug"),
     SEPARATOR,

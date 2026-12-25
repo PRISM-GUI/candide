@@ -15,6 +15,9 @@ MAX_OUTPUT_CHARS = 4_000  # kept of what a failed test said
 ReadText = Callable[[pathlib.Path], str | None]
 
 
+SCRIPT = "script"  # the type of a target that is a script of package.json
+
+
 @dataclass(frozen=True)
 class Target:
     name: str

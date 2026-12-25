@@ -17,7 +17,7 @@ from candide.plugins.build_model import MAX_OUTPUT_CHARS, TestResult
 from candide.plugins.compiler_output import shown
 from candide.plugins.node_project import FILE
 
-SCRIPT = f"{FILE}::test"  # the one row of a project whose tests Candide does not know how to read
+OF_SCRIPT = f"{FILE}::test"  # the one row of a project whose tests Candide does not know how to read
 _NAMED_SO = re.compile(r"(?:^|/)[^/]*\.(?:test|spec)\.[cm]?[jt]sx?$")
 _IN_TESTS = re.compile(r"(?:^|/)__tests__/.*\.[cm]?[jt]sx?$")
 _NODES = re.compile(r"(?:^|/)(?:(?:[^/]*[.\-_])?test|test-[^/]*)\.[cm]?[jt]s$|(?:^|/)test/.*\.[cm]?[jt]s$")
@@ -80,6 +80,7 @@ _TITLE = re.compile(r"""\s*(?P<quote>["'`])(?P<title>(?:\\.|(?!(?P=quote)).)*)(?
 _GROUPS = {"describe", "suite", "context"}
 _ASKS_FIRST = {"each", "for", "skipIf", "runIf"}  # their own parentheses, or a table, come before the test's
 _FILLED = re.compile(r"%[sdifjoOcp#$%]|\$\{[^}]*\}|\$[\w.#]+")  # what a row of a table fills in a title
+_BETWEEN = "(?: >)? "  # a group's name and the next: a space for jest, " > " for vitest since its version 5
 _ESCAPED = re.compile(r"[.*+?^${}()|\[\]\\/]")
 
 
@@ -147,7 +148,7 @@ def id_of(path: str, names: Iterable[str]) -> str:
 
 def pattern_of(tests: Iterable[Written], *, own_names: bool = False) -> str:
     """The regular expression that chooses these tests by name. `own_names`: without their groups', for `node --test`."""
-    said = dict.fromkeys(_pattern(test.names[-1] if own_names else " ".join(test.names), test.several) for test in tests)
+    said = dict.fromkeys(_BETWEEN.join(_pattern(name, test.several) for name in (test.names[-1:] if own_names else test.names)) for test in tests)
     return f"^(?:{'|'.join(said)})$"
 
 
@@ -242,7 +243,7 @@ def _first_line(said: str) -> str:
 
 def of_script(ended_well: bool, output: Iterable[str], seconds: float) -> TestResult:
     said = "" if ended_well else "\n".join(output).strip()[-MAX_OUTPUT_CHARS:]
-    return TestResult(SCRIPT, "OK" if ended_well else "FAIL", seconds, said)
+    return TestResult(OF_SCRIPT, "OK" if ended_well else "FAIL", seconds, said)
 
 
 def read_tests(paths: Iterable[str], framework: Framework, words: list[str], read: Callable[[str], str | None]) -> list[Written]:

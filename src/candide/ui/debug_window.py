@@ -7,6 +7,7 @@ from __future__ import annotations
 from candide.core import debug_adapters
 from candide.core.build_system import NO_TARGETS
 from candide.core.debugger import Frame, ThreadInfo
+from candide.plugins.build_model import SCRIPT
 from candide.plugins.debug import NoDebugger
 from candide.plugins.run import language_of_build
 from candide.ui import hints, panel_icons
@@ -166,7 +167,7 @@ class DebugSide:
         if not self.w._meson.has_folder(self.show_targets):
             return
         model = self.w._meson.model()
-        names = [t.name for t in model.targets if t.type == "executable"] if model else []
+        names = [t.name for t in model.targets if t.type in ("executable", SCRIPT)] if model else []
         self.w._choose(
             names,
             lambda name: self.start(
@@ -218,7 +219,7 @@ class DebugSide:
 
     def _install_debugger(self, language, name: str, retry) -> None:
         debugger = next(each for each in language.debuggers if each.name == name)
-        if debugger.install is None:
+        if not debugger.installable:
             self.w.status.value = f"{name} is a system tool: install it with your package manager"
             return
         future = self.w._run_command(

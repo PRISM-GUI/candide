@@ -16,12 +16,14 @@ from candide.core.languages import Debugger, Language
 from candide.core.python_env import names_its_needs
 from candide.core.run_options import of_target
 from candide.core.script_env import script_python
+from candide.core.trust import Trust
 from candide.core.workspace import project_python
 from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
-from candide.plugins.build_model import targets_of
+from candide.plugins.build_model import SCRIPT, Target, targets_of
 from candide.plugins.run import (
-    RUN_CHANNEL, builds_its_tests, executable_path, folder_of, kind_of, language_of_build, python_env, target_made_of, test_of,
+    RUN_CHANNEL, builds_its_tests, command_of, executable_path, folder_of, kind_of, language_of_build, node_of, python_env, target_made_of,
+    test_of,
 )
 
 _EVALUATE_TIMEOUT = 30.0
@@ -95,7 +97,7 @@ class DebugPlugin:
             python = script_python(root / path, root)
             if python is None:
                 return f"{path} names the packages it needs: run it once, uv installs them then"
-        context = {"path": str(root / path), "root": str(root), "project_python": str(python)}
+        context = {"path": str(root / path), "root": str(root), "project_python": str(python), "node": node_of(root)}
         try:
             launch = debug_adapters.fill(adapter.launch, context)
         except KeyError:
@@ -129,13 +131,15 @@ class DebugPlugin:
         return self._begin(adapter, launch, root, f"Debugging {id} with {launch['python']}")
 
     def target(self, target: str) -> str | None:
-        """Build an executable target of the active build folder, then debug it there."""
+        """Build an executable target of the active build folder, then debug it there; or debug a script of package.json."""
         self._again = lambda: self.target(target)
         if build_system(self._core) is None:
             return NO_BUILD
         model = self._core.commands.run(build_command(self._core, "model"))
         if model is None:
             return NO_BUILD_FOLDER
+        if (script := command_of(model, target)) is not None and script.type == SCRIPT:
+            return self._node_command(script, of_target(target), target)
         executable = executable_path(model, target)
         if executable is None:
             return f"{target} is not an executable target"
@@ -152,8 +156,10 @@ class DebugPlugin:
 
     def build_test(self, name: str) -> str | None:
         """Build the program a test of Meson, CMake or Cargo runs, then debug it as the test: with its arguments, folder and
-        environment."""
+        environment. A test of JavaScript is debugged in what runs it."""
         self._again = lambda: self.build_test(name)
+        if build_system(self._core) == "node":
+            return self._node_command(self._core.commands.run("node.test_command", name=name))
         own = builds_its_tests(self._core)
         if own and (failure := self._built("build_test", name=name)) is not None:
             return failure
@@ -186,6 +192,21 @@ class DebugPlugin:
         if CALLER.get() is not None:
             return f"Not restarted: {command} does it, and asks the user"
         return self._core.commands.run(command)
+
+    def _node_command(self, script: Target, options: str = "", tab: str = "") -> str | None:
+        """Debug what a command starts of JavaScript. `options`: whose the user's own are, and `tab` its terminal's name."""
+        root, language = self._core.workspace.root, self._core.languages.get("javascript")
+        if not Trust().trusts(root):
+            return f"{script.name} is the project's code: trust this folder first"
+        if (adapter := debug_adapters.first_available(language)) is None:
+            return not_installed(language.display_name)
+        launch = debug_adapters.fill(adapter.launch, {"path": "", "root": str(root), "node": script.command[0]})
+        del launch["program"]
+        cwd, env = pathlib.Path(script.folder), dict(script.environment)
+        launch |= {"runtimeArgs": list(script.command[1:]), "cwd": str(cwd), "env": env}
+        if options:
+            launch, cwd = self._as_wanted(options, launch, cwd, env)
+        return self._begin(adapter, launch, cwd, f"Debugging {script.name}", self._terminal_for(options, adapter, tab) if options else "")
 
     def _terminal_for(self, program: str, adapter: Debugger, tab: str) -> str:
         """The tab its program is to run in, "" when the user does not want one or there is none."""

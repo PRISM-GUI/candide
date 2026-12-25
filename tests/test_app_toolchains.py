@@ -64,7 +64,7 @@ def test_a_node_project(opened):
     with prism.headless(window, timeout=170) as app:
         app.wait_until(lambda: window._tests._known(), 30)
         assert _items(window, "build_menu") == ["Build", "Cancel"] and "Node" in _items(window, "view_menu")
-        assert "Run Target\u2026" in _items(window, "run_menu") and "Debug Target\u2026" not in _items(window, "debug_menu")
+        assert "Run Target\u2026" in _items(window, "run_menu") and "Debug Target\u2026" in _items(window, "debug_menu")
         assert _targets(window) == [("build", "script"), ("hello", "script"), ("test", "script")] and "package.json" not in window.of_text.value
         window._post(lambda: window.meson_targets_source.activate(1))
         app.wait_until(lambda: "hello" in window.run_lines.text and "exited with code 0" in window.status.value, 30)
@@ -72,7 +72,7 @@ def test_a_node_project(opened):
         app.wait_until(lambda: window.tests_summary.value == "1 failed, 2 passed, 1 skipped", 60)
         failed = window._tests._known()[NODE_TEST + "sum::fails (often)"]
         assert failed.failed_at == ("test/sum.test.mjs", 6)
-        assert _panel_items(window, failed.id)[:2] == ["Run", "Open"] and _panel_items(window, NODE_TEST + "sum")[0] == "Run"
+        assert _panel_items(window, failed.id)[:3] == ["Run", "Debug", "Open"] and _panel_items(window, NODE_TEST + "sum")[0] == "Run"
         window._post(lambda: window._go_to_line("test/sum.test.mjs", 4))
         app.wait_until(lambda: window._current_line() == ("test/sum.test.mjs", 4), 10)
         began = []

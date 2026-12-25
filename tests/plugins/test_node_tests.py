@@ -37,8 +37,8 @@ def test_the_tests_are_read_from_the_sources():
 
 def test_a_choice_of_tests():
     tests = {test.id.rpartition("::")[2]: test for test in read_tests("a.test.ts", SOURCE)}
-    assert pattern_of([tests["adds"]]) == "^(?:sum adds)$" and pattern_of([tests["adds"]], own_names=True) == "^(?:adds)$"
-    assert pattern_of([tests["adds %i to (%i)"], tests["table $a"]]) == r"^(?:sum adds .* to \(.*\)|table .*)$"
+    assert pattern_of([tests["adds"]]) == "^(?:sum(?: >)? adds)$" and pattern_of([tests["adds"]], own_names=True) == "^(?:adds)$"
+    assert pattern_of([tests["adds %i to (%i)"], tests["table $a"]]) == r"^(?:sum(?: >)? adds .* to \(.*\)|table .*)$"
     assert command_of("a b.test.ts::sum") == "npm test -- 'a b.test.ts'" and command_of("package.json::test") == "npm test"
 
 

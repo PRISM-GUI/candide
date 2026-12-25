@@ -7,6 +7,7 @@ import time
 
 import pytest
 from conftest import process_alive as _alive
+from tests_helpers_toolchain import write
 
 from candide.core.ansi import COLOUR_ENV
 from candide.core.core import open_workspace
@@ -278,6 +279,55 @@ def test_a_test_of_the_build_is_debugged_as_the_build_tool_runs_it(tmp_path, log
     assert launch == {"program": hello, "cwd": str(build / "data"), "args": ["--fast"], "env": {**COLOUR_ENV, "MODE": "x"}}
 
 
+JS_LAUNCH = {"request": "launch", "program": "{path}", "cwd": "{root}", "runtimeExecutable": "{node}"}
+JS_FILES = {
+    "package.json": '{"scripts": {"start": "node a.mjs", "test": "node --test"}}', "a.mjs": "",
+    "a.test.mjs": "import { test } from 'node:test';\ntest('adds', () => {});\n",
+}
+
+
+def _js(root, trusted=True):
+    core = _core(write(root, JS_FILES, trusted=trusted), "javascript", JS_LAUNCH)
+    if trusted:
+        _wait(lambda: core.commands.run("node.model").tests)
+    return core
+
+
+def _launched(core, log, count=1):
+    _wait(lambda: len(_requests(log, "launch")) == count)
+    _paused(core)
+    return _requests(log, "launch")[-1]
+
+
+def test_a_file_a_script_and_a_test_of_javascript(tmp_path, log):
+    core = _js(tmp_path)
+    assert core.commands.run("debug.file", path="a.mjs") is None
+    file = _launched(core, log)
+    assert file["program"] == str(tmp_path / "a.mjs") and pathlib.Path(file["runtimeExecutable"]).stem == "node"
+    assert core.commands.run("debug.target", target="start") is None
+    script = _launched(core, log, 2)
+    assert script["runtimeArgs"][-3:] == ["run", "start", "--"] and "program" not in script and script["cwd"] == str(tmp_path)
+    assert core.commands.run("debug.build_test", name="a.test.mjs::adds") is None
+    test = _launched(core, log, 3)
+    assert test["runtimeArgs"] == ["--test", "a.test.mjs"] and "program" not in test
+
+
+def test_a_script_is_debugged_as_the_user_runs_it(tmp_path, log):
+    core = _js(tmp_path)
+    core.commands.run("run.set_options", program="target:start", arguments="--fast", variables="A=1")
+    assert core.commands.run("debug.target", target="start") is None
+    script = _launched(core, log)
+    assert script["env"]["A"] == "1" and script["args"] == ["--fast"]
+
+
+def test_nothing_of_a_folder_that_is_not_trusted_is_debugged(tmp_path, log):
+    core = _js(tmp_path, trusted=False)
+    core.commands.run("debug.target", target="start")
+    with pytest.raises(Exception, match="trust"):
+        core.commands.run("debug.build_test", name="a.test.mjs::adds")
+    assert log() == []
+
+
 def test_a_failed_build_does_not_start_the_debugger(tmp_path, log):
     build = tmp_path / "builddir"
     build.mkdir()
@@ -434,7 +484,7 @@ def test_the_evaluate_command_uses_the_frame_the_window_selected(tmp_path, log):
 
 
 def test_the_evaluate_command_raises_the_adapters_error_and_refuses_when_not_paused(tmp_path, log):
-    from candide.dap.client import DapError
+    from candide.dap.connection import DapError
 
     core = _core(tmp_path)
     assert core.commands.run("debug.evaluate", expression="x") == "Not paused"

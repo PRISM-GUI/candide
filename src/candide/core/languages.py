@@ -48,15 +48,22 @@ class Formatter:
 @dataclass(frozen=True)
 class Debugger:
     """A Debug Adapter Protocol adapter. `{python}` in the command is a Python that has the
-    adapter's module, `{port}` where Candide listens for an adapter that calls it back; the launch arguments take "{path}", "{root}", "{exe}", "{build}" and
-    "{project_python}" (see candide.core.debug_adapters)."""
+    adapter's module, `{node}` the node Candide brings, `{downloaded}` the program of `download`, `{port}` where Candide listens
+    for an adapter that calls it back, `{server}` where the adapter is to listen (candide.dap); the launch arguments take
+    "{path}", "{root}", "{exe}", "{build}", "{node}" (the project's) and "{project_python}" (see candide.core.debug_adapters)."""
 
     name: str
     command: list[str]
     launch: dict
     install: str | None = None  # a bare pip project name (also its module) that installs the adapter
+    # Else an archive of one folder, named as the adapter: `url`, `size`, `sha256`, and `program`, its file in that folder.
+    download: dict = field(default_factory=dict)
     in_terminal: dict | None = None  # what the launch says more to have the program in a terminal; None: it cannot
     needs: str = ""  # another program, which `command` only starts
+
+    @property
+    def installable(self) -> bool:
+        return bool(self.install or self.download)
 
 
 @dataclass(frozen=True)

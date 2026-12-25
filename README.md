@@ -82,7 +82,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Run a file or a target from the Run menu. The menus only show what fits the project.
   Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
-  Python and gdb or lldb-dap for C, C++, Rust and Fortran.
+  Python, gdb or lldb-dap for C, C++, Rust and Fortran, and js-debug for JavaScript and TypeScript.
 - **Profiles.** "Run > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where
   the time went: a flame graph, and the functions with their own and total time. An agent can be asked how to make
   it faster. A `.folded` file, as py-spy writes, opens the same way.
@@ -172,7 +172,7 @@ environment does not have it.
 | C, C++ | clangd | clangd, clang-format | Meson, CMake; gdb, lldb-dap |
 | Rust | rust-analyzer | rustfmt | Cargo, a file alone; gdb, lldb-dap |
 | Fortran | fortls | fprettify | Meson, CMake, a file and the modules beside it with gfortran; gdb |
-| JavaScript, TypeScript | typescript-language-server | prettier | the scripts of package.json, vitest, jest, `node --test`; "Run File" with node (24 runs `.ts` too) |
+| JavaScript, TypeScript | typescript-language-server | prettier | the scripts of package.json, vitest, jest, `node --test`; "Run File" with node (24 runs `.ts` too); js-debug |
 | Go | gopls | gopls | go; delve |
 | Bash | bash-language-server | shfmt | no |
 | LaTeX | texlab | latexindent | no |
@@ -222,6 +222,11 @@ one line above the files offers to do it.
 Where the `test` script starts vitest, jest or `node --test`, the Tests panel lists the tests one by one, as they are written in the sources,
 and runs those you choose. Any other `test` script shows as one test. Installing, running and testing run the project's code: in a trusted
 folder only, and an agent asks you first.
+
+"Debug File", "Debug Target…" (a script of `package.json`) and "Debug" on a test use [js-debug](https://github.com/microsoft/vscode-js-debug),
+VS Code's own debugger. Candide offers to download it the first time (1.3 MB, one known version, checked). A program made of several processes
+is one session: each process is one of its threads, and "Continue" is for all of them. TypeScript stops in the `.ts` file, run by node as it is or
+compiled with source maps.
 
 ### Fortran
 

@@ -7,7 +7,7 @@ import tarfile
 
 import pytest
 
-from candide.core import fpga_tools
+from candide.core import download
 from candide.core.fpga_tools import DownloadError, Release, environment, install, latest, program, suite_dir
 
 URL = "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-12-24/oss-cad-suite-linux-x64-20261224.tgz"
@@ -106,7 +106,7 @@ def test_a_huge_or_a_strange_archive_is_refused(monkeypatch):
     strange = _archive(("other/bin/ghdl", b"x"))
     with pytest.raises(DownloadError, match="not laid out"):
         install(_release(strange), print, open_url=_serving(strange))
-    monkeypatch.setattr(fpga_tools, "_MOST_UNPACKED", 3)
+    monkeypatch.setattr(download, "MOST_UNPACKED", 3)
     with pytest.raises(DownloadError, match="far larger"):
         install(_release(GOOD), print, open_url=_serving(GOOD))
 
@@ -119,7 +119,7 @@ def test_it_stops_when_told_and_the_copy_in_use_stays():
 
 
 def test_without_room_nothing_is_downloaded(monkeypatch):
-    monkeypatch.setattr(fpga_tools.shutil, "disk_usage", lambda _place: type("Usage", (), {"free": 10}))
+    monkeypatch.setattr(download.shutil, "disk_usage", lambda _place: type("Usage", (), {"free": 10}))
     with pytest.raises(DownloadError, match="free"):
         install(_release(GOOD), print, open_url=None)
 
