@@ -26,6 +26,7 @@ from candide.plugins.below import folders_with, typed_in
 from candide.plugins.coverage_model import Counted, Lines, from_lcov, only_code, together
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.node_project import FILE, LOCKS, PNPM, NodeProject, folders_up, lacks_packages, packages_in, with_tests, words_run
+from candide.plugins.node_scripts import manager_of, scripts_beside, scripts_of
 from candide.plugins.node_tests import JEST, NODE, VITEST, Framework, Written, of_script_in
 from candide.plugins.toolchain import ToolchainPlugin, ToolError, commands_of
 
@@ -145,21 +146,7 @@ class NodePlugin(ToolchainPlugin):
     # What the window and the agents read
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
-        managers = {package.manager: self._found_manager(package) for package in self.packages}
-        scripts = tuple(script for package in self.packages for script in self._scripts(package, *managers[package.manager]))
-        return BuildModel(folder, targets=scripts, tests=tuple(map(self._with_typed, self._all_tests())), results=self._results.get(self._build.name, ()))
-
-    def _found_manager(self, package: NodeProject) -> tuple[list[str], dict[str, str]]:
-        try:
-            return self._manager(package)
-        except ToolError:  # said when it is run
-            return [package.manager], {}
-
-    def _scripts(self, package: NodeProject, argv: list[str], env: dict[str, str]) -> list[Target]:
-        started = {"folder": str(self._folder(package)), "environment": tuple(env.items())}
-        given = ("--",) if package.manager == "npm" else ()  # else an option the user gives a script is taken for npm's
-        shown = [(package.shown(name), name) for name, _command, _line in package.scripts]
-        return [Target(title, SCRIPT, title, (), command=(*argv, "run", name, *given), **started) for title, name in shown]
+        return BuildModel(folder, targets=tuple(scripts_of(self.packages, self._root)), tests=tuple(map(self._with_typed, self._all_tests())), results=self._results.get(self._build.name, ()))
 
     def _with_typed(self, test: Test) -> Test:
         package = self._package_of(test.name)
@@ -168,13 +155,7 @@ class NodePlugin(ToolchainPlugin):
     # Running
 
     def _manager(self, package: NodeProject) -> tuple[list[str], dict[str, str]]:
-        """The package manager it is for, and what is set for it."""
-        name = package.manager
-        if name == "npm":
-            return npm.of_project(self._root)
-        if (found := programs.find(name, outside=[self._root])) is None:
-            raise ToolError(f"this project is for {name}, which is not installed")
-        return [found], {}
+        return manager_of(package, self._root)
 
     def _said(self, argv: list[str]) -> str:
         """As the user would type it."""
@@ -403,4 +384,13 @@ def _has_scripts(manifest: pathlib.Path) -> bool:
 
 
 def activate(core) -> Callable[[], None] | None:
-    return NodePlugin(core).stop if is_node_project(core.workspace.root) else None
+    if is_node_project(core.workspace.root):
+        return NodePlugin(core).stop
+    core.scripts_beside = lambda: scripts_beside(core.workspace, core.runner.read_text)
+    core.commands.command("node.scripts")(lambda: _names_of(core))
+    return None
+
+
+def _names_of(core) -> list[str]:
+    """The scripts of the package.json files of a project that something else builds: run.target runs one."""
+    return [script.name for script in core.scripts_beside()]

@@ -54,6 +54,12 @@ def command_of(model: BuildModel, name: str) -> Target | None:
     return next((target for target in model.targets if target.name == name and target.command), None)
 
 
+def script_of(core: Core, model: BuildModel | None, name: str) -> Target | None:
+    """The same, or a script beside what the build makes."""
+    own = command_of(model, name) if model is not None else None
+    return own or next((script for script in core.scripts_beside() if script.name == name), None)
+
+
 def folder_of(model: BuildModel, name: str) -> pathlib.Path:
     """Where the target `name` runs."""
     said = next((target.folder for target in model.targets if target.name == name), "")
@@ -231,7 +237,7 @@ class RunPlugin:
     def ready(self, target: str) -> Program | str:
         """What starts `target`, once it is built; or why nothing does. A script builds what it needs itself."""
         model = self._core.commands.run(build_command(self._core, "model")) if build_system(self._core) else None
-        if model is not None and (script := command_of(model, target)) is not None:
+        if (script := script_of(self._core, model, target)) is not None:
             if not Trust().trusts(self._core.workspace.root):
                 return f"{target} is the project's code: trust this folder first"
             return Program([*script.command], pathlib.Path(script.folder), dict(script.environment))

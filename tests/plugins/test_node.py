@@ -14,6 +14,8 @@ from candide.plugins.toolchain import ToolError
 T = "test/sum.test.mjs::"
 posix = pytest.mark.skipif(os.name == "nt", reason="npm's entries are other files there")
 
+SCRIPTS_BESIDE = json.dumps({"scripts": {"where": "node -e \"console.log('in ' + process.cwd())\""}})
+
 
 @pytest.fixture
 def opened():
@@ -302,3 +304,21 @@ def test_a_package_below_uses_what_its_workspace_installed(opened, tmp_path, nam
     assert _lines(core) == {"web/a.ts": ([0], [1])} and list(results(core, "node")) == ["web/a.test.ts::one"]
     core.commands.run("node.test_one", name="web/a.test.ts::one")
     assert "a.test.ts" in json.loads((tmp_path / "web/args.json").read_text())
+
+
+def test_beside_another_build_the_scripts_are_what_run_target_runs(opened, tmp_path):
+    root = write(tmp_path, {"CMakeLists.txt": "project(a)\n", "package.json": SCRIPTS_BESIDE, "web/package.json": SCRIPTS_BESIDE})
+    core = opened(root)
+    assert build_system(core) == "cmake"
+    assert core.commands.run("node.scripts") == ["package.json: where", "web: where"]
+    for name, folder in {"package.json: where": root, "web: where": root / "web"}.items():
+        assert core.commands.run("run.target", target=name) == "exited with code 0"
+        assert f"in {folder.resolve()}" in "\n".join(core.output.last("run")[1])
+    (root / "package.json").write_text("{")  # it is being written
+    assert core.commands.run("node.scripts") == []
+
+
+def test_beside_another_build_a_script_needs_a_trusted_folder(opened, tmp_path):
+    core = opened(write(tmp_path, {"CMakeLists.txt": "project(a)\n", "web/package.json": SCRIPTS_BESIDE}, trusted=False))
+    assert core.commands.run("node.scripts") == ["web: where"]
+    assert "trust this folder first" in core.commands.run("run.target", target="web: where")

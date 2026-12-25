@@ -97,6 +97,8 @@ class Core:
         self.fact_readers: dict[str, Callable[[], bool]] = {}
         self.local_history = None  # what the files were before; None when it cannot be kept
         self.change_review = None  # what an agent and the user review together, in a trusted repository
+        # What Run Target runs beside what the build makes: the scripts of a package.json, each as a build_model.Target.
+        self.scripts_beside: Callable[[], list] = list
         self._teardowns: list[Callable[[], None]] = []
         self.settled = threading.Event()  # clear while a window opens: long work in the background waits for it
         self.settled.set()

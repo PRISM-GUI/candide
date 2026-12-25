@@ -24,7 +24,7 @@ from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
 from candide.plugins.build_model import SCRIPT, Target, targets_of
 from candide.plugins.run import (
-    RUN_CHANNEL, builds_its_tests, command_of, executable_path, folder_of, kind_of, language_of_build, node_of, python_env, target_made_of,
+    RUN_CHANNEL, builds_its_tests, executable_path, folder_of, kind_of, language_of_build, node_of, python_env, script_of, target_made_of,
     test_of,
 )
 
@@ -152,10 +152,10 @@ class DebugPlugin:
         if build_system(self._core) is None:
             return NO_BUILD
         model = self._core.commands.run(build_command(self._core, "model"))
+        if (script := script_of(self._core, model, target)) is not None and script.type == SCRIPT:
+            return self._node_command(script, of_target(target), target)
         if model is None:
             return NO_BUILD_FOLDER
-        if (script := command_of(model, target)) is not None and script.type == SCRIPT:
-            return self._node_command(script, of_target(target), target)
         executable = executable_path(model, target)
         if executable is None:
             return f"{target} is not an executable target"

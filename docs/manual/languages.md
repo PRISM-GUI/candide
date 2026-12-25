@@ -60,6 +60,9 @@ The packages of folders below are in the same panel, their scripts named after t
 (npm's, yarn's, bun's or pnpm's), and any other down to two folders. Each script and test runs in its package's folder. "Build" is the project's own `build`, or
 that of each package when it has none.
 
+In a project that Meson, CMake, Cargo or Go builds, a Rust server with its page in `web` say, the scripts are in "Run > Run Target…", after the programs.
+Agents list them with `node.scripts`.
+
 Where the `test` script starts vitest, jest or `node --test`, the Tests panel lists the tests one by one, as they are written in the sources,
 and runs those you choose. Any other `test` script shows as one test. Installing, running and testing run the project's code: in a trusted
 folder only, and an agent asks you first.

@@ -1,0 +1,57 @@
+"""The scripts of package.json as what Run Target runs; also beside a project that Meson, CMake, Cargo or Go builds: a server with
+its page in `web`."""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Iterable
+
+from candide.core import npm, programs
+from candide.core.workspace import Workspace
+from candide.plugins.build_model import SCRIPT, Target
+from candide.plugins.node_project import FILE, NodeProject, packages_in
+from candide.plugins.toolchain import ToolError
+
+Started = tuple[list[str], dict[str, str]]
+
+
+def manager_of(package: NodeProject, root: pathlib.Path) -> Started:
+    """The package manager it is for, and what is set for it."""
+    if package.manager == "npm":
+        return npm.of_project(root)
+    if (found := programs.find(package.manager, outside=[root])) is None:
+        raise ToolError(f"this project is for {package.manager}, which is not installed")
+    return [found], {}
+
+
+def scripts_of(packages: Iterable[NodeProject], root: pathlib.Path) -> list[Target]:
+    managers: dict[str, Started] = {}
+    found = []
+    for package in packages:
+        if package.manager not in managers:
+            managers[package.manager] = _found_manager(package, root)
+        argv, env = managers[package.manager]
+        given = ("--",) if package.manager == "npm" else ()  # else an option the user gives a script is taken for npm's
+        for name, _command, _line in package.scripts:
+            title = package.shown(name)
+            command = (*argv, "run", name, *given)
+            found.append(Target(title, SCRIPT, title, (), folder=str(root / package.folder), command=command, environment=tuple(env.items())))
+    return found
+
+
+def scripts_beside(workspace: Workspace, read) -> list[Target]:
+    """Named so that none has the name of a program the build makes. None while a package.json is being written."""
+    try:
+        packages = packages_in(workspace.root, workspace.files(), read)
+    except (ValueError, RecursionError):
+        return []
+    found = scripts_of(packages, workspace.root)
+    return [Target(f"{FILE}: {each.name}", each.type, each.id, (), folder=each.folder, command=each.command, environment=each.environment)
+            if each.folder == str(workspace.root) else each for each in found]
+
+
+def _found_manager(package: NodeProject, root: pathlib.Path) -> Started:
+    try:
+        return manager_of(package, root)
+    except ToolError:  # said when it is run
+        return [package.manager], {}

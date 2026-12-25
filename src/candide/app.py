@@ -1488,7 +1488,8 @@ class _Window(prism.Model):
 
     def _runnable(self) -> list[str]:
         model = self._meson.model()
-        return [target.name for target in model.targets if target.runs] if model else []
+        made = [target.name for target in model.targets if target.runs] if model else []
+        return [*made, *(script.name for script in self.core.scripts_beside())]
 
     def _executables(self) -> list[str]:
         model = self._meson.model()
