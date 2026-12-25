@@ -1,5 +1,7 @@
 import json
 import pathlib
+import queue
+import socket
 import sys
 import threading
 import time
@@ -1159,3 +1161,25 @@ def test_one_that_never_calls_back_has_ended(tmp_path):
     with pytest.raises(DapError):
         client.request("initialize", {}).result(10)
     client.close()
+
+
+def test_only_the_adapter_itself_may_call_back(tmp_path):
+    calls = tmp_path / "calls.py"
+    calls.write_text(
+        "import json, pathlib, socket, sys, time\n"
+        "while not pathlib.Path('stranger').exists(): time.sleep(0.01)\n"
+        "there = socket.create_connection(('127.0.0.1', int(sys.argv[1])))\n"
+        "said = json.dumps({'type': 'event', 'event': 'mine'}).encode()\n"
+        "there.sendall(b'Content-Length: %d\\r\\n\\r\\n' % len(said) + said)\n"
+        "there.recv(1)\n"
+    )
+    events = queue.Queue()
+    client = DapClient([sys.executable, str(calls), "{port}"], tmp_path, None, lambda name, _body: events.put(name), lambda: None)
+    try:
+        with socket.create_connection(client._listener.getsockname()) as stranger:
+            said = json.dumps({"type": "event", "event": "a stranger's"}).encode()
+            stranger.sendall(b"Content-Length: %d\r\n\r\n" % len(said) + said)
+            (tmp_path / "stranger").touch()
+            assert events.get(timeout=15) == "mine"
+    finally:
+        client.close()

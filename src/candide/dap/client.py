@@ -17,6 +17,8 @@ from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future
 
+import psutil
+
 from candide.core.process_group import OWN_GROUP, own_group, signal_group
 
 _LOGGER = logging.getLogger(__name__)
@@ -123,8 +125,12 @@ class DapClient:
             until = time.monotonic() + _CALL_SECONDS
             while self.process.poll() is None and time.monotonic() < until:
                 try:
-                    called, _address = listener.accept()
+                    called, address = listener.accept()
                 except TimeoutError:
+                    continue
+                if not _is_from(self.process.pid, address):
+                    _LOGGER.warning("somebody else called in place of the debug adapter")
+                    called.close()
                     continue
                 with called:  # the files keep it open
                     called.settimeout(None)
@@ -217,3 +223,14 @@ def _read_message(stream) -> dict | None:
     if len(body) < length:
         return None
     return json.loads(body)
+
+
+def _is_from(pid: int, address: tuple[str, int]) -> bool:
+    """Whether that process, or one it started, has this end of a connection: any user of the machine can call a port, and
+    an adapter may ask for programs to be started."""
+    try:
+        started = psutil.Process(pid)
+        processes = [started, *started.children(recursive=True)]
+        return any(tuple(each.laddr) == address for process in processes for each in process.net_connections("tcp4"))
+    except psutil.Error:
+        return False
