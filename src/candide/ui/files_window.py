@@ -6,6 +6,7 @@ import functools
 import pathlib
 import shutil
 
+from candide.core.project_changes import is_ours
 from candide.ui.clipboard import copy_text
 from candide.ui.files import menu_items
 
@@ -113,17 +114,25 @@ class FilesSide:
         self._name_kind = kind
         self._name_folder = folder
         self._name_current = current
-        self.w.file_name_title.value = kind
+        self.w.file_name_title.value = f"{kind} in {'/'.join(folder)}" if folder and not current else kind
         self.w.file_name.value = current
         self.w.file_name_popup.open = True
+
+    def new_file(self) -> None:
+        """In the folder of the file shown."""
+        path = self.w.current_path
+        shown = path is not None and path not in self.w._library
+        self._ask_name("New file", tuple(path.split("/")[:-1]) if shown else ())
 
     def name_submitted(self, text: str) -> None:
         name = text.strip()
         self.w.file_name_popup.open = False
-        if not name or name in (".", "..") or "/" in name:
+        if not name or name in (".", ".."):
             return
         root = self.w.core.workspace.root
         target = root.joinpath(*self._name_folder, name)
+        if "/" in name and not (self._name_kind == "New file" and self._folders_made(target, name)):
+            return
         if self._name_kind == "Rename" and name == self._name_current:
             return
         source = root.joinpath(*self._name_folder, self._name_current)
@@ -135,6 +144,14 @@ class FilesSide:
             self.w._moves.rename(source.relative_to(root).as_posix(), target.relative_to(root).as_posix())
         else:
             self._make(target, target.relative_to(root).as_posix(), name)
+
+    def _folders_made(self, target: pathlib.Path, name: str) -> bool:
+        """`new/folder/a.py` makes the folders on its way."""
+        path = "/".join((*self._name_folder, name))
+        if not is_ours(self.w.core.workspace.root, path):
+            self.w.status.value = f"{path} is not a place in the project"
+            return False
+        return self._on_disk(lambda: target.parent.mkdir(parents=True, exist_ok=True), "", f"Could not create {path}")
 
     def _make(self, target: pathlib.Path, path: str, name: str) -> None:
         is_file = self._name_kind == "New file"

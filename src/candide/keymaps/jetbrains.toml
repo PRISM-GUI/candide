@@ -21,3 +21,4 @@
 "edit.select_all_matches" = "Ctrl+Alt+Shift+J"
 "edit.move_line_up" = "Alt+Shift+Up"
 "edit.move_line_down" = "Alt+Shift+Down"
+"window.close_tab" = "Ctrl+F4"

@@ -81,6 +81,7 @@ from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, WRA
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
+from candide.ui.tabs import TabsSide
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
@@ -394,6 +395,7 @@ class _Window(prism.Model):
         self._terminals = TerminalSide(self)
         self._herdr = HerdrSide(self)
         self._quitting = QuitSide(self)
+        self._tabs = TabsSide(self)
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
@@ -528,6 +530,7 @@ class _Window(prism.Model):
                 self._github and vb.popup(self.gh_popup, self._github.build_new),
                 self._pulls and vb.popup(self.pv_send_popup, self._pulls.build_send),
                 vb.popup(self.qt_popup, self._quitting.build),
+                vb.popup(self.ct_popup, self._tabs.build),
                 vb.popup(self.tm_name_popup, self._terminals.build_name),
                 vb.popup(self.tm_confirm, self._terminals.build_confirm),
                 vb.popup(self.hd_popup, self._herdr.build_start),
@@ -634,6 +637,10 @@ class _Window(prism.Model):
             self._new_project.update_project()
         elif label == "Set Up Tools\u2026":
             self._setup.show()
+        elif label == "New File\u2026":
+            self._files.new_file()
+        else:
+            self._tabs.chosen(label)
 
     @property
     def _recent(self) -> list[str]:
@@ -1518,6 +1525,10 @@ class _Window(prism.Model):
     def _tab_menu_chosen(self, name: str, label: str) -> None:
         if label == "Close saved":
             self._close_saved()
+        elif label == "Close all":
+            self._tabs.close_all()
+        elif label == "Reopen closed tab":
+            self._tabs.reopen()
         elif label == "Discard edits":
             self._review.discard(name)
         elif label == "Copy path":
@@ -2047,6 +2058,7 @@ class _Window(prism.Model):
         self._open_paths = names
         for path in gone & self._documents.keys():
             self._documents[path].close_find()
+        self._tabs.closed(gone & self._documents.keys())
         kept = gone & self._modified
         for path in gone - kept:
             self.core.documents.close(path)
@@ -2827,6 +2839,11 @@ def build_window(core: Core, initial=None) -> prism.Model:
         qt_can_stop = prism.field(False)
         qt_stop = prism.button("Stop the project", primary=False)
         qt_cancel = prism.button("Cancel", primary=False)
+        ct_popup = prism.popup(modal=True, width=480)
+        ct_text = prism.label("", wrap=True)
+        ct_save = prism.button("Save and close")
+        ct_discard = prism.button("Close without saving", primary=False)
+        ct_cancel = prism.button("Cancel", primary=False)
         tm_tabs = prism.list_field([])
         tm_current = prism.tabs()
         tm_new = prism.button("+", primary=False, tooltip="Open another shell in the project's folder")

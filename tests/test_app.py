@@ -3280,6 +3280,8 @@ def test_the_tab_menu_copies_the_path_of_the_tab_it_is_on(tmp_path, monkeypatch)
         window._open("b.py")
         assert window._tab_menu("a.py") == [
             "Close saved",
+            "Close all",
+            "Reopen closed tab",
             "-",
             "Copy path",
             "Copy relative path",

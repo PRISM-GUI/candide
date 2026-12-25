@@ -18,10 +18,10 @@ def question(files: Collection[str], reviewed: Collection[str], shells: Collecti
         ("Still running in a terminal:", shells),
         ("A cell is still running in:", notebooks),
     ]
-    return "\n\n".join(f"{title}\n{_listed(sorted(names))}" for title, names in parts if names)
+    return "\n\n".join(f"{title}\n{listed(sorted(names))}" for title, names in parts if names)
 
 
-def _listed(names: list[str]) -> str:
+def listed(names: list[str]) -> str:
     more = [f"and {len(names) - _SHOWN_NAMES} more"] if len(names) > _SHOWN_NAMES else []
     return "\n".join([*names[:_SHOWN_NAMES], *more])
 

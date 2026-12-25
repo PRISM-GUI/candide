@@ -1,9 +1,11 @@
 from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
 
+CLOSE = ["Close saved", "Close all", "Reopen closed tab"]
+
 
 def test_a_document_tab_offers_close_saved_and_the_path_items():
     assert tab_items("src/app.py", ["src/app.py"]) == [
-        "Close saved",
+        *CLOSE,
         "-",
         "Copy path",
         "Copy relative path",
@@ -17,9 +19,9 @@ def test_a_panel_tab_offers_no_app_items():
 
 def test_a_diff_tab_offers_no_path_items():
     """A diff tab's name is not a path: copying it or showing it in Files would be wrong."""
-    assert tab_items("diff:staged:src/app.py", ["diff:staged:src/app.py"]) == ["Close saved"]
-    assert tab_items("diagram:d.mmd", ["diagram:d.mmd"]) == ["Close saved"]
-    assert tab_items("review:3:a.txt", ["review:3:a.txt"]) == ["Close saved", "Discard edits"]
+    assert tab_items("diff:staged:src/app.py", ["diff:staged:src/app.py"]) == CLOSE
+    assert tab_items("diagram:d.mmd", ["diagram:d.mmd"]) == CLOSE
+    assert tab_items("review:3:a.txt", ["review:3:a.txt"]) == [*CLOSE, "Discard edits"]
 
 
 def test_an_output_panel_offers_only_the_items_that_work_there():

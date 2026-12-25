@@ -25,9 +25,14 @@ _ACROSS = "Ctrl+Alt+" if sys.platform == "darwin" else "Alt+"  # Option+Left mov
 GREYED = frozenset({"file", "tests", "debugging"})
 
 FILE_MENU = (
+    Item("New File\u2026", "window.new_file", "Ctrl+N"),
     Item("New Project\u2026", "window.new_project"),
     Item("Update from Template", "project.update", needs="template"),
     Item("&Save", "window.save", "Ctrl+S"),
+    Item("Save All", "window.save_all", "Ctrl+Alt+S"),
+    Item("Close Tab", "window.close_tab", "Ctrl+W"),
+    Item("Close All", "window.close_all"),
+    Item("Reopen Closed Tab", "window.reopen_tab", "Ctrl+Shift+T"),
     Item("Go to File\u2026", "window.go_to_file", "Ctrl+P"),
     Item("Command Palette\u2026", "window.command_palette", "Ctrl+Shift+P"),
     Item("Find in Files\u2026", "window.find_in_files", "Ctrl+Shift+F"),

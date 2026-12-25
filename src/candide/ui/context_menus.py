@@ -5,18 +5,20 @@ from candide.ui.menus import NOTEBOOK_MENU, SEPARATOR
 from candide.ui.review_window import PREFIX as REVIEW
 from candide.ui.tests_panel import ASK
 
+_CLOSE = ["Close saved", "Close all", "Reopen closed tab"]  # after the dock's own Close and Close others
+
 
 def tab_items(name: str, documents: list[str]) -> list[str]:
-    """A file tab offers the file items; a diff or diagram tab only Close saved (its name is not a
+    """A file tab offers the file items; a diff or diagram tab only those that close (its name is not a
     path), a review tab also Discard edits; a panel tab (Problems, Console...) none."""
     if name not in documents:
         return []
     if name.startswith(REVIEW):
-        return ["Close saved", "Discard edits"]
+        return [*_CLOSE, "Discard edits"]
     if name.startswith((DIFF, "diagram:")):
-        return ["Close saved"]
+        return _CLOSE
     return [
-        "Close saved",
+        *_CLOSE,
         "-",
         "Copy path",
         "Copy relative path",
