@@ -26,3 +26,6 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Empty lists** say why: no change in the Git pane, no wrap, nothing downloaded by CMake, nothing in the outline; "Nothing matches" when a filter hides every row.
 - **Diagrams** can be read while their boxes are not checked, or when no language server answers: they were veiled. Such a box says "unchecked".
 - **Set Up Tools** no longer shows, for an instant, a list from before its last look.
+- **The Files panel** opens on the file being edited: folded in its side bar, it stopped one line below it.
+- **Choice boxes** are as wide as their longest choice, so that "As many as the machine can" is read whole in the settings.
+- **GitHub.** The panel offers only what works while `gh` is missing or not logged in.
