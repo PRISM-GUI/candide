@@ -54,6 +54,14 @@ def test_a_failure_offers_an_agent_until_the_next_run(window):  # noqa: F811
         assert window.fl_tests.value  # the tests still fail
 
 
+def test_a_tool_that_is_not_installed_is_named_beside_the_offer(window):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        said = "cargo is not installed: File > Set Up Tools says how to get it"
+        _run(window, "cargo build", "build", "error", said)
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == said
+
+
 def test_an_agents_own_failure_is_not_offered(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         caller = CALLER.set(1)

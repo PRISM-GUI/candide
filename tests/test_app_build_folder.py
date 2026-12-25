@@ -27,6 +27,7 @@ def window(tmp_path):
         lambda w: w._build_chosen("Build Target…"),
         lambda w: w._run_chosen("Run Target…"),
         lambda w: w._debug.show_targets(),
+        lambda w: w._tests.run(),
     ],
 )
 def test_the_form_opens_when_there_is_nowhere_to_build(window, ask):

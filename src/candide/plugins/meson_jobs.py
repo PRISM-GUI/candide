@@ -13,6 +13,13 @@ from candide.core.runner import RunHandle, Runner
 
 _FLUSH_SECONDS = 0.05
 _FLUSH_LINES = 100
+NOT_INSTALLED = " is not installed: File > Set Up Tools says how to get it"
+
+
+def _not_started(program: str, error: OSError) -> str:
+    if isinstance(error, FileNotFoundError) and error.filename == program:
+        return f"{pathlib.PurePath(program).name}{NOT_INSTALLED}"
+    return f"cannot run {program}: {error.strerror or error}"
 
 
 @dataclass(frozen=True)
@@ -202,7 +209,7 @@ class Jobs:
         try:
             handle = self._runner.run(argv, cwd, _reading(read, batcher.add), env={**COLOUR_ENV, **self._environment(), **(env or {})})
         except OSError as error:  # not installed, not executable: said in the output
-            batcher.add(f"cannot run {argv[0]}: {error.strerror or error}")
+            batcher.add(_not_started(argv[0], error))
             batcher.close()
             finished = Finished(-1, False, time.monotonic() - start, tuple(batcher.all))
             self._output.finish(run, self._summarize(finished), _tone(finished))

@@ -12,6 +12,7 @@ from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
 from candide.core.output import OutputEvent
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
+from candide.plugins.meson_jobs import NOT_INSTALLED
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 
@@ -28,6 +29,10 @@ def what_failed(channel: str, command: str) -> str:
     if channel == RUN_CHANNEL:
         return "The program failed"
     return "The build failed" if _BUILDS.search(command) else "The command failed"
+
+
+def _missing_tool(lines: list[str]) -> str:
+    return next((line for line in lines[:1] if line.endswith(NOT_INSTALLED)), "")
 
 
 class FailureSide:
@@ -94,14 +99,14 @@ class FailureSide:
         last = self.w.core.output.last(channel)
         if last is None:
             return
-        start, _lines, summary = last
+        start, lines, summary = last
         failed = self.w.core.output.failed(channel) and not start.by_agent  # an agent sees its own failures
         if summary and not self.w.core.output.failed(channel):
             self._note_success(start)
         what = what_failed(channel, start.title)
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
-            getattr(self.w, f"fl_{panel}_text").value = self._said(what)
+            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or self._said(what)
             getattr(self.w, f"fl_{panel}").value = failed
 
     def _said(self, what: str) -> str:

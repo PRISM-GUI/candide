@@ -218,9 +218,13 @@ class TestsSide:
                 continue
             coverage = {"coverage": self.w.tests_coverage.value} if runner == _PYTEST or self._system in TOOLCHAINS else {}
             if runner == _BUILD:
-                self._start(f"{self._system}.test", names=chosen, **coverage)
+                self._run_built(chosen, coverage)
             else:
                 self._start("tests.run", ids=chosen, **coverage)
+
+    def _run_built(self, names: list[str] | None, coverage: dict[str, bool]) -> None:
+        if self.w._meson.has_folder(lambda: self._run_built(names, coverage)):
+            self._start(f"{self._system}.test", names=names, **coverage)
 
     def run_failed(self) -> None:
         if self._runners() == (_PYTEST,):

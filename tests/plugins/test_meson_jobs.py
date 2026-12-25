@@ -23,7 +23,7 @@ def test_a_command_that_cannot_start_ends_cleanly_and_says_why(tmp_path):
     assert finished.exit_code == -1
     assert not finished.cancelled
     assert [event.kind for event in events] == ["start", "lines", "finish"]
-    assert "cannot run meson" in events[1].lines[0]
+    assert events[1].lines[0] == "meson is not installed: File > Set Up Tools says how to get it"
     assert events[2].summary.startswith("failed")
     assert events[2].tone == "error"
     assert threading.active_count() == before  # the batching thread is gone
