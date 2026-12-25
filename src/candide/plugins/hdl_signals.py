@@ -1,55 +1,175 @@
-"""Where a signal of the waves is in the code: from the test bench, through the modules by their labels, to the first line that names it."""
+"""Where a signal of the waves is in the code: from the test bench, through the modules by their labels, to the module that has it.
+The code is read as text."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from candide.plugins.hdl_project import PYTHON, VERILOG, VHDL, language_of, module_at, simulates, without_comments
+from candide.plugins.hdl_project import PYTHON, VERILOG, VHDL, language_of, simulates, without_comments
 
+MOST_PLACES = 50
 _LONGEST_NAME = 200
+_UNITS = {  # what begins a part of a file, and the module it is of
+    VHDL: re.compile(r"^[ \t]*(?:entity\s+(?P<name>\w+)\s+is|(?P<body>architecture)\s+\w+\s+of\s+(?P<of>\w+)\s+is)\b", re.IGNORECASE | re.MULTILINE),
+    VERILOG: re.compile(r"^[ \t]*module\s+(?:automatic\s+)?(?P<name>\w+)", re.MULTILINE),
+    PYTHON: re.compile(r"^(?:class\s+(?P<name>\w+)|(?=[^\s#)\]}]))", re.MULTILINE),
+}
+_SIGNAL_WORDS = r"\b(?:input|output|inout|wire|reg|logic|bit|integer|tri)\b[^;()]*?"
 
 
 @dataclass(frozen=True)
 class Place:
     path: str
     line: int  # from 0
+    module: str = field(default="", compare=False)
 
 
-def place_of(signal: str, texts: Mapping[str, str]) -> Place | None:
-    """`signal`: its modules and its name, as "counter_tb.dut.count"; `texts`: the sources, by their paths.
-    simplify: in Python a module's label is not followed: the first file that makes the signal is taken."""
+@dataclass(frozen=True)
+class _Unit:
+    """An entity, an architecture, a module or a class."""
+
+    module: str
+    path: str
+    start: int
+    end: int
+    is_body: bool  # an architecture: its ports are in the entity
+
+
+def places_of(signal: str, texts: Mapping[str, str]) -> list[Place]:
+    """`signal`: its modules and its name, as "counter_tb.dut.count"; `texts`: the sources, by their paths. One place when the
+    labels lead to the module; else one in each module that has a signal of that name."""
     code = {path: without_comments(path, text) for path, text in texts.items()}
+    units = [unit for path, text in code.items() for unit in _units_of(path, text)]
     *scope, name = signal.split(".")
-    module = _module_of(scope, code)
-    designs_first = sorted(code, key=lambda path: language_of(path) == PYTHON and simulates(code[path]))
-    starts = [*([module] if module else []), *((path, 0) for path in designs_first)]
-    return next((place for path, start in starts if (place := _first_named(path, code[path], start, name))), None)
+    module = _module_of(scope, units, code)
+    here = [unit for unit in units if _same(unit, module)] if module else []
+    return _first_that_name(name, _by_entity(here), code) or _first_that_name(name, _designs_first(units, code), code)
 
 
-def _module_of(scope: Iterable[str], code: Mapping[str, str]) -> tuple[str, int] | None:
-    """The file and the place in it of the innermost module that is known."""
-    here = None
-    for label in scope:
-        module = _made_of(label, code[here[0]], language_of(here[0])) if here else label
-        here = _declared(module or label, code) or here
-    return here
+def _units_of(path: str, text: str) -> list[_Unit]:
+    if (begins := _UNITS.get(language_of(path))) is None:
+        return []
+    found = list(begins.finditer(text))
+    ends = [match.start() for match in found[1:]] + [len(text)]
+    named = [(match.groupdict(), match.start(), end) for match, end in zip(found, ends)]
+    return [_Unit(said["name"] or said["of"], path, at, end, bool(said.get("body"))) for said, at, end in named if said["name"] or said.get("of")]
 
 
-def _declared(module: str, code: Mapping[str, str]) -> tuple[str, int] | None:
-    return next(((path, at) for path, text in code.items() if (at := module_at(path, text, module)) is not None), None)
+def _same(unit: _Unit, module: str) -> bool:
+    return unit.module.lower() == module.lower() if language_of(unit.path) == VHDL else unit.module == module
 
 
-def _made_of(label: str, text: str, language: str) -> str:
-    """The module that has this label where it is used."""
+def _by_entity(units: list[_Unit]) -> list[list[_Unit]]:
+    """Where to look first, and then."""
+    return [[unit for unit in units if not unit.is_body], [unit for unit in units if unit.is_body]]
+
+
+def _designs_first(units: list[_Unit], code: Mapping[str, str]) -> list[list[_Unit]]:
+    benches = {path for path, text in code.items() if language_of(path) == PYTHON and simulates(text)}
+    return [[unit for unit in units if unit.path not in benches], [unit for unit in units if unit.path in benches]]
+
+
+def _first_that_name(name: str, groups: Iterable[list[_Unit]], code: Mapping[str, str]) -> list[Place]:
+    """In the first group where a unit declares it, else in the first where one has the word."""
+    groups = list(groups)
+    for pattern_of in (_declared, _mentioned):
+        for units in groups:
+            if found := [place for unit in units if (place := _place_in(unit, code[unit.path], pattern_of(name, language_of(unit.path)))) is not None]:
+                return _one_for_a_module(found)[:MOST_PLACES]
+    return []
+
+
+def _one_for_a_module(places: list[Place]) -> list[Place]:
+    """An entity and its architecture in one file are one module."""
+    return list({(place.path, place.module.lower()): place for place in reversed(places)}.values())[::-1]
+
+
+def _place_in(unit: _Unit, text: str, pattern: re.Pattern | None) -> Place | None:
+    found = pattern.search(text, unit.start, unit.end) if pattern else None
+    return Place(unit.path, text.count("\n", 0, found.start("signal")), unit.module) if found else None
+
+
+def _declared(name: str, language: str) -> re.Pattern:
+    named = rf"(?<![\w.])(?P<signal>{re.escape(name)})\b"
     if language == VHDL:
-        found = re.search(rf"\b{re.escape(label)}\s*:\s*(?:entity\s+|component\s+)?(?:\w+\.)*(\w+)", text, re.IGNORECASE)
-        return found[1] if found else ""
+        return re.compile(rf"{named}(?:\s*,\s*\w+)*\s*:(?!=)", re.IGNORECASE)
     if language == VERILOG:
-        used = (_word_before(text[: match.start()].rstrip()) for match in re.finditer(rf"\b{re.escape(label)}\s*\(", text))
-        return next(filter(None, used), "")
-    return ""
+        return re.compile(_SIGNAL_WORDS + named)
+    # a name that is set, or the port of an Amaranth component: count: Out(4), "count": Out(4)
+    return re.compile(rf"\b(?P<signal>{re.escape(name)})\b(?:\s*=(?!=)|[\"']?\s*:)")
+
+
+def _mentioned(name: str, language: str) -> re.Pattern | None:
+    if language == PYTHON:
+        return None
+    return re.compile(rf"\b(?P<signal>{re.escape(name)})\b", re.IGNORECASE if language == VHDL else 0)
+
+
+# From label to label
+
+
+def _module_of(scope: Iterable[str], units: list[_Unit], code: Mapping[str, str]) -> str:
+    """The innermost module that is known, "" for none. A label that is not, as that of a generate block, is passed over; not a
+    last one in Python, where only modules have labels."""
+    here = followed = ""
+    for label in scope:
+        inside = [unit for unit in units if _same(unit, here)] if here else []
+        followed = _made_in(label, inside, units, code) if here else ""
+        followed = followed or next((unit.module for unit in units if _same(unit, label)), "") or ("" if here else _simulated(units, code))
+        here = followed or here
+    is_python = any(language_of(unit.path) == PYTHON for unit in units if _same(unit, here))
+    return followed if is_python else here
+
+
+def _made_in(label: str, inside: list[_Unit], units: list[_Unit], code: Mapping[str, str]) -> str:
+    """The module that has this label where one of these parts uses it."""
+    made_of = {VHDL: _made_in_vhdl, VERILOG: _made_in_verilog, PYTHON: lambda label, text: _made_in_python(label, text, _classes(units))}
+    return next(filter(None, (made_of[language_of(unit.path)](label, code[unit.path][unit.start : unit.end]) for unit in inside)), "")
+
+
+def _made_in_vhdl(label: str, text: str) -> str:
+    found = re.search(rf"\b{re.escape(label)}\s*:\s*(?:entity\s+|component\s+)?(?:\w+\.)*(\w+)", text, re.IGNORECASE)
+    return found[1] if found else ""
+
+
+def _made_in_verilog(label: str, text: str) -> str:
+    used = (_word_before(text[: match.start()].rstrip()) for match in re.finditer(rf"\b{re.escape(label)}\s*\(", text))
+    return next(filter(None, used), "")
+
+
+def _made_in_python(label: str, text: str, classes: set[str]) -> str:
+    """The class of "m.submodules.label = Uart(...)", or of "m.submodules.label = self.uart"."""
+    word = re.escape(label)
+    found = re.search(rf"\bsubmodules(?:\.{word}|\[[\"']{word}[\"']\])\s*=(?!=)([^\n]*)", text)
+    return _class_made(found[1], text, classes) if found else ""
+
+
+def _simulated(units: list[_Unit], code: Mapping[str, str]) -> str:
+    """The class the simulations in Python are given, when they are all given the same."""
+    classes = _classes(units)
+    texts = [text for path, text in code.items() if language_of(path) == PYTHON and simulates(text)]
+    given = {_class_made(match[1], text, classes) for text in texts for match in re.finditer(r"\b(?:Simulator|run_simulation)\s*\(([^\n]*)", text)}
+    return given.pop() if len(given) == 1 else ""
+
+
+def _class_made(said: str, text: str, classes: set[str]) -> str:
+    """`said`: a call of the class, or first a name that `text` gives to one."""
+    if made := _first_class(said, classes):
+        return made
+    if (name := re.match(r"\s*(?:self\.)?(\w+)", said)) is None:
+        return ""
+    given = re.finditer(rf"\b{name[1]}\s*=(?!=)([^\n]*)", text)
+    return next(filter(None, (_first_class(match[1], classes) for match in given)), "")
+
+
+def _first_class(said: str, classes: set[str]) -> str:
+    return next((called for called in re.findall(r"(\w+)\s*\(", said) if called in classes), "")
+
+
+def _classes(units: list[_Unit]) -> set[str]:
+    return {unit.module for unit in units if language_of(unit.path) == PYTHON}
 
 
 def _word_before(text: str) -> str:
@@ -71,12 +191,3 @@ def _opening(text: str) -> int:
         if depth == 0:
             return at
     return 0
-
-
-def _first_named(path: str, text: str, start: int, name: str) -> Place | None:
-    language = language_of(path)
-    named = rf"\b{re.escape(name)}\b"
-    if language == PYTHON:  # a name that is set, or the port of an Amaranth component: count: Out(4), "count": Out(4)
-        named += r"(?:\s*=(?!=)|[\"']?\s*:)"
-    found = re.compile(named, re.IGNORECASE if language == VHDL else 0).search(text, start)
-    return Place(path, text.count("\n", 0, found.start())) if found else None

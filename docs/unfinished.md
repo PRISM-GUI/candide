@@ -242,10 +242,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Trends: "Longest functions" opens every file in its language server, three at a time: slow for a large C++ project (it goes on while the
   chart is shown, and keeps what it has).
 - Waves: a change inside a column is not placed finer than the column. A VCD file is read up to 200 MB or 3 million changes, and it is said.
-- From the waves to the code: the code is read as text, up to the first line that names the signal in the module; in Python the first file that makes
-  a signal of that name is taken, whatever the module. "Show in Waves" in the code shows every signal of that name (from a wire of the block
-  diagram, those of its module only).
-- Waves of a file: "Go to the code" from one works in an FPGA project only.
+- From the waves to the code: the code is read as text. In Python a module's label is followed when `m.submodules.name = ...` says its class, or a
+  name set to it in the same class; for one added without a name, one of a base class, and Migen's waves, which name no module, a list of the modules that
+  have such a signal is shown. "Show in Waves" in the code shows every signal of that name (from a wire of the block diagram, those of its module only).
 - Waves compared: only the last run and the one before are kept, so after two tries the run before both is gone (copy its file from `build/sim` to keep
   it). Two simulations are compared time by time: one that is late by a clock differs everywhere after. Of a Python file the first 50 simulations are kept.
 - Block diagram: in a design of both VHDL and Verilog the modules of the other language have no inside; past 200

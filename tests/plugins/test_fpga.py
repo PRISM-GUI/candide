@@ -241,13 +241,25 @@ def test_waves_are_read_in_any_project_and_an_fst_file_asks_for_its_converter(tm
     core = new_core(root)
     fpga.activate(core)
     assert "count" in core.commands.run("fpga.waves", file="made.vcd")
-    assert [info.name for info in core.commands.list() if info.name.startswith("fpga.")] == ["fpga.waves"]
+    assert [info.name for info in core.commands.list() if info.name.startswith("fpga.")] == ["fpga.waves", "fpga.where"]
     assert [check for looks in core.tool_checks for check in looks()] == []
     (root / "made.fst").write_bytes(b"")
     core = new_core(root)
     fpga.activate(core)
     (check,) = [check for looks in core.tool_checks for check in looks()]
     assert check.title == "fst2vcd" and check.missing and not check.needed and "made.fst" in check.why
+
+
+def test_the_code_of_a_signal_is_found_in_any_project_that_has_it(tmp_path):
+    (tmp_path / "meson.build").write_text("project('a')\n")
+    (tmp_path / "subprojects").mkdir()
+    (tmp_path / "subprojects/other.v").write_text("module dut;\n  reg count;\nendmodule\n")
+    (tmp_path / "counter.v").write_text("module dut;\n  reg clk;\n  reg count;\nendmodule\n")
+    (tmp_path / "tool.py").write_text("class Table:\n    count = 3\n")
+    core = new_core(tmp_path)
+    fpga.activate(core)
+    (place,) = core.commands.run("fpga.where", signal="tb.dut.count")
+    assert (place.path, place.line, place.module) == ("counter.v", 2, "dut")
 
 
 def test_reading_is_free_and_running_asks(project):

@@ -317,6 +317,7 @@ def test_a_file_that_is_not_waves_says_so(window, project):
 
 def test_a_file_opens_in_a_project_without_a_simulator(tmp_path):
     (tmp_path / "made.vcd").write_text(WAVES)
+    (tmp_path / "a.v").write_text("module one;\n  reg count;\nendmodule\nmodule two;\n  reg count;\nendmodule\n")
     core = open_workspace(tmp_path)
     assert "count" in core.commands.run("fpga.waves", file="made.vcd")
     window = build_window(core)
@@ -324,8 +325,11 @@ def test_a_file_opens_in_a_project_without_a_simulator(tmp_path):
         with prism.headless(window, timeout=60) as app:
             window._post(lambda: window._see("made.vcd"))
             app.wait_until(lambda: window.wv_open.text == "made.vcd \u25be", 10)
-            window._post(window._waves.show)
-            window._post(lambda: window._waves.hear(b"c"))
             app.wait_until(lambda: "count" in window._waves._terminal.text, 10)
+            window._post(lambda: window._waves.hear(b"\x1b[Bc"))  # Down, to count
+            app.wait_until(lambda: window.quick_open.open, 10)
+            assert window._quick._labels == ["one  a.v:2", "two  a.v:5"]
+            window._post(lambda: window._quick.open_row(1))
+            app.wait_until(lambda: window.current_path == "a.v" and window._documents["a.v"].caret[0] == 4, 10)
     finally:
         window.close()

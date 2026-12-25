@@ -173,7 +173,7 @@ class WavesSide:
 
     def _build_signals(self, vb) -> None:
         w = self.w
-        vb.vstack(lambda: (vb.tree(w.wv_signals, detail=False, filter=True), self.there and vb.context_menu(w.wv_menu)))
+        vb.vstack(lambda: (vb.tree(w.wv_signals, detail=False, filter=True), vb.context_menu(w.wv_menu)))
 
     def _build_waves(self, vb) -> None:
         vb.vstack(lambda: (vb.terminal(self._canvas()), vb.context_menu(self.w.wv_row_menu)))
@@ -380,15 +380,20 @@ class WavesSide:
             self._open_code(signal)
 
     def _open_code(self, signal: Signal) -> None:
-        if self.there:
-            future = self.w._runner.submit(self.w.core.commands.run, "fpga.where", signal=signal.path)
-            future.add_done_callback(lambda done: self.w._post(lambda: self._found(signal, done)))
+        future = self.w._runner.submit(self.w.core.commands.run, "fpga.where", signal=signal.path)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._found(signal, done)))
 
     def _found(self, signal: Signal, done) -> None:
-        place = None if done.cancelled() or done.exception() is not None else done.result()
-        if place is None:
+        places = [] if done.cancelled() or done.exception() is not None else done.result()
+        if not places:
             self.w.status.value = f"Where {signal.path} is in the code is not known"
-            return
+        elif len(places) == 1:
+            self._go_to(places[0])
+        else:
+            rows = [(f"{place.module}  {place.path}:{place.line + 1}", functools.partial(self._go_to, place)) for place in places]
+            self.w._quick.choose(rows, f"Several modules have a signal {signal.name}: which one?")
+
+    def _go_to(self, place) -> None:
         at = Position(place.line, 0)
         self.w._jump_to(self.w._here(), Location(place.path, Range(at, at)), "")
 
@@ -577,7 +582,7 @@ class WavesSide:
         if not view.rows:
             return []
         row = view.rows[view.selected]
-        code = {"Go to Code": lambda: self._open_code(row.signal)} if self.there else {}
+        code = {"Go to Code": lambda: self._open_code(row.signal)}
         others = [radix for radix in RADICES if radix != row.radix and row.signal.kind == "bits" and row.signal.width > 1]
         ways = {_AS[radix]: lambda radix=radix: self._show(with_radix(view, view.selected, radix)) for radix in others}
         places = {"Move Up": lambda: self._shift(-1), "Move Down": lambda: self._shift(1), "Remove": lambda: self._toggle(row.signal, False)}
