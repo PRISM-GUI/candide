@@ -16,7 +16,7 @@ name = "language server"  # which runs rustfmt
 
 [[debuggers]]
 name = "rust-gdb"
-command = ["rust-gdb", "--interpreter=dap"]  # gdb with rustc's printers of its types
+command = ["rust-gdb", "--quiet", "--interpreter=dap"]  # gdb with rustc's printers of its types
 needs = "gdb"
 launch = { request = "launch", program = "{exe}", cwd = "{build}" }
 
@@ -28,5 +28,5 @@ in_terminal = { console = "integratedTerminal", runInTerminal = true }
 
 [[debuggers]]
 name = "gdb"
-command = ["gdb", "--interpreter=dap"]
+command = ["gdb", "--quiet", "--interpreter=dap"]
 launch = { request = "launch", program = "{exe}", cwd = "{build}" }

@@ -29,7 +29,7 @@ def test_cpp_tries_lldb_dap_then_gdb(languages):
     gdb = languages.get("cpp").debuggers[1]
 
     assert names == ["lldb-dap", "gdb"]
-    assert gdb.command == ["gdb", "--interpreter=dap"]
+    assert gdb.command == ["gdb", "--quiet", "--interpreter=dap"]
     assert gdb.launch == {"request": "launch", "program": "{exe}", "cwd": "{build}"}
     assert gdb.install is None
 
@@ -48,10 +48,10 @@ def test_a_launch_needing_what_the_context_lacks_is_refused():
 
 
 def test_a_program_adapter_is_found_on_the_path(monkeypatch):
-    gdb = Debugger("gdb", ["gdb", "--interpreter=dap"], {})
+    gdb = Debugger("gdb", ["gdb", "--quiet", "--interpreter=dap"], {})
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
 
-    assert debug_adapters.resolve(gdb) == ["/usr/bin/gdb", "--interpreter=dap"]
+    assert debug_adapters.resolve(gdb) == ["/usr/bin/gdb", "--quiet", "--interpreter=dap"]
 
 
 def test_a_missing_program_adapter_resolves_to_nothing(monkeypatch):

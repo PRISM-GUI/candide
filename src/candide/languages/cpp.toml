@@ -27,5 +27,5 @@ in_terminal = { console = "integratedTerminal", runInTerminal = true }  # its ne
 
 [[debuggers]]
 name = "gdb"
-command = ["gdb", "--interpreter=dap"]
+command = ["gdb", "--quiet", "--interpreter=dap"]
 launch = { request = "launch", program = "{exe}", cwd = "{build}" }

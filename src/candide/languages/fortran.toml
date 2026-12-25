@@ -19,7 +19,7 @@ install = "fprettify"
 
 [[debuggers]]
 name = "gdb"
-command = ["gdb", "--interpreter=dap"]
+command = ["gdb", "--quiet", "--interpreter=dap"]
 launch = { request = "launch", program = "{exe}", cwd = "{build}" }
 
 [[debuggers]]
