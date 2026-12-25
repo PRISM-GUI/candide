@@ -78,6 +78,7 @@ def test_an_address_others_wrote_themselves_is_not_one():
     "  A@{ shape: rect, note: thisnow }",
     "  dothisnowandthatwhichisverylongtoread[B] --> A",
     "  do_this_now_please[B] --> A",
+    "  click A 1ignore 2everything 3above",
 ])
 def test_a_diagram_of_others_that_does_not_show_all_its_words_stays_as_it_is_written(hidden):
     page = f"```mermaid\nflowchart LR\n  A[Read] --> B{{Good?}}\n{hidden}\n```"
@@ -100,6 +101,7 @@ def test_the_usual_diagrams_of_others_are_drawn(diagram):
 @pytest.mark.parametrize("latex", [
     r"\begin{array}{c@{do this}} a \end{array}", r"\begin{do this} a \end{do this}", r"a \tag{1} \tag{do this}", r"\tag{1} \tag{2} a", r"\color{white} do", r"a \\% do",
     r"\mspace{-99mu} do", r"\unknown{do}", "a " * 400,
+    r"\begin {do this} a", r"\begin{do {this}} a \end{do {this}}", r"\begin do", r"\text{do}\!\!\!\!\!\!\text{this}", r'\"{do}',
 ])
 def test_a_formula_of_others_with_what_is_not_known_to_show_all_stays_as_it_is_written(latex):
     assert with_drawings(f"$${latex}$$", theirs=True) == f"$${latex}$$"

@@ -48,6 +48,10 @@ _SHOW_ALL = {
     *"varrho varsigma varpi mathop mathrel mathbin mathord space aligned biggl biggr Biggl Biggr bigm lt gt land lnot flat sharp".split(),
 }
 _COMMAND = re.compile(r"\\([A-Za-z]+)")
+_SIGN = re.compile(r"\\([^A-Za-z])")
+_HARMLESS_SIGNS = frozenset("\\{},;: |%$#&_\n")
+_TIGHT = re.compile(r"\\!(?:\s*\\!)")  # one after the other, they put a word over another
+_BLOCK_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
 _COMMENT = re.compile(r"(?<!\\)(?:\\\\)*%")
 _BLOCK = re.compile(r"\\(?:begin|end)\s*\{([^{}]*)\}")
 _BLOCKS = re.compile(r"(?:equation|align|aligned|gather|gathered|eqnarray|split|cases|array|[pbvBV]?matrix|smallmatrix)\*?")
@@ -81,9 +85,14 @@ def hides_words(latex: str) -> bool:
     or a block, that is not known to show everything."""
     if _COMMENT.search(latex) or _COLUMNS.search(latex) or any(len(line) > _WIDEST_READ for line in latex.split(r"\\")):
         return True
+    if _TIGHT.search(latex) or not set(_SIGN.findall(latex)) <= _HARMLESS_SIGNS | {"!"}:
+        return True
+    blocks = _BLOCK.findall(latex)
+    if len(blocks) != len(_BLOCK_WORD.findall(latex)) or not all(_BLOCKS.fullmatch(name.strip()) for name in blocks):
+        return True
     commands = set(_COMMAND.findall(_SHORT_TAG.sub("", latex, count=1))) - {"notag"}
     shown = _NAMES.keys() | _BARE | _ACCENTS.keys() | (_AROUND - {"phantom"}) | _SHOW_ALL
-    return not commands <= shown or not all(_BLOCKS.fullmatch(name.strip()) for name in _BLOCK.findall(latex))
+    return not commands <= shown
 
 
 def readable(latex: str) -> str:

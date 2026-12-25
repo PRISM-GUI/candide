@@ -135,6 +135,10 @@ From an agent that documented a cache's algorithm with `diagram.show` (added by 
 All done: shapes, calls the checker cannot see, plain words, long labels, and the layout (a direction for each
 subgraph, longer arrows and `~~~` for the ranks).
 
+## Build systems
+
+Asked by the user, 2026-12-25: better integration, for example an easy limit on how many files compile at the same time, for small machines.
+
 ## FPGA and microcontrollers
 
 Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run experience and project templates.

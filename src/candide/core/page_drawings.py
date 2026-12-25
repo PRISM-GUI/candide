@@ -122,10 +122,10 @@ def _shows_all(text: str) -> bool:
     if any(not (words := _words(name)) <= shown and (len(name) > _LONGEST_NAME or len(words) > _MOST_IN_NAME) for name in names):
         return False
     known = shown.union(_SYNTAX, *map(_words, names))
-    return all(word in known or len(word) <= 2 or word[0].isdigit() or _COLOUR.fullmatch(word) for word in _words(text))
+    return all(word in known or len(word) <= 2 or _NUMBER.fullmatch(word) for word in _words(text))
 
 
-_COLOUR = re.compile(r"[0-9a-f]{3}|[0-9a-f]{6}")
+_NUMBER = re.compile(r"\d+(?:px|em|pt|ms|min|[smhdwy])?|\d*t\d+|(?=[a-f]*\d|[a-f]{3}$)(?:[0-9a-f]{3}|[0-9a-f]{6})")  # with its unit; a time; a colour
 
 
 def _words(text: str) -> set[str]:
