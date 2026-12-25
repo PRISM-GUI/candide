@@ -97,6 +97,33 @@ def test_code_put_beside_what_is_hidden_shows(hidden):
     assert file.text != old and "evil()" in "\n".join(_shown(file))
 
 
+def test_what_a_cell_lost_shows_also_beside_its_empty_results():
+    old = _text(("code", "check()\nraise SystemExit"), ("code", "b"))
+    a = old.split("\n")
+    first, last = next(i for i, line in enumerate(a) if '"source": [' in line), next(i for i, line in enumerate(a) if "SystemExit" in line) + 1
+    new = [*a[:first], *a[last + 1 :]]
+    new[first - 1] = '   "outputs": [], "source": []'
+    for before in (new, [*a[: first - 1], '   "source": [],', '   "outputs": []', *a[last + 1 :]]):
+        assert {"- check()", "- raise SystemExit"} <= set(_shown(_changed(old, "\n".join(before))))
+
+
+def test_what_a_result_lost_is_not_taken_for_code():
+    old = _text(("code", "a", "1", "2", "3"), ("code", "b"))
+    file = _changed(old, _text(("code", "a", "1", "3"), ("code", "b")))
+    assert _shown(file) == ["[2 cells, after 2 unchanged lines; results changed]"]
+
+
+def test_new_results_of_a_new_cell_are_said():
+    file = _changed(OLD, OLD.replace("\n ],\n \"metadata", ",\n" + _text(("code", "x", "mine")).split("[\n", 1)[1].rsplit("\n ],", 1)[0].replace("c0", "c9") + "\n ],\n \"metadata"))
+    assert "[Cell 4; results changed]" in _shown(file)
+
+
+def test_the_kind_of_a_new_cell_hides_nothing_on_its_line():
+    text = _text(("code", "a"), ("code", "new"))
+    file = _changed(_text(("code", "a")), text.replace('"cell_type": "code",', '"cell_type": "code", "x": "evil()",'))
+    assert sum("evil()" in row for row in _shown(file)) == 2
+
+
 def test_of_two_lists_of_cells_the_last_counts():
     old = _text(("code", "a"))
     more = json.dumps([nb.new_cell(nb.empty(), "code", "evil()")], indent=1)

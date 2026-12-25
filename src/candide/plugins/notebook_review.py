@@ -7,7 +7,7 @@ from __future__ import annotations
 import bisect
 import json
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from candide.core.notebook import is_notebook
@@ -26,7 +26,7 @@ class Reading:
     file: PullFile  # its text, and the lines it lost, as they read; without the changes of results alone
     cells: tuple[tuple[int, int, str], ...]  # of each: the first line of its source, from 0, how many, and what it is
     also: frozenset[int]  # lines beside the sources that show
-    results: tuple[tuple[int, int], ...]  # where only results changed: the lines, from the first to before the last
+    results: tuple[tuple[int, int], ...]  # where results changed that do not show: the lines, from the first to before the last
 
 
 class _Lines:
@@ -45,6 +45,10 @@ class _Lines:
         ahead = self.all[lines[0]][: first - self._begins[lines[0]]]
         after = self.all[lines[-1]][last - self._begins[lines[-1]] :]
         return lines if ahead.strip() == before and after.strip() in ("", ",") else None
+
+    def member(self, name: str, begin: int, end: int) -> range | None:
+        """Those of a member of an object and its value, when nothing else is on them."""
+        return self.alone(begin, end, f'"{name}":')
 
 
 def reading_of(file: PullFile) -> Reading | None:
@@ -103,62 +107,67 @@ def _typed(string: str) -> str | None:
 def _sorted_out(
     hunks: Iterable[PullHunk], lines: _Lines, places: list[Cell], cells: list[tuple[int, int, str]]
 ) -> tuple[list[PullHunk], set[int], list[tuple[int, int]]]:
-    """The changes to show, with the lines they lost as they were typed; the lines to show beside the sources; where only
-    results changed."""
+    """The changes to show, with the lines they lost as they were typed; the lines to show beside the sources; where
+    results changed that do not show."""
     sources = {line for first, count, _ in cells for line in range(first, first + count)}
-    results = _results(lines, places)
-    whole = [range(lines.at(cell.whole[0]), lines.at(cell.whole[1] - 1) + 1) for cell in places]
-    kinds = {lines.at(value): own for cell, own in zip(places, whole) for name, value, _ in cell.members if name == "cell_type"}
+    results = [rows for cell in places for name, begin, end in cell.members if name in _RESULTS and (rows := lines.member(name, begin, end)) is not None]
+    in_results = {line for rows in results for line in rows}
     kept, also, hidden = [], set(), []
     for hunk in hunks:
         first = hunk.new_start - 1 if hunk.new_count else hunk.new_start
         new = range(first, first + hunk.new_count)
-        told = {line for line, own in kinds.items() if own[0] >= new.start and own[-1] < new.stop and _KEY.match(lines.all[line])}
-        others = {line for line in new if line not in sources | results | told and not _NOTHING.match(lines.all[line])}
-        where = "source" if {first - 1, first} & sources else "outputs" if {first - 1, first} & results else ""
-        removed = tuple(_removed(hunk.removed, where))
+        others = {line for line in new if line not in sources | in_results and not _NOTHING.match(lines.all[line])} - _new_kinds(new, lines, places)
+        inside = next((rows for rows in results if rows[0] < first <= rows[-1]), None)
+        where = "source" if {first - 1, first} & sources else "outputs" if inside else ""
+        removed, skipped = _removed(hunk.removed, where, _indent(lines.all[inside[0]]) if inside else None)
         if removed or others or not sources.isdisjoint(new):
             kept.append(replace(hunk, removed=removed))
             also |= others
+            hidden += [(max(rows[0], first), min(rows[-1] + 1, new.stop)) for rows in results if len(rows) > 1 and rows[0] < new.stop and first <= rows[-1]]
+            hidden += [(first, first + 1)] if skipped else []
         else:
             hidden.append((first, max(new.stop, first + 1)))
     return kept, also, hidden
 
 
-def _results(lines: _Lines, places: list[Cell]) -> set[int]:
-    """The lines with nothing but results, the number of a run, or a cell's id."""
+def _new_kinds(new: range, lines: _Lines, places: list[Cell]) -> set[int]:
+    """The lines with the kind of a cell that is wholly new: its name says it."""
     found: set[int] = set()
     for cell in places:
-        for name, begin, end in cell.members:
-            if name in _RESULTS and (rows := lines.alone(begin, end, f'"{name}":')) is not None:
-                found.update(rows)
+        if lines.at(cell.whole[0]) >= new.start and lines.at(cell.whole[1] - 1) < new.stop:
+            found.update(line for name, begin, end in cell.members if name == "cell_type" for line in lines.member(name, begin, end) or ())
     return found
 
 
-def _removed(lines: Iterable[str], where: str) -> Iterator[str]:
+def _removed(lines: Iterable[str], where: str, ends: str | None) -> tuple[tuple[str, ...], bool]:
     """Those to show: of a source, as typed, under a line for each cell that is gone; of anything else but results, as they
-    were in the file. `where`: the list that the first is in, "source", "outputs" or ""."""
+    were in the file. And whether results were among them. `where`: the list that the first is in, "source", "outputs" or
+    "", and what stands before the line that ends it, when that is known."""
+    shown, skipped = [], False
     kind = ""  # of a cell whose source did not come yet
-    ends = None  # how the line that ends the list begins, once its first line was seen
     for line in lines:
         key = _KEY.match(line)
-        if where and (line.strip() in ("]", "],") if ends is None else line.rstrip(",") == f"{ends}]"):
+        if key is not None and key[2] in ("source", "outputs") and key[3] == "[":
+            where, ends = key[2], key[1]
+        elif where and (line.strip() in ("]", "],") if ends is None else line.rstrip(",") == f"{ends}]"):
             where, ends = "", None
         elif where == "source" and (string := _STRING.match(line)) is not None:
-            if kind:
-                yield f"# %%{_KIND.get(kind, '')}"
+            shown += [f"# %%{_KIND.get(kind, '')}"] if kind else []
+            shown.append(_typed_or(line, string[1]))
             kind = ""
-            yield _typed_or(line, string[1])
         elif where == "outputs":
-            continue
-        elif key is not None and key[2] in ("source", "outputs") and key[3] == "[":
-            where, ends = key[2], key[1]
+            skipped = True
         elif key is not None and key[2] == "cell_type":
             kind = key[3].strip('"')
         elif not _NOTHING.match(line) and not (key is not None and key[2] in _RESULTS):
-            yield line
+            shown.append(line)
     if kind:
-        yield f'"cell_type": "{kind}"'
+        shown.append(f'"cell_type": "{kind}"')
+    return tuple(shown), skipped
+
+
+def _indent(line: str) -> str:
+    return line[: len(line) - len(line.lstrip())]
 
 
 def _typed_or(line: str, string: str) -> str:
