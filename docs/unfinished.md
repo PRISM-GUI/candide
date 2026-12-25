@@ -141,8 +141,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Monitor: on macOS and Windows, memory shared between processes is counted in each (it is said there), and the processor time of compilers
   that live less than 3 seconds is missed.
 - Monitor: disk use is not known on macOS, nor for Candide itself; what the disk's cache answers is not counted.
-- History: a search stops at the newest 200,000 commits, and says so. The bar over time is a plot: no keyboard, and its axis counts days or
-  weeks back rather than naming dates (PRISM's named axes); a second read of the whole history draws it, about as long as the list's.
+- History: a search stops at the newest 200,000 commits, and says so. The axis of the bar over time counts days or
+  weeks back rather than naming dates: `replace_series` has no names, PRISM's `BoundPlot.set_bars(names, values)` will (a branch, 2026-12-25), if
+  it shows few enough names for hundreds of bars. A second read of the whole history draws it, about as long as the list's.
 - Trends: the churn reads the last year's newest 5,000 commits; its git commands were never timed on a repository as large as LLVM.
 - Trends: "Longest functions" opens every file in its language server, one at a time: slow for a large C++ project (it goes on while the
   chart is shown, and keeps what it has).

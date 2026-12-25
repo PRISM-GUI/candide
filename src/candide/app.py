@@ -2620,7 +2620,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         py_go = prism.button("Create")
         log_table = commits
         log_rows = prism.table_field(commits)
-        log_query = prism.text_field("", placeholder="Search: message, author, hash, branch")
+        log_query = prism.text_field("", placeholder="Search: message, author, hash, branch; or a date: 2025-11")
         log_note = prism.label("")
         log_menu = prism.context_menu([])
         log_text = prism.document()

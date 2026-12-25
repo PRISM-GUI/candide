@@ -940,6 +940,13 @@ def test_a_click_on_the_bar_over_time_goes_to_that_day(trusted, monkeypatch):
             window._post(lambda: log._show_until(0, ""))
             app.wait_until(lambda: window.log_table.row_count() == 3)
             assert not window.log_jumped.value
+            window.log_query.value = "2020-03-05"
+            app.wait_until(lambda: window.log_note.value.endswith("Enter: up to 2020-03-05"))
+            window._post(lambda: log._go_to_date("2020-03-05"))  # the same from the keyboard
+            app.wait_until(lambda: window.log_table.row_count() == 1 and window.log_until.value == "Up to 2020-03-05")
+            assert window.log_query.value == ""
+            window._post(lambda: log._go_to_date("2100-01"))
+            app.wait_until(lambda: window.log_table.row_count() == 3 and not window.log_jumped.value)
             window._post(lambda: log._jump(0))
             app.wait_until(lambda: window.log_table.row_count() == 1)
             window._post(lambda: log.show("new.py"))  # another history starts at its newest

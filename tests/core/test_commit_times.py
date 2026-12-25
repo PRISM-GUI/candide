@@ -2,7 +2,9 @@
 
 import datetime
 
-from candide.core.commit_times import timeline
+import pytest
+
+from candide.core.commit_times import named_time, timeline
 
 
 def at(*day):
@@ -31,3 +33,17 @@ def test_a_longer_one_by_weeks_and_a_long_one_by_months():
 def test_a_broken_clock_does_not_stretch_it():
     assert [period.commits for period in timeline([0, at(2026, 12, 23), at(2099, 1, 1)], NOW).periods] == [1]
     assert timeline([], NOW).periods == timeline([0], NOW).periods == ()
+
+
+@pytest.mark.parametrize("text, name, last", [
+    ("2025-11", "November 2025", (2025, 11, 30)), (" 2025-12 ", "December 2025", (2025, 12, 31)), ("2024-02-28", "2024-02-28", (2024, 2, 28)),
+])
+def test_a_day_or_a_month_is_named_by_its_date(text, name, last):
+    until, said = named_time(text)
+    end = datetime.datetime.fromtimestamp(until)
+    assert said == name and (end.year, end.month, end.day) == last and (end.hour, end.second) == (23, 59)
+
+
+@pytest.mark.parametrize("text", ["", "2025", "2025-13", "2025-02-30", "2025-11 fix", "9999-12", "0000-01", "\u0662\u0660\u0662\u0665-11"])
+def test_other_words_are_searched(text):
+    assert named_time(text) is None

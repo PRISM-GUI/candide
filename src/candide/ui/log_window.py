@@ -6,12 +6,13 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import functools
+import time
 import webbrowser
 
 from candide.agents.issue_prompt import Task
 from candide.core.charts import bars
 from candide.core.commit_lanes import CommitLanes, LaneRow
-from candide.core.commit_times import Timeline, timeline
+from candide.core.commit_times import Timeline, named_time, timeline
 from candide.plugins.git_log import Branch, ChangedPath, GitLog, LoggedCommit, Scope
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import letter_tone
@@ -176,6 +177,7 @@ class LogSide:
         w = window
         w.log_table.wanted = self._wanted
         w.log_query.observe(lambda _text: self._show_rows())
+        w.log_query.on_submit(self._go_to_date)
         w.log_rows.observe_selection(self._selected)
         w.log_rows.observe_activate(lambda *_: self._choose("Open diff"))
         w.log_menu.on_open(self._menu)
@@ -273,6 +275,13 @@ class LogSide:
             newest = index + 1 == len(periods)
             self._show_until(0 if newest else periods[index].end(periods[index + 1]), periods[index].name)
 
+    def _go_to_date(self, text: str) -> None:
+        """What a click on a bar does, from the keyboard."""
+        if (asked := named_time(text)) is not None:
+            until, name = asked
+            self.w.log_query.value = ""
+            self._show_until(until if until < time.time() else 0, name)
+
     def _show_until(self, until: int, name: str) -> None:
         """Only the commits made by then; 0: all of them."""
         if until != self._scope.until:
@@ -340,14 +349,16 @@ class LogSide:
             commits, lanes = [commits[row] for row in rows], [LaneRow(0, lanes[row].color, ()) for row in rows]
             if len(self._commits) < MOST_SEARCHED:
                 self._read_on()
-        w.log_note.value = self._search_note(len(commits)) if query else ""
+        w.log_note.value = self._search_note(query, len(commits)) if query else ""
         w.log_table.commits, w.log_table.lanes = commits, lanes
         w.log_rows.refresh()
         chosen = self._chosen.sha if self._chosen else None
         row = next((i for i, commit in enumerate(commits) if commit.sha == chosen), None) if chosen else None
         w.log_rows.selection = [] if row is None else [row]
 
-    def _search_note(self, found: int) -> str:
+    def _search_note(self, query: str, found: int) -> str:
+        if (asked := named_time(query)) is not None:
+            return f"{found} found; Enter: up to {asked[1]}"
         if self._reading:
             return f"{found} found, reading older commits…"
         return f"{found} found" if self._complete else f"{found} found in the newest {len(self._commits)} commits"
