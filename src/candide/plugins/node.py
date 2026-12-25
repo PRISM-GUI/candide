@@ -25,7 +25,7 @@ from candide.plugins.compiler_output import diagnostics
 from candide.plugins.below import folders_with, typed_in
 from candide.plugins.coverage_model import Counted, Lines, from_lcov, only_code, together
 from candide.plugins.meson_jobs import RunResult
-from candide.plugins.node_project import FILE, LOCKS, PNPM, NodeProject, folders_up, lacks_packages, packages_in, runs_the_tests_of_others, words_run
+from candide.plugins.node_project import FILE, LOCKS, PNPM, NodeProject, folders_up, lacks_packages, packages_in, with_tests, words_run
 from candide.plugins.node_tests import JEST, NODE, VITEST, Framework, Written, of_script_in
 from candide.plugins.toolchain import ToolchainPlugin, ToolError, commands_of
 
@@ -82,6 +82,7 @@ class NodePlugin(ToolchainPlugin):
 
     def __init__(self, core):
         self.packages: list[NodeProject] = []  # that of the project's own folder first
+        self._tested: dict[str, NodeProject] = {}  # by folder, those that have tests of their own
         self._lacking: list[NodeProject] = []  # one for each folder where packages are to be installed
         self._sources: dict[str, Written] = {}  # by id, those of the sources and those a run told of
         self._made = tempfile.TemporaryDirectory(prefix="candide-node-", ignore_cleanup_errors=True)
@@ -98,32 +99,28 @@ class NodePlugin(ToolchainPlugin):
 
     def _ask(self) -> None:
         self.packages = packages_in(self._root, self._core.workspace.files(), self._core.runner.read_text)
+        self._tested = {package.folder: package for package in with_tests(self.packages)}
         self._look_for_packages()
 
     def _look_for_packages(self) -> None:
         self._lacking = list({each.home: each for each in reversed(self.packages) if lacks_packages(each, self._root)}.values())[::-1]
 
     def _read_tests(self) -> list[Test]:
-        return [test for package in self._tested() for test in self._read_tests_of(package)]
+        return [test for package in self._tested.values() for test in self._read_tests_of(package)]
 
     def _read_tests_of(self, package: NodeProject) -> list[Test]:
         framework, words = _framework(package)
         if framework is None:
             return [Test(of_script_in(package.file), (), package.file, package.line_of("test"))]
-        paths = [path for path in self._core.workspace.files() if package.has(path) and self._package_of(path) is package]
+        paths = [path for path in self._core.workspace.files() if self._package_of(path) is package]
         found = node_tests.read_tests(paths, framework, words, lambda path: self._core.runner.read_text(self._root / path), package.path_inside)
         self._sources |= {test.id: test for test in found}
         return [Test(test.id, (), test.path, test.line) for test in found]
 
-    def _tested(self) -> list[NodeProject]:
-        """The packages that have tests of their own."""
-        with_tests = [package for package in self.packages if package.has_tests]
-        return [package for package in with_tests if not runs_the_tests_of_others(package)] or with_tests
-
     def _package_of(self, name: str) -> NodeProject | None:
         """The one a test or its file is of: the nearest above it."""
-        path = name.partition("::")[0]
-        return max((package for package in self._tested() if package.has(path)), key=lambda package: len(package.folder), default=None)
+        folder = name.partition("::")[0].rpartition("/")[0]
+        return next((self._tested[above] for above in folders_up(folder) if above in self._tested), None)
 
     def _folder(self, package: NodeProject) -> pathlib.Path:
         return self._root / package.folder
@@ -148,14 +145,17 @@ class NodePlugin(ToolchainPlugin):
     # What the window and the agents read
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
-        scripts = tuple(script for package in self.packages for script in self._scripts(package))
+        managers = {package.manager: self._found_manager(package) for package in self.packages}
+        scripts = tuple(script for package in self.packages for script in self._scripts(package, *managers[package.manager]))
         return BuildModel(folder, targets=scripts, tests=tuple(map(self._with_typed, self._all_tests())), results=self._results.get(self._build.name, ()))
 
-    def _scripts(self, package: NodeProject) -> list[Target]:
+    def _found_manager(self, package: NodeProject) -> tuple[list[str], dict[str, str]]:
         try:
-            argv, env = self._manager(package)
+            return self._manager(package)
         except ToolError:  # said when it is run
-            argv, env = [package.manager], {}
+            return [package.manager], {}
+
+    def _scripts(self, package: NodeProject, argv: list[str], env: dict[str, str]) -> list[Target]:
         started = {"folder": str(self._folder(package)), "environment": tuple(env.items())}
         given = ("--",) if package.manager == "npm" else ()  # else an option the user gives a script is taken for npm's
         shown = [(package.shown(name), name) for name, _command, _line in package.scripts]
@@ -227,13 +227,15 @@ class NodePlugin(ToolchainPlugin):
 
     def _by_package(self, chosen: list[str]) -> list[tuple[NodeProject, list[str]]]:
         """Each package to test, with those of its tests that were chosen: none is all."""
-        there = {test.name for test in self._all_tests()}
+        there = {test.name for test in self._all_tests() if self._package_of(test.name)}
         if unknown := [name for name in chosen if name not in there]:
             raise ToolError(f"no test named {unknown[0]!r}")
-        found = [(package, [name for name in chosen if self._package_of(name) is package]) for package in self._tested()]
-        if not found:
+        if not self._tested:
             raise ToolError(f"{FILE} has no script named test")
-        return [(package, names) for package, names in found if names] if chosen else found
+        asked: dict[str, list[str]] = {}
+        for name in chosen:
+            asked.setdefault(self._package_of(name).folder, []).append(name)
+        return [(package, asked.get(folder, [])) for folder, package in self._tested.items() if folder in asked or not chosen]
 
     def _test_package(self, package: NodeProject, names: list[str], coverage: bool) -> Tested:
         framework, words = _framework(package)

@@ -50,9 +50,6 @@ class NodeProject:
         """The name of a script among those of every package."""
         return f"{self.folder}: {script}" if self.folder else script
 
-    def has(self, path: str) -> bool:
-        return not self.folder or path.startswith(f"{self.folder}/")
-
     def path_inside(self, path: str) -> str:
         return path[len(self.folder) + 1 :] if self.folder else path
 
@@ -90,6 +87,12 @@ def runs_the_tests_of_others(project: NodeProject) -> bool:
     """Whether its `test` only has other packages run theirs."""
     program, *options = words_run(project, "test") or [""]
     return program in _RUNS_OTHERS or (program in LOCKS.values() and any(word.partition("=")[0] in _FOR_OTHERS for word in options))
+
+
+def with_tests(packages: Iterable[NodeProject]) -> list[NodeProject]:
+    """Those that have tests of their own; one that has the others run theirs, when there is nothing else."""
+    tested = [package for package in packages if package.has_tests]
+    return [package for package in tested if not runs_the_tests_of_others(package)] or tested
 
 
 def packages_in(root: pathlib.Path, files: Iterable[str], read: Callable[[pathlib.Path], str | None]) -> list[NodeProject]:
