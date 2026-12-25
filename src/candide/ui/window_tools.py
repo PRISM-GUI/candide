@@ -6,6 +6,7 @@ from __future__ import annotations
 import concurrent.futures
 
 from candide.core.core import NoWindow
+from candide.core.workspace import is_network_path
 from candide.ui.context_menus import selected_text
 
 _ANSWER_SECONDS = 5.0
@@ -29,6 +30,8 @@ class WindowTools:
         """Opens a file of the project in the user's editor, at a 1-based line (0: where it was):
         to show them the place you speak of. It takes the place of what they look at, so not for
         each file you read."""
+        if is_network_path(path):
+            return f"no file {path} in the project"
         root = self.w.core.workspace.root.resolve()
         target = (root / path).resolve()
         if not target.is_relative_to(root) or not target.is_file():

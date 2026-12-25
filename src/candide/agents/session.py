@@ -60,6 +60,7 @@ from candide.agents.preferences import KEPT
 from candide.agents.updates import options_of, quota_of, status_event, with_mode
 from candide.core.agents import AgentMissing, AgentSpec, resolve_command
 from candide.core.files import save_text
+from candide.core.workspace import is_network_path
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -791,6 +792,8 @@ class AgentSession:
         )
 
     def _inside(self, path: str) -> Path:
+        if is_network_path(path):  # asked of the disk, it would tell that computer who the user is
+            raise acp.RequestError.resource_not_found(path)
         target = (self._cwd / path).resolve()
         if not target.is_relative_to(self._cwd.resolve()):
             raise acp.RequestError.resource_not_found(str(path))

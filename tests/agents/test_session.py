@@ -324,11 +324,12 @@ def test_write_text_file_stays_in_the_folder_and_out_of_git(make_rig, tmp_path):
     (root / ".git/hooks").mkdir(parents=True)
     (root / "link.txt").symlink_to(outside)
     rig = make_rig()
-    for count, path in enumerate((outside, "../outside.txt", "link.txt", ".git/hooks/pre-commit", "sub/.GIT/config"), 1):
+    for count, path in enumerate((outside, "../outside.txt", "link.txt", ".git/hooks/pre-commit", "sub/.GIT/config", r"\\host\share.txt"), 1):
         said = _write(rig, f"{path} hello", count)
         assert said.count("write error:") == count and "write ok" not in said
     assert not outside.exists()
     assert list((root / ".git/hooks").iterdir()) == [] and not (root / "sub").exists()
+    assert not list(root.glob("*host*"))  # what names another computer is no file here
 
 
 def test_write_text_file_stays_out_of_a_git_folder_that_is_a_link(make_rig, tmp_path):

@@ -56,6 +56,7 @@ def test_a_file_is_shown_at_its_line_and_none_outside_the_project(window, tmp_pa
         app.wait_until(lambda: window._documents["b.py"].caret == (2, 0), 5)
         assert "no file" in _ran(app, window, "window.show_file", path=str(outside))
         assert "no file" in _ran(app, window, "window.show_file", path="gone.py")
+        assert "no file" in _ran(app, window, "window.show_file", path="//host/share/b.py")
         assert window.current_path == "b.py"
 
 

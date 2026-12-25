@@ -283,6 +283,7 @@ class NotebookSide:
         permissions = file.stat().st_mode & 0o777 if file.exists() else 0o644
         tab.digest = _digest(data)  # before the watcher sees the file
         write_bytes_atomic(file, data, permissions)
+        self.w._kept.saved(tab.path)
 
     def _saved(self, tab: _Tab, done: concurrent.futures.Future) -> None:
         if (error := done.exception()) is not None:

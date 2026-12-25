@@ -8,7 +8,9 @@ import itertools
 import pathlib
 
 from candide.agents.diffs import unified
+from candide.core.files import write_bytes_atomic
 from candide.core.local_history import LocalHistory, Version
+from candide.core.notebook import is_notebook
 from candide.core.project_changes import is_ours
 from candide.ui.kept_rows import day, said
 from candide.ui.quick_open import distinct
@@ -29,6 +31,7 @@ class KeptVersions:
         return self._keeper is not None
 
     def saved(self, path: str) -> None:
+        """Any thread."""
         if self._keeper is not None:
             self._keeper.saved(path)
 
@@ -125,6 +128,9 @@ class KeptVersions:
                 w._open(path)
                 w.status.value = f"{path} is back"
             return
+        if is_notebook(path):
+            self._take_back_notebook(version, data)
+            return
         w._open(path)
         if path in w._documents and path not in w._library:
             # simplify: PRISM joins an edit to what was typed just before, unless a replace_each stands between; the
@@ -132,6 +138,24 @@ class KeptVersions:
             w._documents[path].replace_each([((0, 0), (0, 0))], "")
             w._replace_text(path, data.decode("utf-8").replace("\r\n", "\n"))
             w.status.value = f"{path} as of {day(int(version.time))}, not saved yet: undo goes back"
+
+    def _take_back_notebook(self, version: Version, data: bytes) -> None:
+        """On the disk: its tab reads it again. What it was is kept too, so this can be taken back as well."""
+        w, path = self.w, version.path
+        file = w.core.workspace.root / path
+        if path in w._modified:
+            w.status.value = f"Save {path} first: the version takes its place on the disk"
+        elif not is_ours(w.core.workspace.root, path):
+            w.status.value = f"{path} is not a place in the project"
+        else:
+            try:
+                write_bytes_atomic(file, data, file.stat().st_mode & 0o777)
+            except OSError as error:
+                w.status.value = f"Could not write {path}: {error.strerror or error}"
+                return
+            self.saved(path)
+            w._open(path)
+            w.status.value = f"{path} is as of {day(int(version.time))}: its history has what it was"
 
     def _write_again(self, path: str, data: bytes) -> bool:
         """Never over a file."""

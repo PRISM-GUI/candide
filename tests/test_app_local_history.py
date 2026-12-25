@@ -6,6 +6,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core import notebook as nb
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.ui.kept_rows import TAKE_BACK
@@ -134,3 +135,33 @@ def test_a_renamed_file_keeps_its_past(plain, tmp_path):
         (tmp_path / "a.txt").rename(tmp_path / "z.txt")
         _on_logic_thread(plain, app, lambda: plain._moves.follow("a.txt", "z.txt"))
         app.wait_until(lambda: len(plain._kept._keeper.read(lambda history: history.versions("z.txt")).result()) == 2, 5)
+
+
+def _notebook(*sources):
+    book = nb.empty()
+    book.cells[:] = [nb.new_cell(book, "code", source) for source in sources]
+    return nb.write(book)
+
+
+@pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
+def test_a_notebook_saved_is_kept_and_taken_back(tmp_path, opened, monkeypatch):
+    monkeypatch.setattr("candide.core.local_history._SETTLES", 0)  # else saves so close are one
+    file = tmp_path / "n.ipynb"
+    before = _notebook("a = 1")
+    file.write_bytes(before)
+    window = opened(tmp_path)
+    with prism.headless(window, timeout=40) as app:
+        _on_logic_thread(window, app, lambda: window._open("n.ipynb"))
+        app.wait_until(lambda: window._notebooks._tabs["n.ipynb"].book is not None, 10)
+        tab = window._notebooks._tabs["n.ipynb"]
+        _on_logic_thread(window, app, lambda: window._notebooks.act("Insert Cell Below"))
+        app.wait_until(lambda: len(tab.book.cells) == 2 and "n.ipynb" in window._modified, 5)
+        versions = lambda: window.core.local_history.read(lambda history: history.versions("n.ipynb")).result(5)
+        first = versions()[-1]
+        _on_logic_thread(window, app, lambda: window._kept.take_back(first))
+        app.wait_until(lambda: window.status.value.startswith("Save n.ipynb first"), 5)
+        _on_logic_thread(window, app, window._save)
+        app.wait_until(lambda: [version.by for version in versions()] == ["you", ""], 5)
+        _on_logic_thread(window, app, lambda: window._kept.take_back(first))
+        app.wait_until(lambda: file.read_bytes() == before and len(tab.book.cells) == 1, 10)
+        assert len(versions()) == 3
