@@ -153,8 +153,8 @@ def chip_found(board: Board, lines: list[str]) -> str:
 
 def usb_rights(board: Board) -> list[str]:
     """For the user to read and run: Candide never does."""
-    vendor, product = board.usb.split(":")
-    rule = f'ATTRS{{idVendor}}=="{vendor}", ATTRS{{idProduct}}=="{product}", MODE="664", GROUP="plugdev", TAG+="uaccess"'
+    said = zip(("idVendor", "idProduct"), board.usb.split(":"))  # a vendor alone: all its boards
+    rule = ", ".join([*(f'ATTRS{{{name}}}=="{number}"' for name, number in said), 'MODE="664"', 'GROUP="plugdev"', 'TAG+="uaccess"'])
     return [
         "On Linux an administrator must allow the board's USB once. In a terminal:",
         f"  echo '{rule}' | sudo tee /etc/udev/rules.d/70-{board.name}.rules",

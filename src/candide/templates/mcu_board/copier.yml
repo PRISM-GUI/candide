@@ -1,4 +1,4 @@
-_subdirectory: "files/{{ 'esp32' if board.startswith('esp32') else 'stm32' }}"
+_subdirectory: "files/{{ 'esp32' if board.startswith('esp32') else 'rp2' if board.startswith('pico') else 'stm32' }}"
 _envops:
   trim_blocks: true
   lstrip_blocks: true
@@ -17,7 +17,7 @@ project_slug:
     {%- set base = project_name | trim | lower | replace(' ', '_') | replace('-', '_') -%}
     {%- if base and base[0].isdigit() -%}p_{{ base }}{%- else -%}{{ base }}{%- endif -%}
   validator: >-
-    {% if not project_slug or project_slug[0].isdigit() or not (project_slug | replace('_', 'x')).isalnum() or not project_slug.isascii() or project_slug in ['test', 'main', 'all', 'install', 'clean', 'flash', 'monitor', 'size', 'app', 'bootloader'] %}Use ASCII letters, digits and underscores, do not start with a digit, and not a name the build keeps for itself.{% endif %}
+    {% if not project_slug or project_slug[0].isdigit() or not (project_slug | replace('_', 'x')).isalnum() or not project_slug.isascii() or project_slug in ['test', 'main', 'all', 'install', 'clean', 'flash', 'monitor', 'size', 'app', 'bootloader', 'picotool', 'pioasm'] %}Use ASCII letters, digits and underscores, do not start with a digit, and not a name the build keeps for itself.{% endif %}
 
 board:
   type: str
@@ -35,6 +35,8 @@ board:
     ESP32-C3-DevKitM-1: esp32c3_devkitm
     ESP32-C6-DevKitC-1: esp32c6_devkitc
     ESP32-S31-Korvo-1: esp32s31_korvo
+    Raspberry Pi Pico: pico
+    Raspberry Pi Pico 2: pico2
   default: nucleo_f446re
 
 led_pin:

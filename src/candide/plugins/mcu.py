@@ -19,12 +19,12 @@ from candide.core.build_system import build_command
 from candide.core.programs import find
 from candide.core.setup import Check, Page, Typed, install, package_manager
 from candide.core.trust import Trust
-from candide.plugins import esp_idf
+from candide.plugins import esp_idf, pico_sdk
 from candide.plugins.cmake import program as cmake_program
 from candide.plugins.firmware import FirmwareError, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage
 from candide.plugins.fpga_boards import BoardError, usb_rights
 from candide.plugins.mcu_boards import (
-    ESP32, FILE, LOADERS, Board, Project, esp_chip, idf_target, is_idf, load_argv, names, read_board, read_project,
+    ESP32, FILE, LOADERS, RP2, Board, Project, esp_chip, idf_target, is_idf, load_argv, names, read_board, read_project,
 )
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.build_plugin import result_of
@@ -35,7 +35,9 @@ _FIRST_FOLDER = "build"
 _SECONDS = 30
 _SAID_BY = {FILE, "CMakeLists.txt", "sdkconfig", "sdkconfig.defaults"}  # the files a board is read from
 _CMAKE_COMPILER = re.compile(r"^CMAKE_C(?:XX)?_COMPILER:\w+=(.+)$", re.MULTILINE)
+_CMAKE_FOUND_COMPILER = re.compile(r'^set\(CMAKE_C(?:XX)?_COMPILER "(.+)"\)$', re.MULTILINE)  # a toolchain file's too
 _NO_IDF = "ESP-IDF is not installed: File > Set Up Tools says how to get it"
+_NO_SDK = "the Pico SDK is not installed: File > Set Up Tools says how to get it"
 
 
 def activate(core):
@@ -56,7 +58,7 @@ class McuPlugin:
     def is_one(self) -> bool:
         if not any((self._root / file).is_file() for file in ("meson.build", "CMakeLists.txt")):
             return False
-        return (self._root / FILE).is_file() or self._is_idf() or bool(self._own_boards())
+        return (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or bool(self._own_boards())
 
     def start(self) -> Callable[[], None]:
         core = self._core
@@ -113,6 +115,9 @@ class McuPlugin:
             return read_board(project.board)
         if self._is_idf():
             return esp_chip(self._idf_target())
+        if self._is_pico():
+            name = pico_sdk.board_name(self._cmake_cache(), self._cmake_lists())
+            return read_board(name) if name else None
         own = self._own_boards()
         chosen = [name for name in own if name == self._board_option()] or own
         return read_board(chosen[0]) if len(chosen) == 1 else None
@@ -125,7 +130,17 @@ class McuPlugin:
         return self._core.runner.read_text(path)
 
     def _is_idf(self) -> bool:
-        return is_idf(self._read(self._root / "CMakeLists.txt") or "")
+        return is_idf(self._cmake_lists())
+
+    def _is_pico(self) -> bool:
+        return pico_sdk.is_pico(self._cmake_lists())
+
+    def _cmake_lists(self) -> str:
+        return self._read(self._root / "CMakeLists.txt") or ""
+
+    def _cmake_cache(self) -> str:
+        folder = self._core.workspace.active_build
+        return self._read(folder.path / "CMakeCache.txt") or "" if folder else ""
 
     def _idf_target(self) -> str:
         folder = self._core.workspace.active_build
@@ -150,18 +165,18 @@ class McuPlugin:
     def sets_itself_up(self) -> bool:
         """Whether its first build folder needs nothing from the user."""
         try:
-            return self._is_idf() or bool(self._cross_file())
+            return self._is_idf() or self._is_pico() or bool(self._cross_file())
         except BoardError:
             return False
 
     def first_setup(self) -> dict | None:
         """How the first build folder is set up; None: the user chooses."""
         cross = self._cross_file()
-        if not cross and not self._is_idf():
+        if not cross and not self._is_idf() and not self._is_pico():
             return None
         self._check_trusted()
-        kind = {"buildtype": "plain"} if self._is_idf() else {"buildtype": "debugoptimized", "cross_files": [cross]}
-        return {"name": _FIRST_FOLDER, **kind}
+        kind = "plain" if self._is_idf() else "debugoptimized"
+        return {"name": _FIRST_FOLDER, "buildtype": kind, "cross_files": [cross] if cross else []}
 
     def _cross_file(self) -> str:
         project = self._project()
@@ -169,6 +184,8 @@ class McuPlugin:
 
     def environment(self) -> dict[str, str]:
         """What the build's commands need. Not on the window's thread."""
+        if self._is_pico():
+            return self._pico_environment()
         if not self._is_idf():
             return {}
         with self._idf_lock:
@@ -179,12 +196,26 @@ class McuPlugin:
                 self._idf = (found, esp_idf.environment(found, os.environ.get("PATH", os.defpath)))
             return self._idf[1]
 
+    def _pico_environment(self) -> dict[str, str]:
+        if (sdk := pico_sdk.find()) is not None:
+            return {pico_sdk.PATH: str(sdk), **self._picotool_for_cmake()}
+        if pico_sdk.brings_its_own(self._cmake_lists()):
+            return {}
+        raise BoardError(_NO_SDK)
+
+    def _picotool_for_cmake(self) -> dict[str, str]:
+        """The build makes the .uf2 file with it, and would download and build its own when CMake does not find it."""
+        found = find("picotool", outside=[self._root])
+        folder = pathlib.Path(found).resolve().parent if found else None
+        return {"picotool_DIR": str(folder)} if folder and (folder / "picotoolConfig.cmake").is_file() else {}
+
     def compilers(self, folder: pathlib.Path) -> list[str]:
         """Those a build folder uses, for the language server to run: only what building has run already, in a trusted folder."""
         if not Trust().trusts(self._root):
             return []
         said = [
             *_CMAKE_COMPILER.findall(self._read(folder / "CMakeCache.txt") or ""),
+            *(name for file in sorted(folder.glob("CMakeFiles/*/CMakeC*Compiler.cmake")) for name in _CMAKE_FOUND_COMPILER.findall(self._read(file) or "")),
             *_meson_compilers(self._read(folder / "meson-info" / "intro-compilers.json")),
             *_idf_compilers(self._read(folder / "project_description.json")),
         ]
@@ -278,7 +309,7 @@ class McuPlugin:
 
     def _program(self, board: Board) -> tuple[pathlib.Path, list[Segment]]:
         """The one to load, of those the active build folder has for the chip."""
-        project, found = self._project(), self._programs()
+        project, found = self._project(), self._programs(board)
         if not found:
             raise BoardError(f"the active build folder has no program for the {board.title}: is it set up with its cross file?")
         wanted = [project.program] if project and project.program else [board.name, self._root.name, *([*found] if len(found) == 1 else [])]
@@ -287,7 +318,8 @@ class McuPlugin:
             raise BoardError(f'which program goes in the {board.title}? Write program = "..." in {FILE}: {", ".join(found)}')
         return found[chosen]
 
-    def _programs(self) -> dict[str, tuple[pathlib.Path, list[Segment]]]:
+    def _programs(self, board: Board) -> dict[str, tuple[pathlib.Path, list[Segment]]]:
+        """Without the parts some builds make as programs of their own, as the Pico SDK's first bytes of the flash."""
         model = self._core.commands.run(build_command(self._core, "model"))
         found = {}
         for target in model.targets if model else ():
@@ -297,7 +329,8 @@ class McuPlugin:
                     found[target.name.removesuffix(".elf")] = (path, segments(path.read_bytes()))
             except (OSError, FirmwareError):
                 continue  # not built, or for this computer
-        return found
+        in_flash = {name: each for name, each in found.items() if any(segment.data and board.flash.holds(segment.kept) for segment in each[1])}
+        return in_flash or found
 
     def _show_help(self, board: Board, loaded: Finished) -> None:
         """Under what the loader said: the console keeps the last run only."""
@@ -315,12 +348,25 @@ class McuPlugin:
             return []  # said when it is loaded
         if board is not None and board.family == ESP32:
             return self._idf_checks(board)
+        if self._is_pico():
+            return [*self._sdk_checks(), *([self._loader_check(board)] if board is not None else [])]
         return [*self._arm_compiler(), *([self._loader_check(board)] if board is not None else [])]
 
     def _arm_compiler(self) -> list[Check]:
         if _ARM_COMPILER not in (self._read(self._root / self._cross_file()) or ""):
             return []  # it says itself where its compiler is
         return [self._program_check(_ARM_COMPILER, "ARM compiler", f"Builds for the {self._title()}")]
+
+    def _sdk_checks(self) -> list[Check]:
+        why, sdk = f"Builds for the {self._title()}", pico_sdk.find()
+        checks = [] if os.environ.get("PICO_TOOLCHAIN_PATH") else [self._program_check(_ARM_COMPILER, "ARM compiler", why)]
+        if sdk is None:
+            fix = Typed(pico_sdk.get_command()) if shutil.which("git") else Page(pico_sdk.PAGE)
+            own = pico_sdk.brings_its_own(self._cmake_lists())
+            return checks if own else [Check("Pico SDK", why, needed=True, fix=fix), *checks]
+        if not pico_sdk.has_usb(sdk):
+            return [Check("Pico SDK", why, needed=True, problem="its USB part is missing", fix=Typed(pico_sdk.usb_command(sdk))), *checks]
+        return [Check("Pico SDK", why, str(sdk), needed=True), *checks]
 
     def _loader_check(self, board: Board) -> Check:
         return self._program_check(board.loader, LOADERS[board.loader].title, f"Loads the {board.title}")
@@ -368,7 +414,8 @@ def _help(board: Board, said: tuple[str, ...], system: str = sys.platform) -> li
     if board.family == ESP32:
         return _serial_rights() if system == "linux" and any("ermission denied" in line for line in said) else []
     first = LOADERS[board.loader].first
-    return [*([f"To load it, {first}."] if first else []), *(usb_rights(board) if system == "linux" else [])]
+    usb = replace(board, usb=board.usb.split(":")[0]) if board.family == RP2 else board  # it has another number while its program runs
+    return [*([f"To load it, {first}."] if first else []), *(usb_rights(usb) if system == "linux" else [])]
 
 
 def _serial_rights() -> list[str]:

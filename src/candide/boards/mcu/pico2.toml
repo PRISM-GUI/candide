@@ -1,0 +1,12 @@
+title = "Raspberry Pi Pico 2"
+family = "rp2"
+chip = "RP2350"
+usb = "2e8a:000f"
+loader = "picotool"
+flash = { start = 0x10000000, size = 4194304 }
+ram = { start = 0x20000000, size = 532480 }
+read_in = [
+  "https://github.com/raspberrypi/pico-sdk/blob/2.3.1/src/boards/include/boards/pico2.h",
+  "https://github.com/raspberrypi/pico-sdk/blob/2.3.1/src/rp2350/hardware_regs/include/hardware/regs/addressmap.h",
+  "https://github.com/raspberrypi/picotool/blob/2.3.1/picoboot_connection/picoboot_connection.h",
+]

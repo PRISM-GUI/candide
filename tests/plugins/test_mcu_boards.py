@@ -12,14 +12,15 @@ from candide.plugins.mcu_boards import Project, esp_chip, idf_target, is_idf, lo
 
 STM32 = ["blackpill_f411", "nucleo_f411re", "nucleo_f446re", "nucleo_g474re", "nucleo_h743zi", "stm32f746g_disco", "stm32h7b3i_dk"]
 ESP32 = ["esp32_devkitc", "esp32c3_devkitm", "esp32c6_devkitc", "esp32s31_korvo", "esp32s3_devkitc"]
+PICO = ["pico", "pico2"]
 
 
 def test_every_board_reads_and_says_where_it_was_read():
-    assert names() == sorted([*STM32, *ESP32])
+    assert names() == sorted([*STM32, *ESP32, *PICO])
     for name in names():
         board = read_board(name)
         said = tomllib.loads((mcu_boards._BUNDLED / f"{name}.toml").read_text())
-        assert board.title and board.family == ("esp32" if name in ESP32 else "stm32")
+        assert board.title and board.family == ("esp32" if name in ESP32 else "rp2" if name in PICO else "stm32")
         assert said["read_in"] and all(url.startswith("https://") for url in said["read_in"])
 
 
@@ -33,6 +34,11 @@ def test_a_board_without_a_programmer_is_loaded_by_its_own_usb():
     assert load_argv(read_board("blackpill_f411"), "dfu-util", "build/blink.bin") == [
         "dfu-util", "-d", "0483:df11", "-a", "0", "-s", "0x08000000:leave", "-D", "build/blink.bin",
     ]
+
+
+def test_picotool_starts_a_pico_that_runs_a_program_again_to_load_it():
+    assert load_argv(read_board("pico"), "picotool", "build/blink.elf") == ["picotool", "load", "-f", "-v", "-x", "build/blink.elf"]
+    assert "BOOTSEL" in mcu_boards.LOADERS["picotool"].first
 
 
 @pytest.mark.parametrize("image", ["a}; exec rm {b.elf", "a[exec x].elf", "$a.elf", "a\\b.elf", "a\nb.elf", "-a.elf", 'a".elf', "a;b.elf"])

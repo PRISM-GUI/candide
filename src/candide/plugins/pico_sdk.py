@@ -1,0 +1,61 @@
+"""The Raspberry Pi Pico's SDK: where it is installed, and which projects are built with it. Nothing of it is Candide's: the
+user installs it."""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import re
+from collections.abc import Mapping
+
+PAGE = "https://github.com/raspberrypi/pico-sdk#quick-start-your-own-project"
+PATH = "PICO_SDK_PATH"
+_REPOSITORY = "https://github.com/raspberrypi/pico-sdk.git"  # its main branch is the last release
+_USUAL = ("pico/pico-sdk", "pico-sdk", ".pico-sdk/sdk/*")  # in the home folder; the last is the Visual Studio Code extension's
+_SYSTEM = pathlib.Path("/usr/share/pico-sdk")
+_IMPORT = re.compile(r"^[^#\n]*include\s*\([^)\n]*pico_sdk_import\.cmake", re.MULTILINE)
+_CACHED_BOARD = re.compile(r"^PICO_BOARD:\w+=(\S+)$", re.MULTILINE)
+_SAID_BOARD = re.compile(r'^[^#\n]*set\s*\(\s*PICO_BOARD\s+"?(\w+)', re.MULTILINE)
+_BOARDS = {"pico": "pico", "pico_w": "pico", "pico2": "pico2", "pico2_w": "pico2"}  # a W is the same chip and flash, with a radio
+_ITS_OWN = ("PICO_SDK_FETCH_FROM_GIT", "picoVscode")
+
+
+def find(environment: Mapping[str, str] = os.environ, home: pathlib.Path | None = None) -> pathlib.Path | None:
+    said, folder = environment.get(PATH), home or pathlib.Path.home()
+    usual = [path for place in _USUAL for path in sorted(folder.glob(place), key=_version, reverse=True)]
+    places = [*([pathlib.Path(said)] if said else []), *usual, _SYSTEM]
+    return next((path for path in places if (path / "pico_sdk_init.cmake").is_file()), None)
+
+
+def _version(path: pathlib.Path) -> tuple[int, ...]:
+    return tuple(int(number) for number in re.findall(r"\d+", path.name))
+
+
+def has_usb(sdk: pathlib.Path) -> bool:
+    """Not when it was cloned without its submodules."""
+    return (sdk / "lib" / "tinyusb" / "src" / "tusb.h").is_file()
+
+
+def get_command(home: pathlib.Path | None = None) -> str:
+    folder = (home or pathlib.Path.home()) / "pico" / "pico-sdk"
+    return f'git clone --depth 1 --recurse-submodules --shallow-submodules {_REPOSITORY} "{folder}"'
+
+
+def usb_command(sdk: pathlib.Path) -> str:
+    return f'git -C "{sdk}" submodule update --init lib/tinyusb'
+
+
+def is_pico(cmake: str) -> bool:
+    """Whether a CMakeLists.txt is a project's of the SDK."""
+    return _IMPORT.search(cmake) is not None
+
+
+def brings_its_own(cmake: str, environment: Mapping[str, str] = os.environ) -> bool:
+    """Whether the project gets the SDK by itself."""
+    return _ITS_OWN[0] in environment or any(word in cmake for word in _ITS_OWN)
+
+
+def board_name(cache: str, cmake: str) -> str:
+    """Candide's name for the board a build folder is for, else for the one the project names; "" when it has none."""
+    said = _CACHED_BOARD.search(cache) or _SAID_BOARD.search(cmake)
+    return _BOARDS.get(said.group(1), "") if said else "pico"  # the SDK's own usual one

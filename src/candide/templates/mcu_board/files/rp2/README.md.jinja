@@ -1,0 +1,20 @@
+{% set title = {'pico': 'Raspberry Pi Pico', 'pico2': 'Raspberry Pi Pico 2'}[board] %}
+# {{ project_name }}
+
+A LED that blinks once a second on the {{ title }}, which also says it on its serial port, by USB.
+
+`src/main.{{ language }}` blinks it, `CMakeLists.txt` names the board. `pico_sdk_import.cmake` is the Pico SDK's own file, that finds the SDK by the
+variable `PICO_SDK_PATH`.
+
+In Candide, Ctrl+B builds, and says how full the chip is. "Build > Load into the Board" writes the program to the board's flash and starts it.
+The first time, hold the button BOOTSEL while you plug the board in; later this program lets `picotool` do it. The build also makes
+`build/{{ project_slug }}.uf2`: copied to the drive the board shows with BOOTSEL held, it does the same without any tool.
+
+In a terminal:
+
+```sh
+export PICO_SDK_PATH=~/pico/pico-sdk
+cmake -S . -B build
+cmake --build build
+picotool load -f -v -x build/{{ project_slug }}.elf
+```

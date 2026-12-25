@@ -253,6 +253,21 @@ def test_a_blinking_led_is_ready_for_its_esp32(tmp_path, board, pin, language):
     assert f"GPIO_NUM_{pin}" in (folder / "main/led.c").read_text()
 
 
+@pytest.mark.parametrize("language", ["cpp", "c"])
+@pytest.mark.parametrize("board", ["pico", "pico2"])
+def test_a_blinking_led_is_ready_for_its_pico(tmp_path, board, language):
+    from candide.plugins.mcu_boards import read_board, read_project
+    from candide.plugins.pico_sdk import board_name, is_pico
+
+    folder = made(tmp_path, MCU_BOARD, board=board, language=language)
+    assert files(folder) - {".copier-answers.yml"} == {
+        "README.md", ".gitignore", "board.toml", "CMakeLists.txt", "pico_sdk_import.cmake", f"src/main.{language}",
+    }
+    cmake = (folder / "CMakeLists.txt").read_text()
+    assert is_pico(cmake) and board_name("", cmake) == board == read_project((folder / "board.toml").read_text()).board
+    assert read_board(board).title in (folder / "README.md").read_text() and f"src/main.{language})" in cmake
+
+
 def test_the_form_offers_every_microcontroller_board():
     import pathlib
 
@@ -262,4 +277,4 @@ def test_the_form_offers_every_microcontroller_board():
     assert sorted(value for _, value in questions["board"].choices) == names()
     slug = questions["project_slug"]
     assert default_of(slug, {"project_name": "3D Things"}) == "p_3d_things"
-    assert all(error_of(slug, {"project_slug": wrong}) for wrong in ("a-b", "3a", "", "flash", "test", "\u00e9t\u00e9")) and not error_of(slug, {"project_slug": "blink_2"})
+    assert all(error_of(slug, {"project_slug": wrong}) for wrong in ("a-b", "3a", "", "flash", "test", "picotool", "\u00e9t\u00e9")) and not error_of(slug, {"project_slug": "blink_2"})

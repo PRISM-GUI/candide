@@ -11,7 +11,7 @@ from candide.core.new_project import generate
 from candide.core.setup import Page, Typed
 from candide.core.templates import own_templates
 from candide.core.trust import Trust
-from candide.plugins import cmake, esp_idf, mcu, meson
+from candide.plugins import cmake, esp_idf, mcu, meson, pico_sdk
 from candide.plugins.cpp_lang import _arguments
 from candide.plugins.fpga_boards import BoardError
 from candide.plugins.mcu import _help
@@ -20,6 +20,7 @@ from conftest import write_program
 from plugins.test_esp_idf import make_idf, make_python
 from plugins.test_firmware import BLINK, elf
 from plugins.test_fpga import new_core
+from plugins.test_pico_sdk import make_sdk
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake compilers are scripts")
 
@@ -53,10 +54,11 @@ def tools(tmp_path, monkeypatch):
     bin.mkdir()
     for name, code in (("gcc", GCC), ("g++", GCC), ("ar", AR), ("strip", "")):
         write_program(bin, f"arm-none-eabi-{name}", code)
-    for name in ("openocd", "dfu-util"):
+    for name in ("openocd", "dfu-util", "picotool"):
         write_program(bin, name, LOADER)
     monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
-    monkeypatch.delenv("IDF_PATH", raising=False)
+    for name in ("IDF_PATH", "PICO_SDK_PATH", "PICO_TOOLCHAIN_PATH", "PICO_SDK_FETCH_FROM_GIT"):
+        monkeypatch.delenv(name, raising=False)
     return bin
 
 
@@ -342,3 +344,90 @@ def test_an_esp_idf_installed_for_other_chips_says_the_command(tmp_path, idf, to
     (check,) = [check for each in core.tool_checks for check in each()]
     assert check.missing and "no installed versions" in check.problem
     core.close()
+
+
+# The Pico SDK
+
+PICO_BLINK = elf((0x10000000, 0x10000000, b"code" * 1000, 4000), (0x20000000, 0x10000FA0, b"var", 26624))
+BOOT = elf((0x20041F00, 0x20041F00, b"boot", 4))
+SDK = """
+set(CMAKE_SYSTEM_NAME Generic)
+foreach(language C CXX ASM)
+  set(CMAKE_${language}_COMPILER_ID_RUN 1)
+  set(CMAKE_${language}_COMPILER_FORCED 1)
+endforeach()
+set(CMAKE_C_COMPILER arm-none-eabi-gcc)
+set(CMAKE_CXX_COMPILER arm-none-eabi-g++)
+set(CMAKE_ASM_COMPILER arm-none-eabi-gcc)
+macro(pico_sdk_init)
+  add_library(pico_stdlib INTERFACE)
+  file(WRITE ${CMAKE_BINARY_DIR}/boot.c "")
+  add_executable(bs2_default ${CMAKE_BINARY_DIR}/boot.c)
+endmacro()
+function(pico_enable_stdio_usb)
+endfunction()
+function(pico_add_extra_outputs name)
+  set_target_properties(${name} PROPERTIES SUFFIX .elf)
+endfunction()
+"""
+
+
+@pytest.fixture
+def sdk(tmp_path, tools, monkeypatch):
+    folder = make_sdk(tmp_path / "pico-sdk")
+    (folder / "pico_sdk_init.cmake").write_text(SDK)
+    code = GCC.replace(repr(BLINK), f"{BOOT!r} if 'bs2_default' in ' '.join(args) else {PICO_BLINK!r}")
+    for name in ("gcc", "g++"):
+        write_program(tools, f"arm-none-eabi-{name}", code)
+    monkeypatch.setenv("PICO_SDK_PATH", str(folder))
+    return folder
+
+
+@pytest.mark.skipif(not shutil.which("cmake"), reason="no CMake")
+def test_a_pico_project_is_built_with_the_sdk_and_loaded(tmp_path, sdk, tools):
+    core = opened(made(tmp_path, "pico"), cmake)
+    assert (core.board.now.title, core.board.now.usb) == ("Raspberry Pi Pico", ())  # it shows on USB as its program likes
+    result = core.commands.run("mcu.load")
+    assert result.exit_code == 0, result
+    assert "0.2 % of the flash used, 9.8 % of the RAM" in str(result)
+    assert _asked(core) == ["picotool load -f -v -x build/blink.elf"]
+    assert core.firmware.compilers(core.workspace.active_build.path) == [str(tools / "arm-none-eabi-g++"), str(tools / "arm-none-eabi-gcc")]
+    core.close()
+
+
+def test_a_pico_project_that_names_no_board_says_it_to_the_sdk(tmp_path, sdk):
+    root = made(tmp_path, "pico2")
+    (root / "board.toml").unlink()
+    core = opened(root, cmake)
+    assert core.board.now.title == "Raspberry Pi Pico 2"
+    cmake_lists = root / "CMakeLists.txt"
+    cmake_lists.write_text(cmake_lists.read_text().replace("pico2", "my_own_rp2040"))
+    core.workspace.set_active_build(None)
+    assert core.board.now.title == "Microcontroller"
+    core.close()
+
+
+def test_without_the_pico_sdk_the_build_says_how_to_get_it(tmp_path, tools, monkeypatch):
+    monkeypatch.setattr(pico_sdk, "find", lambda: None)
+    core = opened(made(tmp_path, "pico"), cmake)
+    with pytest.raises(BoardError, match="the Pico SDK is not installed: File > Set Up Tools"):
+        core.commands.run("cmake.build")
+    checks = {check.title: check for each in core.tool_checks for check in each()}
+    assert {title: check.missing for title, check in checks.items()} == {"Pico SDK": True, "ARM compiler": False, "picotool": False}
+    assert isinstance(checks["Pico SDK"].fix, (Typed, Page))
+    core.close()
+
+
+def test_a_pico_sdk_without_its_usb_part_says_the_command(tmp_path, sdk):
+    shutil.rmtree(sdk / "lib")
+    core = opened(made(tmp_path, "pico"), cmake)
+    (check,) = [check for each in core.tool_checks for check in each() if check.missing]
+    assert check.title == "Pico SDK" and check.fix == Typed(f'git -C "{sdk}" submodule update --init lib/tinyusb')
+    core.close()
+
+
+def test_a_pico_that_does_not_answer_is_said_with_its_button():
+    said = _help(read_board("pico2"), (), "linux")
+    assert "hold BOOTSEL" in said[0]
+    (rule,) = [line for line in said if "udev/rules.d" in line]
+    assert "2e8a" in rule and "idProduct" not in rule  # another number while its program runs

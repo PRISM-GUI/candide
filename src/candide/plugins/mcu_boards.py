@@ -15,14 +15,15 @@ from candide.plugins.firmware import Memory
 from candide.plugins.fpga_boards import BoardError
 
 FILE = "board.toml"
-STM32, ESP32 = "stm32", "esp32"
+STM32, ESP32, RP2 = "stm32", "esp32", "rp2"  # the last: Raspberry Pi's RP2040 and RP2350
 _BUNDLED = pathlib.Path(__file__).parent.parent / "boards" / "mcu"
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 _USB = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
 _IDF = re.compile(r"^[^#\n]*include\s*\([^)\n]*/tools/cmake(?:v2)?/(?:project|idf)\.cmake", re.MULTILINE)
 _IDF_TARGET = re.compile(r'^CONFIG_IDF_TARGET="(esp32\w*)"', re.MULTILINE)
 _COMMON = {"title", "family", "chip", "read_in"}
-_KEYS = {STM32: _COMMON | {"usb", "loader", "flash", "ram"}, ESP32: _COMMON}
+_LOADED_BY_USB = _COMMON | {"usb", "loader", "flash", "ram"}
+_KEYS = {STM32: _LOADED_BY_USB, ESP32: _COMMON, RP2: _LOADED_BY_USB}
 _PROJECT_KEYS = {"board", "program", "cross"}
 
 
@@ -59,6 +60,11 @@ def _dfu_util(board: Board, program: str, image: str) -> list[str]:
     return [program, "-d", board.usb, "-a", "0", "-s", f"{board.flash.start:#010x}:leave", "-D", image]
 
 
+def _picotool(_board: Board, program: str, image: str) -> list[str]:
+    """-f: a board that runs a program of the SDK is asked to wait for another; -v and -x: check it, start it."""
+    return [program, "load", "-f", "-v", "-x", image]
+
+
 @dataclass(frozen=True)
 class Loader:
     argv: Callable[[Board, str, str], list[str]]
@@ -70,6 +76,7 @@ class Loader:
 LOADERS = {
     "openocd": Loader(_openocd, "OpenOCD", True),
     "dfu-util": Loader(_dfu_util, "dfu-util", False, "hold BOOT0, press and release NRST, let BOOT0 go, and load again"),
+    "picotool": Loader(_picotool, "picotool", True, "hold BOOTSEL while you plug the board in, and load again"),
 }
 
 
