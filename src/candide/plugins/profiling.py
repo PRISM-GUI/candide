@@ -1,0 +1,187 @@
+"""Where a program's time goes: a Python file through candide/sampler.py, an executable target through Linux's perf.
+The last profile stays, for the Profile tab and for agents."""
+
+from __future__ import annotations
+
+import logging
+import os
+import pathlib
+import sys
+import tempfile
+from collections.abc import Callable
+
+from candide.core import perf, profiles, setup
+from candide.core.build_system import build_system
+from candide.core.core import Core
+from candide.core.files import read_regular
+from candide.core.profiles import Profile
+from candide.core.programs import find
+from candide.core.python_env import names_its_needs
+from candide.core.script_env import script_python
+from candide.core.workspace import project_python
+from candide.plugins.meson_jobs import Finished
+from candide.plugins.run import Built, RunPlugin, exit_line, kind_of, python_env
+
+SAMPLER = pathlib.Path(__file__).parent.parent / "sampler.py"
+NOTHING = "Nothing was profiled yet: run.profile_file and run.profile_target do it"
+_KEPT = 10  # profiles in the project's folder; the older ones go
+_CLOCK = "the time that went by: waiting counts"
+_WORK = "time at work: waiting does not count"
+_LOGGER = logging.getLogger(__name__)
+
+Observer = Callable[[Profile, bool], None]
+
+
+class ProfileError(ValueError):
+    """There is no profile to show; the message says why."""
+
+
+class Profiler:
+    def __init__(self, core: Core, run: RunPlugin):
+        self._core, self._run = core, run
+        self._root = core.workspace.root
+        self._observers: list[Observer] = []
+        self.latest: Profile | None = None
+        for name, function, mutating in (
+            ("run.profile_file", self.file, True),
+            ("run.profile_target", self.target, True),
+            ("run.open_profile", self.open, False),
+            ("run.hottest", self.hottest, False),
+        ):
+            core.commands.command(name, mutating=mutating)(function)
+        core.tool_checks.append(self._tool_checks)
+
+    def observe(self, callback: Observer) -> Callable[[], None]:
+        """`callback(profile, asked)`: a new one, on any thread; `asked` when it is to be shown whatever is in front."""
+        self._observers.append(callback)
+        return lambda: self._observers.remove(callback)
+
+    # The commands
+
+    def file(self, path: str) -> str:
+        """Run a Python file as run.file does and note where its time goes; run.hottest then says it, and the user's
+        Profile tab shows it."""
+        language = self._core.languages.for_path(path)
+        if language is None or language.name != "python":
+            return f"No way to profile {kind_of(path, language)} files"
+        python = self._python_of(path)
+        if python is None:
+            return f"{path} names the packages it needs: run it once, for uv to install them, then profile it"
+        return self._run.repeatable(lambda: self._sample(language.run, python, path))
+
+    def target(self, target: str) -> str:
+        """Build an executable target of the active build folder, run it there and note where its time goes, with
+        Linux's perf; run.hottest then says it, and the user's Profile tab shows it."""
+        if sys.platform != "linux":
+            return "Compiled programs are profiled on Linux only"
+        program = self._perf()
+        if program is None:
+            return "perf is not installed: File > Set Up Tools says how to get it"
+        built = self._run.built(target)
+        if isinstance(built, str):
+            return built
+        return self._run.repeatable(lambda: self._record(program, target, built))
+
+    def open(self, path: str) -> str:
+        """Show a profile that is a file of the project, in the folded format (`main;load;read 12` a line: py-spy's
+        `--format raw`, the stackcollapse scripts), in the user's Profile tab; run.hottest then reads it."""
+        whole = (self._root / path).resolve()
+        if not whole.is_relative_to(self._root):
+            raise ProfileError(f"{path} is not in the project")
+        text = read_regular(whole, profiles.MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
+        profile = profiles.read(text, path)
+        if not profile.stacks:
+            raise ProfileError(f"{path} has no line such as `main;load;read 12`")
+        self._show(profile, asked=True)
+        return f"{len(profile.rows)} functions"
+
+    def hottest(self, limit: int = 20) -> str:
+        """The functions the last profile gives the most time to, each with its file and line when they are known."""
+        return NOTHING if self.latest is None else profiles.hottest(self.latest, self._root, limit)
+
+    # Python
+
+    def _python_of(self, path: str) -> pathlib.Path | None:
+        """The Python that runs it; None for a script whose packages uv did not install yet."""
+        if names_its_needs(self._root / path):
+            return script_python(self._root / path, self._root)
+        return project_python(self._root)
+
+    def _sample(self, command: list[str], python: pathlib.Path, path: str) -> str:
+        out = self._new_file()
+        sampled = [str(SAMPLER), str(out), path]
+        argv = [each for part in command for each in (sampled if part == "{path}" else [part.format(python=python)])]
+        finished = self._run.run(argv, self._root, python_env(self._core))
+        return self._read(out, path, finished, _CLOCK)
+
+    # C and C++
+
+    def _perf(self) -> str | None:
+        return find("perf", outside=[self._root])
+
+    def _record(self, program: str, target: str, built: Built) -> str:
+        out = self._new_file()
+        data = out.with_suffix(".perf")
+        try:
+            finished = self._run.run(perf.record_command(program, data, [str(built.executable)]), built.folder)
+            reader = perf.Reader()
+            if data.is_file():
+                self._run.aside(perf.script_command(program, data), built.folder, reader.line)
+            out.write_text(reader.folded(), encoding="utf-8")
+        finally:
+            data.unlink(missing_ok=True)  # it can be as large as gigabytes
+        about = "; ".join(filter(None, [_WORK, reader.note]))
+        return self._read(out, target, finished, about, perf.refused(list(finished.lines)))
+
+    def _tool_checks(self) -> list[setup.Check]:
+        if sys.platform != "linux" or build_system(self._core) not in ("meson", "cmake"):
+            return []
+        why = "Shows where the time of a C or C++ program goes"
+        return [setup.Check("perf", why, self._perf() or "", fix=setup.install("perf", setup.package_manager()))]
+
+    # What they leave
+
+    def _read(self, out: pathlib.Path, title: str, finished: Finished, about: str, refused: str = "") -> str:
+        """The run's outcome, once its profile is shown."""
+        text = read_regular(out, profiles.MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
+        profile = profiles.read(text, title, unit="s", per_unit=1e6, threads=True, note=about)
+        ended = exit_line(finished)
+        if not profile.stacks:
+            out.unlink(missing_ok=True)
+            return f"{ended}. {refused or 'It was too short to profile'}"
+        self._show(profile, asked=False)
+        return f"{ended}. Profiled: {profiles.amount(profile.total, 's')}, {len(profile.rows)} functions"
+
+    def _show(self, profile: Profile, asked: bool) -> None:
+        self.latest = profile
+        for callback in list(self._observers):
+            try:
+                callback(profile, asked)
+            except Exception:
+                _LOGGER.exception("a profile's observer failed")
+
+    def _new_file(self) -> pathlib.Path:
+        """In the project's own `.candide`, or a temporary folder when it cannot be written."""
+        handle, name = tempfile.mkstemp(suffix=".folded", prefix="profile-", dir=self._folder())
+        os.close(handle)
+        return pathlib.Path(name)
+
+    def _folder(self) -> pathlib.Path | None:
+        kept = self._core.persist_dir
+        if kept is None:
+            return None
+        folder = kept / "profiles"
+        try:
+            folder.mkdir(exist_ok=True)
+            if folder.resolve() != kept.resolve() / "profiles":  # a link the project brought
+                return None
+            _forget_old(folder)
+        except OSError:
+            return None
+        return folder
+
+
+def _forget_old(folder: pathlib.Path) -> None:
+    found = [path for path in folder.iterdir() if path.name.startswith("profile-")]
+    for path in sorted(found, key=lambda path: path.lstat().st_mtime, reverse=True)[_KEPT - 1 :]:
+        path.unlink(missing_ok=True)

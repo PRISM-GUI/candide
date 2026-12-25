@@ -97,6 +97,7 @@ _PACKAGES = {
     "uv": {"dnf": "uv", "pacman": "uv", "brew": "uv", "winget": "astral-sh.uv"},
     "c++": {"dnf": "gcc-c++", "apt": "g++", "pacman": "gcc", "winget": _BUILD_TOOLS},
     "gdb": {"dnf": "gdb", "apt": "gdb", "pacman": "gdb"},
+    "perf": {"dnf": "perf", "pacman": "perf"},  # Debian and Ubuntu do not name it alike
     "nvim": {"dnf": "neovim", "apt": "neovim", "pacman": "neovim", "brew": "neovim", "winget": "Neovim.Neovim"},
 }
 _PAGES = {
@@ -106,6 +107,7 @@ _PAGES = {
     "uv": "https://docs.astral.sh/uv/getting-started/installation/",
     "c++": "https://gcc.gnu.org/install/binaries.html",
     "gdb": "https://lldb.llvm.org/use/lldbdap.html",
+    "perf": "https://perfwiki.github.io/main/",
     "nvim": "https://neovim.io/doc/install/",
 }
 _INSTALLS = {

@@ -1,0 +1,190 @@
+"""Runs a Python program as `python PATH` would, and notes where its time goes: `python sampler.py OUT PATH [args]`.
+
+It runs in the project's Python, whatever is installed there: only the standard library, Python 3.8 or later, and nothing
+of Candide's. A thread looks at every thread's stack about every 5 ms and gives it the time gone since its last look; so a
+C function that keeps the others from running counts for as long as it took. OUT gets a line a stack, from the outside in:
+`thread;function (file:first line);... microseconds`."""
+
+import atexit
+import contextlib
+import io
+import os
+import signal
+import sys
+import threading
+import types
+from time import perf_counter, sleep  # kept: a program may replace those of the module
+
+_EVERY = 0.005
+_LEAST_REST = 5  # times what a look cost: a program with many threads is not slowed down more than that
+_DEEPEST = 200
+_MOST_STACKS = 50000
+_MOST_NAMES = 20000
+_MOST_LETTERS = 24000000
+_WRITE_EVERY = 1.0
+_CUT = "..."
+_OWN = (lambda: 0).__code__.co_filename
+
+
+class Sampler:
+    def __init__(self, out):
+        self._out = os.path.abspath(out)
+        self._start = os.getcwd()  # the program may go elsewhere, and its files are named from here
+        self._process = os.getpid()
+        self._stacks = {}
+        self._names = {}
+        self._lock = threading.RLock()  # a signal may come while its thread writes
+        self._thread = threading.Thread(target=self._look, name="sampler", daemon=True)
+        self._last = perf_counter()
+
+    def start(self):
+        self._thread.start()
+
+    def _look(self):
+        cost, next_write = 0.0, self._last + _WRITE_EVERY
+        while True:
+            sleep(max(_EVERY, _LEAST_REST * cost))
+            before = perf_counter()
+            with self._lock:
+                self._note()
+            looked = perf_counter()
+            cost = looked - before
+            if looked > next_write:  # for a program that is killed
+                self.write()
+                done = perf_counter()
+                next_write = done + max(_WRITE_EVERY, 20 * (done - looked))
+
+    def _note(self):
+        now = perf_counter()
+        gone, self._last = now - self._last, now
+        for thread, frame in sys._current_frames().items():
+            if thread != self._thread.ident:
+                self._add(self._stack(frame), thread, gone)
+
+    def _add(self, stack, thread, gone):
+        if not stack:
+            return
+        known = threading._active.get(thread)  # not enumerate(): the program may hold its lock
+        key = (_clean(known.name if known is not None else "thread"),) + stack
+        if key not in self._stacks and len(self._stacks) >= _MOST_STACKS:
+            key = (key[0], "(other stacks)")
+        self._stacks[key] = self._stacks.get(key, 0.0) + gone
+
+    def _stack(self, frame):
+        """From the outside in; the middle of one that is too deep is left out."""
+        found = []
+        while frame is not None:
+            name = self._name(frame.f_code)
+            if name:
+                found.append(name)
+            frame = frame.f_back
+        found.reverse()
+        if len(found) > _DEEPEST:
+            half = _DEEPEST // 2
+            found[half:-half] = [_CUT]
+        return tuple(found)
+
+    def _name(self, code):
+        """`function (file:first line)`; "" for what the program did not call: this file, and the import machinery."""
+        known = self._names.get(id(code))  # two functions of different files can be equal
+        if known is None:
+            if len(self._names) >= _MOST_NAMES:
+                self._names.clear()
+            known = self._names[id(code)] = (self._written(code), code)
+        return known[0]
+
+    def _written(self, code):
+        file = code.co_filename
+        if file == _OWN or file.startswith("<frozen importlib"):
+            return ""
+        if not file.startswith("<"):
+            file = os.path.normpath(os.path.join(self._start, file))
+        return _clean("%s (%s:%d)" % (getattr(code, "co_qualname", code.co_name), file, code.co_firstlineno))
+
+    def write(self):
+        """All that is known, in one go: who reads OUT never sees half of it."""
+        if os.getpid() != self._process:  # a copy of the program, made by fork: its time is not known here
+            return
+        with self._lock, contextlib.suppress(OSError):  # a full disk is not the program's trouble
+            with io.open(self._out + ".new", "w", encoding="utf-8", errors="replace") as file:
+                file.writelines(self._lines())
+            os.replace(self._out + ".new", self._out)
+
+    def _lines(self):
+        """The longest first: those left out when there are too many are the shortest."""
+        size = 0
+        for stack, seconds in sorted(self._stacks.items(), key=lambda each: each[1], reverse=True):
+            line = "%s %d\n" % (";".join(stack), seconds * 1e6)
+            size += len(line)
+            if size > _MOST_LETTERS:
+                return
+            yield line
+
+    def finish(self):
+        if os.getpid() != self._process:
+            return
+        with self._lock:
+            self._note()
+            self.write()
+
+
+def _clean(name):
+    """What separates the frames and the lines is not in a name."""
+    return " ".join(name.replace(";", ":").split())
+
+
+def _on_stop(sampler):
+    """Stop ends the program where it is, as it would without us, once OUT is written."""
+
+    def stop(number, _frame):
+        try:
+            sampler.finish()
+        finally:
+            signal.signal(number, signal.SIG_DFL)
+            os.kill(os.getpid(), number)
+
+    return stop
+
+
+def _run(path):
+    """Not runpy.run_path: that one forgets the program's `__main__` as soon as its last line ran, while its threads
+    and what it registered with atexit still use it."""
+    if sys.version_info >= (3, 9):
+        path = os.path.abspath(path)  # as Python itself does since then
+    main = types.ModuleType("__main__")
+    main.__dict__.update(__file__=path, __builtins__=__builtins__)
+    sys.modules["__main__"] = main
+    with io.open(path, "rb") as file:
+        code = compile(file.read(), path, "exec", dont_inherit=True)
+    exec(code, main.__dict__)
+
+
+def _say(error):
+    """As Python says it, without the frames of this file."""
+    trace = error.__traceback__
+    while trace is not None and trace.tb_frame.f_code.co_filename == _OWN:
+        trace = trace.tb_next
+    error.__traceback__ = trace
+    sys.excepthook(type(error), error, trace)
+
+
+def main(arguments):
+    out, path = arguments[:2]
+    sys.argv = arguments[1:]
+    if not getattr(sys.flags, "safe_path", False):  # -P, PYTHONSAFEPATH: neither has the program's folder
+        sys.path[0] = os.path.dirname(os.path.realpath(path))
+    sampler = Sampler(out)
+    atexit.register(sampler.finish)  # first in, last out: after the program's threads and its own atexit
+    signal.signal(signal.SIGTERM, _on_stop(sampler))
+    sampler.start()
+    try:
+        _run(path)
+    except Exception as error:
+        _say(error)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 3:
+        sys.exit("usage: python sampler.py OUT PATH [args]")
+    main(sys.argv[1:])

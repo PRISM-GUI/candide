@@ -1,0 +1,182 @@
+import json
+import sys
+import threading
+import time
+
+import pytest
+
+from conftest import write_program
+
+from candide.core import perf
+from candide.core.core import open_workspace
+from candide.plugins import profiling
+from candide.plugins.build_model import BuildModel, Target
+from candide.plugins.meson_jobs import RunResult
+
+BUSY = "import time\ndef busy(seconds):\n    end = time.perf_counter() + seconds\n    while time.perf_counter() < end: pass\n"
+SAMPLES = "prog 7 \n\t  401136 app::fill(int) (/b/prog)\n\t  401190 main (/b/prog)\n\nprog 7 \n\t  401190 main (/b/prog)\n\n"
+FAKE_PERF = f"""\
+import json, os, pathlib, subprocess, sys
+here = pathlib.Path(__file__).parent
+said = sys.argv[1:]
+with open(here / "asked.txt", "a") as asked:
+    asked.write(json.dumps(said) + "\\n")
+if said[0] == "script":
+    print({SAMPLES!r})
+elif (here / "refused").exists():
+    print("Error:\\nConsider adjusting /proc/sys/kernel/perf_event_paranoid setting")
+    sys.exit(255)
+else:
+    pathlib.Path(said[said.index("-o") + 1]).write_text("data")
+    sys.exit(subprocess.call(said[said.index("--") + 1:]))
+"""
+
+
+@pytest.fixture
+def core(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    core = open_workspace(root)
+    yield core
+    core.close()
+
+
+def _write(core, name, text):
+    (core.workspace.root / name).write_text(text, encoding="utf-8")
+
+
+def _kept(core):
+    return sorted(path.name for path in (core.persist_dir / "profiles").iterdir())
+
+
+def test_a_python_file_is_run_and_its_hottest_functions_are_said(core):
+    _write(core, "a.py", BUSY + "print('hello')\nbusy(0.3)\nraise SystemExit(2)\n")
+    shown = []
+    core.profiler.observe(lambda profile, asked: shown.append((profile.title, asked)))
+    assert core.commands.run("run.hottest") == profiling.NOTHING
+    answer = core.commands.run("run.profile_file", path="a.py")
+    assert answer.startswith("exited with code 2. Profiled: ") and shown == [("a.py", False)]
+    said = core.commands.run("run.hottest", limit=1).splitlines()
+    assert len(said) == 2 and said[1].endswith(": busy, a.py:2")
+    start, lines, summary = core.output.last("run")
+    assert (list(lines), summary) == (["hello"], "exited with code 2")
+    assert not (core.workspace.root / "out.folded").exists() and len(_kept(core)) == 1
+
+
+def test_run_again_profiles_again_and_run_file_does_not(core):
+    _write(core, "a.py", BUSY + "busy(0.1)\n")
+    shown = []
+    core.profiler.observe(lambda profile, _asked: shown.append(profile))
+    core.commands.run("run.profile_file", path="a.py")
+    assert core.commands.run("run.again").startswith("exited with code 0. Profiled")
+    assert len(shown) == 2
+    core.commands.run("run.file", path="a.py")
+    assert core.commands.run("run.again") == "exited with code 0" and len(shown) == 2
+
+
+def test_stop_ends_the_program_and_shows_where_its_time_went(core):
+    _write(core, "a.py", BUSY + "print('there', flush=True)\nbusy(60)\n")
+    there = threading.Event()
+    core.output.observe(lambda event: there.set() if event.kind == "lines" else None)
+    answers = []
+    work = threading.Thread(target=lambda: answers.append(core.commands.run("run.profile_file", path="a.py")))
+    work.start()
+    assert there.wait(20)
+    time.sleep(1.5)  # on Windows it is ended at once: what was written meanwhile stays
+    assert core.commands.run("run.stop") == "stopped"
+    work.join(20)
+    assert answers[0].startswith("stopped. Profiled: ")
+    assert "busy, a.py:2" in core.commands.run("run.hottest", limit=2)
+
+
+def test_what_cannot_be_profiled_is_said(core, monkeypatch):
+    _write(core, "a.txt", "")
+    assert core.commands.run("run.profile_file", path="a.txt") == "No way to profile .txt files"
+    _write(core, "b.py", "# /// script\n# dependencies = ['rich']\n# ///\n")
+    monkeypatch.setattr(profiling, "script_python", lambda path, root: None)
+    assert "run it once" in core.commands.run("run.profile_file", path="b.py")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert core.commands.run("run.profile_target", target="x") == "Compiled programs are profiled on Linux only"
+
+
+def test_only_the_last_profiles_are_kept(core, monkeypatch):
+    monkeypatch.setattr(profiling, "_KEPT", 2)
+    _write(core, "a.py", BUSY + "busy(0.05)\n")
+    for _ in range(4):
+        core.commands.run("run.profile_file", path="a.py")
+    assert len(_kept(core)) == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs rights there")
+def test_a_link_the_project_brought_is_not_followed(core, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (core.persist_dir / "profiles").symlink_to(outside)
+    _write(core, "a.py", BUSY + "busy(0.05)\n")
+    assert "Profiled" in core.commands.run("run.profile_file", path="a.py")
+    assert list(outside.iterdir()) == []
+
+
+def test_a_folded_file_of_the_project_is_opened(core, tmp_path):
+    shown = []
+    core.profiler.observe(lambda profile, asked: shown.append((profile.title, profile.unit, asked)))
+    _write(core, "x.folded", "main;load 3\nmain 1\n")
+    assert core.commands.run("run.open_profile", path="x.folded") == "2 functions"
+    assert shown == [("x.folded", "samples", True)]
+    assert core.commands.run("run.hottest", limit=1).splitlines()[1] == "3 samples own (75%), 3 samples with what it calls (75%): load"
+    _write(core, "y.folded", "nothing\n")
+    (tmp_path / "z.folded").write_text("a 1\n")
+    for path, why in (("y.folded", "no line such as"), ("../z.folded", "not in the project")):
+        with pytest.raises(profiling.ProfileError, match=why):
+            core.commands.run("run.open_profile", path=path)
+
+
+def test_agents_must_ask_to_run_and_not_to_read(core):
+    asks = {info.name: info.mutating for info in core.commands.list() if info.name.startswith("run.")}
+    assert asks["run.profile_file"] and asks["run.profile_target"] and not asks["run.hottest"] and not asks["run.open_profile"]
+
+
+@pytest.fixture
+def target(core, tmp_path, monkeypatch):
+    """A project with the target "prog" and a fake perf; gives perf's folder."""
+    if sys.platform != "linux":
+        pytest.skip("perf is Linux's")
+    tools, build = tmp_path / "tools", core.workspace.root / "build"
+    tools.mkdir()
+    build.mkdir()
+    write_program(tools, "perf", FAKE_PERF)
+    write_program(build, "prog", "print('from the program')\nraise SystemExit(3)\n")
+    monkeypatch.setattr(profiling, "find", lambda name, outside: str(tools / name))
+    core.commands.command("meson.model")(lambda: BuildModel(build, targets=(Target("prog", "executable", "id", ("prog",)),)))
+    core.commands.command("meson.build_target")(lambda target: RunResult("meson compile", 0, False, 0.1))
+    return tools
+
+
+def test_a_target_is_built_run_with_perf_and_read(core, target):
+    assert core.commands.run("run.profile_target", target="prog") == "exited with code 3. Profiled: 2.0 ms, 2 functions"
+    _, lines, _ = core.output.last("run")
+    assert list(lines) == ["from the program"]
+    record, script = map(json.loads, (target / "asked.txt").read_text().splitlines())
+    assert record[:5] == ["record", "-F", "999", "--call-graph", "dwarf"]
+    assert record[-2:] == ["--", str(core.workspace.root / "build" / "prog")] and script[0] == "script"
+    assert core.profiler.latest.rows[0].label in ("app::fill", "main")
+    assert [name.rpartition(".")[2] for name in _kept(core)] == ["folded"]  # perf's own file is large
+
+
+def test_a_kernel_that_refuses_is_said_with_what_to_do(core, target, monkeypatch, tmp_path):
+    (target / "refused").touch()
+    monkeypatch.setattr(perf, "_LEVEL", tmp_path / "none")
+    answer = core.commands.run("run.profile_target", target="prog")
+    assert "sudo sysctl kernel.perf_event_paranoid=2" in answer and core.profiler.latest is None
+
+
+def test_perf_is_never_one_of_the_project_and_set_up_tools_lists_it(core, monkeypatch):
+    if sys.platform != "linux":
+        pytest.skip("perf is Linux's")
+    assert core.profiler._tool_checks() == []
+    core.commands.command("meson.model")(lambda: None)
+    write_program(core.workspace.root, "perf", "")
+    monkeypatch.setenv("PATH", str(core.workspace.root))
+    [check] = core.profiler._tool_checks()
+    assert (check.title, check.missing, check.needed) == ("perf", True, False)
+    assert "Set Up Tools" in core.commands.run("run.profile_target", target="prog")

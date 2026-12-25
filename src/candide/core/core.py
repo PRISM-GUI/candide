@@ -72,6 +72,7 @@ class Core:
         self.assembler = None  # what shows the assembly of C and C++ files, the same way
         self.hdl_design = None  # an FPGA project's modules and wires, the same way
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
+        self.profiler = None  # what runs a program and says where its time went, the same way
         self.diagrams: "DiagramsPlugin | None" = None
         self.tests = None  # the pytest plugin, once loaded
         self.monitor = None  # what the programs use, once its plugin is loaded

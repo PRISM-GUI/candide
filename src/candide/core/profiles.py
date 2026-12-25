@@ -1,0 +1,238 @@
+"""A profile: which functions called which, and the time of each. Read from folded text, a line a stack from the outside in
+(`main;load;read 12`): what candide/sampler.py writes, `py-spy record --format raw`, and the stackcollapse scripts."""
+
+from __future__ import annotations
+
+import math
+import pathlib
+import re
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+
+SUFFIXES = (".folded", ".collapsed")
+MOST_BYTES = 32 * 1024 * 1024
+MOST_STACKS = 100_000
+_DEEPEST = 1000
+_LONGEST_NAME = 160
+_COMPILERS_OWN = re.compile(r" ?\[clone |\.(?:isra|part|constprop|cold|lto_priv|llvm)\b")
+
+
+@dataclass(frozen=True)
+class Function:
+    name: str
+    path: str = ""  # "" when it is not known, as for C++
+    line: int = 0  # the first one, from 1; 0 when it is not known
+    is_thread: bool = False  # what a stack starts from, and no function
+
+
+@dataclass(frozen=True)
+class Row:
+    label: str
+    function: Function
+    own: float
+    total: float  # with what it called; a function that calls itself counts once
+    share: float  # of the whole, from 0 to 1
+
+
+@dataclass(frozen=True)
+class Profile:
+    title: str
+    unit: str  # "s", or "samples" when what one stands for is not known
+    stacks: tuple[tuple[tuple[str, ...], float], ...]  # labels, for PRISM's set_flame_graph
+    functions: dict[str, Function]  # by label
+    rows: tuple[Row, ...]  # the most own time first
+    total: float
+    note: str = ""  # what the times are, and what is missing
+
+
+def read(
+    text: str, title: str, *, unit: str = "samples", per_unit: float = 1.0, threads: bool = False, note: str = ""
+) -> Profile:
+    """`threads`: each stack starts with the name of its thread. Lines that say nothing are passed over."""
+    weights: dict[tuple[Function, ...], float] = defaultdict(float)
+    known: dict[str, Function] = {}
+    left_out = 0
+    for line in text.splitlines():
+        found = _stack(line, threads, known)
+        if found is None:
+            continue
+        stack, weight = found
+        if stack in weights or len(weights) < MOST_STACKS:
+            weights[stack] += weight / per_unit
+        else:
+            left_out += 1
+    stacks = _with_first_lines(weights)
+    labels = _labels(dict.fromkeys(function for stack in stacks for function in stack))
+    return Profile(
+        title,
+        unit,
+        tuple((tuple(labels[each] for each in stack), weight) for stack, weight in stacks.items()),
+        {label: function for function, label in labels.items()},
+        _rows(stacks, labels),
+        sum(stacks.values()),
+        "; ".join(filter(None, [note, f"{left_out} stacks more are not counted" if left_out else ""])),
+    )
+
+
+def _stack(line: str, threads: bool, known: dict[str, Function]) -> tuple[tuple[Function, ...], float] | None:
+    names, _, weight = line.strip().rpartition(" ")
+    try:
+        amount = float(weight)
+    except ValueError:
+        return None
+    frames = [name.strip() for name in names.split(";") if name.strip()]
+    if not frames or not math.isfinite(amount) or amount <= 0:
+        return None
+    first = [Function(frames[0], is_thread=True)] if threads else []
+    return (*first, *(_function(frame, known) for frame in frames[len(first) : _DEEPEST])), amount
+
+
+def _function(frame: str, known: dict[str, Function]) -> Function:
+    """One object for all the times it is met: a large file names few functions, many times."""
+    if frame not in known:
+        known[frame] = _placed(frame)
+    return known[frame]
+
+
+def _placed(frame: str) -> Function:
+    """`name (path:line)`, or a name alone."""
+    name, _, place = frame.partition(" (")
+    path, _, line = place.removesuffix(")").rpartition(":")
+    known = frame.endswith(")") and path and line.isdecimal() and len(line) < 10
+    return Function(name, path, int(line)) if known else Function(frame)
+
+
+def _with_first_lines(weights: dict[tuple[Function, ...], float]) -> dict[tuple[Function, ...], float]:
+    """py-spy names the line that ran, so a function has several: one function, at the first of them. Lambdas have one
+    name for all those of a function, and stay apart."""
+    functions = {each for stack in weights for each in stack}
+    lines: dict[tuple[str, str], int] = {}
+    for each in functions:
+        lines[each.name, each.path] = min(each.line, lines.get((each.name, each.path), each.line))
+    moved = {each: _moved_to(each, lines[each.name, each.path]) for each in functions}
+    merged: dict[tuple[Function, ...], float] = defaultdict(float)
+    for stack, weight in weights.items():
+        merged[tuple(moved[each] for each in stack)] += weight
+    return merged
+
+
+def _moved_to(function: Function, line: int) -> Function:
+    stays = function.line == line or function.name.endswith("<lambda>")
+    return function if stays else replace(function, line=line)
+
+
+def _rows(stacks: dict[tuple[Function, ...], float], labels: dict[Function, str]) -> tuple[Row, ...]:
+    own: dict[Function, float] = defaultdict(float)
+    total: dict[Function, float] = defaultdict(float)
+    for stack, weight in stacks.items():
+        own[stack[-1]] += weight
+        for function in set(stack):
+            total[function] += weight
+    whole = sum(stacks.values())
+    rows = [Row(labels[each], each, own[each], total[each], total[each] / whole) for each in total if not each.is_thread]
+    return tuple(sorted(rows, key=lambda row: (-row.own, -row.total, row.label)))
+
+
+# Short names
+
+
+def _labels(functions: Iterable[Function]) -> dict[Function, str]:
+    """The short name of each, with its file, then its line, where two would have the same."""
+    labels: dict[Function, str] = {}
+    taken: set[str] = set()
+    left = list(functions)
+    for naming in (_short, _with_file, _with_line, _whole):
+        named = defaultdict(list)
+        for function in left:
+            named[naming(function)].append(function)
+        left = [each for name, same in named.items() for each in same if len(same) > 1 or name in taken]
+        alone = {same[0]: name for name, same in named.items() if len(same) == 1 and name not in taken}
+        labels |= alone
+        taken |= set(alone.values())
+    return labels | {function: f"{_whole(function)} #{number}" for number, function in enumerate(left, 2)}
+
+
+def _short(function: Function) -> str:
+    if function.name == "<module>" and function.path:
+        name = _file_name(function)
+    elif function.path:
+        name = function.name.replace(".<locals>", "")
+    else:
+        name = short_cpp(function.name)
+    return name if len(name) <= _LONGEST_NAME else f"{name[:_LONGEST_NAME]}\u2026"
+
+
+def _file_name(function: Function) -> str:
+    return re.split(r"[\\/]", function.path)[-1]
+
+
+def _with_file(function: Function) -> str:
+    return f"{_short(function)} ({_file_name(function)})" if function.path else _whole(function)
+
+
+def _with_line(function: Function) -> str:
+    return f"{_short(function)} ({_file_name(function)}:{function.line})" if function.path else _whole(function)
+
+
+def _whole(function: Function) -> str:
+    return f"{function.name} ({function.path}:{function.line})" if function.path else function.name
+
+
+def short_cpp(name: str) -> str:
+    """Without what it takes, nor what its templates are given."""
+    name = _COMPILERS_OWN.split(name, maxsplit=1)[0].replace("(anonymous namespace)", "{anonymous}")
+    if "operator" in name or name.startswith(("<", "[", "(")):
+        return name
+    kept, depth = [], 0
+    for letter in name.replace("->", "\u2192"):
+        if letter in "<(":
+            kept.append("<\u2026>" if letter == "<" and depth == 0 else "")
+            depth += 1
+        elif letter in ">)":
+            depth = max(depth - 1, 0)
+        elif depth == 0:
+            kept.append(letter)
+    return "".join(kept).removesuffix(" const").strip() or name
+
+
+# What is said of one
+
+
+def amount(value: float, unit: str) -> str:
+    if unit != "s":
+        return f"{value:.0f} {unit}"
+    return f"{value:.2f} s" if value >= 1 else f"{value * 1000:.1f} ms"
+
+
+def place(function: Function, root: pathlib.Path) -> str:
+    """`path:line`, from the project's folder when it is in it; "" when it is not known."""
+    if not function.path:
+        return ""
+    path = pathlib.Path(function.path)
+    inside = path.relative_to(root).as_posix() if path.is_relative_to(root) else function.path
+    return f"{inside}:{function.line}"
+
+
+def hottest(profile: Profile, root: pathlib.Path, limit: int) -> str:
+    """The functions with the most time of their own, a line each."""
+    said = f"{profile.title}: {amount(profile.total, profile.unit)} in all{f' ({profile.note})' if profile.note else ''}"
+    lines = [
+        f"{amount(row.own, profile.unit)} own ({row.own / profile.total:.0%}), {amount(row.total, profile.unit)} with what it "
+        f"calls ({row.share:.0%}): {row.label}{_at(place(row.function, root))}"
+        for row in profile.rows[: max(limit, 1)]
+    ]
+    return "\n".join([said, *lines])
+
+
+def _at(where: str) -> str:
+    return f", {where}" if where else ""
+
+
+def symbol_name(function: Function) -> list[str]:
+    """What a language server calls it, from its scope to itself: `["ns", "Class", "method"]`; [] for an operator."""
+    if "operator" in function.name:
+        return []
+    bare = re.sub(r"<\u2026>|\{anonymous\}", "", short_cpp(function.name))
+    return [part for part in bare.split(" ")[-1].split("::") if part]
+

@@ -3,11 +3,14 @@ or an executable target once its build succeeds. Run Again repeats the last one;
 
 import os
 import pathlib
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.core import Core
 from candide.core.languages import Language
 from candide.core.python_env import names_its_needs, uv_program
+from candide.core.runner import RunHandle
 from candide.core.workspace import project_python
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.build_model import BuildModel
@@ -45,6 +48,12 @@ def kind_of(path: str, language: Language | None) -> str:
     return pathlib.PurePath(path).suffix or "these"
 
 
+@dataclass(frozen=True)
+class Built:
+    executable: pathlib.Path
+    folder: pathlib.Path  # where it runs
+
+
 class RunPlugin:
     def __init__(self, core: Core):
         self._core = core
@@ -55,7 +64,8 @@ class RunPlugin:
             summarize=exit_line,
             grace=_GRACE_SECONDS,
         )
-        self._last: tuple[list[str], pathlib.Path, dict[str, str] | None] | None = None
+        self._last: Callable[[], str] | None = None
+        self._aside: RunHandle | None = None
         self._building = False  # a target's build is running, and so Stop has it to cancel
         self._stopped = False  # Stop came while a target was building: it must not start
         for name, function, mutating in (
@@ -81,6 +91,11 @@ class RunPlugin:
 
     def target(self, target: str) -> str:
         """Build an executable target of the active build folder, then run it there."""
+        built = self.built(target)
+        return built if isinstance(built, str) else self._start([str(built.executable)], built.folder)
+
+    def built(self, target: str) -> Built | str:
+        """The program of `target`, once its build is done; or why there is none."""
         if build_system(self._core) is None:
             return NO_BUILD
         model = self._core.commands.run(build_command(self._core, "model"))
@@ -100,13 +115,13 @@ class RunPlugin:
             return "stopped"
         if build.exit_code != 0 or build.cancelled:
             return f"Not started: {build}"
-        return self._start([str(executable)], model.folder)
+        return Built(executable, model.folder)
 
     def again(self) -> str:
         """Run the last program again."""
         if self._last is None:
             return "Nothing to run again"
-        return self._start(*self._last)
+        return self._last()
 
     def stop(self) -> str:
         """Stop the running program, or the build it waits for: it ends as stopped, as this says."""
@@ -118,12 +133,35 @@ class RunPlugin:
         if building:
             self._stopped = True
             self._core.commands.run(build_command(self._core, "cancel"))
-        return self._jobs.cancel_all() or building
+        aside = self._aside
+        if aside is not None:
+            aside.cancel()
+        return self._jobs.cancel_all() or building or aside is not None
 
     def _start(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> str:
-        self._last = (argv, cwd, env)
-        return exit_line(self._jobs.run(_KEY, argv, cwd, cancellable=True, env=env))
+        return self.repeatable(lambda: exit_line(self.run(argv, cwd, env)))
+
+    def repeatable(self, act: Callable[[], str]) -> str:
+        """What Run Again does from now on."""
+        self._last = act
+        return act()
+
+    def run(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> Finished:
+        return self._jobs.run(_KEY, argv, cwd, cancellable=True, env=env)
+
+    def aside(self, argv: list[str], cwd: pathlib.Path, on_line: Callable[[str], None]) -> bool:
+        """A tool that reads what a run left, and shows nothing itself; Stop ends it. True when it went to its end."""
+        handle = self._aside = self._core.runner.run(argv, cwd, on_line)
+        try:
+            return handle.wait() == 0
+        finally:
+            if self._aside is handle:
+                self._aside = None
 
 
 def activate(core: Core):
-    return RunPlugin(core).cancel_running
+    from candide.plugins.profiling import Profiler  # it is made of this one
+
+    run = RunPlugin(core)
+    core.profiler = Profiler(core, run)
+    return run.cancel_running
