@@ -13,7 +13,7 @@ HEADING = "heading"
 _CODE = ("function", "method", "constructor", "operator")  # what is declared inside is theirs alone
 _INSIDE_CODE = (*_CODE, "class", "struct", "interface", "enum")
 _FENCE = re.compile(r" {0,3}(```+|~~~+)")
-_HEADING = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
+_HEADING = re.compile(r" {0,3}(#{1,6})[ \t]+(.*)")
 _MOST = 5000
 
 
@@ -85,5 +85,12 @@ def _heading_lines(lines: list[str]) -> Iterable[tuple[int, int, str]]:
                 fence = mark
             elif mark.startswith(fence):
                 fence = ""
-        elif not fence and (heading := _HEADING.match(line)) and heading[2]:
-            yield number, len(heading[1]), heading[2]
+        elif not fence and (heading := _HEADING.match(line)) and (title := _title(heading[2])):
+            yield number, len(heading[1]), title
+
+
+def _title(rest: str) -> str:
+    """Without the hashes that close the line, when a blank is before them."""
+    title = rest.rstrip()
+    bare = title.rstrip("#")
+    return bare.rstrip() if not bare or bare[-1] in " \t" else title

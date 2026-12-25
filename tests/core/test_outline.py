@@ -1,3 +1,5 @@
+import time
+
 from candide.core.code_model import Symbol
 from candide.core.location import Location, Position, Range
 from candide.core.outline import at_line, headings, outline
@@ -27,8 +29,15 @@ def test_symbols_without_an_extent_are_a_list():
     assert _tree(outline(symbols)) == [("a", None), ("b", None)]
 
 
+def test_a_heading_line_of_a_hundred_thousand_blanks_takes_no_time():
+    begun = time.perf_counter()
+    for blanks in (" " * 100_000, " #" * 50_000, "#" * 100_000):
+        assert len(headings("a.md", "# a" + blanks + "x")) == 1
+    assert time.perf_counter() - begun < 1
+
+
 def test_the_headings_of_a_page():
-    text = "# One\ntext\n## Two ##\n```\n# no\n~~~\n```\n### Three\n## Four\n#hash\n# Five\n#\n"
+    text = "# One\ntext\n## Two ## \n```\n# no\n~~~\n```\n### Three\n## Four\n#hash\n# Five#\n#\n## ##\n"
     entries = outline(headings("a.md", text))
-    assert _tree(entries) == [("One", None), ("Two", "One"), ("Three", "Two"), ("Four", "One"), ("Five", None)]
+    assert _tree(entries) == [("One", None), ("Two", "One"), ("Three", "Two"), ("Four", "One"), ("Five#", None)]
     assert entries[at_line(entries, 7)].symbol.name == "Three" and entries[at_line(entries, 1)].symbol.name == "One"
