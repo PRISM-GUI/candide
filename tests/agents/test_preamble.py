@@ -51,6 +51,11 @@ def test_a_prefix_hint_appears_exactly_when_that_prefix_has_commands(prefix, hin
             assert other_hint not in text
 
 
+def test_without_an_fpga_project_only_the_waves_of_files_are_named():
+    text = preamble([_command("fpga.waves")], "folder")
+    assert "## fpga\nwaves" in text and HINTS["fpga"] not in text
+
+
 def test_hints_are_absent_when_their_prefix_has_no_commands():
     text = preamble([_command("language.list")], "folder")
 

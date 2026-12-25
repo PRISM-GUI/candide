@@ -183,6 +183,34 @@ def test_an_agent_reads_the_waves_as_text(project):
             core.commands.run("fpga.waves", **wrong)
 
 
+def test_an_agent_reads_the_waves_of_a_file(project):
+    (project / "made.vcd").write_text(WAVES.replace("counter_tb", "elsewhere"))
+    core = _core(project)
+    assert "From 4 ns to 6 ns" in core.commands.run("fpga.waves", file="made.vcd", signals=["elsewhere.count"], first="4 ns", last="6 ns")
+    for wrong in ("../made.vcd", "/etc/passwd", "counter.vhd", "gone.vcd"):
+        with pytest.raises(ValueError):
+            core.commands.run("fpga.waves", file=wrong)
+
+
+def test_waves_are_read_in_any_project_and_an_fst_file_asks_for_its_converter(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path / "none"))
+    monkeypatch.setattr(fpga.fpga_tools, "suite_dir", lambda: tmp_path / "suite")
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "meson.build").write_text("project('a')\n")
+    (root / "made.vcd").write_text(WAVES)
+    core = new_core(root)
+    fpga.activate(core)
+    assert "count" in core.commands.run("fpga.waves", file="made.vcd")
+    assert [info.name for info in core.commands.list() if info.name.startswith("fpga.")] == ["fpga.waves"]
+    assert [check for looks in core.tool_checks for check in looks()] == []
+    (root / "made.fst").write_bytes(b"")
+    core = new_core(root)
+    fpga.activate(core)
+    (check,) = [check for looks in core.tool_checks for check in looks()]
+    assert check.title == "fst2vcd" and check.missing and not check.needed and "made.fst" in check.why
+
+
 def test_reading_is_free_and_running_asks(project):
     asks = {info.name: info.mutating for info in _core(project).commands.list() if info.name.startswith("fpga.")}
     assert {name for name, mutating in asks.items() if mutating} == {

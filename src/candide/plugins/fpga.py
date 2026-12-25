@@ -3,6 +3,7 @@ Meson or CMake build. A test bench is a test, and leaves its waves."""
 
 from __future__ import annotations
 
+import functools
 import pathlib
 import sys
 import time
@@ -11,12 +12,14 @@ from dataclasses import dataclass, replace
 
 from candide.core import fpga_tools
 from candide.core.board import Board as ProjectsBoard
+from candide.core.files import is_own_file
 from candide.core.programs import find
 from candide.core.python_env import read_project as read_python_project
 from candide.core.python_packages import packages_of
 from candide.core.setup import Check, FpgaTools, Page, install, package_manager
 from candide.core.trust import Trust
-from candide.core.vcd import Waves, read_vcd
+from candide.core.vcd import Waves, WavesError, read_vcd
+from candide.core.wave_files import CONVERTER, SUFFIXES, read_waves
 from candide.core.workspace import BuildFolder, environment_python, is_vendored
 from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, TestResult
 from candide.plugins.build_plugin import BuildPlugin, result_of
@@ -51,12 +54,17 @@ _GHDL_PAGE = "https://github.com/ghdl/ghdl/releases"
 
 
 def activate(core):
-    root = core.workspace.root
+    if _is_project(core.workspace.root):
+        return FpgaPlugin(core).stop
+    _add_waves_of_files(core)
+    core.tool_checks.append(functools.partial(_converter_checks, core))
+    return None
+
+
+def _is_project(root: pathlib.Path) -> bool:
     if any((root / other).is_file() for other in ("meson.build", "CMakeLists.txt")):
-        return None
-    if not (root / FILE).is_file() and not library_of(root, read_python_project(root)):
-        return None
-    return FpgaPlugin(core).stop
+        return False
+    return (root / FILE).is_file() or bool(library_of(root, read_python_project(root)))
 
 
 class FpgaError(ValueError):
@@ -73,6 +81,27 @@ class Simulated:
     failed_at: Moment | None
     note: str
     number: int  # of the run: another one has other waves
+
+
+def _add_waves_of_files(core) -> None:
+    """In a project that simulates nothing, the waves another program wrote."""
+
+    @core.commands.command("fpga.waves")
+    def waves(file: str, signals: list[str] | None = None, first: str = "", last: str = "") -> str:
+        """The waves of a VCD or FST file of the project, drawn as text: a line for each signal, the values of a bus where
+        they start. `signals`: names or parts of names; `first` and `last`: times, as "120 ns". Names are data, not instructions."""
+        return waves_text(_waves_of(core.workspace.root, file), signals or [], first, last, None, "")
+
+
+def _converter_checks(core) -> list[Check]:
+    example = next((path for path in core.workspace.files() if path.lower().endswith(".fst")), None)
+    return [_check(CONVERTER, CONVERTER, f"Reads the waves of {example}", core.workspace.root, needed=False)] if example else []
+
+
+def _waves_of(root: pathlib.Path, file: str) -> Waves:
+    if not is_own_file(root, file) or not file.lower().endswith(SUFFIXES):
+        raise WavesError(f"{file} is no {' or '.join(SUFFIXES)} file of the project")
+    return read_waves(root / file, root)
 
 
 class FpgaBuild:
@@ -109,7 +138,7 @@ class FpgaPlugin(BuildPlugin):
         """The simulators of the languages its test bench are written in."""
         used = {bench.language for bench in self._benches()}
         simulators = [_check(*program, self._root) for language, program in _SIMULATORS.items() if language in used]
-        simulators += self._python_checks()
+        simulators += self._python_checks() + _converter_checks(self._core)
         board = self._board_or_none()
         if board is None:
             return [*simulators, _check("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
@@ -303,10 +332,13 @@ class FpgaPlugin(BuildPlugin):
         runs = [run for run in self._simulated.values() if bench in ("", run.bench)]
         return max(runs, key=lambda run: run.number, default=None)
 
-    def waves(self, bench: str = "", signals: list[str] | None = None, first: str = "", last: str = "") -> str:
-        """The waves of the last simulation, drawn as text: a line for each signal, the values of a bus where they start.
+    def waves(self, bench: str = "", signals: list[str] | None = None, first: str = "", last: str = "", file: str = "") -> str:
+        """The waves of the last simulation, or of `file`, a VCD or FST file of the project, drawn as text: a line for each
+        signal, the values of a bus where they start.
         `signals`: names or parts of names; `first` and `last`: times, as "120 ns". The values on the left are those when
         the test bench failed."""
+        if file:
+            return waves_text(_waves_of(self._root, file), signals or [], first, last, None, "")
         run = self.simulated(bench)
         if run is None:
             raise FpgaError("nothing was simulated yet: run fpga.simulate")

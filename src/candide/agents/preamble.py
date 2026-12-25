@@ -108,6 +108,8 @@ def preamble(
 
 
 def _group(prefix: str, entries: list[CommandInfo], hint: str | None) -> str:
+    if [info.name for info in entries] == ["fpga.waves"]:
+        hint = None  # no FPGA project: only the waves of a file
     return "\n".join([f"## {prefix}", _names(prefix, entries), *([hint] if hint else [])])
 
 

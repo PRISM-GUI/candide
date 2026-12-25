@@ -200,7 +200,9 @@ def test_a_file_that_is_not_waves_says_so(window, project):
 
 def test_a_file_opens_in_a_project_without_a_simulator(tmp_path):
     (tmp_path / "made.vcd").write_text(WAVES)
-    window = build_window(open_workspace(tmp_path))
+    core = open_workspace(tmp_path)
+    assert "count" in core.commands.run("fpga.waves", file="made.vcd")
+    window = build_window(core)
     try:
         with prism.headless(window, timeout=60) as app:
             window._post(lambda: window._see("made.vcd"))

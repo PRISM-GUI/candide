@@ -220,7 +220,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   closes. A VCD file is read up to 200 MB or 3 million changes, and it is said.
 - From the waves to the code: the code is read as text, up to the first line that names the signal in the module; in Python the first file that makes
   a signal of that name is taken, whatever the module. "Show in Waves" shows every signal of that name, not only those of the module.
-- Agents cannot read the waves of a VCD or FST file made elsewhere: `fpga.waves` has the simulations only.
+- Waves of a file: "Go to the code" from one works in an FPGA project only, and the tab shows one file, or one simulation, at a time.
 - Block diagram: a click on a wire does nothing; in a design of both VHDL and Verilog the modules of the other language have no inside; past 200
   boxes only those nearest the module's ports are drawn, and it is said, without a filter; a clock also used as data is not drawn either.
 - FPGA boards: nothing was loaded into a real board yet, nor written to a flash. The size of a ULX3S's chip is asked in New Project, and checked

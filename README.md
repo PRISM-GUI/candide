@@ -504,6 +504,8 @@ off. The tree on the left has every signal, with a filter; a tick shows it. Your
 A `.vcd` file made by another program opens there too, from Files, in any project, and is read again when it changes; so does an `.fst` file where
 `fst2vcd` is installed (GTKWave has it, and so have the FPGA tools of Set Up Tools).
 Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`.
+A `.vcd` or `.fst` file another program wrote opens as waves too, in any project, and agents read it with `fpga.waves(file=...)`. For an FST
+file Candide needs GTKWave's `fst2vcd`, which Set Up Tools offers with the FPGA tools.
 
 ### Amaranth and LiteX
 
