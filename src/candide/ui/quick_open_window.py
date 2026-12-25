@@ -32,7 +32,6 @@ class QuickOpenSide:
         self.choices: list[tuple[str, object]] | None = None
         self._title = ""  # what is asked, over the rows
         self._menus: dict[str, list[tuple[str, object]]] = {}  # what a right click on some of them offers
-        self._menu: list[tuple[str, object]] = []  # the one that is open
         self._clicked: int | None = None
         self._moving = False
         self._search: concurrent.futures.Future | None = None
@@ -43,8 +42,7 @@ class QuickOpenSide:
         window.quick_query.on_submit(lambda _text: self.accept())
         window.quick_query.on_key(self._key)
         window.quick_results.observe_selected(self._selected)
-        window.quick_menu.on_open(self._menu_items)
-        window.quick_menu.on_choice(self._menu_choice)
+        window.quick_menu.on_open(self._right_clicked)
 
     def close(self) -> None:
         self._searcher.shutdown(wait=True, cancel_futures=True)
@@ -64,7 +62,7 @@ class QuickOpenSide:
 
     def choose(self, rows: list[tuple[str, object]], title: str = "", menus: dict[str, list[tuple[str, object]]] | None = None) -> None:
         """Picks among `rows`, each a label and what choosing it calls. `title`: what is asked. `menus`: what a right
-        click on a row offers, by its label, as rows again."""
+        click on a row offers, by its label, as rows that take their place."""
         self._open("", rows, title, menus)
 
     def _open(self, query: str, choices: list[tuple[str, object]] | None, title: str, menus: dict | None = None) -> None:
@@ -87,21 +85,20 @@ class QuickOpenSide:
     def _selected(self, index) -> None:
         if not self._moving:
             self._clicked = index
-            self.w._post(self._open_clicked)  # after `_menu_items`, when it was a right click
+            self.w._post(self._open_clicked)  # after `_right_clicked`, when it was a right click
 
     def _open_clicked(self) -> None:
         index, self._clicked = self._clicked, None
         self.open_row(index)
 
-    def _menu_items(self) -> list[str]:
+    def _right_clicked(self) -> list[str]:
+        """No item, so no menu: PRISM draws none over a modal popup. What it would have takes the rows' place."""
         row, self._clicked = self.w.quick_results.selected, None
-        self._menu = self._menus.get(self._labels[row], []) if row is not None and row < len(self._labels) else []
-        self._select(None)  # a click on the row is heard again once the menu is closed
-        return [text for text, _act in self._menu]
-
-    def _menu_choice(self, text: str) -> None:
-        self.w.quick_open.open = False
-        dict(self._menu)[text]()
+        self._select(None)  # the next click on the row is heard again
+        rows = self._menus.get(self._labels[row]) if row is not None and row < len(self._labels) else None
+        if rows:
+            self.w._post(lambda: self.choose(rows))
+        return []
 
     def _key(self, key: str) -> bool:
         row = moved(self.w.quick_results.selected, key, len(self._actions))

@@ -59,13 +59,13 @@ class BranchesSide:
 
     def _items(self, branch: Branch, current: str) -> list[tuple[str, object]]:
         join = [
-            (f"Merge into {current}", functools.partial(self._act, "merge", branch)),
-            (f"Rebase {current} onto it", functools.partial(self._ask_rebase, current, branch)),
+            (f"Merge {branch.name} into {current}", functools.partial(self._act, "merge", branch)),
+            (f"Rebase {current} onto {branch.name}", functools.partial(self._ask_rebase, current, branch)),
         ]
         return [
-            ("Check out", functools.partial(self.check_out, branch)),
+            (f"Check out {branch.name}", functools.partial(self.check_out, branch)),
             *(join if current else []),
-            ("Copy name", functools.partial(copy_text, branch.name)),
+            ("Copy its name", functools.partial(copy_text, branch.name)),
         ]
 
     def check_out(self, branch: Branch) -> None:

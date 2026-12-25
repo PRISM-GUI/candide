@@ -38,16 +38,16 @@ def _menu_of(window, app, branch, item):
     def act():
         quick = window._quick
         window.quick_results.selected = next(i for i, label in enumerate(quick._labels) if label.startswith(branch))
-        items = quick._menu_items()
-        assert item in items, items
-        quick._menu_choice(item)
+        quick._right_clicked()
 
     window._post(act)
+    app.wait_until(lambda: not window._quick._menus and item in window._quick._labels, 10)
+    window._post(lambda: window._quick.open_row(window._quick._labels.index(item)))
 
 
 def test_a_branch_is_merged_from_the_list(repo):
     with shown(repo) as (window, app):
-        _menu_of(window, app, "fix", "Merge into main")
+        _menu_of(window, app, "fix", "Merge fix into main")
         app.wait_until(lambda: _log(repo)[0] == "Merge branch 'fix'", 10)
         assert not window.quick_open.open
         assert git(repo, "branch", "--show-current") == "main\n"
@@ -56,7 +56,7 @@ def test_a_branch_is_merged_from_the_list(repo):
 def test_a_rebase_of_what_the_server_has_is_asked_about(repo):
     git(repo, "push")
     with shown(repo) as (window, app):
-        _menu_of(window, app, "fix", "Rebase main onto it")
+        _menu_of(window, app, "fix", "Rebase main onto fix")
         app.wait_until(lambda: window.discard_popup.open, 10)
         assert window.discard_text.value.startswith("A commit of main the server has already.")
         window.discard_yes.value += 1
@@ -80,21 +80,24 @@ def test_a_right_click_does_not_choose_the_row():
 
     window = Window()
     quick = QuickOpenSide(window)
-    quick.choose(
-        [("main", lambda: chosen.append("main")), ("fix", lambda: chosen.append("fix"))],
-        {"fix": [("Merge", lambda: chosen.append("merged"))]},
-    )
+    rows = [("main", lambda: chosen.append("main")), ("fix", lambda: chosen.append("fix"))]
+    menu = [("Merge", lambda: chosen.append("merged"))]
+    quick.choose(rows, {"fix": menu})
+
+    def run_posted():
+        while posted:
+            posted.pop(0)()
+
     try:
         prism._click(window, "fix", right=True)
-        for call in posted:
-            call()
-        assert chosen == [] and [text for text, _act in quick._menu] == ["Merge"]
-        quick._menu_choice("Merge")
+        run_posted()
+        assert chosen == [] and window.quick_results.to_list() == ["Merge"]
+        prism._click(window, "Merge")
+        run_posted()
         assert chosen == ["merged"]
-        posted.clear()
+        quick.choose(rows, {"fix": menu})
         prism._click(window, "fix")
-        for call in posted:
-            call()
+        run_posted()
         assert chosen == ["merged", "fix"]
     finally:
         quick.close()
