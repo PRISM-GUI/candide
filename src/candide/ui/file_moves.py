@@ -127,6 +127,7 @@ class FileMoves:
 
     def follow_tabs(self, old: str, new: str) -> None:
         w = self.w
+        w._kept.moved(old, new)
         for path in w.core.breakpoints.paths():
             if now := moved(path, old, new):
                 w.core.breakpoints.move(path, now)

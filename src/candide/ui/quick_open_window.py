@@ -89,7 +89,7 @@ class QuickOpenSide:
         query = self.w.quick_query.value
         if self.choices is not None:
             actions = dict(self.choices)
-            labels = rank(list(actions), query)
+            labels = rank(list(actions), query, recent=list(actions))  # in the order given, until something is typed
             self._show_rows(labels, [actions[label] for label in labels])
         elif (search := command_query(query)) is not None:
             self._show_commands(search)

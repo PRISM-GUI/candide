@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (Meson or CMake) or "no_build", "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -33,6 +33,7 @@ FILE_MENU = (
     Item("Close Tab", "window.close_tab", "Ctrl+W"),
     Item("Close All", "window.close_all"),
     Item("Reopen Closed Tab", "window.reopen_tab", "Ctrl+Shift+T"),
+    Item("Deleted Files\u2026", "window.deleted_files", needs="kept"),
     Item("Go to File\u2026", "window.go_to_file", "Ctrl+P"),
     Item("Command Palette\u2026", "window.command_palette", "Ctrl+Shift+P"),
     Item("Find in Files\u2026", "window.find_in_files", "Ctrl+Shift+F"),

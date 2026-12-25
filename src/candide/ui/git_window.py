@@ -582,13 +582,21 @@ class GitSide:
         """A diff tab named `name` with what `read` gives, on the worker."""
         self._submit(read, then=functools.partial(self._show_diff, DIFF + name))
 
+    def show_text_diff(self, name: str, text: str) -> str:
+        """A diff tab named `name` with `text`, made without git. The tab's key."""
+        self._show_diff_text(DIFF + name, text)
+        return DIFF + name
+
     def _show_diff(self, key: str, future) -> None:
-        w = self.w
         try:
             text = future.result()
         except (RuntimeError, OSError) as error:
-            w.status.value = f"git: {error}"
+            self.w.status.value = f"git: {error}"
             return
+        self._show_diff_text(key, text)
+
+    def _show_diff_text(self, key: str, text: str) -> None:
+        w = self.w
         document = self.diffs.get(key)
         if document is None:
             document = self.diffs[key] = w.new_document(text)

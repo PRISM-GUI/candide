@@ -68,6 +68,7 @@ class MenuBar:
             "review": w.rv_active.value,
             "git": w._pulls is not None,
             "template": (w.core.workspace.root / ANSWERS).is_file(),
+            "kept": w._kept.there,
             "pull": pull,
             "diff": pull or w.rv_active.value,
             "file": w.current_path is not None,

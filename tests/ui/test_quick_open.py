@@ -106,3 +106,8 @@ def test_hidden_folders_come_last_until_something_is_typed():
 
 def test_rows_said_twice_are_numbered():
     assert distinct(["a", "b", "a", "a (2)", "a"]) == ["a", "b", "a (2)", "a (2) (2)", "a (3)"]
+
+
+def test_choices_come_in_the_order_given_until_something_is_typed():
+    given = ["2026-12-25 Saved", "2026-12-24 Saved", "2026-12-23 As it was"]
+    assert rank(given, "", recent=given) == given

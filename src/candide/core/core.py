@@ -79,6 +79,7 @@ class Core:
         self.tool_checks: list[Callable[[], list]] = []
         # What reads more facts when a chart needs them (its `reads`), called on a worker; True: there is more to read.
         self.fact_readers: dict[str, Callable[[], bool]] = {}
+        self.local_history = None  # what the files were before; None when it cannot be kept
         self.change_review = None  # what an agent and the user review together, in a trusted repository
         self._teardowns: list[Callable[[], None]] = []
         self._closed = False
@@ -221,6 +222,10 @@ def open_workspace(root: pathlib.Path, host: Core | None = None) -> Core:
         _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.json")
     _loaded, core.plugin_failures = load_plugins(core)
     workspace.watch()
+    if host is None:  # an agent's worktree is reviewed as a whole
+        from candide.plugins.local_history import keep_history  # it is made of plugins
+
+        core.local_history = keep_history(core)
     return core
 
 

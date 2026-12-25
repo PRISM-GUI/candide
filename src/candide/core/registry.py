@@ -157,8 +157,13 @@ def _folder() -> pathlib.Path:
 
 def _files(folder: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     """The lock file stays when all is over: removing it while another process opens it would give two locks."""
-    name = hashlib.sha256(os.path.normcase(str(folder)).encode("utf-8", "surrogateescape")).hexdigest()[:16]
-    return _folder() / f"{name}.lock", _folder() / f"{name}.json"
+    return beside(folder, ".lock"), beside(folder, ".json")
+
+
+def beside(folder: pathlib.Path, suffix: str) -> pathlib.Path:
+    """A file about the project `folder`, in Candide's own state: only the user can look into the folder it is in."""
+    name = hashlib.sha256(os.path.normcase(str(the_folder(folder))).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return _folder() / f"{name}{suffix}"
 
 
 def _open_lock(file: pathlib.Path) -> int:

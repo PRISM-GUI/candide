@@ -67,6 +67,10 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
   agent about it. Right-click a file for its own history, through its renames. A click on the bar over time above the list goes to
   that day, week or month; so does a date typed in the search (`2025-11`, `2025-11-03`), then Enter.
+- **What a file was before.** Candide keeps a version at each save, and each time an agent, a tool or git changes a file, with who
+  wrote it when it is known. "History of this file" shows them among its commits: open the change since one, or take it back in the
+  editor. File, Deleted Files… brings deleted ones back. Kept on this computer only, outside the project, for 30 days (50 versions a file,
+  50 MB a project); nothing for files git ignores, binary ones or those over 1 MB.
 - **Monitor.** What each program started here uses, with its children: builds, tests, runs, agents, language servers. Curves of
   the last hour, peaks, disk use, and Stop; the peaks of the days before are in the Trends tab. A notification when one takes half of the machine's memory or keeps a core busy for 30
   minutes (`memory_alert_percent` and `cpu_alert_minutes` in the settings file). Agents can read all of it.

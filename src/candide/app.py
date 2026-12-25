@@ -81,6 +81,8 @@ from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, WRA
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
+from candide.ui.kept_rows import TAKE_BACK
+from candide.ui.kept_versions import KeptVersions
 from candide.ui.tabs import TabsSide
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
@@ -396,6 +398,7 @@ class _Window(prism.Model):
         self._herdr = HerdrSide(self)
         self._quitting = QuitSide(self)
         self._tabs = TabsSide(self)
+        self._kept = KeptVersions(self)
         self._git = GitSide(self, core.workspace.root)
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
@@ -639,6 +642,8 @@ class _Window(prism.Model):
             self._setup.show()
         elif label == "New File\u2026":
             self._files.new_file()
+        elif label == "Deleted Files\u2026":
+            self._kept.show_deleted()
         else:
             self._tabs.chosen(label)
 
@@ -791,7 +796,9 @@ class _Window(prism.Model):
         self._agents.start_for(selection_task(self._path, first, last, text), "folder", may_continue=True)
 
     def _show_history(self, path: str | None, lines: tuple[int, int] | None = None, text: str = "") -> None:
-        if self._git.git is None:
+        if self._git.git is None and path and not lines and self._kept.there:
+            self._kept.show(path)
+        elif self._git.git is None:
             self.status.value = "This project has no git history, or is not trusted"
         elif path:
             self._git.log.show(path, lines, text)
@@ -1520,7 +1527,7 @@ class _Window(prism.Model):
         self.status.value = f"{done}; not in {', '.join(left)}" if left else done
 
     def _tab_menu(self, name: str) -> list[str]:
-        return tab_items(name, self.open_files.to_list())
+        return tab_items(name, self.open_files.to_list(), kept=self._kept.is_shown(name))
 
     def _tab_menu_chosen(self, name: str, label: str) -> None:
         if label == "Close saved":
@@ -1529,6 +1536,8 @@ class _Window(prism.Model):
             self._tabs.close_all()
         elif label == "Reopen closed tab":
             self._tabs.reopen()
+        elif label == TAKE_BACK:
+            self._kept.take_back_shown(name)
         elif label == "Discard edits":
             self._review.discard(name)
         elif label == "Copy path":
@@ -1591,6 +1600,7 @@ class _Window(prism.Model):
             if not is_ours(self.core.workspace.root, path):
                 raise OSError(f"{path} is a link, or not the project's")
             save_text(file, apply_edits(file.read_text(encoding="utf-8"), edits))
+            self._kept.saved(path)
             return
         uniform = uniform_ranges(source.text, edits)
         if uniform is None:  # the span the edits changed, replaced as one undo step
@@ -1609,7 +1619,7 @@ class _Window(prism.Model):
     def replace_and_save(self, path: str, text: str) -> None:
         """An agent's new text of an open file."""
         self._replace_text(path, text.replace("\r\n", "\n"))
-        self._write(path)
+        self._write(path, by_user=False)
 
     def _cancel_builds(self) -> None:
         cancel = self._meson.command("cancel")
@@ -2110,11 +2120,13 @@ class _Window(prism.Model):
         if edits:
             self._apply_edits(path, edits)
 
-    def _write(self, path: str) -> None:
+    def _write(self, path: str, by_user: bool = True) -> None:
         if self._notebooks.has(path):
             self._notebooks.write(path)
             return
         save_text(self.core.workspace.root / path, self._documents[path].text)
+        if by_user:
+            self._kept.saved(path)
         self._modified.discard(path)
         self._refresh_status()
 

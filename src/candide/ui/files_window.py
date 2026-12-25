@@ -78,7 +78,7 @@ class FilesSide:
             self._ask_folder(path)
         elif label == "Delete":
             self._delete_path = path
-            self.w.delete_text.value = f"Delete {path}? This cannot be undone."
+            self.w.delete_text.value = f"Delete {path}? {self._after_deleting()}"
             self.w.delete_confirm.open = True
         elif label == "Copy path":
             copy_text(str(self.w.core.workspace.root / path))
@@ -167,6 +167,9 @@ class FilesSide:
         if node is not None:
             self._made = None
             self.w.files.reveal(node)
+
+    def _after_deleting(self) -> str:
+        return "Its text files can come back: File, Deleted Files." if self.w._kept.there else "This cannot be undone."
 
     def _delete_confirmed(self) -> None:
         self.w.delete_confirm.open = False

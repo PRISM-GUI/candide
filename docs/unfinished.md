@@ -141,6 +141,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Monitor: on macOS and Windows, memory shared between processes is counted in each (it is said there), and the processor time of compilers
   that live less than 3 seconds is missed.
 - Monitor: disk use is not known on macOS, nor for Candide itself; what the disk's cache answers is not counted.
+- Versions kept of files (local history): none in a repository that is not trusted, nor until Candide opens it again after "Trust". A shell
+  command an agent runs names no file: what changes then is "while the agent worked", even if something else wrote it. Git's text of
+  a file changed for the first time is asked one file at a time, for at most 500 files of one change.
+- One Undo too many or too few: PRISM joins an edit made by the window (an agent's text, a format of several lines) to what was typed just
+  before on the same lines, so Ctrl+Z takes both back. "Take this version back" stands apart, at the cost of one Ctrl+Z that does nothing.
+  A `break_undo_group` in PRISM's Python Document would settle both.
 - History: a search stops at the newest 200,000 commits, and says so. The axis of the bar over time counts days or
   weeks back rather than naming dates: `replace_series` has no names, PRISM's `BoundPlot.set_bars(names, values)` will (a branch, 2026-12-25), if
   it shows few enough names for hundreds of bars. A second read of the whole history draws it, about as long as the list's.

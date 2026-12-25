@@ -3109,7 +3109,7 @@ def test_delete_asks_and_deletes_the_selected_file(tmp_path):
             )
             window._files.menu_choice("Delete")
             app.wait_until(lambda: window.delete_confirm.open, 5)
-            assert window.delete_text.value == "Delete a.py? This cannot be undone."
+            assert window.delete_text.value == "Delete a.py? Its text files can come back: File, Deleted Files."
             window.delete_yes.value += 1
             app.wait_until(lambda: not (tmp_path / "a.py").exists(), 5)
     finally:
@@ -3165,7 +3165,7 @@ def test_delete_removes_a_folder_with_its_files(tmp_path):
             window._files.menu_choice("Delete")
             app.wait_until(
                 lambda: (
-                    window.delete_text.value == "Delete src? This cannot be undone."
+                    window.delete_text.value == "Delete src? Its text files can come back: File, Deleted Files."
                 ),
                 5,
             )

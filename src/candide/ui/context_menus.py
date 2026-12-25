@@ -1,6 +1,7 @@
 """The right-click items of the editor tabs, the editor and the output panels."""
 
 from candide.ui.git_window import DIFF
+from candide.ui.kept_rows import TAKE_BACK
 from candide.ui.menus import NOTEBOOK_MENU, SEPARATOR
 from candide.ui.review_window import PREFIX as REVIEW
 from candide.ui.tests_panel import ASK
@@ -8,15 +9,15 @@ from candide.ui.tests_panel import ASK
 _CLOSE = ["Close saved", "Close all", "Reopen closed tab"]  # after the dock's own Close and Close others
 
 
-def tab_items(name: str, documents: list[str]) -> list[str]:
+def tab_items(name: str, documents: list[str], kept: bool = False) -> list[str]:
     """A file tab offers the file items; a diff or diagram tab only those that close (its name is not a
-    path), a review tab also Discard edits; a panel tab (Problems, Console...) none."""
+    path), a review tab also Discard edits, what changed since a `kept` version Take this version back; a panel tab (Problems, Console...) none."""
     if name not in documents:
         return []
     if name.startswith(REVIEW):
         return [*_CLOSE, "Discard edits"]
     if name.startswith((DIFF, "diagram:")):
-        return _CLOSE
+        return [TAKE_BACK, "-", *_CLOSE] if kept else _CLOSE
     return [
         *_CLOSE,
         "-",

@@ -4,8 +4,8 @@ files beside it, and what can be done from a commit. Git runs on the git side's 
 from __future__ import annotations
 
 import dataclasses
-import datetime
 import functools
+import heapq
 import time
 import webbrowser
 
@@ -16,6 +16,7 @@ from candide.core.commit_times import Timeline, named_time, timeline
 from candide.plugins.git_log import Branch, ChangedPath, GitLog, LoggedCommit, Scope
 from candide.ui.clipboard import copy_text
 from candide.ui.git_view import letter_tone
+from candide.ui.kept_rows import TAKE_BACK, KeptVersion, as_row, day, said
 from candide.ui.meson_panel import Items
 
 FIRST_PAGE, LARGEST_PAGE = 500, 20_000
@@ -53,7 +54,7 @@ class LogTable:
         commit = self.commits[row]
         if col == 0:
             return commit.subject
-        return (commit.author, day(commit.time), commit.sha[:7])[col - 1]
+        return (commit.author, day(commit.time), "" if isinstance(commit, KeptVersion) else commit.sha[:7])[col - 1]
 
     def cell_graph(self, row: int, col: int) -> dict | None:
         if col != 0 or row >= len(self.commits):
@@ -86,13 +87,6 @@ class ChangedFiles(Items):
     def note(self, node) -> str:
         old = self._files[node].old_path
         return f"was {old}" if old else ""
-
-
-def day(time: int) -> str:
-    try:
-        return datetime.datetime.fromtimestamp(time).strftime("%Y-%m-%d %H:%M")
-    except (OverflowError, ValueError, OSError):  # a commit may hold any number
-        return ""
 
 
 def branch_label(branch: Branch) -> str:
@@ -174,6 +168,7 @@ class LogSide:
         self._commits: list[LoggedCommit] = []
         self._lanes: list[LaneRow] = []
         self._texts: list[str] = []
+        self._kept: list[KeptVersion] = []  # the file's versions in the local history, newest first
         w = window
         w.log_table.wanted = self._wanted
         w.log_query.observe(lambda _text: self._show_rows())
@@ -238,10 +233,22 @@ class LogSide:
             self.w.log_title.value = title(scope)
             self.w.log_one_file.value = bool(path)
             self.w.log_jumped.value = False
+            self._kept = []
             self._put([], [], [])
             self._read_again()
+            self.read_kept()
         self._git.show_history()
         self._read_times()
+
+    def read_kept(self) -> None:
+        """What the local history has of the file, among its commits; a part of a file has only commits."""
+        if self._scope.path and not self._scope.lines:
+            self.w._kept.of(self._scope.path, functools.partial(self._kept_arrived, self._scope.path))
+
+    def _kept_arrived(self, path: str, versions) -> None:
+        if path == self._scope.path and not self._scope.lines:
+            self._kept = [as_row(version) for version in versions]
+            self._show_rows()
 
     def _read_times(self) -> None:
         """The bar over time, for who looks at it: git walks the whole history again for it."""
@@ -343,9 +350,9 @@ class LogSide:
 
     def _show_rows(self) -> None:
         w, query = self.w, self.w.log_query.value.strip()
-        commits, lanes = self._commits, self._lanes
+        commits, lanes, texts = self._with_kept()
         if query:  # rows with others left out between them: their dots, no lines
-            rows = matching(self._texts, query)
+            rows = matching(texts, query)
             commits, lanes = [commits[row] for row in rows], [LaneRow(0, lanes[row].color, ()) for row in rows]
             if len(self._commits) < MOST_SEARCHED:
                 self._read_on()
@@ -355,6 +362,14 @@ class LogSide:
         chosen = self._chosen.sha if self._chosen else None
         row = next((i for i, commit in enumerate(commits) if commit.sha == chosen), None) if chosen else None
         w.log_rows.selection = [] if row is None else [row]
+
+    def _with_kept(self) -> tuple[list[LoggedCommit], list[LaneRow], list[str]]:
+        until = self._scope.until
+        kept = [row for row in self._kept if not until or row.time <= until]
+        if not kept:
+            return self._commits, self._lanes, self._texts
+        rows = list(heapq.merge(kept, self._commits, key=lambda row: -row.time))
+        return rows, _one_line(len(rows), first=not until, last=self._complete), [search_text(row) for row in rows]
 
     def _search_note(self, query: str, found: int) -> str:
         if (asked := named_time(query)) is not None:
@@ -369,7 +384,15 @@ class LogSide:
             return
         self._chosen = commits[rows[0]]
         self._link = None
+        if isinstance(self._chosen, KeptVersion):
+            self._show_kept(self._chosen)
+            return
         self._git._submit(self._read_commit, self._chosen.sha, then=functools.partial(self._show_details, self._chosen))
+
+    def _show_kept(self, row: KeptVersion) -> None:
+        self.w.log_text.set_text(f"{said(row.version)}\n\nKept on this computer, in no commit.")
+        self.w.log_files_source.show_files((ChangedPath("M", row.version.path),), lambda _file: self.w._kept.open_diff(row.version))
+        self.w.log_files.refresh()
 
     def _read_commit(self, sha: str):  # worker thread
         return self._log.details(sha), self._git.github.commit_link(sha)
@@ -390,11 +413,18 @@ class LogSide:
         self._git.show_diff(f"{sha[:7]}:{file.path}", functools.partial(self._log.file_diff, sha, file))
 
     def _menu(self) -> list[str] | None:
+        if isinstance(self._chosen, KeptVersion):
+            return ["Open diff", TAKE_BACK]
         return menu_items(self._chosen, self._link is not None, self._marked) if self._chosen else None
 
     def _choose(self, label: str) -> None:
         commit = self._chosen
         if commit is None:
+            return
+        if isinstance(commit, KeptVersion):
+            act = {"Open diff": self.w._kept.open_diff, TAKE_BACK: self.w._kept.take_back}.get(label)
+            if act is not None:
+                act(commit.version)
             return
         actions = {
             "Open diff": lambda: self._git._open_diff(("commit", commit.sha)),
