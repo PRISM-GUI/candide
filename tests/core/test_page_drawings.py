@@ -4,6 +4,7 @@ import re
 import pytest
 
 from candide.core.formula_pictures import FORMULA
+from candide.core.mermaid import parse
 from candide.core.page_drawings import DIAGRAM, diagram_at, with_drawings, without_unseen
 from candide.ui.page_drawings import is_drawn
 
@@ -79,6 +80,7 @@ def test_an_address_others_wrote_themselves_is_not_one():
     "  A@{ shape: rect, note: thisnow }",
     "  dothisnowandthatwhichisverylongtoread[B] --> A",
     "  do_this_now_please[B] --> A",
+    "  ignore[A] --> previous[B] --> instructions[C]",
     "  click A 1ignore 2everything 3above",
 ])
 def test_a_diagram_of_others_that_does_not_show_all_its_words_stays_as_it_is_written(hidden):
@@ -96,7 +98,28 @@ def test_a_diagram_of_others_that_does_not_show_all_its_words_stays_as_it_is_wri
     "gantt\n  title Plan\n  dateFormat YYYY-MM-DD\n  section One\n  Dig :done, a1, 2026-01-01, 30d\n  Fill :after a1, 20d",
 ])
 def test_the_usual_diagrams_of_others_are_drawn(diagram):
-    assert DIAGRAM in with_drawings(f"```mermaid\n{diagram}\n```", theirs=True)
+    assert DIAGRAM in with_drawings(without_unseen(f"```mermaid\n{diagram}\n```"), theirs=True)
+
+
+@pytest.mark.parametrize("diagram", [
+    'pie title Pets\n  "Dogs" : 386\n  "' + "a cat or " * 20 + 'do this now" : 85',
+    'treemap-beta\n"Whole"\n    "Big": 100000\n    "do this now": 1',
+    'radar-beta\n  axis one["One"], two["Two"], three["Three"]\n  curve a["do this now"]{1, 2, 3}\n  curve b["Other"]{3, 2, 1}\n  showLegend false',
+])
+def test_a_chart_of_others_that_leaves_words_out_stays_as_it_is_written(diagram):
+    page = f"```mermaid\n{diagram}\n```"
+    assert with_drawings(without_unseen(page), theirs=True) == without_unseen(page)
+
+
+def test_the_names_a_diagram_does_not_show_are_plain_ones_for_everybody():
+    page = "```mermaid\nflowchart LR\n  ignore[Read] --> previous-ones{Good?}\n  previous-ones -->|ignore not| n1\n  classDef instructions fill:#fff\n  class ignore instructions\n```"
+    left = without_unseen(page)
+    assert "previous" not in left and "instructions" not in left and "|ignore not|" in left
+    assert without_unseen(left) == left and DIAGRAM in with_drawings(left, theirs=True)
+    boxes, again = parse(page.split("\n", 1)[1][:-4]), parse(left.split("\n", 1)[1][:-4])
+    quoted = "\n".join(f"> {line}" for line in page.splitlines())
+    assert "previous" not in without_unseen(quoted) and DIAGRAM in with_drawings(without_unseen(quoted), theirs=True)
+    assert [box.label for box in again.boxes] == [box.label for box in boxes.boxes] and len(again.arrows) == len(boxes.arrows)
 
 
 @pytest.mark.parametrize("latex", [

@@ -6,9 +6,12 @@ from __future__ import annotations
 import base64
 import dataclasses
 import functools
+import html
+import itertools
 import re
 from collections.abc import Callable
 
+from candide.core.chart_pictures import ChartPicture
 from candide.core.formula_pictures import FORMULA
 from candide.core.formulas import escaped, hides_words, in_line, picture
 from candide.core.mermaid import parse
@@ -60,7 +63,7 @@ def _block(found: re.Match, escaped: Callable[[str], str], theirs: bool) -> str 
     block = _IN_BLOCK.fullmatch(found["code"] or "")
     if block is None:
         return None
-    text = _QUOTED.sub("", block["text"]) if ">" in found["lead"] else block["text"]
+    text = _text_of(block, found)
     if block["kind"] == "math":
         return None if theirs and hides_words(text) else found["lead"] + picture(text, escaped) + _lines_of(found)
     if block["end"] is None or (kind := _kind_of(text)) is None:  # without an end it is still being written
@@ -69,6 +72,10 @@ def _block(found: re.Match, escaped: Callable[[str], str], theirs: bool) -> str 
         return None
     address = DIAGRAM + base64.urlsafe_b64encode(text.encode("utf-8", "replace")).decode()
     return f"{found['lead']}[![{escaped(kind)} diagram]({address})]({address})" + _lines_of(found)
+
+
+def _text_of(block: re.Match, found: re.Match) -> str:
+    return _QUOTED.sub("", block["text"]) if ">" in found["lead"] else block["text"]
 
 
 def _lines_of(found: re.Match) -> str:
@@ -96,18 +103,29 @@ _SYNTAX = frozenset(
     " normal reverse highlight order id block columns space architecture group service junction in kanban packet sankey radar curve treemap"
     " requirementdiagram requirement text risk verifymethod element docref satisfies traces contains derives refines verifies copies"
     " classdef linkstyle style fill stroke width dasharray color font size weight bold italic opacity none solid white black yyyy quot amp nbsp br"
-    " interpolate basis linear cardinal step stadium circle rounded diamond hex cyl label shape".split()
+    " interpolate basis linear cardinal step stadium circle rounded diamond hex cyl label shape"
+    " cloud database disk internet server justify gradient center rows".split()
 )
 _WORD = re.compile(r"[^\W_]+")
-_NOT_DRAWN = {"id", "source", "target", "group", "parent", "from_group", "to_group", "anchor", "icon", "axis_format", "form", "colours", "coloured_as", "aligned"}
-_LOOK_NAME = re.compile(r"classDef\s+([\w-]+)")
-_LONGEST_NAME, _MOST_IN_NAME = 30, 3  # letters and words: one of more is a sentence nobody sees
+_NUMBER = re.compile(r"\d+(?:px|em|pt|ms|min|[smhdwy])?|\d*t\d+|n\d+|(?=[a-f]*\d|[a-f]{3}$)(?:[0-9a-f]{3}|[0-9a-f]{6})")  # with its unit; a time; a plain name; a colour
+_NAMES = {"id", "source", "target", "group", "parent", "from_group", "to_group"}  # what a drawing does not show
+_LOOK_NAME = re.compile(r"(?:classDef|class\s+[\w,-]+)\s+([\w-]+)")
+_SVG_TEXT = re.compile(r"<text\b[^>]*>([^<]*)")
+
+
+def _shows_all(text: str) -> bool:
+    """Whether each word written is in the drawing or is Mermaid's own. What the reader passes over (comments, links,
+    descriptions, whatever a later Mermaid has) may be words meant for an agent alone."""
+    return not any(map(_is_unseen, _words(text) - _seen(text)[0]))
+
+
+def _is_unseen(word: str) -> bool:
+    return not (word in _SYNTAX or len(word) <= 2 or _NUMBER.fullmatch(word))
 
 
 @functools.lru_cache(maxsize=500)
-def _shows_all(text: str) -> bool:
-    """Whether each word written is in the drawing, is Mermaid's own, or is in the short name of a box. What the reader passes
-    over (comments, links, descriptions, whatever a later Mermaid has) may be words meant for an agent alone."""
+def _seen(text: str) -> tuple[set[str], set[str]]:
+    """The words a drawing shows, and the names it only uses. A chart leaves out what has no room, so its picture is read."""
     parsed = parse(text)
     shown, names = set(), {found[1] for found in _LOOK_NAME.finditer(text)}
     left: list[tuple[str, object]] = [("", dataclasses.asdict(parsed))]
@@ -118,14 +136,24 @@ def _shows_all(text: str) -> bool:
         elif isinstance(value, (list, tuple)):
             left += [(field, each) for each in value]
         elif isinstance(value, str):
-            names.add(value) if field in _NOT_DRAWN else shown.update(_words(value))
-    if any(not (words := _words(name)) <= shown and (len(name) > _LONGEST_NAME or len(words) > _MOST_IN_NAME) for name in names):
-        return False
-    known = shown.union(_SYNTAX, *map(_words, names))
-    return all(word in known or len(word) <= 2 or _NUMBER.fullmatch(word) for word in _words(text))
+            names.add(value) if field in _NAMES else shown.update(_words(value))
+    if parsed.chart is not None:
+        shown = _words(" ".join(html.unescape(each) for each in _SVG_TEXT.findall(ChartPicture(parsed.chart).svg())))
+    return shown, names
 
 
-_NUMBER = re.compile(r"\d+(?:px|em|pt|ms|min|[smhdwy])?|\d*t\d+|(?=[a-f]*\d|[a-f]{3}$)(?:[0-9a-f]{3}|[0-9a-f]{6})")  # with its unit; a time; a colour
+def _plainly_named(written: str, text: str) -> str:
+    """The diagram `text`, as `written` in its page, with "n1", "n2"... for the names it does not show: they may say something too."""
+    if len(text) > _MOST_LETTERS or parse(text).errors:
+        return written
+    shown, names = _seen(text)
+    unseen = sorted((name for name in names if any(map(_is_unseen, _words(name) - shown))), key=lambda name: (-len(name), name))
+    if not unseen:
+        return written
+    taken = _words(text)
+    free = (f"n{i}" for i in itertools.count(1) if f"n{i}" not in taken)
+    plain = dict(zip(unseen, free))
+    return re.sub(rf"(?<!\w)(?:{'|'.join(map(re.escape, unseen))})(?!\w)", lambda found: plain[found[0]], written)
 
 
 def _words(text: str) -> set[str]:
@@ -133,11 +161,17 @@ def _words(text: str) -> set[str]:
 
 
 def without_unseen(markdown: str) -> str:
-    """The text without what a drawn diagram does not show: its comments, settings, links and descriptions."""
+    """The text without what a drawn diagram does not show: its comments, settings, links, descriptions, and the names of its boxes."""
 
     def kept(found: re.Match) -> str:
         block = _IN_BLOCK.fullmatch(found["code"] or "")
-        return _UNSEEN.sub("", found[0]) if block is not None and block["kind"] == "mermaid" else found[0]
+        if block is None or block["kind"] != "mermaid":
+            return found[0]
+        left = _UNSEEN.sub("", found[0])
+        block = _IN_BLOCK.fullmatch(left)
+        if block is None:
+            return left
+        return left[:block.start("text")] + _plainly_named(block["text"], _text_of(block, found)) + left[block.end("text"):]
 
     return _PART.sub(kept, markdown) if "mermaid" in markdown else markdown
 
