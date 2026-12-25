@@ -14,6 +14,7 @@ from typing import BinaryIO
 
 MOST_CHANGES = 3_000_000
 MOST_BYTES = 200_000_000
+MADE_UP = "made_by_GHDL"  # the outermost scope of the wires that are in no file of the project
 _MOST_SIGNALS = 100_000
 _WIDEST = 65_536  # bits
 _DEEPEST = 100  # modules in modules

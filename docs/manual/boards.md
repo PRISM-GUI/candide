@@ -12,7 +12,8 @@ stop = "1 ms"  # a simulation that does not end by itself is stopped there
 ```
 
 A test bench is a module of the `tests` files that has no port. "Run > Simulate" (F5) runs the one in the shown file, else the
-last one. "Build" (Ctrl+B) compiles them all without running them. A Verilog test bench needs no `$dumpfile`: Candide adds it.
+last one. "Build" (Ctrl+B) compiles them all without running them. A Verilog test bench needs no `$dumpfile`: Candide adds it. It may use
+modules in VHDL: GHDL turns those into Verilog first, with the generics it gives them, and the wires GHDL adds are in a group of their own, `made_by_GHDL`.
 
 In the Waves tab: a click puts the cursor, and each signal's value at that time is beside its name; Shift and a click, or M at the cursor, puts a
 second one, and the time between the two is written. Dragging moves, the wheel zooms where the pointer is. Up and Down select a signal, Left and Right

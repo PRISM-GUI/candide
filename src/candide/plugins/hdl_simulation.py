@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import pathlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from itertools import chain
 
-from candide.plugins.hdl_project import PYTHON, STOP, VHDL, Bench, in_language
+from candide.plugins.hdl_bench import Conversion, prepared
+from candide.plugins.hdl_mixed import Step, entities_of
+from candide.plugins.hdl_project import PYTHON, STOP, VERILOG, VHDL, Bench, ReadText, in_language
 from candide.plugins.hdl_python import PROGRAM, simulate_step
 
 FOLDER = "build/sim"
@@ -23,23 +26,35 @@ class Simulation:
     each: str  # the folder with those of each simulation, for a test bench in Python that has several
     library: str  # where the compiled files are listed: one of an older run would name files that are gone
     writes: tuple[tuple[str, str], ...]  # files made before it, and their text
-    steps: tuple[tuple[str, ...], ...]
+    compiled: Iterable[Step]  # each made when the one before has run: iterate it as they are run
+    run: Step
+    own: frozenset[str] | None = None  # of a design in VHDL whose waves have names GHDL made up: those that are the project's
 
 
 def programs(bench: Bench) -> tuple[str, ...]:
     return {VHDL: ("ghdl",), PYTHON: (PROGRAM,)}.get(bench.language, ("iverilog", "vvp"))
 
 
-def simulation(root: pathlib.Path, bench: Bench, files: list[str], stop: str, program: Callable[[str], str]) -> Simulation:
+def simulation(
+    root: pathlib.Path, bench: Bench, files: list[str], stop: str, program: Callable[[str], str], read_text: ReadText
+) -> Simulation:
     folder = f"{FOLDER}/{bench.name}"
     waves = f"{folder}/{bench.name}.vcd"
     ours = in_language(files, bench.language)
     if bench.language == PYTHON:
-        writes, steps = (), (simulate_step(root, ours, bench.path, waves, stop, program),)
+        writes, steps, before = (), (simulate_step(root, ours, bench.path, waves, stop, program),), None
     else:
-        made = _by_ghdl if bench.language == VHDL else _by_icarus
-        writes, steps = made(bench, ours, stop or STOP, program, folder, waves)
-    return Simulation(folder, waves, f"{folder}/{bench.name}.before.vcd", f"{folder}/each", f"{folder}/work-obj08.cf", writes, steps)
+        before = _before(root, bench, files, folder, program, read_text)
+        ours = [before.made, *ours] if before else ours
+        writes, steps = (_by_ghdl if bench.language == VHDL else _by_icarus)(bench, ours, stop or STOP, program, folder, waves)
+    return Simulation(folder, waves, f"{folder}/{bench.name}.before.vcd", f"{folder}/each", f"{folder}/work-obj08.cf", writes, chain(before or (), steps[:-1]), steps[-1], before and before.own)
+
+
+def _before(root: pathlib.Path, bench: Bench, files: list[str], folder: str, program, read_text: ReadText) -> Conversion | None:
+    if not (in_language(files, VHDL) and in_language(files, VERILOG)):
+        return None
+    texts = {path: read_text(root / path) or "" for path in files}
+    return prepared(bench.path, files, root, folder, texts, entities_of(texts), program)
 
 
 def _by_ghdl(bench: Bench, files: list[str], stop: str, program, folder: str, waves: str):

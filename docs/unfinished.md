@@ -252,8 +252,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   have such a signal is shown. "Show in Waves" in the code shows every signal of that name (from a wire of the block diagram, those of its module only).
 - Waves compared: only the last run and the one before are kept, so after two tries the run before both is gone (copy its file from `build/sim` to keep
   it). Two simulations are compared time by time: one that is late by a clock differs everywhere after. Of a Python file the first 50 simulations are kept.
-- A design of both VHDL and Verilog has its diagram and its bitstream, but a test bench is simulated with the files of its own language only. From
-  Verilog, a generic is a number, a boolean, a bit, bits or a text; a Verilog module used in VHDL is spelled in its component as it is in Verilog.
+- A design of both VHDL and Verilog has its diagram and its bitstream, but a test bench in VHDL cannot use a module in Verilog, and
+  it is said. One in Verilog gives a module in VHDL the same values everywhere, each a number, a text or a constant that is one, and simulates
+  what GHDL can synthesize. From Verilog, a generic is a number, a boolean, a bit, bits or a text; a Verilog module used in VHDL is spelled in its component as it is in Verilog.
 - Block diagram: past 200
   boxes only those nearest the module's ports are drawn, and it is said (a filter shows the others). A clock is drawn to what reads it as data; what a
   block of the chip does with one is not known, so its pins only name it.

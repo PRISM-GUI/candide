@@ -110,13 +110,13 @@ def entities_of(texts: Mapping[str, str]) -> dict[str, Entity]:
 def _generics(text: str, entity: re.Match) -> tuple[tuple[str, str], ...]:
     """Of "generic (N, M : integer := 3; Fast : boolean)"."""
     found = []
-    for said in text[entity.end() : _closing(text, entity.end())].split(";"):
+    for said in text[entity.end() : closing(text, entity.end())].split(";"):
         names, _, kind = said.partition(":")
         found += [(name.split()[-1], kind.partition(":=")[0].strip()) for name in names.split(",") if name.strip()]
     return tuple(found)
 
 
-def _closing(text: str, at: int) -> int:
+def closing(text: str, at: int) -> int:
     """Where the parenthesis opened before `at` closes."""
     depth = 1
     for at in range(at, len(text)):
@@ -129,10 +129,10 @@ def _closing(text: str, at: int) -> int:
 def _wanted(cell: dict, entities: Mapping[str, Entity]) -> tuple[str, tuple[tuple[str, str], ...]]:
     """The entity's name in lower case, and its generics with their values as GHDL takes them."""
     name = cell["type"].lower()
-    return name, tuple(_generic(entities[name], said, value) for said, value in sorted(cell.get("parameters", {}).items()))
+    return name, tuple(generic(entities[name], said, value) for said, value in sorted(cell.get("parameters", {}).items()))
 
 
-def _generic(entity: Entity, said: str, value: str) -> tuple[str, str]:
+def generic(entity: Entity, said: str, value: str) -> tuple[str, str]:
     """`said`: its name, or "$2" for the second one."""
     place = int(said[1:]) - 1 if re.fullmatch(r"\$[1-9]\d{0,3}", said) else -1
     by_name = {name.lower(): (name, kind) for name, kind in entity.generics}

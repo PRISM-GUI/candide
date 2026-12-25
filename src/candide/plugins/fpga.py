@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from itertools import chain
 
 from candide.core import fpga_tools
 from candide.core.board import Board as ProjectsBoard
@@ -34,6 +35,7 @@ from candide.plugins.fpga_boards import (
 from candide.plugins.chip_changes import before_of, changes_text, keep
 from candide.plugins.chip_layout import layout_text
 from candide.plugins.chip_reader import ChipReader
+from candide.plugins.hdl_bench import set_aside
 from candide.plugins.hdl_blocks import blocks_text
 from candide.plugins.hdl_design import HdlDesign, Reading, reading
 from candide.plugins.hdl_netlist import BlocksError
@@ -522,9 +524,12 @@ class FpgaPlugin(BuildPlugin):
 
     def _run(self, project: Project, bench: Bench, whole: bool) -> Finished:
         files = list(dict.fromkeys(files_of(self._root, (*project.sources, *project.tests))))
-        plan = simulation(self._root, bench, files, project.stop, self._program)
+        try:
+            plan = simulation(self._root, bench, files, project.stop, self._program, self._core.runner.read_text)
+        except ProjectError as why:  # of this test bench: the others run
+            return Finished(1, False, 0.0, (f"{bench.path}:{bench.line + 1}: error: {why}",))
         self._prepare(plan, whole)
-        finished = self._run_steps(plan.steps if whole else plan.steps[:-1])
+        finished = self._run_steps(chain(plan.compiled, [plan.run] if whole else []))
         if whole:
             self._keep_waves(bench, project, plan, finished)
         return finished
@@ -536,6 +541,8 @@ class FpgaPlugin(BuildPlugin):
             if aside.is_file():
                 os.replace(aside, waves)
             return
+        if plan.own is not None:
+            set_aside(waves, plan.own)
         if aside.is_file():
             os.replace(aside, earlier)
             before = self._simulated.get(bench.name) or Simulated(bench.name, earlier, True, None, "", 0, "")

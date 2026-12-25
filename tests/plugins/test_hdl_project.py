@@ -72,9 +72,9 @@ def test_a_file_that_looks_like_an_option_does_not_pass_for_one(tmp_path):
 
 
 def test_a_vhdl_bench_is_run_by_ghdl_with_the_vhdl_files(tmp_path):
-    made = simulation(tmp_path, Bench("tb", "test/tb.vhd", 0), ["src/a.vhd", "src/b.v", "test/tb.vhd"], "2 us", str)
+    made = simulation(tmp_path, Bench("tb", "test/tb.vhd", 0), ["src/a.vhd", "src/b.v", "test/tb.vhd"], "2 us", str, lambda _path: "")
     assert programs(Bench("tb", "test/tb.vhd", 0)) == ("ghdl",)
-    assert made.steps == (
+    assert (*made.compiled, made.run) == (
         ("ghdl", "-i", "--std=08", "--workdir=build/sim/tb", "src/a.vhd", "test/tb.vhd"),
         ("ghdl", "-m", "--std=08", "--workdir=build/sim/tb", "-o", "build/sim/tb/tb", "tb"),
         ("ghdl", "--elab-run", "--std=08", "--workdir=build/sim/tb", "-o", "build/sim/tb/tb", "tb",
@@ -83,8 +83,8 @@ def test_a_vhdl_bench_is_run_by_ghdl_with_the_vhdl_files(tmp_path):
 
 
 def test_a_verilog_bench_is_run_by_icarus_and_writes_its_waves(tmp_path):
-    made = simulation(tmp_path, Bench("tb", "test/tb.v", 0), ["src/a.vhd", "src/b.v", "test/tb.v"], "2 us", str)
-    compile, run = made.steps
+    made = simulation(tmp_path, Bench("tb", "test/tb.v", 0), ["src/a.vhd", "src/b.v", "test/tb.v"], "2 us", str, lambda _path: "")
+    (compile,), run = made.compiled, made.run
     assert compile[-4:] == ("build/sim/tb/tb.vvp", "build/sim/tb/candide_waves.v", "src/b.v", "test/tb.v")
     assert ("-s", "tb", "-s", "candide_waves") == compile[compile.index("-s") :][:4]
     assert {"-Isrc", "-Itest"} <= set(compile)

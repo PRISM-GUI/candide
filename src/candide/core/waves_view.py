@@ -8,7 +8,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from candide.core.vcd import Signal, Waves
+from candide.core.vcd import MADE_UP, Signal, Waves
 
 RADICES = ("names", "hex", "dec", "signed", "bin", "oct", "ascii")
 _WIDEST_DECIMAL = 256  # bits, as in PRISM's plot
@@ -60,7 +60,8 @@ def first_signals(waves: Waves) -> list[Signal]:
     """Those to show before a choice: the test bench's own, then what is inside; a wire once, by its outermost name. No
     parameter: it never changes."""
     seen, found = set(), []
-    for signal in sorted(waves.signals, key=lambda signal: len(signal.scope)):
+    written = [signal for signal in waves.signals if signal.scope[:1] != (MADE_UP,)]
+    for signal in sorted(written, key=lambda signal: len(signal.scope)):
         if id(signal.trace) not in seen and not signal.constant:
             seen.add(id(signal.trace))
             found.append(signal)
