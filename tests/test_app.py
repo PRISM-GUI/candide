@@ -130,7 +130,7 @@ def _run_main(monkeypatch, argv, on_run=None):
 
     runs, execs = [], []
 
-    def fake_run(model, title=None):
+    def fake_run(model, title=None, mono_font=""):
         runs.append(model)
         if on_run:
             on_run(model)
@@ -188,7 +188,7 @@ def test_a_file_argument_opens_its_folder_and_the_file(tmp_path, monkeypatch):
     path.write_text("x = 1\n", encoding="utf-8")
     captured = []
 
-    def fake_run(window, title=None):
+    def fake_run(window, title=None, mono_font=""):
         captured.append(window)
 
     monkeypatch.setattr(__main__.prism, "run", fake_run)
