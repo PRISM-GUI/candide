@@ -4,7 +4,7 @@ The file is not trusted: every count and size is held against what there is."""
 import os
 import struct
 
-from sci_base import MOST_VARIABLES, Reader, Refused, text
+from sci_base import MOST_VARIABLES, Reader, Refused, joined, text
 
 _MOST_HEADER = 16 << 20
 _MOST_AXES = 32
@@ -150,13 +150,12 @@ class NetCdf3(Reader):
         found = self._axes[axes[number]][0] if number < len(axes) else ""
         return found, found if found in self._variables and found != name else None
 
-    def words(self, name):
-        """Texts are rows of letters."""
-        letters = self.values(name)
-        shape = getattr(letters, "shape", ())
-        if not shape:
-            return [text(letters)]
-        return [text(b"".join(row)) for row in letters.reshape(-1, shape[-1]).tolist()]
+    def cells(self, name):
+        return self.shape(name)[:-1] if self.kind(name) == "S" else self.shape(name)
+
+    def words(self, name, start=None, stop=None):
+        letters = self.values(name, start, stop)
+        return joined(letters) if getattr(letters, "shape", ()) else [text(letters)]
 
 
 def _product(sizes):

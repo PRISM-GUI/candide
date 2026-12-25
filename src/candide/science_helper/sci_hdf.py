@@ -1,6 +1,6 @@
 """HDF5 and NetCDF 4 files, with h5py."""
 
-from sci_base import MOST_VARIABLES, Reader, text
+from sci_base import MOST_VARIABLES, Reader, joined, text
 
 
 class Hdf(Reader):
@@ -39,6 +39,16 @@ class Hdf(Reader):
 
     def kind(self, name):
         return self._file[name].dtype.kind
+
+    def cells(self, name):
+        return self.shape(name)[:-1] if self._is_letters(name) else self.shape(name)
+
+    def words(self, name, start=None, stop=None):
+        return joined(self.values(name, start, stop)) if self._is_letters(name) else super().words(name, start, stop)
+
+    def _is_letters(self, name):
+        """NetCDF's texts of one length: a row of letters each."""
+        return self._file[name].dtype == "S1" and len(self.shape(name)) > 1
 
     def values(self, name, start=None, stop=None):
         data = self._file[name]

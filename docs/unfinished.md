@@ -14,7 +14,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Pictures and data files
 
 - FITS: a compressed image needs astropy in the project's Python. The axes of a turned image, or of a sky seen through a projection, are pixels.
-- A time in an HDF5 file is known as numbers only, not when it is written as text.
+- A time written as text without a time zone is taken for UTC, and so is one of a clock without leap seconds. Only dates that start with the year
+  are read (`2025-01-03T04:05:06`, `2025-003`), known by the first 1000 rows.
 
 ## Run options
 

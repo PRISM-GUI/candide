@@ -57,10 +57,13 @@ class Cdf(Reader):
         seconds[np.isnat(times)] = np.nan
         return seconds
 
-    def words(self, name):
+    def cells(self, name):
+        return self.shape(name)[:-1] if self.kind(name) == "S" else self.shape(name)
+
+    def words(self, name, start=None, stop=None):
         import numpy as np
 
-        return [str(word).strip() for word in np.asarray(self._file[name].values_encoded).ravel().tolist()]
+        return [str(word).strip() for word in np.asarray(self._file[name].values_encoded).ravel().tolist()][start:stop]
 
 
 class _Values:

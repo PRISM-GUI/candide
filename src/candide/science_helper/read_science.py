@@ -118,7 +118,7 @@ def _against(reader, name):
 
 def _length(reader, name):
     """How many rows: 0 for what has columns too."""
-    shape = reader.shape(name)
+    shape = reader.cells(name)
     return shape[0] if shape and shape == shape[:1] + (1,) * (len(shape) - 1) else 0
 
 

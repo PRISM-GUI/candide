@@ -2,7 +2,10 @@
 
 import re
 
+from sci_written import Written, are_times, seconds_of, zone_seconds
+
 MOST_VARIABLES = 5000
+_LOOKED_AT = 1000  # of a variable's texts, to know whether they are times
 _LONGEST = 400
 _YEAR_0, _YEAR_2000, _JULIAN = -62167219200.0, 946727935.816, -210866760000.0  # starts of counts, in seconds since 1970
 _MODIFIED_JULIAN = -3506716800.0
@@ -60,10 +63,14 @@ class Reader:
     def is_number(self, name):
         return self.kind(name) in "iufb"
 
-    def words(self, name):
+    def words(self, name, start=None, stop=None):
         import numpy as np
 
-        return [text(word) for word in np.asarray(self.values(name)).ravel().tolist()]
+        return [text(word) for word in np.asarray(self.values(name, start, stop)).ravel().tolist()]
+
+    def cells(self, name):
+        """Its shape; of texts kept as rows of letters, that of the texts."""
+        return self.shape(name)
 
     def axis(self, name, number):
         said = self.attribute(name, "DEPEND_%d" % number)
@@ -79,6 +86,8 @@ class Reader:
     def seconds(self, name):
         import numpy as np
 
+        if isinstance(self.since(name), Written):
+            return self._written_seconds(name)
         since, (scale, zero) = self.since(name), self.scaled(name)
         return (np.asarray(self.values(name), dtype="float64").ravel() * scale + zero) * since.step + since.start
 
@@ -92,7 +101,16 @@ class Reader:
             self._sinces[name] = self._find_since(name)
         return self._sinces[name]
 
+    def _written_seconds(self, name):
+        import numpy as np
+
+        words = self.words(name)
+        missing = {self.attribute(name, each) for each in ("FILLVAL", "_FillValue", "missing_value")} & set(words)
+        return np.where([word in missing for word in words], np.nan, seconds_of(words))
+
     def _find_since(self, name):
+        if self.kind(name) in "OSU":
+            return Written() if self.cells(name) and 0 not in self.shape(name) and are_times(self.words(name, 0, _LOOKED_AT)) else None
         unit = text(self.attribute(name, "units") or self.attribute(name, "unit"))
         return said_since(unit) or self._likely(name, unit.lower())
 
@@ -120,7 +138,7 @@ def said_since(unit):
     """NetCDF's convention: "seconds since 1970-01-01"."""
     import numpy as np
 
-    said = re.match(r"\s*(\w+) since (\d{1,4}-\d{1,2}-\d{1,2})[T ]*(\d{1,2}:\d{1,2}(?::\d{1,2})?)?", unit)
+    said = re.match(r"\s*(\w+) since (\d{1,4}-\d{1,2}-\d{1,2})[T ]*(?:(\d{1,2}:\d{1,2}(?::\d{1,2})?)(\.\d+)?\s*([+-]\d{1,2}(?::?\d\d)?)?)?", unit)
     step = next((step for start, step in _STEPS.items() if said and said[1].lower().startswith(start)), None)
     if step is None:
         return None
@@ -128,9 +146,14 @@ def said_since(unit):
     day = "-".join([year.zfill(4)] + [part.zfill(2) for part in rest])
     hour = ":".join(part.zfill(2) for part in (said[3] or "0:0").split(":"))
     try:
-        return Since(step, float(np.datetime64("%sT%s" % (day, hour), "s").astype("int64")))
+        return Since(step, float(np.datetime64("%sT%s" % (day, hour), "s").astype("int64")) + float(said[4] or 0) - zone_seconds(said[5]))
     except ValueError:
         return None
+
+
+def joined(letters):
+    """The texts whose letters are the last axis."""
+    return [text(b"".join(row)) for row in letters.reshape(-1, letters.shape[-1]).tolist()]
 
 
 def spelled(attributes, asked):

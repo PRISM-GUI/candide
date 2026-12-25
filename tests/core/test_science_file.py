@@ -216,6 +216,50 @@ def test_a_time_without_a_unit_in_an_hdf5_file_is_a_guess(tmp_path):
     assert list(series(tmp_path, path, "packed").curves[0]) == [10, 10.5, 11, 11.5, 12]
 
 
+def test_times_written_as_text(tmp_path):
+    h5py, np = pytest.importorskip("h5py"), pytest.importorskip("numpy")
+    path, words = tmp_path / "a.h5", h5py.string_dtype()
+    with h5py.File(path, "w") as file:
+        zones = ["2025-01-03T00:00:00Z", "2025-01-03T02:01:00+02:00", "2025-01-02 19:02:00.5 -0500", "none", "2025-01-03T00:04"]
+        file.create_dataset("a/when", data=zones, dtype=words)
+        file["a/when"].attrs["_FillValue"] = "none"
+        file["a/speed"] = np.arange(5.0)
+        file["b/Times"] = np.array([list("2025-01-03_00:00:00"), list("2025-01-03_00:01:00")], dtype="S1")  # as WRF does
+        file["b/speed"] = np.arange(2.0)
+        file["names"] = np.array([b"2025 one", b"two", b"three"])
+        file["heights"] = np.arange(3.0)
+        file["c/day"] = np.array([b"2025-003", b"9999-12-31T23:59:59", b"2025-02-30", b"20250105T010203"])
+        file["c/speed"] = np.arange(4.0)
+    found = {each.name: each for each in variables(tmp_path, path)}
+    assert {name for name, each in found.items() if each.type == "time"} == {"a/when", "b/Times", "c/day"}
+    assert found["a/when"].is_support and not found["a/when"].is_drawn and found["heights"].against == ""
+    start = 1735862400.0
+    drawn = series(tmp_path, path, "a/speed")
+    assert drawn.said["is_time"] and [x - start for x in drawn.x] == [0, 60, 120.5, 240] and "1 rows without a time" in drawn.said["note"]
+    assert [x - start for x in series(tmp_path, path, "b/speed").x] == [0, 60]
+    assert [x - start for x in series(tmp_path, path, "c/speed").x] == [0, 2 * 86400 + 3723]
+
+
+def test_times_written_as_text_in_a_cdf_file(tmp_path):
+    np = pytest.importorskip("numpy")
+    written = np.array(["2025-01-03T00:00:00Z", "2025-01-03T00:00:02Z"])
+    path = save_cdf(tmp_path / "a.cdf", When=(written, {}, False), Speed=(np.arange(2.0), {"DEPEND_0": "When"}, False))
+    assert list(series(tmp_path, path, "Speed").x) == [1735862400.0, 1735862402.0]
+
+
+@pytest.mark.parametrize(("unit", "start"), [
+    ("seconds since 2025-01-03 01:00:00 +01:00", 0), ("seconds since 2025-01-03T00:00:00.250Z", 0.25), ("minutes since 2025-1-2 19:00 -5:00", 0),
+    ("seconds since 2025-01-03 00:00:00 UTC", 0),
+])
+def test_the_zone_of_a_count(tmp_path, unit, start):
+    h5py, np = pytest.importorskip("h5py"), pytest.importorskip("numpy")
+    path = tmp_path / "a.h5"
+    with h5py.File(path, "w") as file:
+        file["time"], file["speed"] = np.arange(3), np.arange(3.0)
+        file["time"].attrs["units"] = unit
+    assert series(tmp_path, path, "speed").x[0] == 1735862400.0 + start
+
+
 def netcdf3(rows=3, version=1):
     """time(time) growing, lat(2), wind(time, lat) packed, note(4 letters)."""
 
