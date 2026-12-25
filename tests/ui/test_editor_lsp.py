@@ -1,5 +1,6 @@
-import os
 import concurrent.futures
+import os
+import time
 
 from candide.core.code_model import CodeModel, Completion
 from candide.core.documents import Documents
@@ -220,3 +221,12 @@ def test_a_path_climbing_out_with_dotdot_is_outside_the_workspace():
     assert is_outside("a/../../x")
     assert not is_outside("a/../b.py")
     assert not is_outside("src/a.py")
+
+
+def test_the_marks_of_a_long_text_with_many_problems_come_at_once():
+    """Each cut the whole text into lines: 5 s."""
+    text = "a = 1  # a line of a usual length, more or less\n" * 8000
+    facts = [_diagnostic(_range(line, 0, line, 1), "warning", "no") for line in range(0, 8000, 2)]
+    started = time.process_time()
+    assert len(marks_of(text, facts)) == 4000
+    assert time.process_time() - started < 0.5

@@ -1,8 +1,9 @@
 import random
+import time
 
 import pytest
 
-from candide.core.line_match import lines_before
+from candide.core.line_match import lines_before, steps
 
 OLD = "a\nb\nc\nd\n"
 
@@ -36,3 +37,43 @@ def test_an_unchanged_line_is_always_found():
             found = lines_before("\n".join(old), "\n".join(new), number, number)
             if line in old:
                 assert found == (old.index(line) + 1,) * 2
+
+
+def _rebuilt(before, after):
+    """`after`, made of what the steps say; and that they go on from one another."""
+    made, a, b = [], 0, 0
+    for kind, first, last, start, end in steps(before, after):
+        assert (first, start) == (a, b) and (kind == "equal") == (before[first:last] == after[start:end])
+        assert kind == {(True, True): kind, (True, False): "delete", (False, True): "insert"}[last > first, end > start]
+        made += before[first:last] if kind == "equal" else after[start:end]
+        a, b = last, end
+    assert (a, b) == (len(before), len(after))
+    return made
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_steps_lead_from_one_text_to_the_other(seed):
+    dice = random.Random(seed)
+    words = [str(n) for n in range(dice.choice([2, 30, 3000]))]
+    before = dice.choices(words, k=dice.choice([0, 5, 60, 900]))
+    after = [line for line in before if dice.random() > 0.2] + dice.choices(words, k=dice.choice([0, 3, 700]))
+    assert _rebuilt(before, after) == after
+
+
+def test_a_few_changes_in_a_long_text_are_found_exactly():
+    before = [f"line {n}" if n % 4 else "" for n in range(6000)]
+    after = [*before[:10], "new", *before[10:3000], *before[3002:5000], "other", *before[5001:]]
+    assert [step for step in steps(before, after) if step[0] != "equal"] == [
+        ("insert", 10, 10, 10, 11), ("delete", 3000, 3002, 3001, 3001), ("replace", 5000, 5001, 4999, 5000),
+    ]
+
+
+def test_long_texts_that_differ_much_are_compared_at_once():
+    """difflib alone takes 10 s."""
+    dice = random.Random(1)
+    common = ["", "}", "{", "    return x;", "    }", "public:"]
+    before = [dice.choice(common) if dice.random() < 0.5 else f"old {n}" for n in range(4000)]
+    after = [dice.choice(common) if dice.random() < 0.5 else (f"old {n}" if dice.random() < 0.1 else f"new {n}") for n in range(4000)]
+    started = time.process_time()
+    assert _rebuilt(before, after) == after
+    assert time.process_time() - started < 1.0

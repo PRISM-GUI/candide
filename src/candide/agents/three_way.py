@@ -6,8 +6,9 @@ touches or their neighbours, pending otherwise. The answer is checked in the age
 (see `state`)."""
 
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from functools import reduce
+
+from candide.core.line_match import steps
 
 Lines = tuple[bytes, ...]
 
@@ -28,10 +29,7 @@ def edits(base: Lines, other: Lines) -> list[Edit]:
     """The changes from `base` to `other`, a pure insertion or deletion slid to the top of its
     run of equal lines: difflib picks any place in such a run, and its pick moves with edits
     elsewhere, so "the same edit" on two diffs would not otherwise sit at the same place."""
-    # simplify: SequenceMatcher is quadratic on large, very different files (the review caps
-    # files at a few MiB); switch to a Myers/histogram diff if reviews get slow.
-    matcher = SequenceMatcher(None, base, other, autojunk=False)
-    changed = [op[1:] for op in matcher.get_opcodes() if op[0] != "equal"]
+    changed = [op[1:] for op in steps(base, other) if op[0] != "equal"]
     floors = [(0, 0), *((i2 + 1, j2 + 1) for _, i2, _, j2 in changed)]
     spans = [_slid_up(base, other, span, floor) for span, floor in zip(changed, floors)]
     return [Edit(i1, i2, j1, j2, base[i1:i2], other[j1:j2]) for i1, i2, j1, j2 in spans]

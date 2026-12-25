@@ -1,6 +1,5 @@
 """Writing a file so that a reader sees the old one or the new one, and nothing else."""
 
-import difflib
 import errno
 import json
 import logging
@@ -11,6 +10,8 @@ import stat
 import tempfile
 import time
 from collections.abc import Callable
+
+from candide.core.line_match import steps
 
 _LOGGER = logging.getLogger(__name__)
 _READ_SECONDS = 0.5 if os.name == "nt" else 0.0
@@ -44,7 +45,7 @@ def with_endings(old: str, text: str) -> str:
     if len(kinds) <= 1:
         return text.replace("\n", next(iter(kinds), "\n"))
     lines, kept = text.split("\n"), []
-    for _kind, first, last, start, end in difflib.SequenceMatcher(None, old_lines, lines).get_opcodes():
+    for _kind, first, last, start, end in steps(old_lines, lines):
         own = endings[first:last][: end - start]
         kept += own + [endings[0]] * (end - start - len(own))
     # The last line ends nothing; one that was last and no longer is has no ending of its own.

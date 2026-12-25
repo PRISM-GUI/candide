@@ -1,8 +1,9 @@
 """Pure parsing of git's machine-readable output: status, log and line diffs."""
 
 import dataclasses
-import difflib
 from dataclasses import dataclass
+
+from candide.core.line_match import steps
 
 
 @dataclass(frozen=True)
@@ -129,10 +130,7 @@ def seconds(time: str) -> int:
 def line_changes(old: str, new: str) -> list[LineChange]:
     """The line-level changes from `old` to `new`; `first` is a 0-based line in `new`."""
     changes = []
-    matcher = difflib.SequenceMatcher(
-        a=old.splitlines(), b=new.splitlines(), autojunk=False
-    )
-    for tag, _, _, j1, j2 in matcher.get_opcodes():
+    for tag, _, _, j1, j2 in steps(old.splitlines(), new.splitlines()):
         if tag == "insert":
             changes.append(LineChange(j1, j2 - j1, "added"))
         elif tag == "delete":

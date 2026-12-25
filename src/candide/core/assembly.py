@@ -7,12 +7,12 @@ import os
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from difflib import SequenceMatcher
 from typing import NamedTuple
+
+from candide.core.line_match import steps
 
 Place = tuple[str, int]  # a file and a line, from 1
 _HEAD = 3  # lines: a function that saves nothing starts, for clang, at its first statement, under its name
-_MOST_COMPARED = 5000  # lines: comparing takes the square of it
 
 _COMMENT = ("#", "//", "@", ";", "/*")
 _LABEL = re.compile(r'("[^"]*"|[\w.$@?]+):\s*(.*)')
@@ -200,11 +200,8 @@ def _shown(row: Row, names: Mapping[str, str]) -> str:
 
 def differences(one: Listing, other: Listing) -> tuple[list[tuple[int, int, str]], list[tuple[int, int, str]]]:
     """The lines of each that the other does not have, as a document's `set_line_changes` takes them. A label's number
-    is no difference. Nothing for very long ones."""
-    mine, others = _comparable(one.text), _comparable(other.text)
-    if max(len(mine), len(others)) > _MOST_COMPARED:
-        return [], []
-    changes = [each for each in SequenceMatcher(None, mine, others, autojunk=False).get_opcodes() if each[0] != "equal"]
+    is no difference."""
+    changes = [each for each in steps(_comparable(one.text), _comparable(other.text)) if each[0] != "equal"]
     left = [(a, b - a, "modified" if d > c else "added") for _tag, a, b, c, d in changes if b > a]
     right = [(c, d - c, "modified" if b > a else "added") for _tag, a, b, c, d in changes if d > c]
     return left, right

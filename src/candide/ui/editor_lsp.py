@@ -3,6 +3,7 @@
 PRISM speaks (block, UTF-8 byte); the language server speaks (line, UTF-16 unit).
 """
 
+import functools
 import logging
 import os
 import pathlib
@@ -33,8 +34,14 @@ def answer_of(future):
         return None
 
 
+@functools.lru_cache(maxsize=4)
+def _lines(text: str) -> list[str]:
+    """Kept: each mark and place of a text asks for its line."""
+    return text.split("\n")
+
+
 def line_of(text: str, line: int) -> str:
-    lines = text.split("\n")
+    lines = _lines(text)
     return lines[line] if 0 <= line < len(lines) else ""
 
 
