@@ -23,6 +23,7 @@ from candide.core.trust import user_state
 from candide.manager.chat import Chat
 from candide.manager.project_list import ProjectList
 from candide.ui.manager_window import manager_window
+from candide.ui.settings_window import code_font
 from candide.ui.start_window import start_window
 
 _LOGGER = logging.getLogger(__name__)
@@ -115,7 +116,7 @@ def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:
     prism.on_close_request(window.may_close)
     prism.on_file_drop(window.files_dropped)
     try:
-        prism.run(window, title=f"Candide - {workspace.name}")
+        prism.run(window, title=f"Candide - {workspace.name}", mono_font=code_font())
     except BaseException:
         failed = True
         raise
@@ -139,7 +140,7 @@ def _start(said: str = "") -> None:
         start.message.value = said
     prism.on_file_drop(start.folder_dropped)
     try:
-        prism.run(start, title="Candide")
+        prism.run(start, title="Candide", mono_font=code_font())
     finally:
         prism.on_file_drop(None)
         start.close()
@@ -162,7 +163,7 @@ def _manage() -> None:
     window = manager_window(ProjectList(), Chat())
     try:
         prism.on_close_request(window.may_close)
-        prism.run(window, title="Candide - Projects")
+        prism.run(window, title="Candide - Projects", mono_font=code_font())
     finally:
         prism.on_close_request(None)
         window.close()

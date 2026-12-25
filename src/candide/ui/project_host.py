@@ -11,6 +11,7 @@ import prism
 
 from candide.app import build_window
 from candide.core.core import Core
+from candide.ui.settings_window import code_font
 from candide.ui.window_commands import register_window_commands
 
 _LOGGER = logging.getLogger(__name__)
@@ -89,7 +90,7 @@ class ProjectHost:
                     window._post(prism.quit)
             prism.on_close_request(window.may_close)
             prism.on_file_drop(window.files_dropped)
-            prism.run(window, title=f"Candide - {self._core.workspace.root.name}")
+            prism.run(window, title=f"Candide - {self._core.workspace.root.name}", mono_font=code_font())
         finally:
             with self._changed:
                 self._window = None

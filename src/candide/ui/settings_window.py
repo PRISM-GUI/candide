@@ -4,16 +4,17 @@ every action with its key, edited in place. A change is saved at once."""
 from __future__ import annotations
 
 import functools
+import threading
 import typing
 from collections.abc import Callable
 from typing import NamedTuple
 
 import prism
 
-from candide.core import server_choice
+from candide.core import fonts, server_choice
 from candide.core.keys import BadKey, check, layered, preset, usable
 from candide.core.languages import Language
-from candide.core.settings import Keymap, Settings, SettingsError, Theme
+from candide.core.settings import Keymap, Settings, SettingsError, Theme, user_only
 from candide.ui import menus
 from candide.ui.late_fields import late_field
 from candide.ui.palette import runnable
@@ -22,6 +23,7 @@ THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
           "classic_dark": "Classic dark", "classic_light": "Classic light"}
 KEYMAPS = {"candide": "Candide", "vscode": "VS Code", "jetbrains": "JetBrains"}
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
+OWN_FONT = "Candide's own"
 ZOOMS = (50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)  # percent
 # A number's choices: what each value is called.
 _NUMBERS = {
@@ -164,6 +166,7 @@ class SettingsSide:
         window.st_theme.observe(lambda label: self._chosen("theme", THEMES, label))
         window.st_keymap.observe(lambda label: self._chosen("keymap", KEYMAPS, label))
         window.st_zoom.observe(lambda label: label and self._set("zoom", int(label.rstrip("%"))))
+        window.st_font.observe(self._font_chosen)
         for name in _NUMBERS:
             getattr(window, f"st_{name}").observe(functools.partial(self._number_chosen, name))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
@@ -191,6 +194,7 @@ class SettingsSide:
                 vb.form(lambda: (
                     vb.form_row("Theme", w.st_theme),
                     vb.form_row("Zoom", w.st_zoom),
+                    vb.form_row("Font of code", w.st_font),
                     vb.form_row("Indent new files by", w.st_tab_size),
                     vb.form_row("Say when a program uses", w.st_memory_alert_percent),
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
@@ -217,6 +221,8 @@ class SettingsSide:
         self.w.st_theme.value = THEMES[settings.theme]
         self.w.st_keymap.value = KEYMAPS[settings.keymap]
         self._show_zoom(settings.zoom)
+        self._show_fonts([])
+        threading.Thread(target=self._look_for_fonts, name="candide-fonts", daemon=True).start()
         for name in _NUMBERS:
             self._show_number(name, getattr(settings, name))
         self._languages.show()
@@ -229,6 +235,25 @@ class SettingsSide:
         self.w.st_note.value = "\n".join(problems)
         self._refresh_keys()
         self.w.st_popup.open = True
+
+    def _look_for_fonts(self) -> None:
+        """On a thread: a machine may have thousands of them."""
+        families = list(fonts.code_fonts())
+        self.w._post(lambda: self._show_fonts(families))
+
+    def _show_fonts(self, families: list[str]) -> None:
+        """The one chosen is listed even when this machine does not have it."""
+        chosen = self._store.current.font
+        self.w.st_font.options = [OWN_FONT, *sorted({*families, *([chosen] if chosen else [])}, key=str.casefold)]
+        self.w.st_font.value = chosen or OWN_FONT
+
+    def _font_chosen(self, label: str | None) -> None:
+        font = "" if label == OWN_FONT else label
+        if font is None or font == self._store.current.font:
+            return
+        if self._set("font", font):
+            self.w.st_note.value = "The font changes when Candide opens again."
+            self.w.offer_reopen("Code is shown in the font you chose when this folder opens again.", "font")
 
     def _show_number(self, name: str, value: int) -> None:
         """One written in the file by hand is a choice too."""
@@ -293,6 +318,11 @@ def apply_look(settings: Settings, compact: bool = True) -> None:
     """While the app runs. `compact`: the tight margins of a window made of panels."""
     prism.set_theme(settings.theme, compact=compact)
     prism.set_zoom(settings.zoom / 100)
+
+
+def code_font() -> str:
+    """The file of the font the user chose for code, for prism.run; "" for Candide's own."""
+    return fonts.file_of(user_only().current.font)
 
 
 def zoomed(now: int, steps: int) -> int:

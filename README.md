@@ -217,7 +217,7 @@ and opens the panel; macOS asks once whether Candide may notify you. "File > Set
 
 ## Settings and keys
 
-"File > Settings…" (Ctrl+,) sets the theme, the language server and the formatter of each language, format on save and the
+"File > Settings…" (Ctrl+,) sets the theme, the font of code, the language server and the formatter of each language, format on save and the
 keys. It says what is not installed, and installs what you pick (ruff, black, clang-format) into Candide's tools environment. Keys start from Candide's
 own, VS Code's or JetBrains'; the table lists every action, and you type a new key in its Key cell.
 A key given to one action is taken from the other that had it. Commands without a menu can have a key
@@ -225,10 +225,11 @@ too: they then show in a "My Keys" menu.
 
 The settings are one file, `settings.toml`, in Candide's settings folder (`~/.config/candide` on
 Linux). A project can turn format on save on for itself in `.candide/settings.toml`; it cannot
-change your keys or your theme.
+change your keys, your font or your theme.
 
 ```toml
 theme = "light"
+font = "Fira Code"        # of code, one this machine has; Candide's own without it
 keymap = "vscode"
 format_on_save = true
 servers = { python = "ty" }

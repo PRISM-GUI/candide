@@ -5,7 +5,7 @@ import prism
 import pytest
 
 from candide.app import build_window
-from candide.core import server_choice, tools
+from candide.core import fonts, server_choice, tools
 from candide.core.core import open_workspace
 from candide.core.location import Position, Range
 from candide.core.code_model import TextEdit
@@ -357,3 +357,28 @@ def test_an_editorconfig_that_changes_is_read_again(make, tmp_path):
         app.wait_until(lambda: window._indents["a.py"].width == 2, 10)
         (tmp_path / ".editorconfig").unlink()
         app.wait_until(lambda: window._indents["a.py"].width == 4, 10)
+
+
+def test_the_font_of_code_is_chosen_among_the_machines_and_offers_to_open_again(make, monkeypatch, tmp_path):
+    monkeypatch.setattr(fonts, "code_fonts", lambda: {"Hack": tmp_path / "hack.ttf", "Iosevka": tmp_path / "iosevka.ttf"})
+    window = make()
+    window.may_reopen = True
+    with prism.headless(window, timeout=20) as app:
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_font.options == ["Candide's own", "Hack", "Iosevka"], 5)
+        assert window.st_font.value == "Candide's own" and not user_settings().joinpath("settings.toml").exists()
+        window.st_font.value = "Hack"
+        app.wait_until(lambda: user_settings().joinpath("settings.toml").exists() and _saved().get("font") == "Hack", 5)
+        app.wait_until(lambda: window.of_there.value and "font" in window.of_text.value, 5)
+        window.st_font.value = "Candide's own"
+        app.wait_until(lambda: _saved()["font"] == "", 5)
+
+
+def test_a_font_this_machine_lost_stays_the_one_chosen(make, monkeypatch):
+    monkeypatch.setattr(fonts, "code_fonts", lambda: {"Hack": "hack.ttf"})
+    _settings('font = "Gone"\n')
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_font.options == ["Candide's own", "Gone", "Hack"], 5)
+        assert window.st_font.value == "Gone" and _saved() == {"font": "Gone"}

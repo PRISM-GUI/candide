@@ -69,7 +69,7 @@ from candide.ui.git_window import ChangeRows, TRUST_QUESTION, GitSide, tab_title
 from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
-from candide.ui.settings_window import KEYMAPS, KEYS_HINT, THEMES, ZOOMS, KeysTable, SettingsSide, apply_look, keys_of
+from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, THEMES, ZOOMS, KeysTable, SettingsSide, apply_look, keys_of
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
@@ -1590,16 +1590,16 @@ class _Window(prism.Model):
         prism.quit()
         return True
 
-    def offer_reopen(self) -> None:
-        """The folder is trusted since this window opened."""
+    def offer_reopen(
+        self, why: str = "This folder is trusted now: agents and GitHub start when it opens again.", name: str = "reopen"
+    ) -> None:
         if self.may_reopen:
-            text = "This folder is trusted now: agents and GitHub start when it opens again."
-            self._offers.make(Offer("reopen", text, "Open again", self._reopen_or_say))
+            self._offers.make(Offer(name, why, "Open again", lambda: self._reopen_or_say(why, name)))
 
-    def _reopen_or_say(self) -> None:
+    def _reopen_or_say(self, why: str, name: str) -> None:
         if not self.reopen():
             self.status.value = "Save your files and end what runs first"
-            self.offer_reopen()
+            self.offer_reopen(why, name)
 
     def _follow_in_page(self, page: str, target: str) -> None:
         def go_to(path: str, fragment: str) -> None:
@@ -2332,6 +2332,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_title = prism.label("Settings", heading=True)
         st_theme = prism.choice(list(THEMES.values()))
         st_zoom = prism.choice([f"{zoom}%" for zoom in ZOOMS])
+        st_font = prism.choice([OWN_FONT])
         st_tab_size = prism.choice([])
         st_memory_alert_percent = prism.choice([])
         st_cpu_alert_minutes = prism.choice([])
