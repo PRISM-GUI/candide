@@ -14,6 +14,10 @@ WORKTREE = (
     "merges it into their branch when you are done."
 )
 
+ELSEWHERE = (
+    "You work on {}, not on the user's computer: they see the files you change after each turn, and nothing else of this machine."
+)
+
 TOOLS = (
     "Its tools, by group: `log` of git is git.log. Those marked * may ask the user first. Each tool's own description "
     "says what it does, takes and answers."
@@ -89,10 +93,11 @@ def preamble(
     commands: list[CommandInfo],
     place: Literal["folder", "worktree"],
     tools: bool = True,
+    machine: str = "",
 ) -> str:
-    """Every session pays for this text, and gets each tool's whole description anyway: names, and when to use them."""
+    """`machine`: where the agent works, when it is not the user's. Every session pays for this text, and gets each tool's whole description anyway: names, and when to use them."""
     opening = OPENING if tools else NO_TOOLS
-    intro = opening + ("\n" + WORKTREE if place == "worktree" else "")
+    intro = "\n".join([opening, *([WORKTREE] if place == "worktree" else []), *([ELSEWHERE.format(machine)] if machine else [])])
     if not tools:
         return intro
     hints = {**HINTS, **(WORKTREE_HINTS if place == "worktree" else {})}

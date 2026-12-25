@@ -9,10 +9,11 @@ import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from candide.agents import review
+from candide.agents import remote, review
 from candide.agents.review import FileChanges
 from candide.agents.worktree import AgentWorktree, working_path
 from candide.core.files import read_regular
+from candide.core.ssh import SshError
 from candide.ui.review_view import change_block, hunk_at, line_changes, list_rows, phantoms
 
 PREFIX = "review:"
@@ -29,6 +30,7 @@ class Snapshot:
 
     files: tuple[FileChanges, ...]
     texts: dict[str, str | None]
+    stale: str = ""  # why it may not be what the agent has now
 
 
 def review_key(label: int | str, path: str) -> str:
@@ -50,9 +52,13 @@ def review_title(key: str) -> str:
 
 
 def read_snapshot(root: pathlib.Path, wt: AgentWorktree) -> Snapshot:
-    where = working_path(root, wt)
+    where, stale = working_path(root, wt), ""
+    try:
+        remote.bring(root, wt)
+    except SshError as error:
+        stale = f"{error}. This is what was brought here before"
     files = tuple(sorted(review.changes(root, wt), key=lambda file: file.path))
-    return Snapshot(files, {f.path: _agent_text(where, f) for f in files if f.kind in _TABBED})
+    return Snapshot(files, {f.path: _agent_text(where, f) for f in files if f.kind in _TABBED}, stale)
 
 
 def next_path(before: list[str], gone: str, openable: list[str]) -> str | None:
@@ -371,6 +377,8 @@ class ReviewSide:
             target = next_path(before, gone[0], openable)
         if target is not None:
             self._open(target)
+        if snapshot.stale:
+            self.w.status.value = snapshot.stale
 
     def _openable(self) -> list[str]:
         texts = self._snapshot.texts

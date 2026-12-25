@@ -14,7 +14,7 @@ from functools import cached_property
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
-from candide.agents import three_way
+from candide.agents import remote, three_way
 from candide.agents.three_way import Edit, Lines
 from candide.agents.worktree import AgentWorktree, working_path
 from candide.core.files import read_regular, write_bytes_atomic
@@ -114,7 +114,7 @@ def keep(root: Path, wt: AgentWorktree, hunk: Hunk) -> tuple[bool, str]:
 
 
 def drop(root: Path, wt: AgentWorktree, hunk: Hunk) -> tuple[bool, str]:
-    return _on_hunk(root, wt, hunk.path, hunk, _drop)
+    return remote.change(root, wt, lambda: _on_hunk(root, wt, hunk.path, hunk, _drop))
 
 
 def keep_binary(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
@@ -122,7 +122,7 @@ def keep_binary(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
 
 
 def drop_binary(root: Path, wt: AgentWorktree, path: str) -> tuple[bool, str]:
-    return _on_hunk(root, wt, path, None, _drop)
+    return remote.change(root, wt, lambda: _on_hunk(root, wt, path, None, _drop))
 
 
 def keep_all(root: Path, wt: AgentWorktree) -> KeptAll:
@@ -153,7 +153,7 @@ def write_agent_file(
     except _Unsupported as error:
         return False, str(error)
     permissions = _permissions(worktree / relative) or _fresh_permissions(worktree / relative)
-    return _replace(worktree, relative, data, permissions)
+    return remote.change(root, wt, lambda: _replace(worktree, relative, data, permissions))
 
 
 def is_plain_relative(path: str) -> bool:

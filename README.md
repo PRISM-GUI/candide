@@ -184,6 +184,12 @@ used, when the agent says so.
 
 The next session of the same agent starts with the model and effort you last picked, never with its mode.
 
+**On another machine.** In the "+" popup, "Runs on: Another machine…" takes a host of your ssh configuration and a clone of this
+project there, as `box:~/prog/project`. The agent works there, in a git worktree of its own that starts from your last commit, and you see
+its chat, its questions and its changes here: Review, Keep, Drop, Merge and Discard are the same. Its files are copied here after each turn.
+`ssh box` has to work without a password, and the agent must be installed and logged in there. It does not get Candide's own tools. When the
+connection is lost, "Continue" in the ⋯ menu takes the conversation up again.
+
 **In the prompt**, `/` lists the agent's commands, `@` the project's files, `#` its symbols and its GitHub
 issues and pull requests (by number, or a word of the title). Up and Down choose, Enter completes. A file
 named with `@` goes to the agent along with the prompt.
@@ -195,7 +201,7 @@ address can carry out what the agent read: right-click the chat, and choose it b
 The line above the prompt shows the next one; its button brings it back to the prompt. When you cancel the turn,
 nothing in line is sent.
 
-**Continuing a session.** Press + and choose a past session under Session: the agent shows the
+**Continuing a session.** "Continue" in the ⋯ menu takes up a session that just ended. For an older one, press + and choose a past session under Session: the agent shows the
 conversation again and goes on from there. A worktree session goes back to its worktree, as long as
 you have not discarded it.
 
@@ -247,7 +253,7 @@ its tag's CI runs.
 
 **A manager and its workers.** Ask an agent to split a job: it can
 start other agents (`agents.start`), each in a worktree of its own, wait for them and read what they changed.
-Starting one asks you first. Each worker shows in the panel like any session, asks you its questions, and
+Starting one asks you first, and one on another machine always does, even with auto mode on. Each worker shows in the panel like any session, asks you its questions, and
 its branch is yours to review and merge; at most four run at once. The "+" popup also starts a
 session of yours in another project you opened lately and trust. For work in several projects, see
 [Several projects at once](#several-projects-at-once).

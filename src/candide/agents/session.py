@@ -10,6 +10,7 @@ import subprocess
 import threading
 from collections import deque
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +58,7 @@ from candide.agents.events import (
     UserMessage,
 )
 from candide.agents.preferences import KEPT
+from candide.agents.remote import Machine
 from candide.agents.updates import options_of, quota_of, status_event, with_mode
 from candide.core.agents import AgentMissing, AgentSpec, resolve_command
 from candide.core.files import save_text
@@ -124,6 +126,7 @@ class AgentSession:
     what the agent last read: False then, and None for any other file, which is written on disk.
     `conversation` continues a past one, which the agent replays as events; `on_prompt` is told
     the conversation's id with each prompt sent. `projects`: folders whose programs are never run as the agent.
+    `machine`: another computer where the agent works, on its own files; `cwd` is then their mirror here.
     """
 
     def __init__(
@@ -146,9 +149,11 @@ class AgentSession:
         on_picked: Callable[[str, str | bool], None] = lambda category, value: None,
         is_windows: Callable[[], bool] = _is_windows,
         kill_tree: Callable[[int], None] = _taskkill_tree,
+        machine: Machine | None = None,
     ):
         self._spec = spec
         self._cwd = Path(cwd)
+        self._machine = machine
         self._projects = (self._cwd, *projects)
         self._on_event = on_event
         self._auto = auto
@@ -251,7 +256,7 @@ class AgentSession:
 
     async def _main(self) -> None:
         try:
-            command = resolve_command(self._spec, outside=self._projects)
+            command = self._command()
             if isinstance(command, AgentMissing):
                 self._end_session(str(command))
                 return
@@ -266,28 +271,14 @@ class AgentSession:
                 self._conn = conn
                 self._process = process
                 self._stderr_task = asyncio.create_task(self._drain_stderr(process))
-                response = await conn.initialize(
-                    protocol_version=acp.PROTOCOL_VERSION,
-                    client_capabilities=ClientCapabilities(
-                        fs=FileSystemCapabilities(
-                            read_text_file=True, write_text_file=True
-                        ),
-                        terminal=False,
-                    ),
-                    client_info=Implementation(name="candide", version=__version__),
-                )
-                self.takes_images = _can_see(response)
-                mcp_servers = self._mcp_servers(response)
-                system_prompt = self._system_prompt()
-                if self._conversation is not None and not _can_load(response):
-                    self._end_session(f"{self._spec.title} cannot continue a past conversation")
+                try:
+                    if not await self._begin(conn):
+                        return
+                except Exception as error:
+                    if self._machine is None:
+                        raise
+                    await self._connection_lost(error)
                     return
-                self._session_id = await self._open_conversation(
-                    conn,
-                    cwd=str(self._cwd.resolve()),
-                    mcp_servers=mcp_servers,
-                    system_prompt=system_prompt,
-                )
                 self._set_ready()
                 try:
                     await self._serve(process)
@@ -310,6 +301,35 @@ class AgentSession:
             self._resolve_pending(None)
             self._set_ready()
             self._end_session("Session ended")
+
+    def _command(self) -> list[str] | AgentMissing:
+        if self._machine is not None:
+            return self._machine.command(self._spec)
+        return resolve_command(self._spec, outside=self._projects)
+
+    async def _begin(self, conn) -> bool:
+        """False when the agent cannot do what is asked: the session ended with the reason."""
+        works_here = self._machine is None
+        response = await conn.initialize(
+            protocol_version=acp.PROTOCOL_VERSION,
+            client_capabilities=ClientCapabilities(
+                fs=FileSystemCapabilities(read_text_file=works_here, write_text_file=works_here),
+                terminal=False,
+            ),
+            client_info=Implementation(name="candide", version=__version__),
+        )
+        self.takes_images = _can_see(response)
+        mcp_servers = self._mcp_servers(response)
+        if self._conversation is not None and not _can_load(response):
+            self._end_session(f"{self._spec.title} cannot continue a past conversation")
+            return False
+        self._session_id = await self._open_conversation(
+            conn,
+            cwd=str(self._cwd.resolve()) if self._machine is None else self._machine.folder,
+            mcp_servers=mcp_servers,
+            system_prompt=self._system_prompt(),
+        )
+        return True
 
     async def _open_conversation(self, conn, **where) -> str:
         if self._conversation is None:
@@ -397,7 +417,10 @@ class AgentSession:
         if self._ended:
             return
         await self._flush_stderr()
-        self._end_session(f"Agent exited (code {process.returncode})", stderr=True)
+        if self._machine is not None:
+            self._end_session(self._machine.ended(process.returncode, list(self._stderr), self._session_id is not None))
+        else:
+            self._end_session(f"Agent exited (code {process.returncode})", stderr=True)
 
     async def _connection_lost(self, error: BaseException) -> None:
         process = self._process
@@ -570,7 +593,7 @@ class AgentSession:
                 ResourceContentBlock(
                     type="resource_link",
                     name=target.name,
-                    uri=target.resolve().as_uri(),
+                    uri=target.resolve().as_uri() if self._machine is None else self._machine.uri(target.resolve()),
                     description=selection or None,
                 )
             )
@@ -706,7 +729,8 @@ class AgentSession:
             if text:
                 self._emit(UserMessage(text))
         elif isinstance(update, (ToolCallStart, ToolCallProgress)):
-            self._emit(_tool_call(self._tool_calls, update))
+            call = _tool_call(self._tool_calls, update)
+            self._emit(call if self._machine is None else _with_paths(call, self._machine.here))
         elif isinstance(update, ConfigOptionUpdate):
             self._show_options(options_of(update.config_options))
         elif isinstance(update, CurrentModeUpdate):
@@ -792,6 +816,8 @@ class AgentSession:
         )
 
     def _inside(self, path: str) -> Path:
+        if self._machine is not None:  # its files are there
+            raise acp.RequestError.resource_not_found(path)
         if is_network_path(path):  # asked of the disk, it would tell that computer who the user is
             raise acp.RequestError.resource_not_found(path)
         target = (self._cwd / path).resolve()
@@ -889,6 +915,11 @@ def _tool_call(state: dict[str, dict[str, Any]], update: object) -> ToolCall:
         "location_paths": location_paths,
     }
     return ToolCall(call_id, title, kind, status, paths, diffs)
+
+
+def _with_paths(call: ToolCall, shown: Callable[[str], str]) -> ToolCall:
+    diffs = tuple(replace(diff, path=shown(diff.path)) for diff in call.diffs)
+    return replace(call, paths=tuple(map(shown, call.paths)), diffs=diffs)
 
 
 def _diffs(content: object) -> tuple[Diff, ...]:

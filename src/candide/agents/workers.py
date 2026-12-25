@@ -8,12 +8,14 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from candide.agents import worktree
+from candide.agents import remote, worktree
 from candide.agents.conversation import Waiting
 from candide.agents.events import MessageChunk, Prompted, SessionEnded, ToolCall
 from candide.agents.history import title_of
 from candide.agents.sessions import Sessions
 from candide.core.core import Core
+from candide.core import ssh
+from candide.core.ssh import SshError
 from candide.plugins.git import Git
 
 MAX_WORKERS = 4
@@ -42,9 +44,9 @@ class Workers:
         self._changed = threading.Condition()
         self._starting = 0
         sessions.observe(self._event)
+        core.commands.command("agents.start", mutating=True, always_asks=_is_elsewhere)(self.start)
         for name, function, mutating in (
             ("agents.choices", self.choices, False),
-            ("agents.start", self.start, True),
             ("agents.send", self.send, True),
             ("agents.wait", self.wait, False),
             ("agents.read", self.read, False),
@@ -57,12 +59,16 @@ class Workers:
         """The agents agents.start can take."""
         return {"agents": self._sessions.agents()}
 
-    def start(self, task: str, agent: str = "") -> str:
+    def start(self, task: str, agent: str = "", machine: str = "", folder: str = "") -> str:
         """Start a worker: another agent that does `task` in a git worktree of its own. It knows nothing
         of this conversation, so the task says all it needs. The user answers its questions, reviews and
-        merges its work."""
+        merges its work. It can work on another computer: `machine` is a host of the user's ssh configuration
+        and `folder` a clone of this project there, both as the user named them."""
         if not task.strip():
             raise ValueError("say what the worker has to do")
+        if bool(machine) != bool(folder):
+            raise ValueError("give both the machine and the folder there")
+        elsewhere = f"{ssh.checked_host(machine)}:{ssh.checked_folder(folder)}" if machine else ""
         known = self._sessions.agents()
         if agent and agent not in known:
             raise ValueError(f"unknown agent {agent!r}: one of {', '.join(known)}")
@@ -71,7 +77,7 @@ class Workers:
                 raise RuntimeError(f"{MAX_WORKERS} workers are running already: stop one that is done")
             self._starting += 1
         try:
-            id = self._sessions.open(agent or self._default_agent(), "worktree", False, task=title_of(task))
+            id = self._sessions.open(agent or self._default_agent(), "worktree", False, task=title_of(task), elsewhere=elsewhere)
             with self._changed:
                 self._workers[id] = _Worker(title_of(task))
         finally:
@@ -115,12 +121,17 @@ class Workers:
         wt, root = running.worktree, running.root
         if wt is None or root is None or not wt.path.is_dir():
             return "it has no worktree any more"
+        stale = ""
+        try:
+            remote.bring(root, wt)
+        except SshError as error:
+            stale = f"{error}. As it was when last read:\n"
         files = worktree.changed_files(root, wt)
         if not files:
-            return "it changed nothing"
+            return f"{stale}it changed nothing"
         diff = _diff(root, wt)
         cut = f"\n… {len(diff) - _MOST_DIFF} more characters: read the files in {wt.path}" if len(diff) > _MOST_DIFF else ""
-        return "\n".join(files) + "\n\n" + diff[:_MOST_DIFF] + cut
+        return stale + "\n".join(files) + "\n\n" + diff[:_MOST_DIFF] + cut
 
     def stop(self, id: int) -> str:
         """End a worker that is done. Its changes stay for the user to review and merge."""
@@ -172,6 +183,7 @@ class Workers:
     def _line(self, id: int) -> str:
         running = self._sessions.get(id)
         where = f" in {running.root}" if running.root != Path(self._core.workspace.root).resolve() else ""
+        where += f" on {running.machine.host}" if running.machine is not None else ""
         branch = f" [{running.worktree.branch}]" if running.worktree is not None else ""
         waiting = len(self._sessions.waiting(id))
         queued = f" ({waiting} message{'s' if waiting > 1 else ''} to it wait)" if waiting else ""
@@ -181,6 +193,10 @@ class Workers:
         """The one the user has open, most likely the manager's own kind."""
         open_ones = [running.spec.name for running in self._sessions.running() if not running.ended]
         return (open_ones or self._sessions.agents())[0]
+
+
+def _is_elsewhere(arguments: dict) -> bool:
+    return bool(arguments.get("machine") or arguments.get("folder"))
 
 
 def _diff(root: Path, wt: worktree.AgentWorktree) -> str:

@@ -284,10 +284,13 @@ class Git:
         code, out, err = self._run(argv, timeout)
         return code == 0, out + err
 
-    def _run(self, argv: list[str], timeout: float = _SECONDS) -> tuple[int, str, str]:
+    def _run(
+        self, argv: list[str], timeout: float = _SECONDS, environment: dict[str, str] | None = None
+    ) -> tuple[int, str, str]:
+        """`environment` is added to the usual one."""
         try:
             result = self._subprocess(
-                argv, timeout, text=True, encoding="utf-8", errors="replace"
+                argv, timeout, environment, text=True, encoding="utf-8", errors="replace"
             )
         except subprocess.TimeoutExpired:
             return -1, "", "timed out"
@@ -316,12 +319,12 @@ class Git:
             stderr=subprocess.DEVNULL,
         )
 
-    def _subprocess(self, argv: list[str], timeout: float, **more):
+    def _subprocess(self, argv: list[str], timeout: float, environment: dict[str, str] | None = None, **more):
         return subprocess.run(
             [argv[0], *_SAFE, *argv[1:]],
             check=False,
             cwd=self.root,
-            env=_environment(),
+            env={**_environment(), **(environment or {})},
             capture_output=True,
             timeout=timeout,
             **more,

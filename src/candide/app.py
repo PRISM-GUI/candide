@@ -64,7 +64,7 @@ from candide.ui.go_to_place import LINE_PREFIX
 from candide.ui.grow_selection import GrowSelection
 from candide.ui.files import FileTree
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
-from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
+from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, THIS_COMPUTER, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
@@ -3050,7 +3050,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_plus = prism.button("+", primary=False, tooltip="New agent session")
         ag_header = prism.label(NO_SESSION)
         ag_auto = prism.checkbox(False, "Auto-approve", tooltip="Say yes to everything this session asks")
-        ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Pull request…", "Discard", "Stop", "Close"], tooltip="What to do with this agent")
+        ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Pull request…", "Continue", "Discard", "Stop", "Close"], tooltip="What to do with this agent")
         ag_transcript = prism.document("")
         ag_menu = prism.context_menu([])
         ag_left_source = agent_leftovers
@@ -3114,6 +3114,12 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ag_place = prism.choice(["folder", "worktree"], default="folder")
         ag_project = prism.choice([], tooltip="Another project you trust: the agent gets a worktree there")
         ag_projects_show = prism.field(False)
+        ag_machine = prism.choice([THIS_COMPUTER], tooltip="Where the agent works: it can be on a clone of this project elsewhere, over ssh")
+        ag_machine_show = prism.field(False)
+        ag_elsewhere = prism.text_field("", placeholder="box:~/prog/project")
+        ag_elsewhere_show = prism.field(False)
+        ag_elsewhere_note = prism.label("", wrap=True)
+        ag_elsewhere_noted = prism.field(False)
         ag_issue = prism.label("")
         ag_issue_show = prism.field(False)
         ag_task = prism.text_area("", rows=6, max_rows=12, mono=False)

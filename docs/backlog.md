@@ -47,7 +47,7 @@ past session can be continued: `.candide/agents.json` finds it, the agent replay
 Left:
 - Done 2026-12-23: a session can start *workers*, here or in another trusted project (`agents.*`,
   `docs/superpowers/specs/2026-12-23-manager-agent-design.md`); the "+" popup has a Project choice too.
-  A worker of another project is reviewed from this window too since 2026-12-25. Left: workers on other machines.
+  A worker of another project is reviewed from this window too, and a worker can work on another machine, since 2026-12-25.
 
 ## GitHub
 
@@ -91,7 +91,9 @@ tabs, started with a task.
 Done 2026-12-25: a failure, an issue, a pull request, problems or the selected lines given to an agent that already runs, in the
 Agents panel or in a Herdr terminal (`ui/task_takers.py`).
 
-Left: a real ACP agent over ssh, which would bring questions, diffs and the Keep/Drop review to other machines.
+Done 2026-12-25: an ACP agent over ssh, with questions, diffs and the Keep/Drop review
+(`docs/superpowers/specs/2026-12-25-agents-over-ssh-design.md`). Left: Candide's own tools for it (they would answer for this machine), and
+another project than the one open here.
 
 Keep in mind: core is a preview (0.x, "the API only grows"); a status is only known for programs that
 report it (OSC 7501); its trust model (`docs/security.md`), since a client can type in any terminal. Herdr

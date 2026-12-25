@@ -4,12 +4,13 @@ import functools
 import itertools
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from candide.agents import worktree
+from candide.agents import remote, worktree
 from candide.agents.conversation import Conversation, Waiting
 from candide.agents.events import (
     Answered,
@@ -27,6 +28,7 @@ from candide.agents.events import (
 from candide.agents.history import History, Past
 from candide.agents.preamble import preamble
 from candide.agents.preferences import Preferences
+from candide.agents.remote import Machine
 from candide.agents.worktree import AgentWorktree
 from candide.core.agents import (
     AgentMissing,
@@ -37,6 +39,7 @@ from candide.core.agents import (
 )
 from candide.core.core import Core, open_workspace
 from candide.core.recent import RecentFolders
+from candide.core.ssh import SshError
 from candide.core.trust import Trust, user_settings
 from candide.plugins.git import inside_repository
 
@@ -58,6 +61,7 @@ class Running:
     ended: bool = False
     conversation: str = ""  # the agent's id for it, once prompted
     root: Path | None = None  # the project's folder; the window's own, or another for a worker
+    machine: Machine | None = None  # the other computer its agent works on; `worktree` is then the mirror
     task: str = ""  # what a manager agent started it for
     purpose: object = None  # what the window started it for: an issue, a failed run
     busy: bool = False  # from a prompt until its turn's end is told
@@ -345,6 +349,24 @@ class Sessions:
     def resume(self, past: Past, auto: bool) -> int:
         return self.open(past.agent, past.place, auto, past)
 
+    def again(self, id: int) -> int:
+        """Another session in the place of one that ended, with its conversation when it had one. The old one stays
+        until it is forgotten."""
+        before = self.get(id)
+        if not before.ended:
+            raise ValueError("this session has not ended")
+        if before.root not in (None, Path(self._core.workspace.root).resolve()):
+            raise ValueError(f"open {before.root} to continue this session there")
+        self._wait_cleanup(id)
+        name = before.worktree.name if before.worktree is not None else ""
+        past = Past(before.spec.name, before.conversation, before.place, name, before.task, time.time())
+        auto = before.session is not None and before.session.auto
+        continued = self.open(
+            before.spec.name, before.place, auto, past if before.conversation else None, task=before.task, before=before
+        )
+        self.get(continued).purpose = before.purpose
+        return continued
+
     def _past_worktree(self, past: Past | None) -> AgentWorktree | None:
         """The worktree a past session left; never a folder the history file made up."""
         if past is None:
@@ -360,9 +382,12 @@ class Sessions:
         return found
 
     def open(
-        self, agent: str, place: str, auto: bool, past: Past | None = None, *, project: Path | None = None, task: str = ""
+        self, agent: str, place: str, auto: bool, past: Past | None = None, *, project: Path | None = None, task: str = "",
+        elsewhere: str = "", before: Running | None = None,
     ) -> int:
-        """`project`: another folder the user trusts, for a worktree there; `task` names the session."""
+        """`project`: another folder the user trusts, for a worktree there; `task` names the session.
+        `elsewhere`: a clone of this project on another machine, as `box:~/prog/project`, for a worktree there. `before`: the
+        ended session whose place it takes."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("the sessions are closed")
@@ -370,11 +395,15 @@ class Sessions:
         root = Path(project).expanduser().resolve() if project is not None else own
         if root != own and (place != "worktree" or past is not None):
             raise ValueError("in another project, a session has a worktree of its own")
+        if elsewhere and (place != "worktree" or root != own):
+            raise ValueError("on another machine, a session has a worktree of this project")
         self._check_root(root, place)
-        kept = self._past_worktree(past)
+        kept = before.worktree if before is not None else self._past_worktree(past)
         if past is not None and (place == "worktree") != (kept is not None):
             raise ValueError("this past session does not say which worktree it had")
         spec = self._spec(agent)
+        if elsewhere or (kept is not None and remote.of(root, kept) is not None):
+            return self._open_elsewhere(spec, auto, past, kept, elsewhere, task)
         session_id = next(self._ids)
         command, placeholder = self._command(session_id, spec, place, (root, own))
         if self._superseded(session_id, placeholder):
@@ -421,6 +450,39 @@ class Sessions:
             else:
                 self._discard_built(root, None if kept else wt, opened_core, url)
             raise
+
+    def _open_elsewhere(
+        self, spec: AgentSpec, auto: bool, past: Past | None, kept: AgentWorktree | None, elsewhere: str, task: str
+    ) -> int:
+        """Without Candide's tools: they answer for this machine."""
+        from candide.agents.session import AgentSession
+
+        root = Path(self._core.workspace.root).resolve()
+        wt = kept or remote.create(root, spec.name, *remote.parse(elsewhere))
+        try:
+            if kept is None:
+                self._history.forget_worktree(wt.name)
+            machine = Machine(root, wt, remote.of(root, wt))
+            session_id = next(self._ids)
+            session = AgentSession(
+                spec, worktree.working_path(root, wt), lambda event: self._handle_event(session_id, event),
+                machine=machine, auto=auto, preamble=preamble([], "worktree", tools=False, machine=machine.host),
+                **self._kept_choices(session_id, spec, past),
+            )
+            running = Running(
+                session_id, spec, "worktree", wt, session, self._core, "",
+                conversation=past.conversation if past is not None else "", root=root, machine=machine, task=task,
+            )
+            with self._lock:
+                if self._closed:
+                    raise RuntimeError("the sessions are closed")
+                self._running[session_id] = running
+        except Exception:
+            if kept is None:
+                remote.discard(root, wt)
+            raise
+        session.start()
+        return session_id
 
     def _superseded(self, session_id: int, placeholder: Running | None) -> bool:
         """The install placeholder was stopped, closed or forgotten while the adapter installed."""
@@ -516,12 +578,18 @@ class Sessions:
             bare_preamble=preamble(commands, place, tools=False),
             read_file=self._read_unsaved if place == "folder" else (lambda path: None),
             write_file=self._write_unsaved if place == "folder" else (lambda path, text, seen: None),
-            conversation=past.conversation if past is not None else None,
-            on_prompt=lambda conversation, text: self._prompted(session_id, conversation, text),
-            preferred=self._preferences.of(spec.name),
-            chosen=dict(self._chosen),
-            on_picked=functools.partial(self._preferences.picked, spec.name),
+            **self._kept_choices(session_id, spec, past),
         )
+
+    def _kept_choices(self, session_id: int, spec: AgentSpec, past: Past | None) -> dict:
+        """What a session takes from earlier ones, and tells the next."""
+        return {
+            "conversation": past.conversation if past is not None else None,
+            "on_prompt": lambda conversation, text: self._prompted(session_id, conversation, text),
+            "preferred": self._preferences.of(spec.name),
+            "chosen": dict(self._chosen),
+            "on_picked": functools.partial(self._preferences.picked, spec.name),
+        }
 
     def _read_unsaved(self, path: Path) -> str | None:
         read = self._read_file  # of the window there is now, if any
@@ -620,25 +688,25 @@ class Sessions:
         if running.worktree is None:
             return False, "not a worktree session"
         self._wait_cleanup(id)
-        return worktree.merge(self._root_of(running), running.worktree, running.worktree.name)
+        return _merge(self._root_of(running), running.worktree)
 
     def discard(self, id: int) -> tuple[bool, str]:
         running = self.get(id)
         if running.worktree is None:
             return False, "not a worktree session"
         self.stop(id)
-        return worktree.discard(self._root_of(running), running.worktree)
+        return remote.discard(self._root_of(running), running.worktree)
 
     def _root_of(self, running: Running) -> Path:
         return running.root or self._core.workspace.root
 
     def merge_leftover(self, wt: AgentWorktree) -> tuple[bool, str]:
         self._refuse_owned(wt)
-        return worktree.merge(self._core.workspace.root, wt, wt.name)
+        return _merge(self._core.workspace.root, wt)
 
     def discard_leftover(self, wt: AgentWorktree) -> tuple[bool, str]:
         self._refuse_owned(wt)
-        return worktree.discard(self._core.workspace.root, wt)
+        return remote.discard(self._core.workspace.root, wt)
 
     def leftovers(self) -> list[AgentWorktree]:
         with self._lock:
@@ -697,6 +765,8 @@ class Sessions:
         if isinstance(event, TurnEnded) and running is not None and running.stopping:
             event = TurnEnded("cancelled")
         self._tell(session_id, event)
+        if running is not None and running.machine is not None and isinstance(event, TurnEnded):
+            threading.Thread(target=_bring, args=(running,), name="candide-agent-files", daemon=True).start()
         following = self._turn_over(running, event) if running is not None else None
         if following is not None:
             self._send(running, following)
@@ -732,8 +802,9 @@ class Sessions:
             with contextlib.suppress(Exception):
                 running.session.stop()
         with contextlib.suppress(Exception):
-            _stop_mcp(running.mcp_url)
-        if running.worktree is not None:
+            if running.mcp_url:
+                _stop_mcp(running.mcp_url)
+        if running.core is not self._core:
             running.core.close()
 
     def _emit(self, session_id: int, event: object) -> None:
@@ -765,10 +836,10 @@ class Sessions:
                 running = self._running.get(session_id)
                 if running is None or running.ended or running.session is None:
                     refusal = "the session ended"
-                elif running.session.auto and not info.always_asks:
+                elif running.session.auto and not info.insists(arguments):
                     notice_auto = True
                 else:
-                    waiting = _Approval(next(self._approval_ids), info.name, info.always_asks)
+                    waiting = _Approval(next(self._approval_ids), info.name, info.insists(arguments))
                     self._approvals.setdefault(session_id, []).append(waiting)
             if waiting is not None:
                 question = ApprovalAsk(waiting.id, info.name, arguments)
@@ -813,6 +884,22 @@ def _stop_mcp(url: str) -> None:
     from candide.mcp_server import stop_mcp
 
     stop_mcp(url)
+
+
+def _merge(root: Path, wt: AgentWorktree) -> tuple[bool, str]:
+    try:
+        remote.bring(root, wt)
+    except SshError as error:
+        return False, f"{error}. Review shows what was brought here before: Keep all takes it"
+    return worktree.merge(root, wt, wt.name)
+
+
+def _bring(running: Running) -> None:
+    """The agent's files, while its machine can be reached."""
+    try:
+        remote.bring(running.root, running.worktree)
+    except (OSError, RuntimeError) as error:
+        _LOGGER.warning("the files of %s are not brought here: %s", running.worktree.name, error)
 
 
 def _call(callback: Callable[[int, object], None], session_id: int, event: object) -> None:

@@ -38,7 +38,9 @@ class Thought:
 
 
 def approval_line(ask: ApprovalAsk) -> str:
-    return f"{ask.command} {ask.arguments}" if ask.arguments else ask.command
+    """The short ones first: a long one never hides where a command goes."""
+    arguments = dict(sorted(ask.arguments.items(), key=lambda item: len(str(item[1]))))
+    return f"{ask.command} {arguments}" if arguments else ask.command
 
 
 THINKING_LINK = "thinking:"

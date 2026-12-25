@@ -15,10 +15,11 @@ from dataclasses import dataclass, field, replace
 
 import prism
 
-from candide.agents import worktree
+from candide.agents import remote, worktree
 from candide.agents.conversation import Waiting
 from candide.agents.history import Past
 from candide.agents.issue_prompt import Task
+from candide.agents.known_places import KnownPlaces
 from candide.agents.diffs import unified
 from candide.agents.events import (
     Answered,
@@ -57,6 +58,12 @@ from candide.ui.task_takers import conversations, terminals, told_elsewhere
 _LOGGER = logging.getLogger(__name__)
 MORE = "⋯"
 NEW_SESSION = "New session"
+THIS_COMPUTER = "This computer"
+_ANOTHER = "Another machine\u2026"
+_ELSEWHERE_NOTE = (
+    "A machine of your ssh configuration and a clone of this project there. The agent must be installed and logged in there, and "
+    "ssh must need no password."
+)
 NO_SESSION = "No agent session: press + to start one"
 _DIFF_LINK = "diff:"
 _ASK_BUTTONS = 4  # with more answers than that, the last button lists them all
@@ -139,6 +146,8 @@ def header_text(view: SessionView | None) -> str:
     if view is None:
         return NO_SESSION
     where = f"worktree {view.branch}" if view.branch else view.place
+    if view.machine:
+        where += f" on {view.machine}"
     if view.project:
         where += f" of {view.project}"
     count = len(view.changed)
@@ -180,6 +189,7 @@ class SessionView:
     unread: bool = False  # it ended a turn while another one was shown
     doing: str = ""  # a worker's task, in a few words
     project: str = ""  # the name of the other project it works in; "" for this one
+    machine: str = ""  # the other computer it works on
 
     @property
     def label(self) -> str:
@@ -305,6 +315,7 @@ class AgentsSide:
         w.ag_past.observe(self._past_chosen)
         w.ag_project.observe(self._project_chosen)
         w.ag_agent.observe(lambda _label: self._show_new_rows())
+        w.ag_machine.observe(lambda _label: self._show_new_rows())
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
         self._images = PastedImages(w, self._completion.insert, self._image_refusal)
@@ -335,7 +346,12 @@ class AgentsSide:
         is_new, taker = w.ag_past.value not in self._past, self._takers.get(w.ag_agent.value)
         w.ag_is_new.value = is_new
         w.ag_projects_show.value = is_new and self._task is None and len(self._projects) > 1
-        w.ag_place_show.value = is_new and taker is None
+        may_leave = is_new and taker is None and _PLACES[1] in w.ag_place.options and self._projects.get(w.ag_project.value) is None
+        elsewhere = may_leave and w.ag_machine.value != THIS_COMPUTER
+        w.ag_machine_show.value = may_leave
+        w.ag_place_show.value = is_new and taker is None and not elsewhere
+        w.ag_elsewhere_show.value = elsewhere and w.ag_machine.value == _ANOTHER
+        w.ag_elsewhere_noted.value = elsewhere and bool(w.ag_elsewhere_note.value)
         w.ag_new_auto_show.value = not isinstance(taker, Terminal)
         w.ag_unasked.value = isinstance(taker, Terminal) and self._task is not None and self._task.from_outside
         w.ag_start.text = "Start" if taker is None else "Send"
@@ -344,6 +360,7 @@ class AgentsSide:
         elsewhere = self._projects.get(label) is not None
         self.w.ag_place.options = _PLACES[1:] if elsewhere else self._places()
         self.w.ag_place.value = "worktree" if elsewhere else self.sessions.default_place()
+        self._show_new_rows()
 
     def _places(self) -> list[str]:
         return _PLACES if inside_repository(self.w.core.workspace.root) else _PLACES[:1]
@@ -418,9 +435,12 @@ class AgentsSide:
                         vb.visible_if(w.ag_may_continue, lambda: vb.form_row("Session", w.ag_past)),
                         vb.visible_if(w.ag_is_new, lambda: vb.form_row("Agent", w.ag_agent)),
                         vb.visible_if(w.ag_projects_show, lambda: vb.form_row("Project", w.ag_project)),
+                        vb.visible_if(w.ag_machine_show, lambda: vb.form_row("Runs on", w.ag_machine)),
+                        vb.visible_if(w.ag_elsewhere_show, lambda: vb.form_row("Folder there", w.ag_elsewhere)),
                         vb.visible_if(w.ag_place_show, lambda: vb.form_row("Works in", w.ag_place)),
                     )
                 ),
+                vb.visible_if(w.ag_elsewhere_noted, lambda: vb.widget(w.ag_elsewhere_note)),
                 vb.visible_if(w.ag_new_auto_show, lambda: vb.widget(w.ag_new_auto)),
                 vb.visible_if(w.ag_unasked, lambda: vb.widget(w.ag_unasked_text)),
                 vb.hstack(
@@ -447,6 +467,7 @@ class AgentsSide:
             view = SessionView(
                 session_id, running.spec.title, running.place, branch,
                 doing=running.task, project=running.root.name if elsewhere else "",
+                machine=running.machine.host if running.machine is not None else "",
             )
             self._views[session_id] = view
             self._show_choices()
@@ -708,6 +729,7 @@ class AgentsSide:
             self.w.ag_place.options = [place]
         if place in self.w.ag_place.options:
             self.w.ag_place.value = place
+        self._show_new_rows()
 
     def _offer_running(self, task: Task, place: str, may_continue: bool) -> None:
         w, root = self.w, pathlib.Path(self.w.core.workspace.root).resolve()
@@ -745,6 +767,9 @@ class AgentsSide:
         self._projects = {shown(own): None, **{shown(path): path for path in others}}
         w.ag_project.options = list(self._projects)
         w.ag_project.value = shown(own)
+        w.ag_machine.options = [THIS_COMPUTER, *KnownPlaces().of(own), _ANOTHER]
+        w.ag_machine.value = THIS_COMPUTER
+        w.ag_elsewhere_note.value = _ELSEWHERE_NOTE
         self._project_chosen(shown(own))
         self._past_chosen(NEW_SESSION)
 
@@ -752,6 +777,11 @@ class AgentsSide:
         w = self.w
         agent = self._agent_names.get(w.ag_agent.value)
         past = self._past.get(w.ag_past.value)
+        try:
+            elsewhere = self._elsewhere()
+        except ValueError as error:
+            self._note_elsewhere(str(error))
+            return
         w.ag_popup.open = False
         if self._task is not None:
             self._task = replace(self._task, prompt=w.ag_task.value)
@@ -767,14 +797,18 @@ class AgentsSide:
         if agent is None:
             w.status.value = "Choose an agent first"
             return
+        if elsewhere:
+            w.status.value = f"Preparing {elsewhere}\u2026"
         self._open_session(
             self._open_for,
             self._task,
             agent,
-            w.ag_place.value,
+            "worktree" if elsewhere else w.ag_place.value,
             w.ag_new_auto.value,
             project=self._projects.get(w.ag_project.value) if self._task is None else None,
-            then=self._opened,
+            elsewhere=elsewhere,
+            then=self._opened_elsewhere if elsewhere else self._opened,
+            failed=self._refused_elsewhere if elsewhere else None,
         )
 
     def _open_session(self, call, *args, then, **more) -> None:
@@ -792,6 +826,29 @@ class AgentsSide:
     def _not_started(self) -> None:
         self._sent_early = False
         self.w.ag_popup.open = False
+
+    def _elsewhere(self) -> str:
+        """The clone on another machine to work in, "" for this computer; ValueError when it is not one."""
+        w = self.w
+        if not w.ag_machine_show.value or w.ag_machine.value in (None, THIS_COMPUTER):
+            return ""
+        place = w.ag_elsewhere.value if w.ag_machine.value == _ANOTHER else w.ag_machine.value
+        return ":".join(remote.parse(place))
+
+    def _note_elsewhere(self, why: str) -> None:
+        self.w.ag_elsewhere_note.value = why
+        self._show_new_rows()
+
+    def _opened_elsewhere(self, session_id: int) -> None:
+        self.w.status.value = ""
+        self._opened(session_id)
+
+    def _refused_elsewhere(self, error: Exception) -> None:
+        """The form again, as it was filled in, with the reason; unless the user went on to something else."""
+        self.w.status.value = f"agents: {error}"
+        if not self.w.ag_popup.open:
+            self._note_elsewhere(str(error))
+            self.w.ag_popup.open = True
 
     def _give_to(self, taker: int | Terminal, task: Task) -> None:
         if isinstance(taker, int):
@@ -826,6 +883,8 @@ class AgentsSide:
         """On a worker: the agent has its task even if the window closes meanwhile."""
         try:
             session_id = self.sessions.open(*args, **more)
+            if elsewhere := more.get("elsewhere"):
+                KnownPlaces().used(pathlib.Path(self.w.core.workspace.root), elsewhere)
             if task is not None:
                 self.sessions.get(session_id).purpose = task
                 if task.prompt.strip():
@@ -937,10 +996,17 @@ class AgentsSide:
             self.w._review.start(view.id)
         elif label == "Pull request…":
             self._pull_request(view)
+        elif label == "Continue":
+            self._submit(self.sessions.again, view.id, then=lambda session_id: self._continued(view, session_id), worker=self._opener)
         elif label == "Discard" and view.branch:
             self.ask_discard(view.id)
         elif label in _SESSION_CALLS:
             self._run_session_call(view, label)
+
+    def _continued(self, before: SessionView, session_id: int) -> None:
+        if before.id in self._views:
+            self._close(before)
+        self._opened(session_id)
 
     def _pull_request(self, view: SessionView) -> None:
         """The pull request form for a worktree session's branch; what the agent left uncommitted is
@@ -955,6 +1021,7 @@ class AgentsSide:
         github = GitHub(wt.path)
 
         def read() -> worktree.Unpublished:
+            remote.bring(self.sessions.get(view.id).root, wt)
             return worktree.unpublished(wt, github.remotes_of(github.target("")))
 
         self.w.status.value = "Reading what it would publish…"
@@ -1115,15 +1182,18 @@ class AgentsSide:
             self._pictures.stop()
         self._opener.shutdown(wait=False, cancel_futures=True)
 
-    def _submit(self, call, *args, then, worker=None, **more) -> None:
+    def _submit(self, call, *args, then, failed=None, worker=None, **more) -> None:
         w = self.w
         future = (worker or w._runner).submit(call, *args, **more)
-        future.add_done_callback(lambda done: w._post(lambda: self._done(done, then)))
+        future.add_done_callback(lambda done: w._post(lambda: self._done(done, then, failed)))
 
-    def _done(self, future, then) -> None:
+    def _done(self, future, then, failed) -> None:
         try:
             result = future.result()
         except Exception as error:
-            self.w.status.value = f"agents: {error}"
+            if failed is not None:
+                failed(error)
+            else:
+                self.w.status.value = f"agents: {error}"
             return
         then(result)

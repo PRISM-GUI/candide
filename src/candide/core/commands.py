@@ -17,10 +17,14 @@ class CommandInfo:
     mutating: bool
     schema: dict
     asks: Callable[[dict], bool] | None = None  # whether these arguments need the user's approval
-    always_asks: bool = False  # also of an agent whose requests are approved by themselves: it reaches beyond this computer
+    # Whether they need it also of an agent whose requests are approved by themselves: it reaches beyond this computer
+    always_asks: bool | Callable[[dict], bool] = False
 
     def needs_approval(self, arguments: dict) -> bool:
-        return self.mutating or (self.asks is not None and self.asks(arguments))
+        return self.mutating or (self.asks is not None and self.asks(arguments)) or self.insists(arguments)
+
+    def insists(self, arguments: dict) -> bool:
+        return self.always_asks(arguments) if callable(self.always_asks) else self.always_asks
 
 
 @dataclass(frozen=True)
@@ -56,7 +60,8 @@ class Commands:
         self._commands: dict[str, _Command] = {}
 
     def command(
-        self, name: str, *, mutating: bool = False, asks: Callable[[dict], bool] | None = None, always_asks: bool = False
+        self, name: str, *, mutating: bool = False,
+        asks: Callable[[dict], bool] | None = None, always_asks: bool | Callable[[dict], bool] = False,
     ) -> Callable:
         def register(function: Callable) -> Callable:
             if name in self._commands:
@@ -66,7 +71,7 @@ class Commands:
                 function,
                 model,
                 CommandInfo(
-                    name, function.__doc__ or "", mutating or always_asks, model.model_json_schema(), asks, always_asks
+                    name, function.__doc__ or "", mutating or always_asks is True, model.model_json_schema(), asks, always_asks
                 ),
             )
             return function

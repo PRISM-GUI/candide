@@ -12,7 +12,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Never run with a real agent.
 - "Review > Conversation Below or Beside" is the user's to choose: a window that gets narrow does not do it by itself (PRISM
   does not tell a window's width to Python).
-- One review open in two windows keeps the drafts the last one wrote.
 - A file that is not text, or one of new files over 64 MB together, is only said to have changed.
 
 ## Pictures and data files
@@ -57,11 +56,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Manager window
 
 - The manager's model and effort can be chosen before it runs from its second run on: only the agent tells what there is.
-- Keep/Drop review of a worker of another project; workers on other machines.
 - Never run with a real manager agent, on macOS or on Windows.
 
 ## Agent sessions
 
+- An agent on another machine (ssh): never run with a real machine nor a real agent, only with a fake `ssh`. The other machine needs `sh` (no Windows).
+  Large files it makes and git does not ignore are copied here after each turn, whatever their size.
 - File writes through the client (`fs/write_text_file`): never tried with a real agent.
 - Pasted pictures: never tried on a Mac.
 

@@ -563,7 +563,7 @@ def test_a_session_opening_slowly_does_not_hold_up_palette_commands(window):
     release = threading.Event()
     entered = threading.Event()
 
-    def slow_open(agent, place, auto, project=None):
+    def slow_open(agent, place, auto, project=None, elsewhere=""):
         entered.set()
         release.wait(20)
         raise RuntimeError("never opened")
