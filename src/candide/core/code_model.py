@@ -292,9 +292,23 @@ class CodeModel:
         provider = self._provider_for_path(path)
         return provider.selection_ranges_async(path, places) if provider is not None else _answered([])
 
+    @property
+    def settling(self) -> bool:
+        """A language server starts, or still reads the project: an answer about all of it may miss things."""
+        return any(getattr(provider, "settling", False) for provider in self.providers())
+
+    def wake(self, seconds: float) -> bool:
+        """Starts the servers that do not run and waits until they answer; False when there was none to start. Not on the
+        window's thread."""
+        asleep = [provider for provider in self.providers() if getattr(provider, "asleep", False)]
+        for provider in asleep:
+            provider.wake()
+        return any([provider.wait_ready(seconds) for provider in asleep])
+
     def workspace_symbols_async(
         self, query: str
     ) -> concurrent.futures.Future[list[Symbol]]:
+        """Of the whole project. It starts the servers that do not run yet, whose first answers are then empty: see `settling`."""
         providers = self.providers()
         if not providers:
             return _answered([])

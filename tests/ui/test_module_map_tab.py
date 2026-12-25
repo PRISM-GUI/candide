@@ -442,6 +442,12 @@ def test_the_window_opens_the_map_in_a_tab(tmp_path):
             assert window.core.commands.run("graph.show_modules", folder="") is None
             app.wait_until(lambda: MODULES_KEY in window.open_files.to_list() and window.mm_note.value.startswith("2 modules"), 10)
             assert window.mm_folder.value == "The whole project" and window._tab_title(MODULES_KEY) == "Module map"
+            ways = lambda: (window.mm_can_back.value, window.mm_can_up.value)  # noqa: E731
+            assert ways() == (False, False)
+            window._post(lambda: window._modules.map.show("core"))
+            app.wait_until(lambda: ways() == (True, True), 5)
+            window._post(window._modules.map.back)
+            app.wait_until(lambda: ways() == (False, False) and window.mm_note.value.startswith("2 modules"), 10)
             window.mm_view.value = MATRIX
             app.wait_until(lambda: window.mm_as_matrix.value and not window.mm_drawn.value, 5)
             assert [window.mm_rows.cell_text(row, 0) for row in range(2)] == ["1  a.py", "2  core/"]

@@ -1,5 +1,7 @@
 """Going to a line, by its number or by a place pasted from a program's output."""
 
+import concurrent.futures
+
 import prism
 import pytest
 
@@ -95,3 +97,34 @@ def test_a_link_to_another_computer_is_said_and_not_opened(window, monkeypatch, 
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, lambda: window._open_link(f"{path}:2:0"))
         assert opened == [] and window.status.value == f"{path} is on another computer: not opened"
+
+
+def test_symbols_of_the_project_come_once_the_server_that_starts_is_ready(tmp_path, monkeypatch):
+    from candide.core.code_model import Symbol
+    from candide.core.location import Location, Position, Range
+    from candide.ui import quick_open_window
+
+    class Server:
+        settling, symbols = True, []
+
+        def workspace_symbols_async(self, _query):
+            answer = concurrent.futures.Future()
+            answer.set_result(self.symbols)
+            return answer
+
+    monkeypatch.setattr(quick_open_window, "_AGAIN", 0.05)
+    core = open_workspace(tmp_path)
+    server = Server()
+    core.code_model._providers = {"fake": server}
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=30) as app:
+            _on_logic_thread(window, app, lambda: window._quick.show("#wid"))
+            app.wait_until(lambda: "still reading the project" in window.quick_hint.value, 5)
+            server.symbols = [Symbol("Widget", "class", Location("a.py", Range(Position(1, 0), Position(1, 6))))]
+            app.wait_until(lambda: len(window.quick_results.to_list()) == 1 and "may be more" in window.quick_hint.value, 5)
+            server.settling = False
+            _on_logic_thread(window, app, lambda: window._quick.show("#widg"))
+            app.wait_until(lambda: "Enter takes the first" in window.quick_hint.value, 5)
+    finally:
+        window.close()

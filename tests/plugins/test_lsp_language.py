@@ -582,6 +582,38 @@ def test_a_server_that_is_asked_or_has_a_window_goes_on(idle):
     _until(lambda: plugin.resting)
 
 
+@pytest.mark.timeout(90)
+def test_a_search_of_the_project_starts_the_server_with_one_of_its_files(tmp_path):
+    fake = Language("fake", ["*.fake"], "", servers=[_fake_server(tmp_path, "server")])
+    core = _core(tmp_path, Languages([fake, Language("other", ["*.other"], "")]))
+    for name in ("a.other", "b.fake", "c.fake"):
+        (tmp_path / name).write_text("x\n", encoding="utf-8")
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        assert plugin.asleep and not core.code_model.settling
+        assert core.code_model.workspace_symbols_async("x").result(5) == []
+        assert core.code_model.settling
+        assert core.code_model.wake(30) and not core.code_model.settling and not plugin.asleep
+        plugin.workspace_symbols_async("x")
+        _until(lambda: _openings(tmp_path) == 1)
+        assert core.documents.get("b.fake") is not None and core.documents.get("c.fake") is None
+    finally:
+        plugin.stop()
+    assert core.documents.get("b.fake") is None
+
+
+def test_a_search_starts_nothing_for_a_language_the_project_has_no_file_of(tmp_path):
+    core = _core(tmp_path, Languages([Language("fake", ["*.fake"], "", servers=[_fake_server(tmp_path, "server")])]))
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        assert plugin.workspace_symbols_async("x").result(5) == []
+        _until(lambda: not core.code_model.settling)
+        assert plugin.asleep
+        assert not core.code_model.wake(0.1) and not core.code_model.settling
+    finally:
+        plugin.stop()
+
+
 def test_imports_are_put_in_order_by_the_formatter_that_can(tmp_path, started):
     script = _write_script(tmp_path, "import sys\nprint(*sorted(sys.stdin.read().split('\\n')[:-1]), sep='\\n')\n")
     fake = Formatter("fake", [sys.executable, "-c", "raise SystemExit(1)"], [sys.executable, str(script), "{path}"])

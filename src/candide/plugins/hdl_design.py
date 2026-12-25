@@ -93,15 +93,6 @@ class HdlDesign:
         if (handle := self._handle) is not None:
             handle.cancel()
 
-    def runs_code(self) -> bool:
-        """Whether to read the design is to run the project's Python: so it is when that is not known."""
-        try:
-            project = self._project()
-            files = files_of(self._root, project.sources)
-            return language_of(file_of_top(self._root, project, files, self._runner.read_text)) == PYTHON
-        except ValueError:
-            return True
-
     def design(self, run_code: bool = False) -> Design:
         """RunsCode without `run_code`, for a design in Python that changed or was not read yet."""
         project = self._project()
@@ -115,7 +106,7 @@ class HdlDesign:
     def _read(self, project: Project, run_code: bool) -> Design:
         design = reading(self._root, project, FOLDER, self._runner.read_text, self._program, diagram=True)
         if design.language == PYTHON and not run_code:
-            raise RunsCode("the code changed, and to read it again is to run it: Read Again does")
+            raise RunsCode("the code changed, and to read it again is to run it: Read Again (fpga.read_design) does")
         (self._root / FOLDER).mkdir(parents=True, exist_ok=True)
         netlist = self._root / _NETLIST
         netlist.unlink(missing_ok=True)

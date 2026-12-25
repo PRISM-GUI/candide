@@ -5,6 +5,7 @@ from __future__ import annotations
 import concurrent.futures
 import functools
 import logging
+import threading
 
 from candide.core.place import place_of
 from candide.ui import go_to_place
@@ -19,6 +20,9 @@ _LOGGER = logging.getLogger(__name__)
 _WAYS = "A file, or file:line.   Start with  > actions   @ symbols of this file   # symbols of the project   % text"
 _KEYS = "Enter takes the first, or the one the arrows chose"
 _NOTHING = "Nothing matches"
+_STARTING = "The language server is still reading the project: what it finds comes here"
+_MAYBE_MORE = "The language server is still reading the project: there may be more"
+_AGAIN = 1.0  # seconds between two questions to a server that starts
 
 
 class QuickOpenSide:
@@ -186,10 +190,25 @@ class QuickOpenSide:
             self._show_rows([], [], none="Type a part of the symbol's name")
             return
         self.w.core.code_model.workspace_symbols_async(needle.strip()).add_done_callback(
-            lambda future: self.w._post(
-                lambda: self._symbols_found(query, answer_of(future) or [], place=True)
-            )
+            lambda future: self.w._post(lambda: self._found_in_project(query, answer_of(future) or []))
         )
+
+    def _found_in_project(self, query: str, symbols: list) -> None:
+        self._symbols_found(query, symbols, place=True)
+        if self.w.quick_query.value != query or not self.w.core.code_model.settling:
+            return
+        self.w.quick_hint.value = _MAYBE_MORE if symbols else _STARTING
+        if not symbols:
+            self._ask_later(query)
+
+    def _ask_later(self, query: str) -> None:
+        def ask() -> None:
+            if self.w.quick_open.open and self.w.quick_query.value == query:
+                self._refresh()
+
+        later = threading.Timer(_AGAIN, lambda: self.w._post(ask))
+        later.daemon = True
+        later.start()
 
     def _symbols_found(self, query: str, symbols: list, place: bool = False) -> None:
         if self.w.quick_query.value != query:

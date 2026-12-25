@@ -264,9 +264,7 @@ class ProfileSide:
 
     def _defined(self, name: list[str]) -> Location | None:  # worker thread
         code = self.w.core.code_model
-        for each in code.providers():
-            if getattr(each, "resting", False):
-                each.wait_ready(_WAIT_SECONDS)
+        code.wake(_WAIT_SECONDS)
         return defined(code.workspace_symbols_async(name[-1]).result(_WAIT_SECONDS), name)
 
     def _found(self, function: Function, done: Future) -> None:

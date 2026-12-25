@@ -42,18 +42,11 @@ class CodeTools:
         One line each: `path:line kind name (in container)`."""
         if not self._core.code_model.providers():
             raise Unavailable("no language server runs: open a file, or ask code.outline of one first")
-        woken = self._wake_servers()
+        woken = self._core.code_model.wake(WAIT_SECONDS)
         found = _answer(self._core.code_model.workspace_symbols_async(query))
         inside = [symbol for symbol in found if self._in_project(symbol.location.path)]
         listed = _listed([_symbol_line(symbol, symbol.location.path) for symbol in inside], limit, "No symbol")
-        return listed + ("\n(the language server was just started again: ask again if something is missing)" if woken else "")
-
-    def _wake_servers(self) -> bool:
-        """Those stopped because nobody asked them anything, which answer nothing before they are ready."""
-        resting = [each for each in self._core.code_model.providers() if getattr(each, "resting", False)]
-        for each in resting:
-            each.wait_ready(WAIT_SECONDS)
-        return bool(resting)
+        return listed + ("\n(the language server was just started: ask again if something is missing)" if woken else "")
 
     def outline(self, path: str) -> str:
         """The functions, classes and variables a file defines, in order, with their 1-based lines:

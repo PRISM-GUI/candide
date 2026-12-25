@@ -202,16 +202,15 @@ def test_what_it_needs_is_listed(project, core):
 
 
 def test_a_design_in_python_is_run_for_its_diagram_only_when_asked(project, core):
-    command = next(info for info in core.commands.list() if info.name == "fpga.blocks")
-    assert command.needs_approval({})
     ran = project / "ran"
     _write(project, **{"src/blink.py": f"open({str(ran)!r}, 'w')\n" + BLINK})
     _changed(core, "src/blink.py")
     with pytest.raises(RunsCode, match="Read Again"):
-        core.hdl_design.design()
+        core.commands.run("fpga.blocks")
     assert not ran.exists()
+    assert next(info for info in core.commands.list() if info.name == "fpga.read_design").needs_approval({})
     try:
-        core.hdl_design.design(run_code=True)
+        core.commands.run("fpga.read_design")
     except BlocksError as error:  # the stand-in for Yosys writes no netlist
         assert "netlist" in str(error)
     assert ran.exists()

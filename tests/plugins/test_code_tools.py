@@ -142,8 +142,8 @@ def test_a_rename_over_unsaved_edits_is_refused_and_outside_files_stay(project, 
 
 def test_a_server_that_rests_is_woken_for_a_search_by_name(project):
     core, server, _root = project
-    server.resting = True
-    server.wait_ready = lambda _timeout: setattr(server, "resting", False) or True
+    server.asleep, server.wake = True, lambda: None
+    server.wait_ready = lambda _timeout: setattr(server, "asleep", False) or True
     first = core.commands.run("code.symbols", query="f")
-    assert first.startswith("a.py:1 function f\n") and "just started again" in first
+    assert first.startswith("a.py:1 function f\n") and "was just started" in first
     assert core.commands.run("code.symbols", query="f") == "a.py:1 function f"

@@ -167,6 +167,11 @@ class LspSession:
         """The server reports background indexing (clangd's work-done progress)."""
         return self._indexing
 
+    @property
+    def settling(self) -> bool:
+        """It starts, or still reads the project: an answer may miss things. Not one that failed to start."""
+        return self._indexing or not (self._connected.is_set() or self._status_reported or self._stopping)
+
     def stop(self) -> None:
         self._stopping = True
         self._connected.clear()

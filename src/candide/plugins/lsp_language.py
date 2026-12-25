@@ -186,6 +186,10 @@ class LspLanguage:
         self._idle: threading.Timer | None = None
         self._missing_reported = False
         self._open: dict[str, Document] = {}
+        self._waking = threading.Lock()
+        self._woken = False
+        self._wake: concurrent.futures.Future | None = None  # the last one done for a search
+        self._kept_open = ""  # the file `wake` opened
         self._format_pool = concurrent.futures.ThreadPoolExecutor(1)
         core.facts.clear(spec.source)
         self._unsubscribe_documents = core.documents.observe(self._document_event)
@@ -206,6 +210,8 @@ class LspLanguage:
             idle.join()  # it may be stopping the server
         if session is not None:
             session.stop()
+        if self._kept_open:
+            self._core.documents.release(self._kept_open)
         self._format_pool.shutdown()
 
     @property
@@ -214,6 +220,36 @@ class LspLanguage:
         with self._using:
             self._used = time.monotonic()
             return self._ensure_session() if self.resting else self._running
+
+    @property
+    def asleep(self) -> bool:
+        """No server runs: none was needed yet, or it was stopped because nobody asked it."""
+        return self._running is None
+
+    @property
+    def settling(self) -> bool:
+        session, wake = self._running, self._wake
+        return (wake is not None and not wake.done()) or (session is not None and session.settling)
+
+    def wake(self) -> None:
+        """For a question about the whole project, asked before any of its files was opened: starts the server with one of
+        them, because clangd reads the project only once it has a file. Tried once. Not on the window's thread: the
+        project's files may still have to be listed."""
+        with self._waking:
+            if self._never_needed() and (path := self._first_file()) is not None:
+                try:
+                    self._core.documents.open(path, lease=True)
+                    self._kept_open = path
+                except (OSError, ValueError):
+                    self._ensure_session()
+            self._woken = True
+
+    def _never_needed(self) -> bool:
+        return not self._woken and not self._open and self._running is None
+
+    def _first_file(self) -> str | None:
+        of = self._core.languages.for_path
+        return next((path for path in self._core.workspace.files() if (it := of(path)) is not None and it.name == self._spec.language), None)
 
     def _watch_idle(self, seconds: float) -> None:
         if self._idle is not None:
@@ -319,6 +355,10 @@ class LspLanguage:
     def workspace_symbols_async(
         self, query: str
     ) -> concurrent.futures.Future[list[Symbol]]:
+        if self._never_needed():
+            if self._wake is None or self._wake.done():
+                self._wake = self._format_pool.submit(self.wake)
+            return _answered([])
         if self._session is None:
             return _answered([])
         return self._session.workspace_symbols_async(query)
@@ -448,6 +488,7 @@ class LspLanguage:
         """Stops the running session, if any, and starts the chosen server for the open documents."""
         with self._using:
             old, self._running = self._running, None
+            self._woken = False
             self.resting = self.resting or old is not None
         if old is not None:
             old.stop()

@@ -124,10 +124,12 @@ class ModuleMap:
         say: Callable[[str], None],
         show_list: Callable[[bool], None],
         more,
+        ways: Callable[[bool, bool], None] = lambda _back, _up: None,
         spawn: Callable[[Callable[[], None]], object] | None = None,
     ):
         self._core, self._diagram, self._matrix = core, diagram, matrix
         self._open_at, self._say, self._show_list, self._more = open_at, say, show_list, more
+        self._ways = ways  # told whether there is a folder to go back to, and one around
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-modules")
         self._spawn = spawn or self._worker.submit
         self.folder: str | None = None  # None: nothing is shown
@@ -178,6 +180,7 @@ class ModuleMap:
         self._draw()
 
     def _go(self, folder: str) -> None:
+        self._ways(bool(self._before), bool(folder))
         plugin = self._core.module_map
         if plugin is None:
             self._say("The module map is not available")
@@ -235,11 +238,10 @@ class ModuleMap:
         self._say(self._status(view))
 
     def _status(self, view: FolderView) -> str:
-        faint = "" if self._how == MATRIX else ", faint: implied by others"
-        legend = f"; red: closes a circle{faint}" if len(view.links) > 2 else ""
+        circles = "; red: closes a circle" if self._how == MATRIX and len(view.links) > 2 else ""  # the diagram has its legend
         partial = "; reading the imports\u2026 the map is not complete" if self._core.module_map.partial else ""
         count = len(view.nodes)
-        return f"{count} module{'' if count == 1 else 's'}{legend}{partial}"
+        return f"{count} module{'' if count == 1 else 's'}{circles}{partial}"
 
     def clicked(self, card_id: int) -> None:
         node = self._targets.get(card_id)
@@ -289,6 +291,7 @@ class ModuleMapSide:
             say=self._say,
             show_list=lambda shown: setattr(window.mm_listed, "value", shown),
             more=window.mm_more_source,
+            ways=self._ways,
         )
         self._menu = window._diagram_menu(lambda: window.mm_diagram, "module map")
         window.mm_more.observe_activate(self.map.more_chosen)
@@ -313,8 +316,8 @@ class ModuleMapSide:
             lambda: (
                 vb.hstack(
                     lambda: (
-                        vb.widget(w.mm_back),
-                        vb.widget(w.mm_up),
+                        vb.widget(w.mm_back, enabled=w.mm_can_back),
+                        vb.widget(w.mm_up, enabled=w.mm_can_up),
                         vb.widget(w.mm_folder),
                         vb.widget(w.mm_view),
                         vb.widget(w.mm_outside),
@@ -326,6 +329,9 @@ class ModuleMapSide:
                 vb.visible_if(w.mm_listed, lambda: vb.tree(w.mm_more, detail=False, filter=True)),
             )
         )
+
+    def _ways(self, back: bool, up: bool) -> None:
+        self.w.mm_can_back.value, self.w.mm_can_up.value = back, up
 
     def _look(self) -> None:
         w = self.w

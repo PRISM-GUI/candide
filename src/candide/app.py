@@ -2777,6 +2777,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wraps_no = prism.button("Cancel", primary=False)
         mm_back = prism.button("Back", primary=False)
         mm_up = prism.button("Up", primary=False)
+        mm_can_back = prism.field(False)
+        mm_can_up = prism.field(False)
         mm_folder = prism.label("")
         mm_view = prism.choice(VIEWS, default=VIEWS[0])
         mm_outside = prism.checkbox(True, "With what is outside")
