@@ -36,9 +36,12 @@ class DapClient:
         env: dict[str, str] | None,
         on_event: Callable[[str, dict], None],
         on_closed: Callable[[], None],
+        on_request: Callable[[str, dict], dict] | None = None,
     ):
+        """`on_request` answers what the adapter asks: the response's body, or raises why not."""
         self._on_event = on_event
         self._on_closed = on_closed
+        self._on_request = on_request or _refuse
         self._numbers = itertools.count(1)
         self._pending: dict[int, Future] = {}
         self._lock = threading.Lock()
@@ -125,17 +128,15 @@ class DapClient:
             self._answer(message)
         elif kind == "event":
             self._on_event(message.get("event", ""), message.get("body") or {})
-        elif kind == "request":  # runInTerminal and the like: nothing here provides them
-            self._send(
-                {
-                    "seq": next(self._numbers),
-                    "type": "response",
-                    "request_seq": message.get("seq"),
-                    "command": message.get("command"),
-                    "success": False,
-                    "message": "not supported",
-                }
-            )
+        elif kind == "request":
+            self._send(self._response(message))
+
+    def _response(self, asked: dict) -> dict:
+        about = {"seq": next(self._numbers), "type": "response", "request_seq": asked.get("seq"), "command": asked.get("command")}
+        try:
+            return {**about, "success": True, "body": self._on_request(str(asked.get("command")), asked.get("arguments") or {})}
+        except Exception as error:
+            return {**about, "success": False, "message": str(error)}
 
     def _answer(self, message: dict) -> None:
         with self._lock:
@@ -153,6 +154,10 @@ class DapClient:
             pending, self._pending = list(self._pending.values()), {}
         for future in pending:
             future.set_exception(AdapterEnded("the debug adapter has ended"))
+
+
+def _refuse(_command: str, _arguments: dict) -> dict:
+    raise DapError("not supported")
 
 
 def _refusal(response: dict) -> str:

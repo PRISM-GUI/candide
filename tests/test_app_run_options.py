@@ -1,3 +1,4 @@
+import importlib.util
 import sys
 
 import prism
@@ -14,7 +15,7 @@ SAYS = "import os, sys\nprint('got', sys.argv[1:], os.environ.get('MODE'))\n"
 @pytest.fixture
 def window(tmp_path):
     (tmp_path / "a.py").write_text(SAYS)
-    (tmp_path / "asks.py").write_text("print('hello', input('Who? '))\n")
+    (tmp_path / "asks.py").write_text("name = input('Who? ')\nprint('hello', name)\n")
     (tmp_path / "notes.txt").write_text("")
     Trust().trust(tmp_path)
     window = build_window(open_workspace(tmp_path))
@@ -89,3 +90,20 @@ def test_a_program_that_asks_runs_in_the_terminal_and_again_in_the_same_tab(wind
     window.app.wait_until(lambda: side.busy_names() == ["asks.py"] and "hello" not in side.terminal("asks.py").text, 20)
     assert window.tm_tabs.to_list() == ["asks.py"]
     window._post(lambda: side.terminal("asks.py").stop())
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not prism.has_terminal, reason="no terminal in this build of PRISM")
+@pytest.mark.skipif(importlib.util.find_spec("debugpy") is None, reason="debugpy is not installed")
+def test_a_debugged_program_that_asks_is_answered_in_the_terminal(window):
+    core, side = window.core, window._terminals
+    core.run_options.keep("asks.py", RunOptions(terminal=True))
+    core.breakpoints.toggle("asks.py", 1)
+    window._post(lambda: window._open("asks.py"))
+    window.app.wait_until(lambda: window.current_path == "asks.py", 20)
+    window._post(window._debug.debug_file)
+    window.app.wait_until(lambda: window.tm_tabs.to_list() == ["asks.py"] and "Who?" in side.terminal("asks.py").text, 60)
+    window._post(lambda: side.terminal("asks.py").send(b"ada\r"))
+    window.app.wait_until(lambda: core.debugger.state.status == "paused", 30)
+    assert "Paused at asks.py:2" in core.debugger.state.text
+    core.commands.run("debug.continue")
+    window.app.wait_until(lambda: "hello ada" in side.terminal("asks.py").text and core.debugger.state.status == "ended", 30)

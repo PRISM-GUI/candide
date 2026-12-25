@@ -22,6 +22,7 @@ command = ["lldb-dap"]
 # simplify: disableASLR off for every user, because a container's seccomp refuses the personality(2)
 # lldb asks for it with and the launch fails. Upgrade: retry without it when the refusal says "personality".
 launch = { request = "launch", program = "{exe}", cwd = "{build}", disableASLR = false }
+in_terminal = { console = "integratedTerminal", runInTerminal = true }  # its new name for it, and the one before
 
 [[debuggers]]
 name = "gdb"

@@ -27,7 +27,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Run options
 
-- A debugged or profiled program cannot be answered: "in the Terminal panel" is for Run only.
+- "In the Terminal panel" is for Run and Debug: a profiled program cannot be answered. gdb cannot run its program there (it is said); lldb-dap
+  is asked to in the words of its documentation, but was never tried.
 
 ## Profiles
 

@@ -1111,3 +1111,25 @@ def test_output_is_delivered_in_order_across_threads(tmp_path):
     reader.join(5)
     flusher.join(5)
     assert delivered == ["a", "debug adapter: b"]
+
+
+def test_an_adapter_has_its_program_started_in_a_terminal(tmp_path):
+    def debug(in_terminal):
+        log = tmp_path / f"{in_terminal is None}.log"
+        launch = {"request": "launch", "program": "a.py", "console": "integratedTerminal", "cwd": str(tmp_path)}
+        session = DebugSession(
+            FAKE, tmp_path, {"FAKE_DAP_LOG": str(log)}, launch, Breakpoints(), tmp_path, lambda _state: None, lambda _lines: None,
+            in_terminal=in_terminal,
+        )
+        session.start()
+        try:
+            wait_for(lambda: log.exists() and "runInTerminal answered" in log.read_text())
+        finally:
+            session.stop()
+        said = {line["command"]: line["arguments"] for line in map(json.loads, log.read_text().splitlines())}
+        return said["initialize"]["supportsRunInTerminalRequest"], said["runInTerminal answered"]["success"]
+
+    started = []
+    assert debug(lambda *program: started.append(program)) == (True, True)
+    assert started == [(["program", "two words"], tmp_path, {"A": "1"})]
+    assert debug(None) == (False, False)  # nobody asked for a terminal: nothing is run for the adapter

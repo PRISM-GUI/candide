@@ -36,6 +36,7 @@ class Debugger:
     command: list[str]
     launch: dict
     install: str | None = None  # a bare pip project name (also its module) that installs the adapter
+    in_terminal: dict | None = None  # what the launch says more to have the program in a terminal; None: it cannot
 
 
 @dataclass(frozen=True)

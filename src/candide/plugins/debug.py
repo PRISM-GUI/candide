@@ -2,6 +2,7 @@
 adapter, or an executable target once its build succeeds. One session at a time; its program's
 output goes to the Run panel."""
 
+import functools
 import pathlib
 import time
 from collections.abc import Callable
@@ -94,7 +95,7 @@ class DebugPlugin:
             return f"{language.display_name} files are debugged through a target"
         launch, cwd = self._as_wanted(path, launch, root, {} if of_its_own else python_env(self._core))
         title = f"Debugging {path}" + (f" with {launch['python']}" if "python" in launch else "")
-        return self._begin(adapter, launch, cwd, title)
+        return self._begin(adapter, launch, cwd, title, self._terminal_for(path, adapter, pathlib.PurePath(path).name))
 
     def test(self, id: str) -> str | None:
         """Debug pytest tests, given as tests.run takes them (`file::test`, a file...)."""
@@ -133,7 +134,16 @@ class DebugPlugin:
             return failure
         context = {"exe": str(executable), "build": str(model.folder), "root": str(self._core.workspace.root)}
         launch, cwd = self._as_wanted(of_target(target), debug_adapters.fill(adapter.launch, context), model.folder, {})
-        return self._begin(adapter, launch, cwd, f"Debugging {target}")
+        return self._begin(adapter, launch, cwd, f"Debugging {target}", self._terminal_for(of_target(target), adapter, target))
+
+    def _terminal_for(self, program: str, adapter: Debugger, tab: str) -> str:
+        """The tab its program is to run in, "" when the user does not want one or there is none."""
+        if not self._core.run_options.of(program).terminal or self._core.run_in_terminal is None:
+            return ""
+        if adapter.in_terminal is None:
+            self._core.post(lambda: self._core.set_status(f"{adapter.name} cannot run it in the Terminal panel: what it asks for cannot be answered"))
+            return ""
+        return tab
 
     def _as_wanted(self, name: str, launch: dict, cwd: pathlib.Path, env: dict[str, str]) -> tuple[dict, pathlib.Path]:
         """The launch, and the folder, with the options the user keeps for the program."""
@@ -362,7 +372,7 @@ class DebugPlugin:
             return f"Not started: {build}"
         return None
 
-    def _begin(self, adapter: Debugger, launch: dict, cwd, title: str) -> None:
+    def _begin(self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "") -> None:
         argv = debug_adapters.resolve(adapter)
         if self._session is not None:
             self._session.stop()
@@ -372,16 +382,23 @@ class DebugPlugin:
             argv,
             cwd,
             None,
-            launch,
+            {**launch, **adapter.in_terminal} if tab else launch,
             self._core.breakpoints,
             self._core.workspace.root,
             lambda state: self._changed(run, session, state),
             lambda lines: None if session.ended else self._core.output.write(run, lines),
             self._core.exception_filters,
+            functools.partial(self._run_in_terminal, tab) if tab else None,
         )
         self._session = session
         self._core.debugger.source = session
         session.start()
+
+    def _run_in_terminal(self, tab: str, argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> None:
+        show = self._core.run_in_terminal
+        if show is None:
+            raise ValueError("the window that has the terminals was closed")
+        self._core.post(lambda: show(tab, argv, cwd, env))
 
     def _stop_run(self) -> None:
         if "run.stop" in {info.name for info in self._core.commands.list()}:

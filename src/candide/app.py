@@ -423,6 +423,8 @@ class _Window(prism.Model):
         if system or by_pytest:
             self._tests = TestsSide(self, copy_text, system, by_pytest)
         self._terminals = TerminalSide(self)
+        if prism.has_terminal:
+            core.run_in_terminal = self._terminals.run
         self._herdr = HerdrSide(self)
         self._quitting = QuitSide(self)
         self._tabs = TabsSide(self)

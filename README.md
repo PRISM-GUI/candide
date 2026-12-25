@@ -370,7 +370,7 @@ The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, 
 ## Running with arguments
 
 "Run > Run Options…" says how the shown file, or a target of the build, runs: its arguments (as in a shell; under the form, each one as
-the program gets it), its variables (`LOG=debug`), its folder, and whether it runs in the Terminal panel, for a program that asks for
+the program gets it), its variables (`LOG=debug`), its folder, and whether it runs, and is debugged, in the Terminal panel, for a program that asks for
 something to be typed. `{file}` stands for the shown file, `{project}` for the project's folder, and what a program ran with before is in a list.
 It is kept for each program in `.candide/run_options.json`, follows a file that is renamed, and Run, Debug and
 Profile all use it. Agents read it with `run.options`, and change it with `run.set_options` once you agree.

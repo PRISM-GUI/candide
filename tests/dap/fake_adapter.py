@@ -145,8 +145,14 @@ class Adapter:
             return
         self.program = arguments.get("program", "")
         self.launch = request
+        if arguments.get("console") == "integratedTerminal":
+            asked = {"kind": "integrated", "cwd": arguments["cwd"], "args": ["program", "two words"], "env": {"A": "1", "GONE": None}}
+            send("request", command="runInTerminal", arguments=asked)
         self.start_debuggee()
         event("initialized")
+
+    def on_runInTerminal(self, response):
+        log({"command": "runInTerminal answered", "arguments": {"success": response["success"]}})
 
     def start_debuggee(self):
         """A stand-in for the program: a process of the adapter's group, its pid recorded."""

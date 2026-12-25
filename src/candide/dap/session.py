@@ -49,7 +49,9 @@ class DebugSession:
         on_state: Callable[[DebugState], None],
         on_output: Callable[[list[str]], None],
         exception_filters: ExceptionFilters | None = None,
+        in_terminal: Callable[[list[str], pathlib.Path, dict[str, str]], None] | None = None,
     ):
+        """`in_terminal`: starts the program for an adapter that was asked to have it there."""
         self._argv, self._cwd, self._env = argv, cwd, env
         self._request, self._arguments = _launch_request(launch)
         self._breakpoints = breakpoints
@@ -57,6 +59,7 @@ class DebugSession:
         self._root = pathlib.Path(root)
         self._on_state = on_state
         self._on_output = on_output
+        self._in_terminal = in_terminal
         self._work = ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-debug")
         self._initialized = threading.Event()
         self._ended = threading.Event()
@@ -94,7 +97,7 @@ class DebugSession:
                 return
             try:
                 self._client = DapClient(
-                    self._argv, self._cwd, self._env, self._event, self._adapter_closed
+                    self._argv, self._cwd, self._env, self._event, self._adapter_closed, self._asked_for
                 )
             except OSError as error:
                 self._fail(str(error))
@@ -225,7 +228,8 @@ class DebugSession:
             self._note(f"{what} failed: {error}")
 
     def _start(self) -> None:
-        self._capabilities = self._client.request("initialize", _CLIENT).result(_TIMEOUT)
+        client = {**_CLIENT, "supportsRunInTerminalRequest": self._in_terminal is not None}
+        self._capabilities = self._client.request("initialize", client).result(_TIMEOUT)
         self._filters.offer(_offered_filters(self._capabilities))
         launched = self._client.request(self._request, self._arguments)
         launched.add_done_callback(lambda _future: self._initialized.set())  # a refusal ends the wait
@@ -241,6 +245,14 @@ class DebugSession:
         for text in self._held_notes:
             self._note(text)
         self._held_notes.clear()
+
+    def _asked_for(self, command: str, arguments: dict) -> dict:
+        """What the adapter wants of the editor. Reading thread."""
+        if command != "runInTerminal" or self._in_terminal is None or self._ended.is_set():
+            raise DapError("not supported")
+        env = {name: value for name, value in (arguments.get("env") or {}).items() if isinstance(value, str)}
+        self._in_terminal([str(word) for word in arguments["args"]], pathlib.Path(arguments.get("cwd") or self._cwd), env)
+        return {}
 
     def _send_exception_filters(self) -> None:
         if not self._filters.offered():
