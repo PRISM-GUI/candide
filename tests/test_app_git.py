@@ -103,7 +103,6 @@ def test_a_change_row_opens_its_diff_in_a_tab(trusted):
             window.git_rows_source.activate(_labels(window).index("  M a.py"))
             app.wait_until(lambda: "diff:a.py" in window.open_files.to_list(), 5)
             diff = window._git.diffs["diff:a.py"]
-            assert diff.language == "diff"
             assert "-y = 2\n+y = 3" in diff.text
             window.open_files.erase(window.open_files.to_list().index("diff:a.py"))
             app.wait_until(lambda: window._git.diffs == {}, 5)

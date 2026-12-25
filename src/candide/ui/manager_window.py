@@ -37,6 +37,7 @@ from candide.ui.agent_status import current_name, own_option, value_names
 from candide.ui.agent_transcript import THINKING_LINK
 from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
 from candide.ui.chat_pictures import ChatPictures
+from candide.ui.git_view import DIFF_LANGUAGE
 from candide.ui.manager_desk import ManagerDesk
 from candide.ui.manager_rows import ProjectRows
 from candide.ui.manager_talk import Talk
@@ -302,7 +303,7 @@ class ManagerWindow(prism.Model):
         self._closed = False
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
-        self.diff_text.set_language("diff")
+        self.diff_text.set_language(DIFF_LANGUAGE)
         self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
         self._savers: list[LastWord] = []
         self.desk = ManagerDesk(self)
@@ -450,7 +451,7 @@ class ManagerWindow(prism.Model):
     def _build_diff(self, vb) -> None:
         vb.vstack(lambda: (
             vb.widget(self.diff_title),
-            vb.code_editor(self.diff_text, language="diff", rows=28, read_only=True),
+            vb.code_editor(self.diff_text, language=DIFF_LANGUAGE, rows=28, read_only=True),
             vb.hstack(lambda: (vb.spacer(), vb.widget(self.diff_close))),
         ))
 

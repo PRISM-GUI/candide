@@ -14,6 +14,7 @@ from candide.plugins.git_ongoing import why
 from candide.plugins.git_stash import Aside
 
 DIFF = "diff:"  # what a diff tab's name begins with
+DIFF_LANGUAGE = "patch"  # not "diff": KDE's definition of that name, once downloaded, draws the removed lines in green
 
 # The Changes tab's glyphs (Nerd Font codicons, present in the PRISM font).
 ADD = "\U0000EA60"

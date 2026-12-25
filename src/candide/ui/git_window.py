@@ -37,6 +37,7 @@ from candide.ui.conflicts_side import ConflictsSide
 from candide.ui.diff_parts import DiffParts
 from candide.ui.git_view import (
     DIFF,
+    DIFF_LANGUAGE,
     Row,
     after_discarding,
     branch_summary,
@@ -735,7 +736,7 @@ class GitSide:
         document = self.diffs.get(key)
         if document is None:
             document = self.diffs[key] = w.new_document(text)
-            document.set_language("diff")
+            document.set_language(DIFF_LANGUAGE)
         else:
             document.set_text(text)
         if key in w.open_files.to_list():
@@ -747,7 +748,7 @@ class GitSide:
         if self.is_file_diff(key):
             self.parts.build(vb, key)
         else:
-            vb.text_view(self.diffs[key])
+            vb.code_editor(self.diffs[key], read_only=True, minimap=False)
 
     def has_steps(self, key: str) -> bool:
         """Whether there are changes to go through in the tab `key`."""

@@ -65,7 +65,7 @@ from candide.ui.failures import FailureSide
 from candide.ui.go_to_place import LINE_PREFIX
 from candide.ui.grow_selection import GrowSelection
 from candide.ui.files import FileTree
-from candide.ui.git_view import FETCH, MORE, PULL, PUSH
+from candide.ui.git_view import DIFF_LANGUAGE, FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, THIS_COMPUTER, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
@@ -166,6 +166,7 @@ _EXTENSIONS = {
     ".toml": "toml",
     ".ini": "toml",
 }
+_DIFF_ENDINGS = (".diff", ".patch")
 
 
 _CHOOSE_SERVER = "language.choose_server"
@@ -209,6 +210,8 @@ def highlight_of(core: Core, path: str) -> str:
     language = core.languages.for_path(path)
     if language is not None and language.highlight:
         return language.highlight
+    if path.lower().endswith(_DIFF_ENDINGS):
+        return DIFF_LANGUAGE
     if prism.has_syntax and (name := prism.syntax_for(pathlib.PurePath(path).name)):
         return name
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
