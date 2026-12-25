@@ -11,9 +11,13 @@ import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import prism
+
 from candide.core.settings import SettingsError
 from candide.core.trust import user_settings
 from candide.plugins.change_review import USER, ChangeReview, Talk
+from candide.plugins.changed_files import text_of, versions_of, whole, why_no_text
+from candide.plugins.git import Git
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import Draft, LineComment
 from candide.plugins.local_review import CHANGES, NoOtherBranch, branch_is_gone, read_local
@@ -21,7 +25,9 @@ from candide.plugins.pull_review import Pull, PullFile, commentable, read_pull
 from candide.plugins.review_kept import Kept, KeptReviews
 from candide.ui.pull_review_view import (
     Diff,
+    PICTURE,
     SAID_LINK,
+    Side,
     TALK_LINK,
     Said,
     block_of,
@@ -34,6 +40,7 @@ from candide.ui.pull_review_view import (
     notes_of,
     overview_text,
     place_text,
+    sides_of,
     span_of,
     talk_text,
 )
@@ -170,7 +177,8 @@ class PullReviewSide:
                 vb.widget(w.pv_above), vb.widget(w.pv_below),
             )
         )
-        vb.code_editor(w.pv_diff, read_only=True, minimap=False)
+        vb.visible_if(w.pv_is_text, lambda: vb.code_editor(w.pv_diff, read_only=True, minimap=False))
+        vb.visible_if(w.pv_is_sides, lambda: vb.split([lambda: vb.text_view(w.pv_before), lambda: vb.text_view(w.pv_now)], sizes=[50.0, 50.0]))
 
     def _build_talk(self, vb) -> None:
         w = self.w
@@ -497,8 +505,11 @@ class PullReviewSide:
         self._keep_typed()
         self._path, self._place = path, None
         file, diff, document = self._files()[path], self._read_one.diffs[path], self.w.pv_diff
-        self.w.pv_file.value = path if file.text is not None else f"{path} is not text, or is too big to show"
+        self.w.pv_file.value = path if file.text is not None else f"{path}: {why_no_text(file)}"
         self._clear_diff()
+        self.w.pv_is_text.value, self.w.pv_is_sides.value = file.text is not None, file.text is None
+        if file.text is None:
+            self._show_versions(file)
         document.set_text(file.text or "")
         document.set_language(self._highlight(path))
         document.set_phantom_lines(diff.phantoms, words=diff.removed_words)
@@ -515,6 +526,39 @@ class PullReviewSide:
         elif (first := change_block(file, -1, len((file.text or "").split("\n")), True)) is not None:
             document.jump_to(first, 0)
         self._show_place()
+
+    def _show_versions(self, file: PullFile) -> None:
+        """What it was beside what it is, once they are read; its text, for one that was only too much to read with the others."""
+        self._show_sides(Side(""), Side(""))
+        self._submit(_read_versions, Git(self._github.root), file, then=functools.partial(self._versions_read, file))
+
+    def _versions_read(self, file: PullFile, future) -> None:
+        if not self.active or self._files().get(self._path) is not file:
+            return
+        try:
+            text, sides = future.result()
+        except (RuntimeError, OSError) as error:
+            self.w.status.value = f"review: {error}"
+            return
+        if text is not None:
+            self._now_read(dataclasses.replace(whole(file.path, text), version=file.version))
+        else:
+            self._show_sides(*sides)
+
+    def _show_sides(self, before: Side, now: Side) -> None:
+        for page, side in ((self.w.pv_before, before), (self.w.pv_now, now)):
+            page.set_text(side.page, markdown=prism.has_markdown)
+            if prism.has_markdown:
+                page.set_image(PICTURE, *(side.picture or (None,)))
+
+    def _now_read(self, file: PullFile) -> None:
+        read = self._read_one
+        read.pull = dataclasses.replace(read.pull, files=tuple(file if each.path == file.path else each for each in read.pull.files))
+        read.diffs[file.path] = diff_of(file)
+        self._review.open(read.pull.key, self.w.pv_title.value, read.pull.files)
+        self._show_files()
+        self._path, self._place = "", None
+        self._show_file(file.path)
 
     def _clear_diff(self) -> None:
         document = self.w.pv_diff
@@ -831,6 +875,11 @@ class PullReviewSide:
             self._show_said()
             if not kept.drafts:
                 self.start(pull.number)  # with the comments as GitHub shows them
+
+
+def _read_versions(git: Git, file: PullFile) -> tuple[str | None, tuple[Side, Side]]:
+    versions = versions_of(git, file)
+    return (text_of(versions[1]) if file.unread else None), sides_of(file, versions)
 
 
 def _key_of(place: Draft) -> tuple[str, str, int]:

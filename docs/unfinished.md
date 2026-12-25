@@ -12,7 +12,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Never run with a real agent.
 - "Review > Conversation Below or Beside" is the user's to choose: a window that gets narrow does not do it by itself (PRISM
   does not tell a window's width to Python).
-- A file that is not text, or one of new files over 64 MB together, is only said to have changed.
 
 ## Pictures and data files
 

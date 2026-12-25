@@ -3026,6 +3026,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pv_above = prism.button("↑", primary=False, tooltip="Previous change")
         pv_below = prism.button("↓", primary=False, tooltip="Next change")
         pv_diff = prism.document("")
+        pv_is_text = prism.field(True)
+        pv_is_sides = prism.field(False)  # a file that is not text: what it was, beside what it is
+        pv_before = prism.document("")
+        pv_now = prism.document("")
         pv_place = prism.label("")
         pv_talk = prism.document("")
         pv_talk_beside = prism.field(True)

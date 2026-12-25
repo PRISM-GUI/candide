@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from candide.plugins.changed_files import PullHunk
+from candide.plugins.changed_files import PullHunk, versions_of, why_no_text
 from candide.plugins.git import Git
 from candide.plugins.local_review import BRANCH, CHANGES, read_local
 from test_github import _git, _git_out
@@ -202,6 +202,33 @@ def test_new_files_too_big_together_are_listed_without_their_text(root, monkeypa
         (root / name).write_text("x" * size)
     texts = {file.path: file.text for file in read_local(root, CHANGES).files if file.path.endswith("g.txt") or "small" in file.path}
     assert texts == {"a_big.txt": None, "b_small.txt": "x" * 90, "c_small.txt": "x" * 90}
+    [big] = [file for file in read_local(root, CHANGES).files if file.path == "a_big.txt"]
+    assert big.unread and why_no_text(big) == "read once it is opened, 900 bytes"
+    assert versions_of(Git(root), big) == (None, b"x" * 900)
+
+
+def test_a_file_that_is_not_text_tells_its_two_versions(root, monkeypatch):
+    for name in ("kept.png", "gone.png"):
+        (root / name).write_bytes(b"\0" * 1500)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "pictures")
+    (root / "kept.png").write_bytes(b"\0\1")
+    (root / "gone.png").unlink()
+    (root / "new.png").write_bytes(b"\0\2\3")
+    before = {file.path: file for file in read_local(root, CHANGES).files}
+    _git(root, "checkout", "-b", "more")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "changed")
+    for files in (before, _files(root, BRANCH)):
+        assert {path: why_no_text(file) for path, file in files.items()} == {
+            "kept.png": "not text, 1.5 kB → 2 bytes", "gone.png": "not text, was 1.5 kB", "new.png": "not text, 3 bytes",
+        }
+        assert {path: versions_of(Git(root), file) for path, file in _files(root, BRANCH).items()} == {
+            "kept.png": (b"\0" * 1500, b"\0\1"), "gone.png": (b"\0" * 1500, None), "new.png": (None, b"\0\2\3"),
+        }
+    monkeypatch.setattr("candide.plugins.changed_files._MAX_BYTES", 1000)
+    big = {file.path: file for file in read_local(root, BRANCH).files}["kept.png"]
+    assert why_no_text(big).startswith("too big to show") and versions_of(Git(root), big) == (None, b"\0\1")
 
 
 def test_a_branch_that_is_gone_is_told_from_the_others(root):

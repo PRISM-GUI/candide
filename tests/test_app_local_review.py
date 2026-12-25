@@ -6,6 +6,7 @@ import pytest
 from candide.agents.review_prompt import review_prompt
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.svg_draw import draw_svg
 from candide.core.trust import Trust, user_settings
 from candide.plugins.git import Git
 from candide.plugins.review_kept import Kept, KeptReviews
@@ -15,6 +16,7 @@ from test_app_pull_review import _at
 from test_app_review_agent import _agent, _ask, _said
 
 pytestmark = pytest.mark.timeout(60)
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="10"><rect width="9" height="9" fill="red"/></svg>'
 NUMBERS = "".join(f"{n}\n" for n in range(1, 61))
 
 
@@ -183,3 +185,31 @@ def test_a_line_is_followed_through_one_change():
     old, new = "a\nb\nc\nd", "a\nx\ny\nc\nd"
     assert [moved_line(old, new, line) for line in range(4)] == [0, 1, 3, 4]
     assert moved_line("a\nb\nc", "a", 2) == 0 and moved_line("a", "a", 0) == 0 and moved_line("a", "", 0) == 0
+
+
+def test_a_picture_shows_as_it_was_beside_what_it_is(repo, window):
+    first, second = draw_svg(SVG % 10)[0], draw_svg(SVG % 20)[0]
+    (repo / "logo.png").write_bytes(first)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "logo")
+    (repo / "logo.png").write_bytes(second)
+    with prism.headless(window, timeout=30) as app:
+        _review(window, app)
+        assert window.pv_is_sides.value and not window.pv_is_text.value
+        assert window.pv_file.value.startswith("logo.png: not text, ")
+        app.wait_until(lambda: "PNG file" in window.pv_now.text and "PNG file" in window.pv_before.text, 10)
+        assert "20 × 20" in window.pv_before.text and "40 × 20" in window.pv_now.text
+
+
+def test_a_new_file_left_out_is_read_when_it_is_shown(repo, window, monkeypatch):
+    monkeypatch.setattr("candide.plugins.changed_files._MOST_NEW_BYTES", 10)
+    (repo / "big.txt").write_text("hello\nthere\n")
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        app.wait_until(lambda: window.pv_diff.text == "hello\nthere\n", 10)
+        assert window.pv_is_text.value and window.pv_file.value == "big.txt"
+        assert window.pv_files_source.note(window.pv_files_source.node_of("big.txt")) == "+2"
+        _on_logic_thread(window, app, side.next_file)
+        assert window.pv_seen.value == "1 of 1 seen"
+        (repo / "a.txt").write_text("other\n")
+        _follows(window, app, lambda: window.pv_seen.value == "1 of 2 seen")

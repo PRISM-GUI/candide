@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from candide.core.commands import CALLER
 from candide.core.files import read_json, set_aside, write_atomic
+from candide.plugins.changed_files import why_no_text
 from candide.plugins.pull_review import PullFile
 from candide.plugins.review_kept import file_name, forget_files
 
@@ -181,7 +182,7 @@ class ChangeReview:
 
     def diff_text(self, path: str, part: int) -> str:
         file = self._file(path)
-        return _told([f"{shown(path)}: not text, or too big"] if file.text is None else _diff_rows(file), part)
+        return _told([f"{shown(path)}: {why_no_text(file)}"] if file.text is None else _diff_rows(file), part)
 
     def part_text(self, path: str, first: int, last: int, part: int) -> str:
         lines = _lines(self._file(path))
@@ -402,7 +403,7 @@ def _lines(file: PullFile) -> list[str]:
 
 def _file_row(file: PullFile, seen: bool) -> str:
     added, removed = sum(hunk.new_count for hunk in file.hunks), sum(hunk.old_count for hunk in file.hunks)
-    counts = "not text" if file.text is None else f"+{added} -{removed}"
+    counts = why_no_text(file) if file.text is None else f"+{added} -{removed}"
     return f"{shown(file.path)}: {file.kind}, {counts}{', seen by the user' if seen else ''}"
 
 

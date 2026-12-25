@@ -10,6 +10,7 @@ import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from candide.core.files import read_regular
 from candide.plugins.git import _NO_PROGRAMS, Git
 
 _SECONDS = 60.0
@@ -41,6 +42,10 @@ class PullFile:
     text: str | None  # the new version, "" once deleted; None: not text, or too big
     hunks: tuple[PullHunk, ...]
     version: str = ""  # another one when a file that is not text changes
+    # Of a file without its text:
+    sizes: tuple[int | None, int | None] = (None, None)  # in bytes, before and after; None: not there
+    blobs: tuple[str, str] = ("", "")  # git's names of the two versions; "" for one not there, or on disk
+    unread: bool = False  # only because the new files are too much to read together
 
 
 @dataclass(frozen=True)
@@ -93,9 +98,62 @@ def new_files(root: pathlib.Path, paths: Sequence[str]) -> list[PullFile]:
     files, room = [], _MOST_NEW_BYTES
     for size, path in sorted((_size(root / path), path) for path in paths):
         room -= size
-        files.append(whole(path, text) if room >= 0 and (text := disk_text(root, path)) is not None
-                     else PullFile(path, "new", None, (), disk_version(root, path)))
+        text = disk_text(root, path) if room >= 0 else None
+        files.append(whole(path, text) if text is not None else _without_text(root, path, unread=room < 0 < size))
     return files
+
+
+def _without_text(root: pathlib.Path, path: str, unread: bool) -> PullFile:
+    return PullFile(path, "new", None, (), disk_version(root, path), (None, _disk_size(root, path)), unread=unread)
+
+
+def _disk_size(root: pathlib.Path, path: str) -> int | None:
+    """None for what is no file."""
+    try:
+        found = os.lstat(root / path)
+    except OSError:
+        return None
+    return found.st_size if stat.S_ISREG(found.st_mode) else None
+
+
+def why_no_text(file: PullFile) -> str:
+    """What is known of a file whose text is not there."""
+    before, after = file.sizes
+    if file.unread:
+        why = "read once it is opened"
+    else:
+        why = "too big to show" if max(before or 0, after or 0) > _MAX_BYTES else "not text"
+    sizes = " → ".join(size_text(size) for size in file.sizes if size is not None)
+    return ", ".join(filter(None, [why, f"was {sizes}" if after is None and sizes else sizes]))
+
+
+def size_text(size: int) -> str:
+    if size < 1000:
+        return f"{size} bytes"
+    return f"{size / 1e6:.1f} MB" if size >= 1e6 else f"{size / 1e3:.1f} kB"
+
+
+def versions_of(git: Git, file: PullFile) -> tuple[bytes | None, bytes | None]:
+    """The bytes of a file without its text, before and after; None for one not there, or too big."""
+    before, after = (_blob(git, blob, size) for blob, size in zip(file.blobs, file.sizes))
+    if not file.blobs[1] and file.sizes[1] is not None:
+        after = _disk_bytes(git.root / file.path)
+    return before, after
+
+
+def _blob(git: Git, name: str, size: int | None) -> bytes | None:
+    return _run(git, ["git", "cat-file", "blob", name]) if name and size is not None and size <= _MAX_BYTES else None
+
+
+def _disk_bytes(file: pathlib.Path) -> bytes | None:
+    try:
+        return read_regular(file, _MAX_BYTES, allow_symlink=False)
+    except OSError:
+        return None
+
+
+def text_of(data: bytes | None) -> str | None:
+    return None if data is None else _decoded(data)
 
 
 def _size(file: pathlib.Path) -> int:
@@ -117,7 +175,8 @@ def _read(git: Git, base: str, head: str | None, here: bool) -> tuple[PullFile, 
     """None: a file on disk changed meanwhile, so its text and its changes may not agree."""
     span = [base] if head is None else [base, head]
     entries = _entries(git, span, here)
-    blobs = _blobs(git, [blob for entry in entries for blob in (entry.old, entry.new if head else "") if blob])
+    sizes = _sizes(git, [blob for entry in entries for blob in (entry.old, entry.new if head else "") if blob])
+    blobs = _blobs(git, [name for name, size in sizes.items() if size <= _MAX_BYTES])
     texts = {}
     for entry in entries:
         old = blobs.get(entry.old) if entry.kind != "new" else ""
@@ -133,9 +192,17 @@ def _read(git: Git, base: str, head: str | None, here: bool) -> tuple[PullFile, 
     return tuple(
         PullFile(entry.path.decode("utf-8", "replace"), entry.kind, texts[entry][1], hunks[entry])
         if entry in hunks
-        else PullFile(entry.path.decode("utf-8", "replace"), entry.kind, None, (), entry.new if head else disk_version(git.root, os.fsdecode(entry.path)))
+        else _changed_without_text(git, entry, sizes, bool(head))
         for entry in entries
     )
+
+
+def _changed_without_text(git: Git, entry: _Entry, sizes: dict[str, int], committed: bool) -> PullFile:
+    name = os.fsdecode(entry.path)
+    new = entry.new if committed else ""
+    after = sizes.get(new) if committed else _disk_size(git.root, name) if entry.kind != "deleted" else None
+    version = entry.new if committed else disk_version(git.root, name)
+    return PullFile(entry.path.decode("utf-8", "replace"), entry.kind, None, (), version, (sizes.get(entry.old), after), (entry.old, new))
 
 
 def _entries(git: Git, span: Sequence[str], here: bool) -> list[_Entry]:
@@ -148,12 +215,16 @@ def _entries(git: Git, span: Sequence[str], here: bool) -> list[_Entry]:
     return entries
 
 
+def _sizes(git: Git, names: Sequence[str]) -> dict[str, int]:
+    """In bytes, of those that are files."""
+    told = _run(git, ["git", "cat-file", "--batch-check"], "".join(f"{name}\n" for name in names).encode())
+    rows = (row.split() for row in told.decode().splitlines())
+    return {row[0]: int(row[2]) for row in rows if len(row) == 3 and row[1] == "blob"}
+
+
 def _blobs(git: Git, names: Sequence[str]) -> dict[str, str | None]:
-    """The texts of these blobs; one that is not text, or is too big, is left out."""
-    sizes = _run(git, ["git", "cat-file", "--batch-check"], "".join(f"{name}\n" for name in names).encode())
-    rows = (row.split() for row in sizes.decode().splitlines())
-    wanted = {row[0] for row in rows if len(row) == 3 and row[1] == "blob" and int(row[2]) <= _MAX_BYTES}
-    out = _run(git, ["git", "cat-file", "--batch"], "".join(f"{name}\n" for name in wanted).encode())
+    """The texts of these blobs; one that is not text is left out."""
+    out = _run(git, ["git", "cat-file", "--batch"], "".join(f"{name}\n" for name in names).encode())
     texts, at = {}, 0
     while at < len(out):
         end = out.index(b"\n", at)

@@ -10,8 +10,10 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from candide.core.changed_words import Word, changed_words
+from candide.core.page_pictures import PageImage, image_of, size_of
 from candide.plugins.change_review import Talk
 from candide.plugins.github_model import Draft, LineComment, visible
+from candide.plugins.changed_files import size_text, why_no_text
 from candide.plugins.pull_review import PullFile, PullHunk
 from candide.ui.file_icons import FOLDER, icon_for
 from candide.ui.git_view import letter_tone
@@ -22,6 +24,7 @@ _NOTE = 60
 _KINDS = {"look": "worth a look", "question": "a question", "problem": "a problem"}
 _LETTERS = {"new": "A", "deleted": "D"}
 Said = LineComment | Draft | Talk
+PICTURE = "version"  # its address in the page of a side
 SAID_LINK = "said:"  # then its place in the review
 TALK_LINK = "talk:"  # then the conversation's number
 
@@ -189,8 +192,38 @@ def moved_line(old: str, new: str, line: int) -> int:
 
 
 def digest_of(file: PullFile) -> str:
-    """The same for the same changes: a file seen stays seen until they are others."""
-    return hashlib.sha256(repr((file.kind, file.text, file.hunks, *filter(None, [file.version]))).encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    """The same for the same changes: a file seen stays seen until they are others, also once its text was read."""
+    what = (file.kind, None, (), file.version) if file.version else (file.kind, file.text, file.hunks)
+    return hashlib.sha256(repr(what).encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class Side:
+    """One version of a file that is not text."""
+
+    page: str  # Markdown, which names the picture PICTURE
+    picture: PageImage | None = None
+
+
+def sides_of(file: PullFile, versions: tuple[bytes | None, bytes | None]) -> tuple[Side, Side]:
+    sides = zip(("Before", "Now"), (file.kind == "new", file.kind == "deleted"), file.sizes, versions)
+    return tuple(_side(name, file.path, absent, size, data) for name, absent, size, data in sides)
+
+
+def _side(name: str, path: str, absent: bool, size: int | None, data: bytes | None) -> Side:
+    if absent or size is None:
+        return Side(f"**{name}**\n\n{'Not there' if absent else 'Not a file: another repository, or a folder'}")
+    suffix = re.sub(r"[^A-Za-z0-9]", "", pathlib.PurePosixPath(path).suffix)[:12].upper()
+    about = f"{suffix} file" if suffix else "File"
+    try:
+        picture = image_of(data) if data is not None else None
+    except ValueError:
+        picture = None
+    if picture is None:
+        return Side(f"**{name}**\n\n{about}, {size_text(size)}")
+    width, height = size_of(picture.data)
+    pixels = f"{width / picture.scale:.0f} × {height / picture.scale:.0f}"
+    return Side(f"**{name}**\n\n{about}, {size_text(size)}, {pixels}\n\n![{name}]({PICTURE})", picture)
 
 
 def _anchor(hunk: PullHunk) -> int:
@@ -312,7 +345,7 @@ def file_note(file: PullFile, talks: int) -> str:
     removed = sum(hunk.old_count for hunk in file.hunks)
     counts = [f"+{added}"] if added else []
     counts += [f"−{removed}"] if removed else []
-    about = "not text" if file.text is None else " ".join(counts)
+    about = why_no_text(file) if file.text is None else " ".join(counts)
     if file.kind == "modified" and file.text is not None and not file.hunks:
         about = "same text"  # its permissions changed
     return " ".join(part for part in (about, f"● {talks}" if talks else "") if part)

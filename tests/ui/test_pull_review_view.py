@@ -12,6 +12,7 @@ from candide.ui.pull_review_view import (
     notes_of,
     overview_text,
     place_text,
+    sides_of,
     talk_text,
 )
 
@@ -124,3 +125,20 @@ def test_the_files_stand_by_folder_with_a_box_each():
 def test_what_a_file_has():
     assert file_note(PullFile("a", "new", None, ()), 0) == "not text"
     assert file_note(PullFile("a", "modified", TEXT, ()), 1) == "same text ● 1"
+
+
+def test_two_versions_of_a_picture_and_of_what_is_none():
+    png = b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (320).to_bytes(4) + (200).to_bytes(4) + b"\0" * 8
+    before, now = sides_of(PullFile("a/logo.png", "modified", None, (), sizes=(2, len(png))), (b"\0\1", png))
+    assert before.picture is None and before.page.endswith("PNG file, 2 bytes")
+    assert now.picture.data == png and "PNG file, 32 bytes, 320 × 200" in now.page and "![Now](version)" in now.page
+    gone = sides_of(PullFile("data", "deleted", None, (), sizes=(3_400_000, None)), (None, None))
+    assert [side.page for side in gone] == ["**Before**\n\nFile, 3.4 MB", "**Now**\n\nNot there"]
+    evil, _now = sides_of(PullFile("a.](http://x)", "modified", None, (), sizes=(1, 1)), (None, None))
+    assert "http" not in evil.page or "](" not in evil.page
+
+
+def test_a_file_seen_stays_seen_once_its_text_is_read():
+    unread = PullFile("a", "new", None, (), "5 1")
+    assert digest_of(unread) == digest_of(PullFile("a", "new", "text", (PullHunk(0, 0, 1, 1, ()),), "5 1"))
+    assert digest_of(unread) != digest_of(PullFile("a", "new", None, (), "5 2"))
