@@ -51,7 +51,11 @@ def programs(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(bin))
     monkeypatch.setenv("CANDIDE_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.delenv("ARDUINO_CONFIG_FILE", raising=False)
+    for name in ("ARDUINO_CONFIG_FILE", "ARDUINO_DIRECTORIES_USER"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ARDUINO_DIRECTORIES_DATA", str(tmp_path / "arduino"))
+    for chips in ("arduino/hardware/avr/1.8.6", "arduino/hardware/samd/1.8.14"):
+        (tmp_path / "arduino" / "packages" / chips).mkdir(parents=True)
     monkeypatch.setattr(server_choice.sys, "executable", str(tmp_path / "nowhere" / "python"))
     monkeypatch.setattr(lsp_language, "LspSession", Server)
     Server.started = []
@@ -143,3 +147,11 @@ def test_what_it_lacks_is_said_once(opened, programs, sketch, monkeypatch, lacks
     core = opened()
     core.documents.open("other.ino" if lacks == "name" else "blink.ino")
     assert not Server.started and len(core.said) == 1 and said in core.said[0]
+
+
+def test_a_board_whose_compiler_is_not_there_is_said_with_what_installs_it(opened, sketch, programs):
+    (sketch / "sketch.yaml").write_text("default_fqbn: esp32:esp32:esp32c3\n")
+    core = opened()
+    core.documents.open("blink.ino")
+    assert not Server.started
+    assert "arduino-cli core install esp32:esp32" in core.said[-1]
