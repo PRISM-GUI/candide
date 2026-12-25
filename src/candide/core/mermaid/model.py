@@ -80,7 +80,7 @@ class ParseError:
 
 @dataclass(frozen=True)
 class Parsed:
-    kind: str  # "flowchart" | "class" | "state" | "er" | "mindmap" | "sequence" | "pie" | "xychart"
+    kind: str  # "flowchart" | "class" | "state" | "er" | "mindmap" | "sequence" | "timeline" | "pie" | "xychart"
     direction: str  # "left_to_right" | "top_to_bottom"
     boxes: tuple[Box, ...]
     arrows: tuple[Arrow, ...]

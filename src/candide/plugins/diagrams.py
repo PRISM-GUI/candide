@@ -321,14 +321,14 @@ class DiagramsPlugin:
         a box's `click ID "path#symbol"` (workspace-relative path) must name an existing symbol, and an
         arrow must be a real use. `name` titles the tab: showing again under the same name redraws that
         tab (iterate on one diagram), another name opens another tab. Mermaid's `flowchart`/`graph`, `classDiagram`,
-        `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `mindmap` and the charts `pie` (drawn as bars, the largest
-        first) and `xychart` are read; a table of its numbers stands under a chart;
+        `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `mindmap`, `timeline` and the charts `pie` (drawn as bars, the largest
+        first) and `xychart` are read, not Mermaid's others (`gantt`...); a table of its numbers stands under a chart;
         colours and styles are ignored, and a node keeps its shape when it is a decision `{}`, a store `[()]` or a start
         or an end `([])`; any other is a card. In a label, `<br/>` goes between a
         short title and the lines under it; put a decision's Yes and No on its arrows. To shape the drawing:
         `direction LR` in a subgraph lays that one out its own way (a row of steps in a `TD` diagram), a longer
         arrow (`--->`, `---->`) reaches one or two ranks further, and `A ~~~ B` keeps B after A with no arrow. `-.->` is not
-        checked, nor are sequences, states, entities and mindmaps. A box without a click whose label
+        checked, nor are sequences, states, entities, mindmaps and timelines. A box without a click whose label
         is a symbol's exact name is anchored to it; other labels are prose, not checked. Keep a label within
         4 lines of 44 characters. Draw a real call as `-->` even when it is reported unknown. Returns at once, without waiting:
         {status "ok" or "error", errors [{line, message}] (lines are 1-based), boxes, arrows, and values of a chart}.
