@@ -107,13 +107,14 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   - *Conflicts.* They are the first rows of the Changes tab. In the editor, each has "Take yours", "Take theirs", "Take both" and "Ask an
     agent…" above it, with the branches' names, the right way round in a rebase too; Alt+F5 goes to the next one. A line above
     the changes says what is under way (a merge, a rebase and how far it is), with Continue, Skip and Abort.
-  - *Branches.* A click on the branch's name lists them; a right click on one merges it into yours, or rebases yours onto it. When you and
+  - *Branches.* A click on the branch's name lists them; a right click on one merges it into yours, rebases yours onto it, renames it or
+    deletes it. Commits that are nowhere else are counted before they go, and the server's branch has a question of its own. When you and
     the server both have new commits, a pull asks: merge or rebase, this time or always in this project.
   - *Set aside.* "Set changes aside…" in the same menu puts them away with a name (git's stash); they stay in the list, to look at, take
     back or drop. When they are in the way of a checkout, one line offers to carry them along.
   - *Who wrote this line.* The status bar says it for the caret's line; a click opens the commit in the History tab.
   - *From an older commit.* A right click in the History tab copies it to your branch, undoes it with a new commit, tags it, or resets the
-    branch to it.
+    branch to it. One on a commit with a tag pushes the tag or deletes it; "Push all tags…" is in the "…" menu.
   - What throws away lines (Discard, Drop, Abort, a hard reset) puts the files in the local history first, and says which ones it cannot keep.
 - **FPGA modules.** "New Project… > FPGA module" makes a small module and its test bench, in VHDL, Verilog, Amaranth or Migen. F5 simulates it
   (with GHDL or Icarus Verilog, which Set Up Tools can download, or in Python) and opens its waves: values where they start, zoom, a cursor with each

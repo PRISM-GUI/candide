@@ -9,12 +9,19 @@ from candide.core.files import is_own_file
 from candide.plugins.git import STAGE, Git
 from candide.plugins.git_blame import blame_lines
 from candide.plugins.git_branches import MERGE, REBASE, GitBranches, WentApart
+from candide.plugins.git_log import GitLog
 from candide.plugins.git_model import FileChange
+from candide.plugins.git_names import BRANCH, TAG, GitNames, Going, going_words, main_stays
 from candide.plugins.git_ongoing import GitOngoing, set_aside, why
 from candide.plugins.git_patch import lines_of, parse
 from candide.plugins.git_stash import GitStash
 
 LIST, SET_ASIDE, TAKE_BACK = "list", "set_aside", "take_back"
+RENAME, DELETE, PUSH, PUSH_ALL = "rename", "delete", "push", "push_all"
+
+
+def _changes(given: dict) -> bool:
+    return given.get("do", LIST) != LIST
 
 
 class GitTools:
@@ -24,7 +31,10 @@ class GitTools:
         command("git.pull", mutating=True)(self.pull)
         command("git.blame")(self.blame)
         command("git.conflicts")(self.conflicts)
-        command("git.stash", asks=lambda given: given.get("do", LIST) != LIST)(self.stash)
+        command("git.stash", asks=_changes)(self.stash)
+        command("git.branch", asks=_changes)(self.branch)
+        command("git.tag", asks=_changes)(self.tag)
+        command("git.delete_on_server", always_asks=True)(self.delete_on_server)
         command("git.stage_lines", mutating=True)(self.stage_lines)
 
     def pull(self, how: str = "") -> tuple[bool, str]:
@@ -65,6 +75,60 @@ class GitTools:
         if do == TAKE_BACK:
             return stash.take_back(sha)
         raise ValueError(f'do is "{LIST}", "{SET_ASIDE}" with a name, or "{TAKE_BACK}" with a sha: {do!r}')
+
+    def branch(self, do: str = LIST, name: str = "", new_name: str = "", lose_commits: bool = False) -> object:
+        """The branches. do="list": [{name, current, on_server_only, subject}], the last worked on first; "rename": `name`
+        becomes `new_name`; "delete": of this repository only. Commits that no other branch, tag or server has are lost with
+        it: it is refused, and says how many, until `lose_commits`, which only the user decides."""
+        names = GitNames(self._git)
+        if do == LIST:
+            return [
+                {"name": each.name, "current": each.current, "on_server_only": each.remote, "subject": each.subject}
+                for each in GitLog(self._git).branches()
+            ]
+        if do == RENAME and name and new_name:
+            return names.rename_branch(name, new_name)
+        if do == DELETE and name:
+            return self._delete(names.going(f"refs/heads/{name}"), lose_commits)
+        raise ValueError(f'do is "{LIST}", "{RENAME}" with name and new_name, or "{DELETE}" with a name: {do!r}')
+
+    def tag(self, do: str = LIST, name: str = "", lose_commits: bool = False) -> object:
+        """The tags. do="list": their names, the last made first; "push": `name` goes to the server; "push_all": every one
+        the server has not; "delete": of this repository only, `lose_commits` as in git.branch. A project may publish a
+        release when a tag arrives."""
+        names = GitNames(self._git)
+        if do == LIST:
+            return names.tags()
+        if do == PUSH and name:
+            return names.push_tag(name)
+        if do == PUSH_ALL:
+            return names.push_tags(names.new_tags())
+        if do == DELETE and name:
+            return self._delete(names.going(f"refs/tags/{name}"), lose_commits)
+        raise ValueError(f'do is "{LIST}", "{PUSH_ALL}", or "{PUSH}" or "{DELETE}" with a name: {do!r}')
+
+    def delete_on_server(self, kind: str, name: str, lose_commits: bool = False) -> tuple[bool, str]:
+        """Delete a branch or a tag on the server, for everybody. `kind`: "branch" or "tag". Never the server's main branch,
+        nor a branch that others changed since the last fetch. `lose_commits` as in git.branch."""
+        names = GitNames(self._git)
+        if kind not in (BRANCH, TAG):
+            raise ValueError(f'kind is "{BRANCH}" or "{TAG}": {kind!r}')
+        there = names.on_server(name) if kind == BRANCH else names.tag_there(name)
+        if there is None:
+            return False, f"The server has no {kind} named {name}"
+        if kind == TAG:
+            return names.delete_there(there)
+        if names.is_main(there):
+            return False, main_stays(there)
+        return self._unless_lost(names.going(there.tracking), lose_commits) or names.delete_there(there)
+
+    def _delete(self, going: Going, lose_commits: bool) -> tuple[bool, str]:
+        return self._unless_lost(going, lose_commits) or GitNames(self._git).delete(going)
+
+    def _unless_lost(self, going: Going, lose_commits: bool) -> tuple[bool, str] | None:
+        if not going.only_here or lose_commits:
+            return None
+        return False, f"{going_words(going)} Ask the user, then call again with lose_commits=true"
 
     def stage_lines(self, path: str, first: int, last: int) -> tuple[bool, str]:
         """Stage only the changes of the lines `first` to `last` (from 1) of a file as it is on the disk, with the lines

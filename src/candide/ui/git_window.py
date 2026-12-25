@@ -28,6 +28,7 @@ from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
 from candide.ui.asides_side import SET_ASIDE, AsidesSide
 from candide.ui.blame_side import BlameSide
+from candide.ui.branch_names import PUSH_TAGS
 from candide.ui.branches_side import BranchesSide
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_box import CommitBox
@@ -482,7 +483,7 @@ class GitSide:
     def _acted(self, future, then=None, refused=None) -> None:
         try:
             ok, output = future.result()
-        except OSError as error:
+        except (RuntimeError, OSError) as error:
             ok, output = False, str(error)
         self.w.status.value = last_line(output) or ("Done" if ok else "git failed")
         if ok and then is not None:
@@ -535,13 +536,15 @@ class GitSide:
         self._choose(self._menu_row, label)
 
     def show_more(self) -> None:
-        self.w.git_more.items = [*_MORE, "-", *self.box.items(), SET_ASIDE]
+        self.w.git_more.items = [*_MORE, "-", *self.box.items(), SET_ASIDE, PUSH_TAGS]
 
     def _more_choice(self, label: str) -> None:
         if label in self.box.items():
             self.box.choose(label)
         elif label == SET_ASIDE:
             self.asides.ask()
+        elif label == PUSH_TAGS:
+            self.branches.names.push_all()
         else:
             self._choose(None, label)
 

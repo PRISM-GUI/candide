@@ -145,3 +145,68 @@ def test_a_push_that_the_server_refuses_says_what_to_do(repo):
     with shown(repo) as (window, app):
         window.git_push.value += 1
         app.wait_until(lambda: window.status.value == "The server has commits that are not here: pull first", 10)
+
+
+def _yes(window, app, starts):
+    """Clicks on the question's button, once it is the one that starts so."""
+    app.wait_until(lambda: window.discard_popup.open and window.discard_text.value.startswith(starts), 10)
+    text, button = window.discard_text.value, window.discard_yes.text
+    window.discard_yes.value += 1
+    return text, button
+
+
+def _heads(root):
+    return git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+
+
+def test_a_branch_with_commits_of_its_own_is_deleted_when_the_user_says_so(repo):
+    with shown(repo) as (window, app):
+        _menu_of(window, app, "fix", "Delete fix…")
+        text, button = _yes(window, app, "Delete the branch fix?")
+        assert "Its commit “the fix” is nowhere else" in text and button == "Lose them"
+        app.wait_until(lambda: _heads(repo) == ["main"], 10)
+        app.wait_until(lambda: "It was at" in window.status.value, 10)
+        assert not window.discard_popup.open
+
+
+def test_a_branch_is_deleted_here_then_on_the_server_after_a_question_of_its_own(repo):
+    git(repo, "push", "-u", "origin", "fix")
+    server = repo.parent / "server.git"
+    with shown(repo) as (window, app):
+        _menu_of(window, app, "fix", "Delete fix…")
+        text, button = _yes(window, app, "Delete the branch fix?")
+        assert "No commit is lost" in text and button == "Delete"
+        app.wait_until(lambda: window.discard_text.value.startswith("The server has fix too. Delete it there?"), 10)
+        assert _heads(repo) == ["main"] and _heads(server) == ["fix", "main"]
+        assert "Its commit “the fix” is nowhere else" in window.discard_text.value
+        window.discard_yes.value += 1
+        app.wait_until(lambda: _heads(server) == ["main"], 10)
+
+
+def test_the_servers_main_branch_stays(repo):
+    git(repo, "switch", "fix")
+    git(repo, "branch", "-m", "main", "old")
+    with shown(repo) as (window, app):
+        _menu_of(window, app, "origin/main", "Delete origin/main on the server…")
+        app.wait_until(lambda: window.status.value == "main is the server's main branch: it stays", 10)
+        assert not window.discard_popup.open
+
+
+def test_a_branch_is_renamed_from_the_list(repo):
+    with shown(repo) as (window, app):
+        _menu_of(window, app, "fix", "Rename fix…")
+        app.wait_until(lambda: window.log_branch_popup.open, 10)
+        assert window.log_branch_name.value == "fix"
+        window._post(lambda: window._git.log.name_given("better"))
+        app.wait_until(lambda: _heads(repo) == ["better", "main"], 10)
+
+
+def test_every_tag_is_pushed_from_the_menu(repo):
+    for name in ("v1", "v2"):
+        git(repo, "tag", name)
+    with shown(repo) as (window, app):
+        window._post(lambda: window._git._more_choice("Push all tags…"))
+        _yes(window, app, "The server does not have 2 tags v")
+        app.wait_until(lambda: git(repo.parent / "server.git", "tag").split() == ["v1", "v2"], 10)
+        window._post(lambda: window._git._more_choice("Push all tags…"))
+        app.wait_until(lambda: window.status.value == "The server has every tag already", 10)

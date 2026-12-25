@@ -194,7 +194,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A binary file with a conflict: only a whole side can be taken, from its row.
 - Conflicts inside notebooks (`.ipynb`): no actions in the page; take a whole side, or solve the JSON as text elsewhere.
 - Staging one hunk is not offered for a notebook, a submodule or a binary file.
-- A tag is made here only: nothing pushes it. No branch is deleted or renamed from the list, and no rebase reorders or joins commits.
+- No rebase reorders or joins commits.
+- A branch or a tag renamed or deleted here is not taken back by a click: the status bar says the commit it was at.
 - In a folder that is a part of its repository, Abort, a hard reset and Drop also touch the files outside of it: the local history does not
   have those, and the question says so.
 - Commits that are signed with a key that asks for its password in a terminal were not tried.

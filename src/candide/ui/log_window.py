@@ -14,6 +14,7 @@ from candide.agents.issue_prompt import Task
 from candide.core.commit_lanes import CommitLanes, LaneRow
 from candide.core.commit_times import Timeline, churn_text, named_time, timeline
 from candide.plugins.git_log import ChangedPath, GitLog, LoggedCommit, Scope
+from candide.ui.branch_names import branch_of, named_refs
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_moves import CommitMoves, move_items
 from candide.ui.git_view import letter_tone
@@ -102,6 +103,7 @@ def menu_items(commit: LoggedCommit, on_github: bool, marked: LoggedCommit | Non
         *(["Open on GitHub"] if on_github else []),
         "-",
         *(f"Check out {name}" for name in branches),
+        *named_refs(commit.refs),
         "Check out this commit",
         "New branch here…",
         "-",
@@ -471,6 +473,11 @@ class LogSide:
             actions[label]()
         elif self._moves.choose(label, commit):
             pass
+        elif (ref := named_refs(commit.refs).get(label)) is not None:
+            if ref.kind == "tag":
+                self._git.branches.names.offer_tag(ref.name)
+            else:
+                self._git.branches.offer(branch_of(ref, commit.subject))
         elif label.startswith("Compare with ") and self._marked is not None:
             older, newer = sorted((self._marked, commit), key=lambda each: each.time)
             self._compare(older.sha, newer.sha)
@@ -497,10 +504,10 @@ class LogSide:
     def _ask_branch_at(self, revision: str, title: str) -> None:
         self.ask_name(title, lambda name: self._git.branches.go(name, "branch", name, revision))
 
-    def ask_name(self, title: str, then: Callable[[str], None]) -> None:
+    def ask_name(self, title: str, then: Callable[[str], None], name: str = "") -> None:
         self._name_then = then
         self.w.log_branch_title.value = title
-        self.w.log_branch_name.value = ""
+        self.w.log_branch_name.value = name
         self.w.log_branch_popup.open = True
         self.w.log_branch_name.focus()
 

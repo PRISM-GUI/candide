@@ -996,7 +996,7 @@ def test_a_branch_is_made_then_left_from_the_branch_list(trusted):
             assert window.git_branches.text.startswith("main")
             window.core.commands.run("window.switch_branch")
             app.wait_until(lambda: window.quick_open.open)
-            assert window.quick_results.to_list() == ["New branch…"]  # the one checked out is not offered
+            assert window.quick_results.to_list() == ["New branch…", "Rename main…"]  # the one checked out is not offered
             window._post(lambda: window._quick.open_row(0))
             app.wait_until(lambda: window.log_branch_popup.open)
             window._post(lambda: window._git.log.name_given("idea"))

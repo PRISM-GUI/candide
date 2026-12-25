@@ -95,3 +95,41 @@ def test_a_hard_reset_can_be_refused_the_second_time(repo):
         window.discard_no.value += 1
         app.wait_until(lambda: not window.discard_popup.open, 10)
         assert _log(repo) == ["second", "first"]
+
+
+def _pick(window, app, label):
+    app.wait_until(lambda: window.quick_open.open and label in window._quick._labels, 10)
+    window._post(lambda: window._quick.open_row(window._quick._labels.index(label)))
+
+
+def test_a_tag_is_pushed_then_deleted_here_and_there(repo):
+    git(repo.parent, "init", "--bare", "server.git")
+    git(repo, "remote", "add", "origin", "../server.git")
+    git(repo, "tag", "v1", "HEAD~1")
+    server = repo.parent / "server.git"
+    with shown(repo) as (window, app):
+        _choose(window, app, "first", "Tag v1…")
+        _pick(window, app, "Push v1")
+        app.wait_until(lambda: git(server, "tag") == "v1\n", 10)
+        _choose(window, app, "first", "Tag v1…")
+        _pick(window, app, "Delete v1…")
+        app.wait_until(lambda: window.discard_popup.open, 10)
+        assert window.discard_text.value.startswith("Delete the tag v1? No commit is lost")
+        window.discard_yes.value += 1
+        app.wait_until(lambda: window.discard_text.value.startswith("The server has the tag v1 too. Delete it there?"), 10)
+        assert git(repo, "tag") == "" and git(server, "tag") == "v1\n"
+        window.discard_yes.value += 1
+        app.wait_until(lambda: git(server, "tag") == "", 10)
+
+
+def test_the_branches_of_a_commit_offer_what_the_list_does(repo):
+    with shown(repo) as (window, app):
+        _choose(window, app, "aside", "Branch side…")
+        app.wait_until(lambda: window.quick_open.open, 10)
+        assert window._quick._labels == [
+            "Check out side", "Merge side into main", "Rebase main onto side", "Rename side…", "Delete side…", "Copy its name",
+        ]  # fmt: skip
+        window._post(lambda: setattr(window.quick_open, "open", False))
+        _choose(window, app, "second", "Branch main…")
+        app.wait_until(lambda: window.quick_open.open and window._quick._labels[0] == "Rename main…", 10)
+        assert window._quick._labels == ["Rename main…", "Copy its name"]

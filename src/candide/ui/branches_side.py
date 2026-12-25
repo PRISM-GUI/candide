@@ -1,4 +1,4 @@
-"""The branch list, and what joins two branches: merge, rebase, pull and push. Git runs on the git side's worker."""
+"""The branch list, what a right click there offers, and what joins two branches: merge, rebase, pull and push. Git runs on the git side's worker."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import functools
 
 from candide.plugins.git_branches import MERGE, REBASE, GitBranches, Replaced, WentApart
 from candide.plugins.git_log import Branch, GitLog
+from candide.ui.branch_names import NamesSide
 from candide.ui.clipboard import copy_text
 
 
@@ -29,6 +30,7 @@ class BranchesSide:
 
     def __init__(self, window, side):
         self.w, self._side = window, side
+        self.names = NamesSide(window, side)
         window.git_pull.observe(lambda _clicks: self.pull())
         window.git_push.observe(lambda _clicks: self.push())
         window.git_branches.observe(lambda _clicks: self.pick())
@@ -52,19 +54,25 @@ class BranchesSide:
             return
         current = next((branch.name for branch in branches if branch.current), "")
         others = {branch_label(branch): branch for branch in branches if not branch.current}
+        rename = [(f"Rename {current}…", functools.partial(self.names.ask_rename, current))] if current else []
         self.w._quick.choose(
-            [("New branch…", self._side.log.new_branch), *((label, functools.partial(self.check_out, branch)) for label, branch in others.items())],
+            [("New branch…", self._side.log.new_branch), *((label, functools.partial(self.check_out, branch)) for label, branch in others.items()), *rename],
             menus={label: self._items(branch, current) for label, branch in others.items()},
         )
+
+    def offer(self, branch: Branch) -> None:
+        """What a right click in the list offers, for one seen elsewhere."""
+        self.w._quick.choose(self._items(branch, self._side.branch), branch.name)
 
     def _items(self, branch: Branch, current: str) -> list[tuple[str, object]]:
         join = [
             (f"Merge {branch.name} into {current}", functools.partial(self._act, "merge", branch)),
             (f"Rebase {current} onto {branch.name}", functools.partial(self._ask_rebase, current, branch)),
         ]
+        elsewhere = [(f"Check out {branch.name}", functools.partial(self.check_out, branch)), *(join if current else [])]
         return [
-            (f"Check out {branch.name}", functools.partial(self.check_out, branch)),
-            *(join if current else []),
+            *(elsewhere if not branch.current else []),
+            *self.names.items(branch),
             ("Copy its name", functools.partial(copy_text, branch.name)),
         ]
 
